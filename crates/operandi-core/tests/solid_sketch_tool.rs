@@ -260,14 +260,61 @@ fn existing_geometry_stays_and_the_sketch_owns_only_its_polygons() {
     add(&mut e, 0.);
     assert_eq!(faces(&e), 12);
     e.dispatch(Command::Drop).unwrap();
-    // Picking it up again rebuilds the layer from the nodes: the other 6
-    // polygons go, and the question says so.
+    let dropped = e.scene.active().unwrap().mesh.clone();
+    // Picking it up again keeps the layer's other 6 polygons (#128); the
+    // question still counts them.
     assert_eq!(solid_sketch_store::resume_question(&e), Some(6));
     start(&mut e);
-    assert_eq!(faces(&e), 6);
+    assert_eq!(faces(&e), 12);
     assert_eq!(session(&e).current(), Some(0));
     e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(e.scene.active().unwrap().mesh, dropped);
+}
+
+#[test]
+fn picking_a_sketch_up_again_rebuilds_only_its_own_polygons() {
+    // #128 (Jason): the layer's other geometry survives a pick-up, an edit
+    // and a Drop; only the sketch's polygons are rebuilt.
+    let mut e = editor();
+    start(&mut e);
+    add(&mut e, 0.);
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(faces(&e), 6);
+    // A cube added to the same layer after the sketch was dropped.
+    let mut mesh = Mesh::clone(&e.scene.active().unwrap().mesh);
+    let cube = Mesh::box_mesh(DVec3::new(5., 0., 0.), DVec3::ONE, 0).unwrap();
+    let cube_points = cube.vertices.clone();
+    operandi_core::append_mesh(&mut mesh, cube).unwrap();
+    e.scene.active_mut().unwrap().mesh = mesh.into();
+    e.synchronize_identities().unwrap();
+    let points = e.scene.active().unwrap().mesh.vertices.len();
+    assert_eq!(solid_sketch_store::resume_question(&e), Some(6));
+
+    start(&mut e);
+    assert_eq!(session(&e).sketch().len(), 1);
     assert_eq!(faces(&e), 12);
+    assert_eq!(e.scene.active().unwrap().mesh.vertices.len(), points);
+    add(&mut e, 1.);
+    assert_eq!(session(&e).sketch().len(), 2);
+    e.dispatch(Command::Drop).unwrap();
+
+    let mesh = &e.scene.active().unwrap().mesh;
+    let made =
+        solid_sketch_store::sketch_polygons(mesh, &solid_sketch_store::stored(mesh).unwrap());
+    assert_eq!(mesh.faces.len(), made.len() + 6);
+    for p in &cube_points {
+        assert!(mesh.vertices.iter().any(|v| v.distance(*p) < 1e-9));
+    }
+    // One undo step puts the one-node sketch and the cube back.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(faces(&e), 12);
+    assert_eq!(
+        solid_sketch_store::stored(&e.scene.active().unwrap().mesh)
+            .unwrap()
+            .sketch
+            .len(),
+        1
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! and 8): clicks and drags edit the node tree, and the mesh rebuilds live.
 //!
 //! - The session keeps the mesh as it was at activation (minus the old
-//!   sketch's polygons when it was picked up again) and appends the cage
+//!   sketch's own polygons when it was picked up again, #128) and appends the cage
 //!   to it after every edit. The sketch only ever owns the polygons it made.
 //! - Every edit is its own step inside the tool: Undo takes back the last
 //!   one and keeps the tool (spec 7, [OP]); with none left, Undo closes the
@@ -264,16 +264,16 @@ impl Editor {
         let stored = crate::solid_sketch_store::stored(&item.mesh);
         let mirror = crate::solid_sketch_symmetry::SketchMirror::of(self.active_symmetry());
         let (base, mut sketch, current, resumed) = match stored.filter(|_| resume) {
-            // Picking it up again rebuilds the whole layer from the nodes
-            // (spec 5.5): the layer's other polygons go.
+            // Picking it up again rebuilds only the sketch's own polygons;
+            // the layer's other geometry stays (Jason, #128, overriding
+            // spec 5.5's "the layer's other polygons go"; SS-Q17).
             Some(data) => {
+                let base = crate::solid_sketch_store::without_sketch(&item.mesh, &data)?;
                 options.subdiv = data.options.subdiv;
                 options.auto_align = data.options.auto_align;
                 options.auto_merge = data.options.auto_merge;
                 options.negative = data.options.negative;
                 options.hidden = data.options.hidden.clone();
-                let mut base = Mesh::default();
-                base.attributes.solid_sketch = None;
                 let current = data.current.filter(|&c| c < data.sketch.len());
                 (base, data.sketch, current, true)
             }
