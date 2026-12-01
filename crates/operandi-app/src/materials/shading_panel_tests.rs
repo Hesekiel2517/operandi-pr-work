@@ -627,3 +627,46 @@ fn texture_locator_groups_have_link_buttons() {
         assert_eq!(mode(&a), crate::link_mode::LinkMode::Copy, "{key}");
     }
 }
+
+/// #299: renaming a material's group in the tree renames the material, so
+/// the polygons (and the Statistics panel's Material rows) take the new
+/// name; renaming any other layer changes only its label.
+#[test]
+fn renaming_a_material_group_renames_the_material() {
+    let mut a = box_app();
+    a.run(Command::Mode(operandi_core::Mode::Polygon));
+    a.editor.scene.selection.faces = vec![0];
+    a.run(Command::SetMaterial(operandi_core::MaterialAssignment {
+        name: "original mat".into(),
+        expected: None,
+        material: Some(operandi_core::Material::default()),
+    }));
+    let tree = &a.editor.scene.shader_tree;
+    let group = tree
+        .nodes
+        .iter()
+        .find(|n| n.name == "original mat")
+        .unwrap()
+        .id;
+    let layer = tree
+        .nodes
+        .iter()
+        .find(|n| n.name == "original mat Material")
+        .unwrap()
+        .id;
+    a.rename_layer(group, "renamed mat".into());
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.faces[0].material, "renamed mat", "{}", a.status);
+    let tree = &a.editor.scene.shader_tree;
+    assert_eq!(tree.get(layer).unwrap().name, "renamed mat Material");
+    // The Material layer isn't a material name: only its label changes.
+    a.rename_layer(layer, "Glossy".into());
+    assert_eq!(
+        a.editor.scene.shader_tree.get(layer).unwrap().name,
+        "Glossy"
+    );
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.faces[0].material,
+        "renamed mat"
+    );
+}

@@ -315,6 +315,22 @@ impl Operandi {
         }
     }
 
+    /// A layer renamed in place. A Material Group named after its
+    /// material tag renames the material with it (#299), so the polygons,
+    /// Statistics and Set Material show the new name too.
+    pub(crate) fn rename_layer(&mut self, id: NodeId, name: String) {
+        if self.editor.scene.material_group_tag(id).is_some() {
+            self.run(Command::ShaderTree(ShaderTreeEdit::RenameMaterial {
+                group: id,
+                name,
+            }));
+        } else if let Some(node) = self.editor.scene.shader_tree.get(id) {
+            let mut edited = node.clone();
+            edited.name = name;
+            self.replace_layer(edited, false);
+        }
+    }
+
     pub(super) fn shading_event(&mut self, ui: &Ui, event: TreeEvent<ShaderKey>, order: &[NodeId]) {
         // Clicking any other row leaves the Render item (RI-02).
         if matches!(event, TreeEvent::Click { key, .. } if key != ShaderKey::Section("Render")) {
@@ -469,13 +485,7 @@ impl Operandi {
             TreeEvent::Rename {
                 key: ShaderKey::Layer(id),
                 name,
-            } => {
-                if let Some(node) = self.editor.scene.shader_tree.get(id) {
-                    let mut edited = node.clone();
-                    edited.name = name;
-                    self.replace_layer(edited, false);
-                }
-            }
+            } => self.rename_layer(id, name),
             TreeEvent::Rename {
                 key: ShaderKey::Environment(id),
                 name,

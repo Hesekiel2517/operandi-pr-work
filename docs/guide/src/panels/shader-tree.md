@@ -31,6 +31,14 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 - **Select a layer**: click it; its settings show in the
   [Properties panel](properties.md).
+- **Rename a material**: right-click its material group (the group named
+  after the material, holding its Material layer), choose **Rename…** and
+  type the new name.
+  The material is renamed everywhere: on its polygons, in **Statistics**
+  and in **Set Material**, and its Material layer follows. A name another
+  material already has, or `Default`, is refused. Renaming any other layer,
+  or a group you named differently from its material, changes only the
+  label in the tree.
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).

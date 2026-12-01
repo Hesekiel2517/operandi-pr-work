@@ -31,6 +31,12 @@ pub enum ShaderTreeEdit {
         node: Node,
         continuing: bool,
     },
+    /// #299: rename Material Group `group`, which is named after the
+    /// material tag it masks, and that tag with it (material_rename.rs).
+    RenameMaterial {
+        group: NodeId,
+        name: String,
+    },
     /// MN-07.1: a picture dropped on a surface. A new Image Map layer
     /// showing it goes to the top of the material group masking `tag` (the
     /// polygon's material), or to the tree's top level when no group masks
@@ -222,45 +228,14 @@ impl crate::Editor {
                 "Editor Color".into()
             }
             ShaderTreeEdit::Replace { node, continuing } => {
-                let id = node.id;
-                // The Locator setting may only point at a Texture Locator.
-                let old = candidate
-                    .shader_tree
-                    .get(id)
-                    .and_then(|n| match &n.kind {
-                        NodeKind::Texture(t) => Some(t.locator),
-                        _ => None,
-                    })
-                    .flatten();
-                let new = match &node.kind {
-                    NodeKind::Texture(t) => t.locator,
-                    _ => None,
-                };
-                if new != old
-                    && let Some(l) = new
-                    && candidate.texture_locator(l).is_none()
-                {
-                    return Err("The Locator must be a Texture Locator item".into());
-                }
-                candidate.shader_tree.replace(node)?;
-                // Pointing a layer at another locator leaves the old one
-                // unused: it goes, as when the layer is deleted.
-                if new != old
-                    && let Some(old) = old
-                {
-                    candidate.drop_unused_locators(&[old]);
-                }
-                let label = format!(
-                    "Edit {}",
-                    candidate
-                        .shader_tree
-                        .get(id)
-                        .map_or("Shader Layer", |n| n.name.as_str())
-                );
                 if continuing {
-                    fold = Some(id);
+                    fold = Some(node.id);
                 }
-                label
+                candidate.replace_shader_layer(node)?
+            }
+            ShaderTreeEdit::RenameMaterial { group, name } => {
+                candidate.rename_material(group, &name)?;
+                format!("Rename Material {}", name.trim())
             }
             ShaderTreeEdit::AddImageForTag { tag, image } => {
                 let mask = TagMask::Name(tag);
@@ -626,5 +601,47 @@ impl ShaderTree {
                 _ => None,
             })
             .collect()
+    }
+}
+
+impl crate::Scene {
+    /// ShaderTreeEdit::Replace on a candidate scene: one layer's new
+    /// settings. Returns the undo step's name.
+    fn replace_shader_layer(&mut self, node: Node) -> crate::Result<String> {
+        let id = node.id;
+        // The Locator setting may only point at a Texture Locator.
+        let old = self
+            .shader_tree
+            .get(id)
+            .and_then(|n| match &n.kind {
+                NodeKind::Texture(t) => Some(t.locator),
+                _ => None,
+            })
+            .flatten();
+        let new = match &node.kind {
+            NodeKind::Texture(t) => t.locator,
+            _ => None,
+        };
+        if new != old
+            && let Some(l) = new
+            && self.texture_locator(l).is_none()
+        {
+            return Err("The Locator must be a Texture Locator item".into());
+        }
+        self.shader_tree.replace(node)?;
+        // Pointing a layer at another locator leaves the old one
+        // unused: it goes, as when the layer is deleted.
+        if new != old
+            && let Some(old) = old
+        {
+            self.drop_unused_locators(&[old]);
+        }
+        let label = format!(
+            "Edit {}",
+            self.shader_tree
+                .get(id)
+                .map_or("Shader Layer", |n| n.name.as_str())
+        );
+        Ok(label)
     }
 }

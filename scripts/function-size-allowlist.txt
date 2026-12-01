@@ -65,7 +65,7 @@
 370 crates/operandi-app/src/main.rs keyboard
 298 crates/operandi-app/src/main.rs run_ok_inner
 398 crates/operandi-app/src/main.rs with_environment
-262 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
+256 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
 447 crates/operandi-app/src/materials/shading_panel/layer_rows.rs shading_layer_rows
 332 crates/operandi-app/src/materials/shading_panel/layer_rows.rs texture_locator_properties
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
@@ -219,7 +219,7 @@
 154 crates/operandi-core/src/materials/shader_eval/placement.rs of
 268 crates/operandi-core/src/materials/shader_osl.rs emit
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
-439 crates/operandi-core/src/materials/shader_tree/edits.rs edit_shader_tree
+411 crates/operandi-core/src/materials/shader_tree/edits.rs edit_shader_tree
 363 crates/operandi-core/src/materials/shader_wgsl.rs emit
 549 crates/operandi-core/src/materialx/cycles.rs node
 166 crates/operandi-core/src/materialx/export.rs chain

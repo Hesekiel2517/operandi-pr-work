@@ -453,6 +453,8 @@ mod make_split_clean_spec;
 mod material_distance_fields;
 #[path = "material_graphs_saved.rs"]
 mod material_graphs_saved;
+#[path = "material_rename.rs"]
+mod material_rename;
 #[path = "merge_align.rs"]
 mod merge_align;
 #[path = "merge_holes.rs"]
