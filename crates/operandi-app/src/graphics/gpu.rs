@@ -3270,8 +3270,17 @@ fn shadow_pipeline(
         multiview: None,
         cache: None,
     });
-    // The patch pipelines' copy: the material tables for the fragment
-    // stage only (VM-Q11; Metal's vertex stage buffer limit).
+    let patch_layout = patch_scene_layout(device, &scene_entries);
+    (sample_layout, patch_layout, pass_layout, pipeline)
+}
+
+/// The patch pipelines' copy of the scene layout `scene_entries`: the
+/// material tables for the fragment stage only (VM-Q11; Metal's vertex
+/// stage buffer limit).
+fn patch_scene_layout(
+    device: &wgpu::Device,
+    scene_entries: &[wgpu::BindGroupLayoutEntry],
+) -> wgpu::BindGroupLayout {
     let fragment_only = crate::material_gpu::layout_entries(false);
     let patch_entries: Vec<wgpu::BindGroupLayoutEntry> = scene_entries
         .iter()
@@ -3283,11 +3292,10 @@ fn shadow_pipeline(
                 .unwrap_or(*e)
         })
         .collect();
-    let patch_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi scene for patches"),
         entries: &patch_entries,
-    });
-    (sample_layout, patch_layout, pass_layout, pipeline)
+    })
 }
 const SHADOW_PASS_SHADER: &str = r#"
 struct Shadow { light: mat4x4<f32>, key: vec4<f32>, params: vec4<f32> };
