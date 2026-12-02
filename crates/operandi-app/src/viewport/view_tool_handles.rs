@@ -85,12 +85,9 @@ impl Operandi {
                 kind == HandleKind::Rings
                     || (kind == HandleKind::Combined && (3..6).contains(&axis))
             }) {
-                // #156: a closed ring, no arrowhead.
-                let ring = self.rotation_ring(axis % 3, r);
-                painter.add(Shape::line(
-                    ring,
-                    Stroke::new(self.handle_preferences.line_width, color),
-                ));
+                // #156: a closed ring, no arrowhead; #392: drawn with
+                // depth, and its angle marker while dragged.
+                self.draw_rotation_ring(painter, axis % 3, r, color);
             } else {
                 if uniform {
                     // PH-31: a larger circle for uniform scale; only its

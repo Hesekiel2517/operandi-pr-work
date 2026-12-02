@@ -49,6 +49,8 @@ pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
 #[cfg(test)]
+pub(crate) mod ring_depth_tests;
+#[cfg(test)]
 pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;
 pub(crate) mod slice_view;
