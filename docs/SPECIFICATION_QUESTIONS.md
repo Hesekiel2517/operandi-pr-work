@@ -10671,6 +10671,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **MSS-Q06 Another row.** A selection made at one row is kept when another row is selected, but hidden there (it numbers other geometry); a pick at the new row starts fresh. Only a deleted row or a changed count clears it (MSS-32). This lets Set (MSS-43) read the selection made on the row below the op while the op's own row is selected. *Provisional.*
 - **MSS-Q07 Showing the level.** "The viewport shows that level while selecting" is read as: in Vertex, Edge or Polygon mode the active mesh draws its geometry at the selected row (the ops above are hidden); Item mode always shows the full result. Other meshes and the Storm view show their full results. *Provisional.*
 - **MSS-Q08 Not saved.** The selection on a stack isn't written to the scene file; a reopened scene starts without one. Undo and Redo carry it like any selection. *Provisional.*
+- **MSS-Q09 Stack Helpers (provisional).** Built: a closed **Stack Helpers** row after a mesh's op rows, listing each selection item its ops use once, in first-use order (bottom op, bottom row first); a click selects the mesh and the first row that uses it. Unclear: where the row sits (before or after the ops), whether falloff items used by one mesh only move under it too (they stay ordinary items for now), and whether a shared item shows under every mesh that uses it (it does, marked "shared").
 
 ## Item shear, step 1 (2026-11-28, branch claude/project-thread-jkt44w, provisional)
 

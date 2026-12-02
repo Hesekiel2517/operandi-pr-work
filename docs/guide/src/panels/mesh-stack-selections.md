@@ -151,6 +151,12 @@ with the ones below it by its **Blend Mode**. For **Subtract** and
 list to move it. Scripts use `selop.edit index:<n> position:<m>`, where
 `0` is the bottom row.
 
+## In the Items list
+
+Selections don't get rows of their own in the Items list. A mesh whose
+steps use them has a **Stack Helpers** row instead; see the
+[Items list](items-list.md).
+
 ## Related
 
 - [Properties panel](properties.md)
