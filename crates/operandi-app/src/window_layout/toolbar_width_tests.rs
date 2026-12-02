@@ -150,3 +150,24 @@ fn collapsed_draws_one_grip() {
     assert!(a.toolbox_rects.contains_key("Collapsed strip edge"));
     assert!(!a.toolbox_rects.contains_key("Tool bar grip"));
 }
+
+#[test]
+fn probe_398_tree_shape() {
+    use crate::panel_dot::{Dot, Zone};
+    use crate::floating::Panel;
+    let (mut a, ctx) = model();
+    let to = a.compass_point(Dot::ToolProperties, Zone::Edge(operandi_layout::Side::Top));
+    a.dots.build_mode = true;
+    a.apply_dock_target(Dot::Side(Panel::Properties), crate::panel_dot::DockTarget::Compass(Dot::ToolProperties, Zone::Edge(operandi_layout::Side::Top))).unwrap();
+    let _ = to;
+    a.dots.build_mode = false;
+    idle(&mut a, &ctx, SIZE);
+    let tree = &a.views.main;
+    let tb = tree.tiles.find_pane(&Pane::Toolbox).unwrap();
+    let col = tree.tiles.parent_of(tb).unwrap();
+    eprintln!("DBG col {:?}", tree.tiles.get(col));
+    for c in tree.tiles.get(col).map(|t| match t { egui_tiles::Tile::Container(c) => c.children().copied().collect::<Vec<_>>(), _ => vec![] }).unwrap_or_default() {
+        eprintln!("DBG child {:?}", tree.tiles.get(c));
+    }
+    eprintln!("DBG bar {}", crate::toolbar_mode::bar_column(tree).is_some());
+}

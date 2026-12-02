@@ -416,16 +416,22 @@ const COMPACT_PAUSE: f64 = 0.3;
 const CUE_HEIGHT: f32 = 12.;
 
 /// The docked tool bar's column: its split (Toolbox above Tool
-/// Properties), the side-by-side row it sits in, and Tool Properties.
+/// Properties), the side-by-side row it sits in, Tool Properties, and any
+/// other panels docked into the column between them (#398).
 pub(crate) struct BarColumn {
     pub row: egui_tiles::TileId,
     pub split: egui_tiles::TileId,
     pub props: egui_tiles::TileId,
+    /// Panels docked into the bar's column besides the Toolbox and Tool
+    /// Properties: they hide with Tool Properties while the bar is narrow.
+    pub extras: Vec<egui_tiles::TileId>,
 }
 
-/// The shipped arrangement only: Toolbox above Tool Properties in a
-/// column of a side-by-side row with the views. Anything else keeps
-/// Open's look (provisional).
+/// The shipped arrangement: Toolbox on top of a column of a side-by-side
+/// row with the views, Tool Properties further down it. Other panels may
+/// be docked into the column too (#398: Properties docked over Tool
+/// Properties used to stop the bar from changing mode). Anything else
+/// keeps Open's look (provisional).
 pub(crate) fn bar_column(tree: &egui_tiles::Tree<operandi_layout::Pane>) -> Option<BarColumn> {
     use egui_tiles::{Container, LinearDir, Tile};
     use operandi_layout::Pane;
@@ -435,17 +441,29 @@ pub(crate) fn bar_column(tree: &egui_tiles::Tree<operandi_layout::Pane>) -> Opti
     if tree.tiles.parent_of(props) != Some(split) {
         return None;
     }
-    match tree.tiles.get(split)? {
+    let extras = match tree.tiles.get(split)? {
         Tile::Container(Container::Linear(l))
-            if l.dir == LinearDir::Vertical && l.children == [toolbox, props] => {}
+            if l.dir == LinearDir::Vertical && l.children.first() == Some(&toolbox) =>
+        {
+            l.children
+                .iter()
+                .copied()
+                .filter(|&c| c != toolbox && c != props)
+                .collect()
+        }
         _ => return None,
-    }
+    };
     let row = tree.tiles.parent_of(split)?;
     match tree.tiles.get(row)? {
         Tile::Container(Container::Linear(l)) if l.dir == LinearDir::Horizontal => {}
         _ => return None,
     }
-    Some(BarColumn { row, split, props })
+    Some(BarColumn {
+        row,
+        split,
+        props,
+        extras,
+    })
 }
 
 /// Whether `id` is, or holds, a view-area pane (a view or empty panel).
