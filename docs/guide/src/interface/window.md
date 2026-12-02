@@ -18,7 +18,9 @@ numbers match the list below.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is.
+   stays as it is. **Alt+Tab** (**Option+Tab** on a Mac) switches to the
+   next set at once, **Alt+Shift+Tab** to the previous one; they wrap
+   round at the ends.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,

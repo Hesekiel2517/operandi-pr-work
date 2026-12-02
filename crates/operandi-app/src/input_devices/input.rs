@@ -272,6 +272,46 @@ pub fn reserved_file_chord(action: &str, binding: &str) -> bool {
             .is_some_and(|(mods, key)| fixed_file_action(key, mods, CMD_IS_CTRL).is_some())
 }
 
+/// Actions added after the first saved maps (`load_bindings`): a map that
+/// already gives their chord to another action keeps it, and they start
+/// unassigned.
+const ADDED_LATER: &[&str] = &[
+    crate::viewport_buttons::MAXIMIZE,
+    crate::viewport_buttons::MAXIMIZE_ALT,
+    crate::viewport_properties::ACTION,
+    "Loop Slice",
+    "Edge Slice",
+    "Polygon Slice",
+    "Curve Slice",
+    "Pen Slice",
+    "Primitive Slice",
+    "Polygon Axis Slice",
+    "Contour",
+    "Mirror",
+    "Radial Sweep",
+    "Clone",
+    "Array",
+    "Radial Array",
+    "Detriangulate",
+    "Remesh",
+    "Automatic Retopology",
+    "Boolean",
+    "Solid Drill",
+    "Axis Drill",
+    "Reset Tool Attributes",
+    crate::pie_menu::VIEW_LINE,
+    crate::pie_menu::SELECTION_LINE,
+    crate::pie_menu::SHADING_LINE,
+    crate::pie_menu::TOGGLES_LINE,
+    "Action Center Automatic",
+    "Action Center Origin",
+    "Action Center Selection",
+    crate::tool_tab_cycle::NEXT,
+    crate::tool_tab_cycle::PREVIOUS,
+    crate::window_layout::tool_set_cycle::NEXT,
+    crate::window_layout::tool_set_cycle::PREVIOUS,
+];
+
 pub const ACTIONS: &[(&str, &str)] = &[
     ("Top View", "Numpad1"),
     ("Front View", "Numpad2"),
@@ -694,6 +734,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Cmd+Tab belongs to the system.
     (crate::tool_tab_cycle::NEXT, "Ctrl+Tab"),
     (crate::tool_tab_cycle::PREVIOUS, "Ctrl+Shift+Tab"),
+    // Tool set cycling (tool_set_cycle.rs): Alt is Option on a Mac.
+    (crate::window_layout::tool_set_cycle::NEXT, "Alt+Tab"),
+    (
+        crate::window_layout::tool_set_cycle::PREVIOUS,
+        "Alt+Shift+Tab",
+    ),
     // Layouts stage 6 (LAY-53, UIC-206).
     ("Toggle Palettes", "`"),
     // Window ▸ Node View (node_view_open.rs): N for nodes; Cmd+Shift+N is
@@ -862,42 +908,10 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
     }
     // Actions added after the first saved maps: a map that already gives
     // their chord to another action keeps it, and they start unassigned.
-    for action in [
-        crate::viewport_buttons::MAXIMIZE,
-        crate::viewport_buttons::MAXIMIZE_ALT,
-        crate::viewport_properties::ACTION,
-        "Loop Slice",
-        "Edge Slice",
-        "Polygon Slice",
-        "Curve Slice",
-        "Pen Slice",
-        "Primitive Slice",
-        "Polygon Axis Slice",
-        "Contour",
-        "Mirror",
-        "Radial Sweep",
-        "Clone",
-        "Array",
-        "Radial Array",
-        "Detriangulate",
-        "Remesh",
-        "Automatic Retopology",
-        "Boolean",
-        "Solid Drill",
-        "Axis Drill",
-        "Reset Tool Attributes",
-        crate::pie_menu::VIEW_LINE,
-        crate::pie_menu::SELECTION_LINE,
-        crate::pie_menu::SHADING_LINE,
-        crate::pie_menu::TOGGLES_LINE,
-        "Action Center Automatic",
-        "Action Center Origin",
-        "Action Center Selection",
-        crate::tool_tab_cycle::NEXT,
-        crate::tool_tab_cycle::PREVIOUS,
-    ]
-    .into_iter()
-    .chain(NAV_LOCK_HIDE_ACTIONS.iter().copied())
+    for action in ADDED_LATER
+        .iter()
+        .copied()
+        .chain(NAV_LOCK_HIDE_ACTIONS.iter().copied())
     {
         let Some((mods, key)) = bindings.get(action).and_then(|b| chord(b)) else {
             continue;

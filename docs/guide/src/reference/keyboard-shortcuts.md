@@ -174,6 +174,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |
+| Next Tool Set | **Alt+Tab** |
+| Previous Tool Set | **Alt+Shift+Tab** |
 | Toggle Palettes | **` (backtick)** |
 | Node View | **Ctrl+Shift+N** |
 | What's This? | **F1** |
