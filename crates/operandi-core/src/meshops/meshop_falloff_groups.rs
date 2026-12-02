@@ -70,7 +70,7 @@ impl crate::Editor {
 
     /// A new, empty falloff group item placed at `op`'s mesh, linked
     /// nowhere yet. Returns its id.
-    fn new_falloff_group(&mut self, op: OpRef) -> Result<u64> {
+    pub(crate) fn new_falloff_group(&mut self, op: OpRef) -> Result<u64> {
         let layers = crate::ShapeWeights::new(
             crate::meshop_tool_chain::FalloffKind::Linear.fitted(&Default::default()),
             Vec::new(),
@@ -171,7 +171,11 @@ impl crate::Editor {
                 rows.push(new_row(&rows, id));
                 format!("Add {FALLOFF_GROUP_LABEL}")
             }
-            FalloffEdit::Set { .. } | FalloffEdit::InGroup { .. } => {
+            FalloffEdit::Set { .. }
+            | FalloffEdit::InGroup { .. }
+            | FalloffEdit::Group { .. }
+            | FalloffEdit::Ungroup { .. }
+            | FalloffEdit::Transfer { .. } => {
                 return Err(NESTED_EDIT.into());
             }
         };
