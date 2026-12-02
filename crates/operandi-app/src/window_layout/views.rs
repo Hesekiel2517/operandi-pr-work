@@ -997,9 +997,15 @@ impl Operandi {
         let mut hid = Vec::new();
         if let Some(bar) = &bar {
             self.lay_bar(tree, bar);
-            if self.bar_props_away() && tree.tiles.is_visible(bar.props) {
-                tree.tiles.set_visible(bar.props, false);
-                hid.push(bar.props);
+            // Tool Properties, and any panel docked into the bar's column
+            // (#398), hide while the bar is narrow.
+            if self.bar_props_away() {
+                for id in std::iter::once(bar.props).chain(bar.extras.iter().copied()) {
+                    if tree.tiles.is_visible(id) {
+                        tree.tiles.set_visible(id, false);
+                        hid.push(id);
+                    }
+                }
             }
             // Collapsed keeps its column, the strip's width, so the views
             // start after it and nothing of theirs sits under the tabs

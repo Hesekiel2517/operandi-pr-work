@@ -729,7 +729,15 @@ impl Operandi {
                 self.toolbar.grip_width = Some(to);
                 to
             }
-            ToolbarMode::Open => self.toolbar.popout_width.unwrap_or(OPEN_DEFAULT),
+            ToolbarMode::Open => {
+                // Back at Open's own width (a mode command, Compact's
+                // step): that is the width the grip last left it, so a
+                // narrow drag that ended in Compact doesn't keep Tool
+                // Properties popped out.
+                let to = self.toolbar.popout_width.unwrap_or(OPEN_DEFAULT);
+                self.toolbar.grip_width = Some(to);
+                to
+            }
             ToolbarMode::Compact => self.compact_bar_width(),
             ToolbarMode::Collapsed => collapsed_width(),
         };
