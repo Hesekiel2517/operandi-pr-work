@@ -198,7 +198,6 @@
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
 166 crates/operandi-core/src/meshops/meshop_selection.rs menu
-460 crates/operandi-core/src/meshops/meshop_selection.rs picks
 166 crates/operandi-core/src/meshops/procedural.rs packed
 186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head
