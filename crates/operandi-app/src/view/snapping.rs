@@ -1259,7 +1259,10 @@ impl crate::Operandi {
         let mut session = Session {
             // Occlusion uses the cage, not the smooth surface
             // (provisional; unchanged by the smooth-picking merge).
-            targets: Some((self.snap_service.world(base), self.snap_service.cage(base))),
+            targets: Some((
+                self.snap_service.world(base),
+                self.snap_service.cage(base, &self.surface_cache),
+            )),
             ..Default::default()
         };
         if let Some(moved) = moved {
@@ -1286,10 +1289,10 @@ impl crate::Operandi {
                 mode: base.selection.mode,
                 moved: session.moved.clone(),
                 selected: base.selected_items(),
-                surface: std::sync::Arc::new(crate::picking::Surface::with_smooth(
-                    &occluding_scene(base, &session.moved),
-                    None,
-                )),
+                surface: std::sync::Arc::new(
+                    self.surface_cache
+                        .cage(&occluding_scene(base, &session.moved)),
+                ),
             });
         }
         if let (Some((world, _)), Some(cache)) = (session.targets.take(), &self.snap_occluder) {

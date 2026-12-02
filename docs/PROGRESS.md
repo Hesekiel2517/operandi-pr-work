@@ -5274,3 +5274,9 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - With the faded-wire change, nine such meshes in view: still frame 19.1 ms to 6.4 ms, orbit 19.5 ms to 4.8 ms. The reported model with eight instances: orbit 22.7 ms to 10.0 ms.
 - An indexed fill can't be patched polygon by polygon, so: in a component mode the active meshes are built as plain triangles, ready to patch; any other big mesh is built again as plain triangles at its first edit (as one whose lists had been given back already was), and patched from then on. It is not turned back into corner numbers when editing stops until something builds it again.
 
+## 2026-12-02 — Snapping in big scenes (branch faster-snapping)
+
+- With snapping on, starting a drag in a scene of nine items showing a 486k-quad mesh froze for 5.8 s: the two surfaces snapping hides targets behind (the cage, and the one that leaves out what moves) were each built whole in world space, a part per item. They now take big meshes' shared own-space parts (`SurfaceCache::cage`), the very ones picking holds for a mesh without smooth polygons: 0.09 s.
+- Drag frames with snapping on went from 45 ms to 25 ms (12 ms with it off): the targets within range, a hundred thousand on a dense mesh, were sorted per kind and then all together every frame to read the nearest few; they are now taken nearest-first from one heap, in the same order.
+- Still there: gathering those targets each frame (the other 13 ms).
+
