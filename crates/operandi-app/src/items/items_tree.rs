@@ -515,85 +515,9 @@ impl Operandi {
         event: TreeEvent<ItemKey>,
         order: &[u64],
     ) -> Option<scenes::SceneRowAction> {
-        use scenes::SceneRowAction as A;
         let here = self.scenes.active_tab().id;
-        let index_of = |app: &Self, scene: u64| app.scenes.tabs.iter().position(|t| t.id == scene);
         match event {
-            TreeEvent::Click { key, how } => match key {
-                ItemKey::NewScene => return Some(A::New),
-                ItemKey::Scene(s) if s != here => return index_of(self, s).map(A::Switch),
-                ItemKey::Scene(_) => {}
-                ItemKey::Item(s, id) if s != here => {
-                    return index_of(self, s).map(|i| A::SelectItem(i, id));
-                }
-                // A rig row selects the item it belongs to (an influence,
-                // its joint) and stays marked.
-                ItemKey::Rig(_, piece) => {
-                    if let Some(p) = self.editor.scene.animation.rig.piece(piece) {
-                        let owner = p.item;
-                        self.run(Command::SelectItem(Some(owner)));
-                        self.rig_row = Some(key);
-                    }
-                }
-                ItemKey::Skin(_, item, _) => {
-                    self.run(Command::SelectItem(Some(item)));
-                    self.rig_row = Some(key);
-                }
-                ItemKey::MeshOp(_, item, op) => {
-                    if !self.confirm_fields() {
-                        return None;
-                    }
-                    self.run(Command::SelectItem(Some(item)));
-                    self.mesh_stack_falloff = None;
-                    self.run(Command::MeshOpSelect(Some(
-                        operandi_core::mesh_stack_editor::OpRow { item, op: Some(op) },
-                    )));
-                    self.rig_row = Some(key);
-                    self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
-                }
-                ItemKey::Influence(_, _, joint) => {
-                    if self.editor.scene.item(joint).is_some() {
-                        self.run(Command::SelectItem(Some(joint)));
-                    }
-                    self.rig_row = Some(key);
-                }
-                ItemKey::Item(_, id) => {
-                    if !self.confirm_fields() {
-                        return None;
-                    }
-                    self.rig_row = None;
-                    match how {
-                        ClickHow::Only => self.run(Command::SelectItem(Some(id))),
-                        ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
-                        ClickHow::Range => {
-                            let mut selected = self.editor.scene.selected_items();
-                            let mut anchor = self
-                                .items_tree
-                                .anchor
-                                .and_then(|k| match k {
-                                    ItemKey::Item(s, a) if s == here => Some(a),
-                                    _ => None,
-                                })
-                                .or(self.editor.scene.selection.item);
-                            tree_list::click_select(
-                                &mut selected,
-                                &mut anchor,
-                                order,
-                                id,
-                                ClickHow::Range,
-                            );
-                            // Pick order: the anchor first, the range, and
-                            // the clicked end last, which becomes primary
-                            // (SelectItems takes the primary first).
-                            if let Some(clicked) = selected.pop() {
-                                selected.insert(0, clicked);
-                            }
-                            self.run(Command::SelectItems(selected));
-                        }
-                    }
-                    self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
-                }
-            },
+            TreeEvent::Click { key, how } => return self.item_click(ui, key, how, order),
             // UIC-38: a parent's double-click selects its children too.
             TreeEvent::DoubleClick(ItemKey::Item(s, id)) if s == here => {
                 let mut family = vec![id];
@@ -645,6 +569,124 @@ impl Operandi {
                     self.rename_active(name);
                 }
             }
+            TreeEvent::Toggle { .. } => self.item_toggle(event),
+            TreeEvent::Sweep { column, keys, on } if column == EYE => {
+                let items: Vec<u64> = keys
+                    .into_iter()
+                    .filter_map(|k| match k {
+                        ItemKey::Item(s, id) if s == here => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                if !items.is_empty() {
+                    self.run(Command::SetItemsVisible {
+                        items,
+                        visible: on,
+                        hides_children: self.mesh_items_preferences.auto_hide_children,
+                    });
+                }
+            }
+            TreeEvent::Sweep { .. } => {}
+            TreeEvent::Drop { keys, at, alt } => return self.item_drop(&keys, at, alt),
+        }
+        None
+    }
+
+    /// A click on a row of the Items list; scene-level requests come
+    /// back as an action.
+    fn item_click(
+        &mut self,
+        ui: &Ui,
+        key: ItemKey,
+        how: ClickHow,
+        order: &[u64],
+    ) -> Option<scenes::SceneRowAction> {
+        use scenes::SceneRowAction as A;
+        let here = self.scenes.active_tab().id;
+        let index_of = |app: &Self, scene: u64| app.scenes.tabs.iter().position(|t| t.id == scene);
+        match key {
+            ItemKey::NewScene => return Some(A::New),
+            ItemKey::Scene(s) if s != here => return index_of(self, s).map(A::Switch),
+            ItemKey::Scene(_) => {}
+            ItemKey::Item(s, id) if s != here => {
+                return index_of(self, s).map(|i| A::SelectItem(i, id));
+            }
+            // A rig row selects the item it belongs to (an influence,
+            // its joint) and stays marked.
+            ItemKey::Rig(_, piece) => {
+                if let Some(p) = self.editor.scene.animation.rig.piece(piece) {
+                    let owner = p.item;
+                    self.run(Command::SelectItem(Some(owner)));
+                    self.rig_row = Some(key);
+                }
+            }
+            ItemKey::Skin(_, item, _) => {
+                self.run(Command::SelectItem(Some(item)));
+                self.rig_row = Some(key);
+            }
+            ItemKey::MeshOp(_, item, op) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.run(Command::SelectItem(Some(item)));
+                self.mesh_stack_falloff = None;
+                self.run(Command::MeshOpSelect(Some(
+                    operandi_core::mesh_stack_editor::OpRow { item, op: Some(op) },
+                )));
+                self.rig_row = Some(key);
+                self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
+            }
+            ItemKey::Influence(_, _, joint) => {
+                if self.editor.scene.item(joint).is_some() {
+                    self.run(Command::SelectItem(Some(joint)));
+                }
+                self.rig_row = Some(key);
+            }
+            ItemKey::Item(_, id) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.rig_row = None;
+                match how {
+                    ClickHow::Only => self.run(Command::SelectItem(Some(id))),
+                    ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
+                    ClickHow::Range => {
+                        let mut selected = self.editor.scene.selected_items();
+                        let mut anchor = self
+                            .items_tree
+                            .anchor
+                            .and_then(|k| match k {
+                                ItemKey::Item(s, a) if s == here => Some(a),
+                                _ => None,
+                            })
+                            .or(self.editor.scene.selection.item);
+                        tree_list::click_select(
+                            &mut selected,
+                            &mut anchor,
+                            order,
+                            id,
+                            ClickHow::Range,
+                        );
+                        // Pick order: the anchor first, the range, and
+                        // the clicked end last, which becomes primary
+                        // (SelectItems takes the primary first).
+                        if let Some(clicked) = selected.pop() {
+                            selected.insert(0, clicked);
+                        }
+                        self.run(Command::SelectItems(selected));
+                    }
+                }
+                self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
+            }
+        }
+        None
+    }
+
+    /// A click in a state column of the Items list (an eye, the edit or
+    /// transform-target cross).
+    fn item_toggle(&mut self, event: TreeEvent<ItemKey>) {
+        let here = self.scenes.active_tab().id;
+        match event {
             TreeEvent::Toggle {
                 key: ItemKey::Item(s, id),
                 column,
@@ -722,26 +764,8 @@ impl Operandi {
                 ));
             }
             TreeEvent::Toggle { .. } => {}
-            TreeEvent::Sweep { column, keys, on } if column == EYE => {
-                let items: Vec<u64> = keys
-                    .into_iter()
-                    .filter_map(|k| match k {
-                        ItemKey::Item(s, id) if s == here => Some(id),
-                        _ => None,
-                    })
-                    .collect();
-                if !items.is_empty() {
-                    self.run(Command::SetItemsVisible {
-                        items,
-                        visible: on,
-                        hides_children: self.mesh_items_preferences.auto_hide_children,
-                    });
-                }
-            }
-            TreeEvent::Sweep { .. } => {}
-            TreeEvent::Drop { keys, at, alt } => return self.item_drop(&keys, at, alt),
+            _ => {}
         }
-        None
     }
 
     fn item_disclosure(&mut self, key: ItemKey, subtree: bool) {
