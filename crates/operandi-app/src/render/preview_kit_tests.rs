@@ -184,7 +184,20 @@ fn the_preview_draws_with_a_live_kit_renderer_and_pauses_it() {
     assert_eq!(a.preview.status(), Status::Rendering);
     assert_ne!(a.preview.kit_folder(), first, "a fresh session");
     // Pause holds the helper; Resume carries on with the same session.
+    // The snapshot builder holds the session while it sends the scene,
+    // and a pause and resume that both wait behind it go out as just the
+    // resume (the newest counts). Wait for the builder, without polling
+    // (a poll could finish the picture and turn Pause into Restart), so
+    // the pause is sent at once.
     let second = a.preview.kit_folder();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !a.preview.kit_scene_sent() {
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for the scene to go"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
     a.preview_status_click();
     assert_eq!(a.preview.status(), Status::Paused);
     a.preview_status_click();
@@ -197,9 +210,18 @@ fn the_preview_draws_with_a_live_kit_renderer_and_pauses_it() {
     poll_until(&mut a, &ctx, &table, "the edit to arrive", |a| {
         commands(a).iter().any(|c| c == "update")
     });
+    // The protocol fixes no order between the camera and the scene (the
+    // camera waits while the builder sends the scene, the UI never does),
+    // so only what it does fix is checked: the whole scene comes before
+    // any update, and the pause before the resume.
     let cmds = commands(&a);
-    assert_eq!(cmds.first().map(String::as_str), Some("view"), "{cmds:?}");
-    assert!(cmds.contains(&"pause".to_owned()) && cmds.contains(&"resume".to_owned()));
+    let at = |cmd: &str| cmds.iter().position(|c| c == cmd);
+    assert!(at("view").is_some(), "the camera went: {cmds:?}");
+    assert!(at("scene") < at("update"), "scene, then updates: {cmds:?}");
+    assert!(
+        at("pause").is_some() && at("pause") < at("resume"),
+        "pause, then resume: {cmds:?}"
+    );
     assert_eq!(
         cmds.iter().filter(|c| *c == "scene").count(),
         1,
