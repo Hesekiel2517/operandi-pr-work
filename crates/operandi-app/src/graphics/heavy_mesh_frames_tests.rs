@@ -397,6 +397,11 @@ fn instanced_big_mesh_frames() {
     };
     crate::perf_drags_tests::one("instances/first_hover", hover(&b, &mut a, 0.));
     crate::perf_drags_tests::one("instances/next_hover", hover(&b, &mut a, 2.));
+    // OPERANDI_PERF_SNAP: the drag with snapping on, which gathers its
+    // targets when the drag starts.
+    if std::env::var_os("OPERANDI_PERF_SNAP").is_some() {
+        a.snapping.enabled = true;
+    }
     // Move one instance with the tool's handle and let go.
     a.editor.scene.select_item(Some(last));
     a.activate(Tool::Move);

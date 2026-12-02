@@ -171,19 +171,27 @@ struct SharedKey {
     mesh: operandi_core::MeshSlot,
     elements: operandi_core::ElementState,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
-    smooth: bool,
+    /// `None`: the mesh's own polygons (its cage; all a mesh without
+    /// smooth polygons has). `Some`: with its smooth surface where one
+    /// is held, and whether it was asked to be made.
+    drawn: Option<bool>,
 }
 impl SharedKey {
-    fn of(item: &operandi_core::Item, smooth: bool) -> Self {
+    /// What a part of `item` shows when its smooth surface is asked for
+    /// (`Some(evaluates)`) or not (`None`, the cage).
+    fn drawn(item: &operandi_core::Item, smooth: Option<bool>) -> Option<bool> {
+        smooth.filter(|_| operandi_core::subdivision::has_smooth(&item.mesh))
+    }
+    fn of(item: &operandi_core::Item, drawn: Option<bool>) -> Self {
         Self {
             mesh: item.mesh.clone(),
             elements: item.elements.clone(),
             subdivision: item.subdivision.clone(),
-            smooth,
+            drawn,
         }
     }
-    fn fits(&self, item: &operandi_core::Item, smooth: bool) -> bool {
-        self.smooth == smooth
+    fn fits(&self, item: &operandi_core::Item, drawn: Option<bool>) -> bool {
+        self.drawn == drawn
             && operandi_core::MeshSlot::same(&self.mesh, &item.mesh)
             && self.elements == item.elements
             && self.subdivision == item.subdivision
@@ -320,20 +328,7 @@ impl SurfaceCache {
         let surface = std::sync::Arc::new(Surface::assemble(scene, |item, matrix| {
             let evaluates = smooth.evaluates(item);
             if own_space(item, matrix) {
-                let of_mesh = shared.entry(item.mesh.shared().addr()).or_default();
-                let part = match of_mesh.iter_mut().find(|p| p.0.fits(item, evaluates)) {
-                    Some(found) => {
-                        found.2 = build;
-                        found.1.clone()
-                    }
-                    None => {
-                        self.part_builds.set(self.part_builds.get() + 1);
-                        let origin = glam::DMat4::IDENTITY;
-                        let part = std::sync::Arc::new(Part::build(item, origin, Some(smooth)));
-                        of_mesh.push((SharedKey::of(item, evaluates), part.clone(), build));
-                        part
-                    }
-                };
+                let part = self.shared_part(&mut shared, item, Some(smooth), build);
                 return (part, Some(Place::at(matrix)));
             }
             let mut had = parts.remove(&item.id).unwrap_or_default();
@@ -370,6 +365,51 @@ impl SurfaceCache {
         entry.insert(0, (picked_items(scene), surface.clone()));
         entry.truncate(KEPT);
         surface
+    }
+}
+
+impl SurfaceCache {
+    /// A big mesh's part in the mesh's own space, from the parts kept
+    /// (`shared`) or built now: with its smooth surface as `smooth` gives
+    /// it, or its cage with none. Marks it used by surface `build`.
+    fn shared_part(
+        &self,
+        shared: &mut std::collections::HashMap<usize, Vec<SharedPart>>,
+        item: &operandi_core::Item,
+        smooth: Option<&crate::subdivision_view::SubdivisionCache>,
+        build: u64,
+    ) -> std::sync::Arc<Part> {
+        let drawn = SharedKey::drawn(item, smooth.map(|s| s.evaluates(item)));
+        let of_mesh = shared.entry(item.mesh.shared().addr()).or_default();
+        if let Some(found) = of_mesh.iter_mut().find(|p| p.0.fits(item, drawn)) {
+            found.2 = build;
+            return found.1.clone();
+        }
+        self.part_builds.set(self.part_builds.get() + 1);
+        let origin = glam::DMat4::IDENTITY;
+        let part = std::sync::Arc::new(Part::build(item, origin, smooth));
+        of_mesh.push((SharedKey::of(item, drawn), part.clone(), build));
+        part
+    }
+
+    /// `scene`'s cage surface: every polygon as modelled, no smooth
+    /// surfaces. Snapping hides targets behind it, and builds one (two,
+    /// with the surface that leaves out what moves) when a drag starts;
+    /// built whole in world space that took 5.8 s with nine items showing
+    /// a 486k-quad mesh (2026-12-02). Big meshes take their shared parts
+    /// (`own_space`), the ones picking already holds for a mesh without
+    /// smooth polygons.
+    pub fn cage(&self, scene: &Scene) -> Surface {
+        let build = self.builds.get();
+        let mut shared = self.shared.borrow_mut();
+        Surface::assemble(scene, |item, matrix| {
+            if own_space(item, matrix) {
+                let part = self.shared_part(&mut shared, item, None, build);
+                (part, Some(Place::at(matrix)))
+            } else {
+                (std::sync::Arc::new(Part::build(item, matrix, None)), None)
+            }
+        })
     }
 }
 
@@ -670,6 +710,9 @@ impl Surface {
     pub fn new(scene: &Scene) -> Self {
         Self::with_smooth(scene, None)
     }
+    /// A surface of `scene` built whole in world space (tests compare the
+    /// kept and shared parts against it).
+    #[cfg(test)]
     pub fn with_smooth(
         scene: &Scene,
         smooth: Option<&crate::subdivision_view::SubdivisionCache>,
@@ -1211,6 +1254,12 @@ mod tests {
         let surface = cache.get(&scene, &Default::default());
         assert_eq!(cache.part_builds(), 2);
         assert_hits_as_in_world_space(&surface, &scene);
+        // Snapping's cage surface takes the same parts (these polygons
+        // have no smooth surface, so their cage is what picking holds):
+        // nothing is built for the three, and it hits as one built whole.
+        let cage = cache.cage(&scene);
+        assert_eq!(cache.part_builds(), 2);
+        assert_hits_as_in_world_space(&cage, &scene);
         // The scene before the move is still kept, and costs nothing either.
         scene.items[1].transform.translation.y = 0.;
         let _ = cache.get(&scene, &Default::default());
