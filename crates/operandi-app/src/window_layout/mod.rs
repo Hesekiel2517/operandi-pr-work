@@ -56,6 +56,9 @@ pub(crate) mod tool_split;
 pub(crate) mod tool_tab_cycle;
 #[cfg(test)]
 pub(crate) mod tool_tab_cycle_tests;
+pub(crate) mod tool_tab_order;
+#[cfg(test)]
+pub(crate) mod tool_tab_order_tests;
 #[cfg(test)]
 pub(crate) mod toolbar_buttons_tests;
 pub(crate) mod toolbar_collapsed;

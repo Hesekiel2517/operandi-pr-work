@@ -132,6 +132,15 @@ with a key or a script, use **operandi.toolbox.buttons** with the mode
 (**compact** or **collapsed**) and the style (**icons**, **both** or
 **text**), for example `operandi.toolbox.buttons compact both`.
 
+### Reorder the tabs
+
+Drag a tab up or down the strip: a line shows where it will go, and it
+moves there when you let go. A click without dragging still opens the
+tab. The order is kept for that tool set (**Model**, **Brush**, …) in
+every layout, and **Ctrl+Tab** steps through the tabs in the new order.
+To go back to the built-in order, right-click any tab and choose
+**Reset Tab Order**.
+
 ### Keep Tool Properties in a panel of its own
 
 If you'd rather have **Tool Properties** somewhere fixed, add it as a

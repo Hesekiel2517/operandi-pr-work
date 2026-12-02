@@ -1221,8 +1221,9 @@ impl Operandi {
     }
 
     pub(crate) fn tool_categories(&self, ui: &Ui) -> CategoryTabs {
-        // The set decides the tabs (Jason, 2026-11-23).
-        let categories = self.layouts.tool_set.tabs();
+        // The set decides the tabs (Jason, 2026-11-23), in the order the
+        // user dragged them to (TMB-41, tool_tab_order.rs).
+        let categories = self.ordered_tabs();
         let entries: Vec<_> = categories
             .into_iter()
             .map(|category| {
@@ -1294,8 +1295,8 @@ impl Operandi {
                 let height = (length + pad).max(floor);
                 let scale = ui.ctx().pixels_per_point();
                 let height = (height * scale).ceil() / scale;
-                let (hit, response) =
-                    ui.allocate_exact_size(vec2(CATEGORY_HIT_WIDTH, height), Sense::click());
+                let (hit, response) = ui
+                    .allocate_exact_size(vec2(CATEGORY_HIT_WIDTH, height), Sense::click_and_drag());
                 // Flush with the panel's outer edge. The active tab reaches the
                 // content edge; the others are set back from it.
                 let left = tabs.right() - CATEGORY_BAND + if active { 0. } else { 3. };
@@ -1336,8 +1337,10 @@ impl Operandi {
                 let text = category_text(ui, label, rect, category_color(active));
                 let ink = text.visual_bounding_rect();
                 ui.painter().add(text);
+                self.tool_tab_drag(ui, category, &response);
                 self.category_response(ui, category, response, hit, rect, ink);
             }
+            self.finish_tool_tab_drag(ui, tabs.x_range());
         });
     }
 
