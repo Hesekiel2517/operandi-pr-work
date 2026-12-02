@@ -5261,3 +5261,10 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - Not while the view draws shadows (an item out of view may cast one into it) or in the Advanced style (displacement moves a surface out of its mesh's box). Smaller items are never left out: they share draw calls, which leaving some out would break up.
 - What is left when everything is in view is the card's vertex work: every triangle carries three corners of its own (unindexed). Indexed drawing or a lighter far-away form would be the next step; not started.
 
+## 2026-12-02 — Faded wire isn't sent to the card (branch faster-wire)
+
+- Measured a frame with nine 486k-quad meshes all in view (19 ms): the pixels cost nothing (the same at a quarter of them), the fill 6 ms, and 9 ms went on wire that Fade Wireframe on Small Polygons had faded to nothing; the card ran every stroke through its vertex stage to find the few to keep.
+- A mesh of 25,000 polygons or more now keeps its wire in clusters of 512 strokes, with the strokes that never fade (sharp edges, open borders, wide or marked ones) listed apart. A view sends a cluster only where a stroke may be long enough on screen to show, elsewhere just the listed ones, and nothing of clusters outside the view. Nine meshes in view: 19 ms to 10 ms a frame (orbit 19.5 to 8.9); the reported model: orbit 22.7 ms to 14.5 ms.
+- Changed on purpose (Jason, 2026-12-02): the fade no longer keeps a mesh's contour line (edges between a polygon facing the eye and one facing away), on any mesh. Finding it is what needed every stroke. Sharp edges and open borders stay.
+- Not used while a placement scales unevenly, or after a drag has moved points until the mesh is next built: everything is sent, as before.
+

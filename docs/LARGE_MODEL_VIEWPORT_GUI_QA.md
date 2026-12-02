@@ -57,3 +57,23 @@ built or sent to the card.
    with no pop at the borders. In a Quad layout each view leaves out its
    own.
 
+## Faded wire (2026-12-02)
+
+Branch `faster-wire`. Fade Wireframe on Small Polygons on (the default),
+a heavy mesh, a shaded style with the wire overlay on.
+
+1. **Far away:** the whole mesh in view shows no fine wire, only its sharp
+   edges and open borders. No thin contour line round it any more (that
+   is the intended change). Window > Frame Time is clearly shorter than
+   before with several heavy meshes in view.
+2. **Zooming in:** the wire fades in smoothly as polygons grow on screen,
+   with no patches of wire popping in or missing: the near part of a big
+   mesh shows wire while its far part doesn't.
+3. **Orbit and pan** with the mesh half out of view: no wire missing at
+   the view's edges.
+4. **Edit it:** drag some points in Vertex mode; the wire stays right
+   during and after the drag.
+5. **Uneven scale:** scale the item on one axis only: the wire still
+   fades and shows as before.
+6. **Fade off:** turn the preference off: every edge draws again.
+
