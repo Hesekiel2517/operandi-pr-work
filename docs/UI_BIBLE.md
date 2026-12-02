@@ -963,7 +963,9 @@ Added 2026-11-14, the maintainer's OK.
   picker). It sits inside the main window, not its own OS window, and has no
   title bar, and never tears off (UIC-187). It closes when the pointer leaves (UIC-62), on Esc, on a click
   outside, or when its key or button is pressed again. One unpinned popover
-  at a time: opening another closes the first. [OP]
+  at a time: opening another closes the first. [OP] Viewport Properties
+  opened with O is centred on the pointer, not hung by its corner near it
+  (the maintainer 2026-12-02, #427 for GitHub #212).
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
