@@ -3199,3 +3199,41 @@ fn floating_panel_tabs_float_out_and_floating_panels_merge() {
     let items = next.dock_slot(Pane::Items).unwrap();
     assert!(next.dock_tile_in_window(items, first, usize::MAX).is_err());
 }
+
+/// GitHub #391 (astnll): the Properties tab dragged out beside the Items
+/// list (no UI build mode, as in the report) becomes a panel of its own
+/// whose header couldn't be dragged again; only Float Panel freed it.
+#[test]
+fn a_panel_docked_beside_another_can_be_moved_again() {
+    use crate::layouts_tests::{data_root, launch};
+    use crate::panel_registry::PanelKind as K;
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    idle(&mut a, &ctx);
+    let i = a.lower_frame.tabs.iter().position(|&k| k == K::Properties);
+    let from = a.lower_frame.rects[i.expect("the Properties tab")].center();
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Left));
+    drag_raw(&mut a, &ctx, from, to, Modifiers::NONE);
+    let key = (a.views.dock_tabs.iter())
+        .find(|(_, slot)| slot.kind == "Properties")
+        .map(|(&key, _)| key)
+        .expect("Properties is a panel of its own");
+    let items = || dock_leaf(&a, Pane::Items);
+    let first = dock_leaf(&a, Pane::DockTab(key));
+    assert!(
+        first.right() <= items().left() + 1.,
+        "{first:?} left of the Items list"
+    );
+    // Again, by its header: below the Items list this time.
+    let inset = toolbox::DOCK_PANEL_INSET;
+    let header = first.min + vec2(inset + 30., inset + 11.);
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Bottom));
+    drag_raw(&mut a, &ctx, header, to, Modifiers::NONE);
+    let second = dock_leaf(&a, Pane::DockTab(key));
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(
+        second.top() >= items.bottom() - 1.,
+        "moved again: {second:?} under {items:?} ({})",
+        a.status
+    );
+}

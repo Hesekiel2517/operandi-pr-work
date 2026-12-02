@@ -162,6 +162,10 @@ onto the floating window and it joins it: the window then shows a tab row
 instead, and you can drag tabs along it, out of it, or right-click one for
 **Float Tab** and **Close Tab**.
 
+A tab docked on its own (let go on a guide arrow) has the same header, and
+you can drag it by that header again at any time: out to float it, onto
+another arrow to dock it somewhere else, or onto a tab row.
+
 To put a floated tab back, drag it by its header (or, in a floating window
 with several, by its tab) onto the tab row it came from, onto any other tab
 row, or onto a guide arrow. You can also right-click its header and choose
