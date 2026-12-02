@@ -400,6 +400,9 @@ const SLIVER: f32 = 0.001;
 
 /// The Tool Properties popover's height at most (Compact).
 const POPOUT_HEIGHT: f32 = 560.;
+/// The popover opens at least as wide as Open's default bar, the width
+/// it had before Open could be narrowed to one icon.
+const POPOUT_OPEN_WIDTH: f32 = OPEN_DEFAULT;
 
 /// The Tool Properties popover's smallest size, and its corner grip.
 const POPOUT_MIN: Vec2 = vec2(180., 140.);
@@ -937,14 +940,19 @@ impl Operandi {
             && let Some([x, y, w, h]) = self.ui_preferences.tool_properties_popover
         {
             self.toolbar.popout_at = Some(pos2(x as f32, y as f32));
-            self.toolbar.popout_size = Some(vec2(w as f32, h as f32).max(POPOUT_MIN));
+            // A size saved while Open could be dragged narrower than its
+            // default (#365) opens at the popover's usual width again.
+            let saved = vec2((w as f32).max(POPOUT_OPEN_WIDTH), h as f32);
+            self.toolbar.popout_size = Some(saved.max(POPOUT_MIN));
         }
         // Its own size (Jason, 2026-11-28): set the first time it shows,
-        // then only its corner grip changes it, never the window.
-        let size = *self
-            .toolbar
-            .popout_size
-            .get_or_insert(vec2(width, column.height().min(POPOUT_HEIGHT)));
+        // then only its corner grip changes it, never the window. Never
+        // narrower than Open's default, whatever width the bar has now:
+        // Open can be dragged down to one icon (Sylvain, 2026-12-02).
+        let size = *self.toolbar.popout_size.get_or_insert(vec2(
+            width.max(POPOUT_OPEN_WIDTH),
+            column.height().min(POPOUT_HEIGHT),
+        ));
         let size = size.min(screen.size() - vec2(16., 16.));
         let at = self
             .toolbar

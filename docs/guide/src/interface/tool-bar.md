@@ -37,9 +37,11 @@ name. You can change how the buttons look in **Compact** and in
    tabs never cover the view's menus, axes or info text.
 4. **Tool Properties**: the active tool's settings. In **Open** they sit
    under the tools. In **Compact** they open as a popover when you pick a
-   tool and stay until you drop the tool. Drag its title strip to move it
-   and its bottom-right corner to resize it; it comes back where and how
-   big you left it, even after a restart. Its circle drops the tool.
+   tool and stay until you drop the tool. It opens at least as wide as the
+   tool bar is in **Open** by default, however narrow the bar is. Drag its
+   title strip to move it and its bottom-right corner to resize it; it
+   comes back where and how big you left it, even after a restart. Its
+   circle drops the tool.
    **Collapsed** uses the same popover.
 
 Stacked buttons (the ones with a small corner mark) work the same in every

@@ -122,6 +122,12 @@ fn a_narrow_open_bar_shows_tool_properties_as_a_popover() {
     assert_eq!(a.toolbar_mode(), ToolbarMode::Open);
     let popout = a.toolbar.popout_rect.expect("Tool Properties pops out");
     assert!(popout.left() >= leaf(&a, Pane::Toolbox).right() - 1.);
+    // As wide as it was before Open could narrow (Sylvain, 2026-12-02),
+    // not as narrow as the bar.
+    assert!(
+        popout.width() >= crate::toolbar_mode::OPEN_DEFAULT - 0.5,
+        "{popout:?}"
+    );
 }
 
 #[test]
