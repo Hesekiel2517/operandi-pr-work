@@ -32,6 +32,8 @@
 use crate::mesh_stack::{MeshOp, OpKind};
 use crate::mesh_stack_editor::OpRef;
 use crate::meshop_tool_pipe::FALLOFF_ID;
+/// A new falloff group's name (MSS-80).
+pub use crate::meshops::meshop_falloff_groups::FALLOFF_GROUP_LABEL;
 use crate::{
     CylinderFalloff, Editor, Falloff, Item, LinearFalloff, Mesh, RadialFalloff, Result, Scene,
     ShapeWeights,

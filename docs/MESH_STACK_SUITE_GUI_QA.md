@@ -171,3 +171,11 @@ Stack tab in front.
     leaves the original alone. Delete the Bevel step: its group and what
     it held are gone from Existing. Ctrl+Z brings them back.
 13. Save, reopen: rows, groups and sharing are as they were.
+14. Falloff groups: on a Push step, (Add Falloff) > New > **Falloff
+    Group**. Its row has an open arrow with its own (Add Falloff). Add a
+    Linear and a Radial falloff into it: the push follows both blended.
+    Turn the group row's Invert on: the weight flips. Click a row inside
+    the group: the **Group Row** section shows its Enable / Invert /
+    Blend; **Select Falloff Item** lets you drag its shape.
+15. Delete one falloff item that's inside a group (Items list, Delete):
+    its row leaves the group, and Ctrl+Z brings both back.

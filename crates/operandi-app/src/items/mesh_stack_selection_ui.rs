@@ -43,6 +43,13 @@ pub(crate) struct StackInputs {
     pub(crate) group_row: Option<(u64, usize)>,
     /// The group the Add Selection browser adds to, instead of the op.
     pub(crate) add_in_group: Option<u64>,
+    /// Falloff groups folded away in the list (MSS-82;
+    /// mesh_stack_falloff_groups_ui.rs). Open by default.
+    pub(crate) closed_falloff_groups: std::collections::HashSet<u64>,
+    /// The falloff row picked inside a falloff group, as (group, falloff).
+    pub(crate) falloff_group_row: Option<(u64, u64)>,
+    /// The falloff group the Add Falloff browser adds to, instead of the op.
+    pub(crate) add_falloff_in_group: Option<u64>,
 }
 
 /// The Add browser for an op's Selection input.

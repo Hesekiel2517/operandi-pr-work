@@ -42,6 +42,11 @@ pub(crate) enum OpKey {
     GroupSel(u64, u64, u64, usize),
     /// A group's own dimmed (Add Selection) row, as (item, op, group item).
     AddGroupSel(u64, u64, u64),
+    /// A falloff inside a falloff group (MSS-82), as (item, op, group,
+    /// falloff item).
+    GroupFalloff(u64, u64, u64, u64),
+    /// A falloff group's own dimmed (Add Falloff) row, as (item, op, group).
+    AddGroupFalloff(u64, u64, u64),
 }
 
 /// The ghost of the full result in Edit Base Mesh (MO-26/27). Provisional
@@ -982,12 +987,16 @@ enum MenuPick {
     Unlink(OpRef, u64),
     RemoveSel(OpRef, usize),
     RemoveGroupSel(OpRef, u64, usize),
+    RemoveGroupFalloff(OpRef, u64, u64),
 }
 impl TreeHooks<OpKey> for Hooks {
     fn has_row_menu(&self, key: OpKey) -> bool {
         !matches!(
             key,
-            OpKey::AddFalloff(..) | OpKey::AddSel(..) | OpKey::AddGroupSel(..)
+            OpKey::AddFalloff(..)
+                | OpKey::AddSel(..)
+                | OpKey::AddGroupSel(..)
+                | OpKey::AddGroupFalloff(..)
         )
     }
     fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
@@ -1002,7 +1011,18 @@ impl TreeHooks<OpKey> for Hooks {
                     ui.close();
                 }
             }
-            OpKey::Chain(..) | OpKey::AddFalloff(..) => {
+            OpKey::GroupFalloff(item, op, group, falloff) => {
+                if ui
+                    .button("Remove From Group")
+                    .on_hover_text("Unlink this falloff from its group; the falloff item stays")
+                    .clicked()
+                {
+                    let r = OpRef { item, op };
+                    self.picked = Some(MenuPick::RemoveGroupFalloff(r, group, falloff));
+                    ui.close();
+                }
+            }
+            OpKey::Chain(..) | OpKey::AddFalloff(..) | OpKey::AddGroupFalloff(..) => {
                 ui.weak("Pick (Add Falloff) to add a falloff");
             }
             OpKey::Sel(item, op, n) => {
@@ -1254,6 +1274,9 @@ impl Operandi {
             }
             Some(MenuPick::RemoveSel(op, n)) => self.remove_selection_row(op, n),
             Some(MenuPick::RemoveGroupSel(op, group, n)) => self.remove_group_row(op, group, n),
+            Some(MenuPick::RemoveGroupFalloff(op, group, f)) => {
+                self.remove_group_falloff(op, group, f);
+            }
             None => {}
         }
     }
@@ -1266,7 +1289,7 @@ impl Operandi {
         ops: &[operandi_core::mesh_stack::MeshOp],
     ) {
         // MSS-82: group rows and arrows.
-        if self.selection_group_event(ui, &event) {
+        if self.selection_group_event(ui, &event) || self.falloff_group_event(ui, &event) {
             return;
         }
         match event {
@@ -1342,8 +1365,12 @@ impl Operandi {
                 self.pick_group_row(OpRef { item, op }, group, n);
                 return;
             }
+            OpKey::GroupFalloff(item, op, group, falloff) => {
+                self.pick_group_falloff(OpRef { item, op }, group, falloff);
+                return;
+            }
             // Handled with the group events.
-            OpKey::AddGroupSel(..) => return,
+            OpKey::AddGroupSel(..) | OpKey::AddGroupFalloff(..) => return,
             OpKey::AddSel(item, op) => {
                 let at = ui
                     .ctx()

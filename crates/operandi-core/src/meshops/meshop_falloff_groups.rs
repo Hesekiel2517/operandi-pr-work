@@ -61,6 +61,16 @@ impl crate::Editor {
         self.require_idle()?;
         self.chain_mut(op)?;
         let before = self.scene.clone();
+        let id = self.new_falloff_group(op)?;
+        let chain = self.chain_mut(op)?;
+        chain.push(new_row(chain, id));
+        self.record(format!("Add {FALLOFF_GROUP_LABEL}"), before);
+        Ok(())
+    }
+
+    /// A new, empty falloff group item placed at `op`'s mesh, linked
+    /// nowhere yet. Returns its id.
+    fn new_falloff_group(&mut self, op: OpRef) -> Result<u64> {
         let layers = crate::ShapeWeights::new(
             crate::meshop_tool_chain::FalloffKind::Linear.fitted(&Default::default()),
             Vec::new(),
@@ -76,10 +86,7 @@ impl crate::Editor {
         if let Some(item) = self.scene.item_mut(id) {
             item.name = name;
         }
-        let chain = self.chain_mut(op)?;
-        chain.push(new_row(chain, id));
-        self.record(format!("Add {FALLOFF_GROUP_LABEL}"), before);
-        Ok(())
+        Ok(id)
     }
 
     /// FalloffEdit::InGroup: `edit` on group `group`'s rows, through op
@@ -159,9 +166,12 @@ impl crate::Editor {
                 rows.insert(to, row);
                 "Move Falloff".into()
             }
-            FalloffEdit::Set { .. }
-            | FalloffEdit::AddGroup { .. }
-            | FalloffEdit::InGroup { .. } => {
+            FalloffEdit::AddGroup { .. } => {
+                let id = self.new_falloff_group(op)?;
+                rows.push(new_row(&rows, id));
+                format!("Add {FALLOFF_GROUP_LABEL}")
+            }
+            FalloffEdit::Set { .. } | FalloffEdit::InGroup { .. } => {
                 return Err(NESTED_EDIT.into());
             }
         };
