@@ -28,7 +28,6 @@
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 222 crates/operandi-app/src/graphics/gpu.rs new
-151 crates/operandi-app/src/graphics/gpu.rs shadow_pipeline
 171 crates/operandi-app/src/graphics/gpu.rs sync_resident
 230 crates/operandi-app/src/graphics/gpu_scene.rs face
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
