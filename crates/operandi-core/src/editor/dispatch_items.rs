@@ -627,6 +627,8 @@ impl Editor {
                     self.scene.delete_items(&[id], Default::default())?;
                 } else {
                     self.scene.items.retain(|i| i.id != id);
+                    // MSF-23: ops and falloff groups drop links to it.
+                    self.scene.drop_falloff_links();
                     self.scene.select_item(None);
                 }
                 self.scene.drop_environment_locators(&locators);

@@ -61,6 +61,12 @@ pub struct OpRow {
 pub const DIRECT_EDIT_REFUSED: &str =
     "This mesh has a Mesh Stack: use Edit Base Mesh to edit its Base Mesh, or Freeze the stack";
 
+/// Group edits name the group itself, never a group inside it.
+pub(crate) const NESTED_GROUP_EDIT: &str = "A group's rows are edited through that group";
+/// Why a group can't take a row (MSS-81).
+pub(crate) const GROUP_LOOP: &str =
+    "A selection group can't hold itself, directly or through another group";
+
 /// One change to an op's selection ops.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelOpEdit {
@@ -74,6 +80,9 @@ pub enum SelOpEdit {
     /// Move the `n`th to position `to` (bottom = 0); the order matters for
     /// Subtract and Multiply (#19).
     Move(usize, usize),
+    /// The same edit on selection group `id`'s own rows (MSS-80..82),
+    /// made through the op it shows under. Not nested.
+    InGroup(u64, Box<SelOpEdit>),
 }
 
 impl Editor {
@@ -104,13 +113,13 @@ impl Editor {
         picked.dedup();
         Some((picked, element.count(mesh) as u32))
     }
-    fn stack_item(&self, item: u64) -> Result<&crate::Item> {
+    pub(crate) fn stack_item(&self, item: u64) -> Result<&crate::Item> {
         self.scene
             .item(item)
             .filter(|i| i.takes_mesh_stack())
             .ok_or_else(|| "That mesh item doesn't exist".to_string())
     }
-    fn op_index(&self, r: OpRef) -> Result<usize> {
+    pub(crate) fn op_index(&self, r: OpRef) -> Result<usize> {
         self.stack_item(r.item)?
             .mesh_stack
             .as_ref()
@@ -519,6 +528,9 @@ impl Editor {
     /// (MSS-22). A Select by Previous Operation must name an op lower in
     /// the same stack (PG-02).
     pub(crate) fn meshop_selop(&mut self, r: OpRef, edit: SelOpEdit) -> Result<()> {
+        if let SelOpEdit::InGroup(group, inner) = edit {
+            return self.meshop_group_selop(r, group, *inner);
+        }
         self.require_idle()?;
         let i = self.op_index(r)?;
         let stack = self
@@ -544,7 +556,7 @@ impl Editor {
                     *falloff = self.primitive_weights();
                 }
                 let label = format!("Add {}", s.kind.label());
-                let id = self.scene.selection_items.add(s.kind.clone());
+                let id = self.scene.selection_items.add(s.kind.clone().stored());
                 self.stack_mut(r.item).ops[i]
                     .selection
                     .push(SelLink::with_settings(id, &s));
@@ -572,6 +584,11 @@ impl Editor {
                 if current == s {
                     return Ok(());
                 }
+                if let SelKind::Group { rows, .. } = &s.kind
+                    && self.scene.selection_items.would_loop(link.item, rows)
+                {
+                    return Err(GROUP_LOOP.into());
+                }
                 // The kind check for every op sharing the item.
                 if link.legacy.is_none() {
                     for user in self.scene.selection_item_users(link.item) {
@@ -591,11 +608,11 @@ impl Editor {
                 link.blend = s.blend;
                 link.convert = s.convert;
                 match link.legacy.as_deref_mut() {
-                    Some(k) => *k = s.kind,
+                    Some(k) => *k = s.kind.stored(),
                     None => {
                         let id = link.item;
                         if let Some(item) = self.scene.selection_items.get_mut(id) {
-                            item.kind = s.kind;
+                            item.kind = s.kind.stored();
                         }
                     }
                 }
@@ -608,6 +625,7 @@ impl Editor {
                 self.stack_mut(r.item).ops[i].selection.remove(n);
                 "Remove Selection Operation".into()
             }
+            SelOpEdit::InGroup(..) => return Err(NESTED_GROUP_EDIT.into()),
             SelOpEdit::Move(n, to) => {
                 if n >= rows || to >= rows {
                     return Err(missing());

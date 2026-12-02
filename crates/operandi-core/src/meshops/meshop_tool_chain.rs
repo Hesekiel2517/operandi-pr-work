@@ -32,6 +32,8 @@
 use crate::mesh_stack::{MeshOp, OpKind};
 use crate::mesh_stack_editor::OpRef;
 use crate::meshop_tool_pipe::FALLOFF_ID;
+/// A new falloff group's name (MSS-80).
+pub use crate::meshops::meshop_falloff_groups::FALLOFF_GROUP_LABEL;
 use crate::{
     CylinderFalloff, Editor, Falloff, Item, LinearFalloff, Mesh, RadialFalloff, Result, Scene,
     ShapeWeights,
@@ -45,6 +47,10 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct FalloffItem {
     pub layers: ShapeWeights,
+    /// A falloff group's rows (MSS-80/81, meshop_falloff_groups.rs),
+    /// bottom first; its `layers` are then unused. `None` for a falloff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Vec<ChainLink>>,
 }
 
 /// The kinds of falloff an op's Tool Chain offers (Add Tool Chain).
@@ -386,6 +392,26 @@ pub struct ChainFalloff {
     pub layers: ShapeWeights,
     /// The reading mesh's own space → the falloff item's own space.
     pub to_falloff: DMat4,
+    /// A group's rows that are on, resolved the same way (MSS-80); its
+    /// `layers` and `to_falloff` are then unused. Empty for a falloff.
+    pub group: Vec<ChainFalloff>,
+}
+impl ChainFalloff {
+    /// This row's weight at a point of the mesh's own space, before its
+    /// own Invert and Blend: a falloff's, or its group's rows blended
+    /// ([`blend_rows`]).
+    fn weight(&self) -> Weight<'_> {
+        if self.group.is_empty() {
+            let w = self.layers.weigher(DMat4::IDENTITY);
+            let to = self.to_falloff;
+            return Box::new(move |p| w(to.transform_point3(p)));
+        }
+        let each: Vec<(&ChainFalloff, Weight<'_>)> =
+            self.group.iter().map(|f| (f, f.weight())).collect();
+        Box::new(move |p| {
+            blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(0.)
+        })
+    }
 }
 
 /// The weight of `rows` (bottom first) at a point, as `weigh` gives each
@@ -434,26 +460,20 @@ impl ToolChain {
     /// The chain's weight at a point of the mesh's own space
     /// ([`blend_rows`]). 0 everywhere with no falloff.
     pub fn weigher(&self) -> impl Fn(DVec3) -> f64 + '_ {
-        let each: Vec<(&ChainFalloff, Weight<'_>)> = self
-            .falloffs
-            .iter()
-            .map(|f| {
-                let w: Weight<'_> = Box::new(f.layers.weigher(DMat4::IDENTITY));
-                (f, w)
-            })
-            .collect();
-        move |p| {
-            blend_rows(
-                &each,
-                |(f, w)| w(f.to_falloff.transform_point3(p)),
-                |(f, _)| (f.blend, f.invert),
-            )
-            .unwrap_or(0.)
-        }
+        let each: Vec<(&ChainFalloff, Weight<'_>)> =
+            self.falloffs.iter().map(|f| (f, f.weight())).collect();
+        move |p| blend_rows(&each, |(_, w)| w(p), |(f, _)| (f.blend, f.invert)).unwrap_or(0.)
     }
     /// Checks every falloff's layers.
     pub fn validate(&self) -> Result<()> {
-        self.falloffs.iter().try_for_each(|f| f.layers.validate())
+        fn check(f: &ChainFalloff) -> Result<()> {
+            if f.group.is_empty() {
+                f.layers.validate()
+            } else {
+                f.group.iter().try_for_each(check)
+            }
+        }
+        self.falloffs.iter().try_for_each(check)
     }
     /// Weighs an op's result: each point of `out` that `input` had moves
     /// only by the weight at its old place. `None` when it applied (or
@@ -493,30 +513,66 @@ pub fn resolve(scene: &Scene, reading: u64, links: &[ChainLink]) -> ToolChain {
         return out;
     }
     let mesh_world = scene.world_matrix(reading).unwrap_or(DMat4::IDENTITY);
+    out.falloffs = resolve_rows(scene, mesh_world, links, 0, &mut out.missing);
+    out
+}
+
+/// `links`' rows that are on, resolved (groups too, at most
+/// [`MAX_FALLOFF_GROUP_DEPTH`] deep); `missing` counts rows naming no
+/// falloff. A group with no row on is left out (MSS-82).
+fn resolve_rows(
+    scene: &Scene,
+    mesh_world: DMat4,
+    links: &[ChainLink],
+    depth: usize,
+    missing: &mut usize,
+) -> Vec<ChainFalloff> {
+    let mut out = Vec::new();
     for link in links.iter().filter(|l| l.enable) {
         let id = link.falloff;
         let Some(f) = scene.item(id).and_then(|i| i.falloff.as_deref()) else {
-            out.missing += 1;
+            *missing += 1;
             continue;
         };
+        if let Some(rows) = &f.group {
+            if depth >= MAX_FALLOFF_GROUP_DEPTH {
+                continue;
+            }
+            let group = resolve_rows(scene, mesh_world, rows, depth + 1, missing);
+            if !group.is_empty() {
+                out.push(ChainFalloff {
+                    item: id,
+                    blend: link.blend,
+                    invert: link.invert,
+                    layers: f.layers.clone(),
+                    to_falloff: DMat4::IDENTITY,
+                    group,
+                });
+            }
+            continue;
+        }
         let Ok(world) = scene.world_matrix(id) else {
-            out.missing += 1;
+            *missing += 1;
             continue;
         };
         if world.determinant().abs() < 1e-18 {
             // A falloff scaled to nothing weighs nothing.
             continue;
         }
-        out.falloffs.push(ChainFalloff {
+        out.push(ChainFalloff {
             item: id,
             blend: link.blend,
             invert: link.invert,
             layers: f.layers.clone(),
             to_falloff: world.inverse() * mesh_world,
+            group: Vec::new(),
         });
     }
     out
 }
+
+/// How deep falloff groups are read (MSS-81); deeper rows are left out.
+pub const MAX_FALLOFF_GROUP_DEPTH: usize = 16;
 
 impl Item {
     /// A falloff item (`Item::falloff`).
@@ -566,7 +622,10 @@ impl Scene {
             kit: None,
             instance_of: None,
             replicator: None,
-            falloff: Some(Box::new(FalloffItem { layers })),
+            falloff: Some(Box::new(FalloffItem {
+                layers,
+                group: None,
+            })),
             multires: None,
             usd_origin: None,
             reference: None,
@@ -585,6 +644,10 @@ impl Scene {
         for item in &mut self.items {
             for op in item.mesh_stack.iter_mut().flat_map(|s| &mut s.ops) {
                 op.falloffs.retain(|l| falloffs.contains(&l.falloff));
+            }
+            // A group's rows too (MSS-81).
+            if let Some(rows) = item.falloff.as_mut().and_then(|f| f.group.as_mut()) {
+                rows.retain(|l| falloffs.contains(&l.falloff));
             }
         }
     }
@@ -694,11 +757,21 @@ pub enum FalloffEdit {
         falloff: u64,
         position: usize,
     },
+    /// A new, empty falloff group as a new row on top (MSS-80).
+    AddGroup { op: OpRef },
+    /// `edit` (Add, Link, Unlink, SetRow or Move; its own `op` is
+    /// ignored) on group `group`'s rows instead of op `op`'s, made
+    /// through `op`, which shows the group (MSS-80..82).
+    InGroup {
+        op: OpRef,
+        group: u64,
+        edit: Box<FalloffEdit>,
+    },
 }
 
 /// F-6: a new row's Blend. Rows go on top, so a row is the bottom one only
 /// when the op has none yet.
-fn new_row(chain: &[ChainLink], falloff: u64) -> ChainLink {
+pub(crate) fn new_row(chain: &[ChainLink], falloff: u64) -> ChainLink {
     ChainLink::with_blend(
         falloff,
         if chain.is_empty() {
@@ -711,7 +784,7 @@ fn new_row(chain: &[ChainLink], falloff: u64) -> ChainLink {
 
 impl Editor {
     /// The Tool Chain of `r`, for editing; refuses ops without one.
-    fn chain_mut(&mut self, r: OpRef) -> Result<&mut Vec<ChainLink>> {
+    pub(crate) fn chain_mut(&mut self, r: OpRef) -> Result<&mut Vec<ChainLink>> {
         let op = self
             .scene
             .item_mut(r.item)
@@ -727,6 +800,13 @@ impl Editor {
     }
 
     pub(crate) fn meshop_falloff(&mut self, edit: FalloffEdit) -> Result<()> {
+        match edit {
+            FalloffEdit::AddGroup { op } => return self.meshop_add_falloff_group(op),
+            FalloffEdit::InGroup { op, group, edit } => {
+                return self.meshop_falloff_in_group(op, group, *edit);
+            }
+            _ => {}
+        }
         self.require_idle()?;
         let before = self.scene.clone();
         let label = match edit {
@@ -827,6 +907,9 @@ impl Editor {
                 let row = chain.remove(from);
                 chain.insert(position, row);
                 "Move Falloff".into()
+            }
+            FalloffEdit::AddGroup { .. } | FalloffEdit::InGroup { .. } => {
+                return Err(crate::meshops::meshop_falloff_groups::NESTED_EDIT.into());
             }
         };
         self.record(label, before);

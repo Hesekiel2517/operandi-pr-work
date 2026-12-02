@@ -151,6 +151,30 @@ with the ones below it by its **Blend Mode**. For **Subtract** and
 list to move it. Scripts use `selop.edit index:<n> position:<m>`, where
 `0` is the bottom row.
 
+## Groups
+
+To combine some selections before they meet the rest, put them in a
+group. Pick **(Add Selection)**, then **New > Selection Group**. The
+group's row has an arrow. Under it are its own rows and its own
+**(Add Selection)** row. The rows in a group combine bottom first, the
+same way an op's rows do. The result then blends in as one row, using
+the group row's own **Enable**, **Invert**, **Blend Mode** and
+**Convert From**. A group with no rows, or with every row off, is
+skipped.
+
+Groups can hold groups. You can share a group from **Existing**, like
+any other selection. A group can't hold itself, either directly or
+through another group. Click a row inside a group to see its settings
+in the **Group Row** section of the tab. Drag rows to reorder them
+within their group.
+
+## In the Items list
+
+Selections don't get rows of their own in the Items list. A mesh whose
+steps use them has a **Stack Helpers** row instead. It lists groups
+too, each followed by what it holds. See the
+[Items list](items-list.md).
+
 ## Related
 
 - [Properties panel](properties.md)

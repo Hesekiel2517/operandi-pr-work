@@ -16,7 +16,7 @@ use crate::tree_list::{Cell, DropAt, RowIcon, TreeRow};
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack_editor::{OpRef, OpRow, SelOpEdit};
-use operandi_core::meshop_selection::{Blend, SelKind, SelOp};
+use operandi_core::meshop_selection::{Blend, GROUP_LABEL, SelKind, SelOp};
 use operandi_core::meshop_selection_items::SelLink;
 use operandi_core::meshop_types::SelElement;
 
@@ -32,6 +32,24 @@ pub(crate) struct StackInputs {
     /// The selection row picked in the list, as (op, row; bottom = 0),
     /// whose tab Properties shows (MSS-03).
     pub(crate) selection: Option<(OpRef, usize)>,
+    /// Meshes whose Stack Helpers row is open in the Items list (MSS-51;
+    /// mesh_stack_helpers_ui.rs).
+    pub(crate) open_helpers: std::collections::HashSet<u64>,
+    /// Selection groups whose rows are folded away in the list (MSS-82;
+    /// mesh_stack_selection_groups_ui.rs). Open by default.
+    pub(crate) closed_groups: std::collections::HashSet<u64>,
+    /// The row picked inside a group, as (group item, row; bottom = 0),
+    /// shown on the tab of the op's row that holds the group.
+    pub(crate) group_row: Option<(u64, usize)>,
+    /// The group the Add Selection browser adds to, instead of the op.
+    pub(crate) add_in_group: Option<u64>,
+    /// Falloff groups folded away in the list (MSS-82;
+    /// mesh_stack_falloff_groups_ui.rs). Open by default.
+    pub(crate) closed_falloff_groups: std::collections::HashSet<u64>,
+    /// The falloff row picked inside a falloff group, as (group, falloff).
+    pub(crate) falloff_group_row: Option<(u64, u64)>,
+    /// The falloff group the Add Falloff browser adds to, instead of the op.
+    pub(crate) add_falloff_in_group: Option<u64>,
 }
 
 /// The Add browser for an op's Selection input.
@@ -58,6 +76,13 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
             icon,
         })
         .collect();
+    // MSS-80: a group, after the selection types.
+    entries.push(crate::add_browser::Entry {
+        id: format!("new:{GROUP_LABEL}"),
+        label: GROUP_LABEL.into(),
+        folder: vec!["New".into()],
+        icon: Some(crate::icons::Icon::TreeGroup),
+    });
     entries.extend(
         scene
             .selection_items
@@ -79,6 +104,12 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
 
 /// The edit an Add browser pick makes.
 pub(crate) fn picked_selection(id: &str) -> Option<SelOpEdit> {
+    if id.strip_prefix("new:") == Some(GROUP_LABEL) {
+        return Some(SelOpEdit::Add(SelOp::new(SelKind::Group {
+            rows: Vec::new(),
+            resolved: Vec::new(),
+        })));
+    }
     if let Some(label) = id.strip_prefix("new:") {
         let (_, kind) = SelKind::menu().into_iter().find(|(l, _)| *l == label)?;
         return Some(SelOpEdit::Add(SelOp::new(kind)));
@@ -103,7 +134,10 @@ fn row_summary(link: &SelLink) -> String {
 
 /// `op`'s rows as (tab name, row), bottom first. A tab is named after its
 /// selection item; an item linked twice gets "(2)" on its second tab.
-fn tab_names(scene: &operandi_core::Scene, op: &operandi_core::mesh_stack::MeshOp) -> Vec<String> {
+pub(crate) fn tab_names(
+    scene: &operandi_core::Scene,
+    op: &operandi_core::mesh_stack::MeshOp,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for link in &op.selection {
         let base = scene
@@ -171,36 +205,12 @@ impl Operandi {
             });
         // Top to bottom as they stack: the last row is evaluated first.
         for (n, link) in op.selection.iter().enumerate().rev() {
-            let users = scene.selection_item_users(link.item).len();
-            // MSS-21: a small note on a shared item's row.
-            let name = if users > 1 {
-                format!("{} · shared by {users}", names[n])
-            } else {
-                names[n].clone()
-            };
-            let mut row = TreeRow::new(OpKey::Sel(item, op.id, n), 2, name, 2);
-            row.icon = icon;
-            row.fixed = true;
-            row.draggable = true;
-            // MSS-10: the row's Enable, as an op row's eye (UIC-01).
-            row.cells[0] = Cell::Toggle {
-                on: link.enable,
-                tip: "On or off · off skips this selection".into(),
-                dimmed: false,
-            };
-            row.style.dimmed = !link.enable;
-            row.selected = if row_picked && self.mesh_stack_toggled.selection == Some((r, n)) {
-                tree_list::Selected::Primary
-            } else {
-                tree_list::Selected::No
-            };
-            let summary = row_summary(link);
-            row.tip = Some(if users > 1 {
-                format!("{summary} · Shared: {users} operations use this selection")
-            } else {
-                format!("{summary} · Its settings are on its own tab in Properties")
-            });
-            rows.push(row);
+            let key = OpKey::Sel(item, op.id, n);
+            let picked = row_picked
+                && self.mesh_stack_toggled.selection == Some((r, n))
+                && self.mesh_stack_toggled.group_row.is_none();
+            rows.push(self.link_row(key, 2, names[n].clone(), link, picked));
+            self.group_rows(r, link.item, 3, rows);
         }
         let mut add = TreeRow::new(OpKey::AddSel(item, op.id), 2, ADD_SELECTION_ROW, 2);
         add.style.dimmed = true;
@@ -208,6 +218,57 @@ impl Operandi {
         add.tip =
             Some("Add a selection on top: a new one, or one already in the scene to share".into());
         rows.push(add);
+    }
+
+    /// One selection row of the list (an op's or a group's), as `key` at
+    /// `depth`: its eye is the row's Enable (MSS-10, UIC-01), and a shared
+    /// item says so (MSS-21). A group's row has a disclosure arrow.
+    pub(crate) fn link_row(
+        &self,
+        key: OpKey,
+        depth: usize,
+        name: String,
+        link: &SelLink,
+        picked: bool,
+    ) -> TreeRow<OpKey> {
+        let scene = &self.editor.scene;
+        let users = scene.selection_item_users(link.item).len();
+        let group = scene
+            .selection_items
+            .get(link.item)
+            .is_some_and(|i| matches!(i.kind, SelKind::Group { .. }));
+        let name = if users > 1 {
+            format!("{name} · shared by {users}")
+        } else {
+            name
+        };
+        let mut row = TreeRow::new(key, depth, name, 2);
+        row.icon = RowIcon::Icon(if group {
+            crate::icons::Icon::TreeGroup
+        } else {
+            crate::icons::Icon::TagSelectionSet
+        });
+        row.disclosure = group.then(|| !self.mesh_stack_toggled.closed_groups.contains(&link.item));
+        row.fixed = true;
+        row.draggable = true;
+        row.cells[0] = Cell::Toggle {
+            on: link.enable,
+            tip: "On or off · off skips this selection".into(),
+            dimmed: false,
+        };
+        row.style.dimmed = !link.enable;
+        row.selected = if picked {
+            tree_list::Selected::Primary
+        } else {
+            tree_list::Selected::No
+        };
+        let summary = row_summary(link);
+        row.tip = Some(if users > 1 {
+            format!("{summary} · Shared: {users} operations use this selection")
+        } else {
+            format!("{summary} · Its settings are on its own tab in Properties")
+        });
+        row
     }
 
     /// Whether an op row shows its inputs (Selection and Falloffs): open
@@ -230,6 +291,7 @@ impl Operandi {
     /// Opens the Add Selection browser for `op` at `rect`.
     pub(crate) fn open_add_selection(&mut self, op: OpRef, rect: egui::Rect) {
         self.mesh_stack_toggled.add_selection_target = Some(op);
+        self.mesh_stack_toggled.add_in_group = None;
         let entry = self
             .add_browsers
             .entry(ADD_SELECTION)
@@ -246,6 +308,10 @@ impl Operandi {
             && let Some(op) = self.mesh_stack_toggled.add_selection_target
             && let Some(edit) = picked_selection(&id)
         {
+            if let Some(group) = self.mesh_stack_toggled.add_in_group {
+                self.add_to_group(op, group, edit);
+                return;
+            }
             self.run(Command::MeshOpSelOp { op, edit });
             if let Some(n) = self
                 .stack_op(op)
@@ -263,6 +329,7 @@ impl Operandi {
             op: Some(op.op),
         })));
         self.mesh_stack_toggled.selection = Some((op, n));
+        self.mesh_stack_toggled.group_row = None;
         self.mesh_stack_falloff = None;
         if let Some((name, _)) = self.op_selection_tabs().into_iter().find(|(_, m)| *m == n) {
             self.properties_tab = name;
@@ -434,30 +501,36 @@ impl Operandi {
                 );
             });
         });
+        let top = link.item;
         if remove {
             self.remove_selection_row(op, n);
+            return;
         } else if next != current {
-            // One undo step per drag (SAFE-13), as the op's own fields.
-            let dragging = ui.input(|i| i.pointer.any_down());
-            let gesture = match self.mesh_stack_gesture {
-                Some(g) if dragging => g,
-                _ => crate::colour_field::next_gesture(),
-            };
-            self.mesh_stack_gesture = dragging.then_some(gesture);
-            let previous = self.editor.history.undo_fold.replace(gesture);
-            self.run(Command::MeshOpSelOp {
-                op,
-                edit: SelOpEdit::Set(n, next),
-            });
-            self.editor.history.undo_fold = previous;
+            self.run_folded(ui, op, SelOpEdit::Set(n, next));
         }
+        // MSS-82: a row picked inside this row's group.
+        self.group_row_section(ui, op, top);
+    }
+
+    /// Runs a selection edit from a Properties field: one undo step per
+    /// drag (SAFE-13), as the op's own fields.
+    pub(crate) fn run_folded(&mut self, ui: &egui::Ui, op: OpRef, edit: SelOpEdit) {
+        let dragging = ui.input(|i| i.pointer.any_down());
+        let gesture = match self.mesh_stack_gesture {
+            Some(g) if dragging => g,
+            _ => crate::colour_field::next_gesture(),
+        };
+        self.mesh_stack_gesture = dragging.then_some(gesture);
+        let previous = self.editor.history.undo_fold.replace(gesture);
+        self.run(Command::MeshOpSelOp { op, edit });
+        self.editor.history.undo_fold = previous;
     }
 }
 
 /// A selection row's own settings (MSS-10, MSS-14): Enable, then Invert
 /// and Blend Mode, greyed in place with their reason while it's off
 /// (UIC-92/117).
-fn row_settings(ui: &mut egui::Ui, s: &mut SelOp) {
+pub(crate) fn row_settings(ui: &mut egui::Ui, s: &mut SelOp) {
     use crate::form::rows;
     rows::check_d(
         ui,

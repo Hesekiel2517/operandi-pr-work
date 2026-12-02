@@ -3483,7 +3483,10 @@ fn shown(group: LookGroup) -> Option<usize> {
 /// Bytes per fill corner (`fill_bytes`).
 const FILL_STRIDE: u64 = 52;
 /// Bytes per stroke corner (`edge_bytes`) and per dot corner (`dot_bytes`).
-const EDGE_STRIDE: u64 = 60;
+const EDGE_STRIDE: u64 = 40;
+/// A stroke's width is stored in this many steps a point, in a byte (the
+/// widths in use are whole and half points, the widest a few points).
+const STROKE_WIDTH_STEPS: f32 = 16.;
 const DOT_STRIDE: u64 = 28;
 /// A fill corner's attributes: position, normal, colour, vertex-map colour,
 /// the UVs a material program reads, its instance, then the two tints.
@@ -3630,19 +3633,26 @@ fn fill_vertex(v: &crate::gpu_scene::WorldVertex, b: &mut Bytes) {
     b.put(&v.tint.distortion);
 }
 
-/// 60 bytes per stroke corner: both ends, (end, side, width), RGBA8, uses,
-/// then the two sides' normals as 16-bit signed normalized numbers (the
-/// first with the never-fade flag as its fourth).
+/// 40 bytes per stroke corner: both ends; a byte each for the end, the
+/// side, the uses and the width (`STROKE_WIDTH_STEPS`); RGBA8; then the
+/// two sides' normals as 8-bit signed normalized numbers (the first with
+/// the never-fade flag as its fourth). The wire is most of what a mesh
+/// takes on the card (420 MB of 570 for 486k quads at 60 bytes a corner,
+/// 2026-12-02); the normals only decide which edges a fade keeps.
 fn edge_bytes(vertices: &[crate::gpu_scene::EdgeVertex]) -> Vec<u8> {
     pack(vertices, EDGE_STRIDE, edge_vertex)
 }
 fn edge_vertex(v: &crate::gpu_scene::EdgeVertex, b: &mut Bytes) {
-    let snorm = |x: f32| ((x.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes();
+    let snorm = |x: f32| ((x.clamp(-1., 1.) * 127.).round() as i8).to_le_bytes();
     b.f32s(&v.a);
     b.f32s(&v.b);
-    b.f32s(&[v.end, v.side, v.width]);
+    b.put(&[
+        u8::from(v.end > 0.5),
+        u8::from(v.side > 0.),
+        v.uses.round().clamp(0., 255.) as u8,
+        (v.width * STROKE_WIDTH_STEPS).round().clamp(0., 255.) as u8,
+    ]);
     b.put(&v.color.to_array());
-    b.put(&v.uses.to_le_bytes());
     let [n1, n2] = v.sides;
     for x in n1
         .into_iter()
@@ -4068,6 +4078,13 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
 }
 // A whole selected item's wire drawn as its selection highlight (gpu.rs
 // Selected): the selection colour at the highlight width.
+// A stroke corner's packed bytes (`edge_vertex`): which end of the edge
+// (0 or 1), which side (0 for -1, 1 for +1), how many polygons' strokes it
+// stands for, and its width in sixteenths of a point. As the (end, side,
+// width) the stroke is laid out from.
+fn stroke_k(q: vec4<u32>) -> vec3<f32> {
+  return vec3<f32>(f32(q.x), f32(q.y) * 2.0 - 1.0, f32(q.w) / 16.0);
+}
 fn highlight_k(k: vec3<f32>) -> vec3<f32> {
   if (place.sel.y > 0.5) { return vec3<f32>(k.x, k.y, 2.0); }
   return k;
@@ -4076,7 +4093,8 @@ fn highlight_c(c: vec4<f32>) -> vec4<f32> {
   if (place.sel.y > 0.5) { return place.sel_wire; }
   return c;
 }
-@vertex fn vs_edge(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) k_in: vec3<f32>, @location(3) c_in: vec4<f32>, @location(4) uses: f32, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+  let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, k_in.z == 0.0 && !kept(a, b, s1, s2));
   out.color.a = twice(out.color.a, uses);
@@ -4086,7 +4104,8 @@ fn highlight_c(c: vec4<f32>) -> vec4<f32> {
 // Colored overlay colour (Topo Edge), or in the inactive row's colour
 // (Topo Back Edge) where every polygon beside it faces away; drawn
 // without the depth test, so over the background meshes.
-@vertex fn vs_edge_topo(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) k_in: vec3<f32>, @location(3) c_in: vec4<f32>, @location(4) uses: f32, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge_topo(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+  let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, false);
   if (k.z == 0.0) {
@@ -4185,7 +4204,8 @@ fn edge_out_fading(a: vec3<f32>, b: vec3<f32>, k: vec3<f32>, c: vec4<f32>, fades
 @fragment fn fs(in: Out) -> @location(0) vec4<f32> { return in.color; }
 // Selection x-ray: only highlighted strokes (selection, k.z > 0), faded by
 // the x-ray opacity in cam.view.w; drawn where the depth test fails.
-@vertex fn vs_edge_xray(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) k_in: vec3<f32>, @location(3) c_in: vec4<f32>, @location(4) uses: f32, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge_xray(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+  let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, k_in.z == 0.0 && !kept(a, b, s1, s2));
   if (k.z == 0.0) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
@@ -4405,7 +4425,7 @@ fn world_pipelines(
         push_constant_ranges: &[],
     });
     let fill_attributes = FILL_ATTRIBUTES;
-    let edge_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4, 4 => Float32, 5 => Snorm16x4, 6 => Snorm16x4];
+    let edge_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint8x4, 3 => Unorm8x4, 5 => Snorm8x4, 6 => Snorm8x4];
     let dot_attributes =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Unorm8x4];
     let parts = PipelineParts {
@@ -5065,14 +5085,19 @@ mod tests {
                     always: k % 3 == 0,
                 })
                 .collect();
-            let snorm = |x: f32| ((x.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes();
+            let snorm = |x: f32| ((x.clamp(-1., 1.) * 127.).round() as i8).to_le_bytes();
             let mut old = Vec::new();
             for v in &edges {
-                for x in v.a.iter().chain(&v.b).chain(&[v.end, v.side, v.width]) {
+                for x in v.a.iter().chain(&v.b) {
                     old.extend_from_slice(&x.to_le_bytes());
                 }
+                old.extend_from_slice(&[
+                    v.end as u8,
+                    u8::from(v.side > 0.),
+                    v.uses as u8,
+                    (v.width * 16.).round() as u8,
+                ]);
                 old.extend_from_slice(&v.color.to_array());
-                old.extend_from_slice(&v.uses.to_le_bytes());
                 let [n1, n2] = v.sides;
                 for x in n1
                     .into_iter()
