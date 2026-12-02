@@ -52,7 +52,7 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
     fn pane_ui(
         &mut self,
         ui: &mut Ui,
-        _tile: egui_tiles::TileId,
+        tile: egui_tiles::TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
         // A viewport zone and the views beside one wear a strip of content
@@ -110,7 +110,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
             );
             self.app.content_arrow(ui, key, arrow);
         } else {
-            self.app.draw_docked_side(ui, *pane);
+            let at = crate::panel_dot::TabSource::Tree {
+                window: self.window,
+                row: tile,
+                tile,
+            };
+            self.app.draw_docked_side(ui, *pane, at);
         }
         egui_tiles::UiResponse::None
     }
@@ -1000,7 +1005,9 @@ impl Operandi {
         }
     }
 
-    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane) {
+    /// A side panel's or registry panel's pane; `at` is where it sits in
+    /// its tree, so its header can be dragged out as a tab (#391).
+    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane, at: crate::panel_dot::TabSource) {
         let area = ui.max_rect();
         let left = matches!(pane, Pane::Toolbox | Pane::ToolProperties | Pane::ToolTabs);
         let fill = if left {
@@ -1020,7 +1027,7 @@ impl Operandi {
             Pane::Toolbox => self.toolbox(&mut child),
             Pane::ToolTabs => self.tool_tabs_panel(&mut child, area),
             Pane::ToolProperties => self.tool_properties_panel(&mut child, body, true),
-            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body),
+            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body, at),
             Pane::Items | Pane::Properties => {
                 let lower = pane == Pane::Properties;
                 let history = self.dock_source_in_main(Self::dot_for_pane(pane))
@@ -1043,7 +1050,14 @@ impl Operandi {
         }
     }
 
-    fn draw_registry_dock_tab(&mut self, ui: &mut Ui, key: u32, area: Rect, body: Rect) {
+    fn draw_registry_dock_tab(
+        &mut self,
+        ui: &mut Ui,
+        key: u32,
+        area: Rect,
+        body: Rect,
+        at: crate::panel_dot::TabSource,
+    ) {
         let pane = Pane::DockTab(key);
         let name = self.views.title_of(pane);
         let kind = layouts::kind_named(&name).unwrap_or(panel_registry::PanelKind::Missing(0));
@@ -1076,6 +1090,12 @@ impl Operandi {
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new(("dock-title-test", source)), header));
             self.track_dock_title(&handle, source);
+        } else {
+            // #391 (astnll): docked on its own, the header is the panel's
+            // only tab, so it drags out and docks again as any tab does
+            // (UIC-156), in or out of UI build mode.
+            let handle = ui.interact(header, Id::new(("docked-tab-handle", key)), Sense::drag());
+            self.track_tab_drag(&handle, at, header, area.size());
         }
         self.registry_tab_close(ui, kind, pane, header, area);
         self.panel_dot(
