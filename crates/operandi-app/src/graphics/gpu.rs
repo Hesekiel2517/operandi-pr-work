@@ -3149,8 +3149,7 @@ fn shadow_pipeline(
     let mut scene_entries = vec![
         // The fill shaders read the shadow uniform only per pixel. Keeping
         // it out of the vertex stage leaves room under Metal's 16 vertex
-        // stage buffers for the see-through table below, which the patch
-        // pipelines' vertex stage (12 buffers of its own) also counts.
+        // stage buffers (see `patch_scene_layout`).
         wgpu::BindGroupLayoutEntry {
             visibility: wgpu::ShaderStages::FRAGMENT,
             ..uniform_entry
@@ -3274,22 +3273,27 @@ fn shadow_pipeline(
     (sample_layout, patch_layout, pass_layout, pipeline)
 }
 
-/// The patch pipelines' copy of the scene layout `scene_entries`: the
-/// material tables for the fragment stage only (VM-Q11; Metal's vertex
-/// stage buffer limit).
+/// The patch pipelines' copy of the scene layout `scene_entries`. Their
+/// vertex stage reads the material tables too (live displacement, VM-Q11)
+/// but not the see-through table, which only their fragment stage reads:
+/// Metal allows 16 buffers in a vertex stage, and the patch group's own
+/// lists, the four uniforms, the two material tables and wgpu's sizes
+/// buffer come to exactly that.
 fn patch_scene_layout(
     device: &wgpu::Device,
     scene_entries: &[wgpu::BindGroupLayoutEntry],
 ) -> wgpu::BindGroupLayout {
-    let fragment_only = crate::material_gpu::layout_entries(false);
     let patch_entries: Vec<wgpu::BindGroupLayoutEntry> = scene_entries
         .iter()
         .map(|e| {
-            fragment_only
-                .iter()
-                .find(|f| f.binding == e.binding)
-                .copied()
-                .unwrap_or(*e)
+            if e.binding == CLEAR_BINDING {
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ..*e
+                }
+            } else {
+                *e
+            }
         })
         .collect();
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
