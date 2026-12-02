@@ -828,7 +828,9 @@ impl Editor {
             FalloffEdit::InGroup { op, group, edit } => {
                 return self.meshop_falloff_in_group(op, group, *edit);
             }
-            FalloffEdit::Group { .. } | FalloffEdit::Ungroup { .. } | FalloffEdit::Transfer { .. } => {
+            FalloffEdit::Group { .. }
+            | FalloffEdit::Ungroup { .. }
+            | FalloffEdit::Transfer { .. } => {
                 return self.meshop_falloff_rows(edit);
             }
             _ => {}

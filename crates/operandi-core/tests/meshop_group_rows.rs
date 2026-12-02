@@ -98,7 +98,10 @@ fn rows_group_in_place_and_ungroup() {
     // Nothing picked, or a row that isn't there, is refused.
     assert!(sel(&mut e, tri, SelOpEdit::Group(None, vec![])).is_err());
     assert!(sel(&mut e, tri, SelOpEdit::Group(None, vec![3])).is_err());
-    assert!(sel(&mut e, tri, SelOpEdit::Ungroup(None, 0)).is_err(), "not a group");
+    assert!(
+        sel(&mut e, tri, SelOpEdit::Ungroup(None, 0)).is_err(),
+        "not a group"
+    );
 }
 
 /// Rows move into a group and back out, in order; a group can't move

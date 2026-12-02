@@ -55,7 +55,11 @@ fn take<T>(rows: &mut Vec<T>, picked: &[usize]) -> Vec<T> {
 
 /// Moves `picked` rows of one list to before row `at` of the same list
 /// (counted before the move). `None` when nothing would change.
-fn reorder<T: Clone + PartialEq>(rows: &[T], picked: &[usize], at: usize) -> Result<Option<Vec<T>>> {
+fn reorder<T: Clone + PartialEq>(
+    rows: &[T],
+    picked: &[usize],
+    at: usize,
+) -> Result<Option<Vec<T>>> {
     if at > rows.len() {
         return Err(BAD_PLACE.into());
     }
@@ -80,7 +84,12 @@ impl crate::Editor {
     /// The selection rows of op `r` (`list` `None`) or of group `list`.
     fn sel_list(&self, r: OpRef, list: Option<u64>) -> Result<Vec<SelLink>> {
         let i = self.op_index(r)?;
-        let op = &self.stack_item(r.item)?.mesh_stack.as_ref().expect("checked").ops[i];
+        let op = &self
+            .stack_item(r.item)?
+            .mesh_stack
+            .as_ref()
+            .expect("checked")
+            .ops[i];
         if !op.kind.takes_selection() {
             return Err(format!("{} has no Selection input", op.kind.label()));
         }
@@ -239,7 +248,11 @@ impl crate::Editor {
             FalloffEdit::Ungroup { op, group, falloff } => {
                 let mut rows = self.falloff_list(op, group)?;
                 let n = index(&rows, &[falloff])?[0];
-                let inner = self.scene.falloff_group(falloff).ok_or(NOT_A_GROUP)?.to_vec();
+                let inner = self
+                    .scene
+                    .falloff_group(falloff)
+                    .ok_or(NOT_A_GROUP)?
+                    .to_vec();
                 if inner
                     .iter()
                     .any(|l| rows.iter().any(|r| r.falloff == l.falloff))

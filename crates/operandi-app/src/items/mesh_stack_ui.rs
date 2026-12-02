@@ -978,6 +978,8 @@ type Convert = fn(f64) -> f64;
 /// Right-click menus of the list.
 struct Hooks {
     picked: Option<MenuPick>,
+    /// The list rows that are groups (for Ungroup).
+    groups: Vec<OpKey>,
 }
 #[derive(Clone, Copy)]
 enum MenuPick {
@@ -988,6 +990,7 @@ enum MenuPick {
     RemoveSel(OpRef, usize),
     RemoveGroupSel(OpRef, u64, usize),
     RemoveGroupFalloff(OpRef, u64, u64),
+    Rows(crate::items::mesh_stack_group_rows_ui::GroupPick),
 }
 impl TreeHooks<OpKey> for Hooks {
     fn has_row_menu(&self, key: OpKey) -> bool {
@@ -1000,6 +1003,19 @@ impl TreeHooks<OpKey> for Hooks {
         )
     }
     fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
+        self.list_row_menu(ui, key);
+        if crate::items::mesh_stack_group_rows_ui::ListRow::of(key).is_some()
+            && let Some(p) =
+                crate::items::mesh_stack_group_rows_ui::group_menu(ui, key, &self.groups)
+        {
+            self.picked = Some(MenuPick::Rows(p));
+        }
+    }
+}
+
+impl Hooks {
+    /// A row's own menu items.
+    fn list_row_menu(&mut self, ui: &mut Ui, key: OpKey) {
         match key {
             OpKey::Falloff(item, op, falloff) => {
                 if ui
@@ -1138,8 +1154,12 @@ impl Operandi {
         });
         let evaluated = self.editor.stack_result(item.id);
         let ops = item.mesh_stack.as_ref().map_or(&[][..], |s| &s.ops[..]);
-        let rows = self.mesh_stack_rows(&item, evaluated.as_ref(), editing_base);
-        let mut hooks = Hooks { picked: None };
+        let mut rows = self.mesh_stack_rows(&item, evaluated.as_ref(), editing_base);
+        self.mark_picked_rows(&mut rows);
+        let mut hooks = Hooks {
+            picked: None,
+            groups: self.group_row_keys(&rows),
+        };
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(ui, &spec(), &mut state, &rows, &mut hooks, &mut editors);
         self.text_editors = editors;
@@ -1277,6 +1297,14 @@ impl Operandi {
             Some(MenuPick::RemoveGroupFalloff(op, group, f)) => {
                 self.remove_group_falloff(op, group, f);
             }
+            Some(MenuPick::Rows(p)) => match p {
+                crate::items::mesh_stack_group_rows_ui::GroupPick::Group(k) => {
+                    self.group_list_rows(k)
+                }
+                crate::items::mesh_stack_group_rows_ui::GroupPick::Ungroup(k) => {
+                    self.ungroup_list_row(k);
+                }
+            },
             None => {}
         }
     }
@@ -1288,8 +1316,13 @@ impl Operandi {
         event: TreeEvent<OpKey>,
         ops: &[operandi_core::mesh_stack::MeshOp],
     ) {
-        // MSS-82: group rows and arrows.
-        if self.selection_group_event(ui, &event) || self.falloff_group_event(ui, &event) {
+        // MSS-80..82: picking several rows, moving rows between lists,
+        // group rows and arrows.
+        if self.row_pick_event(&event)
+            || self.rows_drop_event(&event)
+            || self.selection_group_event(ui, &event)
+            || self.falloff_group_event(ui, &event)
+        {
             return;
         }
         match event {
