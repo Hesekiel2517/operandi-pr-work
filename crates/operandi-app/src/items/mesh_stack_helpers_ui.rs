@@ -11,36 +11,79 @@
 //! that row's Properties tab (MSS-03). An item other meshes' ops use too
 //! says so (MSS-21).
 //!
+//! Groups (MSS-80) are listed too, each followed by the items it holds.
+//!
 //! Provisional (MSS-Q09): falloff items stay ordinary items in the list,
 //! even when only one mesh's stack uses them.
 use crate::items_tree::ItemKey;
 use crate::tree_list::{Selected, TreeRow};
 use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
+use operandi_core::meshop_selection_items::MAX_GROUP_DEPTH;
 
 /// The Stack Helpers row's name (MSS-51).
 pub(crate) const STACK_HELPERS: &str = "Stack Helpers";
 
-/// The selection items mesh `mesh`'s ops use, once each, in first-use
-/// order (bottom op first, bottom row first), with the first (op, row)
-/// that uses each.
-pub(crate) fn mesh_helpers(item: &operandi_core::Item) -> Vec<(u64, OpRef, usize)> {
-    let mut out: Vec<(u64, OpRef, usize)> = Vec::new();
+/// Where a Stack Helpers entry is first used: an op's row, or a row of a
+/// group (MSS-80) shown under that op.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FirstUse {
+    pub(crate) op: OpRef,
+    pub(crate) group: Option<u64>,
+    pub(crate) row: usize,
+}
+
+/// The selection items and groups mesh `mesh`'s ops use, once each, in
+/// first-use order (bottom op first, bottom row first, a group's rows
+/// right after it), with where each is first used.
+pub(crate) fn mesh_helpers(
+    scene: &operandi_core::Scene,
+    item: &operandi_core::Item,
+) -> Vec<(u64, FirstUse)> {
+    let mut out: Vec<(u64, FirstUse)> = Vec::new();
     let Some(stack) = item.mesh_stack.as_ref() else {
         return out;
     };
     for op in &stack.ops {
+        let op_ref = OpRef {
+            item: item.id,
+            op: op.id,
+        };
         for (n, link) in op.selection.iter().enumerate() {
-            if out.iter().all(|(id, ..)| *id != link.item) {
-                let at = OpRef {
-                    item: item.id,
-                    op: op.id,
-                };
-                out.push((link.item, at, n));
-            }
+            let at = FirstUse {
+                op: op_ref,
+                group: None,
+                row: n,
+            };
+            walk(scene, link.item, at, 0, &mut out);
         }
     }
     out
+}
+
+/// Adds `id` (first used at `at`) and, for a group, its rows.
+fn walk(
+    scene: &operandi_core::Scene,
+    id: u64,
+    at: FirstUse,
+    depth: usize,
+    out: &mut Vec<(u64, FirstUse)>,
+) {
+    use operandi_core::meshop_selection::SelKind;
+    if out.iter().any(|(i, _)| *i == id) || depth > MAX_GROUP_DEPTH {
+        return;
+    }
+    out.push((id, at));
+    if let Some(SelKind::Group { rows, .. }) = scene.selection_items.get(id).map(|i| &i.kind) {
+        for (n, l) in rows.iter().enumerate() {
+            let inner = FirstUse {
+                op: at.op,
+                group: Some(id),
+                row: n,
+            };
+            walk(scene, l.item, inner, depth + 1, out);
+        }
+    }
 }
 
 impl Operandi {
@@ -52,7 +95,7 @@ impl Operandi {
         depth: usize,
         rows: &mut Vec<TreeRow<ItemKey>>,
     ) {
-        let helpers = mesh_helpers(item);
+        let helpers = mesh_helpers(&self.editor.scene, item);
         if helpers.is_empty() {
             return;
         }
@@ -89,7 +132,17 @@ impl Operandi {
                 name
             };
             let mut row = TreeRow::new(key, depth + 1, name, 3);
-            row.icon = tree_list::RowIcon::Icon(icons::Icon::TagSelectionSet);
+            let group = scene_data.selection_items.get(id).is_some_and(|i| {
+                matches!(
+                    i.kind,
+                    operandi_core::meshop_selection::SelKind::Group { .. }
+                )
+            });
+            row.icon = tree_list::RowIcon::Icon(if group {
+                icons::Icon::TreeGroup
+            } else {
+                icons::Icon::TagSelectionSet
+            });
             row.selected = if self.rig_row == Some(key) {
                 Selected::Primary
             } else {
@@ -130,10 +183,26 @@ impl Operandi {
             .editor
             .scene
             .item(mesh)
-            .map(mesh_helpers)
-            .and_then(|h| h.into_iter().find(|(i, ..)| *i == id));
-        if let Some((_, op, n)) = first {
-            self.pick_op_selection(op, n);
+            .map(|i| mesh_helpers(&self.editor.scene, i))
+            .and_then(|h| h.into_iter().find(|(i, _)| *i == id));
+        match first {
+            Some((
+                _,
+                FirstUse {
+                    op,
+                    group: None,
+                    row,
+                },
+            )) => self.pick_op_selection(op, row),
+            Some((
+                _,
+                FirstUse {
+                    op,
+                    group: Some(g),
+                    row,
+                },
+            )) => self.pick_group_row(op, g, row),
+            None => {}
         }
     }
 }
