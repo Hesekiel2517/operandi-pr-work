@@ -157,14 +157,9 @@ fn without_python_the_op_fails_and_passes_its_input_through() {
     assert_eq!(points, 8);
     // The engine's check needs Python too.
     assert_eq!(py::check(code).unwrap_err(), py::NO_PYTHON);
-    // The app's Python scripting switch, off, stops approved scripts with
-    // its own reason; on again, the op runs again (it reads the switch as
-    // a scene read, so its cached failure doesn't stand).
+    // Approved, it runs (Python scripting is always on); without an
+    // engine it says Python isn't in this build.
     let (e, id) = cube_with(json!({"code": code, "trust": py::trust_token(code)}));
-    py::set_scripting_on(false);
-    let off = status(&e, id).0;
-    py::set_scripting_on(true);
-    assert_eq!(off, OpStatus::Failed(py::SCRIPTING_OFF.into()));
     assert_eq!(status(&e, id).0, OpStatus::Failed(py::NO_PYTHON.into()));
 }
 

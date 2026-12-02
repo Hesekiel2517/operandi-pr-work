@@ -345,25 +345,6 @@ pub fn trust_token(code: &str) -> String {
     format!("{:016x}{:016x}", half(key[0], key[1]), half(key[2], key[3]))
 }
 
-// ---- the scripting switch ----
-
-static SCRIPTING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Why a script doesn't run while the app's Python scripting switch is off.
-pub const SCRIPTING_OFF: &str = "Python scripting is off: turn on Preferences > Defaults > \
-     Application > Experimental > Python scripting (preview)";
-
-/// Python scripting is always on in the app (2026-11-30); off stops Python
-/// Mesh Ops too. On unless the app says otherwise (headless, tests).
-pub fn set_scripting_on(on: bool) {
-    SCRIPTING_ON.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether Python Mesh Op scripts may run.
-pub fn scripting_on() -> bool {
-    SCRIPTING_ON.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 // ---- the engine ----
 
 /// What a script gets.
@@ -766,10 +747,6 @@ impl OpDef for PythonMeshOp {
         // script also reads the weights as mesh.falloff.
         true
     }
-    fn scene_reads(&self, _: &Value, _: &crate::Scene, _: u64) -> Vec<f64> {
-        // Re-run when the scripting switch changes.
-        vec![f64::from(u8::from(scripting_on()))]
-    }
     fn fields(&self) -> &[Field] {
         &self.fields
     }
@@ -801,9 +778,6 @@ impl OpDef for PythonMeshOp {
         }
         if !v.approved() {
             return Err(NOT_APPROVED.into());
-        }
-        if !scripting_on() {
-            return Err(SCRIPTING_OFF.into());
         }
         let engine = engine().ok_or(NO_PYTHON)?;
         let input = ctx.input;
