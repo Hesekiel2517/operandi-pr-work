@@ -110,13 +110,9 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
       if (length(n) > 0.0) { n = normalize(n); }
     }
   }
-  let w = placed((p_info.model * vec4<f32>(local, 1.0)).xyz);
-  out.position = project(w);
-  out.world = w;
   out.normal = (place.n * vec4<f32>(n, 0.0)).xyz;
   out.color = p_unpack(p_looks[look]);
   out.map = p_unpack(p_looks[look + 1u]);
-  out.local = local;
   out.uv = vec2<f32>(0.0);
   out.program = p_looks[look + 3u];
   // HT-5/HT-6 tints (gpu_scene.rs `Tint`): flat per cage polygon here.
@@ -139,6 +135,15 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
     let q3 = (prev + here) * 0.5;
     out.uv = here * (1.0 - u) * (1.0 - v) + q1 * u * (1.0 - v) + middle * u * v + q3 * (1.0 - u) * v;
   }
+  // VM-Q11 on the subdivided surface: the Advanced style's live
+  // displacement moves each sample along its surface normal, exactly as
+  // the resident shader's `displaced` moves a stored corner (same space,
+  // same rules: faceted samples, which have no normal, stay put).
+  let built = displaced((p_info.model * vec4<f32>(local, 1.0)).xyz, n, out.color, out.uv, out.program);
+  let w = placed(built);
+  out.position = project(w);
+  out.world = w;
+  out.local = (place.local * vec4<f32>(built, 1.0)).xyz;
   if (place.sel.x > 0.5) { out.color = mix(out.color, place.sel_fill, place.sel.w); out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
   return out;
 }
