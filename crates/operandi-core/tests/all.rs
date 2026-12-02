@@ -174,6 +174,8 @@ mod curve_convert;
 mod curve_deformer_items;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_fill_uvs.rs"]
+mod curve_fill_uvs;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
 #[path = "deform_finish.rs"]
@@ -257,6 +259,8 @@ mod edge_loop_delete;
 mod edge_loop_double_click;
 #[path = "edge_relax_chains.rs"]
 mod edge_relax_chains;
+#[path = "edge_relax_tension_propagate.rs"]
+mod edge_relax_tension_propagate;
 #[path = "edge_slide_duplicate.rs"]
 mod edge_slide_duplicate;
 #[cfg(operandi_specs)]
@@ -712,6 +716,8 @@ mod pen_interactive_options;
 mod pen_make_quads;
 #[path = "pen_numeric.rs"]
 mod pen_numeric;
+#[path = "pen_options_uvs.rs"]
+mod pen_options_uvs;
 #[path = "pen_walls.rs"]
 mod pen_walls;
 #[path = "perf_snapshot.rs"]

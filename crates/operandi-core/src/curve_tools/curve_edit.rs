@@ -5,10 +5,14 @@
 //! The edited curve is rebuilt at the end of its mesh's polygon list, so
 //! the tool always finds it as the mesh's last polygon. Its old points are
 //! removed unless another polygon uses them.
+//!
+//! Filled and Make UVs (spec pen-curves-2026-12-02, PC-04, PC-05): a
+//! closed curve can carry a fill polygon over its points, rebuilt just
+//! before the curve on every edit; Make UVs writes the "Texture" map.
 use crate::clipboard::{KeptFace, subset};
 use crate::curves::CurveKind;
 use crate::{Editor, Face, Mesh, PolygonRepresentation, Result};
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,9 +25,26 @@ pub struct CurveEdit {
     pub points: Vec<DVec3>,
     pub closed: bool,
     pub kind: CurveKind,
+    /// Filled, Make UVs and the fill polygon being replaced.
+    pub fill: CurveFill,
     /// Undo label, such as "Curve Point".
     pub label: String,
 }
+
+/// A drawn curve's Filled and Make UVs options (PC-04, PC-05).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CurveFill {
+    /// Add a polygon over the curve's points, in order. Needs Closed.
+    pub filled: bool,
+    /// Write the "Texture" UV map: along the curve (u 0, v from 0 to 1)
+    /// and planar X and Y on the fill polygon (provisional).
+    pub make_uvs: bool,
+    /// The fill polygon an earlier edit made, removed with the curve.
+    pub fill_face: Option<u32>,
+}
+
+/// The refusal for Filled on an open curve (PC-04).
+pub const CANT_FILL_OPEN: &str = "Can't fill open curves.";
 
 /// `mesh` without polygon `face` and the points only it used.
 pub fn without_face(mesh: &Mesh, face: usize) -> Result<Mesh> {
@@ -65,6 +86,43 @@ pub fn curve_mesh(points: Vec<DVec3>, closed: bool, kind: CurveKind) -> Mesh {
     m
 }
 
+/// The curve's mesh with its fill polygon (before the curve, so the curve
+/// stays last) and UVs, as `fill` asks.
+pub fn filled_curve_mesh(
+    points: Vec<DVec3>,
+    closed: bool,
+    kind: CurveKind,
+    fill: &CurveFill,
+) -> Result<Mesh> {
+    if fill.filled && !closed {
+        return Err(CANT_FILL_OPEN.into());
+    }
+    let mut m = curve_mesh(points, closed, kind);
+    if fill.filled {
+        let mut polygon = m.faces[0].clone();
+        polygon.vertices = (0..m.vertices.len() as u32).collect();
+        m.faces.insert(0, polygon);
+        m.attributes
+            .representations
+            .insert(0, PolygonRepresentation::Face);
+    }
+    if fill.make_uvs {
+        let n = m.vertices.len();
+        // v = i / (n - 1) along an open curve, i / n round a closed one.
+        let steps = if closed { n } else { n.saturating_sub(1) }.max(1) as f64;
+        let along: Vec<Option<DVec2>> = (0..n)
+            .map(|i| Some(DVec2::new(0., i as f64 / steps)))
+            .collect();
+        let mut rows = Vec::new();
+        if fill.filled {
+            rows.push(m.vertices.iter().map(|p| Some(p.truncate())).collect());
+        }
+        rows.push(along);
+        m.uv_maps.insert("Texture".into(), rows);
+    }
+    Ok(m)
+}
+
 /// World-space geometry to add to the active mesh (or a new one) as one
 /// undo step: Sketch strokes and Draw Patch surfaces.
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +144,40 @@ pub struct AddGeometry {
 /// joins (see [`AddGeometry`]).
 type Addition = (Mesh, Vec<(u32, u32)>, Vec<(u32, u32)>);
 
+/// The curve polygon being replaced and its fill polygon, if any.
+#[derive(Clone, Copy, Debug, Default)]
+struct CurveFaces {
+    curve: Option<u32>,
+    fill: Option<u32>,
+}
+
+impl CurveFaces {
+    /// `mesh` without the curve and its fill (the higher index first, so
+    /// the other stays put). The fill goes only if it's still a plain
+    /// polygon over exactly the curve's points.
+    fn removed_from(self, mut mesh: Mesh) -> Result<Mesh> {
+        let Some(curve) = self.curve.map(|f| f as usize) else {
+            return Ok(mesh);
+        };
+        if curve >= mesh.faces.len() || !mesh.is_polyline(curve) {
+            return Err("The curve being edited no longer exists".into());
+        }
+        let fill = self.fill.map(|f| f as usize).filter(|&f| {
+            f < mesh.faces.len()
+                && f != curve
+                && !mesh.is_polyline(f)
+                && mesh.faces[f].vertices == mesh.faces[curve].vertices
+        });
+        let mut order = vec![curve];
+        order.extend(fill);
+        order.sort_unstable_by(|a, b| b.cmp(a));
+        for f in order {
+            mesh = without_face(&mesh, f)?;
+        }
+        Ok(mesh)
+    }
+}
+
 impl Editor {
     pub(crate) fn add_geometry(&mut self, add: AddGeometry) -> Result<()> {
         if add.mesh.faces.is_empty() {
@@ -94,7 +186,7 @@ impl Editor {
         add.mesh.validate()?;
         self.edit_world(
             add.item,
-            None,
+            CurveFaces::default(),
             Some((add.mesh, add.weld, add.join)),
             add.label,
         )
@@ -104,22 +196,33 @@ impl Editor {
         if !edit.points.is_empty() && edit.points.len() < 2 {
             return Err("A curve needs at least two points".into());
         }
-        let mesh = (!edit.points.is_empty())
-            .then(|| curve_mesh(edit.points.clone(), edit.closed, edit.kind));
+        let mesh = if edit.points.is_empty() {
+            None
+        } else {
+            Some(filled_curve_mesh(
+                edit.points.clone(),
+                edit.closed,
+                edit.kind,
+                &edit.fill,
+            )?)
+        };
         self.edit_world(
             edit.item,
-            edit.face,
+            CurveFaces {
+                curve: edit.face,
+                fill: edit.fill.fill_face,
+            },
             mesh.map(|m| (m, Vec::new(), Vec::new())),
             edit.label,
         )
     }
 
-    /// Remove curve `face` (if any) and append `add` (world space) to the
+    /// Remove curve `faces` (if any) and append `add` (world space) to the
     /// target mesh, as one undo step labelled `label`.
     fn edit_world(
         &mut self,
         item: Option<u64>,
-        face: Option<u32>,
+        faces: CurveFaces,
         add: Option<Addition>,
         label: String,
     ) -> Result<()> {
@@ -149,13 +252,7 @@ impl Editor {
         let inverse = world.inverse();
         let entry = scene.item_mut(target).ok_or("Missing mesh")?;
         let mut mesh: Mesh = (*entry.mesh).clone();
-        if let Some(f) = face {
-            let f = f as usize;
-            if f >= mesh.faces.len() || !mesh.is_polyline(f) {
-                return Err("The curve being edited no longer exists".into());
-            }
-            mesh = without_face(&mesh, f)?;
-        }
+        mesh = faces.removed_from(mesh)?;
         if let Some((mut add, weld, join)) = add {
             for v in &mut add.vertices {
                 *v = inverse.transform_point3(*v);

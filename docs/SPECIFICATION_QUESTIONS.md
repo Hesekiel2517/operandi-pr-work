@@ -10696,6 +10696,13 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **MR-Q4 Smooth Shift and Thicken keep their own middle gesture:** a click repeats (clone), a middle drag changes Scale / Max Angle of the current step, not a new one. Unchanged here; the spec says "keep". Twist Bevel (an Operandi extra) has no repeat for now (Jason, 2026-12-02).
 - **MR-Q5 Continue for more tools.** The repeat starts the next step with Continue, which now also works for Inset, Shift, Smart Inset, Edge Bevel, Edge Chamfer, Edge Extrude, Vertex Bevel and Vertex Extrude (`Tool::repeats_on_middle`). Their Shift+click is unchanged (no Shift+click continue added).
 
+## Edge Relax Tension and Propagate (spec pen-curves-2026-12-02 ER-10/11, branch edge-relax-tension-propagate)
+
+- **ER-Q03 Propagate rows and Offset.** Built: each propagated row is relaxed as its own chain with Offset 0 (Offset slides only the selected chain's ends). Rows stop at a border, a non-quad or a row that runs into used points; a row too short or bent to relax ends its side quietly. *Provisional.*
+- **ER-Q04 Propagate Scale and Shape.** Unmeasured (no change with one moving ring). Built: row 1 full strength, the last row Propagate Scale, rows between blended Smooth (smoothstep) or Linear. *Provisional.*
+- **ER-Q05 Positive side.** Built: the side where the chain's edges run backwards in the quads' winding (right-hand side, chain running from its lowest-numbered end). Needs a reversed-chain case.
+- **ER-Q06 Bevel strips and loops.** Tension/Depth are not applied to the bevel-strip rebuild; on closed loops (ER-Q02 rule) they scale the arc-sized tangents. Convergence and Arc Approximation are greyed (ALQ-3). *Provisional.*
+
 ## Slide fixes (slide fixes spec v2 SL-01..07, 2026-12-02, branch slide-parity-2026-12-02)
 
 - **SL-Q01 Which side is positive (SL-02, ES-Q01).** Built: in Radial mode a positive amount slides each connected group of selected edges toward the side whose rail ends are nearer the mesh's own origin (local, so moving the item changes nothing), summed over the group; a tie (a loop through the origin) goes toward -X, then -Y, then -Z. It ignores winding, numbering, pick order, action centre and view. It passes all 16 batch-2 cases and every v2 straight-loop row, and 2 of the 7 slanted loops that cross the origin; the other 5 are listed as known differences in `tests/edge_slide_duplicate.rs`. The spec suggested deciding from the loop's centre, but that fits only 1 of the 7 slanted rows, so the summed distances stayed. *Provisional* for slanted loops.
@@ -10704,11 +10711,23 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance.
 - **SL-Q05 Loop Slide on edges.** Now a plain checkbox; the measured edge slides came out the same with it off, so it changes nothing on edges (Vertex Slide keeps its ±100 % meaning).
 
+## Pen options (spec pen-curves-2026-12-02 PC-10..13, branch pen-options)
+
+- **PC-Q8 U/V Direction across a wall.** Measured only on one 3-segment line: v ran 0 to 1/3 at Offset 0.1 and 0.3. Built: v = 0 on the wall's right side and 1 / (segments of the line) on its left; every point of a rounded corner takes its path point's u. *Provisional.*
+- **PC-Q9 Planar scale.** Built: s = the drawn line's larger X/Y extent (PN13 and PC-pen-wall-uvs-proj0 both fit the line, not the wall outline); no offset. *Provisional* for lines that don't start at the origin.
+- **PC-Q10 Click-only options.** Distance and the three snaps are stored with the reference defaults but greyed; Align/Orient/Local/Corner are stored and editable with no effect (PC-12). Merge keeps its greyed row (shown off: Operandi doesn't merge clicked points yet).
+
 ## Bridge parity (2026-12-02, branch bridge-parity, spec bridge-parity-2026-12-02)
 
 - Q-BR2-01 **Uneven inner rings.** With Segments above 1, the reference's inner-ring points don't follow one rule across BRP-uneven-4-6-s3, -6-4-s3, -4-8-s2 and -4-3-s2: some columns head for a corner of the smaller loop and others for an edge midpoint (4→6: corners 0,1,1,2 then the midpoints of edges 2-3 and 3-0), and in 4→8 the octagon's ring starts a quarter turn round. Operandi shares the smaller loop's points out evenly (nearest whole share, halves up, best start) and runs each column to its shared point; counts and the triangles' row match. Wanted: the rule, or a case with a non-square smaller loop. *Provisional.*
 - Q-BR2-02 **Odd section with Continuous off.** The spec text says the leftover section is left alone and not removed, but BRP-ms3-continuous-off measures it removed (4 polygons out). Built as measured: Remove Polygons takes every selected polygon. *Provisional.*
 - Q-BR2-03 **Pairing ties.** Ties go to the later start in the second loop's stored order (BRP-rot45, -orient, -ms3-picks-021, -ms4), except the closing bridge of BRP-ms4-close, which takes the earlier. Built: later everywhere. Also: Close Bridges with Continuous off, and Reverse Direction on a chain's later bridges, are unmeasured (built: Close needs Continuous; Reverse flips every bridge's second end). *Provisional.*
+
+## Curve options (spec pen-curves-2026-12-02 PC-01..06, branch curve-options)
+
+- **PC-Q1 (answered, Jason 2026-12-02) B-Spline UVs with Make UVs off.** The reference writes a B-Spline's Texture map either way; Operandi follows the checkbox for every curve type (a chosen deviation).
+- **PC-Q6 Number of Points.** Built: raising the count adds points at the origin, lowering it removes points from the end, and Current Point moves to the last point when it would fall off. *Provisional.*
+- **PC-Q7 Fill polygon.** Built as a plain polygon over the curve's control points (not the evaluated curve), rebuilt just before the curve on every edit, with planar X/Y UVs when Make UVs is on (PC-05 provisional). Turning Closed off drops the fill. B-Spline Start/End Control and Weight are greyed (PC-Q2).
 
 ## Default-key commands (key defaults spec v1 KD-03..05, 2026-12-02, branch default-keys-commands, provisional)
 

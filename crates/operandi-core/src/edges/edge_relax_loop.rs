@@ -17,7 +17,8 @@
 //! so one bad point is fixed before its neighbours are worked out from it.
 //! A clean round loop stays as it is; corners of a square loop round off.
 //! Offset has no effect on a loop (it slides a chain's ends, and a loop
-//! has none). Tension is 100 % until the tool has a Tension field.
+//! has none). Tension × Depth scales the arc-sized tangents, as on chains
+//! (provisional: the reference's loop rule isn't copied, ER-Q02).
 use super::edge_relax_chain::hermite;
 use crate::{Mesh, Result};
 use glam::DVec3;
@@ -49,7 +50,7 @@ fn circle_tangent(l: DVec3, m: DVec3, r: DVec3) -> DVec3 {
 
 /// Where point `i` of the loop `p` belongs, worked out from the two points
 /// on each side of it.
-fn relaxed_point(p: &[DVec3], i: usize) -> DVec3 {
+fn relaxed_point(p: &[DVec3], i: usize, strength: f64) -> DVec3 {
     let n = p.len();
     let at = |k: isize| p[(i as isize + k).rem_euclid(n as isize) as usize];
     let (l2, l1, me, r1, r2) = (at(-2), at(-1), at(0), at(1), at(2));
@@ -68,22 +69,22 @@ fn relaxed_point(p: &[DVec3], i: usize) -> DVec3 {
     } else {
         1.
     };
-    let size = span.sqrt() * scale;
+    let size = span.sqrt() * scale * strength;
     let t = (me - l1).dot(axis) / span;
     hermite(l1, d0 * size, r1, d1 * size, t)
 }
 
 /// Relax the closed loop `ring` (four or more points, in order) of `mesh`
 /// into `out`.
-pub(super) fn relax_loop(mesh: &Mesh, out: &mut Mesh, ring: &[u32]) -> Result<()> {
+pub(super) fn relax_loop(mesh: &Mesh, out: &mut Mesh, ring: &[u32], strength: f64) -> Result<()> {
     let mut p: Vec<DVec3> = ring.iter().map(|&v| mesh.vertices[v as usize]).collect();
     let mut order: Vec<(f64, usize)> = (0..p.len())
-        .map(|i| (p[i].distance(relaxed_point(&p, i)), i))
+        .map(|i| (p[i].distance(relaxed_point(&p, i, strength)), i))
         .collect();
     // Most out of line first; ties go round the loop in order.
     order.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
     for (_, i) in order {
-        p[i] = relaxed_point(&p, i);
+        p[i] = relaxed_point(&p, i, strength);
         if !p[i].is_finite() {
             return Err("Edge Relax couldn't work out a point of the loop".into());
         }

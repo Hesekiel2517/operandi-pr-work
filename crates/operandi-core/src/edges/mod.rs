@@ -19,6 +19,7 @@ pub mod edge_insert;
 pub mod edge_relax;
 pub(crate) mod edge_relax_chain;
 pub(crate) mod edge_relax_loop;
+pub(crate) mod edge_relax_propagate;
 pub mod edge_slide;
 pub(crate) mod edge_slide_duplicate;
 pub mod edge_zip;

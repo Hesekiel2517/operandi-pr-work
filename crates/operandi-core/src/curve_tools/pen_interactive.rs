@@ -35,6 +35,39 @@ pub struct PenOptions {
     /// Make Quads (SPEC-PEN-MAKE-QUADS): the clicks build a strip of quads.
     /// Only the surface types without Wall Mode use it ([`Self::strip`]).
     pub make_quads: bool,
+    /// How Make UVs lays the Texture map out (PC-13).
+    pub project: PenProject,
+    /// Distance (PC-10, default 0): typed points ignore it. In a click
+    /// session it fixes each new segment's length (provisional, hands-on);
+    /// stored only for now.
+    pub distance: f64,
+    /// Snaps for clicked points (PC-10, all default on): to the line
+    /// through the last two points, to a world axis, and to 90° from the
+    /// last segment. They never change typed points; stored only for now.
+    pub straight_line_snap: bool,
+    pub world_axis_snap: bool,
+    pub right_angle_snap: bool,
+    /// Align, Orient, Local and Corner (PC-12; Align default on, the rest
+    /// off): no effect on typed points, walls included. Stored only until
+    /// their click-session meaning is measured (provisional).
+    pub align: bool,
+    pub orient: bool,
+    pub local: bool,
+    pub corner: bool,
+}
+
+/// Pen Project To (PC-13): how Make UVs maps the new geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PenProject {
+    /// The Backdrop picture under the points when the view shows one
+    /// (BD-62), else planar like Action Axis.
+    #[default]
+    Backdrop,
+    /// Planar in X and Y, scaled by the drawn line's larger extent.
+    ActionAxis,
+    /// Walls: U along the drawn line, V across the wall. Other geometry
+    /// is planar.
+    UvDirection,
 }
 impl Default for PenOptions {
     fn default() -> Self {
@@ -51,6 +84,15 @@ impl Default for PenOptions {
             uv_view: None,
             plane_normal: DVec3::Y,
             make_quads: false,
+            project: PenProject::Backdrop,
+            distance: 0.,
+            straight_line_snap: true,
+            world_axis_snap: true,
+            right_angle_snap: true,
+            align: true,
+            orient: false,
+            local: false,
+            corner: false,
         }
     }
 }
@@ -74,10 +116,28 @@ pub enum WallMode {
 /// outside of the bend with Inner, filled with a fan from the inside point).
 /// Outer with Inset is refused (Q-PEN-01).
 pub fn pen_wall(path: &[DVec3], o: &PenOptions) -> Result<(Vec<DVec3>, Vec<Vec<u32>>)> {
+    pen_wall_sourced(path, o).map(|w| (w.points, w.polygons))
+}
+
+/// A Pen wall, and where each of its points came from.
+struct Wall {
+    points: Vec<DVec3>,
+    polygons: Vec<Vec<u32>>,
+    /// Per point: the path point it was built at, and whether it's on the
+    /// wall's left side (looking down the plane normal).
+    sources: Vec<(usize, bool)>,
+}
+
+/// [`pen_wall`], keeping each point's source for U/V Direction UVs.
+fn pen_wall_sourced(path: &[DVec3], o: &PenOptions) -> Result<Wall> {
     let n = path.len();
     let closed = o.close && n >= 3;
     if n < 2 || o.wall == WallMode::Off {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Wall {
+            points: Vec::new(),
+            polygons: Vec::new(),
+            sources: Vec::new(),
+        });
     }
     if o.inset > 0. && o.wall == WallMode::Outer {
         return Err("Pen Outer walls with Inset aren't specified yet; use Both or Inner".into());
@@ -101,6 +161,7 @@ pub fn pen_wall(path: &[DVec3], o: &PenOptions) -> Result<(Vec<DVec3>, Vec<Vec<u
     };
     // Per path point: its left run and right run of points.
     let mut runs: Vec<(Vec<u32>, Vec<u32>)> = Vec::with_capacity(n);
+    let mut sources: Vec<(usize, bool)> = Vec::new();
     for i in 0..n {
         let incoming = if i > 0 {
             Some(i - 1)
@@ -165,7 +226,9 @@ pub fn pen_wall(path: &[DVec3], o: &PenOptions) -> Result<(Vec<DVec3>, Vec<Vec<u
             _ => (turn < 0., turn > 0.),
         };
         let l = side(sl, round_left, &mut points)?;
+        sources.resize(points.len(), (i, true));
         let r = side(sr, round_right, &mut points)?;
+        sources.resize(points.len(), (i, false));
         runs.push((l, r));
     }
     let mut polygons: Vec<Vec<u32>> = Vec::new();
@@ -205,7 +268,11 @@ pub fn pen_wall(path: &[DVec3], o: &PenOptions) -> Result<(Vec<DVec3>, Vec<Vec<u
             f.reverse();
         }
     }
-    Ok((points, polygons))
+    Ok(Wall {
+        points,
+        polygons,
+        sources,
+    })
 }
 
 /// The Make Quads strip through `points` (SPEC-PEN-MAKE-QUADS): the points
@@ -271,10 +338,12 @@ pub fn pen_geometry(points: &[DVec3], o: &PenOptions) -> Result<Mesh> {
         material_label: None,
     };
     let mut mesh = Mesh::default();
+    let mut wall_sources = None;
     if o.wall != WallMode::Off {
-        let (vertices, polygons) = pen_wall(points, o)?;
-        mesh.vertices = vertices;
-        mesh.faces = polygons.into_iter().map(face).collect();
+        let wall = pen_wall_sourced(points, o)?;
+        mesh.vertices = wall.points;
+        mesh.faces = wall.polygons.into_iter().map(face).collect();
+        wall_sources = Some(wall.sources);
     } else if o.strip() {
         mesh.vertices = points.to_vec();
         mesh.faces = pen_strip(points, o.flip).into_iter().map(face).collect();
@@ -322,18 +391,16 @@ pub fn pen_geometry(points: &[DVec3], o: &PenOptions) -> Result<Mesh> {
         }
     }
     if o.make_uvs && !mesh.faces.is_empty() {
+        let uvs = match (&wall_sources, o.project) {
+            (Some(sources), PenProject::UvDirection) => {
+                super::pen_uvs::along_wall_uvs(points, o.close, sources)
+            }
+            _ => super::pen_uvs::planar_uvs(points, &mesh.vertices),
+        };
         let rows = mesh
             .faces
             .iter()
-            .map(|f| {
-                f.vertices
-                    .iter()
-                    .map(|&v| {
-                        let q = mesh.vertices[v as usize];
-                        Some(glam::DVec2::new(q.x, q.y))
-                    })
-                    .collect()
-            })
+            .map(|f| f.vertices.iter().map(|&v| Some(uvs[v as usize])).collect())
             .collect();
         mesh.uv_maps.insert("Texture".into(), rows);
     }
@@ -843,7 +910,7 @@ impl Editor {
         let mut mesh = pen_geometry(&draft.points, &options)?;
         if let Some(frame) = options
             .uv_view
-            .filter(|_| options.make_uvs)
+            .filter(|_| options.make_uvs && options.project == PenProject::Backdrop)
             .and_then(|view| crate::backdrop::topmost_backdrop_in(&self.scene, view))
             .and_then(|id| crate::backdrop::picture_frame(&self.scene, id))
         {

@@ -51,6 +51,7 @@ fn options(s: &Value) -> PenOptions {
         // Numeric Make Quads with four points is the plain quad in entry
         // order (PN06), not the click strip's pairs.
         make_quads: false,
+        ..Default::default()
     }
 }
 

@@ -198,6 +198,7 @@ impl Operandi {
                 start_control: false,
                 end_control: false,
             },
+            fill: Default::default(),
             label: "Retopo Sketch".into(),
         }))) {
             self.status = format!("Retopo Sketch: a curve of {count} points");

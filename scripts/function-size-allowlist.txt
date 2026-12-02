@@ -19,7 +19,6 @@
 431 crates/operandi-app/src/controls/tree_list.rs body
 163 crates/operandi-app/src/create_tools/cone_panel.rs form
 156 crates/operandi-app/src/create_tools/ellipsoid_panel.rs form
-232 crates/operandi-app/src/create_tools/pen_interactive_ui.rs form
 195 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
@@ -31,7 +30,6 @@
 222 crates/operandi-app/src/graphics/gpu.rs new
 151 crates/operandi-app/src/graphics/gpu.rs shadow_pipeline
 171 crates/operandi-app/src/graphics/gpu.rs sync_resident
-217 crates/operandi-app/src/graphics/gpu.rs world_pipelines
 230 crates/operandi-app/src/graphics/gpu_scene.rs face
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
 163 crates/operandi-app/src/graphics/volume_gpu.rs new
@@ -107,7 +105,7 @@
 269 crates/operandi-app/src/slicing/path_slice_panel.rs primitive_slice_form
 192 crates/operandi-app/src/tools/live_fields.rs bevel_form
 236 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
-438 crates/operandi-app/src/tools/live_fields.rs live_body
+435 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
 170 crates/operandi-app/src/uv/uv_tool_forms.rs project_form
 321 crates/operandi-app/src/uv_view.rs uv_view_input

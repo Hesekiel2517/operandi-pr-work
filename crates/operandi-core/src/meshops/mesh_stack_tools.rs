@@ -830,7 +830,24 @@ impl TypedOp for EdgeRelaxOp {
         if self.offset == 0. {
             return Ok(ctx.input.clone());
         }
-        crate::edge_relax::edge_relax_geometry(ctx.input, &chosen_edges(ctx), self.offset)
+        let options = crate::edge_relax::EdgeRelaxOptions {
+            tension: self.tension,
+            depth: self.depth,
+            propagate: self.propagate,
+            side: match self.propside {
+                1 => crate::edge_relax::PropagateSide::Positive,
+                2 => crate::edge_relax::PropagateSide::Negative,
+                _ => crate::edge_relax::PropagateSide::Both,
+            },
+            propagate_scale: self.propscale,
+            shape: match self.shape {
+                1 => crate::edge_relax::PropagateShape::Linear,
+                _ => crate::edge_relax::PropagateShape::Smooth,
+            },
+            convergence: self.convergence,
+            arc_approximation: self.arc_approx,
+        };
+        crate::edge_relax::edge_relax_with(ctx.input, &chosen_edges(ctx), self.offset, &options)
     }
 }
 

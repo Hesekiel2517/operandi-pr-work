@@ -875,10 +875,7 @@ impl Operandi {
                 f.field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v))
                     .note("Each polygon moves along its own normal on new points, joined by side polygons. Nothing selected shifts every polygon.");
             }
-            Tool::EdgeRelax => {
-                f.field(dist("shift", "Offset", |p| p.shift, |p, v| p.shift = v))
-                    .note("Select a bevel's edges and one edge on either side.");
-            }
+            Tool::EdgeRelax => crate::tools::edge_relax_panel::edge_relax_form(p, &mut f),
             Tool::VertexCreate
             | Tool::VertexBevel
             | Tool::VertexExtrude

@@ -25,6 +25,8 @@ pub struct Parameters {
     pub size: DVec3,
     pub inset: f64,
     pub shift: f64,
+    /// Edge Relax's options besides Offset, which is `shift` (ER-10, ER-11).
+    pub edge_relax: crate::edge_relax::EdgeRelaxOptions,
     /// Smart Inset's options; its distance is `smart_inset.offset`.
     pub smart_inset: crate::SmartInsetParameters,
     pub extent: DVec3,
@@ -156,6 +158,7 @@ impl Default for Parameters {
             size: DVec3::ONE,
             inset: 0.,
             shift: 0.,
+            edge_relax: Default::default(),
             smart_inset: Default::default(),
             extent: DVec3::ZERO,
             group_polygons: true,

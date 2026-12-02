@@ -89,6 +89,7 @@ fn add_curve(a: &mut Operandi, points: Vec<DVec3>, closed: bool, kind: CurveKind
             points,
             closed,
             kind,
+            fill: Default::default(),
             label: "Test curve".into(),
         }))),
         "{}",

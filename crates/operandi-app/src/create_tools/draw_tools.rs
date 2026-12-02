@@ -206,8 +206,16 @@ pub struct DrawTool {
     /// Tool). A plain click past its points, in Edit mode, leaves the tool
     /// and selects as usual, so the click never gets stuck in the tool.
     pub from_selection: bool,
+    /// Curve Start/End Control. B-Spline stores them too, but they don't
+    /// change its shape yet (PC-03, PC-Q2).
     pub start_control: bool,
     pub end_control: bool,
+    /// Filled (PC-04): a polygon over the closed curve's points.
+    pub filled: bool,
+    /// Make UVs (PC-05): Curve and Bezier default on, B-Spline off.
+    pub make_uvs: bool,
+    /// The fill polygon the last edit made, replaced with the curve.
+    pub fill_face: Option<u32>,
     pub tangent: TangentMode,
     /// The points shown while a drag is under way (world space).
     pub draft: Option<Vec<DVec3>>,
@@ -325,6 +333,9 @@ impl DrawTool {
             from_selection: false,
             start_control: false,
             end_control: false,
+            filled: false,
+            make_uvs: kind != DrawKind::BSpline,
+            fill_face: None,
             tangent: TangentMode::KeepTangent,
             draft: None,
             sketch: Default::default(),
@@ -344,6 +355,16 @@ impl DrawTool {
             DrawKind::BSpline => CurveKind::BSpline,
             DrawKind::Bezier => CurveKind::Bezier,
             DrawKind::Sketch | DrawKind::Patch => CurveKind::Line,
+        }
+    }
+    /// Filled and Make UVs as the next edit applies them. Filled needs
+    /// Closed (PC-04). Make UVs is followed for every curve type,
+    /// B-Spline included (PC-Q1: Jason, 2026-12-02, a chosen deviation).
+    pub fn curve_fill(&self) -> operandi_core::curve_edit::CurveFill {
+        operandi_core::curve_edit::CurveFill {
+            filled: self.filled && self.closed,
+            make_uvs: self.make_uvs,
+            fill_face: self.fill_face,
         }
     }
 }
@@ -477,6 +498,7 @@ impl Operandi {
                     points: Vec::new(),
                     closed: false,
                     kind: tool.curve_kind(),
+                    fill: tool.curve_fill(),
                     label: format!("Remove short {}", tool.kind.label()),
                 })));
             }
@@ -632,11 +654,13 @@ impl Operandi {
                     points: Vec::new(),
                     closed: false,
                     kind: tool.curve_kind(),
+                    fill: tool.curve_fill(),
                     label: label.into(),
                 })));
             }
             if let Some(t) = self.draw.as_mut() {
                 t.face = None;
+                t.fill_face = None;
                 t.pending = editable.get(per / 2).copied();
                 t.current = t.pending.map(|_| 0);
             }
@@ -649,14 +673,18 @@ impl Operandi {
             points,
             closed: tool.closed,
             kind: tool.curve_kind(),
+            fill: tool.curve_fill(),
             label: label.into(),
         })));
         if ok
             && let Some(item) = self.editor.scene.active()
             && let Some(t) = self.draw.as_mut()
         {
+            let last = item.mesh.faces.len() as u32 - 1;
             t.item = Some(item.id);
-            t.face = Some(item.mesh.faces.len() as u32 - 1);
+            t.face = Some(last);
+            // The fill polygon goes in just before the curve.
+            t.fill_face = tool.curve_fill().filled.then(|| last - 1);
             t.pending = None;
         }
     }
@@ -1816,8 +1844,16 @@ impl ToolFields for DrawFields {
         let Some(now) = app.draw.clone() else {
             return Ok(());
         };
-        let shape_changed = (d.tool.closed, d.tool.start_control, d.tool.end_control)
-            != (now.closed, now.start_control, now.end_control);
+        let shape = |t: &DrawTool| {
+            (
+                t.closed,
+                t.start_control,
+                t.end_control,
+                t.filled,
+                t.make_uvs,
+            )
+        };
+        let shape_changed = shape(&d.tool) != shape(&now);
         let e = app.editable(&now);
         let per = if now.kind == DrawKind::Bezier { 3 } else { 1 };
         // DPM-14: changing Mode never ends the shape; DPM-11: remembered.
@@ -1830,6 +1866,8 @@ impl ToolFields for DrawFields {
             closed: d.tool.closed,
             start_control: d.tool.start_control,
             end_control: d.tool.end_control,
+            filled: d.tool.filled,
+            make_uvs: d.tool.make_uvs,
             tangent: d.tool.tangent,
             ..now
         });
@@ -1859,7 +1897,24 @@ fn curve_form(d: &DrawP, f: &mut ToolForm<DrawP>) {
     );
     let per = if tool.kind == DrawKind::Bezier { 3 } else { 1 };
     let count = d.points.len() / per;
-    f.note(format!("Number of Points {count}"));
+    // PC-01: typing a count adds points at the origin or removes them from
+    // the end (provisional); the point fields then edit each in turn.
+    f.field(
+        tf::count(
+            "drw_count",
+            "Number of Points",
+            (0., MAX_TYPED_POINTS),
+            "Number of Points is a whole number, 0 or more",
+            move |d: &DrawP| (d.points.len() / per) as f64,
+            move |d, n| {
+                d.points.resize(n as usize * per, DVec3::ZERO);
+                if n > 0 && d.tool.current.is_none_or(|c| c >= n as usize) {
+                    d.tool.current = Some(n as usize - 1);
+                }
+            },
+        )
+        .tip("Set this first: then pick each point with Current Point and type where it goes"),
+    );
     if let Some(c) = tool.current.filter(|c| *c < count) {
         f.field(
             tf::number(
@@ -1924,6 +1979,15 @@ fn curve_form(d: &DrawP, f: &mut ToolForm<DrawP>) {
         )
         .mini(),
     );
+    curve_fill_fields(tool, f);
+    if tool.kind == DrawKind::BSpline {
+        // PC-03, PC-Q2: stored, but what they do to a B-Spline's shape
+        // isn't measured yet (UIC-117).
+        let later = "Not measured yet: what it does to a B-Spline's shape (PC-Q2)";
+        f.unbuilt("Start Control", "off", later)
+            .unbuilt("End Control", "off", later)
+            .unbuilt("Weight", "0 %", later);
+    }
     if tool.kind == DrawKind::Curve {
         f.field(
             tf::check(
@@ -1960,6 +2024,37 @@ fn curve_form(d: &DrawP, f: &mut ToolForm<DrawP>) {
     f.note(
         "Click: add a point after the current one · drag: move · Ctrl-drag: along one axis · \
          right-click the first point: close · middle-click: delete · Shift-click: new curve",
+    );
+}
+
+/// Most points Number of Points may ask for at once.
+const MAX_TYPED_POINTS: f64 = 10_000.;
+
+/// Filled and Make UVs (PC-04, PC-05).
+/// Not in the short view: MP-03 keeps it to Mode, the point, Closed
+/// and the controls.
+fn curve_fill_fields(tool: &DrawTool, f: &mut ToolForm<DrawP>) {
+    // UIC-92: greyed in place while the curve is open, with the
+    // reference's refusal as the reason (UIC-117).
+    f.field(
+        tf::check(
+            "draw_filled",
+            "Filled",
+            |d: &DrawP| d.tool.filled,
+            |d, on| d.tool.filled = on,
+        )
+        .tip("Add a polygon over the closed curve's points")
+        .enabled_if(tool.closed, operandi_core::curve_edit::CANT_FILL_OPEN),
+    );
+    let tip = "UV map Texture: along the curve from 0 to 1, and flat X and Y on a fill polygon";
+    f.field(
+        tf::check(
+            "draw_make_uvs",
+            "Make UVs",
+            |d: &DrawP| d.tool.make_uvs,
+            |d, on| d.tool.make_uvs = on,
+        )
+        .tip(tip),
     );
 }
 
