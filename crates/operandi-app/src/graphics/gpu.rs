@@ -4094,6 +4094,154 @@ struct DotOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4
 @fragment fn fs_outline_mask() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 "#;
 
+/// What every pipeline of the resident shader is made with.
+struct PipelineParts<'a> {
+    device: &'a wgpu::Device,
+    layout: &'a wgpu::PipelineLayout,
+    shader: &'a wgpu::ShaderModule,
+    samples: u32,
+}
+/// One pipeline of the resident shader: vertex entry point `entry` over
+/// `buffer` (stride, attributes), back faces culled or not, writing depth
+/// or not; `xray` draws only what surfaces hide, `always` over everything.
+fn resident_pipeline(
+    parts: &PipelineParts,
+    entry: &str,
+    (stride, attributes): (u64, &[wgpu::VertexAttribute]),
+    cull: bool,
+    depth_write: bool,
+    xray: bool,
+    always: bool,
+) -> wgpu::RenderPipeline {
+    let (device, layout, shader, samples) =
+        (parts.device, parts.layout, parts.shader, parts.samples);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Operandi resident mesh"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: stride,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes,
+            }],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(match entry {
+                "vs_dot" if xray => "fs_dot_xray",
+                "vs_dot" => "fs_dot",
+                "vs_fill" => "fs_fill",
+                _ => "fs",
+            }),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                // The overlay's opacity blends the wire over the fill.
+                blend: (entry == "vs_edge" || xray || always)
+                    .then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // Shaded view hides polygons facing away, as the projected
+            // path's facing test does.
+            cull_mode: cull.then_some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: depth_write,
+            // X-ray draws only what the surface hides.
+            // Topology Mode draws over everything (MT7-01).
+            depth_compare: if always {
+                wgpu::CompareFunction::Always
+            } else if xray {
+                wgpu::CompareFunction::Greater
+            } else {
+                wgpu::CompareFunction::LessEqual
+            },
+            stencil: Default::default(),
+            bias: if depth_write || xray || always {
+                Default::default()
+            } else {
+                wgpu::DepthBiasState {
+                    constant: -2,
+                    slope_scale: -1.,
+                    clamp: 0.,
+                }
+            },
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        multiview: None,
+        cache: None,
+    })
+}
+/// Transparency Overrides (VP-80): both sides, blended, no depth written
+/// so what lies behind still draws; the Overlay variant (`over`) ignores
+/// depth.
+fn clear_pipeline(
+    parts: &PipelineParts,
+    fill_attributes: &[wgpu::VertexAttribute],
+    over: bool,
+) -> wgpu::RenderPipeline {
+    let (device, layout, shader, samples) =
+        (parts.device, parts.layout, parts.shader, parts.samples);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Operandi see-through fill"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_fill"),
+            compilation_options: Default::default(),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: FILL_STRIDE,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: fill_attributes,
+            }],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_fill_clear"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: false,
+            depth_compare: if over {
+                wgpu::CompareFunction::Always
+            } else {
+                wgpu::CompareFunction::LessEqual
+            },
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        multiview: None,
+        cache: None,
+    })
+}
 /// Pipelines for geometry kept on the graphics card; the shader projects
 /// with the view's camera uniform (see gpu_scene.rs for the math).
 fn world_pipelines(
@@ -4139,81 +4287,22 @@ fn world_pipelines(
     let edge_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4, 4 => Float32, 5 => Snorm16x4, 6 => Snorm16x4];
     let dot_attributes =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Unorm8x4];
-    let make_with = |entry: &str,
-                     stride: u64,
-                     attributes: &[wgpu::VertexAttribute],
-                     cull: bool,
-                     depth_write: bool,
-                     xray: bool,
-                     always: bool| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Operandi resident mesh"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: stride,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes,
-                }],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(match entry {
-                    "vs_dot" if xray => "fs_dot_xray",
-                    "vs_dot" => "fs_dot",
-                    "vs_fill" => "fs_fill",
-                    _ => "fs",
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    // The overlay's opacity blends the wire over the fill.
-                    blend: (entry == "vs_edge" || xray || always)
-                        .then_some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                // Shaded view hides polygons facing away, as the projected
-                // path's facing test does.
-                cull_mode: cull.then_some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: depth_write,
-                // X-ray draws only what the surface hides.
-                // Topology Mode draws over everything (MT7-01).
-                depth_compare: if always {
-                    wgpu::CompareFunction::Always
-                } else if xray {
-                    wgpu::CompareFunction::Greater
-                } else {
-                    wgpu::CompareFunction::LessEqual
-                },
-                stencil: Default::default(),
-                bias: if depth_write || xray || always {
-                    Default::default()
-                } else {
-                    wgpu::DepthBiasState {
-                        constant: -2,
-                        slope_scale: -1.,
-                        clamp: 0.,
-                    }
-                },
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                ..Default::default()
-            },
-            multiview: None,
-            cache: None,
-        })
+    let parts = PipelineParts {
+        device,
+        layout: &layout,
+        shader: &shader,
+        samples,
+    };
+    let make_with = |entry, stride, attributes, cull, depth_write, xray, always| {
+        resident_pipeline(
+            &parts,
+            entry,
+            (stride, attributes),
+            cull,
+            depth_write,
+            xray,
+            always,
+        )
     };
     let make = |entry, stride, attributes, cull, depth_write| {
         make_with(entry, stride, attributes, cull, depth_write, false, false)
@@ -4242,57 +4331,7 @@ fn world_pipelines(
         true,
     );
     let topology_dots = make_with("vs_dot", 28, &dot_attributes, false, false, false, true);
-    // Transparency Overrides (VP-80): both sides, blended, no depth written
-    // so what lies behind still draws; the Overlay variant ignores depth.
-    let clear = |over: bool| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Operandi see-through fill"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_fill"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: FILL_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &fill_attributes,
-                }],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_fill_clear"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: false,
-                depth_compare: if over {
-                    wgpu::CompareFunction::Always
-                } else {
-                    wgpu::CompareFunction::LessEqual
-                },
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                ..Default::default()
-            },
-            multiview: None,
-            cache: None,
-        })
-    };
+    let clear = |over| clear_pipeline(&parts, &fill_attributes, over);
     WorldPipelines {
         camera_layout,
         look_layout,
