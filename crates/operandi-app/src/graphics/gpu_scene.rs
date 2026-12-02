@@ -257,6 +257,11 @@ pub struct ItemGeometry {
     /// (`Resident::release`): they are empty, and the item draws from the
     /// card's copy until it is built again.
     pub released: bool,
+    /// A big mesh's wire in clusters, so a view sends the graphics card
+    /// only the strokes a fade doesn't remove (`WireCull`). `None` for
+    /// small meshes, and once an edit has moved points (until the next
+    /// build), when every stroke is sent as before.
+    pub wire: Option<Arc<WireCull>>,
     /// Built in the mesh's own space (`OWN_SPACE_POLYGONS`) rather than at
     /// one item's place: every item that shows the mesh with this look
     /// draws these lists through its own placement, and the graphics card
@@ -274,6 +279,7 @@ impl ItemGeometry {
             cut: self.cut,
             released: true,
             shared: self.shared,
+            wire: self.wire.clone(),
             ..Default::default()
         }
     }
@@ -299,6 +305,194 @@ impl ItemGeometry {
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
         self.highlight_ranges.shrink_to_fit();
+    }
+}
+
+/// Corners stored for one edge stroke (two triangles).
+pub const STROKE_CORNERS: usize = 6;
+/// Strokes in one wire cluster (`WireCull`): few enough that a cluster is
+/// a small part of a mesh, many enough that a 486k-quad mesh's two
+/// thousand clusters are read in a fraction of a millisecond a frame.
+const WIRE_CLUSTER: usize = 512;
+/// How far inside the fade's sharp-edge limit (gpu.rs `WIRE_FADE_SHARP`,
+/// as cosines) an edge already counts as sharp here: the card reads the
+/// side normals rounded to a few bits.
+const SHARP_MARGIN: f32 = 0.02;
+
+/// A big mesh's wire in clusters of consecutive strokes, for Fade
+/// Wireframe on Small Polygons. Faded, a dense mesh shows only its sharp
+/// edges and open borders, but the graphics card still ran every stroke
+/// through its vertex stage to find that out: 9 of the 19 ms of a frame
+/// with nine 486k-quad meshes in view (2026-12-02). With this a view
+/// sends a cluster's strokes only where some may be long enough on
+/// screen to show, and elsewhere just the ones that never fade
+/// (`features`).
+#[derive(Debug, Default, PartialEq)]
+pub struct WireCull {
+    pub clusters: Vec<WireCluster>,
+    /// The strokes that never fade (their index in the edge list, in
+    /// order): wider than the plain wire, marked never to fade, on an
+    /// open border, or sharper than the fade's angle.
+    pub features: Vec<u32>,
+}
+/// `WIRE_CLUSTER` consecutive strokes of a mesh's wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WireCluster {
+    /// A sphere round the strokes' ends, in the geometry's own space.
+    pub centre: [f32; 3],
+    pub radius: f32,
+    /// The longest stroke that can fade (0 when none can).
+    pub longest: f32,
+    /// Where the cluster's strokes end in `WireCull::features` (the one
+    /// before it says where they start).
+    pub features_end: u32,
+}
+impl WireCull {
+    /// The clusters of `edges` (six corners a stroke).
+    fn of(edges: &[EdgeVertex]) -> Option<Self> {
+        if edges.is_empty() || !edges.len().is_multiple_of(STROKE_CORNERS) {
+            return None;
+        }
+        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+        let mut out = Self::default();
+        for (c, cluster) in edges.chunks(WIRE_CLUSTER * STROKE_CORNERS).enumerate() {
+            let strokes = || cluster.iter().step_by(STROKE_CORNERS);
+            let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
+            let (lo, hi) = ends().fold(
+                (
+                    glam::Vec3::splat(f32::INFINITY),
+                    glam::Vec3::splat(f32::NEG_INFINITY),
+                ),
+                |(lo, hi), p| (lo.min(p), hi.max(p)),
+            );
+            let centre = (lo + hi) * 0.5;
+            let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
+            let mut longest = 0f32;
+            for (k, e) in strokes().enumerate() {
+                let [n1, n2] = e.sides.map(glam::Vec3::from);
+                let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+                let feature = e.width != 0.
+                    || e.always
+                    || border
+                    || n1.normalize().dot(n2.normalize()) < sharp;
+                if feature {
+                    out.features.push((c * WIRE_CLUSTER + k) as u32);
+                } else {
+                    let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
+                    longest = longest.max(length);
+                }
+            }
+            out.clusters.push(WireCluster {
+                centre: centre.to_array(),
+                radius,
+                longest,
+                features_end: out.features.len() as u32,
+            });
+        }
+        Some(out)
+    }
+}
+
+/// Part of a mesh's wire a view sends to the graphics card
+/// (`WireCull::runs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WireRun {
+    /// These strokes of the edge list, all of them.
+    Strokes(std::ops::Range<u32>),
+    /// These entries of `WireCull::features`, the only strokes of their
+    /// clusters that can show.
+    Features(std::ops::Range<u32>),
+}
+impl WireCull {
+    /// What of the wire a view through `camera` (`camera_uniform`) sends
+    /// for geometry drawn through `placement`, of `strokes` strokes: whole
+    /// clusters where a fading stroke may be longer on screen than the
+    /// fade removes (`gone`, in points), only the features of the others,
+    /// and nothing of clusters wholly outside the view. `None` when the
+    /// placement scales unevenly or mirrors (the fade's sharp edges are
+    /// then not the ones worked out here): everything is sent.
+    pub fn runs(
+        &self,
+        camera: &[f32; 24],
+        placement: glam::Mat4,
+        strokes: u32,
+        gone: f32,
+    ) -> Option<Vec<WireRun>> {
+        let m = placement.as_dmat4();
+        let axes = [
+            m.x_axis.truncate(),
+            m.y_axis.truncate(),
+            m.z_axis.truncate(),
+        ];
+        let scale = axes[0].length();
+        let even = axes
+            .iter()
+            .all(|a| (a.length() - scale).abs() <= scale * 1e-4)
+            && axes[0].dot(axes[1]).abs() <= scale * scale * 1e-4
+            && axes[1].dot(axes[2]).abs() <= scale * scale * 1e-4
+            && axes[0].dot(axes[2]).abs() <= scale * scale * 1e-4;
+        if !(even && scale > 0. && m.determinant() > 0. && m.is_finite()) {
+            return None;
+        }
+        let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+        let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
+        let (sx, sy) = (f64::from(camera[16]), f64::from(camera[17]));
+        let perspective = camera[18] > 0.5;
+        let near = f64::from(camera[19]);
+        // Points a unit is across at depth 1 (perspective) or anywhere
+        // (orthographic), the larger of the two axes; in perspective a
+        // stroke off to the side can look longer by the view's slant.
+        let (w, h) = (f64::from(camera[20]), f64::from(camera[21]));
+        let points = (sx * w).max(sy * h) * 0.5;
+        let slant = 1. + (1. / (sx * sx) + 1. / (sy * sy)).sqrt();
+        let mut runs: Vec<WireRun> = Vec::new();
+        let mut features_from = 0u32;
+        for (c, cluster) in self.clusters.iter().enumerate() {
+            let features = features_from..cluster.features_end;
+            features_from = cluster.features_end;
+            let p = m.transform_point3(glam::Vec3::from(cluster.centre).as_dvec3()) - eye;
+            let radius = f64::from(cluster.radius) * scale;
+            let (x, y, z) = (p.dot(right) * sx, p.dot(up) * sy, p.dot(forward));
+            // Wholly past one side of the view, with room for the wire's
+            // width: nothing of it shows.
+            let reach = radius * sx.max(sy) * 1.1;
+            let limit = if perspective { z } else { 1. } * 1.05;
+            let out_of_view = x.abs() - reach > limit
+                || y.abs() - reach > limit
+                || (perspective && z + radius < near * 0.5);
+            if out_of_view {
+                continue;
+            }
+            let nearest = z - radius;
+            let longest = f64::from(cluster.longest) * scale * points;
+            let shows = if perspective {
+                nearest <= near || longest * slant / nearest > f64::from(gone)
+            } else {
+                longest > f64::from(gone)
+            };
+            let run = if cluster.longest > 0. && shows {
+                let first = (c * WIRE_CLUSTER) as u32;
+                WireRun::Strokes(first..(first + WIRE_CLUSTER as u32).min(strokes))
+            } else if features.is_empty() {
+                continue;
+            } else {
+                WireRun::Features(features)
+            };
+            match (runs.last_mut(), &run) {
+                (Some(WireRun::Strokes(last)), WireRun::Strokes(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                (Some(WireRun::Features(last)), WireRun::Features(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                _ => runs.push(run),
+            }
+        }
+        Some(runs)
     }
 }
 
@@ -2763,6 +2957,8 @@ impl Resident {
             }
             return ControlFlow::Continue(key);
         };
+        // The clusters were measured before the points moved.
+        geometry.wire = None;
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -4785,6 +4981,9 @@ fn build(
             uvs,
             wire: palette::wireframe(),
         }));
+    }
+    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+        out.wire = WireCull::of(&out.edges).map(Arc::new);
     }
     out.shrink();
     out

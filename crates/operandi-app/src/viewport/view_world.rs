@@ -618,9 +618,10 @@ impl WorldFrame<'_> {
     ) {
         let r = self.r;
         // An inactive mesh whose polygons are too small on screen
-        // for their wire keeps only its outline and sharp edges;
-        // the corners of its box show where it is (Fade
-        // Wireframe on Small Polygons, Jason 2026-11-13).
+        // for their wire keeps only its sharp edges and open borders
+        // (not its contour any more, Jason 2026-12-02); the corners
+        // of its box show where it is (Fade Wireframe on Small
+        // Polygons, Jason 2026-11-13).
         let inactive = &draw.looks[1];
         if group == crate::gpu::LookGroup::Inactive
             && inactive.fade_small_wire

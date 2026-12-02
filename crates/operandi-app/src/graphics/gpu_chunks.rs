@@ -84,6 +84,37 @@ impl VertexChunks {
         Self { parts, stride }
     }
 
+    /// Draw the strokes named by entries `range` of `strokes` (stroke
+    /// numbers in rising order, six corners each in this list) through
+    /// `indices`, which holds their six corner numbers each in the same
+    /// order (gpu.rs `WireGpu`).
+    pub fn draw_strokes_indexed(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        indices: &wgpu::Buffer,
+        strokes: &[u32],
+        range: Range<u32>,
+    ) {
+        let Some(named) = strokes.get(range.start as usize..range.end as usize) else {
+            return;
+        };
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (buffer, r) in &self.parts {
+            // The entries whose strokes lie in this buffer.
+            let from = named.partition_point(|&s| s * 6 < r.start) as u32;
+            let to = named.partition_point(|&s| s * 6 < r.end) as u32;
+            if from >= to {
+                continue;
+            }
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw_indexed(
+                (range.start + from) * 6..(range.start + to) * 6,
+                -(r.start as i32),
+                0..1,
+            );
+        }
+    }
+
     /// Vertices held.
     #[cfg(test)]
     pub fn count(&self) -> u32 {

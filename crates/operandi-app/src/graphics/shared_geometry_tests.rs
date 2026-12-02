@@ -623,3 +623,137 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
         "the instance back in view is drawn"
     );
 }
+
+/// Under Fade Wireframe on Small Polygons a big mesh sends the card only
+/// the wire the fade leaves (gpu_scene.rs `WireCull`): every stroke that
+/// can show in the view is sent, once, whatever the camera and placement.
+#[test]
+fn a_faded_big_mesh_sends_every_stroke_that_can_show_once() {
+    use crate::gpu_scene::{STROKE_CORNERS, WireRun};
+    let (_, mut source, _) = source_and_instance();
+    // An open border all round, and a sharp fold along one row.
+    let mut mesh = (*source.mesh).clone();
+    let row = (mesh.vertices.len() as f64).sqrt() as usize;
+    for v in mesh.vertices.iter_mut().take(row * 40) {
+        v.z += 0.4;
+    }
+    source.mesh = mesh.into();
+    let s = SmoothingSettings::default();
+    let (g, ..) = Resident::default().item(&source, DMat4::IDENTITY, None, None, &s);
+    let cull = g.wire.as_ref().expect("a big mesh's wire is clustered");
+    let strokes = g.edges.len() / STROKE_CORNERS;
+    assert_eq!(g.edges.len() % STROKE_CORNERS, 0);
+    assert!(!cull.features.is_empty() && cull.features.len() < strokes / 10);
+    let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+    let gone = crate::gpu::WIRE_FADE_GONE;
+    let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos();
+    let turned = DMat4::from_scale_rotation_translation(
+        DVec3::splat(1.5),
+        glam::DQuat::from_rotation_y(0.7),
+        DVec3::new(0.2, -0.1, 0.3),
+    );
+    let mut skipped_somewhere = false;
+    for view in [View::Perspective, View::Front, View::Top] {
+        for (distance, placement) in [(3., DMat4::IDENTITY), (0.3, turned), (40., turned)] {
+            let mut camera = Camera {
+                view,
+                ..Default::default()
+            };
+            camera.distance = distance;
+            camera.yaw += 0.4;
+            camera.pitch -= 0.3;
+            let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
+            let runs = cull
+                .runs(&uniform, placement.as_mat4(), strokes as u32, gone)
+                .expect("an even placement");
+            // How many times each stroke is sent.
+            let mut sent = vec![0u8; strokes];
+            for run in &runs {
+                match run {
+                    WireRun::Strokes(range) => {
+                        for k in range.clone() {
+                            sent[k as usize] += 1;
+                        }
+                    }
+                    WireRun::Features(range) => {
+                        for &k in &cull.features[range.start as usize..range.end as usize] {
+                            sent[k as usize] += 1;
+                        }
+                    }
+                }
+            }
+            assert!(sent.iter().all(|&n| n <= 1), "a stroke sent twice");
+            skipped_somewhere |= sent.iter().filter(|&&n| n == 0).count() > strokes / 2;
+            for (k, e) in g.edges.iter().step_by(STROKE_CORNERS).enumerate() {
+                let [n1, n2] = e.sides.map(glam::Vec3::from);
+                let feature = e.always
+                    || e.width != 0.
+                    || n1.length_squared() < 0.25
+                    || n2.length_squared() < 0.25
+                    || n1.normalize().dot(n2.normalize()) < sharp;
+                let end = |p: [f32; 3]| {
+                    let world = placement.transform_point3(glam::Vec3::from(p).as_dvec3());
+                    camera.project(world, r).map(|(q, _)| q)
+                };
+                let (Some(a), Some(b)) = (end(e.a), end(e.b)) else {
+                    continue;
+                };
+                if !(r.contains(a) || r.contains(b)) {
+                    continue;
+                }
+                // On screen: the shader draws it unless it fades away.
+                let shows = feature || (b - a).length() > gone;
+                assert!(
+                    !shows || sent[k] == 1,
+                    "{view:?} at {distance}: stroke {k} shows but was not sent"
+                );
+            }
+        }
+    }
+    assert!(
+        skipped_somewhere,
+        "seen from far, most of the wire is not sent"
+    );
+    // Scaled unevenly, the fade's sharp edges are other ones: all is sent.
+    let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
+    let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
+    assert!(cull.runs(&camera, uneven, strokes as u32, gone).is_none());
+    // An edit that moves points sends everything until the next build.
+    let mut resident = Resident::default();
+    resident.item(&source, DMat4::IDENTITY, None, None, &s);
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (g, _, patch) = resident.item(&moved, DMat4::IDENTITY, None, None, &s);
+    assert!(patch.is_some() && g.wire.is_none());
+}
+
+/// The faded wire of big meshes makes the picture drawing every stroke
+/// makes, near (some strokes long enough to show) and far (only sharp
+/// edges and borders left).
+#[test]
+fn faded_wire_sent_in_part_makes_the_same_picture() {
+    let draw = |reference: bool| {
+        crate::gpu_scene::set_reference_drawing(reference);
+        let made = app(3).map(|(mut a, ctx, ..)| {
+            assert!(a.viewport_preferences.fade_small_wire);
+            picture(&mut a, &ctx);
+            let near = picture(&mut a, &ctx);
+            a.camera.distance *= 6.;
+            picture(&mut a, &ctx);
+            (near, picture(&mut a, &ctx))
+        });
+        crate::gpu_scene::set_reference_drawing(false);
+        made
+    };
+    let (Some(culled), Some(all)) = (draw(false), draw(true)) else {
+        println!("no graphics device");
+        return;
+    };
+    let pixels = culled.0.len() / 4;
+    for (ours, theirs, what) in [(&culled.0, &all.0, "near"), (&culled.1, &all.1, "far")] {
+        assert!(
+            differing(ours, theirs) < pixels / 200,
+            "{what}: {} of {pixels} pixels differ",
+            differing(ours, theirs)
+        );
+    }
+}
