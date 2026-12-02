@@ -4195,7 +4195,7 @@ fn main() -> eframe::Result {
     bug_report::install_panic_hook(environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
-    operandi_python::setup_meshops(environment.paths().data_root(), true);
+    operandi_python::setup_meshops(environment.paths().data_root());
     // Bulk thumbnail re-render (PB-114 look change): no window opens.
     let args = command_line_words(std::env::args_os().skip(1));
     if args.first().map(String::as_str) == Some("--rerender-thumbnails") {

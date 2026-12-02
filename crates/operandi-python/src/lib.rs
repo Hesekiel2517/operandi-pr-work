@@ -53,13 +53,12 @@ pub fn install_meshop_engine() {
     }
 }
 
-/// The app's start-up for Python Mesh Ops: the engine, whether the
-/// Python scripting switch is on, and the installation's approval key in
-/// `data_root` (so approvals last between sessions). A key that can't be
-/// kept is logged; approvals then last until Operandi quits.
-pub fn setup_meshops(data_root: &std::path::Path, scripting_on: bool) {
+/// The app's start-up for Python Mesh Ops: the engine and the
+/// installation's approval key in `data_root` (so approvals last between
+/// sessions). A key that can't be kept is logged; approvals then last
+/// until Operandi quits.
+pub fn setup_meshops(data_root: &std::path::Path) {
     install_meshop_engine();
-    operandi_core::meshop_python::set_scripting_on(scripting_on);
     if let Err(e) =
         operandi_core::meshop_python::use_trust_key_file(&data_root.join("python_meshop.key"))
     {

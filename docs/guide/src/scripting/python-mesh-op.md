@@ -143,9 +143,7 @@ The sandbox keeps mistakes and unwanted extras out; it is not a wall
 against someone set on harm. That is what approving is for.
 
 A build made without Python keeps the operation and its script, and its
-row says *Python isn't in this build*. While **Python scripting
-(preview)** is off in **Preferences**, scripts don't run either, and the
-row says how to turn it on.
+row says *Python isn't in this build*.
 
 ## Writing scripts with an assistant
 
