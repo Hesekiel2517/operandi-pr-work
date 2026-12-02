@@ -916,32 +916,7 @@ impl Operandi {
             self.layouts.shares_at_press = Some(shares_before.clone());
         }
         let collapsed_before = left || right;
-        // The bar's column takes its mode's width when the mode changes
-        // and keeps it (toolbar_mode.rs). For the frame, Tool Properties
-        // hides in Compact and Collapsed, and Collapsed hides the column:
-        // its strip floats over the views instead.
-        // TMB-13: the strip edge's drag, whichever mode is showing.
-        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
-        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
-            !matches!(
-                self.panel_maximized,
-                Some(Pane::Toolbox | Pane::ToolProperties)
-            )
-        });
-        let mut hid = Vec::new();
-        if let Some(bar) = &bar {
-            self.lay_bar(tree, bar);
-            if self.bar_props_away() && tree.tiles.is_visible(bar.props) {
-                tree.tiles.set_visible(bar.props, false);
-                hid.push(bar.props);
-            }
-            // Collapsed keeps its column, the strip's width, so the views
-            // start after it and nothing of theirs sits under the tabs
-            // (Sylvain, 2026-12-02).
-        }
-        self.toolbar.narrow_frame = !hid.is_empty();
-        let laid = bar.is_some();
-        self.toolbar.collapsed_column = collapsed_bar && laid;
+        let (hid, laid) = self.lay_bar_for_frame(ui, tree, collapsed_bar);
         self.draw_tree(ui, tree, requests, count, None, true);
         for id in hid {
             tree.tiles.set_visible(id, true);
@@ -1003,6 +978,42 @@ impl Operandi {
         for id in hidden {
             tree.tiles.set_visible(id, true);
         }
+    }
+
+    /// The bar's column for this frame (toolbar_mode.rs): it takes its
+    /// mode's width when the mode changes and keeps it, and Tool
+    /// Properties hides while the bar is narrow. TMB-13: the strip edge's
+    /// drag runs first, whichever mode is showing. Returns the tiles
+    /// hidden for the frame (shown again after drawing) and whether the
+    /// bar has a column of its own.
+    fn lay_bar_for_frame(
+        &mut self,
+        ui: &Ui,
+        tree: &mut egui_tiles::Tree<Pane>,
+        collapsed_bar: bool,
+    ) -> (Vec<egui_tiles::TileId>, bool) {
+        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
+        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
+            !matches!(
+                self.panel_maximized,
+                Some(Pane::Toolbox | Pane::ToolProperties)
+            )
+        });
+        let mut hid = Vec::new();
+        if let Some(bar) = &bar {
+            self.lay_bar(tree, bar);
+            if self.bar_props_away() && tree.tiles.is_visible(bar.props) {
+                tree.tiles.set_visible(bar.props, false);
+                hid.push(bar.props);
+            }
+            // Collapsed keeps its column, the strip's width, so the views
+            // start after it and nothing of theirs sits under the tabs
+            // (Sylvain, 2026-12-02).
+        }
+        self.toolbar.narrow_frame = !hid.is_empty();
+        let laid = bar.is_some();
+        self.toolbar.collapsed_column = collapsed_bar && laid;
+        (hid, laid)
     }
 
     /// A side panel's or registry panel's pane; `at` is where it sits in
