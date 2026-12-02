@@ -522,6 +522,148 @@ fn longest_axis(bounds: Bounds) -> usize {
     }
 }
 
+/// Polygons from which a part's triangles are made on every core, and
+/// triangles from which the two halves of its bounds tree are built side
+/// by side: below these the threads cost more than they save.
+const PARALLEL_FACES: usize = 16_384;
+const PARALLEL_TREE: usize = 32_768;
+
+impl Triangle {
+    fn of(points: [DVec3; 3], face: u32, order: usize) -> Self {
+        let bounds = points.iter().fold(Bounds::empty(), |b, &p| {
+            b.include(Bounds { min: p, max: p })
+        });
+        Self {
+            points,
+            bounds,
+            face,
+            order,
+        }
+    }
+}
+
+/// A run of polygons' share of a part: their triangles (numbered when the
+/// runs are joined), each polygon's triangulation, and polyline spans.
+type FaceRun = (
+    Vec<Triangle>,
+    Vec<(usize, Vec<[usize; 3]>)>,
+    Vec<(u32, [DVec3; 2])>,
+);
+
+/// Polygons `range` of `item` for its part, at the points `world`:
+/// `hidden` ones give nothing, `covered` ones (drawn as smooth surface)
+/// only their triangulation.
+fn face_run(
+    item: &operandi_core::Item,
+    world: &[DVec3],
+    hidden: &[bool],
+    covered: &[bool],
+    range: std::ops::Range<usize>,
+) -> FaceRun {
+    let (mut triangles, mut corners, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    for fi in range {
+        let face = &item.mesh.faces[fi];
+        if hidden[fi] {
+            continue;
+        }
+        if item.mesh.is_polyline(fi) {
+            lines.extend(
+                item.mesh
+                    .element_spans(fi)
+                    .map(|(a, b)| (fi as u32, [world[a as usize], world[b as usize]])),
+            );
+            continue;
+        }
+        // A polygon the ear clipper refuses (a self-crossing outline
+        // kept from an import) still draws and picks, as a fan.
+        let of_face = item.mesh.surface_triangles(fi).unwrap_or_else(|_| {
+            (1..face.vertices.len().saturating_sub(1))
+                .map(|i| [0, i, i + 1])
+                .collect()
+        });
+        if !covered[fi] {
+            for triangle in &of_face {
+                let points = triangle.map(|i| world[face.vertices[i] as usize]);
+                triangles.push(Triangle::of(points, fi as u32, 0));
+            }
+        }
+        corners.push((fi, of_face));
+    }
+    (triangles, corners, lines)
+}
+
+/// The bounds tree over `triangles` (the part's list from `first` on), as
+/// `Part::nodes` holds it: a node, then its first half's nodes, then its
+/// second half's. The halves of a big list are built on two threads; the
+/// tree comes out the same.
+fn tree_of(triangles: &mut [Triangle], first: usize) -> Vec<Node> {
+    if triangles.len() < PARALLEL_TREE {
+        let mut nodes = Vec::new();
+        tree_into(&mut nodes, triangles, first);
+        return nodes;
+    }
+    let (bounds, mid) = halve(triangles);
+    let (a, b) = triangles.split_at_mut(mid);
+    let (left, right) = rayon::join(|| tree_of(a, first), || tree_of(b, first + mid));
+    let (left_at, right_at) = (1, 1 + left.len());
+    let mut nodes = Vec::with_capacity(right_at + right.len());
+    nodes.push(Node {
+        bounds,
+        children: Children::Branch(left_at, right_at),
+    });
+    for (at, half) in [(left_at, left), (right_at, right)] {
+        nodes.extend(half.into_iter().map(|mut node| {
+            if let Children::Branch(x, y) = &mut node.children {
+                *x += at;
+                *y += at;
+            }
+            node
+        }));
+    }
+    nodes
+}
+/// `tree_of` on this thread, onto the end of `nodes`; returns its node.
+fn tree_into(nodes: &mut Vec<Node>, triangles: &mut [Triangle], first: usize) -> usize {
+    let node = nodes.len();
+    if triangles.len() <= LEAF_TRIANGLES {
+        let bounds = triangles
+            .iter()
+            .fold(Bounds::empty(), |b, t| b.include(t.bounds));
+        nodes.push(Node {
+            bounds,
+            children: Children::Leaf(first..first + triangles.len()),
+        });
+        return node;
+    }
+    let (bounds, mid) = halve(triangles);
+    nodes.push(Node {
+        bounds,
+        children: Children::Leaf(first..first + triangles.len()),
+    });
+    let (a, b) = triangles.split_at_mut(mid);
+    let left = tree_into(nodes, a, first);
+    let right = tree_into(nodes, b, first + mid);
+    nodes[node].children = Children::Branch(left, right);
+    node
+}
+/// The most triangles a leaf of a part's bounds tree holds.
+const LEAF_TRIANGLES: usize = 8;
+/// Puts the half of `triangles` lying lower along their bounds' longest
+/// axis first; returns the bounds and where the second half starts.
+fn halve(triangles: &mut [Triangle]) -> (Bounds, usize) {
+    let bounds = triangles
+        .iter()
+        .fold(Bounds::empty(), |b, t| b.include(t.bounds));
+    let axis = longest_axis(bounds);
+    let mid = triangles.len() / 2;
+    triangles.select_nth_unstable_by(mid, |a, b| {
+        (a.bounds.min[axis] + a.bounds.max[axis])
+            .total_cmp(&(b.bounds.min[axis] + b.bounds.max[axis]))
+            .then(a.order.cmp(&b.order))
+    });
+    (bounds, mid)
+}
+
 impl Part {
     /// `item`'s triangles and polylines in world space (`matrix`).
     fn build(
@@ -573,50 +715,42 @@ impl Part {
                 }
             }
         }
-        for (fi, face) in item.mesh.faces.iter().enumerate() {
-            if hidden[fi] {
-                continue;
+        // The polygons, a run at a time: on every core for a big mesh
+        // (its part was 0.3 s for 486k quads on one, at the first hover
+        // after every edit), joined in polygon order so the part is the
+        // same either way.
+        let faces = item.mesh.faces.len();
+        let run = |range: std::ops::Range<usize>| face_run(item, &world, &hidden, &covered, range);
+        let runs: Vec<FaceRun> = if faces >= PARALLEL_FACES {
+            use rayon::prelude::*;
+            let size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
+            (0..faces.div_ceil(size))
+                .into_par_iter()
+                .map(|r| run(r * size..((r + 1) * size).min(faces)))
+                .collect()
+        } else {
+            vec![run(0..faces)]
+        };
+        let mut corners = Vec::with_capacity(faces);
+        for (triangles, of_faces, lines) in runs {
+            for triangle in triangles {
+                out.triangles.push(Triangle {
+                    order: out.triangles.len(),
+                    ..triangle
+                });
             }
-            if item.mesh.is_polyline(fi) {
-                out.lines.extend(
-                    item.mesh
-                        .element_spans(fi)
-                        .map(|(a, b)| (fi as u32, [world[a as usize], world[b as usize]])),
-                );
-                continue;
-            }
-            // A polygon the ear clipper refuses (a self-crossing outline
-            // kept from an import) still draws and picks, as a fan.
-            let corners = item.mesh.surface_triangles(fi).unwrap_or_else(|_| {
-                (1..face.vertices.len().saturating_sub(1))
-                    .map(|i| [0, i, i + 1])
-                    .collect()
-            });
-            if !covered[fi] {
-                for triangle in &corners {
-                    out.push(
-                        triangle.map(|i| world[face.vertices[i] as usize]),
-                        fi as u32,
-                    );
-                }
-            }
-            out.corners.insert(fi, corners);
+            corners.extend(of_faces);
+            out.lines.extend(lines);
         }
+        out.corners = corners.into_iter().collect();
         if !out.triangles.is_empty() {
-            out.build_tree(0, out.triangles.len());
+            out.nodes = tree_of(&mut out.triangles, 0);
         }
         out
     }
     fn push(&mut self, points: [DVec3; 3], face: u32) {
-        let bounds = points.iter().fold(Bounds::empty(), |b, &p| {
-            b.include(Bounds { min: p, max: p })
-        });
-        self.triangles.push(Triangle {
-            points,
-            bounds,
-            face,
-            order: self.triangles.len(),
-        });
+        let order = self.triangles.len();
+        self.triangles.push(Triangle::of(points, face, order));
     }
     fn bounds(&self) -> Bounds {
         let lines = self
@@ -629,29 +763,6 @@ impl Part {
         self.nodes
             .first()
             .map_or(lines, |root| root.bounds.include(lines))
-    }
-    fn build_tree(&mut self, start: usize, end: usize) -> usize {
-        let bounds = self.triangles[start..end]
-            .iter()
-            .fold(Bounds::empty(), |b, t| b.include(t.bounds));
-        let node = self.nodes.len();
-        self.nodes.push(Node {
-            bounds,
-            children: Children::Leaf(start..end),
-        });
-        if end - start > 8 {
-            let axis = longest_axis(bounds);
-            let mid = start + (end - start) / 2;
-            self.triangles[start..end].select_nth_unstable_by(mid - start, |a, b| {
-                (a.bounds.min[axis] + a.bounds.max[axis])
-                    .total_cmp(&(b.bounds.min[axis] + b.bounds.max[axis]))
-                    .then(a.order.cmp(&b.order))
-            });
-            let left = self.build_tree(start, mid);
-            let right = self.build_tree(mid, end);
-            self.nodes[node].children = Children::Branch(left, right);
-        }
-        node
     }
     /// The nearest hit of ray `o`, `d` (in the part's space) on the
     /// triangles under `node`, as item `of.0`'s at scene rank `of.1`.
@@ -1280,6 +1391,45 @@ mod tests {
         assert_eq!(cache.part_builds(), 4);
         assert!(surface.visible_corners(scene.items[3].id, 0).is_none());
         assert!(surface.visible_corners(scene.items[1].id, 0).is_some());
+    }
+
+    /// A big mesh's part, made on every core, is the part one thread
+    /// makes: the same triangles in the same order under the same tree.
+    #[test]
+    fn a_part_made_on_every_core_is_the_one_made_on_one() {
+        let scene = sphere(230, 115);
+        let item = &scene.items[0];
+        let faces = item.mesh.faces.len();
+        let part = Part::build(item, glam::DMat4::IDENTITY, None);
+        assert!(faces >= PARALLEL_FACES && part.triangles.len() >= PARALLEL_TREE);
+        let none = vec![false; faces];
+        let (mut triangles, corners, lines) =
+            face_run(item, &item.mesh.vertices, &none, &none, 0..faces);
+        for (order, triangle) in triangles.iter_mut().enumerate() {
+            triangle.order = order;
+        }
+        let mut nodes = Vec::new();
+        tree_into(&mut nodes, &mut triangles, 0);
+        let listed = |t: &[Triangle]| -> Vec<_> {
+            t.iter()
+                .map(|t| (t.points.map(|p| p.to_array()), t.face, t.order))
+                .collect()
+        };
+        let tree = |n: &[Node]| -> Vec<_> {
+            n.iter()
+                .map(|n| {
+                    let children = match &n.children {
+                        Children::Leaf(r) => (true, r.start, r.end),
+                        Children::Branch(a, b) => (false, *a, *b),
+                    };
+                    (n.bounds.min.to_array(), n.bounds.max.to_array(), children)
+                })
+                .collect()
+        };
+        assert!(listed(&part.triangles) == listed(&triangles));
+        assert!(tree(&part.nodes) == tree(&nodes));
+        assert_eq!(part.corners, corners.into_iter().collect());
+        assert!(part.lines.is_empty() && lines.is_empty());
     }
 
     #[test]
