@@ -49,6 +49,11 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   Smaller items are built at their places. Don't assume an item's cached
   points are world points: go through `ItemGeometry::built` and the
   placement the cache returns.
+- **A big mesh's fill may be indexed.** One nobody is editing stores
+  distinct corners and corner numbers (`ItemGeometry::indices`,
+  `gpu_arena::Store::Indexed`); `fill.len()` is then not its triangle
+  count (use `fill_corners()`), and it has no per-polygon blocks, so its
+  first edit builds it again as plain triangles.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

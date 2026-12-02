@@ -306,6 +306,7 @@ impl WorldFrame<'_> {
                     (i.id, i.mesh.shared().addr(), source)
                 }),
             active_ids.iter().copied().chain(remembered),
+            display_scene.selection.mode != Mode::Item,
         );
         // A big scene draws every smooth mesh that can as patches
         // and keeps evaluated surfaces only for the meshes being
