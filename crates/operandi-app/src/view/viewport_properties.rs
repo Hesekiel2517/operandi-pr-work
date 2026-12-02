@@ -70,9 +70,13 @@ pub struct Popover {
     /// Pinned: a floating panel that stays until its circle is clicked
     /// (VP-10..19).
     pub pinned: bool,
-    /// The panel's top-left on screen. `None`: it hangs under the target
-    /// view's gear (opened from the gear or the View menu).
+    /// The panel's top-left on screen, or with `centred` the point it is
+    /// centred on. `None`: it hangs under the target view's gear (opened
+    /// from the gear or the View menu).
     pub at: Option<Pos2>,
+    /// Opened with O: `at` is the pointer and the panel is centred on it
+    /// (#212), until it is pinned or dragged.
+    pub centred: bool,
     /// Folded sections ("tab/section"), kept for the user across
     /// openings and launches.
     pub collapsed: BTreeSet<String>,
@@ -141,9 +145,12 @@ pub const ACTION: &str = "Viewport Properties";
 const POPOVER_WIDTH: f32 = 400.;
 /// VP-10..19: an unpinned panel closes once the pointer is this far outside.
 const ROLL_OFF: f32 = 8.;
-/// Opened with O: the panel's top-left sits this far up and left of the
-/// pointer, so the pointer starts inside it (VP-10..19).
-const NEAR_POINTER: Vec2 = vec2(14., 12.);
+/// Space kept between the panel and the window's top and bottom edges: the
+/// panel is never taller than the window less twice this (VP-40..46).
+const SCREEN_MARGIN: f32 = 36.;
+/// Added to the shown tab's estimated height, so the estimate falling a
+/// few points short never leaves a scroll bar for those points (#213).
+const HEIGHT_SLACK: f32 = 16.;
 
 /// Row keys (also what `When` conditions name).
 pub(crate) mod key {
@@ -228,14 +235,18 @@ impl Operandi {
                 // pinned panel stays where it is.
                 p.view = Some(view);
                 if !p.pinned {
-                    p.at = pointer.map(|at| at - NEAR_POINTER);
+                    p.at = pointer;
+                    p.centred = pointer.is_some();
                     p.entered = false;
                 }
             }
             None => {
                 p.view = Some(view);
                 p.pinned = false;
-                p.at = pointer.map(|at| at - NEAR_POINTER);
+                // #212 (alexus2alexus2): centred on the pointer, so it
+                // starts well inside the panel instead of by its corner.
+                p.at = pointer;
+                p.centred = pointer.is_some();
                 p.entered = false;
                 self.corner.popover_rect = None;
             }
@@ -248,6 +259,7 @@ impl Operandi {
         p.view = None;
         p.pinned = false;
         p.at = None;
+        p.centred = false;
         p.hovered = false;
         p.entered = false;
         self.corner.popover_rect = None;
@@ -348,16 +360,23 @@ impl Operandi {
             .unwrap_or_else(|| Rect::from_min_size(self.viewport_rect.right_top(), Vec2::ZERO));
         let screen = ctx.content_rect();
         let at = self.corner.properties.at;
-        let top = at.map_or(anchor.bottom(), |a| a.y);
+        let centred = self.corner.properties.centred;
         // Capped at the window's height less a margin; longer content
-        // scrolls (VP-40..46).
-        let room = (screen.bottom() - top - 72.).max(140.);
+        // scrolls (VP-40..46). Centred, the area keeps the whole panel on
+        // screen, so it may be nearly as tall as the window (#213).
+        let room = match at {
+            Some(_) if centred => screen.height() - 2. * SCREEN_MARGIN,
+            Some(a) => screen.bottom() - a.y - 2. * SCREEN_MARGIN,
+            None => screen.bottom() - anchor.bottom() - 2. * SCREEN_MARGIN,
+        }
+        .max(140.);
         let area = egui::Area::new(Id::new("viewport-properties"))
             .order(egui::Order::Foreground)
             .constrain_to(screen);
-        // VP-10..19: opened with O, top-left near the pointer (the area keeps
-        // it on screen); from the gear, hanging under it.
+        // Opened with O, centred on the pointer (#212); pinned or dragged,
+        // by its top-left (VP-10..19); from the gear, hanging under it.
         let area = match at {
+            Some(at) if centred => area.pivot(Align2::CENTER_CENTER).fixed_pos(at),
             Some(at) => area.fixed_pos(at),
             None => area
                 .pivot(Align2::RIGHT_TOP)
@@ -382,6 +401,7 @@ impl Operandi {
                 let p = &mut self.corner.properties;
                 p.pinned = true;
                 p.at = Some(rect.min);
+                p.centred = false;
             }
             TitleAction::Drag(delta) => {
                 // VP-10..19: the panel drags by its title bar. An unpinned
@@ -389,7 +409,9 @@ impl Operandi {
                 // (#60, UIC-185: only a pinned popover moves).
                 let p = &mut self.corner.properties;
                 p.pinned = true;
-                p.at = Some(p.at.unwrap_or(rect.min) + delta);
+                let from = if p.centred { None } else { p.at };
+                p.at = Some(from.unwrap_or(rect.min) + delta);
+                p.centred = false;
             }
             _ => {}
         }
@@ -472,7 +494,7 @@ impl Operandi {
             folded: self.corner.properties.collapsed.clone(),
         };
         // As tall as the shown tab needs (and the tab strip), up to `room`.
-        let needed = (panel::content_height(&tabs[state.tab], &state) + 6.)
+        let needed = (panel::content_height(&tabs[state.tab], &state) + 6. + HEIGHT_SLACK)
             .max(panel::strip_length(ui, &tabs));
         let height = needed.min(room);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
