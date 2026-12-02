@@ -86,6 +86,22 @@ Click **(Add Falloff)** under another step and pick the falloff under
 **Existing**. Both steps now follow the same falloff item: change it once
 and both update. The falloff's tab says how many steps use it.
 
+## Group falloffs
+
+To blend some falloffs together before they meet the rest, put them in a
+group. Pick **(Add Falloff)**, then **New > Falloff Group**. The group's
+row has an arrow. Under it are its own rows and its own
+**(Add Falloff)** row. The rows in a group blend bottom first, the same
+way a step's falloffs do. The group's weight then blends in as one row,
+using the group row's own **Enable**, **Invert** and **Blend**. A group
+with no rows on is skipped.
+
+Groups can hold groups. You can share a group from **Existing**. A group
+can't hold itself, either directly or through another group. Click a row
+inside a group to set its **Enable**, **Invert** and **Blend** in the
+**Group Row** section of the tab. Use **Select Falloff Item** to change
+its shape. Drag rows to reorder them within their group.
+
 ## Remove a falloff
 
 Right-click the falloff's row and choose **Remove Falloff**, or click
