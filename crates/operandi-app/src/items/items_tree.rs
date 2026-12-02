@@ -29,6 +29,11 @@ pub(crate) enum ItemKey {
     Influence(u64, u64, u64),
     /// A mesh operation under its mesh (#162), by scene, mesh and op id.
     MeshOp(u64, u64, u64),
+    /// A mesh's Stack Helpers row (MSS-51), by scene and mesh.
+    Helpers(u64, u64),
+    /// One selection item under Stack Helpers, by scene, mesh and
+    /// selection item id.
+    Helper(u64, u64, u64),
 }
 
 /// Column indexes.
@@ -363,6 +368,7 @@ impl Operandi {
             if !self.collapsed_items.contains(&id) {
                 self.rig_rows(scene, id, depth + 1, rig, rows);
                 self.mesh_op_rows(scene, item, depth + 1, &ops, rows);
+                self.stack_helper_rows(scene, item, depth + 1, rows);
             }
         }
     }
@@ -636,6 +642,12 @@ impl Operandi {
                 self.rig_row = Some(key);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
+            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.stack_helper_click(key);
+            }
             ItemKey::Influence(_, _, joint) => {
                 if self.editor.scene.item(joint).is_some() {
                     self.run(Command::SelectItem(Some(joint)));
@@ -825,8 +837,12 @@ impl Operandi {
                     self.open_skins.insert((item, op));
                 }
             }
-            ItemKey::NewScene | ItemKey::Rig(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..) => {
-            }
+            ItemKey::Helpers(_, mesh) => self.toggle_stack_helpers(mesh),
+            ItemKey::NewScene
+            | ItemKey::Rig(..)
+            | ItemKey::Influence(..)
+            | ItemKey::MeshOp(..)
+            | ItemKey::Helper(..) => {}
         }
     }
 
@@ -993,13 +1009,28 @@ impl Operandi {
             | DropAt::End => (source, None),
             // Rig rows take no drops.
             DropAt::On(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..),
             )
             | DropAt::Before(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..),
             )
             | DropAt::After(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..),
             ) => {
                 return None;
             }
@@ -1377,6 +1408,9 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
             ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
+            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
+                ui.label("Pick a selection to see its values in Properties");
+            }
             ItemKey::NewScene => {}
         }
     }

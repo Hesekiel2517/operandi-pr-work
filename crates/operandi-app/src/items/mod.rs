@@ -20,8 +20,17 @@ pub(crate) mod item_transform_ui;
 pub(crate) mod items_tree;
 pub(crate) mod kit_item_ui;
 #[cfg(test)]
+pub(crate) mod mesh_stack_falloff_groups_tests;
+pub(crate) mod mesh_stack_falloff_groups_ui;
+#[cfg(test)]
 pub(crate) mod mesh_stack_falloff_tests;
 pub(crate) mod mesh_stack_falloff_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_helpers_tests;
+pub(crate) mod mesh_stack_helpers_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_selection_groups_tests;
+pub(crate) mod mesh_stack_selection_groups_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_selection_tests;
 pub(crate) mod mesh_stack_selection_ui;

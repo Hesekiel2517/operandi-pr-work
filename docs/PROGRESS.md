@@ -5261,6 +5261,11 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - Not while the view draws shadows (an item out of view may cast one into it) or in the Advanced style (displacement moves a surface out of its mesh's box). Smaller items are never left out: they share draw calls, which leaving some out would break up.
 - What is left when everything is in view is the card's vertex work: every triangle carries three corners of its own (unindexed). Indexed drawing or a lighter far-away form would be the next step; not started.
 
+
+## 2026-12-02 — Lighter stored wire (branch big-scene-smaller-wire)
+
+- The wire is most of what a mesh takes on the graphics card: 420 MB of 570 for a 486k-quad mesh, each edge stored as six 60-byte corners. A corner is now 40 bytes (a byte each for end, side, uses and width; 8-bit side normals, which only decide what a wire fade keeps): 385 MB sent instead of 501, graphics memory down 117 MB, orbit 22.7 ms to 20.8 ms, the picture unchanged.
+- Tried and shelved: one stored record per edge, drawn as six corners by the card (instanced). Memory fell to 210 MB, but on the Apple GPU a frame with a lot of wire or selection highlight took twice as long (43 ms against 23), so it stays out. Reading the records from a shared table in the vertex stage would keep both; not started.
 ## 2026-12-02 — Faded wire isn't sent to the card (branch faster-wire)
 
 - Measured a frame with nine 486k-quad meshes all in view (19 ms): the pixels cost nothing (the same at a quarter of them), the fill 6 ms, and 9 ms went on wire that Fade Wireframe on Small Polygons had faded to nothing; the card ran every stroke through its vertex stage to find the few to keep.

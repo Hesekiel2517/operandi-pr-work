@@ -60,6 +60,9 @@ pub(crate) const FALLOFF_TAB: &str = "Falloff";
 pub(crate) const TOOL_CHAIN: &str = "Falloffs";
 /// The row that opens the Add browser.
 pub(crate) const ADD_TOOL_CHAIN: &str = "(Add Falloff)";
+/// What a falloff group's tab says where a falloff's values would be.
+const GROUP_NOTE: &str = "A falloff group: its rows are under it in the Mesh Stack list. They \
+                          blend into one weight first, then this row blends it in.";
 
 /// The Add browser's contents: New falloffs of each kind, and the scene's
 /// falloff items under Existing (MSF-21). Ids are `new:<kind>` and
@@ -74,6 +77,13 @@ pub(crate) fn falloff_catalog(scene: &operandi_core::Scene) -> crate::add_browse
             icon: Some(crate::icons::Icon::Falloff),
         })
         .collect();
+    // MSS-80: a group, after the falloff types.
+    entries.push(crate::add_browser::Entry {
+        id: crate::items::mesh_stack_falloff_groups_ui::NEW_GROUP_ID.into(),
+        label: operandi_core::meshop_tool_chain::FALLOFF_GROUP_LABEL.into(),
+        folder: vec!["New".into()],
+        icon: Some(crate::icons::Icon::TreeGroup),
+    });
     entries.extend(scene.items.iter().filter(|i| i.is_falloff()).map(|i| {
         crate::add_browser::Entry {
             id: format!("existing:{}", i.id),
@@ -91,6 +101,9 @@ pub(crate) fn falloff_catalog(scene: &operandi_core::Scene) -> crate::add_browse
 
 /// The edit an Add browser pick makes for `op`.
 pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
+    if id == crate::items::mesh_stack_falloff_groups_ui::NEW_GROUP_ID {
+        return Some(FalloffEdit::AddGroup { op });
+    }
     if let Some(word) = id.strip_prefix("new:") {
         return Some(FalloffEdit::Add {
             op,
@@ -276,7 +289,14 @@ impl Operandi {
                 .filter(|i| i.is_falloff())
                 .map_or_else(|| "(missing falloff)".to_owned(), |i| i.name.clone());
             let mut row = TreeRow::new(OpKey::Falloff(item, op.id, link.falloff), 2, name, 2);
-            row.icon = RowIcon::Icon(crate::icons::Icon::Falloff);
+            let group = self.editor.scene.falloff_group(link.falloff).is_some();
+            row.icon = RowIcon::Icon(if group {
+                crate::icons::Icon::TreeGroup
+            } else {
+                crate::icons::Icon::Falloff
+            });
+            let closed = &self.mesh_stack_toggled.closed_falloff_groups;
+            row.disclosure = group.then(|| !closed.contains(&link.falloff));
             row.fixed = true;
             // F-8: drag within the op's Falloffs to reorder.
             row.draggable = true;
@@ -306,6 +326,8 @@ impl Operandi {
                 format!("{summary} · Its settings are on its own tab in Properties")
             });
             rows.push(row);
+            let r = OpRef { item, op: op.id };
+            self.falloff_group_rows(r, link.falloff, 3, rows);
         }
         let mut add = TreeRow::new(OpKey::AddFalloff(item, op.id), 2, ADD_TOOL_CHAIN, 2);
         add.style.dimmed = true;
@@ -327,6 +349,10 @@ impl Operandi {
             && let Some(op) = self.add_falloff_target
             && let Some(edit) = picked_edit(&id, op)
         {
+            if let Some(group) = self.mesh_stack_toggled.add_falloff_in_group {
+                self.add_to_falloff_group(op, group, edit);
+                return;
+            }
             self.run(Command::MeshOpFalloff(Box::new(edit)));
             // The new falloff's tab comes up: it's the new top row.
             if let Some(f) = self
@@ -346,6 +372,7 @@ impl Operandi {
     /// Opens the Add Tool Chain browser for `op` at `rect`.
     pub(crate) fn open_add_falloff(&mut self, op: OpRef, rect: egui::Rect) {
         self.add_falloff_target = Some(op);
+        self.mesh_stack_toggled.add_falloff_in_group = None;
         let entry = self
             .add_browsers
             .entry(ADD_FALLOFF)
@@ -363,6 +390,7 @@ impl Operandi {
             },
         )));
         self.mesh_stack_falloff = Some((op, falloff));
+        self.mesh_stack_toggled.falloff_group_row = None;
         if let Some(name) = self.editor.scene.item(falloff).map(|i| i.name.clone()) {
             self.properties_tab = name;
         }
@@ -452,7 +480,12 @@ impl Operandi {
             if op.is_some() {
                 rows::value(ui, "Falloff", &item.name);
             }
-            next = falloff_layer_rows(ui, &layers, &fit);
+            // MSS-80: a group has rows, not values.
+            if item.falloff.as_ref().is_some_and(|f| f.is_group()) {
+                rows::note(ui, GROUP_NOTE);
+            } else {
+                next = falloff_layer_rows(ui, &layers, &fit);
+            }
             rows::value(
                 ui,
                 "Used By",
@@ -512,6 +545,9 @@ impl Operandi {
         }
         if select {
             self.run(Command::SelectItem(Some(falloff)));
+        }
+        if let Some(op) = op {
+            self.falloff_group_row_section(ui, op, falloff);
         }
     }
 }
