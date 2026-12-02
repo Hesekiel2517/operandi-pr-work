@@ -102,6 +102,12 @@ inside a group to set its **Enable**, **Invert** and **Blend** in the
 **Group Row** section of the tab. Use **Select Falloff Item** to change
 its shape. Drag rows to reorder them within their group.
 
+To group falloff rows you already have, click one, **Ctrl+click** the
+others in the same list, then right-click and pick **Group**. They move
+into a new group in their place. **Ungroup** on a group row puts its rows
+back. Drag rows onto a group's row to move them in, or onto a row of the
+step (or its **Falloffs** row, for the top) to move them out.
+
 ## Remove a falloff
 
 Right-click the falloff's row and choose **Remove Falloff**, or click

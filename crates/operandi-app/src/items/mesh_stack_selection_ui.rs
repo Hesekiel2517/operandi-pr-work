@@ -50,6 +50,11 @@ pub(crate) struct StackInputs {
     pub(crate) falloff_group_row: Option<(u64, u64)>,
     /// The falloff group the Add Falloff browser adds to, instead of the op.
     pub(crate) add_falloff_in_group: Option<u64>,
+    /// Selection or falloff rows picked together with Ctrl / Shift, all in
+    /// one list (mesh_stack_group_rows_ui.rs).
+    pub(crate) rows_picked: Vec<crate::mesh_stack_ui::OpKey>,
+    /// The last list row clicked: where a Shift+click range starts.
+    pub(crate) rows_anchor: Option<crate::mesh_stack_ui::OpKey>,
 }
 
 /// The Add browser for an op's Selection input.

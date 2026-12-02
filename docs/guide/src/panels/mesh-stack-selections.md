@@ -168,6 +168,24 @@ through another group. Click a row inside a group to see its settings
 in the **Group Row** section of the tab. Drag rows to reorder them
 within their group.
 
+### Grouping rows you already have
+
+You can also group rows that are already on a step, the way layers are
+grouped in a paint program:
+
+1. Click a selection row, then **Ctrl+click** more rows in the same list
+   (**Shift+click** picks every row in between).
+2. Right-click one of them and pick **Group**. They move into a new
+   group in their place, keeping their order and settings. The group row
+   starts with a new row's settings (on, not inverted, **Add**).
+
+Right-click a group row and pick **Ungroup** to put its rows back where
+the group was. The group row's own settings are dropped.
+
+To move rows into a group, drag them onto the group's row: they go in on
+top. To move rows out, drag them onto a row of the step (or onto its
+**Selection** row, for the top). A group can't be dragged into itself.
+
 ## In the Items list
 
 Selections don't get rows of their own in the Items list. A mesh whose

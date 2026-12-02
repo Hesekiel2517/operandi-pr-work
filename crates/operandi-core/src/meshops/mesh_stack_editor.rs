@@ -83,6 +83,20 @@ pub enum SelOpEdit {
     /// The same edit on selection group `id`'s own rows (MSS-80..82),
     /// made through the op it shows under. Not nested.
     InGroup(u64, Box<SelOpEdit>),
+    /// Wraps rows `rows` (bottom = 0) of a list (the op's own rows when
+    /// `None`, else group `Some(id)`'s) in a new group, in place
+    /// (meshop_group_rows.rs).
+    Group(Option<u64>, Vec<usize>),
+    /// Puts group row `n` of a list back as the group's own rows, in place.
+    Ungroup(Option<u64>, usize),
+    /// Moves rows `rows` of list `from` to before row `at` of list `to`
+    /// (as `to` is now; its length = on top), keeping their order.
+    Transfer {
+        from: Option<u64>,
+        rows: Vec<usize>,
+        to: Option<u64>,
+        at: usize,
+    },
 }
 
 impl Editor {
@@ -531,6 +545,9 @@ impl Editor {
         if let SelOpEdit::InGroup(group, inner) = edit {
             return self.meshop_group_selop(r, group, *inner);
         }
+        if edit.moves_rows() {
+            return self.meshop_sel_rows(r, edit);
+        }
         self.require_idle()?;
         let i = self.op_index(r)?;
         let stack = self
@@ -625,7 +642,10 @@ impl Editor {
                 self.stack_mut(r.item).ops[i].selection.remove(n);
                 "Remove Selection Operation".into()
             }
-            SelOpEdit::InGroup(..) => return Err(NESTED_GROUP_EDIT.into()),
+            SelOpEdit::InGroup(..)
+            | SelOpEdit::Group(..)
+            | SelOpEdit::Ungroup(..)
+            | SelOpEdit::Transfer { .. } => return Err(NESTED_GROUP_EDIT.into()),
             SelOpEdit::Move(n, to) => {
                 if n >= rows || to >= rows {
                     return Err(missing());

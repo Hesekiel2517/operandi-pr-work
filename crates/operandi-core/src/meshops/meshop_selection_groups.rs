@@ -102,7 +102,10 @@ impl crate::Editor {
                 rows.insert(to, s);
                 ("Reorder Selection Operations".into(), rows)
             }
-            SelOpEdit::InGroup(..) => return Err(NESTED_GROUP_EDIT.into()),
+            SelOpEdit::InGroup(..)
+            | SelOpEdit::Group(..)
+            | SelOpEdit::Ungroup(..)
+            | SelOpEdit::Transfer { .. } => return Err(NESTED_GROUP_EDIT.into()),
         };
         if let Some(stored) = self.scene.selection_items.group_rows_mut(group) {
             *stored = rows;

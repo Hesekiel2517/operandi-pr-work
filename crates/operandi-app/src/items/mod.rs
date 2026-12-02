@@ -26,6 +26,9 @@ pub(crate) mod mesh_stack_falloff_groups_ui;
 pub(crate) mod mesh_stack_falloff_tests;
 pub(crate) mod mesh_stack_falloff_ui;
 #[cfg(test)]
+pub(crate) mod mesh_stack_group_rows_tests;
+pub(crate) mod mesh_stack_group_rows_ui;
+#[cfg(test)]
 pub(crate) mod mesh_stack_helpers_tests;
 pub(crate) mod mesh_stack_helpers_ui;
 #[cfg(test)]
