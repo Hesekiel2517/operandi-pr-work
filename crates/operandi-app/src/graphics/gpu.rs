@@ -1531,15 +1531,27 @@ struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: v
                     features,
                 })
             });
-        let lists = Lists {
-            fill: std::sync::Arc::new(Store::upload(
+        // A fill stored by corner numbers goes up as its corners and the
+        // numbers.
+        let numbers: Vec<u8> = geometry
+            .indices
+            .iter()
+            .flat_map(|i| i.to_le_bytes())
+            .collect();
+        let fill_store = if numbers.is_empty() {
+            Store::upload(
                 &mut self.fill_arena,
                 device,
                 queue,
                 "Operandi resident fill",
                 &fill,
-            )),
-            fill_count: geometry.fill.len() as u32,
+            )
+        } else {
+            Store::indexed(device, "Operandi resident fill", &fill, &numbers)
+        };
+        let lists = Lists {
+            fill: std::sync::Arc::new(fill_store),
+            fill_count: geometry.fill_corners() as u32,
             edges: std::sync::Arc::new(edge_store),
             edge_count: geometry.edges.len() as u32,
             programs: geometry.fill.iter().any(|v| v.program != 0),
@@ -1552,7 +1564,10 @@ struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: v
             shared: geometry.shared,
             wire,
         };
-        (lists, sent + (fill.len() + edges.len()) as u64)
+        (
+            lists,
+            sent + (fill.len() + numbers.len() + edges.len()) as u64,
+        )
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
     /// way: the viewport does it every few hundred megabytes of a big

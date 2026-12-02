@@ -229,7 +229,15 @@ fn stroke_uses(
 /// An item's geometry, ready to upload.
 #[derive(Default, Debug, Clone)]
 pub struct ItemGeometry {
+    /// The fill: each triangle's three corners in turn, or, with
+    /// `indices`, the corners they name.
     pub fill: Vec<WorldVertex>,
+    /// The fill's triangles as corner numbers into `fill`, three each,
+    /// for a big mesh nobody is editing (`index_fill`): corners the
+    /// triangles round a point have in common are stored and worked out
+    /// by the graphics card once, not once a triangle. Empty for a fill
+    /// kept as plain triangles, the form an edit can patch.
+    pub indices: Vec<u32>,
     /// The wireframe, every polygon's sides in the plain color.
     pub edges: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
@@ -291,6 +299,7 @@ impl ItemGeometry {
             + self.edge_ranges.capacity()
             + self.highlight_ranges.capacity();
         (self.fill.capacity() * size_of::<WorldVertex>()
+            + self.indices.capacity() * size_of::<u32>()
             + (self.edges.capacity() + self.highlight.capacity()) * size_of::<EdgeVertex>()
             + ranges * size_of::<std::ops::Range<usize>>()) as u64
     }
@@ -300,11 +309,72 @@ impl ItemGeometry {
     /// 3.3 GB on 1,000 items of 2,000 quads).
     fn shrink(&mut self) {
         self.fill.shrink_to_fit();
+        self.indices.shrink_to_fit();
         self.edges.shrink_to_fit();
         self.highlight.shrink_to_fit();
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
         self.highlight_ranges.shrink_to_fit();
+    }
+}
+
+/// The most corners an indexed fill may keep: they go in one buffer on
+/// the graphics card (gpu_chunks.rs caps a buffer at 128 MB, 52 bytes a
+/// corner).
+const INDEXED_MOST: usize = 2_000_000;
+/// Indexing must leave at most this share of the corners to be worth the
+/// index list (a mesh of faceted quads keeps four of every six).
+const INDEXED_SHARE: f64 = 0.7;
+
+impl ItemGeometry {
+    /// Corners the fill draws: three a triangle.
+    pub fn fill_corners(&self) -> usize {
+        if self.indices.is_empty() {
+            self.fill.len()
+        } else {
+            self.indices.len()
+        }
+    }
+
+    /// Stores each distinct fill corner once and the triangles as corner
+    /// numbers (`indices`), when that saves enough. The triangles and
+    /// their order stay the same, so the picture does; the per-polygon
+    /// blocks go, so an edit builds the item again instead of patching it
+    /// (`Resident::edit_polygons`). A frame of nine 486k-quad meshes
+    /// spent 6 ms on the fill's 26M corners, most of them the same corner
+    /// again (2026-12-02).
+    ///
+    /// Corners are matched through a table of the last corner seen at
+    /// each position's hash: equal corners of neighbouring polygons come
+    /// close together in the list, so nearly all are found without
+    /// keeping every one in a map.
+    fn index_fill(&mut self) {
+        let corners = self.fill.len();
+        if corners == 0 || corners > u32::MAX as usize / 2 {
+            return;
+        }
+        let slots = corners.next_power_of_two();
+        let mut last = vec![u32::MAX; slots];
+        let mut distinct: Vec<WorldVertex> = Vec::with_capacity(corners / 4);
+        let mut indices = Vec::with_capacity(corners);
+        for v in &self.fill {
+            let [x, y, z] = v.position.map(f32::to_bits);
+            let hash = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
+                ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
+            let slot = &mut last[hash as usize & (slots - 1)];
+            if *slot == u32::MAX || distinct[*slot as usize] != *v {
+                *slot = distinct.len() as u32;
+                distinct.push(*v);
+            }
+            indices.push(*slot);
+        }
+        if distinct.len() > INDEXED_MOST || distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
+            return;
+        }
+        self.fill = distinct;
+        self.indices = indices;
+        self.fill_ranges = Vec::new();
+        self.shrink();
     }
 }
 
@@ -2095,6 +2165,11 @@ pub struct Resident {
     /// the items being edited (`begin_items`).
     shown: operandi_core::fxhash::FxHashMap<u64, (usize, u64)>,
     active: operandi_core::fxhash::FxHashSet<u64>,
+    /// Whether big meshes' fills are stored by corner numbers
+    /// (`ItemGeometry::index_fill`): once a view has said which items are
+    /// being edited (`begin_items`; `Some(true)` in a component mode,
+    /// where the active items keep plain triangles).
+    indexing: Option<bool>,
     /// Stands in for lists taken out of an entry while they are patched.
     vacant: Arc<ItemGeometry>,
     /// Times an item took another's lists instead of building, and times
@@ -2623,12 +2698,16 @@ impl Resident {
     /// edit of lists several items draw knows whether the others show it
     /// too, with the source its Mesh Instance chain starts at (the item
     /// itself otherwise); and the items being edited, which keep lists of
-    /// their own (`release` keeps their instances' too).
+    /// their own (`release` keeps their instances' too). `editing`: the
+    /// selection is in a component mode, so the active items are about to
+    /// be edited and keep fills an edit can patch (`index_fill`).
     pub fn begin_items(
         &mut self,
         shown: impl Iterator<Item = (u64, usize, u64)>,
         active: impl Iterator<Item = u64>,
+        editing: bool,
     ) {
+        self.indexing = Some(editing);
         self.shown.clear();
         self.shown
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
@@ -2675,6 +2754,19 @@ impl Resident {
             &key.materials,
         );
         geometry.shared = pooled;
+        // A big mesh nobody is editing: its fill by corner numbers. One
+        // being edited (or just edited: `edited` builds it to be patched)
+        // keeps plain triangles.
+        let patchable = match self.indexing {
+            Some(editing) => edited || (editing && self.active.contains(&item.id)),
+            None => true,
+        };
+        // (Smaller meshes share buffers and draw calls, which take plain
+        // triangles.)
+        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
+        if big && !patchable && !reference_drawing() {
+            geometry.index_fill();
+        }
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
     }
 
@@ -2860,7 +2952,9 @@ impl Resident {
     /// can't be patched: they were given back, or the change isn't one a
     /// patch can follow.
     fn edit_polygons(entry: &Entry, item: &Item, key: &Key, smooth: bool) -> Option<Vec<usize>> {
-        if entry.geometry.released {
+        // Lists given back, or a fill stored by corner numbers, have no
+        // per-polygon blocks to rewrite.
+        if entry.geometry.released || !entry.geometry.indices.is_empty() {
             return None;
         }
         // Weight edits don't move points: the weight tint rebuilds.
@@ -3034,7 +3128,7 @@ impl Resident {
             Entry {
                 key,
                 matrix,
-                fill_corners: geometry.fill.len(),
+                fill_corners: geometry.fill_corners(),
                 geometry: geometry.clone(),
                 generation,
                 edited: edited.then(|| self.settle_pass.unwrap_or(0)),

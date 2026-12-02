@@ -77,3 +77,20 @@ a heavy mesh, a shaded style with the wire overlay on.
    fades and shows as before.
 6. **Fade off:** turn the preference off: every edge draws again.
 
+## Fill by corner numbers (2026-12-02)
+
+Branch `faster-indexed-fill`. A heavy mesh (25,000 polygons or more).
+
+1. **Looks the same.** Item mode, every shading style in turn (Shaded,
+   Advanced with a textured material, Vertex Map, Matcap, Solid), with
+   shadows on in Advanced: the mesh looks exactly as before, smooth and
+   faceted parts alike. Window > Frame Time is shorter with several heavy
+   meshes in view.
+2. **Selection.** Select the item, its instances, nothing: highlight and
+   Item-mode outline as before.
+3. **First edit.** Polygon mode on the mesh, select a polygon and move
+   it: a short pause at the first edit of a mesh opened in Item mode is
+   expected (it is built once to be patched); later drags are smooth.
+4. **See-through.** Give it a transparent material or a Transparency
+   Override: draws as before.
+

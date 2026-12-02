@@ -5273,3 +5273,9 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - Changed on purpose (Jason, 2026-12-02): the fade no longer keeps a mesh's contour line (edges between a polygon facing the eye and one facing away), on any mesh. Finding it is what needed every stroke. Sharp edges and open borders stay.
 - Not used while a placement scales unevenly, or after a drag has moved points until the mesh is next built: everything is sent, as before.
 
+## 2026-12-02 — Big meshes' fills by corner numbers (branch faster-indexed-fill)
+
+- The other half of the full-view frame: the fill's corners, three stored and worked out for every triangle (26M for nine 486k-quad meshes, 6 ms). A mesh of 25,000 polygons or more that nobody is editing now stores each distinct corner once and its triangles as corner numbers (an indexed draw): a sixth of the corners on a smooth mesh, 62 MB sent instead of 151.
+- With the faded-wire change, nine such meshes in view: still frame 19.1 ms to 6.4 ms, orbit 19.5 ms to 4.8 ms. The reported model with eight instances: orbit 22.7 ms to 10.0 ms.
+- An indexed fill can't be patched polygon by polygon, so: in a component mode the active meshes are built as plain triangles, ready to patch; any other big mesh is built again as plain triangles at its first edit (as one whose lists had been given back already was), and patched from then on. It is not turned back into corner numbers when editing stops until something builds it again.
+

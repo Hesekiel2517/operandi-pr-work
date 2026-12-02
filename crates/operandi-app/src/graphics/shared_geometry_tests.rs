@@ -73,6 +73,7 @@ fn begin(resident: &mut Resident, items: &[&Item], source: u64, active: &[u64]) 
     resident.begin_items(
         items.iter().map(|i| (i.id, i.mesh.shared().addr(), source)),
         active.iter().copied(),
+        true,
     );
 }
 
@@ -174,13 +175,23 @@ fn an_edit_every_instance_shows_patches_the_one_build() {
     let (_, source, instance) = source_and_instance();
     let s = SmoothingSettings::default();
     let mut resident = Resident::default();
-    begin(&mut resident, &[&source, &instance], source.id, &[]);
+    begin(
+        &mut resident,
+        &[&source, &instance],
+        source.id,
+        &[source.id],
+    );
     resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
     let (_, before, ..) = resident.item_placed(&instance, aside(), None, None, &s, false);
     // The edit is recorded: the source and its instance show the new mesh.
     let mesh = nudged(&source.mesh);
     let (source, instance) = (showing(&source, &mesh), showing(&instance, &mesh));
-    begin(&mut resident, &[&source, &instance], source.id, &[]);
+    begin(
+        &mut resident,
+        &[&source, &instance],
+        source.id,
+        &[source.id],
+    );
     let (a, generation, patch, _) =
         resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
     assert!(patch.is_some_and(|p| p.from == before) && generation != before);
@@ -267,7 +278,7 @@ fn selecting_polygons_on_one_instance_colours_only_that_one() {
         &mut resident,
         &[&source, &instance],
         source.id,
-        &[instance.id],
+        &[source.id, instance.id],
     );
     resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
     let (shared, first, ..) = resident.item_placed(&instance, aside(), None, None, &s, false);
@@ -756,4 +767,59 @@ fn faded_wire_sent_in_part_makes_the_same_picture() {
             differing(ours, theirs)
         );
     }
+}
+
+/// A big mesh nobody is editing stores its fill by corner numbers
+/// (gpu_scene.rs `index_fill`): the same triangles from a fraction of the
+/// corners. The first edit builds it as plain triangles, which the edits
+/// after it patch.
+#[test]
+fn a_big_mesh_nobody_edits_stores_its_fill_by_corner_numbers() {
+    let (_, source, instance) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let plain = fresh(&source);
+    // Item mode: the selected mesh too.
+    let mut resident = Resident::default();
+    resident.begin_items(std::iter::empty(), [source.id].into_iter(), false);
+    let (g, first, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
+    assert_eq!(g.indices.len(), plain.len());
+    assert!(g.fill.len() < plain.len() / 5, "{} corners", g.fill.len());
+    assert!(g.fill_ranges.is_empty());
+    let drawn: Vec<WorldVertex> = g.indices.iter().map(|&i| g.fill[i as usize]).collect();
+    assert!(drawn == plain, "the triangles the plain fill draws");
+    assert_eq!(
+        resident.drawn_triangles(&source),
+        Some(plain.len() as u64 / 3)
+    );
+    // Its instance draws the same lists.
+    let (other, same, ..) = resident.item_placed(&instance, aside(), None, None, &s, false);
+    assert!(Arc::ptr_eq(&g, &other) && same == first);
+    // The first edit builds it again, as plain triangles...
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (g, _, patch, _) = resident.item_placed(&moved, DMat4::IDENTITY, None, None, &s, true);
+    assert!(patch.is_none() && g.indices.is_empty() && g.fill == fresh(&moved));
+    assert_eq!(resident.builds(), 2);
+    // ...which the next one patches.
+    let again = showing(&moved, &nudged(&moved.mesh));
+    let (_, _, patch, _) = resident.item_placed(&again, DMat4::IDENTITY, None, None, &s, true);
+    assert!(patch.is_some());
+    assert_eq!(resident.builds(), 2);
+
+    // In a component mode the active mesh is built ready to patch; the
+    // others still by corner numbers.
+    let mut resident = Resident::default();
+    resident.begin_items(std::iter::empty(), [source.id].into_iter(), true);
+    let (g, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
+    assert!(g.indices.is_empty() && g.fill == plain);
+    let mut other = source.clone();
+    other.id += 7;
+    other.mesh = big_mesh().into();
+    let (g, ..) = resident.item_placed(&other, aside(), None, None, &s, false);
+    assert!(!g.indices.is_empty());
+    // A small mesh is as before.
+    let mut small = source.clone();
+    small.id += 9;
+    small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
+    let (g, ..) = resident.item_placed(&small, aside(), None, None, &s, false);
+    assert!(g.indices.is_empty() && !g.fill_ranges.is_empty());
 }
