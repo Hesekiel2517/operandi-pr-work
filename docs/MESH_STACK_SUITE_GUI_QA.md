@@ -179,3 +179,16 @@ Stack tab in front.
     Blend; **Select Falloff Item** lets you drag its shape.
 15. Delete one falloff item that's inside a group (Items list, Delete):
     its row leaves the group, and Ctrl+Z brings both back.
+16. Grouping rows in place: give a Bevel step three selections. Click the
+    bottom one, Ctrl+click the middle one (both show selected), then
+    right-click > **Group**: a new group takes their place with both
+    inside, in order; the result in the viewport doesn't change.
+    Shift+click picks a range in the same list.
+17. Right-click the group row > **Ungroup**: its rows come back in its
+    place. Ctrl+Z, Ctrl+Shift+Z.
+18. Drag a row onto a group row: it goes into the group, on top. Drag a
+    row from inside the group onto the step's **Selection** row: it comes
+    out on top of the step's rows. Drag a group onto a group it holds:
+    nothing happens.
+19. Repeat 16-18 with two falloffs on a Push step (right-click > Group,
+    Ungroup, drags in and out).
