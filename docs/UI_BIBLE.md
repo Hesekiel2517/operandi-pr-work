@@ -413,6 +413,19 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   right press does nothing. With a linear falloff the right drag sets its
   end (press) and start (release); with a radial falloff it sets the
   radii. Shift and Alt keep their own meanings. [OP] (Jason 2026-12-01.)
+- **UIC-321** Rotate rings, on every tool that draws them, show their
+  depth: the part of a ring nearer the camera than the handle's centre is
+  drawn thicker and brighter, the part behind it thinner and fainter, so
+  a ring's tilt reads in a perspective view. While a ring is dragged, a
+  5° piece of it is drawn thick and turns with the rotation, showing how
+  far it has gone; it isn't drawn at rest. The widths, fade and marker
+  length are named constants (`ring_depth.rs`). [OP] (Sylvain's proposal,
+  approved by the maintainer 2026-12-02, GitHub #392.)
+- **UIC-322** On Move and Transform the plane circles (plane-handle spec
+  PH-07) sit at the corner of the square the rotation ring fills in their
+  plane, on the side of the plane's two positive axes, outside the ring,
+  so a press on a circle never lands on a ring. Scale's circles and
+  centre circle keep their place. [OP] (Same approval, GitHub #392.)
 
 ## 8. Dialogs (command option boxes)
 

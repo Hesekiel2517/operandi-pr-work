@@ -8,6 +8,35 @@ const RING_POINTS: usize = 48;
 /// tooltip spot and press target), five sixths of the way round, clear of
 /// the arrows and the other rings, where the open ring used to end.
 const RING_HANDLE_AT: usize = RING_POINTS * 5 / 6;
+/// The rotation rings' radius on screen at Handle Scale 1 (#156).
+const RING_PIXELS: f64 = 72.;
+/// Transform's rings sit outside its 72 px arrows.
+const COMBINED_RING_PIXELS: f64 = 96.;
+
+/// Where a rotation ring lies in the world: its centre, radius and the
+/// two directions spanning its plane (turned with a ring drag, #156).
+#[derive(Clone, Copy)]
+pub(crate) struct RingFrame {
+    pub center: DVec3,
+    pub radius: f64,
+    pub u: DVec3,
+    pub v: DVec3,
+}
+
+impl RingFrame {
+    /// The ring's point at `angle` radians from `u` towards `v`.
+    pub(crate) fn point(&self, angle: f64) -> DVec3 {
+        self.center + (self.u * angle.cos() + self.v * angle.sin()) * self.radius
+    }
+    /// The angle of the ring's `i`th drawn point.
+    pub(crate) fn angle_of(i: usize) -> f64 {
+        i as f64 * std::f64::consts::TAU / RING_POINTS as f64
+    }
+    /// How many points a closed ring is drawn with, the first repeated.
+    pub(crate) fn points() -> usize {
+        RING_POINTS + 1
+    }
+}
 
 impl Operandi {
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
@@ -733,23 +762,29 @@ impl Operandi {
             })
             .unwrap_or(DVec3::ZERO)
     }
-    pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
-        let center = self.transform_handle_center();
-        let Some((_, depth)) = self.camera.project(center, r) else {
-            return vec![];
-        };
-        let radius = if self
+    /// The rings' radius on screen at Handle Scale 1: Transform's sit
+    /// outside its arrows.
+    pub(crate) fn ring_pixels(&self) -> f64 {
+        let combined = self
             .editor
             .session
             .live
             .as_ref()
-            .is_some_and(|l| combined_handles(l.tool))
-        {
-            96.
+            .is_some_and(|l| combined_handles(l.tool));
+        if combined {
+            COMBINED_RING_PIXELS
         } else {
-            72.
-        } * self.handle_scale_at(center) as f64;
-        let world_radius = radius
+            RING_PIXELS
+        }
+    }
+    /// Ring `axis` in the world: a fixed size on screen at the handle's
+    /// centre, turned with a ring drag (#156). `None` when the centre is
+    /// out of view.
+    pub(crate) fn ring_frame(&self, axis: usize, r: Rect) -> Option<RingFrame> {
+        let center = self.transform_handle_center();
+        let (_, depth) = self.camera.project(center, r)?;
+        let radius = self.ring_pixels() * self.handle_scale_at(center) as f64;
+        let radius = radius
             * if self.camera.view == View::Perspective {
                 depth
             } else {
@@ -758,17 +793,22 @@ impl Operandi {
             / (r.height() as f64 * 0.9);
         // #156: while a ring is dragged the rings turn with the rotation.
         let turn = self.ring_drag_turn();
-        let u = turn * self.handle_axis((axis + 1) % 3);
-        let v = turn * self.handle_axis((axis + 2) % 3);
+        Some(RingFrame {
+            center,
+            radius,
+            u: turn * self.handle_axis((axis + 1) % 3),
+            v: turn * self.handle_axis((axis + 2) % 3),
+        })
+    }
+    pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
+        let Some(ring) = self.ring_frame(axis, r) else {
+            return vec![];
+        };
         // #156 (Leo, 2026-11-29): closed rings, no arrowhead.
-        (0..=RING_POINTS)
+        (0..RingFrame::points())
             .filter_map(|i| {
-                let angle = i as f64 * std::f64::consts::TAU / RING_POINTS as f64;
                 self.camera
-                    .project(
-                        center + (u * angle.cos() + v * angle.sin()) * world_radius,
-                        r,
-                    )
+                    .project(ring.point(RingFrame::angle_of(i)), r)
                     .map(|p| p.0)
             })
             .collect()
