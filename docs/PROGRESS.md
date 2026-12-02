@@ -5280,3 +5280,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - Drag frames with snapping on went from 45 ms to 25 ms (12 ms with it off): the targets within range, a hundred thousand on a dense mesh, were sorted per kind and then all together every frame to read the nearest few; they are now taken nearest-first from one heap, in the same order.
 - Still there: gathering those targets each frame (the other 13 ms).
 
+
+## 2026-12-02 — Picking parts built on every core (branch faster-picking-build)
+
+- The pause at the first hover over a heavy mesh, and after every edit of one, is its picking part being built: 115 ms of triangles and 190 ms of bounds tree for 486k quads, on one core. Big meshes now triangulate a run of polygons per core and build the tree's halves side by side, to the identical part: 310 ms to 100 ms.
