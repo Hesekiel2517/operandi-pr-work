@@ -6,9 +6,8 @@
 //!
 //! - **Group**: picked rows of one list become a new group, which takes
 //!   the place of the lowest of them. They keep their order and their own
-//!   settings inside it. The group row takes the lowest picked row's
-//!   Blend Mode, so a run of rows whose lowest one is Override or Add
-//!   gives the same result as before (provisional, MSS-Q11).
+//!   settings inside it. The group row starts with a new row's settings
+//!   (MrUzu via Jason, 2026-12-02; MSS-Q11).
 //! - **Ungroup**: a group row is replaced, in place, by the group's rows
 //!   with their settings. The group row's own Enable / Invert / Blend are
 //!   dropped. The group item stays in the scene, as a removed row's item
@@ -22,7 +21,7 @@ use crate::Result;
 use crate::mesh_stack_editor::{GROUP_LOOP, OpRef, SelOpEdit};
 use crate::meshop_selection::SelKind;
 use crate::meshop_selection_items::SelLink;
-use crate::meshop_tool_chain::{ChainLink, FalloffEdit};
+use crate::meshop_tool_chain::{ChainLink, FalloffEdit, new_row};
 
 const NOT_A_GROUP: &str = "That row isn't a group";
 const MISSING_ROW: &str = "That row doesn't exist";
@@ -130,15 +129,13 @@ impl crate::Editor {
                     return Err(LEGACY.into());
                 }
                 let taken = take(&mut rows, &picked);
-                let blend = taken[0].blend;
                 let kind = SelKind::Group {
                     rows: taken,
                     resolved: Vec::new(),
                 };
                 let id = self.scene.selection_items.add(kind.stored());
-                let mut link = SelLink::new(id);
-                link.blend = blend;
-                rows.insert(picked[0], link);
+                // A new group row has a new row's settings (MSS-Q11).
+                rows.insert(picked[0], SelLink::new(id));
                 self.put_sel_list(r, list, rows);
                 "Group Selections"
             }
@@ -238,10 +235,11 @@ impl crate::Editor {
                 let mut rows = self.falloff_list(op, group)?;
                 let picked = index(&rows, &falloffs)?;
                 let taken = take(&mut rows, &picked);
-                let blend = taken[0].blend;
                 let id = self.new_falloff_group(op)?;
                 self.put_falloff_list(op, Some(id), taken);
-                rows.insert(picked[0], ChainLink::with_blend(id, blend));
+                // A new row's settings, for where it lands (F-6, MSS-Q11).
+                let link = new_row(&rows[..picked[0]], id);
+                rows.insert(picked[0], link);
                 self.put_falloff_list(op, group, rows);
                 "Group Falloffs"
             }

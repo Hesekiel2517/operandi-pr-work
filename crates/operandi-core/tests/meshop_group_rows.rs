@@ -80,7 +80,6 @@ fn rows_group_in_place_and_ungroup() {
     assert_eq!(now[1], before[2], "the row above stays above");
     let g = now[0];
     assert_eq!(group_items(&e, g), before[..2]);
-    assert_eq!(op(&e, tri).selection[0].blend, Blend::Add, "the lowest's");
     assert_eq!(faces(&e, mesh), 6 + 2, "the same result");
     // Ungroup: back as they were.
     sel(&mut e, tri, SelOpEdit::Ungroup(None, 0)).unwrap();
@@ -274,4 +273,34 @@ fn falloff_rows_group_ungroup_and_move() {
         position: 0,
     };
     assert!(fall(&mut e, itself).is_err());
+}
+
+/// A new group row never copies a grouped row's Blend: it starts as a new
+/// row does (Add), whatever the lowest grouped row had (MSS-Q11).
+#[test]
+fn a_new_group_row_starts_with_new_row_settings() {
+    let (mut e, _mesh, tri) = stack();
+    sel(&mut e, tri, SelOpEdit::Add(index("0"))).unwrap();
+    let sub = SelOp {
+        blend: Blend::Subtract,
+        invert: true,
+        ..index("1")
+    };
+    sel(&mut e, tri, SelOpEdit::Add(sub)).unwrap();
+    sel(&mut e, tri, SelOpEdit::Group(None, vec![1])).unwrap();
+    let row = &op(&e, tri).selection[1];
+    assert_eq!(
+        (row.blend, row.invert, row.enable),
+        (Blend::Add, false, true)
+    );
+    let g = row.item;
+    let inner = match &e.scene.selection_items.get(g).unwrap().kind {
+        SelKind::Group { rows, .. } => rows[0].clone(),
+        _ => panic!("a group"),
+    };
+    assert_eq!(
+        (inner.blend, inner.invert),
+        (Blend::Subtract, true),
+        "kept inside"
+    );
 }

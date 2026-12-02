@@ -177,7 +177,7 @@ grouped in a paint program:
    (**Shift+click** picks every row in between).
 2. Right-click one of them and pick **Group**. They move into a new
    group in their place, keeping their order and settings. The group row
-   takes the lowest row's **Blend Mode**.
+   starts with a new row's settings (on, not inverted, **Add**).
 
 Right-click a group row and pick **Ungroup** to put its rows back where
 the group was. The group row's own settings are dropped.
