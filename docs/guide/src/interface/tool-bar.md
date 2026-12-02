@@ -134,6 +134,15 @@ with a key or a script, use **operandi.toolbox.buttons** with the mode
 (**compact** or **collapsed**) and the style (**icons**, **both** or
 **text**), for example `operandi.toolbox.buttons compact both`.
 
+### Other panels in the tool bar's column
+
+You can dock another panel (**Properties**, for example) into the tool
+bar's column, between the tools and **Tool Properties**. The tool bar
+still narrows and switches modes as usual: while it is narrow (**Compact**,
+**Collapsed**, or **Open** below about 150 points) the docked panel hides
+along with **Tool Properties**, and it comes back when the tool bar is
+wide again.
+
 ### Keep Tool Properties in a panel of its own
 
 If you'd rather have **Tool Properties** somewhere fixed, add it as a

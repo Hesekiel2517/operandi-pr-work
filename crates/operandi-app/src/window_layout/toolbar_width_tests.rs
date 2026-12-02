@@ -156,3 +156,35 @@ fn collapsed_draws_one_grip() {
     assert!(a.toolbox_rects.contains_key("Collapsed strip edge"));
     assert!(!a.toolbox_rects.contains_key("Tool bar grip"));
 }
+
+/// GitHub #398 (astnll): a panel docked into the bar's column (Properties
+/// over Tool Properties) stopped the bar from collapsing.
+#[test]
+fn a_panel_docked_into_the_bar_column_still_lets_it_collapse() {
+    use crate::floating::Panel;
+    use crate::panel_dot::{DockTarget, Dot, Zone};
+    let (mut a, ctx) = model();
+    let target = DockTarget::Compass(Dot::ToolProperties, Zone::Edge(operandi_layout::Side::Top));
+    a.dots.build_mode = true;
+    a.apply_dock_target(Dot::Side(Panel::Properties), target)
+        .unwrap();
+    a.dots.build_mode = false;
+    idle(&mut a, &ctx, SIZE);
+    let bar = crate::toolbar_mode::bar_column(&a.views.main).expect("still the bar's column");
+    assert_eq!(bar.extras.len(), 1, "Properties docked in it");
+    // The grip drags it down to Compact, as without it.
+    drag_to_width(&mut a, &ctx, 50.);
+    assert_eq!(a.toolbar_mode(), ToolbarMode::Compact, "{}", a.status);
+    let compact = a.compact_bar_width();
+    assert!((leaf(&a, Pane::Toolbox).width() - compact).abs() < 1.5);
+    // Narrow, the docked panel hides with Tool Properties ...
+    assert!(!a.views.main.tiles.is_visible(bar.extras[0]) || a.toolbar.narrow_frame);
+    // ... and is back when the bar is Open again.
+    a.execute("operandi.toolbox.mode open");
+    idle(&mut a, &ctx, SIZE);
+    let properties = leaf(&a, Pane::Properties);
+    assert!(
+        properties.width() > 100. && properties.height() > 40.,
+        "{properties:?}"
+    );
+}
