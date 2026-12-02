@@ -119,16 +119,7 @@ const GRACE: Duration = Duration::from_secs(2);
 pub(crate) fn stop(child: &mut Child) {
     #[cfg(unix)]
     {
-        // The helper was started as the leader of its own group, so the
-        // negative id names the group. `kill` is a POSIX utility; no
-        // unsafe code needed.
-        let _ = std::process::Command::new("kill")
-            .arg("-TERM")
-            .arg(format!("-{}", child.id()))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        signal_group("-TERM", child.id());
         let asked = Instant::now();
         while asked.elapsed() < GRACE {
             if let Ok(Some(_)) = child.try_wait() {
@@ -136,13 +127,26 @@ pub(crate) fn stop(child: &mut Child) {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        let _ = std::process::Command::new("kill")
-            .arg("-KILL")
-            .arg(format!("-{}", child.id()))
-            .status();
+        signal_group("-KILL", child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Sends `signal` to the process group `leader` leads. The helper was
+/// started as the leader of its own group, so the negative id names the
+/// group. `kill` is a POSIX utility; no unsafe code needed. The `--`
+/// matters: without it procps-ng's `kill` (Linux) reads `-<id>` as an
+/// option, signals nothing and still exits 0, so the helper's workers
+/// outlived Cancel there.
+#[cfg(unix)]
+fn signal_group(signal: &str, leader: u32) {
+    let _ = std::process::Command::new("kill")
+        .args([signal, "--", &format!("-{leader}")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 #[cfg(test)]

@@ -251,6 +251,14 @@ impl KitPreview {
         lock(&self.session).folder().to_path_buf()
     }
 
+    /// The snapshot builder has sent every scene queued and let go of the
+    /// session, so the next pause or camera goes out at once (tests).
+    #[cfg(test)]
+    pub(crate) fn scene_sent(&self) -> bool {
+        let b = lock(&self.built);
+        b.done == b.queued
+    }
+
     /// Why the helper isn't running, if it stopped.
     pub(crate) fn stopped(&self) -> Option<&str> {
         self.stopped.as_deref()
