@@ -32,6 +32,9 @@ pub(crate) struct StackInputs {
     /// The selection row picked in the list, as (op, row; bottom = 0),
     /// whose tab Properties shows (MSS-03).
     pub(crate) selection: Option<(OpRef, usize)>,
+    /// Meshes whose Stack Helpers row is open in the Items list (MSS-51;
+    /// mesh_stack_helpers_ui.rs).
+    pub(crate) open_helpers: std::collections::HashSet<u64>,
 }
 
 /// The Add browser for an op's Selection input.

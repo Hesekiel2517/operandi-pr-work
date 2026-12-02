@@ -23,6 +23,9 @@ pub(crate) mod kit_item_ui;
 pub(crate) mod mesh_stack_falloff_tests;
 pub(crate) mod mesh_stack_falloff_ui;
 #[cfg(test)]
+pub(crate) mod mesh_stack_helpers_tests;
+pub(crate) mod mesh_stack_helpers_ui;
+#[cfg(test)]
 pub(crate) mod mesh_stack_selection_tests;
 pub(crate) mod mesh_stack_selection_ui;
 #[cfg(test)]
