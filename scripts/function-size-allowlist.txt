@@ -28,7 +28,6 @@
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 222 crates/operandi-app/src/graphics/gpu.rs new
-151 crates/operandi-app/src/graphics/gpu.rs shadow_pipeline
 171 crates/operandi-app/src/graphics/gpu.rs sync_resident
 230 crates/operandi-app/src/graphics/gpu_scene.rs face
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
@@ -196,7 +195,6 @@
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
 166 crates/operandi-core/src/meshops/meshop_selection.rs menu
-460 crates/operandi-core/src/meshops/meshop_selection.rs picks
 166 crates/operandi-core/src/meshops/procedural.rs packed
 186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head

@@ -575,6 +575,8 @@ mod meshop_edges_to_curves;
 mod meshop_element_selection;
 #[path = "meshop_falloff_batch7.rs"]
 mod meshop_falloff_batch7;
+#[path = "meshop_falloff_groups.rs"]
+mod meshop_falloff_groups;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
 #[path = "meshop_hard_edge.rs"]
@@ -597,6 +599,8 @@ mod meshop_radial_sweep;
 mod meshop_screw;
 #[path = "meshop_select_on_stack.rs"]
 mod meshop_select_on_stack;
+#[path = "meshop_selection_groups.rs"]
+mod meshop_selection_groups;
 #[path = "meshop_selection_items.rs"]
 mod meshop_selection_items;
 #[path = "meshop_selops_batch2.rs"]

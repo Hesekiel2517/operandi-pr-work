@@ -47,6 +47,12 @@ locators, groups) as a tree, with children under their parents. It is the
   last one on top. Click a step to see its values in **Properties**,
   click its eye to turn it off or on, and press **Delete** to remove
   that step (the mesh stays). Right-click it for the same choices.
+- **Stack Helpers**: when a mesh's steps use
+  [selections](mesh-stack-selections.md), a **Stack Helpers** row follows
+  its steps, closed at first. Open it to see each selection those steps
+  use, listed once. Click one to select the mesh and bring up that
+  selection's tab in **Properties**. A selection that steps on other
+  meshes use too says **shared**.
 
 Pressing **5** switches to Items mode, where clicks in the 3D view select
 whole items.

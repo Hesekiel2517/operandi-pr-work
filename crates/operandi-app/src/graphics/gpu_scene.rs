@@ -229,7 +229,15 @@ fn stroke_uses(
 /// An item's geometry, ready to upload.
 #[derive(Default, Debug, Clone)]
 pub struct ItemGeometry {
+    /// The fill: each triangle's three corners in turn, or, with
+    /// `indices`, the corners they name.
     pub fill: Vec<WorldVertex>,
+    /// The fill's triangles as corner numbers into `fill`, three each,
+    /// for a big mesh nobody is editing (`index_fill`): corners the
+    /// triangles round a point have in common are stored and worked out
+    /// by the graphics card once, not once a triangle. Empty for a fill
+    /// kept as plain triangles, the form an edit can patch.
+    pub indices: Vec<u32>,
     /// The wireframe, every polygon's sides in the plain color.
     pub edges: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
@@ -257,6 +265,11 @@ pub struct ItemGeometry {
     /// (`Resident::release`): they are empty, and the item draws from the
     /// card's copy until it is built again.
     pub released: bool,
+    /// A big mesh's wire in clusters, so a view sends the graphics card
+    /// only the strokes a fade doesn't remove (`WireCull`). `None` for
+    /// small meshes, and once an edit has moved points (until the next
+    /// build), when every stroke is sent as before.
+    pub wire: Option<Arc<WireCull>>,
     /// Built in the mesh's own space (`OWN_SPACE_POLYGONS`) rather than at
     /// one item's place: every item that shows the mesh with this look
     /// draws these lists through its own placement, and the graphics card
@@ -274,6 +287,7 @@ impl ItemGeometry {
             cut: self.cut,
             released: true,
             shared: self.shared,
+            wire: self.wire.clone(),
             ..Default::default()
         }
     }
@@ -285,6 +299,7 @@ impl ItemGeometry {
             + self.edge_ranges.capacity()
             + self.highlight_ranges.capacity();
         (self.fill.capacity() * size_of::<WorldVertex>()
+            + self.indices.capacity() * size_of::<u32>()
             + (self.edges.capacity() + self.highlight.capacity()) * size_of::<EdgeVertex>()
             + ranges * size_of::<std::ops::Range<usize>>()) as u64
     }
@@ -294,11 +309,260 @@ impl ItemGeometry {
     /// 3.3 GB on 1,000 items of 2,000 quads).
     fn shrink(&mut self) {
         self.fill.shrink_to_fit();
+        self.indices.shrink_to_fit();
         self.edges.shrink_to_fit();
         self.highlight.shrink_to_fit();
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
         self.highlight_ranges.shrink_to_fit();
+    }
+}
+
+/// The most corners an indexed fill may keep: they go in one buffer on
+/// the graphics card (gpu_chunks.rs caps a buffer at 128 MB, 52 bytes a
+/// corner).
+const INDEXED_MOST: usize = 2_000_000;
+/// Indexing must leave at most this share of the corners to be worth the
+/// index list (a mesh of faceted quads keeps four of every six).
+const INDEXED_SHARE: f64 = 0.7;
+
+impl ItemGeometry {
+    /// Corners the fill draws: three a triangle.
+    pub fn fill_corners(&self) -> usize {
+        if self.indices.is_empty() {
+            self.fill.len()
+        } else {
+            self.indices.len()
+        }
+    }
+
+    /// Stores each distinct fill corner once and the triangles as corner
+    /// numbers (`indices`), when that saves enough. The triangles and
+    /// their order stay the same, so the picture does; the per-polygon
+    /// blocks go, so an edit builds the item again instead of patching it
+    /// (`Resident::edit_polygons`). A frame of nine 486k-quad meshes
+    /// spent 6 ms on the fill's 26M corners, most of them the same corner
+    /// again (2026-12-02).
+    ///
+    /// Corners are matched through a table of the last corner seen at
+    /// each position's hash: equal corners of neighbouring polygons come
+    /// close together in the list, so nearly all are found without
+    /// keeping every one in a map.
+    fn index_fill(&mut self) {
+        let corners = self.fill.len();
+        if corners == 0 || corners > u32::MAX as usize / 2 {
+            return;
+        }
+        let slots = corners.next_power_of_two();
+        let mut last = vec![u32::MAX; slots];
+        let mut distinct: Vec<WorldVertex> = Vec::with_capacity(corners / 4);
+        let mut indices = Vec::with_capacity(corners);
+        for v in &self.fill {
+            let [x, y, z] = v.position.map(f32::to_bits);
+            let hash = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
+                ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
+            let slot = &mut last[hash as usize & (slots - 1)];
+            if *slot == u32::MAX || distinct[*slot as usize] != *v {
+                *slot = distinct.len() as u32;
+                distinct.push(*v);
+            }
+            indices.push(*slot);
+        }
+        if distinct.len() > INDEXED_MOST || distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
+            return;
+        }
+        self.fill = distinct;
+        self.indices = indices;
+        self.fill_ranges = Vec::new();
+        self.shrink();
+    }
+}
+
+/// Corners stored for one edge stroke (two triangles).
+pub const STROKE_CORNERS: usize = 6;
+/// Strokes in one wire cluster (`WireCull`): few enough that a cluster is
+/// a small part of a mesh, many enough that a 486k-quad mesh's two
+/// thousand clusters are read in a fraction of a millisecond a frame.
+const WIRE_CLUSTER: usize = 512;
+/// How far inside the fade's sharp-edge limit (gpu.rs `WIRE_FADE_SHARP`,
+/// as cosines) an edge already counts as sharp here: the card reads the
+/// side normals rounded to a few bits.
+const SHARP_MARGIN: f32 = 0.02;
+
+/// A big mesh's wire in clusters of consecutive strokes, for Fade
+/// Wireframe on Small Polygons. Faded, a dense mesh shows only its sharp
+/// edges and open borders, but the graphics card still ran every stroke
+/// through its vertex stage to find that out: 9 of the 19 ms of a frame
+/// with nine 486k-quad meshes in view (2026-12-02). With this a view
+/// sends a cluster's strokes only where some may be long enough on
+/// screen to show, and elsewhere just the ones that never fade
+/// (`features`).
+#[derive(Debug, Default, PartialEq)]
+pub struct WireCull {
+    pub clusters: Vec<WireCluster>,
+    /// The strokes that never fade (their index in the edge list, in
+    /// order): wider than the plain wire, marked never to fade, on an
+    /// open border, or sharper than the fade's angle.
+    pub features: Vec<u32>,
+}
+/// `WIRE_CLUSTER` consecutive strokes of a mesh's wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WireCluster {
+    /// A sphere round the strokes' ends, in the geometry's own space.
+    pub centre: [f32; 3],
+    pub radius: f32,
+    /// The longest stroke that can fade (0 when none can).
+    pub longest: f32,
+    /// Where the cluster's strokes end in `WireCull::features` (the one
+    /// before it says where they start).
+    pub features_end: u32,
+}
+impl WireCull {
+    /// The clusters of `edges` (six corners a stroke).
+    fn of(edges: &[EdgeVertex]) -> Option<Self> {
+        if edges.is_empty() || !edges.len().is_multiple_of(STROKE_CORNERS) {
+            return None;
+        }
+        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+        let mut out = Self::default();
+        for (c, cluster) in edges.chunks(WIRE_CLUSTER * STROKE_CORNERS).enumerate() {
+            let strokes = || cluster.iter().step_by(STROKE_CORNERS);
+            let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
+            let (lo, hi) = ends().fold(
+                (
+                    glam::Vec3::splat(f32::INFINITY),
+                    glam::Vec3::splat(f32::NEG_INFINITY),
+                ),
+                |(lo, hi), p| (lo.min(p), hi.max(p)),
+            );
+            let centre = (lo + hi) * 0.5;
+            let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
+            let mut longest = 0f32;
+            for (k, e) in strokes().enumerate() {
+                let [n1, n2] = e.sides.map(glam::Vec3::from);
+                let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+                let feature = e.width != 0.
+                    || e.always
+                    || border
+                    || n1.normalize().dot(n2.normalize()) < sharp;
+                if feature {
+                    out.features.push((c * WIRE_CLUSTER + k) as u32);
+                } else {
+                    let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
+                    longest = longest.max(length);
+                }
+            }
+            out.clusters.push(WireCluster {
+                centre: centre.to_array(),
+                radius,
+                longest,
+                features_end: out.features.len() as u32,
+            });
+        }
+        Some(out)
+    }
+}
+
+/// Part of a mesh's wire a view sends to the graphics card
+/// (`WireCull::runs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WireRun {
+    /// These strokes of the edge list, all of them.
+    Strokes(std::ops::Range<u32>),
+    /// These entries of `WireCull::features`, the only strokes of their
+    /// clusters that can show.
+    Features(std::ops::Range<u32>),
+}
+impl WireCull {
+    /// What of the wire a view through `camera` (`camera_uniform`) sends
+    /// for geometry drawn through `placement`, of `strokes` strokes: whole
+    /// clusters where a fading stroke may be longer on screen than the
+    /// fade removes (`gone`, in points), only the features of the others,
+    /// and nothing of clusters wholly outside the view. `None` when the
+    /// placement scales unevenly or mirrors (the fade's sharp edges are
+    /// then not the ones worked out here): everything is sent.
+    pub fn runs(
+        &self,
+        camera: &[f32; 24],
+        placement: glam::Mat4,
+        strokes: u32,
+        gone: f32,
+    ) -> Option<Vec<WireRun>> {
+        let m = placement.as_dmat4();
+        let axes = [
+            m.x_axis.truncate(),
+            m.y_axis.truncate(),
+            m.z_axis.truncate(),
+        ];
+        let scale = axes[0].length();
+        let even = axes
+            .iter()
+            .all(|a| (a.length() - scale).abs() <= scale * 1e-4)
+            && axes[0].dot(axes[1]).abs() <= scale * scale * 1e-4
+            && axes[1].dot(axes[2]).abs() <= scale * scale * 1e-4
+            && axes[0].dot(axes[2]).abs() <= scale * scale * 1e-4;
+        if !(even && scale > 0. && m.determinant() > 0. && m.is_finite()) {
+            return None;
+        }
+        let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+        let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
+        let (sx, sy) = (f64::from(camera[16]), f64::from(camera[17]));
+        let perspective = camera[18] > 0.5;
+        let near = f64::from(camera[19]);
+        // Points a unit is across at depth 1 (perspective) or anywhere
+        // (orthographic), the larger of the two axes; in perspective a
+        // stroke off to the side can look longer by the view's slant.
+        let (w, h) = (f64::from(camera[20]), f64::from(camera[21]));
+        let points = (sx * w).max(sy * h) * 0.5;
+        let slant = 1. + (1. / (sx * sx) + 1. / (sy * sy)).sqrt();
+        let mut runs: Vec<WireRun> = Vec::new();
+        let mut features_from = 0u32;
+        for (c, cluster) in self.clusters.iter().enumerate() {
+            let features = features_from..cluster.features_end;
+            features_from = cluster.features_end;
+            let p = m.transform_point3(glam::Vec3::from(cluster.centre).as_dvec3()) - eye;
+            let radius = f64::from(cluster.radius) * scale;
+            let (x, y, z) = (p.dot(right) * sx, p.dot(up) * sy, p.dot(forward));
+            // Wholly past one side of the view, with room for the wire's
+            // width: nothing of it shows.
+            let reach = radius * sx.max(sy) * 1.1;
+            let limit = if perspective { z } else { 1. } * 1.05;
+            let out_of_view = x.abs() - reach > limit
+                || y.abs() - reach > limit
+                || (perspective && z + radius < near * 0.5);
+            if out_of_view {
+                continue;
+            }
+            let nearest = z - radius;
+            let longest = f64::from(cluster.longest) * scale * points;
+            let shows = if perspective {
+                nearest <= near || longest * slant / nearest > f64::from(gone)
+            } else {
+                longest > f64::from(gone)
+            };
+            let run = if cluster.longest > 0. && shows {
+                let first = (c * WIRE_CLUSTER) as u32;
+                WireRun::Strokes(first..(first + WIRE_CLUSTER as u32).min(strokes))
+            } else if features.is_empty() {
+                continue;
+            } else {
+                WireRun::Features(features)
+            };
+            match (runs.last_mut(), &run) {
+                (Some(WireRun::Strokes(last)), WireRun::Strokes(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                (Some(WireRun::Features(last)), WireRun::Features(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                _ => runs.push(run),
+            }
+        }
+        Some(runs)
     }
 }
 
@@ -1901,6 +2165,11 @@ pub struct Resident {
     /// the items being edited (`begin_items`).
     shown: operandi_core::fxhash::FxHashMap<u64, (usize, u64)>,
     active: operandi_core::fxhash::FxHashSet<u64>,
+    /// Whether big meshes' fills are stored by corner numbers
+    /// (`ItemGeometry::index_fill`): once a view has said which items are
+    /// being edited (`begin_items`; `Some(true)` in a component mode,
+    /// where the active items keep plain triangles).
+    indexing: Option<bool>,
     /// Stands in for lists taken out of an entry while they are patched.
     vacant: Arc<ItemGeometry>,
     /// Times an item took another's lists instead of building, and times
@@ -2429,12 +2698,16 @@ impl Resident {
     /// edit of lists several items draw knows whether the others show it
     /// too, with the source its Mesh Instance chain starts at (the item
     /// itself otherwise); and the items being edited, which keep lists of
-    /// their own (`release` keeps their instances' too).
+    /// their own (`release` keeps their instances' too). `editing`: the
+    /// selection is in a component mode, so the active items are about to
+    /// be edited and keep fills an edit can patch (`index_fill`).
     pub fn begin_items(
         &mut self,
         shown: impl Iterator<Item = (u64, usize, u64)>,
         active: impl Iterator<Item = u64>,
+        editing: bool,
     ) {
+        self.indexing = Some(editing);
         self.shown.clear();
         self.shown
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
@@ -2481,6 +2754,19 @@ impl Resident {
             &key.materials,
         );
         geometry.shared = pooled;
+        // A big mesh nobody is editing: its fill by corner numbers. One
+        // being edited (or just edited: `edited` builds it to be patched)
+        // keeps plain triangles.
+        let patchable = match self.indexing {
+            Some(editing) => edited || (editing && self.active.contains(&item.id)),
+            None => true,
+        };
+        // (Smaller meshes share buffers and draw calls, which take plain
+        // triangles.)
+        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
+        if big && !patchable && !reference_drawing() {
+            geometry.index_fill();
+        }
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
     }
 
@@ -2666,7 +2952,9 @@ impl Resident {
     /// can't be patched: they were given back, or the change isn't one a
     /// patch can follow.
     fn edit_polygons(entry: &Entry, item: &Item, key: &Key, smooth: bool) -> Option<Vec<usize>> {
-        if entry.geometry.released {
+        // Lists given back, or a fill stored by corner numbers, have no
+        // per-polygon blocks to rewrite.
+        if entry.geometry.released || !entry.geometry.indices.is_empty() {
             return None;
         }
         // Weight edits don't move points: the weight tint rebuilds.
@@ -2763,6 +3051,8 @@ impl Resident {
             }
             return ControlFlow::Continue(key);
         };
+        // The clusters were measured before the points moved.
+        geometry.wire = None;
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -2838,7 +3128,7 @@ impl Resident {
             Entry {
                 key,
                 matrix,
-                fill_corners: geometry.fill.len(),
+                fill_corners: geometry.fill_corners(),
                 geometry: geometry.clone(),
                 generation,
                 edited: edited.then(|| self.settle_pass.unwrap_or(0)),
@@ -4785,6 +5075,9 @@ fn build(
             uvs,
             wire: palette::wireframe(),
         }));
+    }
+    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+        out.wire = WireCull::of(&out.edges).map(Arc::new);
     }
     out.shrink();
     out

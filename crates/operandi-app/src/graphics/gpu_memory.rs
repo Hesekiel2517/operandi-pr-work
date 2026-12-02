@@ -31,15 +31,16 @@ const RECENT: Duration = Duration::from_secs(10);
 /// ...up to this.
 const CALM_MOST: Duration = Duration::from_secs(120);
 /// Bytes one drawn triangle is expected to take before any are held to
-/// measure from: the card's copy of the fill and wire, about 1 KB a plain
-/// quad (three 52-byte fill corners a triangle, and a 360-byte stroke for
-/// each side two quads share). The viewport's own lists no longer count:
+/// measure from: the card's copy of the fill and wire, about 0.8 KB a
+/// plain quad (three 52-byte fill corners a triangle, and a 240-byte
+/// stroke for each side two quads share). The viewport's own lists no
+/// longer count:
 /// they go back once uploaded (gpu_scene.rs `Resident::release`; with
 /// them it was about 2.2 KB a quad, big-scene-perf 2026-11-28). Opening a
 /// big scene plans its stand-ins with it, so the first frame no longer
 /// builds every item before the first reading (it ran past 150 GB on a
 /// 17,000-item scene).
-const PRIOR_PER_TRIANGLE: f64 = 600.;
+const PRIOR_PER_TRIANGLE: f64 = 460.;
 
 /// The time a frame may spend building items the card doesn't hold yet
 /// (`Fill`): a scene that builds in less shows whole in its first frame.
@@ -717,7 +718,7 @@ mod tests {
     #[test]
     fn items_not_built_yet_are_planned_before_they_are_built() {
         // A scene just opened: nothing on the card, 40M triangles to build
-        // against a 10 GB budget at the prior's 0.6 KB a triangle.
+        // against a 10 GB budget at the prior's 0.46 KB a triangle.
         let mut w = MemoryWatch::default();
         let items = [
             (1, 20_000_000, false),

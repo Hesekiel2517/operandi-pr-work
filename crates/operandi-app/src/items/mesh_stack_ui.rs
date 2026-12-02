@@ -37,6 +37,16 @@ pub(crate) enum OpKey {
     Sel(u64, u64, usize),
     /// The dimmed (Add Selection) row.
     AddSel(u64, u64),
+    /// A row inside a selection group (MSS-82), as (item, op, group item,
+    /// row; bottom = 0).
+    GroupSel(u64, u64, u64, usize),
+    /// A group's own dimmed (Add Selection) row, as (item, op, group item).
+    AddGroupSel(u64, u64, u64),
+    /// A falloff inside a falloff group (MSS-82), as (item, op, group,
+    /// falloff item).
+    GroupFalloff(u64, u64, u64, u64),
+    /// A falloff group's own dimmed (Add Falloff) row, as (item, op, group).
+    AddGroupFalloff(u64, u64, u64),
 }
 
 /// The ghost of the full result in Edit Base Mesh (MO-26/27). Provisional
@@ -328,6 +338,11 @@ pub(crate) fn selop_kind_rows(
         | SelKind::Previous { .. }
         | SelKind::SelectionSet { .. }
         | SelKind::Random { .. } => set_kind_rows(ui, kind, what, below),
+        SelKind::Group { .. } => crate::form::rows::note(
+            ui,
+            "A group: its rows are under it in the Mesh Stack list. They combine into one \
+             selection first, then this row blends it in.",
+        ),
         _ => rule_kind_rows(ui, kind, active_falloff),
     }
 }
@@ -971,10 +986,18 @@ enum MenuPick {
     EditBase(u64, bool),
     Unlink(OpRef, u64),
     RemoveSel(OpRef, usize),
+    RemoveGroupSel(OpRef, u64, usize),
+    RemoveGroupFalloff(OpRef, u64, u64),
 }
 impl TreeHooks<OpKey> for Hooks {
     fn has_row_menu(&self, key: OpKey) -> bool {
-        !matches!(key, OpKey::AddFalloff(..) | OpKey::AddSel(..))
+        !matches!(
+            key,
+            OpKey::AddFalloff(..)
+                | OpKey::AddSel(..)
+                | OpKey::AddGroupSel(..)
+                | OpKey::AddGroupFalloff(..)
+        )
     }
     fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
         match key {
@@ -988,7 +1011,18 @@ impl TreeHooks<OpKey> for Hooks {
                     ui.close();
                 }
             }
-            OpKey::Chain(..) | OpKey::AddFalloff(..) => {
+            OpKey::GroupFalloff(item, op, group, falloff) => {
+                if ui
+                    .button("Remove From Group")
+                    .on_hover_text("Unlink this falloff from its group; the falloff item stays")
+                    .clicked()
+                {
+                    let r = OpRef { item, op };
+                    self.picked = Some(MenuPick::RemoveGroupFalloff(r, group, falloff));
+                    ui.close();
+                }
+            }
+            OpKey::Chain(..) | OpKey::AddFalloff(..) | OpKey::AddGroupFalloff(..) => {
                 ui.weak("Pick (Add Falloff) to add a falloff");
             }
             OpKey::Sel(item, op, n) => {
@@ -1001,7 +1035,17 @@ impl TreeHooks<OpKey> for Hooks {
                     ui.close();
                 }
             }
-            OpKey::SelSlot(..) | OpKey::AddSel(..) => {
+            OpKey::GroupSel(item, op, group, n) => {
+                if ui
+                    .button("Remove From Group")
+                    .on_hover_text("Unlink this row from its group; nothing else changes")
+                    .clicked()
+                {
+                    self.picked = Some(MenuPick::RemoveGroupSel(OpRef { item, op }, group, n));
+                    ui.close();
+                }
+            }
+            OpKey::SelSlot(..) | OpKey::AddSel(..) | OpKey::AddGroupSel(..) => {
                 ui.weak("Pick (Add Selection) to add a selection");
             }
             OpKey::Op(item, op) => {
@@ -1229,6 +1273,10 @@ impl Operandi {
                 )));
             }
             Some(MenuPick::RemoveSel(op, n)) => self.remove_selection_row(op, n),
+            Some(MenuPick::RemoveGroupSel(op, group, n)) => self.remove_group_row(op, group, n),
+            Some(MenuPick::RemoveGroupFalloff(op, group, f)) => {
+                self.remove_group_falloff(op, group, f);
+            }
             None => {}
         }
     }
@@ -1240,6 +1288,10 @@ impl Operandi {
         event: TreeEvent<OpKey>,
         ops: &[operandi_core::mesh_stack::MeshOp],
     ) {
+        // MSS-82: group rows and arrows.
+        if self.selection_group_event(ui, &event) || self.falloff_group_event(ui, &event) {
+            return;
+        }
         match event {
             TreeEvent::Click { key, how: _ } | TreeEvent::DoubleClick(key) => {
                 self.mesh_stack_click(ui, key);
@@ -1309,6 +1361,16 @@ impl Operandi {
                 self.pick_op_selection(OpRef { item, op }, n);
                 return;
             }
+            OpKey::GroupSel(item, op, group, n) => {
+                self.pick_group_row(OpRef { item, op }, group, n);
+                return;
+            }
+            OpKey::GroupFalloff(item, op, group, falloff) => {
+                self.pick_group_falloff(OpRef { item, op }, group, falloff);
+                return;
+            }
+            // Handled with the group events.
+            OpKey::AddGroupSel(..) | OpKey::AddGroupFalloff(..) => return,
             OpKey::AddSel(item, op) => {
                 let at = ui
                     .ctx()

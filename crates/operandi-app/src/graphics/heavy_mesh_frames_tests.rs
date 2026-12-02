@@ -318,6 +318,12 @@ fn instanced_big_mesh_frames() {
         println!("PERF instances/copy{k} command_ms={command_ms:.1} frame_ms={frame:.1}");
     }
     memory(&mut a, "with_instances");
+    // OPERANDI_PERF_FIT: every instance in view, nothing selected.
+    if std::env::var_os("OPERANDI_PERF_FIT").is_some() {
+        a.editor.scene.select_item(None);
+        a.frame(false);
+        b.frame(&mut a, vec![]);
+    }
     let mut still: Vec<f64> = (0..10).map(|_| b.frame(&mut a, vec![])).collect();
     report("instances/still", &mut still);
     // The frame's own work, apart from the wait for the card to draw it.
@@ -342,6 +348,41 @@ fn instanced_big_mesh_frames() {
     report("instances/still_no_wire", &mut plain);
     a.display.settings = shown;
     b.frame(&mut a, vec![]);
+    // OPERANDI_PERF_SIZES: the still frame at fewer pixels a point (the
+    // same layout), to tell the pixels' share from the triangles'.
+    if std::env::var_os("OPERANDI_PERF_SIZES").is_some() {
+        for scale in [2f32, 1., 0.5] {
+            b.ctx
+                .data_mut(|d| d.insert_temp(Id::new("simulation-scale"), scale));
+            b.frame(&mut a, vec![]);
+            let mut times: Vec<f64> = (0..10).map(|_| b.frame(&mut a, vec![])).collect();
+            report(&format!("instances/still_pixels_x{scale}"), &mut times);
+        }
+        b.ctx
+            .data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));
+        b.frame(&mut a, vec![]);
+        // The frame against how many of the items are shown: what a mesh
+        // costs, and what the frame costs with none.
+        let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
+        for shown in [0, 1, 3, ids.len()] {
+            for (k, id) in ids.iter().enumerate() {
+                a.editor.scene.item_mut(*id).unwrap().visible = k < shown;
+            }
+            b.frame(&mut a, vec![]);
+            b.frame(&mut a, vec![]);
+            let mut times: Vec<f64> = (0..10).map(|_| b.frame(&mut a, vec![])).collect();
+            report(&format!("instances/still_{shown}_items"), &mut times);
+        }
+        // And without any fill: the wire style.
+        let shown = a.display.settings;
+        a.display.settings.active.style = view_display::Style::Wireframe;
+        a.display.settings.inactive.style = view_display::Style::Wireframe;
+        b.frame(&mut a, vec![]);
+        let mut times: Vec<f64> = (0..10).map(|_| b.frame(&mut a, vec![])).collect();
+        report("instances/still_wireframe_style", &mut times);
+        a.display.settings = shown;
+        b.frame(&mut a, vec![]);
+    }
     let mut orbit: Vec<f64> = (0..30)
         .map(|_| {
             a.camera.yaw += std::f64::consts::TAU / 120.;
