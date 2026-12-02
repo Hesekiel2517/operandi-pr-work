@@ -126,3 +126,48 @@ Properties, the eye turns it off, Undo removes it.
 6. Item mode: the full result shows. Edit Base Mesh: picks go to the Base
    Mesh as before; leave it and the stack's selection is still there.
 7. Ctrl+Z after a pick: the pick is undone.
+
+## Selection rows, Convert From, Stack Helpers, Groups (meshop selections steps 2, 4, 5, 8, 2026-12-02)
+
+Start: a new mesh with a Cube step, then a Polygon Bevel step, the Mesh
+Stack tab in front.
+
+1. The Bevel row has a closed arrow. Open it: a **Selection** row with a
+   dimmed **(Add Selection)** under it. Click (Add Selection): the Add
+   browser lists New selection types (and **Selection Group** last), and
+   Existing is empty.
+2. Add **Select by Normal**. Its row shows under Selection, and its own tab
+   opens in Properties next to **Mesh Op**, with Enable, Invert, Blend
+   Mode, Convert From and the Direction values. Change a value: the bevel
+   follows. Ctrl+Z undoes a whole drag in one step.
+3. Add **Select Border**: it shows above Select by Normal (the top row is
+   applied last). Drag it below Select by Normal and set its Blend Mode
+   to Subtract: the result changes with the order.
+4. Click a row's eye: the row dims and is skipped.
+5. Add a second Polygon Bevel step. Open its Add browser: the first step's
+   selections are under **Existing**. Pick one: both rows say "shared by
+   2", and a value changed on either tab changes both bevels.
+6. On a Select by Normal row, set **Convert From** to Edges: the row's
+   tooltip says "from edges", and the bevel picks the polygons next to
+   the edges it found.
+7. Add a Select by Index row with a number larger than the polygon count:
+   the step still runs, and its row in the stack notes that the numbers
+   past the end are skipped.
+8. Items list: under the mesh, after its steps, a closed **Stack Helpers**
+   row. Open it: each selection is listed once (shared ones say
+   "shared"). Click one: the mesh is selected and that selection's tab
+   comes up.
+9. Groups: Add Selection > New > **Selection Group**. The group row has an
+   open arrow with its own (Add Selection). Add two selections into it,
+   setting the upper one to Subtract: the two combine first, then the
+   group blends in as one row. Turn the group's Invert on: the whole
+   group's result flips.
+10. Click a row inside the group: Properties shows the group row's tab
+    with a **Group Row** section for that row. Change a value there; then
+    right-click the row > **Remove From Group**.
+11. Make a group inside a group, then try to add the outer group into the
+    inner one from Existing: refused with a message.
+12. Duplicate the mesh: changing a selection inside the copy's group
+    leaves the original alone. Delete the Bevel step: its group and what
+    it held are gone from Existing. Ctrl+Z brings them back.
+13. Save, reopen: rows, groups and sharing are as they were.

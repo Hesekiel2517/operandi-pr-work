@@ -292,6 +292,20 @@ pub enum SelKind {
     /// The edge loops grown from the selection so far (TB-10..20).
     #[serde(rename = "selop.loopConditional.item")]
     ConditionalLoop(crate::meshop_conditional_loop::LoopRules),
+    /// A selection group (MSS-80/81): its own rows, bottom first, folded
+    /// by the same rules (MSS-11) into one result, which then blends in
+    /// with the group row's own Enable / Invert / Blend / Convert. Groups
+    /// nest and share like any selection item; one can't hold itself.
+    #[serde(rename = "operandi.group.selop")]
+    Group {
+        #[serde(default)]
+        rows: Vec<crate::meshop_selection_items::SelLink>,
+        /// The rows as selection ops, filled in when the group's row is
+        /// read for evaluation ([`SelLink::view`](crate::meshop_selection_items::SelLink::view)).
+        /// Never saved.
+        #[serde(skip)]
+        resolved: Vec<SelOp>,
+    },
 }
 fn yes() -> bool {
     true
@@ -506,6 +520,7 @@ impl SelKind {
             Self::VertexMapValue { .. } => "Select Vertex Map Value",
             Self::Falloff { .. } => "Select by Falloff",
             Self::ConditionalLoop(_) => "Select Conditional Loop",
+            Self::Group { .. } => GROUP_LABEL,
         }
     }
 }
@@ -528,6 +543,9 @@ pub struct SelOp {
     #[serde(flatten)]
     pub kind: SelKind,
 }
+/// A selection group's name in the Add browser and on new items.
+pub const GROUP_LABEL: &str = "Selection Group";
+
 impl SelOp {
     /// A new row of `kind` with the default settings (MSS-10 v1.1: on,
     /// not inverted, [`SelKind::default_blend`]).
@@ -806,6 +824,8 @@ impl SelOp {
             | SelKind::VertexMapValue { .. }
             | SelKind::Falloff { .. }
             | SelKind::ConditionalLoop(_) => self.tagged_picks(el, below),
+            // MSS-80: the group's rows fold into one result.
+            SelKind::Group { resolved, .. } => fold(resolved, el),
         }
     }
 
@@ -1332,9 +1352,14 @@ impl SelOp {
         matches!(&self.kind, SelKind::Index { index, .. }
             if crate::mesh_stack::SelectByIndex::parse(index).map_or(true, |s| s.polygons.is_empty()))
     }
-    /// Whether this row takes part: on, and not an empty Select by Index.
+    /// Whether this row takes part: on, not an empty Select by Index, and
+    /// not a group with no row that counts (MSS-82).
     pub fn counts(&self) -> bool {
-        self.enable && !self.is_empty_index()
+        let filled = match &self.kind {
+            SelKind::Group { resolved, .. } => resolved.iter().any(SelOp::counts),
+            _ => !self.is_empty_index(),
+        };
+        self.enable && filled
     }
 }
 
@@ -1404,20 +1429,34 @@ pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Optio
         return Ok(None);
     }
     let el = Elements::new(mesh, element);
+    let sel = fold(rows, &el)?;
+    Ok(Some(
+        sel.iter()
+            .enumerate()
+            .filter(|(_, b)| **b)
+            .map(|(i, _)| i as u32)
+            .collect(),
+    ))
+}
+
+/// Folds `rows` on `el`'s elements from an empty set, bottom first: each
+/// row's picks, then Invert, then its Blend Mode with the result so far
+/// (MSS-11). Rows that don't count are skipped.
+fn fold(rows: &[SelOp], el: &Elements) -> Result<Vec<bool>> {
     let mut sel = vec![false; el.count()];
     for s in rows.iter().filter(|s| s.counts()) {
         // MSS-44: numbers past the end are skipped, not an error (the
         // row says so, mesh_stack.rs).
-        let mut mine = match s.convert.filter(|&from| from != element) {
+        let mut mine = match s.convert.filter(|&from| from != el.element) {
             None => {
                 let within = within_count(s, el.count());
-                within.as_ref().unwrap_or(s).picks(&el, &sel)?
+                within.as_ref().unwrap_or(s).picks(el, &sel)?
             }
             // MSS-70: picks in its own kind (the selection so far handed
             // over to it), then handed back in the op's kind.
             Some(from) => {
-                let src = Elements::new(mesh, from);
-                let below = src.converted(&el, &sel);
+                let src = Elements::new(el.mesh, from);
+                let below = src.converted(el, &sel);
                 let within = within_count(s, src.count());
                 let picked = within.as_ref().unwrap_or(s).picks(&src, &below)?;
                 el.converted(&src, &picked)
@@ -1435,11 +1474,5 @@ pub fn resolve(rows: &[SelOp], mesh: &Mesh, element: SelElement) -> Result<Optio
             };
         }
     }
-    Ok(Some(
-        sel.iter()
-            .enumerate()
-            .filter(|(_, b)| **b)
-            .map(|(i, _)| i as u32)
-            .collect(),
-    ))
+    Ok(sel)
 }
