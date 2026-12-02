@@ -43,7 +43,10 @@ numbers match the list below.
 7. **View header**: pick the view's camera (**Perspective**, **Top**,
    **Front**, …), its look, and what it shows.
 8. **Navigation buttons**: drag these to pan, turn and zoom the view, fill
-   the window with it, or open its settings (the gear).
+   the window with it, or open its settings (the gear). The settings,
+   **Viewport Properties**, also open with **O** over a view: the panel
+   then opens centred on the pointer, as tall as its tab needs, up to
+   nearly the window's height.
 9. **Toolbox**: click a tool to start using it. The buttons at the top
    (**Mesh Cleanup...**, **New Mesh**) are always there. **New Mesh** adds
    an empty mesh item to the **Items list** and selects it, ready to model

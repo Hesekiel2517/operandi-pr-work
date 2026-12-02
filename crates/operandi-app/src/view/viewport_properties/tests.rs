@@ -150,8 +150,34 @@ fn title(a: &Operandi, out: &egui::FullOutput) -> Option<String> {
     })
 }
 
+/// #213 (alexus2alexus2): opened low in the window, the panel used to be
+/// cut to the room under the pointer and scrolled a few points; centred,
+/// it gets the window's height and is as tall wherever it opens.
 #[test]
-fn o_opens_near_the_pointer_titled_for_its_view_and_leaving_closes_it() {
+fn the_panel_is_as_tall_wherever_o_opens_it() {
+    let (mut a, ctx) = two_views();
+    let view = a.corner.areas[&0];
+    let mut heights = Vec::new();
+    for at in [
+        pos2(view.center().x, view.top() + 60.),
+        pos2(view.center().x, view.bottom() - 60.),
+    ] {
+        press_o(&mut a, &ctx, at);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        heights.push(a.corner.popover_rect.expect("shown").height());
+        a.close_view_properties();
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    assert!(
+        (heights[0] - heights[1]).abs() < 1.,
+        "opened high {} vs low {}",
+        heights[0],
+        heights[1]
+    );
+}
+
+#[test]
+fn o_opens_centred_on_the_pointer_titled_for_its_view_and_leaving_closes_it() {
     // VP-10..19, VP-10..19, VP-10..19.
     let (mut a, ctx) = two_views();
     let over = a.corner.areas[&0].center();
@@ -161,7 +187,11 @@ fn o_opens_near_the_pointer_titled_for_its_view_and_leaving_closes_it() {
     assert_eq!(title(&a, &out).as_deref(), Some("Viewport Properties: Top"));
     let panel = a.corner.popover_rect.expect("shown");
     assert!(panel.contains(over), "the pointer starts inside: {panel:?}");
-    assert!((panel.left() - (over.x - NEAR_POINTER.x)).abs() < 1.);
+    // #212: centred on the pointer, not hung from its top-left corner.
+    assert!(
+        (panel.center().x - over.x).abs() < 1.,
+        "{panel:?} centred on {over:?}"
+    );
     // Within the 8-point margin it stays; further out it closes, no click.
     let edge = pos2(panel.right() + 5., panel.center().y);
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(edge)]);
