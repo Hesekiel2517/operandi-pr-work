@@ -60,6 +60,11 @@ secret (the workflow file says where to get it). If the section is missing,
 the run fails and posts nothing: fix `CHANGELOG.md` on `main`, then start
 the workflow by hand from the Actions tab with the tag.
 
+Between releases, the "Discord updates" workflow
+(`.github/workflows/discord-updates.yml`) posts to the same channel after
+every push to `main` ("Just landed on main") and after every new test build
+("New test build", with the download link), in What's new wording.
+
 **While the repo is private, only its collaborators can see the release.**
 Everyone else gets "page not found" until the repo goes public.
 
