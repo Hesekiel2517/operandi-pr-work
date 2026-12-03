@@ -137,7 +137,7 @@ pub use scene_items::{
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
 mod typeop;
 pub use curve_edit::{AddGeometry, CurveEdit};
-pub use text::{TextJustification, TextLocation, TextParameters};
+pub use text::{TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};
 #[allow(unused_imports)]
 pub use typeop::{
     typeop_document, typeop_docx, typeop_effect, typeop_fonts, typeop_hyphen, typeop_layout,
@@ -301,9 +301,7 @@ pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,
 };
-pub use edge_extrude::{
-    edge_extrude_geometry, edge_extrude_start_width, edge_extrude_with, vertex_extrude_start_width,
-};
+pub use edge_extrude::{edge_extrude_geometry, edge_extrude_with};
 pub use edge_relax::edge_relax_geometry;
 pub use edge_slide::{
     SlideExtras, edge_slide_extra, edge_slide_geometry, edge_slide_weighted, edge_slide_with,
@@ -357,8 +355,8 @@ pub use profile::{
     ProfileShape, ProfileSource,
 };
 pub use slice::{
-    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PolygonSlice,
-    SliceParameters, SlicePoint, SliceShow,
+    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PlaneSliceAxis,
+    PolygonSlice, SliceParameters, SlicePoint, SliceShow,
 };
 pub use tweak::{
     TweakConnect, TweakElement, TweakGrab, TweakMirror, TweakMode, TweakOptions, TweakPlan,

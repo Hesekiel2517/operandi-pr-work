@@ -468,6 +468,109 @@ fn weighted_transforms_cancel_undo_and_live_change() {
     assert_eq!(e.scene.active(), original.active());
 }
 
+/// BF-02 (FAL-O-F2-08-local-off / -world-off): with Use World Transforms
+/// off, a moved item's points are still measured where they sit. The strip
+/// at local x 0..2 is moved to x 3: a falloff from 0 to 2 misses it, one
+/// from 3 to 5 moves the columns 1, 0.5 and 0.
+#[test]
+#[cfg(operandi_specs)]
+fn bf02_use_world_transforms_off_measures_a_moved_item_where_it_sits() {
+    let mut checked = 0;
+    for o in oracles() {
+        let id = o["id"].as_str().unwrap();
+        if !id.starts_with("FAL-O-F2-08") || !id.ends_with("-off") {
+            continue;
+        }
+        let s = &o["settings"];
+        let mut e = editor(&o);
+        e.scene.active_mut().unwrap().transform.translation = vec3(&s["item_position_m"]);
+        e.dispatch(Command::SpatialFalloff(Some(
+            LinearFalloff {
+                start: vec3(&s["Start m"]),
+                end: vec3(&s["End m"]),
+                world: false,
+                ..Default::default()
+            }
+            .into(),
+        )))
+        .unwrap();
+        e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]);
+        e.dispatch(Command::Activate(Tool::Move)).unwrap();
+        e.dispatch(Command::Preview(Parameters {
+            delta: vec3(&s["Move m"]),
+            ..Default::default()
+        }))
+        .unwrap();
+        e.dispatch(Command::Drop).unwrap();
+        for (got, want) in points(&e)
+            .iter()
+            .zip(o["expected"]["points"].as_array().unwrap())
+        {
+            assert!(
+                (*got - vec3(want)).length() < 1e-5,
+                "{id}: {got:?} vs {want:?}"
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
+}
+
+/// BF-03 (FAL-O-F3-vertex-extrude-linear / -border-linear): a selected
+/// point of weight 0 isn't extruded but stays selected beside the tips.
+#[test]
+#[cfg(operandi_specs)]
+fn bf03_zero_weight_point_stays_selected_after_vertex_extrude() {
+    for id in [
+        "FAL-O-F3-vertex-extrude-linear",
+        "FAL-O-F3-vertex-extrude-border-linear",
+    ] {
+        let o = oracles().into_iter().find(|o| o["id"] == id).unwrap();
+        let s = &o["settings"];
+        let mut e = editor(&o);
+        e.dispatch(Command::SpatialFalloff(Some(
+            LinearFalloff {
+                start: vec3(&s["Start m"]),
+                end: vec3(&s["End m"]),
+                ..Default::default()
+            }
+            .into(),
+        )))
+        .unwrap();
+        e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]);
+        e.dispatch(Command::Activate(Tool::VertexExtrude)).unwrap();
+        let mut p = e.session.live.as_ref().unwrap().params.clone();
+        p.inset = s["Inset m"].as_f64().unwrap();
+        p.shift = s["Shift m"].as_f64().unwrap();
+        e.dispatch(Command::Preview(p)).unwrap();
+        e.dispatch(Command::Drop).unwrap();
+        let pts = points(&e);
+        let want: Vec<DVec3> = o["expected"]["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(vec3)
+            .collect();
+        let key = |p: DVec3| p.to_array().map(|x| (x * 1e5).round() as i64);
+        let mut got_sel: Vec<_> = e
+            .scene
+            .selection
+            .vertices
+            .iter()
+            .map(|&v| key(pts[v as usize]))
+            .collect();
+        let mut want_sel: Vec<_> = indices(&o["expected"]["sel_vertices"])
+            .iter()
+            .map(|&v| key(want[v as usize]))
+            .collect();
+        got_sel.sort();
+        want_sel.sort();
+        assert_eq!(got_sel, want_sel, "{id}");
+    }
+}
+
 /// FAL-B2-02/03/04 (FAL-O-F2-03-*, FAL-O-F2-04*): a weighted Rotate or Scale
 /// moves each point to p + w·(T(p) − p); with X Symmetry the weight is read
 /// at the point's positive-side position.

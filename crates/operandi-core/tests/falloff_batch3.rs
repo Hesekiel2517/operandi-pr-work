@@ -39,31 +39,45 @@ fn cylinder_ignores_its_axis() {
     assert!(CylinderFalloff { axis: 3, ..c }.validate().is_err());
 }
 
-/// FO-35: off (factory), positions are the mesh's own, so a moved mesh
-/// weighs as if it weren't moved; on, they are world positions.
+/// FO-35 with BF-02: off (factory), a moved mesh is still measured where
+/// it sits (FAL-O-F2-08); its rotation and scale aren't applied. On,
+/// positions are world positions.
 #[test]
 fn use_world_transforms_picks_the_space() {
-    let (e, id) = moved_cube();
-    let linear = |world| LinearFalloff {
-        start: DVec3::new(-0.5, 0., 0.),
-        end: DVec3::new(0.5, 0., 0.),
+    let (mut e, id) = moved_cube();
+    let linear = |world, x: f64| LinearFalloff {
+        start: DVec3::new(x - 0.5, 0., 0.),
+        end: DVec3::new(x + 0.5, 0., 0.),
         world,
         ..Default::default()
     };
-    let own = ActiveFalloff::new(linear(false).into())
+    let points = e.scene.active().unwrap().mesh.vertices.clone();
+    for world in [false, true] {
+        let at_origin = ActiveFalloff::new(linear(world, 0.).into())
+            .weights(&e.scene, id)
+            .unwrap();
+        assert!(at_origin.iter().all(|&w| w == 0.), "{at_origin:?}");
+        let at_item = ActiveFalloff::new(linear(world, 10.).into())
+            .weights(&e.scene, id)
+            .unwrap();
+        for (w, p) in at_item.iter().zip(&points) {
+            assert!(close(*w, 0.5 - p.x), "{w} at {p}");
+        }
+    }
+    // Off, a turn of the item isn't measured: the weights stay as they
+    // were along the mesh's own X.
+    e.scene.active_mut().unwrap().transform.rotation =
+        DVec3::new(0., 0., std::f64::consts::FRAC_PI_2);
+    let turned = ActiveFalloff::new(linear(false, 10.).into())
         .weights(&e.scene, id)
         .unwrap();
-    let points = e.scene.active().unwrap().mesh.vertices.clone();
-    for (w, p) in own.iter().zip(&points) {
+    for (w, p) in turned.iter().zip(&points) {
         assert!(close(*w, 0.5 - p.x), "{w} at {p}");
     }
-    let world = ActiveFalloff::new(linear(true).into())
-        .weights(&e.scene, id)
-        .unwrap();
-    assert!(world.iter().all(|&w| w == 0.), "{world:?}");
-    // Auto Size fits in the falloff's own space.
+    e.scene.active_mut().unwrap().transform.rotation = DVec3::ZERO;
+    // Auto Size fits where the mesh sits.
     let r = RadialFalloff::default().auto_size(&e.scene).unwrap();
-    assert!(close(r.center.x, 0.), "{:?}", r.center);
+    assert!(close(r.center.x, 10.), "{:?}", r.center);
     let r = RadialFalloff {
         world: true,
         ..Default::default()
@@ -92,8 +106,34 @@ fn cylinder_drives_a_move() {
     }))
     .unwrap();
     let after = e.scene.active().unwrap().mesh.vertices.clone();
+    // Use World Transforms off: measured where the cube sits (BF-02), at
+    // x = 10, well outside the cylinder round the Y axis.
     for (a, b) in after.iter().zip(&before) {
-        assert!(close(a.y - b.y, c.weight(*b)), "{b}");
+        assert!(
+            close(a.y - b.y, c.weight(*b + DVec3::new(10., 0., 0.))),
+            "{b}"
+        );
+    }
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(e.scene.active().unwrap().mesh.vertices, before);
+    // Centred on the cube, the cylinder moves it by each point's weight.
+    let c = CylinderFalloff {
+        center: DVec3::new(10., 0., 0.),
+        ..c
+    };
+    e.dispatch(Command::SpatialFalloff(Some(c.into()))).unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let p = e.session.live.as_ref().unwrap().params.clone();
+    e.dispatch(Command::Preview(Parameters {
+        delta: DVec3::Y,
+        ..p
+    }))
+    .unwrap();
+    let after = e.scene.active().unwrap().mesh.vertices.clone();
+    for (a, b) in after.iter().zip(&before) {
+        let w = c.weight(*b + DVec3::new(10., 0., 0.));
+        assert!(w > 0.);
+        assert!(close(a.y - b.y, w), "{b}");
     }
     e.dispatch(Command::Cancel).unwrap();
     assert_eq!(e.scene.active().unwrap().mesh.vertices, before);

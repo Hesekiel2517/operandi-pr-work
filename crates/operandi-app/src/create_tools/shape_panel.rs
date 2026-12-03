@@ -502,6 +502,26 @@ fn text(f: &mut ToolForm<P>) {
         },
         put!(Text, |t, j| t.justification = j),
     ))
+    // LO-04 Split (UIC-89 joined segments in tool properties). Operandi's
+    // letters are already separate polygons, so every choice gives the same
+    // result (provisional, LO-Q3).
+    .field(
+        tf::segments(
+            "txt-split",
+            "Split",
+            &[
+                (TextSplit::Line, "Line"),
+                (TextSplit::Word, "Word"),
+                (TextSplit::Character, "Char"),
+            ],
+            |p: &P| match p {
+                ShapeParameters::Text(t) => t.split,
+                _ => TextSplit::Line,
+            },
+            put!(Text, |t, s| t.split = s),
+        )
+        .tip("How the text is cut into pieces: by line, word or character. Letters are already separate polygons, so the shape is the same"),
+    )
     .field(axis())
     .field(tf::check(
         "txt-flip",
@@ -509,7 +529,22 @@ fn text(f: &mut ToolForm<P>) {
         get!(Text, |t| t.flip),
         put!(Text, |t, b| t.flip = b),
     ))
-    .field(make_uvs("txt-uvs"));
+    .field(make_uvs("txt-uvs"))
+    // LO-04 Output Type: filled polygons, or the letters' outlines as
+    // closed Bezier curves (one per outline; no UVs).
+    .field(
+        tf::segments(
+            "txt-output",
+            "Output Type",
+            &[(TextOutput::Polygon, "Polygon"), (TextOutput::Bezier, "Bezier")],
+            |p: &P| match p {
+                ShapeParameters::Text(t) => t.output,
+                _ => TextOutput::Polygon,
+            },
+            put!(Text, |t, o| t.output = o),
+        )
+        .tip("Polygon fills the letters; Bezier writes each letter outline as a closed Bezier curve"),
+    );
 }
 
 fn tube(f: &mut ToolForm<P>, t: &TubeParameters, current: Option<usize>) {

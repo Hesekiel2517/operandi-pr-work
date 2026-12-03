@@ -50,9 +50,11 @@ pub const AXIS_SLICE_MAX_CUTS: usize = 1000;
 
 /// The cut positions on each world axis for a box `min`..`max` (spec v1).
 /// Number (AX-13): N cuts spaced s = L / (N + 1), at min + k·s + Offset
-/// for k = 1..N, each wrapped round the box's length, so a cut slid past
-/// one end comes back in at the other and the group keeps its spacing
-/// (built from Jason's hands-on check; W3-AX-Q1). Size (AX-14): cuts at
+/// for k = 1..N. A positive Offset is measured from the min side however
+/// large it is: it counts modulo s, so the cuts keep their slots
+/// (quad_numX1_off25, BF-08). A negative one wraps each cut round the
+/// box's length, so a cut slid past min comes back in at max and the group
+/// keeps its spacing (Jason's hands-on check; unmeasured, W3-AX-Q1). Size (AX-14): cuts at
 /// min + Offset + k·Size for every whole k that lands strictly inside the
 /// box. An axis with no extent gets none.
 pub fn axis_slice_planes(min: DVec3, max: DVec3, o: &AxisSlice) -> [Vec<f64>; 3] {
@@ -75,11 +77,17 @@ pub fn axis_slice_planes(min: DVec3, max: DVec3, o: &AxisSlice) -> [Vec<f64>; 3]
                     continue;
                 }
                 let spacing = length / (n + 1) as f64;
-                // Each cut slides with Offset and wraps at the box's ends,
-                // so a cut leaving one side comes back in at the other and
-                // the group keeps its spacing (Jason, 2026-11-08: in the
-                // reference it "feels like wrapping"). One recorded case
-                // disagrees (W3-AX-Q1).
+                // BF-08: a positive Offset past one spacing is measured
+                // from the same (min) side as a smaller one.
+                let offset = if offset >= 0. {
+                    offset.rem_euclid(spacing)
+                } else {
+                    offset
+                };
+                // A negative Offset slides each cut and wraps it at the
+                // box's ends, so a cut leaving one side comes back in at
+                // the other and the group keeps its spacing (Jason,
+                // 2026-11-08: in the reference it "feels like wrapping").
                 let mut cuts: Vec<f64> = (1..=n)
                     .map(|k| lo + (k as f64 * spacing + offset).rem_euclid(length))
                     .filter(|&x| x > lo + eps && x < hi - eps)
@@ -247,9 +255,10 @@ mod tests {
         assert!(close(&x_cuts(n(2, 0.)), &[-0.667, 0.667]));
         assert!(close(&x_cuts(n(3, 0.)), &[-1., 0., 1.]));
         assert!(close(&x_cuts(n(2, 0.3)), &[-0.367, 0.967]));
-        // Offset 2.5 on one cut: wraps at the box's end to -1.5 (the
-        // recorded case says 0.5: W3-AX-Q1).
-        assert!(close(&x_cuts(n(1, 2.5)), &[-1.5]));
+        // Offset 2.5 on one cut: measured from the same side as smaller
+        // offsets, modulo the 2 m spacing (quad_numX1_off25, BF-08).
+        assert!(close(&x_cuts(n(1, 2.5)), &[0.5]));
+        assert!(close(&x_cuts(n(3, 2.3)), &[-0.7, 0.3, 1.3]));
         // Through the middle and on to the edge without jumping, then in
         // again at the other side (Jason's report).
         assert!(close(&x_cuts(n(1, -0.01)), &[-0.01]));

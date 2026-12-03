@@ -35,6 +35,7 @@ Curvature Flow works on polygons; lines and loose points stay put.
 | **Lock Corner** | Border points used by only one polygon stay put. | On |
 | **Preserve Volume** | Keeps the shape from shrinking. | Off |
 | **Lock Sharp Edges** | Keeps edges sharper than **Sharp Angle** in place. | Off, 60° |
+| **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. Not in Item mode. | Off |
 
 ## Related
 
