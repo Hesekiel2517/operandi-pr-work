@@ -11,6 +11,7 @@
 //! History like the buttons beside it. With no Dynamic controller
 //! selected the field stays, greyed, with the reason as its tooltip
 //! (UIC-117).
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::character_rig_commands::selected_spaces;
 
@@ -38,7 +39,7 @@ impl Operandi {
                 Some(_) if !idle => Some(crate::unavailable::TOOL_ACTIVE),
                 Some(_) => None,
             };
-            ui.add_enabled_ui(why.is_none(), |ui| {
+            ui.gated_ui(why, |ui| {
                 egui::ComboBox::from_id_salt("acs-space-field")
                     .width(ui.available_width() - 4.)
                     .selected_text(shown)
@@ -52,9 +53,7 @@ impl Operandi {
                             }
                         }
                     })
-            })
-            .response
-            .on_disabled_hover_text(why.unwrap_or_default());
+            });
         });
         if let Some((ctrl, index)) = pick {
             self.run_command_line(&space_line(ctrl, index));
