@@ -214,10 +214,15 @@ Departures, for Jason:
 - Index order: the reference lists walls first and caps last; Operandi keeps
   the source polygons in their slots (live identity tracking relies on it).
   Same geometry.
-- PE-O-02 not built: a shift in the polygon's own plane should merge the
-  points that land on existing ones (two walls become triangles). Operandi
-  keeps separate coincident points. Doing it needs the extrude
-  correspondence to allow merged points.
+- PE-O-02 built (BF-Q1, Jason 2026-12-03: "yes, merge", then "match
+  modo"): new points that land on the selection's own points merge into
+  them (`extrude_weld.rs`, after the kernel). Every polygon stays, as in the
+  reference: a wall through a point twice loses the repeated corner (a flat
+  triangle, recorded degenerate), a wall on another polygon stays on it.
+  PE-O-E1-nonplanar-shiftX matches; PE-O-E5-moved-item differs only in the
+  winding of its two flat triangles (no rule found that gives both cases).
+  Mesh Stack Extrude and Poly Haul call the kernel and don't merge yet
+  (provisional).
 - PE-N-01/02: Operandi refuses meshes with an edge shared by three
   polygons, so these cases can't be loaded.
 - PE-O-03: with nothing selected the reference extrudes every polygon; the
@@ -1298,9 +1303,9 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   every tool. **Decided (Jason, 2026-11-04): no, keep refusing them for
   now; revisit if it breaks compatibility with LXO files.** The oracle
   replay keeps these cases pinned as known departures.
-- ORQ-02 PE-O-02 sideways Extrude still keeps separate coincident points
-  (PE-O-E1-nonplanar-shiftX, PE-O-E5-moved-item); needs the extrude
-  correspondence and the live drag fast path to allow merged points.
+- ORQ-02 answered (BF-Q1, Jason 2026-12-03): sideways Extrude merges the
+  points it lands on and keeps the folded walls; PE-O-E1-nonplanar-shiftX
+  matches, PE-O-E5-moved-item differs only in its flat triangles' winding.
 - ORQ-03 Order only: Select Between with three picks and Symmetry picks
   (mirrored elements after the picked ones) give the right elements in a
   different list order.
