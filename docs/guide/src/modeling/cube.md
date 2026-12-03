@@ -48,11 +48,15 @@ size.
 | **Sharp** | Adds a holding row on the flat side next to each rounded edge, so the edges stay crisp when you subdivide the box. | On |
 | **Bulge** | Makes the rounding fuller (above 0) or flatter (below 0). Grey until **Radius** is above 0. | 0 |
 | **Axis** | The axis the rounded corners are built around (their rows run around it), and the axis a falloff shapes the cube along. | Y |
+| **Patch** | Makes the cube's polygons subdivision polygons, so it shows as a smooth surface. The points and UVs stay the same. | Off |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
 | **Handle Mode** | What a side handle does: **Resize** moves only that side; **Resize from Center** moves both opposite sides; **Move All** moves the box. | Resize |
 | **Min**, **Max** | The box's lowest and highest corner. Type here to place a side exactly. | from Position and Size |
 
-Rows in grey aren't available yet; they show their value only. They are **Distortion Compensation**, **Gaps**, **Show Corner**, and **Apply**.
+Rows in grey aren't available yet; they show their value only. They are **Show Corner** and **Apply**.
 
 - **Reset Tool Attributes** puts **Segments**, the rounding rows and
   **Axis** back to their starting values; later uses start from them too.

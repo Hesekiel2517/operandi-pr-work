@@ -214,10 +214,15 @@ Departures, for Jason:
 - Index order: the reference lists walls first and caps last; Operandi keeps
   the source polygons in their slots (live identity tracking relies on it).
   Same geometry.
-- PE-O-02 not built: a shift in the polygon's own plane should merge the
-  points that land on existing ones (two walls become triangles). Operandi
-  keeps separate coincident points. Doing it needs the extrude
-  correspondence to allow merged points.
+- PE-O-02 built (BF-Q1, Jason 2026-12-03: "yes, merge", then "match
+  modo"): new points that land on the selection's own points merge into
+  them (`extrude_weld.rs`, after the kernel). Every polygon stays, as in the
+  reference: a wall through a point twice loses the repeated corner (a flat
+  triangle, recorded degenerate), a wall on another polygon stays on it.
+  PE-O-E1-nonplanar-shiftX matches; PE-O-E5-moved-item differs only in the
+  winding of its two flat triangles (no rule found that gives both cases).
+  Mesh Stack Extrude and Poly Haul call the kernel and don't merge yet
+  (provisional).
 - PE-N-01/02: Operandi refuses meshes with an edge shared by three
   polygons, so these cases can't be loaded.
 - PE-O-03: with nothing selected the reference extrudes every polygon; the
@@ -1298,9 +1303,9 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   every tool. **Decided (Jason, 2026-11-04): no, keep refusing them for
   now; revisit if it breaks compatibility with LXO files.** The oracle
   replay keeps these cases pinned as known departures.
-- ORQ-02 PE-O-02 sideways Extrude still keeps separate coincident points
-  (PE-O-E1-nonplanar-shiftX, PE-O-E5-moved-item); needs the extrude
-  correspondence and the live drag fast path to allow merged points.
+- ORQ-02 answered (BF-Q1, Jason 2026-12-03): sideways Extrude merges the
+  points it lands on and keeps the folded walls; PE-O-E1-nonplanar-shiftX
+  matches, PE-O-E5-moved-item differs only in its flat triangles' winding.
 - ORQ-03 Order only: Select Between with three picks and Symmetry picks
   (mirrored elements after the picked ones) give the right elements in a
   different list order.
@@ -1321,6 +1326,10 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   Extrude, so the tool did nothing. *Provisional*: Width starts at a tenth
   of the shortest edge touching the selection (`START_WIDTH_SHARE`). Is the
   reference's start a fixed value, the last-used Width, or something else?
+  **Answered (leftovers-parity LO-05, 2026-12-03):** 0 after a reset. The
+  start Width is gone and both tools start at 0. LO-Q1 (open, Jason): the
+  start Width was Jason's fix of 2026-11-04, so this is its own branch
+  (extrude-width-zero) to keep or drop.
 - EXW-Q02 Edge Extend (ME-T03) on interior edges. Jason: it works with more
   than one neighbouring polygon. *Provisional*: the new strip is a fin wound
   like the first neighbour, and the edge ends up shared by three polygons.
@@ -2025,8 +2034,8 @@ open question.
   arguments are refused, never ignored.
 - **Q-NM-01** (new-mesh): the item list's New adds the mesh at the end of
   the list, with the selected item's parent.
-- **VTO-Q03** (vertex-tool-options): Vertex Extrude still starts with a
-  Width (EXW-Q01) though the recorded default is 0.
+- **VTO-Q03** (vertex-tool-options): Vertex Extrude starts at the recorded
+  Width 0 since LO-05 (2026-12-03, LO-Q1 open).
 
 ## Render button and Preview window (render-preview, 2026-11-05)
 
@@ -3333,9 +3342,11 @@ Built with GQ-5 (weights clamped) and GQ-7 (plain mask reading). Ours:
 - **VM-Q01 Missing point values.** A point the map doesn't list reads
   weight 0 (colour black, opaque) but still counts as covered; only a mesh
   without the map at all leaves the layer out.
-- **VM-Q02 Subdivided surfaces.** Smooth pieces of a subdivision surface
-  get no vertex map value (the layer does nothing there); variation
-  numbers still work, taken from the cage polygon.
+- **VM-Q02 Subdivided surfaces.** v2 (2026-12-03, #446): smooth pieces of
+  a subdivision surface get the cage polygon's corner values, linearly
+  subdivided as UVs are (SDV-15), not the smooth limit of the map; before
+  that they got none and the layer vanished. Variation numbers come from
+  the cage polygon.
 - **VM-Q03 Colour maps on scalar effects** use the colour's brightness.
 - **VM-Q04 Islands** are polygons sharing a point; each item's islands and
   each item get a stable random number from its id (SplitMix64), so
@@ -6614,8 +6625,8 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
   of the two does the reference keep?
 - **VXE-Q1 Vertex Extrude starting Width (open, Jason).** Spec v1.3 VX-E
   says Width starts at 0; Operandi starts it at a tenth of the shortest
-  edge (EXW-Q01) so dragging the Extrude arrow alone does something. Left
-  as is until Jason decides.
+  edge (EXW-Q01) so dragging the Extrude arrow alone does something.
+  Now 0, as measured (LO-05); LO-Q1 asks Jason to confirm.
 - **LXO-LEG-Q05** (2026-11-14, branch lxoxide-borrow) Format 4.x records
   Operandi meets but doesn't use are skipped with a named note instead of
   refusing the file: sub-scene/reference records (IASS, AANI, REFS, SUBS,
@@ -10344,6 +10355,7 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
 - MB-Q10 Strip picking (#114) reads a result polygon's strip from the MeshBlend op's last run, so it works while the MeshBlend op is what shapes the drawn result. When ops above it change the polygon count it picks nothing (provisional); a map through later ops would fix that.
 - MB-Q11 Strip selection (#114): in the viewport Shift adds (the issue's A-3) while in the list Shift selects a range (UIC-31). Override Defaults, like Width and Profile, applies to every selected strip when ticked on a selected one; on a strip that isn't selected it changes that strip alone.
 - MB-Q12 Corner patches (#114, Sylvain 2026-11-30): a corner patch shows in the selection colour while every strip it joins is selected, so a full selection has no gaps. It still never shows the hover and a click on it is empty space (A-10).
+- MB-Q13 Tapered strips (#115), provisional: a strip's Start is the end nearer, along the join, to its lowest point (Y, then X, then Z, the order strip ids use; a tie goes to the lower end), marked while selected. Swap Widths swaps Start and End Width instead of moving Start. The narrowing for "width that fits" scales both ends together, so the taper keeps its shape. Turning Taper on in a script fills Start and End Width from the strip's Width override, else Strip Width (the distance field, even with Percent units).
 
 ## Primitive MeshOps with the tools' options (2026-11-25, GitHub #14, branch claude/project-thread-8fccr9, provisional)
 
@@ -10734,6 +10746,13 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance.
 - **SL-Q05 Loop Slide on edges.** Now a plain checkbox; the measured edge slides came out the same with it off, so it changes nothing on edges (Vertex Slide keeps its ±100 % meaning).
 
+## Slide and Slice parity options (spec slide-slice-parity-2026-12-03 SL-01..05, branch slide-slice-parity, provisional)
+
+- **SSP-Q01 Polygon Slice, where a cut stops inside a polygon (SL-04).** The measured 12/6 result means the end points belong to no polygon, so they're added as lone points; an edge crossing inside the line's reach on such a polygon isn't added (unmeasured). A cut drawn in a view keeps using the view's work plane and sets Axis to that axis (X/Y/Z); only typed cuts and Axis/Vector edits use Axis. The old PS-Q1 reading (a partly covered polygon was cut whole) is replaced.
+- **SSP-Q02 Edge Slide Relax and Projection (SL-02).** Greyed in 3D ("Only when sliding in a UV map"); live and stored in a UV slide but they change nothing yet: what they do to the slid UVs is on the hands-on list. Snapping (drag only) and Handle Line Size (the handle has no line to thicken yet) are stored only (SL-03).
+- **SSP-Q03 Edge Slice Count, Current Position, Distance 1/2, Direction (SL-05).** The spec suggested greyed rows "Not measured yet"; UIC-117 leaves unbuilt options out of the panel, so they're kept as unbuilt records instead. Showing them greyed would be a bible deviation (Jason's call).
+- **SSP-Q04 Edge Slide profile options (SL-01).** Inset, Reverse Direction, Reverse Inset and Keep Aspect are real greyed rows at their defaults with the reference's messages (greyed by another setting, so UIC-117 keeps them), and the test bridge refuses non-default values with the same reasons.
+
 ## Pen options (spec pen-curves-2026-12-02 PC-10..13, branch pen-options)
 
 - **PC-Q8 U/V Direction across a wall.** Measured only on one 3-segment line: v ran 0 to 1/3 at Offset 0.1 and 0.3. Built: v = 0 on the wall's right side and 1 / (segments of the line) on its left; every point of a rounded corner takes its path point's u. *Provisional.*
@@ -10758,3 +10777,50 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **KD-Q3 0 and Ctrl+0 from the other states.** Built: 0 swaps Basic and Advanced, and from hidden shows Advanced; Ctrl+0 hides, and shows Basic again (the previous style isn't remembered). Basic and Advanced still draw alike in Operandi.
 - **KD-Q4 What repeat repeats.** Built: Alt+R runs the newest line in the History that didn't fail and isn't a repeat; both keys look past a tool's values (`tool.attr`), Drop, Cancel and its `tool.set … off` end to the line that started the tool. Ctrl+R also skips interface, quiet (undo, redo, queries) and Selection-area commands. Does the reference count those the same?
 - **KD-Q5 L's locator and Z's channels.** Built: L adds a Group Locator (Operandi has no plain Locator); Z selects every keyable channel of the selected items, replacing the channel selection.
+
+## Transform options (spec transform-parity-2026-12-03 TX-01..06, branch transform-parity-options)
+
+- **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
+- **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
+- **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle fields (TX-07) are not added.
+
+## Primitive options (spec transform-parity-2026-12-03 PR-01..06, branch primitive-parity-options)
+
+- **PR-Q1 UV layouts differ from the reference's.** Our Cube, Sphere and Cylinder layouts are our own (Jason 2026-11-01), so the spec's measured UV numbers can't match; the rules do. Gaps: u' = g + u(1 − 2g) on every map, Cylinder caps included (the reference shrinks caps a little more; side rule kept). Compensation: Cube tiles and Cylinder wall/caps laid out again in real units; Sphere (all three modes), Torus and Capsule scale U and V by the sheet's real width and height. *Provisional* for Torus, Capsule, Tessellated and Quad Ball.
+- **PR-Q2 Flip Plane.** Stored on every primitive and op, with no effect on typed creation (as measured). Its effect while drawing waits for the hands-on pass.
+- **PR-Q3 Cylinder Bulge floor.** Clamped at −1.5 like the Torus and Capsule (refused below); measured cases go down to −0.9.
+
+## Items list menu on several items (#447, branch items-menu-multi-select)
+
+- **IM-Q1 (answered, Jason 2026-12-03) Rename… on several items.** The row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. `item.name` from scripts still renames only the current item.
+
+## Behaviour-check fixes (spec behaviour-fixes-2026-12-03, parity batch 7, branch behaviour-fixes-7)
+
+- **BF-Q2 Use World Transforms off on a turned or scaled item (BF-02).** Built: the item's position counts, its rotation and scale don't (only translation was measured). *Provisional.*
+- **BF-Q3 Negative Axis Slice Offset (BF-08).** A positive Offset counts modulo the spacing, measured from the min side (quad_numX1_off25). A negative one still wraps round the box's length as Jason's hands-on check found; no negative case is recorded. *Provisional.*
+- **BF-Q4 TH11 (BF-07).** Thicken with its Thicken box off already drops the original polygons (17/12) in core, through the editor (Thicken tool, configure then apply) and through the test bridge (`tool_run` Thicken with `thicken: false`). The 18/16 in the check is likely the check passing the box some other way. What does the check send?
+- **BF-Q5 Missing data (BF-09, BF-10).** `grid2_sds_method_crease` isn't in the specs repo. The repo's `grid_unsub_partial` records the reference refusing (`"error": true`), while BF-10 says it rebuilds. Both need the newer recordings pushed.
+
+## Leftover options (parity batch 6, leftovers-parity-2026-12-03)
+
+- **LO-Q1** (open, Jason): Vertex and Edge Extrude Width at 0 after a
+  reset, as measured (LO-05), is its own pull request (branch
+  extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
+- **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
+  request (branch cone-bulge) so it can be dropped if leaving it out
+  (CA-D01) was a choice. Floor −1.5 as the Cylinder's (PR-Q3); the UV
+  layout keeps the round ring's angles (provisional).
+- **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
+  outlines in Operandi, so letters are always separate polygons and Line,
+  Word and Character give the same polygons. *Provisional*: Split is
+  stored only. Does Split change anything else the user can see (selection
+  pieces, polygon tags)?
+- **LO-Q4** Text Output Type Bezier: the curves keep the font's own
+  pieces (straight pieces get handles at a third and two thirds, quadratic
+  pieces are raised to cubic). Only the curve count was measured.
+- **LO-06 not built** (stored-only rows): Smooth Thread and Loop Slice Draw
+  Sliced Edges sit in panels on the function-size allowlist (a split first)
+  and change nothing; Loop Slice's is listed as display-only and Smooth Slip
+  UVs waits for the shared Slip UVs (PR #434). Polygon Reduction Legacy Mode
+  stays out (decided Q-RD-03).

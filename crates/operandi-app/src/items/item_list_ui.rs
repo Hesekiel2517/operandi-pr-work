@@ -164,6 +164,9 @@ pub struct ItemListUi {
     pub pattern: PatternQuery,
     /// The Add Item menu's find field (IL-02, IL-Q1 provisional).
     pub find: String,
+    /// #447: the items the row menu's Rename… renames together (the
+    /// clicked row was part of a multi-selection); empty otherwise.
+    pub rename_many: Vec<u64>,
 }
 
 fn popover() -> MenuConfig {

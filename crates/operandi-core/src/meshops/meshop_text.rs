@@ -5,12 +5,12 @@
 //! Provisional (MOQ-49): Vertical Location and Horizontal Justification
 //! are stored by position in the tool's order (Top, Middle, Bottom; Left,
 //! Center, Right); the default font is Operandi's own (the reference's is
-//! a system font). Split and Output Type keep their only built choice
-//! (by line, polygons) and aren't shown. Empty text adds nothing.
+//! a system font). Split (0 line, 1 word, 2 character) and Type (0
+//! polygon, 1 Bezier outlines) follow the tool (LO-04). Empty text adds
+//! nothing.
 use crate::mesh_stack_builtin::{check, choice, distance};
-use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::{Mesh, Result, TextJustification, TextLocation, TextParameters};
+use crate::{Mesh, Result, TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -29,12 +29,12 @@ pub struct TextOp {
     pub location: u32,
     /// 0 Left, 1 Center, 2 Right.
     pub justification: u32,
-    /// 0 by line (the only one built).
+    /// 0 line, 1 word, 2 character.
     pub split: u32,
     pub axis: u32,
     pub uvs: bool,
     pub flip: bool,
-    /// 0 Polygon (the only one built).
+    /// 0 Polygon, 1 Bezier.
     #[serde(rename = "type")]
     pub kind: u32,
 }
@@ -72,6 +72,17 @@ impl TypedOp for TextOp {
             2 => TextJustification::Right,
             _ => return Err("Horizontal Justification must be 0 (Left) to 2 (Right)".into()),
         };
+        let split = match self.split {
+            0 => TextSplit::Line,
+            1 => TextSplit::Word,
+            2 => TextSplit::Character,
+            _ => return Err("Split must be 0 (Line) to 2 (Character)".into()),
+        };
+        let output = match self.kind {
+            0 => TextOutput::Polygon,
+            1 => TextOutput::Bezier,
+            _ => return Err("Type must be 0 (Polygon) or 1 (Bezier)".into()),
+        };
         if self.axis > 2 {
             return Err("Axis must be 0 (X), 1 (Y) or 2 (Z)".into());
         }
@@ -86,6 +97,8 @@ impl TypedOp for TextOp {
             axis: self.axis as usize,
             flip: self.flip,
             make_uvs: self.uvs,
+            split,
+            output,
         };
         p.validate()?;
         let letters = crate::text::text_geometry(&p)?;
@@ -123,11 +136,11 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     "Horizontal Justification",
                     &["Left", "Center", "Right"],
                 ),
-                hidden("split"),
+                choice("split", "Split", &["Line", "Word", "Character"]),
                 choice("axis", "Axis", &["X", "Y", "Z"]),
                 check("uvs", "Make UVs"),
                 check("flip", "Flip Polygons"),
-                hidden("type"),
+                choice("type", "Output Type", &["Polygon", "Bezier"]),
             ],
         )
         .with_groups(&[("text", "Text")]),

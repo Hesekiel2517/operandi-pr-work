@@ -19,7 +19,7 @@
 | Name | What it does | Default |
 |---|---|---|
 | **Extrude** | How far the new point moves out. | 0 m |
-| **Width** | How wide the base of the spike is. 0 changes nothing. | 0.1 m |
+| **Width** | How wide the base of the spike is. At 0 nothing is extruded, so drag or type a Width first. | 0 m |
 | **Use Material**, **Material Name** | Gives the new polygons a material of their own. | Off |
 
 With nothing selected, every point is extruded.

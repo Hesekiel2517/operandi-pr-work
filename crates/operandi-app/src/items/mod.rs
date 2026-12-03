@@ -43,6 +43,7 @@ pub(crate) mod mesh_stack_ui;
 pub(crate) mod meshblend_strip_pick;
 #[cfg(test)]
 pub(crate) mod meshblend_strip_pick_tests;
+pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;

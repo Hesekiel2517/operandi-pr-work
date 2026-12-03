@@ -12,6 +12,7 @@ from the shader tree) and streams progressive renders back.
 - `src/lib.rs`: the Rust side (scene hand-off, sessions, the C structs).
 - `src/outputs.rs`: render outputs and passes.
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits.
+- `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.
 - `src/*_tests.rs`: render tests (they need the `cycles` feature).
 

@@ -162,6 +162,8 @@ mod clipboard;
 mod command_conventions_clean_spec;
 #[path = "command_runtime.rs"]
 mod command_runtime;
+#[path = "cone_bulge.rs"]
+mod cone_bulge;
 #[path = "cone_clean_spec.rs"]
 mod cone_clean_spec;
 #[path = "cone_grid.rs"]
@@ -305,6 +307,8 @@ mod expand_selection_ops;
 #[cfg(operandi_specs)]
 #[path = "extrude_clean_spec.rs"]
 mod extrude_clean_spec;
+#[path = "extrude_landed_points.rs"]
+mod extrude_landed_points;
 #[path = "eye_hides_children.rs"]
 mod eye_hides_children;
 #[path = "falloff.rs"]
@@ -400,6 +404,8 @@ mod inset_shift_tools;
 mod item_groups;
 #[path = "item_list_header.rs"]
 mod item_list_header;
+#[path = "item_menu_many.rs"]
+mod item_menu_many;
 #[path = "item_reorder.rs"]
 mod item_reorder;
 #[path = "item_shear.rs"]
@@ -437,6 +443,8 @@ mod last_mesh;
 mod last_mesh_delete;
 #[path = "layer_channel_keys.rs"]
 mod layer_channel_keys;
+#[path = "leftover_parity_options.rs"]
+mod leftover_parity_options;
 #[path = "light_properties.rs"]
 mod light_properties;
 #[path = "light_properties_tier2.rs"]
@@ -781,6 +789,8 @@ mod polygon_scale_offset_core;
 mod polygon_scale_offset_eligibility;
 #[path = "polygon_set_part_upgrade.rs"]
 mod polygon_set_part_upgrade;
+#[path = "polygon_slice_axis.rs"]
+mod polygon_slice_axis;
 #[path = "polygon_spin_basic.rs"]
 mod polygon_spin_basic;
 #[path = "polygon_subdivide.rs"]
@@ -804,6 +814,8 @@ mod primitive_falloff;
 mod primitive_falloff_numeric;
 #[path = "primitive_moved_mesh.rs"]
 mod primitive_moved_mesh;
+#[path = "primitive_parity_options.rs"]
+mod primitive_parity_options;
 #[path = "primitive_settings.rs"]
 mod primitive_settings;
 #[path = "primitive_uvs.rs"]
@@ -1018,6 +1030,8 @@ mod topology_pen;
 mod topology_tools;
 #[path = "transform_duplicate.rs"]
 mod transform_duplicate;
+#[path = "transform_parity_options.rs"]
+mod transform_parity_options;
 #[path = "transform_steps.rs"]
 mod transform_steps;
 #[path = "transformed_component_tools.rs"]

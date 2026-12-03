@@ -71,10 +71,14 @@ impl ToolFields for LiveFields {
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
             app.channel_fields(&mut f);
         }
-        // IT-04/05: Negative Scale lets an item's scale go below zero.
-        if matches!(tool, Tool::Scale | Tool::Transform)
-            && app.editor.scene.selection.mode == Mode::Item
-        {
+        // IT-04/05: Negative Scale lets an item's scale go below zero; on
+        // meshes (TX-04) it mirrors the points instead of stopping at 0 %.
+        if matches!(tool, Tool::Scale | Tool::Transform) && p.params.uv.is_none() {
+            let tip = if app.editor.scene.selection.mode == Mode::Item {
+                "Allow negative item scale (mirroring the item)"
+            } else {
+                "Allow scale below 0 %, mirroring the points; off, it stops at 0 %"
+            };
             f.field(
                 tf::check(
                     "negative_scale",
@@ -82,9 +86,11 @@ impl ToolFields for LiveFields {
                     |p: &LiveP| p.params.negative_scale,
                     |p, on| p.params.negative_scale = on,
                 )
-                .tip("Allow negative item scale (mirroring the item)"),
+                .tip(tip),
             );
         }
+        // Parity batch 4: switches, Slip UVs and the hands-on rows.
+        app.transform_option_rows(tool, &p.params, &mut f);
         f.separator();
         if matches!(tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
             f.note(app.center_axis_note())
@@ -605,6 +611,10 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         )
         .tip("Slid points take new UVs so the texture stays still (every UV map)"),
     );
+    if edges {
+        crate::tools::edge_slide_panel::edge_slide_handle_rows(f);
+        crate::tools::edge_slide_panel::edge_slide_uv_rows(p, f);
+    }
 }
 
 impl Operandi {
@@ -813,16 +823,7 @@ impl Operandi {
             }
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));
-                if p.edge_slide_distance {
-                    f.field(dist(
-                        "edge_slide_distance",
-                        "Distance",
-                        |p| p.shift,
-                        |p, v| p.shift = v,
-                    ));
-                } else {
-                    f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
-                }
+                edge_slide_amounts(p, &mut f);
                 f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
                 slide_extras(p, &mut f, true);
                 // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
@@ -1595,6 +1596,32 @@ impl Operandi {
             f.field(field);
         }
     }
+}
+
+/// Edge Slide's Percent and Distance rows. Both are always shown; the one
+/// Interpolation doesn't use is greyed at 0 and ignored (UIC-117, BF-05:
+/// a Distance typed in Percent mode moves nothing).
+fn edge_slide_amounts(p: &Parameters, f: &mut Form) {
+    let by_distance = p.edge_slide_distance;
+    let percent = if by_distance {
+        plain("shift", "Percent", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Percent")
+    } else {
+        plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v)
+    };
+    let distance = if by_distance {
+        dist(
+            "edge_slide_distance",
+            "Distance",
+            |p| p.shift,
+            |p, v| p.shift = v,
+        )
+    } else {
+        dist("edge_slide_distance", "Distance", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Distance")
+    };
+    f.field(percent);
+    f.field(distance);
 }
 
 /// Edge Slide and Vertex Slide's Interpolation: switching resets the

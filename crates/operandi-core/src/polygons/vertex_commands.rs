@@ -1811,7 +1811,8 @@ pub fn vertex_extrude_with(
 }
 
 /// Vertex Extrude with a falloff: each point's Extrude and Width scale by
-/// its weight, and a point of weight 0 isn't extruded (FAL-B3-02).
+/// its weight, and a point of weight 0 isn't extruded (FAL-B3-02) but stays
+/// selected, listed before the new tips (BF-03, FAL-O-F3-vertex-extrude-*).
 pub fn vertex_extrude_weighted(
     mesh: &Mesh,
     selected: &[u32],
@@ -1820,7 +1821,7 @@ pub fn vertex_extrude_weighted(
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let w = |v: u32| weights.map_or(1., |w| w[v as usize]);
-    let kept: Vec<u32> = selected.iter().copied().filter(|&v| w(v) > 0.).collect();
+    let (kept, unweighted): (Vec<u32>, Vec<u32>) = selected.iter().partition(|&&v| w(v) > 0.);
     if kept.is_empty() && !selected.is_empty() {
         return Ok((mesh.clone(), selected.to_vec()));
     }
@@ -1831,7 +1832,7 @@ pub fn vertex_extrude_weighted(
     }
     // Width creates the geometry: Width 0 changes nothing (VE01, VE06).
     if width == 0. {
-        return Ok((mesh.clone(), sel));
+        return Ok((mesh.clone(), [unweighted, sel].concat()));
     }
     let normals: BTreeMap<u32, DVec3> = sel
         .iter()
@@ -1880,9 +1881,11 @@ pub fn vertex_extrude_weighted(
         },
     )?;
     // The moved tips are selected afterwards, renumbered past any cut-off
-    // corner that was dropped; a cut-off corner isn't (VE04).
-    let tips = sel
+    // corner that was dropped; a cut-off corner isn't (VE04). Selected
+    // points of weight 0 stay selected, first (BF-03).
+    let tips = unweighted
         .iter()
+        .chain(&sel)
         .filter_map(|&v| survivors.binary_search(&(v as usize)).ok())
         .map(|i| i as u32)
         .collect();

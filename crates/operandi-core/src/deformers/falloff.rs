@@ -80,7 +80,8 @@ pub struct LinearFalloff {
     pub symmetric: FalloffSymmetric,
     /// FO-35 Use World Transforms: on, Start and End are world positions
     /// and weights read world positions; off (factory), both are in each
-    /// mesh's own space, so copies of a mesh deform alike.
+    /// mesh's [`own_space`]: its own axes and scale, at its world position
+    /// (BF-02).
     #[serde(default)]
     pub world: bool,
 }
@@ -842,6 +843,7 @@ impl ActiveFalloff {
     /// from `scene`).
     pub fn weights(&self, scene: &Scene, id: u64) -> Result<Vec<f64>> {
         let world = scene.world_matrix(id)?;
+        let own = own_space(world);
         let item = scene.item(id).ok_or("Missing falloff item")?;
         let prepared = self.prepare(scene, id)?;
         let inputs = prepared.inputs();
@@ -850,7 +852,14 @@ impl ActiveFalloff {
             .vertices
             .iter()
             .enumerate()
-            .map(|(v, &p)| self.weight_at_local(world.transform_point3(p), p, v as u32, inputs))
+            .map(|(v, &p)| {
+                self.weight_at_local(
+                    world.transform_point3(p),
+                    own.transform_point3(p),
+                    v as u32,
+                    inputs,
+                )
+            })
             .collect())
     }
 }
@@ -993,6 +1002,15 @@ impl Falloff {
     }
 }
 
+/// FO-35 / BF-02: the space a falloff with Use World Transforms off reads
+/// a mesh's points in, from the mesh item's world matrix `world`. The
+/// item's position counts (a moved item is measured where it now sits,
+/// FAL-O-F2-08); its rotation and scale don't (not measured, so left as
+/// they were). Maps the mesh's own positions into that space.
+pub fn own_space(world: glam::DMat4) -> glam::DMat4 {
+    glam::DMat4::from_translation(world.w_axis.truncate())
+}
+
 /// World bounding box of the selection's points, or the whole active mesh
 /// with nothing selected (FAL-M-06).
 pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
@@ -1000,7 +1018,7 @@ pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
 }
 
 /// [`selection_bounds`] in world space, or with `world` false in the active
-/// mesh's own space (FO-35: a falloff without Use World Transforms fits
+/// mesh's [`own_space`] (FO-35: a falloff without Use World Transforms fits
 /// there).
 pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, DVec3)> {
     let item = scene.active().ok_or("Select a mesh for Auto Size")?;
@@ -1008,11 +1026,8 @@ pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, D
         return Err("Auto Size works on a component selection".into());
     }
     let vertices = crate::transform_vertices(scene)?;
-    let world = if world_space {
-        scene.world_matrix(item.id)?
-    } else {
-        glam::DMat4::IDENTITY
-    };
+    let world = scene.world_matrix(item.id)?;
+    let world = if world_space { world } else { own_space(world) };
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     for v in vertices {

@@ -21,6 +21,7 @@ pub mod symmetry;
 pub mod symmetry_fix;
 pub mod symmetry_sides;
 pub mod symmetry_support;
+pub mod transform_options;
 pub mod transform_repeat;
 pub mod units;
 pub mod workplane_fit;

@@ -514,6 +514,8 @@ impl Operandi {
         self.draw_duplicate(painter, r);
         // G9 GD-1: guide lines draw with any tool.
         self.draw_guides(painter, r);
+        // #115 B-5: the Start end of each selected tapered MeshBlend strip.
+        self.draw_strip_starts(painter, r);
         // #42: the footprint of a radius being dragged out.
         self.draw_radius_feedback(painter, r);
         self.draw_utility(painter, r, response.hover_pos());

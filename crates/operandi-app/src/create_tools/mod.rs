@@ -18,6 +18,8 @@ pub(crate) mod draw_tools_tests;
 pub(crate) mod ellipsoid_panel;
 pub(crate) mod guides_ui;
 #[cfg(test)]
+pub(crate) mod leftover_parity_options_tests;
+#[cfg(test)]
 pub(crate) mod patch_safety_tests;
 #[cfg(test)]
 pub(crate) mod pen_interactive_tests;
@@ -34,6 +36,8 @@ pub(crate) mod primitive_input;
 #[cfg(test)]
 pub(crate) mod primitive_modifier_tests;
 pub(crate) mod primitive_panel;
+#[cfg(test)]
+pub(crate) mod primitive_parity_options_tests;
 #[cfg(test)]
 pub(crate) mod primitive_ui_tests;
 pub(crate) mod radius_feedback;

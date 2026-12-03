@@ -416,18 +416,44 @@ pub fn instance_flags() -> wgpu::InstanceFlags {
 /// Frames the GPU may queue before the app waits: wgpu's default of two.
 /// One (tried 2026-12-01, PR #272) showed a click a frame sooner but made
 /// resizing the main window sluggish on macOS (the same commit built
-/// with two resized smoothly). Keep two unless resizing gets its own
-/// answer.
-pub const FRAME_LATENCY: u32 = 2;
+/// with two resized smoothly). Keep two there unless resizing gets its
+/// own answer.
+///
+/// Windows takes one (#445): while a window edge is dragged, Windows
+/// shows the newest frame the app has presented, and with two queued
+/// that frame was drawn for an older window size. The picture then lags
+/// the edge: panels on the far side jitter and the strip the window
+/// grew by shows black. One queued frame keeps what shows in step with
+/// the window. [`frame_latency`] lets `OPERANDI_FRAME_LATENCY` override
+/// it, to compare on one machine.
+pub const FRAME_LATENCY: u32 = if cfg!(target_os = "windows") { 1 } else { 2 };
+
+/// The most frames the `OPERANDI_FRAME_LATENCY` override may ask for
+/// (wgpu accepts 1-3 on every backend).
+const MAX_FRAME_LATENCY: u32 = 3;
+
+/// [`FRAME_LATENCY`], or `OPERANDI_FRAME_LATENCY` when it holds 1-3.
+pub fn frame_latency() -> u32 {
+    latency_from(std::env::var("OPERANDI_FRAME_LATENCY").ok().as_deref())
+}
+
+/// The frame latency a `OPERANDI_FRAME_LATENCY` value asks for; anything
+/// but a whole number from 1 to [`MAX_FRAME_LATENCY`] keeps the default.
+fn latency_from(value: Option<&str>) -> u32 {
+    value
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| (1..=MAX_FRAME_LATENCY).contains(n))
+        .unwrap_or(FRAME_LATENCY)
+}
 
 /// The graphics setup the app asks for: egui's, with the adapter's own
 /// buffer limits instead of WebGPU's 256 MiB defaults, so a subdivision
 /// surface's patches (subd_gpu.rs, ~1.8 GB for 145M triangles) fit in
 /// single storage buffers. Only raises limits the adapter has. Queues
-/// [`FRAME_LATENCY`] frames.
+/// [`frame_latency`] frames.
 pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
     let mut config = egui_wgpu::WgpuConfiguration {
-        desired_maximum_frame_latency: Some(FRAME_LATENCY),
+        desired_maximum_frame_latency: Some(frame_latency()),
         ..Default::default()
     };
     if let egui_wgpu::WgpuSetup::CreateNew(create) = &mut config.wgpu_setup {
@@ -5044,6 +5070,19 @@ mod tests {
         assert!(!super::wire_gone(&camera, at(1_000.), None));
     }
     use super::Look;
+
+    /// #445: `OPERANDI_FRAME_LATENCY` picks 1-3 queued frames; anything
+    /// else keeps the platform default.
+    #[test]
+    fn frame_latency_override_takes_one_to_three() {
+        assert_eq!(super::latency_from(Some("1")), 1);
+        assert_eq!(super::latency_from(Some(" 3 ")), 3);
+        for bad in [None, Some(""), Some("0"), Some("4"), Some("two")] {
+            assert_eq!(super::latency_from(bad), super::FRAME_LATENCY, "{bad:?}");
+        }
+        let windows = if cfg!(target_os = "windows") { 1 } else { 2 };
+        assert_eq!(super::FRAME_LATENCY, windows);
+    }
 
     /// The packers write the layout they always did, on one core or many
     /// (heavy-mesh-speed): checked against the byte-by-byte packing they
