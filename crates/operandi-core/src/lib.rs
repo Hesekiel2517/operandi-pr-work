@@ -216,7 +216,7 @@ pub use deformers::{
 pub mod interchange;
 pub mod lxo;
 pub use component_modes::{Mode, SetKind, SetRef};
-pub use keyholes::{KeyholeSplit, repeats_a_point, split_keyholes};
+pub use keyholes::{KeyholeSplit, has_keyholes, repeats_a_point, split_keyholes};
 pub use polygon_kind::{CurveKind, PolygonRepresentation};
 mod materials;
 #[allow(unused_imports)]

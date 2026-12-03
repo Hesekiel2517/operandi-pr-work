@@ -1,0 +1,460 @@
+//! Wavefront OBJ reading: one item per `o` object (or per `g` group when a
+//! file has no objects), polygons kept as n-gons, `usemtl` names as polygon
+//! materials, `s` groups as smooth shading and `vt` coordinates as the
+//! Texture UV map. Normals (`vn`) are recomputed from the geometry rather
+//! than stored, and lines and points are skipped.
+//!
+//! Big files (a 4 GB scan has about 50 million polygons) are read on every
+//! core: the text is cut into pieces at line ends and each piece is read
+//! by its own thread, in three passes:
+//!
+//! 1. count what each piece holds (lines, points, texture coordinates,
+//!    polygons) and note its object, material and smooth statements;
+//! 2. read every point and texture coordinate straight into its place in
+//!    the file-wide lists (the counts say where each piece starts);
+//! 3. read the polygons, each piece starting from the material and smooth
+//!    state the statements before it left.
+//!
+//! The result, and the first error by line, are exactly what reading the
+//! file line by line gives (`obj_read_tests.rs` checks both against the
+//! old one-line-at-a-time reader).
+use super::{RawFace, RawMesh};
+use crate::Result;
+use glam::{DVec2, DVec3};
+use rayon::prelude::*;
+use std::borrow::Cow;
+
+/// Size of one piece of text a thread reads. Small enough that every core
+/// gets work on a file of a few hundred MB, big enough that the per-piece
+/// bookkeeping is noise.
+const PIECE_BYTES: usize = 4 << 20;
+
+pub(super) fn read(
+    bytes: &[u8],
+    stem: &str,
+    groups_as_meshes: bool,
+    notes: &mut Vec<String>,
+) -> Result<Vec<RawMesh>> {
+    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES)
+}
+
+/// [`read`], cutting the text into pieces of about `piece_bytes` (tests
+/// use tiny pieces so small files cross many piece borders).
+pub(super) fn read_in_pieces(
+    bytes: &[u8],
+    stem: &str,
+    groups_as_meshes: bool,
+    notes: &mut Vec<String>,
+    piece_bytes: usize,
+) -> Result<Vec<RawMesh>> {
+    let text = join_continuations(String::from_utf8_lossy(bytes));
+    let pieces = cut_at_line_ends(&text, piece_bytes);
+    let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
+    // Import Groups as Separate Meshes splits on `g` even when the file has
+    // objects; otherwise groups split only a file without any.
+    let split_on_groups = groups_as_meshes || !counts.iter().any(|c| c.has_objects);
+    let starts = piece_starts(&counts);
+    let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
+    let read: Vec<std::result::Result<Vec<RawFace>, LineError>> = pieces
+        .par_iter()
+        .zip(&starts)
+        .map(|(piece, start)| read_polygons(piece, start, &texcoords))
+        .collect();
+    let first_error = read
+        .iter()
+        .filter_map(|r| r.as_ref().err())
+        .chain(point_error.as_ref())
+        .min_by_key(|e| e.line);
+    if let Some(e) = first_error {
+        return Err(format!("OBJ line {}: {}", e.line, e.message));
+    }
+    let faces = read.into_iter().map(|r| r.unwrap_or_default());
+    let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
+    let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
+    if lines_skipped > 0 {
+        notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
+    }
+    Ok(meshes
+        .into_iter()
+        .map(|m| localize(m, &positions))
+        .collect())
+}
+
+/// Join "\" continuations so every statement is one logical line. Files
+/// rarely have any, so the text is only copied when they do.
+fn join_continuations(text: Cow<'_, str>) -> Cow<'_, str> {
+    if text.contains("\\\n") || text.contains("\\\r\n") {
+        Cow::Owned(text.replace("\\\r\n", " ").replace("\\\n", " "))
+    } else {
+        text
+    }
+}
+
+/// `text` in pieces of about `size` bytes, each ending just after a line
+/// end (or at the end of the text), so every line lies in one piece and
+/// `str::lines` over the pieces gives the same lines as over the whole.
+fn cut_at_line_ends(text: &str, size: usize) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = if rest.len() <= size {
+            rest.len()
+        } else {
+            rest.as_bytes()[size..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(rest.len(), |i| size + i + 1)
+        };
+        let (piece, after) = rest.split_at(end);
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces
+}
+
+/// A statement that changes what the polygons after it belong to.
+#[derive(Clone, Debug)]
+enum StateChange {
+    /// `o` (true) or `g` (false), with its name.
+    Group(bool, String),
+    Material(String),
+    Smooth(bool),
+}
+
+/// What one piece of text holds (pass 1).
+#[derive(Default)]
+struct PieceCounts {
+    lines: usize,
+    points: usize,
+    texcoords: usize,
+    polygons: usize,
+    lines_and_points: usize,
+    /// A line that names an object, as the line-by-line reader tested it.
+    has_objects: bool,
+    /// Each state change with the number of this piece's polygons before it.
+    changes: Vec<(usize, StateChange)>,
+}
+
+/// A line with its comment cut off and trimmed, and its first word.
+fn statement(line: &str) -> (&str, Option<&str>) {
+    let line = line.split('#').next().unwrap_or("").trim();
+    (line, line.split_whitespace().next())
+}
+
+fn count_piece(piece: &str) -> PieceCounts {
+    let mut c = PieceCounts::default();
+    for raw in piece.lines() {
+        c.lines += 1;
+        if !c.has_objects {
+            c.has_objects = raw.trim_start().starts_with("o ") || raw.trim() == "o";
+        }
+        let (line, Some(keyword)) = statement(raw) else {
+            continue;
+        };
+        let change = match keyword {
+            "v" => {
+                c.points += 1;
+                continue;
+            }
+            "vt" => {
+                c.texcoords += 1;
+                continue;
+            }
+            "f" | "fo" => {
+                c.polygons += 1;
+                continue;
+            }
+            "l" | "p" => {
+                c.lines_and_points += 1;
+                continue;
+            }
+            "o" | "g" => {
+                StateChange::Group(keyword == "o", line[keyword.len()..].trim().to_owned())
+            }
+            "usemtl" => StateChange::Material(line["usemtl".len()..].trim().to_owned()),
+            "s" => StateChange::Smooth(smooth_word(line.split_whitespace().nth(1))),
+            _ => continue,
+        };
+        c.changes.push((c.polygons, change));
+    }
+    c
+}
+
+fn smooth_word(word: Option<&str>) -> bool {
+    !matches!(word, Some("off") | Some("0") | None)
+}
+
+/// Where a piece starts in the whole file: its first line's number and how
+/// many points, texture coordinates and polygons come before it, plus the
+/// material and smooth state the statements before it left.
+#[derive(Clone, Default)]
+struct PieceStart {
+    line: usize,
+    points: usize,
+    texcoords: usize,
+    polygons: usize,
+    material: String,
+    smooth: bool,
+}
+
+fn piece_starts(counts: &[PieceCounts]) -> Vec<PieceStart> {
+    let mut at = PieceStart::default();
+    let mut starts = Vec::with_capacity(counts.len());
+    for c in counts {
+        starts.push(at.clone());
+        at.line += c.lines;
+        at.points += c.points;
+        at.texcoords += c.texcoords;
+        at.polygons += c.polygons;
+        for (_, change) in &c.changes {
+            match change {
+                StateChange::Material(m) => at.material.clone_from(m),
+                StateChange::Smooth(s) => at.smooth = *s,
+                StateChange::Group(..) => {}
+            }
+        }
+    }
+    starts
+}
+
+/// An error on a line (1-based, in the whole file).
+#[derive(Debug)]
+struct LineError {
+    line: usize,
+    message: String,
+}
+
+/// Pass 2: every `v` and `vt` line, read on every core straight into the
+/// file-wide lists, and the first error among them.
+fn read_points(
+    pieces: &[&str],
+    counts: &[PieceCounts],
+    starts: &[PieceStart],
+) -> (Vec<DVec3>, Vec<DVec2>, Option<LineError>) {
+    let total = |f: fn(&PieceCounts) -> usize| counts.iter().map(f).sum::<usize>();
+    let mut positions = vec![DVec3::ZERO; total(|c| c.points)];
+    let mut texcoords = vec![DVec2::ZERO; total(|c| c.texcoords)];
+    let mut jobs = Vec::with_capacity(pieces.len());
+    let (mut p_rest, mut t_rest) = (positions.as_mut_slice(), texcoords.as_mut_slice());
+    for ((piece, c), start) in pieces.iter().zip(counts).zip(starts) {
+        let (p, p_after) = p_rest.split_at_mut(c.points);
+        let (t, t_after) = t_rest.split_at_mut(c.texcoords);
+        jobs.push((*piece, start.line, p, t));
+        (p_rest, t_rest) = (p_after, t_after);
+    }
+    let error = jobs
+        .into_par_iter()
+        .filter_map(|(piece, first_line, p, t)| read_piece_points(piece, first_line, p, t).err())
+        .min_by_key(|e| e.line);
+    (positions, texcoords, error)
+}
+
+fn read_piece_points(
+    piece: &str,
+    first_line: usize,
+    positions: &mut [DVec3],
+    texcoords: &mut [DVec2],
+) -> std::result::Result<(), LineError> {
+    let (mut p, mut t) = (0, 0);
+    for (number, raw) in piece.lines().enumerate() {
+        let (line, Some(keyword)) = statement(raw) else {
+            continue;
+        };
+        let at = |message: String| LineError {
+            line: first_line + number + 1,
+            message,
+        };
+        let mut words = line.split_whitespace().skip(1);
+        match keyword {
+            "v" => {
+                positions[p] = parse_vec3(&mut words).map_err(at)?;
+                p += 1;
+            }
+            "vt" => {
+                let u = parse_f64(words.next()).map_err(at)?;
+                let v = words
+                    .next()
+                    .map_or(Ok(0.0), |w| parse_f64(Some(w)))
+                    .map_err(at)?;
+                texcoords[t] = DVec2::new(u, v);
+                t += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Pass 3: one piece's polygons, with file-wide point numbers. `texcoords`
+/// is the whole file's (pass 2 has filled it).
+fn read_polygons(
+    piece: &str,
+    start: &PieceStart,
+    texcoords: &[DVec2],
+) -> std::result::Result<Vec<RawFace>, LineError> {
+    let mut faces = Vec::new();
+    let (mut points, mut uvs) = (start.points, start.texcoords);
+    let mut material = start.material.clone();
+    let mut smooth = start.smooth;
+    for (number, raw) in piece.lines().enumerate() {
+        let (line, Some(keyword)) = statement(raw) else {
+            continue;
+        };
+        let mut words = line.split_whitespace().skip(1);
+        match keyword {
+            "v" => points += 1,
+            "vt" => uvs += 1,
+            "f" | "fo" => {
+                let face = RawFace {
+                    material: material.clone(),
+                    smooth,
+                    ..Default::default()
+                };
+                let face =
+                    read_polygon(face, words, points, &texcoords[..uvs]).map_err(|message| {
+                        LineError {
+                            line: start.line + number + 1,
+                            message,
+                        }
+                    })?;
+                faces.push(face);
+            }
+            "usemtl" => material = line["usemtl".len()..].trim().to_owned(),
+            "s" => smooth = smooth_word(words.next()),
+            _ => {}
+        }
+    }
+    Ok(faces)
+}
+
+/// One `f` line's corners: `point[/texcoord[/normal]]` each.
+fn read_polygon<'a>(
+    mut face: RawFace,
+    corners: impl Iterator<Item = &'a str>,
+    points: usize,
+    texcoords: &[DVec2],
+) -> std::result::Result<RawFace, String> {
+    let mut uv = Vec::new();
+    let mut all_uv = true;
+    for corner in corners {
+        let mut parts = corner.split('/');
+        let p = resolve(parts.next(), points)?;
+        let t = match parts.next() {
+            Some(s) if !s.is_empty() => Some(resolve(Some(s), texcoords.len())?),
+            _ => None,
+        };
+        // File-wide index for now; `localize` renumbers per item.
+        face.vertices.push(p as u32);
+        match t {
+            Some(t) => uv.push(texcoords[t]),
+            None => all_uv = false,
+        }
+    }
+    if all_uv && !uv.is_empty() {
+        face.uv = Some(uv);
+    }
+    Ok(face)
+}
+
+/// The polygons, in file order, cut into one mesh per object (or group):
+/// a mesh starts at each `o` (each `g` too when splitting on groups) and
+/// takes its name, the first one the file's; meshes without polygons are
+/// left out.
+fn split_into_meshes(
+    faces: impl Iterator<Item = Vec<RawFace>>,
+    counts: &[PieceCounts],
+    starts: &[PieceStart],
+    stem: &str,
+    split_on_groups: bool,
+) -> Vec<RawMesh> {
+    let named = |name: &str| if name.is_empty() { stem } else { name }.to_owned();
+    let mut cuts = vec![(0usize, stem.to_owned())];
+    for (c, start) in counts.iter().zip(starts) {
+        for (before, change) in &c.changes {
+            if let StateChange::Group(is_object, name) = change
+                && (*is_object || split_on_groups)
+            {
+                cuts.push((start.polygons + before, named(name)));
+            }
+        }
+    }
+    let total: usize = counts.iter().map(|c| c.polygons).sum();
+    let mut faces = faces.flatten();
+    let mut meshes = Vec::new();
+    for (i, (from, name)) in cuts.iter().enumerate() {
+        let to = cuts.get(i + 1).map_or(total, |c| c.0);
+        if to > *from {
+            meshes.push(RawMesh {
+                name: name.clone(),
+                faces: faces.by_ref().take(to - from).collect(),
+                ..Default::default()
+            });
+        }
+    }
+    meshes
+}
+
+/// Give an item only the points its polygons use, kept in file order.
+fn localize(mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
+    let mut used: Vec<u32> = mesh
+        .faces
+        .par_iter()
+        .flat_map_iter(|f| f.vertices.iter().copied())
+        .collect();
+    used.par_sort_unstable();
+    used.dedup();
+    // A mesh using a fair share of the file's points renumbers through a
+    // table as long as the file's point list; a small one (one of many
+    // objects) looks its points up instead, so many objects don't each
+    // pay for a file-sized table.
+    if used.len() >= positions.len() / 8 {
+        let mut local = vec![0u32; positions.len()];
+        for (i, &p) in used.iter().enumerate() {
+            local[p as usize] = i as u32;
+        }
+        renumber(&mut mesh, |v| local[v as usize]);
+    } else {
+        renumber(&mut mesh, |v| {
+            used.binary_search(&v)
+                .expect("every corner's point is used") as u32
+        });
+    }
+    mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
+    mesh
+}
+
+fn renumber(mesh: &mut RawMesh, local: impl Fn(u32) -> u32 + Sync) {
+    mesh.faces.par_iter_mut().for_each(|f| {
+        for v in &mut f.vertices {
+            *v = local(*v);
+        }
+    });
+}
+
+fn parse_f64(word: Option<&str>) -> std::result::Result<f64, String> {
+    let w = word.ok_or("missing number")?;
+    let v: f64 = w.parse().map_err(|_| format!("'{w}' is not a number"))?;
+    if !v.is_finite() {
+        return Err(format!("'{w}' is not finite"));
+    }
+    Ok(v)
+}
+
+fn parse_vec3<'a>(words: &mut impl Iterator<Item = &'a str>) -> std::result::Result<DVec3, String> {
+    Ok(DVec3::new(
+        parse_f64(words.next())?,
+        parse_f64(words.next())?,
+        parse_f64(words.next())?,
+    ))
+}
+
+/// OBJ indices are 1-based; negative ones count back from the latest entry.
+fn resolve(word: Option<&str>, count: usize) -> std::result::Result<usize, String> {
+    let w = word.filter(|w| !w.is_empty()).ok_or("missing index")?;
+    let i: i64 = w.parse().map_err(|_| format!("'{w}' is not an index"))?;
+    let resolved = if i > 0 { i - 1 } else { count as i64 + i };
+    if i == 0 || resolved < 0 || resolved as usize >= count {
+        return Err(format!("index {i} is out of range"));
+    }
+    Ok(resolved as usize)
+}
