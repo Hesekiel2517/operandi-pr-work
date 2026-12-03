@@ -317,6 +317,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   The mode bar shows only the top and bottom arrows. Press Esc to cancel.
   The panel menu's **Dock at Left/Right/Top/Bottom** entries use the same
   outer-edge targets as the drag. [ref] [Owner-approved, 2026-11-20]
+- **UIC-323** When the mode bar is too narrow for all its parts, the ones
+  that don't fit move, from the end, into a **»** button at the bar's end.
+  Its menu lists them one per line, and they work there as in the bar;
+  widening the window puts them back. Nothing in the bar is ever clipped
+  out of reach (#445; same idea as the tab row's ▾, UIC-155).
+  [The maintainer's OK, 2026-12-03]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
