@@ -5313,3 +5313,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Leftover parity options, batch 6 (branch leftover-parity-options)
 
 - Text: Output Type Bezier writes each glyph outline as a closed Bezier curve; Split is stored (LO-04, LO-Q3/Q4). Cone and Ellipsoid Flip Plane and Ellipsoid Hole Size stored, no effect on typed values (LO-02/03); their ops save them. Not built: the LO-06 stored-only rows (see SPECIFICATION_QUESTIONS). Extrude Width 0 (LO-05, LO-Q1) and Cone Bulge (LO-Q2) are their own branches.
+## 2026-12-03 — Extrude Width starts at 0 (branch extrude-width-zero)
+
+- Vertex and Edge Extrude start at Width 0, as the reference after a reset (LO-05); the start Width of 2026-11-04 is gone. LO-Q1 open for Jason, since that start Width was his fix.

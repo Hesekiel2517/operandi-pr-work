@@ -19,7 +19,7 @@
 | Name | What it does | Default |
 |---|---|---|
 | **Extrude** | How far the new edge moves out. | 0 m |
-| **Width** | How far the new polygons spread sideways. | 0 m |
+| **Width** | How far the new polygons spread sideways. At 0 nothing is extruded, so drag or type a Width first. | 0 m |
 
 ## Related
 
