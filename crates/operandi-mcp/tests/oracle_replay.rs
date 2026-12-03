@@ -563,17 +563,12 @@ const EXPECTED: &[(&str, &str)] = &[
         "EBC-O-E3-06-one-chamfer",
         "geometry: 19/10 points/polygons, expected 19/12",
     ),
-    // Known, intentional difference (BF-Q1, Jason 2026-12-03): a sideways
-    // shift reuses the points it lands on, as the reference does, but the
-    // side walls that fold flat (or cover another polygon) go, where the
-    // reference keeps them and puts three polygons on one edge.
-    (
-        "PE-O-E1-nonplanar-shiftX",
-        "geometry: 7/5 points/polygons, expected 7/6",
-    ),
+    // BF-Q1 (Jason 2026-12-03, "match modo"): same points and polygons;
+    // only the winding of the two flat (zero-area) triangles differs, and
+    // the reference's choice there follows no rule seen in E1 or E5.
     (
         "PE-O-E5-moved-item",
-        "geometry: 6/2 points/polygons, expected 6/6",
+        "geometry: positions or polygon shapes differ",
     ),
     // Q-EX-03 (decided 2026-11-05): border edges get a proper ridge, not
     // the reference's open sliver and notch; EE07 has the same border

@@ -200,9 +200,8 @@ const ORDER_ONLY: &[&str] = &[
 ];
 /// Kernel only, so different by design: the editor merges the points a
 /// sideways shift lands on afterwards (BF-Q1, `extrude_weld.rs`, checked in
-/// `extrude_landed_points.rs` and the oracle replay), and drops the flat
-/// side walls the reference keeps. Three polygons on one edge (PE-N-01/02):
-/// Operandi refuses non-manifold meshes as input.
+/// `extrude_landed_points.rs` and the oracle replay). Three polygons on
+/// one edge (PE-N-01/02): Operandi refuses non-manifold meshes as input.
 const NOT_BUILT: &[&str] = &[
     "PE-O-E1-nonplanar-shiftX",
     "PE-O-E5-moved-item",

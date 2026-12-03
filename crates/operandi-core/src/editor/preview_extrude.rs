@@ -120,10 +120,10 @@ impl Editor {
         self.session.live.as_mut().unwrap().identity_preview =
             Some((result.correspondence.clone(), ids.clone()));
         // BF-Q1: new points that landed on the selection's own points merge
-        // into them, and the side walls that fold flat go.
+        // into them; polygons keep their indices.
         let mut caps = result.caps;
         let mut moved_caps = result.moved_caps;
-        let mut left_out = plan.left_out;
+        let left_out = plan.left_out;
         let (mesh, ids) = match crate::polygons::extrude_weld::weld_landed_points(
             &result.mesh,
             &result.correspondence,
@@ -132,9 +132,6 @@ impl Editor {
                 let welded_ids = self
                     .identities
                     .with_ids(|next| ids.reduced(&result.mesh, &w.mesh, &w.plan, next))?;
-                caps = w.remap(&caps);
-                moved_caps = w.remap(&moved_caps);
-                left_out = w.remap(&left_out);
                 (w.mesh, welded_ids)
             }
             None => (result.mesh, ids),

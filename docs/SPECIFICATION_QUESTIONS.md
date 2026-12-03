@@ -214,13 +214,15 @@ Departures, for Jason:
 - Index order: the reference lists walls first and caps last; Operandi keeps
   the source polygons in their slots (live identity tracking relies on it).
   Same geometry.
-- PE-O-02 built (BF-Q1, Jason 2026-12-03, "yes, merge"): new points that
-  land on the selection's own points merge into them, and the side walls
-  that fold flat or cover another polygon go (`extrude_weld.rs`, after the
-  kernel). Deliberate difference: the reference keeps those walls (three
-  polygons on one edge), so PE-O-E1-nonplanar-shiftX gives 7/5 (reference
-  7/6) and PE-O-E5-moved-item 6/2 (reference 6/6). Mesh Stack Extrude and
-  Poly Haul call the kernel and don't merge yet (provisional).
+- PE-O-02 built (BF-Q1, Jason 2026-12-03: "yes, merge", then "match
+  modo"): new points that land on the selection's own points merge into
+  them (`extrude_weld.rs`, after the kernel). Every polygon stays, as in the
+  reference: a wall through a point twice loses the repeated corner (a flat
+  triangle, recorded degenerate), a wall on another polygon stays on it.
+  PE-O-E1-nonplanar-shiftX matches; PE-O-E5-moved-item differs only in the
+  winding of its two flat triangles (no rule found that gives both cases).
+  Mesh Stack Extrude and Poly Haul call the kernel and don't merge yet
+  (provisional).
 - PE-N-01/02: Operandi refuses meshes with an edge shared by three
   polygons, so these cases can't be loaded.
 - PE-O-03: with nothing selected the reference extrudes every polygon; the
@@ -1302,8 +1304,8 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   now; revisit if it breaks compatibility with LXO files.** The oracle
   replay keeps these cases pinned as known departures.
 - ORQ-02 answered (BF-Q1, Jason 2026-12-03): sideways Extrude merges the
-  points it lands on and drops flat side walls; PE-O-E1-nonplanar-shiftX
-  and PE-O-E5-moved-item stay pinned as deliberate differences.
+  points it lands on and keeps the folded walls; PE-O-E1-nonplanar-shiftX
+  matches, PE-O-E5-moved-item differs only in its flat triangles' winding.
 - ORQ-03 Order only: Select Between with three picks and Symmetry picks
   (mirrored elements after the picked ones) give the right elements in a
   different list order.

@@ -1,18 +1,18 @@
 //! Polygon Extrude reuses the points its new points land on (BF-Q1, Jason
-//! 2026-12-03). A sideways extrude can move a new point exactly onto one of
-//! the selection's own points (shift a quad by its own width). Instead of
-//! two points in one place joined by a flat, zero-area side wall, the new
-//! point merges into the existing one and the side walls that fold flat, or
-//! that now cover another polygon exactly, are left out.
+//! 2026-12-03: "yes, merge", then "match modo"). A sideways extrude can move
+//! a new point exactly onto one of the selection's own points (shift a quad
+//! by its own width). The new point merges into the existing one, as the
+//! reference does, and every polygon stays: a side wall that now passes
+//! through a point twice loses the repeated corner (a flat triangle, kept as
+//! a recorded degenerate polygon), and a wall that lands on another polygon
+//! stays on it, the edge between them used by three polygons.
 //!
 //! This runs after `extrude_geometry` on its finished result, so the kernel
 //! and its correspondence stay as they are; the weld is described by a
 //! `ReductionCorrespondence` from the unwelded result, which carries stable
-//! identities across it. When the weld would leave anything that isn't a
-//! plain polygon (a wall that folds but still has area, or an invalid mesh)
-//! the unwelded result is kept instead.
+//! identities across it. When the weld would leave a polygon with fewer than
+//! three points, or an invalid mesh, the unwelded result is kept instead.
 use crate::{EditCorrespondence, Mesh, ReductionCorrespondence};
-use glam::DVec3;
 use std::collections::BTreeSet;
 
 /// Points closer than this, relative to the size of the coordinates
@@ -20,65 +20,53 @@ use std::collections::BTreeSet;
 /// precision, but above the rounding of a world-to-local round trip.
 const LANDED_RELATIVE: f64 = 1e-9;
 
-/// An extrude result after its landed points were merged.
+/// An extrude result after its landed points were merged. Polygons keep
+/// their indices.
 pub(crate) struct WeldedExtrude {
     pub mesh: Mesh,
     /// From the unwelded result to `mesh`.
     pub plan: ReductionCorrespondence,
-    /// Each unwelded polygon's index in `mesh` (None when left out).
-    pub faces: Vec<Option<u32>>,
-}
-
-impl WeldedExtrude {
-    /// `faces` (polygon indices of the unwelded result) in `mesh`, leaving
-    /// out the ones that were dropped.
-    pub fn remap(&self, faces: &[u32]) -> Vec<u32> {
-        faces
-            .iter()
-            .filter_map(|&f| self.faces.get(f as usize).copied().flatten())
-            .collect()
-    }
 }
 
 /// Merge the new points of extrude `result` (with `correspondence`) that
 /// land on one of the selection's original points. `None` when no point
-/// landed, or when merging would not give a clean mesh.
+/// landed, or when merging would not give a valid mesh.
 pub(crate) fn weld_landed_points(
     result: &Mesh,
     correspondence: &EditCorrespondence,
 ) -> Option<WeldedExtrude> {
     let target = landed_targets(result, correspondence)?;
-    let walls: BTreeSet<usize> = correspondence.walls.iter().map(|w| w.face).collect();
-    let dropped = dropped_faces(result, &target, &walls)?;
     let mut out = result.clone();
-    for f in out.faces.iter_mut() {
-        for v in &mut f.vertices {
-            *v = target[*v as usize];
+    let welded: Vec<Vec<u32>> = result
+        .faces
+        .iter()
+        .map(|f| f.vertices.iter().map(|&v| target[v as usize]).collect())
+        .collect();
+    let changed: Vec<bool> = welded
+        .iter()
+        .zip(result.faces.iter())
+        .map(|(w, f)| *w != f.vertices)
+        .collect();
+    for (f, cycle) in welded.into_iter().enumerate() {
+        if changed[f] {
+            out.faces[f].vertices = cycle;
+            drop_repeated_corners(&mut out, f)?;
         }
     }
     remap_creases(&mut out, &target);
-    // Edge uses are rebuilt from the welded polygons below.
-    out.attributes.extrude_edge_uses.clear();
-    out.remove_faces(&dropped).ok()?;
     let points = crate::smooth_shift::compact(result, &mut out);
+    // Edges used by three polygons are recorded, as Thick facing records
+    // them; flat walls are recorded as degenerate polygons.
     out.attributes.extrude_edge_uses = out.edge_uses();
+    for f in (0..out.faces.len()).filter(|&f| changed[f]) {
+        if out.normal(f) == glam::DVec3::ZERO {
+            out.attributes.degenerate_faces.insert(f as u32);
+        }
+    }
     out.validate().ok()?;
-    let plan = weld_plan(result, &out, &points, &dropped, &target);
+    let plan = weld_plan(&points, &changed);
     plan.validate(result, &out).ok()?;
-    let mut next = 0;
-    let faces = (0..result.faces.len())
-        .map(|f| {
-            (!dropped.contains(&f)).then(|| {
-                next += 1;
-                next - 1
-            })
-        })
-        .collect();
-    Some(WeldedExtrude {
-        mesh: out,
-        plan,
-        faces,
-    })
+    Some(WeldedExtrude { mesh: out, plan })
 }
 
 /// The point each point of `result` becomes: itself, or for a new point
@@ -122,51 +110,54 @@ fn landed_targets(result: &Mesh, correspondence: &EditCorrespondence) -> Option<
     landed.then_some(target)
 }
 
-/// The polygons the weld leaves out: those that fold flat onto a repeated
-/// point, and side walls that cover another kept polygon exactly. `None`
-/// when a polygon would repeat a point but still have area (not a plain
-/// polygon, so the weld is not made).
-fn dropped_faces(
-    result: &Mesh,
-    target: &[u32],
-    walls: &BTreeSet<usize>,
-) -> Option<BTreeSet<usize>> {
-    let mut dropped = BTreeSet::new();
-    let mut covered = BTreeSet::new();
-    let welded: Vec<Vec<u32>> = result
-        .faces
+/// Drop the corners of polygon `f` that repeat an earlier point of its
+/// cycle, with every per-corner record. `None` when fewer than three
+/// points would be left.
+fn drop_repeated_corners(mesh: &mut Mesh, f: usize) -> Option<()> {
+    let mut seen = BTreeSet::new();
+    let repeats: Vec<usize> = mesh.faces[f]
+        .vertices
         .iter()
-        .map(|f| f.vertices.iter().map(|&v| target[v as usize]).collect())
+        .enumerate()
+        .filter(|(_, v)| !seen.insert(**v))
+        .map(|(c, _)| c)
         .collect();
-    // Caps and untouched polygons first, so a wall never wins over them.
-    let order = (0..welded.len())
-        .filter(|f| !walls.contains(f))
-        .chain((0..welded.len()).filter(|f| walls.contains(f)));
-    for f in order {
-        let cycle = &welded[f];
-        let points: BTreeSet<u32> = cycle.iter().copied().collect();
-        if points.len() < cycle.len() {
-            if !is_flat(result, cycle) {
-                return None;
-            }
-            dropped.insert(f);
-        } else if !covered.insert(points) {
-            if !walls.contains(&f) {
-                return None;
-            }
-            dropped.insert(f);
+    if mesh.faces[f].vertices.len() - repeats.len() < 3 {
+        return None;
+    }
+    fn remove<T>(row: Option<&mut Vec<T>>, c: usize) {
+        if let Some(row) = row
+            && c < row.len()
+        {
+            row.remove(c);
         }
     }
-    Some(dropped)
-}
-
-/// Whether the closed path through `cycle` encloses no area (its Newell
-/// normal vanishes), relative to the path's size.
-fn is_flat(mesh: &Mesh, cycle: &[u32]) -> bool {
-    let at = |i: usize| mesh.vertices[cycle[i % cycle.len()] as usize];
-    let normal = (0..cycle.len()).fold(DVec3::ZERO, |n, i| n + at(i).cross(at(i + 1)));
-    let size = (0..cycle.len()).fold(0_f64, |m, i| m.max(at(i).distance(at(i + 1))));
-    normal.length() <= LANDED_RELATIVE * size.max(1.).powi(2)
+    // Last first, so earlier corner numbers stay put.
+    for &c in repeats.iter().rev() {
+        let face = &mut mesh.faces[f];
+        face.vertices.remove(c);
+        remove(face.uv.as_mut(), c);
+        for map in mesh.uv_maps.values_mut() {
+            remove(map.get_mut(f), c);
+        }
+        let a = &mut mesh.attributes;
+        for m in a.typed_maps.values_mut() {
+            remove(m.corners.get_mut(f), c);
+        }
+        for m in a.corner_weights.values_mut() {
+            remove(m.get_mut(f), c);
+        }
+        for m in a.corner_colors.values_mut() {
+            remove(m.get_mut(f), c);
+        }
+        for m in a.corner_normals.values_mut() {
+            remove(m.get_mut(f), c);
+        }
+        for m in a.uv_records.values_mut() {
+            remove(m.get_mut(f), c);
+        }
+    }
+    Some(())
 }
 
 /// Creases on a merged point move to the point it merged into; one that
@@ -180,37 +171,22 @@ fn remap_creases(out: &mut Mesh, target: &[u32]) {
     });
 }
 
-/// The weld as a reduction of the unwelded result: kept points in order,
-/// polygons whose points were all kept are the same polygons, and polygons
+/// The weld as a reduction of the unwelded result: kept points in order;
+/// polygons that use no merged point are the same polygons, and polygons
 /// that now use a merged-into point are reconnected ones.
-fn weld_plan(
-    result: &Mesh,
-    out: &Mesh,
-    points: &[Option<u32>],
-    dropped: &BTreeSet<usize>,
-    target: &[u32],
-) -> ReductionCorrespondence {
-    let vertex_sources: Vec<u32> = (0..points.len() as u32)
+fn weld_plan(points: &[Option<u32>], changed: &[bool]) -> ReductionCorrespondence {
+    let vertex_sources = (0..points.len() as u32)
         .filter(|&v| points[v as usize].is_some())
         .collect();
     let retired_vertices = (0..points.len() as u32)
         .filter(|&v| points[v as usize].is_none())
         .collect();
-    let kept = (0..result.faces.len()).filter(|f| !dropped.contains(f));
-    let face_sources: Vec<Option<u32>> = kept
-        .map(|f| {
-            let unchanged = result.faces[f]
-                .vertices
-                .iter()
-                .all(|&v| target[v as usize] == v);
-            unchanged.then_some(f as u32)
-        })
+    let face_sources = (0..changed.len() as u32)
+        .map(|f| (!changed[f as usize]).then_some(f))
         .collect();
-    let same: BTreeSet<u32> = face_sources.iter().flatten().copied().collect();
-    let retired_faces = (0..result.faces.len() as u32)
-        .filter(|f| !same.contains(f))
+    let retired_faces = (0..changed.len() as u32)
+        .filter(|&f| changed[f as usize])
         .collect();
-    debug_assert_eq!(face_sources.len(), out.faces.len());
     ReductionCorrespondence {
         vertex_sources,
         face_sources,

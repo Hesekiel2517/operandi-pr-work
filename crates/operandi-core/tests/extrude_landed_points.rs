@@ -1,6 +1,7 @@
 //! Polygon Extrude merges the new points that land on the selection's own
-//! points (BF-Q1, Jason 2026-12-03): a sideways shift by a polygon's own
-//! width reuses the points it lands on and leaves no flat side walls.
+//! points (BF-Q1, Jason 2026-12-03: merge, and match the reference): a
+//! sideways shift by a polygon's own width reuses the points it lands on and
+//! keeps every polygon, a folded side wall as a flat triangle.
 use glam::DVec3;
 use operandi_core::*;
 
@@ -56,51 +57,51 @@ fn counts(e: &Editor) -> (usize, usize) {
     (m.vertices.len(), m.faces.len())
 }
 
-/// No polygon repeats a point or folds flat.
-fn every_polygon_has_area(m: &Mesh) {
+/// No polygon repeats a point (no keyholes), and the mesh is valid.
+fn no_polygon_repeats_a_point(m: &Mesh) {
     for f in m.faces.iter() {
         let mut points = f.vertices.clone();
         points.sort_unstable();
         points.dedup();
         assert_eq!(points.len(), f.vertices.len(), "{:?}", f.vertices);
-        let at = |i: usize| m.vertices[f.vertices[i % f.vertices.len()] as usize];
-        let normal = (0..f.vertices.len()).fold(DVec3::ZERO, |n, i| n + at(i).cross(at(i + 1)));
-        assert!(normal.length() > 1e-6, "flat polygon {:?}", f.vertices);
     }
+    m.validate().unwrap();
 }
 
 /// Shifting a flat quad sideways by its width leaves it and its copy side
-/// by side, sharing the edge the copy landed on.
+/// by side, sharing the edge the copy landed on; the four side walls stay
+/// (two fold into flat triangles, two lie on the quads).
 #[test]
 fn shift_by_its_width_shares_the_landed_edge() {
     let mut e = unit_quad();
     extrude(&mut e, ExtrudeMode::Thick, DVec3::X);
-    assert_eq!(counts(&e), (6, 2));
+    assert_eq!(counts(&e), (6, 6));
     let m = mesh(&e);
-    every_polygon_has_area(&m);
-    assert!(m.validate().is_ok());
+    no_polygon_repeats_a_point(&m);
+    assert_eq!(m.faces.iter().filter(|f| f.vertices.len() == 3).count(), 2);
     // Both caps stay selected, as after any Thick extrude (PE-M-03).
     assert_eq!(e.scene.selection.faces.len(), 2);
 }
 
-/// In Shift mode the base moves: only the moved copy is left, plus the
-/// side wall that now lies where the base was.
+/// In Shift mode the base moves: the moved copy, and four side walls (two
+/// flat triangles).
 #[test]
-fn shift_mode_sideways_keeps_no_flat_walls() {
+fn shift_mode_sideways_keeps_every_wall() {
     let mut e = unit_quad();
     extrude(&mut e, ExtrudeMode::Shift, DVec3::X);
-    assert_eq!(counts(&e), (6, 2));
-    every_polygon_has_area(&mesh(&e));
+    assert_eq!(counts(&e), (6, 5));
+    no_polygon_repeats_a_point(&mesh(&e));
 }
 
 /// A bent quad shifted along one edge: the copy of the first corner lands
-/// on the second corner and is reused; the flat wall along that edge goes.
+/// on the second corner and is reused; the wall along that edge folds into
+/// a flat triangle.
 #[test]
 fn bent_quad_reuses_the_one_landed_point() {
     let mut e = quad([DVec3::ZERO, DVec3::X, DVec3::new(1., 1., 0.3), DVec3::Y]);
     extrude(&mut e, ExtrudeMode::Auto, DVec3::X);
-    assert_eq!(counts(&e), (7, 5));
-    every_polygon_has_area(&mesh(&e));
+    assert_eq!(counts(&e), (7, 6));
+    no_polygon_repeats_a_point(&mesh(&e));
 }
 
 /// A shift that lands nowhere is the ordinary extrude, also after a drag
@@ -110,13 +111,13 @@ fn shift_that_lands_nowhere_is_unchanged() {
     let mut e = unit_quad();
     e.dispatch(Command::Activate(Tool::Extrude)).unwrap();
     preview(&mut e, ExtrudeMode::Thick, DVec3::X);
-    assert_eq!(counts(&e), (6, 2));
+    assert_eq!(counts(&e), (6, 6));
     preview(&mut e, ExtrudeMode::Thick, DVec3::X * 0.5);
     assert_eq!(counts(&e), (8, 6));
     preview(&mut e, ExtrudeMode::Thick, DVec3::X);
-    assert_eq!(counts(&e), (6, 2));
+    assert_eq!(counts(&e), (6, 6));
     e.dispatch(Command::Drop).unwrap();
-    assert_eq!(counts(&e), (6, 2));
+    assert_eq!(counts(&e), (6, 6));
 }
 
 /// The shift is a world direction; on a moved and turned item the copy
@@ -129,9 +130,9 @@ fn landed_points_merge_on_a_moved_item() {
     item.transform.rotation = DVec3::new(0., std::f64::consts::FRAC_PI_2, 0.);
     // World +Z is the item's -X here.
     extrude(&mut e, ExtrudeMode::Auto, DVec3::Z);
-    assert_eq!(counts(&e), (6, 2));
+    assert_eq!(counts(&e), (6, 6));
     let m = mesh(&e);
-    every_polygon_has_area(&m);
+    no_polygon_repeats_a_point(&m);
     // The reused points keep their exact coordinates.
     assert!(m.vertices.contains(&DVec3::ZERO));
     assert!(m.vertices.contains(&DVec3::Y));
