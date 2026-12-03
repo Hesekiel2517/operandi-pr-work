@@ -1563,7 +1563,13 @@ impl ViewportGpu {
         let device = &self.state.device;
         let queue = &self.state.queue;
         let (highlight, sent) = highlight_chunks(device, geometry);
-        let fill = fill_bytes(&geometry.fill);
+        // An indexed fill is packed piece by piece below instead (one
+        // copy of a giant mesh's fill at a time, not all of it).
+        let fill = if geometry.indices.is_empty() {
+            fill_bytes(&geometry.fill)
+        } else {
+            Vec::new()
+        };
         let per_stroke = !geometry.strokes.is_empty();
         let (edge_store, edge_count, edges_sent) = if per_stroke {
             stroke_store(device, &geometry.strokes)
@@ -1584,14 +1590,10 @@ impl ViewportGpu {
             .as_ref()
             .filter(|_| matches!(edge_store, Store::Own(_)))
             .map(|cull| std::sync::Arc::new(wire_gpu(device, cull, geometry, per_stroke)));
-        // A fill stored by corner numbers goes up as its corners and the
-        // numbers.
-        let numbers: Vec<u8> = geometry
-            .indices
-            .iter()
-            .flat_map(|i| i.to_le_bytes())
-            .collect();
-        let fill_store = if numbers.is_empty() {
+        // A fill stored by corner numbers goes up piece by piece, each as
+        // its corners and its numbers.
+        let numbers = (geometry.indices.len() * std::mem::size_of::<u32>()) as u64;
+        let fill_store = if geometry.indices.is_empty() {
             Store::upload(
                 &mut self.fill_arena,
                 device,
@@ -1600,7 +1602,19 @@ impl ViewportGpu {
                 &fill,
             )
         } else {
-            Store::indexed(device, "Operandi resident fill", &fill, &numbers)
+            Store::indexed(
+                device,
+                "Operandi resident fill",
+                geometry.index_pieces.iter().map(|piece| {
+                    let at = |r: &std::ops::Range<u32>| r.start as usize..r.end as usize;
+                    let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
+                    let numbers = geometry.indices[at(&piece.indices)]
+                        .iter()
+                        .flat_map(|i| i.to_le_bytes())
+                        .collect();
+                    (corners, numbers)
+                }),
+            )
         };
         let lists = Lists {
             fill: std::sync::Arc::new(fill_store),
@@ -1620,7 +1634,7 @@ impl ViewportGpu {
         };
         (
             lists,
-            sent + (fill.len() + numbers.len()) as u64 + edges_sent,
+            sent + geometry.fill.len() as u64 * FILL_STRIDE + numbers + edges_sent,
         )
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their

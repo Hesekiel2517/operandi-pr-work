@@ -238,6 +238,12 @@ pub struct ItemGeometry {
     /// by the graphics card once, not once a triangle. Empty for a fill
     /// kept as plain triangles, the form an edit can patch.
     pub indices: Vec<u32>,
+    /// An indexed fill's pieces, in order: each its corners in `fill` and
+    /// its triangles' numbers in `indices`, counted from the piece's first
+    /// corner, so the graphics card can keep each piece's corners in a
+    /// buffer of their own (`INDEXED_PIECE` corners at most). One piece
+    /// for most meshes; empty for a plain fill.
+    pub index_pieces: Vec<IndexPiece>,
     /// The wireframe, every polygon's sides in the plain color.
     pub edges: Vec<EdgeVertex>,
     /// A giant mesh's wireframe (`per_stroke`) as one record per stroke,
@@ -318,6 +324,7 @@ impl ItemGeometry {
     fn shrink(&mut self) {
         self.fill.shrink_to_fit();
         self.indices.shrink_to_fit();
+        self.index_pieces.shrink_to_fit();
         self.edges.shrink_to_fit();
         self.strokes.shrink_to_fit();
         self.highlight.shrink_to_fit();
@@ -327,13 +334,27 @@ impl ItemGeometry {
     }
 }
 
-/// The most corners an indexed fill may keep: they go in one buffer on
-/// the graphics card (gpu_chunks.rs caps a buffer at 128 MB, 52 bytes a
-/// corner).
-const INDEXED_MOST: usize = 2_000_000;
+/// One piece of an indexed fill (`ItemGeometry::index_pieces`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexPiece {
+    /// Its corners in `fill`.
+    pub corners: std::ops::Range<u32>,
+    /// Its triangles' corner numbers in `indices`.
+    pub indices: std::ops::Range<u32>,
+}
+
+/// The most corners one piece of an indexed fill keeps: a piece's corners
+/// go in one buffer on the graphics card (gpu_chunks.rs caps a buffer at
+/// 128 MB, 52 bytes a corner). A bigger mesh takes several pieces; one
+/// piece for all of it left a 48M-triangle scan's fill as plain triangles,
+/// 7.5 GB (2026-12-03).
+pub const INDEXED_PIECE: usize = 2_000_000;
 /// Indexing must leave at most this share of the corners to be worth the
 /// index list (a mesh of faceted quads keeps four of every six).
 const INDEXED_SHARE: f64 = 0.7;
+/// Slots in the table `index_fill` matches corners through (a power of
+/// two, twice a piece's corners, so a piece's corners rarely share one).
+const INDEX_SLOTS: usize = (2 * INDEXED_PIECE).next_power_of_two();
 
 impl ItemGeometry {
     /// Corners the fill draws: three a triangle.
@@ -345,10 +366,28 @@ impl ItemGeometry {
         }
     }
 
+    /// The corners the fill draws, in order, whether plain or indexed
+    /// (tests).
+    #[cfg(test)]
+    pub fn drawn_fill(&self) -> Vec<WorldVertex> {
+        if self.indices.is_empty() {
+            return self.fill.clone();
+        }
+        let mut out = Vec::with_capacity(self.indices.len());
+        for piece in &self.index_pieces {
+            let base = piece.corners.start as usize;
+            for &i in &self.indices[piece.indices.start as usize..piece.indices.end as usize] {
+                out.push(self.fill[base + i as usize]);
+            }
+        }
+        out
+    }
+
     /// Stores each distinct fill corner once and the triangles as corner
-    /// numbers (`indices`), when that saves enough. The triangles and
-    /// their order stay the same, so the picture does; the per-polygon
-    /// blocks go, so an edit builds the item again instead of patching it
+    /// numbers (`indices`), in pieces of at most `INDEXED_PIECE` corners
+    /// (`index_pieces`), when that saves enough. The triangles and their
+    /// order stay the same, so the picture does; the per-polygon blocks
+    /// go, so an edit builds the item again instead of patching it
     /// (`Resident::edit_polygons`). A frame of nine 486k-quad meshes
     /// spent 6 ms on the fill's 26M corners, most of them the same corner
     /// again (2026-12-02).
@@ -356,35 +395,58 @@ impl ItemGeometry {
     /// Corners are matched through a table of the last corner seen at
     /// each position's hash: equal corners of neighbouring polygons come
     /// close together in the list, so nearly all are found without
-    /// keeping every one in a map.
+    /// keeping every one in a map. A corner seen in an earlier piece
+    /// doesn't match (each piece's numbers name only its own corners).
     fn index_fill(&mut self) {
         let corners = self.fill.len();
         if corners == 0 || corners > u32::MAX as usize / 2 {
             return;
         }
-        let slots = corners.next_power_of_two();
+        let most = indexed_piece();
+        let slots = INDEX_SLOTS.min(corners.next_power_of_two());
         let mut last = vec![u32::MAX; slots];
         let mut distinct: Vec<WorldVertex> = Vec::with_capacity(corners / 4);
         let mut indices = Vec::with_capacity(corners);
-        for v in &self.fill {
-            let [x, y, z] = v.position.map(f32::to_bits);
-            let hash = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
-                ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
-            let slot = &mut last[hash as usize & (slots - 1)];
-            if *slot == u32::MAX || distinct[*slot as usize] != *v {
-                *slot = distinct.len() as u32;
-                distinct.push(*v);
+        let mut pieces = Vec::new();
+        let (mut piece_corners, mut piece_indices) = (0u32, 0u32);
+        for triangle in self.fill.chunks(3) {
+            // A new piece when this triangle might not fit.
+            if distinct.len() - piece_corners as usize + triangle.len() > most {
+                pieces.push(IndexPiece {
+                    corners: piece_corners..distinct.len() as u32,
+                    indices: piece_indices..indices.len() as u32,
+                });
+                (piece_corners, piece_indices) = (distinct.len() as u32, indices.len() as u32);
             }
-            indices.push(*slot);
+            for v in triangle {
+                let slot = &mut last[corner_hash(v) as usize & (slots - 1)];
+                if *slot == u32::MAX || *slot < piece_corners || distinct[*slot as usize] != *v {
+                    *slot = distinct.len() as u32;
+                    distinct.push(*v);
+                }
+                indices.push(*slot - piece_corners);
+            }
         }
-        if distinct.len() > INDEXED_MOST || distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
+        pieces.push(IndexPiece {
+            corners: piece_corners..distinct.len() as u32,
+            indices: piece_indices..indices.len() as u32,
+        });
+        if distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
             return;
         }
         self.fill = distinct;
         self.indices = indices;
+        self.index_pieces = pieces;
         self.fill_ranges = Vec::new();
         self.shrink();
     }
+}
+
+/// A fill corner's position, hashed for `index_fill`'s table.
+fn corner_hash(v: &WorldVertex) -> u32 {
+    let [x, y, z] = v.position.map(f32::to_bits);
+    (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
+        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7)
 }
 
 /// Corners stored for one edge stroke (two triangles).
@@ -4090,6 +4152,18 @@ thread_local! {
     /// on, edited or not (`per_stroke`), so small meshes take the giant
     /// meshes' path.
     static PER_STROKE_FROM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static INDEXED_PIECE_TEST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+/// Tests: indexed fills in pieces of at most `corners` corners (`None`:
+/// `INDEXED_PIECE`), so a small mesh crosses piece borders.
+#[cfg(test)]
+pub fn set_indexed_piece(corners: Option<usize>) {
+    INDEXED_PIECE_TEST.with(|c| c.set(corners));
+}
+fn indexed_piece() -> usize {
+    INDEXED_PIECE_TEST
+        .with(std::cell::Cell::get)
+        .unwrap_or(INDEXED_PIECE)
 }
 #[cfg(test)]
 pub fn set_per_stroke_from(polygons: Option<usize>) {
