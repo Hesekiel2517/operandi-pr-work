@@ -47,6 +47,13 @@ pub struct Parameters {
     pub radial: Option<crate::RadialParameters>,
     /// Cube/Sphere/Cylinder generate the "Texture" UV map (provisional).
     pub make_uvs: bool,
+    /// Cube/Sphere/Cylinder Flip Plane, UV Distortion Compensation and Gaps
+    /// (spec transform-parity-2026-12-03 PR-02..04).
+    pub primitive_common: crate::PrimitiveCommon,
+    /// Cube Patch (PR-05): subdivision polygons.
+    pub cube_patch: bool,
+    /// Cylinder Bulge (PR-06).
+    pub cylinder_bulge: f64,
     /// ME-T05 Slide: `shift` is a distance along each rail (ES-03) instead
     /// of a fraction of it. Vertex Slide's Interpolation uses it too
     /// (VTO-T07: one Slide tool serves points and edges).
@@ -176,6 +183,9 @@ impl Default for Parameters {
             cube_rounding: Default::default(),
             radial: None,
             make_uvs: true,
+            primitive_common: Default::default(),
+            cube_patch: false,
+            cylinder_bulge: 0.,
             edge_slide_distance: false,
             vertex_slide_merge: true,
             vertex_slide_face_handle: true,
@@ -235,6 +245,8 @@ impl Parameters {
             make_uvs: self.make_uvs,
             axis: self.radial_axis,
             falloff: self.shape_falloff,
+            patch: self.cube_patch,
+            common: self.primitive_common,
         }
     }
     pub fn sphere_shape(
@@ -252,6 +264,7 @@ impl Parameters {
             quad_ball: self.sphere_quad_ball,
             make_uvs: self.make_uvs,
             falloff: self.shape_falloff,
+            common: self.primitive_common,
         }
     }
     pub fn cylinder_shape(
@@ -268,6 +281,8 @@ impl Parameters {
             caps: self.cylinder_caps,
             make_uvs: self.make_uvs,
             falloff: self.shape_falloff,
+            bulge: self.cylinder_bulge,
+            common: self.primitive_common,
         }
     }
 }

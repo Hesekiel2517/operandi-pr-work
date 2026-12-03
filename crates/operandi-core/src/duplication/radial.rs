@@ -206,9 +206,40 @@ pub fn cylinder_geometry_with(
     axis: usize,
     make_uvs: bool,
 ) -> Result<Mesh> {
+    cylinder_geometry_shaped(position, p, caps, axis, make_uvs, CylinderStyle::default())
+}
+
+/// The Cylinder's cross-section shape and UV style (spec
+/// transform-parity-2026-12-03 PR-04, PR-06).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CylinderStyle {
+    /// Squarer (above 0) or pointier (below 0) rings: a superellipse with
+    /// exponent 2 + bulge (PR-06).
+    pub bulge: f64,
+    /// UV Distortion Compensation (PR-04).
+    pub compensation: bool,
+}
+
+/// [`cylinder_geometry_with`] with a Bulge and UV compensation.
+pub fn cylinder_geometry_shaped(
+    position: DVec3,
+    p: RadialParameters,
+    caps: [CylinderCap; 2],
+    axis: usize,
+    make_uvs: bool,
+    style: CylinderStyle,
+) -> Result<Mesh> {
     p.validate(position, false)?;
     if axis > 2 {
         return Err("Cylinder Axis must be X, Y or Z".into());
+    }
+    if !style.bulge.is_finite()
+        || style.bulge < crate::primitives::primitive_common::MIN_CYLINDER_BULGE
+    {
+        return Err(format!(
+            "Bulge must be {} or more",
+            crate::primitives::primitive_common::MIN_CYLINDER_BULGE
+        ));
     }
     let grids = caps.iter().filter(|&&c| c == CylinderCap::Quads).count() as u64;
     if u64::from(p.sides) * u64::from(p.segments)
@@ -228,7 +259,13 @@ pub fn cylinder_geometry_with(
     for ring in 0..=s {
         for side in 0..n {
             let angle = std::f64::consts::TAU * side as f64 / n as f64;
-            let point = DVec3::new(angle.cos(), 2. * ring as f64 / s as f64 - 1., angle.sin());
+            // PR-06: every ring gets the same superellipse outline.
+            let outline = crate::primitives::primitive_common::superellipse_point(
+                angle.cos(),
+                angle.sin(),
+                style.bulge,
+            );
+            let point = DVec3::new(outline.x, 2. * ring as f64 / s as f64 - 1., outline.y);
             mesh.vertices.push(r * point);
         }
     }
@@ -250,16 +287,87 @@ pub fn cylinder_geometry_with(
     append_cap(&mut mesh, &bottom, -DVec3::Y * r.y, caps[0]);
     append_cap(&mut mesh, &top, DVec3::Y * r.y, caps[1]);
     if make_uvs {
-        let (nf, sf) = (f64::from(n), f64::from(s));
+        let layout = CylinderUvLayout::new(r, n, s, style);
+        let uvs = layout.uvs(&mesh, walls);
+        mesh.uv_maps.insert(crate::PRIMITIVE_UV_MAP.into(), uvs);
+    }
+    for v in &mut mesh.vertices {
+        *v = position + to_world(axis, *v);
+    }
+    mesh.validate()?;
+    Ok(mesh)
+}
+
+/// The Cylinder's "Texture" layout in its local frame (axis Y): the wall
+/// strip along the bottom, U around and V up, and one island per cap above
+/// it, each seen from outside (bottom on the left, top on the right).
+///
+/// Plain, the wall fills the bottom half and each cap is a circle of radius
+/// 0.24 in its quarter. With Distortion Compensation (PR-04) every piece
+/// keeps its real size (the wall as wide as the outline's perimeter and as
+/// tall as the cylinder, the caps as wide as the cross-section), and the
+/// whole layout is fitted into 0..1 by its longer side.
+struct CylinderUvLayout {
+    n: f64,
+    s: f64,
+    /// The wall's width and height.
+    wall: glam::DVec2,
+    /// Each cap's centre (bottom, top) and the scale from a local cap
+    /// point's (x, z) to the layout.
+    centers: [glam::DVec2; 2],
+    cap_scale: glam::DVec2,
+    /// The whole layout's scale into the 0..1 square.
+    fit: f64,
+}
+/// The plain layout's cap island radius, in its quarter of the square.
+const PLAIN_CAP_RADIUS: f64 = 0.24;
+/// The gap the plain layout leaves round a cap (0.01 in a 0.25 quarter),
+/// as a fraction of the cap's radius, kept in the compensated layout.
+const CAP_GAP: f64 = 0.04;
+impl CylinderUvLayout {
+    fn new(r: DVec3, n: u32, s: u32, style: CylinderStyle) -> Self {
+        let (n, s) = (f64::from(n), f64::from(s));
+        if !style.compensation {
+            return Self {
+                n,
+                s,
+                wall: glam::DVec2::new(1., 0.5),
+                centers: [glam::DVec2::new(0.25, 0.75), glam::DVec2::new(0.75, 0.75)],
+                cap_scale: PLAIN_CAP_RADIUS / glam::DVec2::new(r.x, r.z),
+                fit: 1.,
+            };
+        }
+        let around =
+            crate::primitives::primitive_common::superellipse_perimeter(r.x, r.z, style.bulge);
+        let wall = glam::DVec2::new(around, 2. * r.y);
+        let gap = CAP_GAP * r.x.max(r.z);
+        let row = wall.y + gap + r.z;
+        let centers = [
+            glam::DVec2::new(r.x, row),
+            glam::DVec2::new(3. * r.x + gap, row),
+        ];
+        let width = wall.x.max(4. * r.x + gap);
+        let height = row + r.z;
+        Self {
+            n,
+            s,
+            wall,
+            centers,
+            cap_scale: glam::DVec2::ONE,
+            fit: 1. / width.max(height),
+        }
+    }
+    fn uvs(&self, mesh: &Mesh, walls: usize) -> Vec<Vec<Option<glam::DVec2>>> {
+        let n = self.n as u32;
         // As for the sphere, U counts down so the wall isn't mirrored.
         let wall = |side: u32, ring: u32| {
-            Some(glam::DVec2::new(
-                1. - f64::from(side) / nf,
-                0.5 * f64::from(ring) / sf,
-            ))
+            Some(
+                self.fit
+                    * self.wall
+                    * glam::DVec2::new(1. - f64::from(side) / self.n, f64::from(ring) / self.s),
+            )
         };
-        let uvs = mesh
-            .faces
+        mesh.faces
             .iter()
             .enumerate()
             .map(|(fi, f)| {
@@ -272,30 +380,23 @@ pub fn cylinder_geometry_with(
                         wall(side + 1, ring),
                     ];
                 }
-                // Cap islands: radius 0.24, bottom on the left, top on the
-                // right, just clear of the wall strip.
                 let lower = mesh.vertices[f.vertices[0] as usize].y < 0.;
                 let (center, flip) = if lower {
-                    (glam::DVec2::new(0.25, 0.75), 1.)
+                    (self.centers[0], 1.)
                 } else {
-                    (glam::DVec2::new(0.75, 0.75), -1.)
+                    (self.centers[1], -1.)
                 };
                 f.vertices
                     .iter()
                     .map(|&v| {
                         let q = mesh.vertices[v as usize];
-                        Some(center + 0.24 * glam::DVec2::new(q.x / r.x, flip * q.z / r.z))
+                        let local = glam::DVec2::new(q.x, flip * q.z) * self.cap_scale;
+                        Some(self.fit * (center + local))
                     })
                     .collect()
             })
-            .collect();
-        mesh.uv_maps.insert(crate::PRIMITIVE_UV_MAP.into(), uvs);
+            .collect()
     }
-    for v in &mut mesh.vertices {
-        *v = position + to_world(axis, *v);
-    }
-    mesh.validate()?;
-    Ok(mesh)
 }
 
 /// The Tessellated sphere (PRIM-S-02): an icosahedron with poles on local Y,

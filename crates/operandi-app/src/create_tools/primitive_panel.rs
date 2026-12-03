@@ -3,6 +3,7 @@
 use crate::form::Unit;
 use crate::tool_form::{self as tf, Button, ToolFields, ToolForm};
 use crate::*;
+use operandi_core::MIN_CYLINDER_BULGE;
 use operandi_core::{FalloffSample, FalloffSpacing};
 
 /// The live Box, Sphere or Cylinder.
@@ -106,6 +107,49 @@ fn make_uvs() -> tf::Field<Parameters> {
     .command(|app, p| app.run(Command::PrimitiveUvs(p.make_uvs)))
 }
 
+/// Distortion Compensation, Gaps and Flip Plane (spec
+/// transform-parity-2026-12-03 PR-02..04). The UV rows need Make UVs, so
+/// they're greyed with the reason while it's off (UIC-117).
+fn uv_option_rows(f: &mut ToolForm<Parameters>, p: &Parameters) {
+    const NEEDS_UVS: &str = "Turn Make UVs on first";
+    f.field(
+        tf::check(
+            "uv_compensation",
+            "Distortion Compensation",
+            |p: &Parameters| p.primitive_common.uv_compensation,
+            |p, on| p.primitive_common.uv_compensation = on,
+        )
+        .tip("Give U and V the same scale, so the texture keeps the shape's real proportions")
+        .enabled_if(p.make_uvs, NEEDS_UVS),
+    )
+    .field(
+        tf::percent(
+            "uv_gaps",
+            "Gaps",
+            "%",
+            |p: &Parameters| p.primitive_common.uv_gaps / 100.,
+            |p, v| {
+                let mut common = p.primitive_common;
+                common.uv_gaps = v;
+                common.validate()?;
+                p.primitive_common = common;
+                Ok(())
+            },
+        )
+        .tip("Shrinks the UV layout so it stays clear of the square's edges")
+        .enabled_if(p.make_uvs, NEEDS_UVS),
+    )
+    .field(
+        tf::check(
+            "flip_plane",
+            "Flip Plane",
+            |p: &Parameters| p.primitive_common.flip_plane,
+            |p, on| p.primitive_common.flip_plane = on,
+        )
+        .tip("Which side of the work plane a drawn shape grows to; typed values aren't affected"),
+    );
+}
+
 fn box_form(f: &mut ToolForm<Parameters>, p: &Parameters) {
     position(f);
     f.fields_from(tf::vector(
@@ -148,31 +192,35 @@ fn box_form(f: &mut ToolForm<Parameters>, p: &Parameters) {
         tf::axis(|p: &Parameters| p.radial_axis, |p, a| p.radial_axis = a)
             .tip("The axis the corners round around; the falloff shapes the cube along it too"),
     )
-    .field(make_uvs())
-    .unbuilt(
-        "Distortion Compensation",
-        "Off",
-        "UV compensation is unavailable",
+    .field(
+        tf::check(
+            "cube_patch",
+            "Patch",
+            |p: &Parameters| p.cube_patch,
+            |p, on| p.cube_patch = on,
+        )
+        .tip("Make the cube's polygons subdivision polygons (same points and UVs)"),
     )
-    .unbuilt("Gaps", "0%", "UV gaps are unavailable")
-    .separator()
-    .field(tf::choice(
-        "box_handle_mode",
-        "Handle Mode",
-        &[
-            (BoxHandleMode::FromCenter, "Resize from Center"),
-            (BoxHandleMode::Resize, "Resize"),
-            (BoxHandleMode::MoveAll, "Move All"),
-        ],
-        |p: &Parameters| p.box_handle_mode,
-        |p, m| p.box_handle_mode = m,
-    ))
-    .unbuilt(
-        "Show Corner",
-        "Off",
-        "Corner handles and constraints are unavailable",
-    )
-    .separator();
+    .field(make_uvs());
+    uv_option_rows(f, p);
+    f.separator()
+        .field(tf::choice(
+            "box_handle_mode",
+            "Handle Mode",
+            &[
+                (BoxHandleMode::FromCenter, "Resize from Center"),
+                (BoxHandleMode::Resize, "Resize"),
+                (BoxHandleMode::MoveAll, "Move All"),
+            ],
+            |p: &Parameters| p.box_handle_mode,
+            |p, m| p.box_handle_mode = m,
+        ))
+        .unbuilt(
+            "Show Corner",
+            "Off",
+            "Corner handles and constraints are unavailable",
+        )
+        .separator();
     for (key, label, max) in [("min", "Min", false), ("max", "Max", true)] {
         f.fields_from(tf::vector(
             key,
@@ -364,8 +412,23 @@ fn radial_form(f: &mut ToolForm<Parameters>, tool: Tool, p: &Parameters) {
                 move |p, cap| p.cylinder_caps[end] = cap,
             ));
         }
-        // No inert Bulge row: absent from both tested runtime panels and
-        // explicitly excluded by the requested slice.
+        // PR-06: a superellipse cross-section, exponent 2 + Bulge.
+        f.field(
+            tf::number(
+                "cylinder_bulge",
+                "Bulge",
+                Unit::Scalar,
+                |p: &Parameters| p.cylinder_bulge,
+                |p, v| {
+                    if !v.is_finite() || v < MIN_CYLINDER_BULGE {
+                        return Err(format!("Bulge must be {MIN_CYLINDER_BULGE} or more"));
+                    }
+                    p.cylinder_bulge = v;
+                    Ok(())
+                },
+            )
+            .tip("Makes the cross-section squarer (above 0) or pointier (below 0)"),
+        );
         f.unbuilt(
             "Edge Weight",
             "100%",
@@ -378,25 +441,20 @@ fn radial_form(f: &mut ToolForm<Parameters>, tool: Tool, p: &Parameters) {
         |p: &Parameters| p.radial_axis,
         |p, a| p.radial_axis = a,
     ))
-    .field(make_uvs())
-    .unbuilt(
-        "Distortion Compensation",
-        "Off",
-        "UV compensation is outside this slice",
-    )
-    .unbuilt("Gaps", "0%", "Generated UV atlas unavailable")
-    .separator()
-    .field(tf::fixed(
-        "Handle Mode",
-        if sphere {
-            "Resize from Center"
-        } else {
-            "Resize"
-        },
-        "Explicit side handles use the approved bounded policy; other modes are unavailable",
-    ))
-    .unbuilt("Show Corner", "Off", "Corner handles aren't available yet")
-    .separator();
+    .field(make_uvs());
+    uv_option_rows(f, p);
+    f.separator()
+        .field(tf::fixed(
+            "Handle Mode",
+            if sphere {
+                "Resize from Center"
+            } else {
+                "Resize"
+            },
+            "Explicit side handles use the approved bounded policy; other modes are unavailable",
+        ))
+        .unbuilt("Show Corner", "Off", "Corner handles aren't available yet")
+        .separator();
     for (key, label, max) in [("min", "Min", false), ("max", "Max", true)] {
         f.fields_from(tf::vector(
             key,
