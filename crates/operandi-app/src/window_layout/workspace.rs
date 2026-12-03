@@ -668,202 +668,224 @@ impl Operandi {
             // its fields grey.
             let driven = prefix == "rotation" && driven_rotation;
             for axis in 0..3 {
-                let key = format!("{prefix}{axis}");
-                // RG-04: a channel a rig piece drives greys, naming the piece.
-                let rig_driver = operandi_core::rig::driven_by(
-                    &self.editor.scene,
-                    item.id,
-                    &channel_name(prefix, axis),
-                )
+                let row = TransformRow {
+                    prefix,
+                    label,
+                    quantity,
+                    axis,
+                };
+                self.item_transform_row(ui, item, &selected, row, driven);
+            }
+        }
+    }
+
+    /// One Item Transform row: one channel of one group, its label, the
+    /// group's link button on the first row, the mini-slider arrows and
+    /// the typed field.
+    fn item_transform_row(
+        &mut self,
+        ui: &mut Ui,
+        item: &operandi_core::Item,
+        selected: &[operandi_core::Item],
+        row: TransformRow,
+        driven: bool,
+    ) {
+        let TransformRow { prefix, axis, .. } = row;
+        let key = row.key();
+        // RG-04: a channel a rig piece drives greys, naming the piece.
+        let rig_driver =
+            operandi_core::rig::driven_by(&self.editor.scene, item.id, &channel_name(prefix, axis))
                 .map(|p| format!("Driven by {}", operandi_core::rig::label(&p.kind)));
-                let current = channel(&item.transform, prefix, axis);
-                ui.gated_ui(
-                    crate::unavailable::unless(
-                        !driven,
-                        "Rotation follows the target or Physical Sun; turn that off to type it",
-                    )
-                    .or(rig_driver.as_deref()),
-                    |ui| {
-                        // #119: rows 1 and 2 are labelled just "Y" and "Z" in
-                        // all three groups, so each row gets its own ID scope
-                        // from its channel key; otherwise the labels' IDs clash.
-                        ui.push_id(&key, |ui| {
-                            ui.horizontal(|ui| {
-                                // UIC-112: keys show red, and the light keys
-                                // (TK-20). Jason 2026-11-23: no
-                                // changed-from-default fill on transform rows;
-                                // animation lights cover it.
-                                self.anim_row(&channel_name(prefix, axis), false);
-                                // UIC-114: "Position X", then "Y", "Z"
-                                // (Shear: "Shear XY", then "XZ", "YZ").
-                                let axes = if prefix == "shear" {
-                                    ["XY", "XZ", "YZ"]
-                                } else {
-                                    ["X", "Y", "Z"]
-                                };
-                                let shown = if axis == 0 {
-                                    format!("{label} {}", axes[0])
-                                } else {
-                                    axes[axis].to_owned()
-                                };
-                                crate::option_row::label(ui, &shown);
-                                let width = crate::form::rows::rest_width(ui).max(50.);
-                                let (cell, _) = ui.allocate_exact_size(
-                                    vec2(width, crate::option_row::ROW_HEIGHT),
-                                    Sense::hover(),
-                                );
-                                let (arrows, text_rect) = crate::scrub::split(cell);
-                                // UIC-56/114: the group's link button sits before
-                                // the first row's mini-slider; the other rows keep
-                                // the same field width.
-                                let (link_rect, text_rect) =
-                                    crate::link_mode::LinkMode::split(text_rect);
-                                let mode = self.link_modes.get(prefix).copied().unwrap_or_default();
-                                if axis == 0 {
-                                    let link = crate::link_mode::button(ui, link_rect, mode);
-                                    self.field_rects
-                                        .insert(format!("item-{prefix}-link"), link.rect);
-                                    if link.clicked() {
-                                        self.link_modes.insert(prefix.into(), mode.next());
-                                    }
-                                }
-                                // UIC-53: the mini-slider arrows. Each selected item
-                                // moves from its own value; one drag is one undo step.
-                                let drag =
-                                    crate::scrub::handle(ui, arrows, &format!("item-{key}"), false);
-                                self.field_rects
-                                    .insert(format!("item-{key}-arrows"), arrows);
-                                let start_id = Id::new(("item-scrub-start", &key));
-                                type Starts = (Vec<(u64, [f64; 3])>, crate::scrub::Scrub, u64);
-                                if drag.drag_started() {
-                                    self.fold_serial = self.fold_serial.wrapping_add(1);
-                                    let gesture = 0x17E4_0000_0000_0000 ^ self.fold_serial;
-                                    let starts: Vec<(u64, [f64; 3])> = selected
-                                        .iter()
-                                        .map(|i| {
-                                            (
-                                                i.id,
-                                                [0, 1, 2].map(|a| channel(&i.transform, prefix, a)),
-                                            )
-                                        })
-                                        .collect();
-                                    // UIC-54: detents follow the primary item's value.
-                                    let kind = match prefix {
-                                        "translation" => crate::scrub::Kind::Distance,
-                                        "rotation" => crate::scrub::Kind::Angle,
-                                        _ => crate::scrub::Kind::Scalar,
-                                    };
-                                    let scrub = crate::scrub::Scrub::new(
-                                        &key,
-                                        kind,
-                                        current,
-                                        String::new(),
-                                    );
-                                    ui.data_mut(|d| {
-                                        d.insert_temp::<Starts>(start_id, (starts, scrub, gesture))
-                                    });
-                                }
-                                if drag.dragged()
-                                    && let Some((starts, mut scrub, gesture)) =
-                                        ui.data(|d| d.get_temp::<Starts>(start_id))
-                                {
-                                    // Shift is coarser; Option or Ctrl finer, as before.
-                                    let mut m = ui.input(|i| i.modifiers);
-                                    m.alt |= m.ctrl;
-                                    let delta = scrub.advance(drag.drag_delta().x, m);
-                                    ui.data_mut(|d| {
-                                        d.insert_temp::<Starts>(
-                                            start_id,
-                                            (starts.clone(), scrub, gesture),
-                                        )
-                                    });
-                                    if let Err(error) = self.set_transform_channel(
-                                        prefix,
-                                        axis,
-                                        delta,
-                                        Some(&starts),
-                                        mode,
-                                        gesture,
-                                    ) {
-                                        self.status = error;
-                                    }
-                                }
-                                if drag.drag_stopped() {
-                                    ui.data_mut(|d| d.remove::<Starts>(start_id));
-                                }
-                                let response = ui.put(
-                                    text_rect,
-                                    TextEdit::singleline(
-                                        self.item_fields.entry(key.clone()).or_default(),
-                                    )
-                                    .id_salt(("item", &key))
-                                    .horizontal_align(Align::LEFT)
-                                    .background_color(palette::list())
-                                    .text_color(palette::field_text()),
-                                );
-                                self.note_item_field(&key, &response);
-                                crate::numeric_tab::register(
-                                    ui,
-                                    &response,
-                                    self.item_fields.get(&key).map(String::as_str),
-                                );
-                                // Typing into "(mixed)" starts from empty.
-                                if response.gained_focus()
-                                    && self.item_fields.get(&key).map(String::as_str)
-                                        == Some(crate::form::rows::MIXED)
-                                {
-                                    self.item_fields.insert(key.clone(), String::new());
-                                }
-                                if self.field_errors.contains_key(&format!("item-{key}")) {
-                                    ui.painter().rect_stroke(
-                                        response.rect,
-                                        1.,
-                                        Stroke::new(1.0f32, theme::error()),
-                                        StrokeKind::Inside,
-                                    );
-                                }
-                                if !self.editor_input_allowed(ui.ctx()) {
-                                    return;
-                                }
-                                let shown = item_field_text(&selected, item, prefix, axis);
-                                if let Some(text) =
-                                    self.item_field_entry(ui, &response, &key, &shown)
-                                {
-                                    self.fold_serial = self.fold_serial.wrapping_add(1);
-                                    let gesture = 0x17E5_0000_0000_0000 ^ self.fold_serial;
-                                    // UIC-57: how Enter is pressed picks the link
-                                    // mode for this one entry.
-                                    let entry_mode = crate::link_mode::LinkMode::for_enter(
-                                        ui.input(|i| i.modifiers),
-                                        mode,
-                                    );
-                                    let result = numeric::parse_quantity(&text, quantity).and_then(
-                                        |value| {
-                                            self.set_transform_channel(
-                                                prefix, axis, value, None, entry_mode, gesture,
-                                            )
-                                        },
-                                    );
-                                    match result {
-                                        Ok(()) => {
-                                            self.field_errors.remove(&format!("item-{key}"));
-                                            self.status = "Item transform updated".into();
-                                            response.surrender_focus();
-                                        }
-                                        Err(error) => {
-                                            self.field_errors
-                                                .insert(format!("item-{key}"), error.clone());
-                                            self.status = error;
-                                            // A typed value that doesn't parse
-                                            // keeps the field, even after Tab.
-                                            response.request_focus();
-                                        }
-                                    }
-                                }
-                            })
-                        })
-                    },
-                );
+        let current = channel(&item.transform, prefix, axis);
+        ui.gated_ui(
+            crate::unavailable::unless(
+                !driven,
+                "Rotation follows the target or Physical Sun; turn that off to type it",
+            )
+            .or(rig_driver.as_deref()),
+            |ui| {
+                // #119: rows 1 and 2 are labelled just "Y" and "Z" in
+                // all three groups, so each row gets its own ID scope
+                // from its channel key; otherwise the labels' IDs clash.
+                ui.push_id(&key, |ui| {
+                    ui.horizontal(|ui| {
+                        // UIC-112: keys show red, and the light keys
+                        // (TK-20). Jason 2026-11-23: no
+                        // changed-from-default fill on transform rows;
+                        // animation lights cover it.
+                        self.anim_row(&channel_name(prefix, axis), false);
+                        crate::option_row::label(ui, &row.shown_label());
+                        let width = crate::form::rows::rest_width(ui).max(50.);
+                        let (cell, _) = ui.allocate_exact_size(
+                            vec2(width, crate::option_row::ROW_HEIGHT),
+                            Sense::hover(),
+                        );
+                        self.item_transform_cells(ui, item, selected, row, cell, current);
+                    })
+                })
+            },
+        );
+    }
+
+    /// The field part of an Item Transform row, inside `cell`: the link
+    /// button (first row), the mini-slider arrows and the typed field.
+    fn item_transform_cells(
+        &mut self,
+        ui: &mut Ui,
+        item: &operandi_core::Item,
+        selected: &[operandi_core::Item],
+        row: TransformRow,
+        cell: Rect,
+        current: f64,
+    ) {
+        let TransformRow { prefix, axis, .. } = row;
+        let key = row.key();
+        let (arrows, text_rect) = crate::scrub::split(cell);
+        // UIC-56/114: the group's link button sits before
+        // the first row's mini-slider; the other rows keep
+        // the same field width.
+        let (link_rect, text_rect) = crate::link_mode::LinkMode::split(text_rect);
+        let mode = self.link_modes.get(prefix).copied().unwrap_or_default();
+        if axis == 0 {
+            let link = crate::link_mode::button(ui, link_rect, mode);
+            self.field_rects
+                .insert(format!("item-{prefix}-link"), link.rect);
+            if link.clicked() {
+                self.link_modes.insert(prefix.into(), mode.next());
+            }
+        }
+        self.item_transform_scrub(ui, selected, row, arrows, mode, current);
+        let response = ui.put(
+            text_rect,
+            TextEdit::singleline(self.item_fields.entry(key.clone()).or_default())
+                .id_salt(("item", &key))
+                .horizontal_align(Align::LEFT)
+                .background_color(palette::list())
+                .text_color(palette::field_text()),
+        );
+        self.note_item_field(&key, &response);
+        crate::numeric_tab::register(
+            ui,
+            &response,
+            self.item_fields.get(&key).map(String::as_str),
+        );
+        // Typing into "(mixed)" starts from empty.
+        if response.gained_focus()
+            && self.item_fields.get(&key).map(String::as_str) == Some(crate::form::rows::MIXED)
+        {
+            self.item_fields.insert(key.clone(), String::new());
+        }
+        if self.field_errors.contains_key(&format!("item-{key}")) {
+            ui.painter().rect_stroke(
+                response.rect,
+                1.,
+                Stroke::new(1.0f32, theme::error()),
+                StrokeKind::Inside,
+            );
+        }
+        if !self.editor_input_allowed(ui.ctx()) {
+            return;
+        }
+        self.item_transform_typed(ui, &response, item, selected, row, mode);
+    }
+
+    /// UIC-53: an Item Transform row's mini-slider arrows. Each selected
+    /// item moves from its own value; one drag is one undo step.
+    fn item_transform_scrub(
+        &mut self,
+        ui: &mut Ui,
+        selected: &[operandi_core::Item],
+        row: TransformRow,
+        arrows: Rect,
+        mode: crate::link_mode::LinkMode,
+        current: f64,
+    ) {
+        let TransformRow { prefix, axis, .. } = row;
+        let key = row.key();
+        let drag = crate::scrub::handle(ui, arrows, &format!("item-{key}"), false);
+        self.field_rects
+            .insert(format!("item-{key}-arrows"), arrows);
+        let start_id = Id::new(("item-scrub-start", &key));
+        type Starts = (Vec<(u64, [f64; 3])>, crate::scrub::Scrub, u64);
+        if drag.drag_started() {
+            self.fold_serial = self.fold_serial.wrapping_add(1);
+            let gesture = 0x17E4_0000_0000_0000 ^ self.fold_serial;
+            let starts: Vec<(u64, [f64; 3])> = selected
+                .iter()
+                .map(|i| (i.id, [0, 1, 2].map(|a| channel(&i.transform, prefix, a))))
+                .collect();
+            // UIC-54: detents follow the primary item's value.
+            let kind = match prefix {
+                "translation" => crate::scrub::Kind::Distance,
+                "rotation" => crate::scrub::Kind::Angle,
+                _ => crate::scrub::Kind::Scalar,
+            };
+            let scrub = crate::scrub::Scrub::new(&key, kind, current, String::new());
+            ui.data_mut(|d| d.insert_temp::<Starts>(start_id, (starts, scrub, gesture)));
+        }
+        if drag.dragged()
+            && let Some((starts, mut scrub, gesture)) = ui.data(|d| d.get_temp::<Starts>(start_id))
+        {
+            // Shift is coarser; Option or Ctrl finer, as before.
+            let mut m = ui.input(|i| i.modifiers);
+            m.alt |= m.ctrl;
+            let delta = scrub.advance(drag.drag_delta().x, m);
+            ui.data_mut(|d| d.insert_temp::<Starts>(start_id, (starts.clone(), scrub, gesture)));
+            if let Err(error) =
+                self.set_transform_channel(prefix, axis, delta, Some(&starts), mode, gesture)
+            {
+                self.status = error;
+            }
+        }
+        if drag.drag_stopped() {
+            ui.data_mut(|d| d.remove::<Starts>(start_id));
+        }
+    }
+
+    /// Writes what was typed into an Item Transform field, if anything
+    /// this frame (UIC-51), and shows a value that doesn't parse as an
+    /// error that keeps the field.
+    fn item_transform_typed(
+        &mut self,
+        ui: &Ui,
+        response: &egui::Response,
+        item: &operandi_core::Item,
+        selected: &[operandi_core::Item],
+        row: TransformRow,
+        mode: crate::link_mode::LinkMode,
+    ) {
+        let TransformRow {
+            prefix,
+            axis,
+            quantity,
+            ..
+        } = row;
+        let key = row.key();
+        let shown = item_field_text(selected, item, prefix, axis);
+        let Some(text) = self.item_field_entry(ui, response, &key, &shown) else {
+            return;
+        };
+        self.fold_serial = self.fold_serial.wrapping_add(1);
+        let gesture = 0x17E5_0000_0000_0000 ^ self.fold_serial;
+        // UIC-57: how Enter is pressed picks the link
+        // mode for this one entry.
+        let entry_mode = crate::link_mode::LinkMode::for_enter(ui.input(|i| i.modifiers), mode);
+        let result = numeric::parse_quantity(&text, quantity).and_then(|value| {
+            self.set_transform_channel(prefix, axis, value, None, entry_mode, gesture)
+        });
+        match result {
+            Ok(()) => {
+                self.field_errors.remove(&format!("item-{key}"));
+                self.status = "Item transform updated".into();
+                response.surrender_focus();
+            }
+            Err(error) => {
+                self.field_errors
+                    .insert(format!("item-{key}"), error.clone());
+                self.status = error;
+                // A typed value that doesn't parse
+                // keeps the field, even after Tab.
+                response.request_focus();
             }
         }
     }
@@ -1944,6 +1966,38 @@ impl Operandi {
 
 /// One Item Transform channel in the units its field shows (degrees for
 /// rotation).
+/// One Item Transform row: which group (`prefix`, its `label` and how its
+/// typed values parse) and which of its three channels.
+#[derive(Clone, Copy)]
+struct TransformRow {
+    prefix: &'static str,
+    label: &'static str,
+    quantity: numeric::Quantity,
+    axis: usize,
+}
+
+impl TransformRow {
+    /// The row's field key, e.g. "translation0".
+    fn key(&self) -> String {
+        format!("{}{}", self.prefix, self.axis)
+    }
+
+    /// UIC-114: "Position X", then "Y", "Z" (Shear: "Shear XY", then
+    /// "XZ", "YZ").
+    fn shown_label(&self) -> String {
+        let axes = if self.prefix == "shear" {
+            ["XY", "XZ", "YZ"]
+        } else {
+            ["X", "Y", "Z"]
+        };
+        if self.axis == 0 {
+            format!("{} {}", self.label, axes[0])
+        } else {
+            axes[self.axis].to_owned()
+        }
+    }
+}
+
 fn channel(t: &operandi_core::scene::Transform, prefix: &str, axis: usize) -> f64 {
     match prefix {
         "translation" => t.translation[axis],
