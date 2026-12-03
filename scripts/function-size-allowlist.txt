@@ -272,7 +272,6 @@
 379 crates/operandi-cycles/src/lib.rs emit
 156 crates/operandi-cycles/src/lib.rs light_volumes
 198 crates/operandi-cycles/src/lib.rs scene_lights
-249 crates/operandi-cycles/src/lib.rs scene_meshes_of
 206 crates/operandi-cycles/src/outputs.rs output_pictures_in
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 7217 crates/operandi-icon-studio/src/studio.rs sample_mesh
