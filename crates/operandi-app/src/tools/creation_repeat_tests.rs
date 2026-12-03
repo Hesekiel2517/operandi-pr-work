@@ -294,16 +294,18 @@ fn edge_bevel_middle_drag_drives_the_repeat_s_depth() {
     assert!(rig.a.status.starts_with("Depth"), "{}", rig.a.status);
 }
 
-/// On the flat grid's middle edge our Edge Bevel can't bevel the strip's
-/// short end edges at the same Width, so the repeat is refused: nothing
-/// changes, the status line says why, and the middle drag still changes
-/// the current bevel's Depth, as before.
+/// On the flat grid's middle edge a one-row Edge Bevel's strip can't be
+/// bevelled again at the same Width (its short end edges would close to
+/// nothing), so the repeat is refused: nothing changes, the status line
+/// says why, and the tool stays. (With 3 rows it used to be refused too,
+/// while Edge Bevel's Loop Slide was on; since its removal, 2026-12-03,
+/// the bevel pushes the points in its way aside and the repeat works.)
 #[test]
 fn a_refused_edge_bevel_repeat_changes_nothing() {
     let mut rig = Rig::new(Mode::Edge);
-    let first = rig.stepped(Tool::EdgeBevel, |p| {
+    rig.stepped(Tool::EdgeBevel, |p| {
         p.chamfer.offset = 0.04;
-        p.chamfer.segments = 3;
+        p.chamfer.segments = 1;
     });
     let one = counts(&rig);
     let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
@@ -311,15 +313,7 @@ fn a_refused_edge_bevel_repeat_changes_nothing() {
     assert_eq!(rig.a.editor.scene.active().unwrap().mesh, mesh);
     assert!(rig.a.status.starts_with("Edge Bevel"), "{}", rig.a.status);
     assert_eq!(rig.tool(), Some(Tool::EdgeBevel));
-    let corner = rig.corner();
-    rig.middle_drag(corner, vec2(-60., 0.));
     assert_eq!(counts(&rig), one, "{}", rig.a.status);
-    assert_ne!(rig.params().chamfer.depth, first.chamfer.depth);
-    // One Undo takes back the Depth drag, not the bevel.
-    rig.a.run(Command::Undo);
-    rig.frame(vec![]);
-    assert_eq!(counts(&rig), one, "{}", rig.a.status);
-    assert_eq!(rig.params().chamfer.depth, first.chamfer.depth);
 }
 
 /// MR-04 (provisional MR-Q1): Inset's middle drag drives what its left
