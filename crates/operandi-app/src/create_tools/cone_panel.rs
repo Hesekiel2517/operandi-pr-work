@@ -103,38 +103,9 @@ impl ToolFields for ConeFields {
                     "Face polygons have no edge weight; choose another Polygon type",
                 ),
             )
-            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a))
-            .separator()
-            .heading("UVs")
-            .field(tf::check(
-                "cone-uvs",
-                "Make UVs",
-                |p: &P| p.make_uvs,
-                |p, b| p.make_uvs = b,
-            ))
-            .field(tf::check(
-                "cone-compensation",
-                "Distortion Compensation",
-                |p: &P| p.compensation,
-                |p, b| p.compensation = b,
-            ))
-            .field(plain(
-                "cone_gaps",
-                "Gaps %",
-                Unit::Scalar,
-                |p: &P| p.gaps,
-                |p, v| p.gaps = v,
-            ))
-            // Selected map ownership is explicit numeric-session state; no
-            // scene-wide map inventory is confused with assignments in the
-            // destination mesh.
-            .field(uv_map(
-                app,
-                "cone-uv-map",
-                |p: &P| p.selected_uv_map.clone(),
-                |p, m| p.selected_uv_map = m,
-            ))
-            .separator()
+            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a));
+        uv_rows(&mut f, app);
+        f.separator()
             .heading("Bounds")
             .fields_from(plain_vector(
                 "cone_min",
@@ -207,6 +178,41 @@ impl ToolFields for ConeFields {
             "cone_gaps".into()
         })
     }
+}
+
+/// Cone's UV rows: Make UVs, Distortion Compensation, Gaps and the map.
+fn uv_rows(f: &mut ToolForm<ConeParameters>, app: &Operandi) {
+    type P = ConeParameters;
+    f.separator()
+        .heading("UVs")
+        .field(tf::check(
+            "cone-uvs",
+            "Make UVs",
+            |p: &P| p.make_uvs,
+            |p, b| p.make_uvs = b,
+        ))
+        .field(tf::check(
+            "cone-compensation",
+            "Distortion Compensation",
+            |p: &P| p.compensation,
+            |p, b| p.compensation = b,
+        ))
+        .field(plain(
+            "cone_gaps",
+            "Gaps %",
+            Unit::Scalar,
+            |p: &P| p.gaps,
+            |p, v| p.gaps = v,
+        ))
+        // Selected map ownership is explicit numeric-session state; no
+        // scene-wide map inventory is confused with assignments in the
+        // destination mesh.
+        .field(uv_map(
+            app,
+            "cone-uv-map",
+            |p: &P| p.selected_uv_map.clone(),
+            |p, m| p.selected_uv_map = m,
+        ));
 }
 
 #[cfg(test)]

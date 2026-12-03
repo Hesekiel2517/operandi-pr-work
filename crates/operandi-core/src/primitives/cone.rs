@@ -172,21 +172,10 @@ pub fn cone_geometry(parameters: &ConeParameters) -> Result<Mesh> {
     let m = p.segments;
     let axial = p.size[p.axis];
     let flat = axial == 0.;
-    let mut mesh = Mesh::default();
-    for j in 0..if flat { 1 } else { m } {
-        let t = j as f64 / m as f64;
-        for i in 0..n {
-            let theta = std::f64::consts::TAU * i as f64 / n as f64;
-            let (s, c) = theta.sin_cos();
-            let mut q = match p.axis {
-                0 => DVec3::new(0., -c, -s),
-                1 => DVec3::new(-s, 0., -c),
-                _ => DVec3::new(-c, -s, 0.),
-            } * (1. - t);
-            q[p.axis] = 2. * t - 1.;
-            mesh.vertices.push(p.position + p.size * q);
-        }
-    }
+    let mut mesh = Mesh {
+        vertices: ring_points(&p),
+        ..Default::default()
+    };
     // The base's centre point (Radial), before the apex.
     let mut base_center = p.position;
     base_center[p.axis] -= axial;
@@ -265,8 +254,74 @@ pub fn cone_geometry(parameters: &ConeParameters) -> Result<Mesh> {
             });
         }
     }
+    write_uvs(
+        &mut mesh,
+        &p,
+        UvLayout {
+            cap_face,
+            radial,
+            center_id,
+            grid_cap,
+            base_center,
+        },
+    )?;
+    if (0..mesh.faces.len()).any(|fi| mesh.normal(fi) == DVec3::ZERO) {
+        return Err("Cone collapses at numerical coordinate precision; increase Size or reduce Position magnitude".into());
+    }
+    mesh.validate()?;
+    Ok(mesh)
+}
+/// The base ring and the rings above it, shrinking linearly toward the
+/// apex (one ring when the cone is flat). Point 0 of a ring is on the
+/// negative side of the axis after the cone's axis.
+fn ring_points(p: &ConeParameters) -> Vec<DVec3> {
+    let (n, m) = (p.sides, p.segments);
+    let rings = if p.size[p.axis] == 0. { 1 } else { m };
+    let mut points = Vec::with_capacity((rings * n) as usize);
+    for j in 0..rings {
+        let t = j as f64 / m as f64;
+        for i in 0..n {
+            let theta = std::f64::consts::TAU * i as f64 / n as f64;
+            let (s, c) = theta.sin_cos();
+            let mut q = match p.axis {
+                0 => DVec3::new(0., -c, -s),
+                1 => DVec3::new(-s, 0., -c),
+                _ => DVec3::new(-c, -s, 0.),
+            } * (1. - t);
+            q[p.axis] = 2. * t - 1.;
+            points.push(p.position + p.size * q);
+        }
+    }
+    points
+}
+
+/// Where the cone's caps sit in its polygon and point lists, for its UVs.
+struct UvLayout {
+    /// The first bottom-cap polygon.
+    cap_face: usize,
+    /// The bottom cap is Radial (a centre point at `center_id`).
+    radial: bool,
+    center_id: u32,
+    /// The bottom cap is a Quad Grid laid out by position.
+    grid_cap: bool,
+    base_center: DVec3,
+}
+
+/// Writes the cone's UV map: the side and cap charts with Make UVs on,
+/// otherwise an empty map of the same name.
+fn write_uvs(mesh: &mut Mesh, p: &ConeParameters, layout: UvLayout) -> Result<()> {
+    let UvLayout {
+        cap_face,
+        radial,
+        center_id,
+        grid_cap,
+        base_center,
+    } = layout;
+    let (n, m) = (p.sides, p.segments);
+    let axial = p.size[p.axis];
+    let flat = axial == 0.;
     if p.make_uvs {
-        let chart = Charts::new(&p);
+        let chart = Charts::new(p);
         let uvs: Vec<_> = mesh
             .faces
             .iter()
@@ -353,11 +408,7 @@ pub fn cone_geometry(parameters: &ConeParameters) -> Result<Mesh> {
                 .collect(),
         );
     }
-    if (0..mesh.faces.len()).any(|fi| mesh.normal(fi) == DVec3::ZERO) {
-        return Err("Cone collapses at numerical coordinate precision; increase Size or reduce Position magnitude".into());
-    }
-    mesh.validate()?;
-    Ok(mesh)
+    Ok(())
 }
 pub(crate) fn cone_face(vertices: Vec<u32>) -> Face {
     Face {
