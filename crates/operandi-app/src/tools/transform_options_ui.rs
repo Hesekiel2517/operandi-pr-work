@@ -3,7 +3,8 @@
 //!
 //! - the Transform tool's Translate / Rotate / Scale switches, which grey
 //!   the X/Y/Z rows of a part that is off (TX-03, UIC-117);
-//! - Slip UVs on every tool built on the shared transform (TX-01);
+//! - Slip UVs on every tool built on the shared transform (TX-01), and on
+//!   Smooth (leftovers-parity LO-06);
 //! - the rows stored for the hands-on pass, greyed with why (TX-02, TX-05,
 //!   TX-06).
 use crate::live_fields::LiveP;
@@ -56,7 +57,10 @@ impl Operandi {
                 )
                 .tip("Moved points take the UVs of the surface where they land, so the texture stays put"),
             );
-            morph_row(f);
+            // Smooth has Slip UVs but no Morph row (LO-06).
+            if tool != Tool::Smooth {
+                morph_row(f);
+            }
         }
         match tool {
             Tool::Jitter => {

@@ -14,6 +14,7 @@ pub mod kit_outputs;
 pub mod kit_renderer;
 mod outputs;
 pub mod snapshot;
+mod surface_export;
 use operandi_core::camera_light::{
     AreaShape, LightFalloff, LightKind, LightSettings, LinkMode, Projection, ShadowType,
 };
@@ -3139,8 +3140,6 @@ fn scene_meshes_of(
 ) -> Result<Vec<RenderMesh>> {
     let mut out = Vec::new();
     let tree = scene.shading_tree();
-    // Surfaces that render as the studio clay (ST-Q11).
-    let clay = Principled::clay_surfaces();
     // Material-value outputs (material_values.rs), read once: the material
     // values go into every surface; dPdu/dPdv need the mesh's UVs.
     let wanted_values = outputs::output_values(&tree.render_outputs());
@@ -3150,18 +3149,29 @@ fn scene_meshes_of(
         .filter(|v| !v.is_geometry())
         .collect();
     let uv_tangents = wanted_values.iter().any(|v| v.is_geometry());
-    let prototypes = if with_lights {
-        mesh_light_prototypes(scene)
-    } else {
-        Default::default()
-    };
-    let links = link_sets(scene);
     // A UV Coordinates output needs every mesh's UVs, not only those of
     // surfaces that read images.
     let uv_output = tree
         .render_outputs()
         .iter()
         .any(|o| o.effect == operandi_core::shader_tree::OutputEffect::UvCoordinates);
+    let export = surface_export::SurfaceExport {
+        scene,
+        tree,
+        // Surfaces that render as the studio clay (ST-Q11).
+        clay: Principled::clay_surfaces(),
+        wanted_values,
+        material_values,
+        uv_tangents,
+        uv_output,
+        render_level,
+    };
+    let prototypes = if with_lights {
+        mesh_light_prototypes(scene)
+    } else {
+        Default::default()
+    };
+    let links = link_sets(scene);
     if with_lights {
         out.extend(light_meshes(scene, render_level)?);
         out.extend(light_volumes(scene)?);
@@ -3207,203 +3217,7 @@ fn scene_meshes_of(
             continue;
         }
         let first = out.len();
-        let surface = render_surface(item, &scene.smoothing, render_level);
-        let mesh = &surface.mesh;
-        // Each triangle corner carries the viewport's shading normal (the
-        // angle rule SS-02 and the Smoothing amount), as Blender's sync
-        // hands Cycles its corner normals; points stay shared. Points are
-        // in the item's own space and the item's world matrix places them,
-        // so moving an item leaves its points as they were.
-        let normals = &surface.normals;
-        let smooth = !scene.smoothing.is_flat();
-        // Faces grouped by surface, in first-use order: each polygon context
-        // (material and part tag) is evaluated through the shader tree, and
-        // contexts that come out the same share one mesh. Polygons the tree
-        // leaves at its defaults keep the studio clay.
-        let ancestors = scene.item_ancestors(shade_id);
-        // Cryptomatte Asset: the top-level ancestor (RO-Q16).
-        let asset_name = ancestors
-            .last()
-            .and_then(|&a| scene.item(a))
-            .map_or_else(|| item.name.clone(), |a| a.name.clone());
-        // Texture Locators as this item sees them.
-        let locators = scene.locator_frames(item.id);
-        // A normal map needs UVs; on a mesh without any it does nothing
-        // (G-07). UVs are the polygons' own (legacy) or a named map's:
-        // imported USD meshes keep theirs in maps, and looking only at the
-        // polygons' own dropped every imported normal map.
-        let has_uvs = mesh.faces.iter().any(|f| f.uv.is_some())
-            || mesh
-                .uv_maps
-                .values()
-                .flatten()
-                .flatten()
-                .any(Option::is_some);
-        let islands = operandi_core::vertex_map_texture::islands(&item.mesh);
-        // Selection sets per cage polygon (G-01); a subdivided piece takes
-        // its cage polygon's sets.
-        let mut cage_sets: Vec<Vec<&str>> = vec![Vec::new(); item.mesh.faces.len()];
-        for (name, faces) in &item.mesh.attributes.polygon_sets {
-            for &f in faces {
-                if let Some(list) = cage_sets.get_mut(f as usize) {
-                    list.push(name.as_str());
-                }
-            }
-        }
-        let mut groups: Vec<(Option<Principled>, RenderMesh)> = Vec::new();
-        type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str]);
-        let mut contexts: std::collections::HashMap<Key, usize> = std::collections::HashMap::new();
-        // Per group: render point of each item point it uses.
-        let mut splits: Vec<std::collections::HashMap<u32, u32>> = Vec::new();
-        for (index, face) in mesh.faces.iter().enumerate() {
-            let Ok(tris) = mesh.surface_triangles(index) else {
-                continue;
-            };
-            let sets: &[&str] = surface
-                .source(index)
-                .and_then(|f| cage_sets.get(f))
-                .map_or(&[], Vec::as_slice);
-            let key = (face.material.as_str(), face.part.as_deref(), sets);
-            let g = match contexts.get(&key) {
-                Some(&g) => g,
-                None => {
-                    let ctx = Context {
-                        item: shade_id,
-                        ancestors: &ancestors,
-                        material: key.0,
-                        part: key.1,
-                        sets: key.2,
-                        locators: &locators,
-                    };
-                    // The saved graph where one is pinned (materials stage 4).
-                    let mut surface = operandi_core::materialx::saved::surface(
-                        scene,
-                        &ctx,
-                        tree.evaluate(&ctx).principled_with_values(&material_values),
-                    );
-                    if !has_uvs {
-                        surface = surface.without_uvs();
-                    }
-                    // RO-Q03 v2: which grouped outputs this context fills.
-                    let bits = tree.output_group_bits(&ctx);
-                    // MV-Q07: with material-value outputs no surface is
-                    // swapped for the clay, whose shader writes no values.
-                    let principled = (!clay.contains(&surface.normalized())
-                        || bits != 0
-                        || !wanted_values.is_empty())
-                    .then_some(surface);
-                    let g = match groups.iter().position(|(p, r)| {
-                        *p == principled && r.shader.as_ref().map_or(0, |s| s.output_groups) == bits
-                    }) {
-                        Some(g) => g,
-                        None => {
-                            let shader = principled.as_ref().map(|p| {
-                                let mut shader = RenderShader::compile_through_graph(p, scene);
-                                shader.output_groups = bits;
-                                shader
-                            });
-                            let kept = principled.clone().map(std::sync::Arc::new);
-                            groups.push((
-                                principled,
-                                RenderMesh {
-                                    shader,
-                                    item_id: item.id,
-                                    principled: kept,
-                                    transform: Some(transform_rows(world)),
-                                    name: item.name.clone(),
-                                    asset_name: asset_name.clone(),
-                                    material_name: key.0.to_owned(),
-                                    segment_color: operandi_core::render_outputs::segment_color(
-                                        item.id, key.0,
-                                    ),
-                                    ..Default::default()
-                                },
-                            ));
-                            splits.push(Default::default());
-                            groups.len() - 1
-                        }
-                    };
-                    contexts.insert(key, g);
-                    g
-                }
-            };
-            let stored = scene.material(&face.material);
-            let (_, r) = &mut groups[g];
-            let wants_uvs = uv_output
-                || r.shader.as_ref().is_some_and(RenderShader::needs_uvs)
-                || (uv_tangents && has_uvs);
-            // The UV map the surface reads: a named one, else the polygon's
-            // own (legacy, imported) UVs, else the first map. Primitives
-            // keep theirs in a map ("Texture"), so without this fallback
-            // they rendered with every UV at 0.
-            let legacy = face.uv.is_some();
-            let wanted = r.shader.as_ref().and_then(|s| s.uv_map.as_deref());
-            let implicit = wanted == Some(operandi_core::texture_locator::IMPLICIT_UV_MAP);
-            let named = match wanted {
-                // Implicit UV is filled from the polygon itself (TL-Q32).
-                Some(_) if implicit => None,
-                Some(name) => mesh.uv_maps.get(name),
-                None if legacy => None,
-                None => mesh.uv_maps.values().next(),
-            }
-            .and_then(|faces| faces.get(index));
-            let face_smooth = smooth && stored.is_none_or(|m| m.smoothing);
-            let split = &mut splits[g];
-            for t in tris {
-                let corners = t.map(|corner| {
-                    let point = face.vertices[corner];
-                    let uv = match named {
-                        _ if implicit => Some(operandi_core::texture_locator::implicit_uv(
-                            face.vertices.len(),
-                            corner,
-                        )),
-                        Some(corners) => corners.get(corner).copied().flatten(),
-                        None => face.uv.as_ref().and_then(|uv| uv.get(corner)).copied(),
-                    }
-                    .unwrap_or_default();
-                    let at = *split.entry(point).or_insert_with(|| {
-                        r.positions
-                            .push(mesh.vertices[point as usize].as_vec3().to_array());
-                        (r.positions.len() - 1) as u32
-                    });
-                    (at, uv.as_vec2().to_array())
-                });
-                r.triangles.push(corners.map(|(at, _)| at));
-                r.normals
-                    .extend(t.map(|corner| normals[index][corner].as_vec3().to_array()));
-                if wants_uvs {
-                    r.uvs.extend(corners.map(|(_, uv)| uv));
-                }
-                // Vertex maps and variation numbers (gradient family §3-4):
-                // a subdivided piece only knows its cage polygon, so it
-                // gets the variation but no map (provisional, VM-Q02).
-                if let Some(names) = r.shader.as_ref().map(|s| &s.attributes)
-                    && !names.is_empty()
-                {
-                    let cage = surface.source(index).unwrap_or(index);
-                    let exact = !surface.subdivided[index];
-                    for corner in t {
-                        for name in names {
-                            let v = if exact || name.starts_with("operandi:") {
-                                operandi_core::vertex_map_texture::corner_value(
-                                    name,
-                                    item.id,
-                                    &item.mesh,
-                                    cage,
-                                    corner,
-                                    Some(&islands),
-                                )
-                            } else {
-                                [0.0; 4]
-                            };
-                            r.attributes.push(v.map(|c| c as f32));
-                        }
-                    }
-                }
-                r.smooth
-                    .push((face_smooth || surface.subdivided[index]) as u8);
-            }
-        }
+        let groups = export.item_surfaces(item, world, shade_id);
         // LP-30..32: the receiver light set of the item, or of its
         // surfaces whose shader links lights of its own (shader item v1).
         out.extend(
@@ -3438,6 +3252,9 @@ struct RenderSurface<'a> {
     subdivided: Vec<bool>,
     /// Per polygon: the cage polygon it comes from (`None`: the cage).
     sources: Option<Vec<usize>>,
+    /// The subdivision settings the surface was made with (`None`: the
+    /// cage).
+    settings: Option<operandi_core::subdivision::SubdivisionSettings>,
 }
 impl RenderSurface<'_> {
     fn source(&self, polygon: usize) -> Option<usize> {
@@ -3469,15 +3286,16 @@ fn render_surface<'a>(
             // from USD rendered every map at UV 0 and lost its normal map).
             subdivision::display_surface_edges(cage, &settings)
                 .ok()
-                .map(|(mesh, sources, _)| (mesh, sources))
+                .map(|(mesh, sources, _)| (mesh, sources, settings))
         })
         .flatten();
-    let Some((mesh, sources)) = evaluated else {
+    let Some((mesh, sources, settings)) = evaluated else {
         return RenderSurface {
             normals: operandi_core::shading::mesh_corner_normals(cage, smoothing),
             subdivided: vec![false; cage.faces.len()],
             mesh: std::borrow::Cow::Borrowed(cage),
             sources: None,
+            settings: None,
         };
     };
     let subdivided: Vec<bool> = sources
@@ -3511,6 +3329,7 @@ fn render_surface<'a>(
         normals,
         subdivided,
         sources: Some(sources),
+        settings: Some(settings),
     }
 }
 

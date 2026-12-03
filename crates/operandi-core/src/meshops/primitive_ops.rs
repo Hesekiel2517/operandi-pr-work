@@ -638,6 +638,12 @@ pub struct ConeOp {
     /// The UV map to write; empty = the primitive map.
     #[serde(rename = "uvMap")]
     pub uv_map: String,
+    /// Flip Plane (LO-02); older scenes have none: off.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    /// Bulge (LO-01); older scenes have none: 0, round.
+    #[serde(default)]
+    pub bulge: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -663,7 +669,10 @@ pub struct ConeOp {
 }
 impl ConeOp {
     pub fn parameters(&self) -> Result<ConeParameters> {
-        finite(&[self.edge_weight, self.gaps], "Edge Weight and Gaps")?;
+        finite(
+            &[self.edge_weight, self.gaps, self.bulge],
+            "Edge Weight, Gaps and Bulge",
+        )?;
         Ok(ConeParameters {
             falloff: self.drive()?,
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -679,6 +688,8 @@ impl ConeOp {
             compensation: self.compensation,
             gaps: self.gaps * 100.,
             selected_uv_map: uv_map(&self.uv_map),
+            flip_plane: self.flip_plane,
+            bulge: self.bulge,
         })
     }
 }
@@ -699,6 +710,8 @@ impl From<&ConeParameters> for ConeOp {
             compensation,
             gaps,
             selected_uv_map,
+            flip_plane,
+            bulge,
         } = c;
         Self {
             falloff_scale: falloff.scale,
@@ -726,6 +739,8 @@ impl From<&ConeParameters> for ConeOp {
             compensation: *compensation,
             gaps: gaps / 100.,
             uv_map: selected_uv_map.clone().unwrap_or_default(),
+            flip_plane: *flip_plane,
+            bulge: *bulge,
         }
     }
 }
@@ -1081,6 +1096,12 @@ pub struct EllipsoidOp {
     pub gaps: f64,
     #[serde(rename = "uvMap")]
     pub uv_map: String,
+    /// Flip Plane (LO-02); older scenes have none: off.
+    #[serde(rename = "flipPlane", default)]
+    pub flip_plane: bool,
+    /// Hole Size (LO-03); older scenes have none: the reset value 2.
+    #[serde(rename = "holeSize", default = "default_hole_size")]
+    pub hole_size: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -1107,8 +1128,8 @@ pub struct EllipsoidOp {
 impl EllipsoidOp {
     pub fn parameters(&self) -> Result<EllipsoidParameters> {
         finite(
-            &[self.bulge_top, self.bulge_side, self.gaps],
-            "Bulge and Gaps",
+            &[self.bulge_top, self.bulge_side, self.gaps, self.hole_size],
+            "Bulge, Gaps and Hole Size",
         )?;
         Ok(EllipsoidParameters {
             falloff: self.drive()?,
@@ -1125,6 +1146,8 @@ impl EllipsoidOp {
             gaps: self.gaps * 100.,
             selected_uv_map: uv_map(&self.uv_map),
             symmetry_axis: None,
+            flip_plane: self.flip_plane,
+            hole_size: self.hole_size,
         }
         .normalized())
     }
@@ -1148,6 +1171,8 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             // The tool's Numeric Symmetry: the op stack has its own
             // Symmetrize op instead.
             symmetry_axis: _,
+            flip_plane,
+            hole_size,
         } = e;
         Self {
             falloff_scale: falloff.scale,
@@ -1174,8 +1199,13 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             compensation: *compensation,
             gaps: gaps / 100.,
             uv_map: selected_uv_map.clone().unwrap_or_default(),
+            flip_plane: *flip_plane,
+            hole_size: *hole_size,
         }
     }
+}
+fn default_hole_size() -> f64 {
+    crate::ellipsoid::DEFAULT_HOLE_SIZE
 }
 impl Default for EllipsoidOp {
     fn default() -> Self {
@@ -1397,9 +1427,11 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice("capTop", "Top Cap", &cone_caps),
         choice("capBottom", "Bottom Cap", &cone_caps),
         Field::new("edgeWeight", "Edge Weight", FieldKind::Percent),
+        number("bulge", "Bulge"),
         axis(),
     ]);
     cone.extend(uv_rows());
+    cone.push(check("flipPlane", "Flip Plane"));
     cone.extend(falloff_fields());
 
     let mut capsule = position().to_vec();
@@ -1443,6 +1475,10 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
     ]);
     ellipsoid.extend(uv_rows());
+    ellipsoid.extend([
+        check("flipPlane", "Flip Plane"),
+        number("holeSize", "Hole Size"),
+    ]);
     ellipsoid.extend(falloff_fields());
 
     let mut teapot = position().to_vec();

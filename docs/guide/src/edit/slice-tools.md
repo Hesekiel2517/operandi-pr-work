@@ -39,6 +39,27 @@ The slice tools cut new edges into a mesh: along a line, a curve, a loop round t
 | **Slice N-gon** | Also cuts through polygons with more than four sides. | Off |
 | **Preserve Curvature** | Bends new points out to follow the surface's curve. | Off |
 
+## Polygon Slice
+
+1. Press **Shift+C**, or click **Polygon Slice**.
+2. Drag a line across the polygons you want to cut. The cut is a flat
+   plane through the line, standing straight up from the work plane.
+3. Drag the line's ends or the line itself to move it. **Shift+drag**
+   starts another cut. Press **Q** to keep the cuts.
+
+You can also type **Start** and **End**. A typed cut's plane runs through
+the line and contains **Axis**, so the cut is the line seen looking down
+that axis. Drawing a cut in a view sets **Axis** to that view's axis.
+
+### Polygon Slice properties
+
+| Name | What it does | Default |
+|---|---|---|
+| **Start**, **End** | The ends of the current cut's line. | |
+| **Axis** | The direction the cut's plane contains: **X**, **Y**, **Z** or **Custom**. | Y |
+| **Vector** | With Axis set to Custom, the direction to use. Greyed otherwise. | 0, 1, 0 |
+| **Infinite** | On, the plane cuts everything it meets. Off, the line's length counts as seen down Axis: a polygon it crosses completely is cut, and one it stops inside only gets a new point where the line ends. | Off |
+
 ## Edge Slice
 
 1. Press **G**, or click **Edge Slice**.

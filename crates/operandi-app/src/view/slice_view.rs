@@ -626,6 +626,8 @@ impl Operandi {
         } else if let Some(last) = o.cuts.last_mut() {
             *last = cut;
         }
+        // The panel's Axis shows the plane a drawn cut contains (SL-04).
+        o.axis = operandi_core::PlaneSliceAxis::of(up);
         o.held = o.fast_slice;
         self.slice_publish(p);
         Some(SliceDrag::PlaneEnd)

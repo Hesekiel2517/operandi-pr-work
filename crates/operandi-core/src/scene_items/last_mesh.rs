@@ -205,10 +205,12 @@ fn item_level(cmd: &Command) -> bool {
             | Command::RemoveBranch { .. }
             | Command::ItemTransform { .. }
             | Command::Rename { .. }
+            | Command::RenameItems { .. }
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }
             | Command::SetParent { .. }
+            | Command::SetParents { .. }
             | Command::ParentToGroupLocator
             | Command::MoveItems { .. }
             | Command::MergeItems
