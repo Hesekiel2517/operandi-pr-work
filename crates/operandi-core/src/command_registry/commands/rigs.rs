@@ -137,6 +137,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("from", "string", "right (default) or left: the side copied."),
             jopt("joints", "string", "Only these joint roles (and their twins), comma separated."),
             jopt("tolerance", "number", "How close a point must be to its mirror spot, in metres (default 0.0001)."),
+            jopt("symmetry", "string", "position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )

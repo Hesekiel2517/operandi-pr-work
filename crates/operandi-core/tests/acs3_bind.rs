@@ -334,6 +334,70 @@ fn mirror_weights_rebuilds_the_left_from_the_right() {
     );
 }
 
+/// How far the left side's points are nudged, so they no longer sit at
+/// their right twins' mirror spots (far past the position tolerance).
+const NUDGE: f64 = 0.004;
+
+#[test]
+fn topology_mirror_pairs_points_that_moved_off_their_mirror_spots() {
+    let (mut e, mesh) = rigged();
+    ok(
+        &mut e,
+        &format!("operandi.acs.bind items:{mesh} type:distance"),
+    );
+    let name = |e: &Editor, role: &str| e.scene.item(joint(e, role)).unwrap().name.clone();
+    let (left, right) = (name(&e, "leg.L.thigh"), name(&e, "leg.R.thigh"));
+    let good = maps(&e, mesh);
+    let rest = e.scene.item(mesh).unwrap().mesh.open().vertices.clone();
+    // The pairs by the even rest shape.
+    let twin = |i: usize| {
+        let p = rest[i];
+        rest.iter()
+            .position(|q| q.distance(DVec3::new(-p.x, p.y, p.z)) < 1e-6)
+    };
+    // Nudge the left side's points up and spoil the left thigh's weights.
+    {
+        let item = e.scene.item_mut(mesh).unwrap();
+        let mut m = item.mesh.open().clone();
+        for v in m.vertices.iter_mut().filter(|v| v.x > 1e-4) {
+            v.y += NUDGE;
+        }
+        item.mesh = m.into();
+    }
+    let mut spoilt = good.clone();
+    for w in spoilt.get_mut(&left).unwrap().values_mut() {
+        *w = 0.;
+    }
+    set_maps(&mut e, mesh, spoilt);
+    // By place, nothing on the left matches any more.
+    let by_place = err(&mut e, &format!("operandi.acs.mirrorWeights items:{mesh}"));
+    assert!(by_place.contains("No points match"), "{by_place}");
+    ok(
+        &mut e,
+        &format!("operandi.acs.mirrorWeights items:{mesh} symmetry:topology"),
+    );
+    let now = maps(&e, mesh);
+    let mut checked = 0;
+    for (i, p) in rest.iter().enumerate() {
+        if p.x >= -1e-4 {
+            continue;
+        }
+        let j = twin(i).expect("an even body");
+        let want = good[&right].get(&(i as u32)).copied().unwrap_or(0.);
+        let got = now[&left].get(&(j as u32)).copied().unwrap_or(0.);
+        assert!((want - got).abs() < 1e-9, "point {j}: {got} vs {want}");
+        checked += 1;
+    }
+    assert!(checked > 0);
+    assert!(
+        err(
+            &mut e,
+            &format!("operandi.acs.mirrorWeights items:{mesh} symmetry:mirror")
+        )
+        .contains("position or topology")
+    );
+}
+
 #[test]
 fn optimize_drops_empty_joints_and_select_deforming_picks_the_rest() {
     let (mut e, mesh) = rigged();

@@ -511,12 +511,17 @@
             "command": "operandi.acs.mirrorWeights from:right",
             "label": "Mirror Weights Right to Left",
             "icon": "mirror-weights",
-            "tooltip": "Rebuild the left side's weights as the mirror of the right, across the rig's centre (ACS-43) · Shift+click: left to right · operandi.acs.mirrorWeights",
+            "tooltip": "Rebuild the left side's weights as the mirror of the right, across the rig's centre (ACS-43) · Shift+click: left to right · Alt+click: match points by topology · operandi.acs.mirrorWeights",
             "variants": {
               "shift": {
                 "line": "operandi.acs.mirrorWeights from:left",
                 "label": "Mirror Weights Left to Right",
                 "tooltip": "Rebuild the right side's weights as the mirror of the left, across the rig's centre (ACS-43) · operandi.acs.mirrorWeights from:left"
+              },
+              "alt": {
+                "line": "operandi.acs.mirrorWeights from:right symmetry:topology",
+                "label": "Mirror Weights by Topology",
+                "tooltip": "Rebuild the left side's weights as the mirror of the right, pairing points through the mesh's connectivity, for a posed or uneven mesh (ACS3 topology symmetry) · operandi.acs.mirrorWeights symmetry:topology"
               }
             }
           },

@@ -305,9 +305,15 @@ fn run_mirror(e: &mut Editor, root: u64, rig: &CharacterRig, a: &Args) -> Result
     if !(tol.is_finite() && tol > 0.) {
         return Err("tolerance is a distance above 0".into());
     }
+    // ACS3's symType: default (by place) or topology.
+    let by = match text(a, "symmetry").unwrap_or("position") {
+        "position" | "default" => bind::MirrorMatch::Position(tol),
+        "topology" => bind::MirrorMatch::Topology,
+        other => return Err(format!("symmetry is position or topology, not {other}")),
+    };
     form_step(e, root, "Mirror Weights", |e| {
         for &m in &meshes {
-            bind::mirror_weights(&mut e.scene, rig, m, from, only.as_deref(), tol)?;
+            bind::mirror_weights(&mut e.scene, rig, m, from, only.as_deref(), by)?;
         }
         Ok(true)
     })

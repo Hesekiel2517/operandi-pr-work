@@ -141,7 +141,7 @@ The **Bind** flyout next to **Bind to Rig** holds the tools for binding meshes a
 | **Unbind from Rig** | Removes the rig's skin from the selected meshes. Their weight maps stay, named after the joints. |
 | **Bind from Maps** | Binds the selected meshes with the weight maps they already have: each joint takes the map with its name (or its role, such as `leg.L.thigh`). Use it after **Unbind**, or for a mesh that came with weights. Empty maps are left out. |
 | **Copy Bind** | Select a bound mesh, then other meshes: they get its bind, for the joints whose weight maps they already have. Shift+click: **Transfer Bind**, which first samples the bound mesh's weights onto them by where their points sit, so they needn't share its points. |
-| **Mirror Weights Right to Left** | Rebuilds the left side's weights as the mirror image of the right, across the rig's centre: a left joint takes its right twin's weights, and a centre joint is made symmetrical. Shift+click mirrors left to right. A point needs a partner within 0.1 mm on the other side. |
+| **Mirror Weights Right to Left** | Rebuilds the left side's weights as the mirror image of the right, across the rig's centre: a left joint takes its right twin's weights, and a centre joint is made symmetrical. Shift+click mirrors left to right. A point needs a partner within 0.1 mm on the other side; Alt+click pairs points through the mesh's connectivity instead, so a posed or slightly uneven mesh whose two sides are built alike still mirrors. |
 | **Optimize Bind** | Takes joints with no weight out of the selected meshes' skins (every bound mesh when none is selected). The empty maps stay. |
 | **Select Deforming Joints** | Selects the joints that move the selected mesh. |
 

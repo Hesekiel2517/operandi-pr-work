@@ -409,6 +409,39 @@ fn mirror_pairs(points: &[DVec3], from: Side, tol: f64) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// How Mirror Weights finds each point's mirror point: by place within a
+/// tolerance (ACS3's default symmetry), or through the mesh's connectivity
+/// (ACS3's `symType topology`), which still pairs a posed or uneven mesh
+/// whose two sides are built alike.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MirrorMatch {
+    Position(f64),
+    Topology,
+}
+
+/// Like [`mirror_pairs`], but each point's mirror point is its topology
+/// counterpart across the rig's YZ plane (`symmetry::topology_counterparts`
+/// on the mesh with its points in rig space). Points the walk can't pair
+/// are left alone.
+fn topology_pairs(mesh: &Mesh, points: &[DVec3], from: Side) -> Vec<(u32, u32)> {
+    let mut m = mesh.clone();
+    m.vertices = points.to_vec();
+    let twins = crate::symmetry::topology_counterparts(&m, crate::symmetry::Symmetry::x());
+    let on_from = |x: f64| match from {
+        Side::Left => x > 0.,
+        _ => x < 0.,
+    };
+    twins
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let j = (*t)?;
+            let i = i as u32;
+            (j == i || on_from(points[i as usize].x)).then_some((i, j))
+        })
+        .collect()
+}
+
 /// (source map, target map) for every joint of the skin: a side joint's
 /// map goes to its twin's map, a centre joint's map to itself. `only`
 /// limits it to those roles and their twins.
@@ -443,14 +476,20 @@ pub fn mirror_weights(
     mesh: u64,
     from: Side,
     only: Option<&[String]>,
-    tol: f64,
+    by: MirrorMatch,
 ) -> Result<usize> {
     if from == Side::Centre {
         return Err("Mirror from the left or the right".into());
     }
     let (_, v) = rig_skin(scene, rig, mesh)?;
     let points = rig_space_points(scene, rig, mesh)?;
-    let pairs = mirror_pairs(&points, from, tol);
+    let pairs = match by {
+        MirrorMatch::Position(tol) => mirror_pairs(&points, from, tol),
+        MirrorMatch::Topology => {
+            let m = scene.item(mesh).ok_or("No mesh")?.mesh.open();
+            topology_pairs(m, &points, from)
+        }
+    };
     let moved = pairs.iter().filter(|(i, j)| i != j).count();
     if moved == 0 {
         return Err("No points match across the rig's centre".into());

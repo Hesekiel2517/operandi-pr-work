@@ -1235,6 +1235,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string): right (default) or left: the side copied.
   - `joints` (string): Only these joint roles (and their twins), comma separated.
   - `tolerance` (number): How close a point must be to its mirror spot, in metres (default 0.0001).
+  - `symmetry` (string): position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike.
 - **`operandi.acs.optimize`** — Remove from the skins of the meshes (items, default the selected bound meshes, else every mesh bound to the rig) the joints whose weight map is missing or empty; the maps stay. One undo step in the Form context.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Mesh item ids, comma separated (default the selected bound meshes, else all).
