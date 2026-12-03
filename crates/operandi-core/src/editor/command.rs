@@ -391,6 +391,12 @@ pub enum Command {
         item: u64,
         points: Vec<glam::DVec3>,
     },
+    /// A Locator's or Group Locator's Display Size and Shape settings
+    /// (locator_shape.rs, LS-08), replaced whole, one undo step.
+    EditLocatorShape {
+        item: u64,
+        shape: Box<crate::render::locator_shape::LocatorShape>,
+    },
     /// A VDB Volume's settings (volume.rs), replaced whole, one undo step.
     EditVolume {
         item: u64,

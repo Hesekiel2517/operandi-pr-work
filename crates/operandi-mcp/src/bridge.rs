@@ -965,6 +965,8 @@ fn item_kind(i: &operandi_core::Item) -> &'static str {
         "backdrop"
     } else if i.is_group_locator() {
         "groupLocator"
+    } else if i.is_plain_locator() {
+        "locator"
     } else {
         "mesh"
     }

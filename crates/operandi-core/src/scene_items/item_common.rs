@@ -124,6 +124,11 @@ pub struct ItemCommon {
     /// Shown only as a tooltip line. Native version 42.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_preset: Option<String>,
+    /// A Locator's or Group Locator's Display Size and Shape settings
+    /// (locator_shape.rs, LS-03); `None` is every default. Kept here so
+    /// every item kind's constructor stays as it is. Native version 90.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator_shape: Option<Box<crate::render::locator_shape::LocatorShape>>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {

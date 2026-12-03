@@ -196,6 +196,7 @@
     - [Auto Rig](rigging/auto-rig.md)
     - [Cage Deformer](rigging/cage-deformer.md)
     - [Curve Item](rigging/curve-items.md)
+    - [Locators and locator shapes](rigging/locators.md)
     - [Muscles](rigging/muscles.md)
     - [Schematic](rigging/schematic.md)
     - [Skin influences](rigging/skin-influences.md)

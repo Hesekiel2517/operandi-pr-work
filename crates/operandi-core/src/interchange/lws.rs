@@ -84,7 +84,7 @@ struct Out {
 
 /// Whether a LightWave scene has a kind for this item.
 fn is_written(i: &crate::Item) -> bool {
-    i.is_mesh() || i.is_group_locator() || i.camera.is_some() || i.light.is_some()
+    i.is_mesh() || i.is_transform_locator() || i.camera.is_some() || i.light.is_some()
 }
 
 /// The written items as LightWave objects, lights and cameras, each with

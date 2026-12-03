@@ -523,6 +523,7 @@ impl Operandi {
             Some(i) if i.texture.is_some() => vec!["Group"],
             // GL-13: its own tab first, then the shared ones.
             Some(i) if i.is_group_locator() => vec![GROUP_LOCATOR_TAB],
+            Some(i) if i.is_plain_locator() => vec![crate::render::locator_shape_ui::LOCATOR_TAB],
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
@@ -1127,7 +1128,11 @@ impl Operandi {
                 self.replicator_properties(ui, &rep);
             } else {
                 ui.weak("Moves, rotates and scales the items parented under it.");
+                // LS-02: Group Locators share the Locator's shape rows.
+                self.locator_shape_properties(ui, item);
             }
+        } else if item.is_plain_locator() {
+            self.locator_shape_properties(ui, item);
         } else if item.replicator.is_some() {
             self.replicator_properties(ui, item);
         } else if item.volume.is_some() {

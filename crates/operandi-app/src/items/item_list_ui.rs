@@ -28,6 +28,8 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         icon: crate::icons::Icon::from_slug(match kind {
             AddItemKind::Light(_) => "tree-light",
             AddItemKind::GroupLocator => "tree-group",
+            // Placeholder icon: tree-group (Locator).
+            AddItemKind::Locator => "tree-group",
             AddItemKind::Environment => "tree-environment",
             AddItemKind::Backdrop => "tree-texture",
             AddItemKind::Camera => "render",
@@ -92,7 +94,14 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
             ("Spot Light", light(LightKind::Spot)),
         ],
     ),
-    ("Locators", &[("Group Locator", AddItemKind::GroupLocator)]),
+    (
+        "Locators",
+        &[
+            ("Group Locator", AddItemKind::GroupLocator),
+            // LS-01.
+            ("Locator", AddItemKind::Locator),
+        ],
+    ),
     // Issue #134: an empty Instancer (Replicator), as in Modo's Add Item.
     // The category is provisional (IL-Q5).
     ("Particles", &[("Instancer", AddItemKind::Replicator)]),
@@ -608,7 +617,7 @@ mod tests {
         );
         // Unknown keys (a type from a newer build) are skipped.
         let odd = ItemListPreferences {
-            recent: vec!["locator".into(), "mesh".into()],
+            recent: vec!["nosuchtype".into(), "mesh".into()],
         };
         assert_eq!(odd.recent_kinds(), [AddItemKind::Mesh]);
         fs::remove_dir_all(&dir).ok();

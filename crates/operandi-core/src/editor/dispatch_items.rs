@@ -178,6 +178,9 @@ impl Editor {
                     AddItemKind::GroupLocator => {
                         self.scene.add_group_locator()?;
                     }
+                    AddItemKind::Locator => {
+                        self.scene.add_locator()?;
+                    }
                     AddItemKind::Environment => {
                         self.scene.add_environment()?;
                     }
@@ -209,6 +212,7 @@ impl Editor {
                     AddItemKind::Camera => "New Camera",
                     AddItemKind::Light(_) => "New Light",
                     AddItemKind::GroupLocator => "New Group Locator",
+                    AddItemKind::Locator => "New Locator",
                     AddItemKind::Environment => "New Environment",
                     AddItemKind::Volume => "New VDB Volume",
                     AddItemKind::Splats => "New Gaussian Splats",
@@ -307,6 +311,11 @@ impl Editor {
                 } else {
                     "Make Splat Proxy"
                 }
+            }
+            Command::EditLocatorShape { item, shape } => {
+                self.scene.refuse_locked(&[item])?;
+                self.scene.set_locator_shape(item, *shape)?;
+                "Locator Shape"
             }
             Command::EditVolume { item, volume } => {
                 self.scene.refuse_locked(&[item])?;

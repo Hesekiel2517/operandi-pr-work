@@ -42,6 +42,9 @@ pub(crate) enum LocatorGlyph {
     /// placeholder until a generated icon). The Texture Group's folder is
     /// drawn in the row's text colour, this one always in blue.
     GroupLocator,
+    /// A Locator (LS-01): a small axis cross, X red, Y green, Z blue
+    /// (placeholder until a studio icon).
+    Locator,
 }
 
 impl LocatorGlyph {
@@ -55,12 +58,25 @@ impl LocatorGlyph {
         }
         if item.is_group_locator() {
             Some(Self::GroupLocator)
+        } else if item.is_plain_locator() {
+            Some(Self::Locator)
         } else if item.camera.is_some() {
             Some(Self::Camera)
         } else {
             item.light.as_ref().map(|l| Self::Light(l.kind))
         }
     }
+}
+
+/// A Locator's Items-row glyph (LS-01): three strokes from the centre in
+/// the axis colours, as the viewport's cross draws its positive halves
+/// (LS-05), and the negative X half in the row colour.
+fn paint_locator_glyph(painter: &egui::Painter, c: Pos2, stroke: Stroke) {
+    let [x, y, z] = theme::viewport::grid_axes();
+    painter.line_segment([c, c + vec2(6., 2.)], Stroke::new(1.4f32, x));
+    painter.line_segment([c, c + vec2(0., -6.5)], Stroke::new(1.4f32, y));
+    painter.line_segment([c, c + vec2(-5., 3.5)], Stroke::new(1.4f32, z));
+    painter.line_segment([c, c - vec2(6., 2.)], stroke);
 }
 
 /// A small line drawing for an Items row, one per kind (CL-21): a movie
@@ -103,6 +119,7 @@ pub(crate) fn paint_glyph(ui: &Ui, rect: Rect, glyph: LocatorGlyph, color: Color
                 egui::StrokeKind::Inside,
             );
         }
+        LocatorGlyph::Locator => paint_locator_glyph(painter, c, stroke),
         LocatorGlyph::Light(LightKind::Point) => {
             for k in 0..4 {
                 let a = k as f32 * std::f32::consts::FRAC_PI_4;
@@ -414,6 +431,18 @@ pub(crate) enum Mark {
     Dotted([DVec3; 2]),
     /// A filled arrowhead.
     Fill(Vec<DVec3>),
+    /// LS-05: a line in axis `1`'s colour (0 X red, 1 Y green, 2 Z blue)
+    /// while unselected.
+    Axis([DVec3; 2], usize),
+    /// LS-06 Solid: a convex face of a closed shape, wound so its normal
+    /// points out (drawn only from the front), or of a flat sheet seen
+    /// from both sides (`two_sided`). Lit by the view's headlight.
+    Solid {
+        points: Vec<DVec3>,
+        two_sided: bool,
+    },
+    /// LS-06 Point: a small dot a constant size on screen.
+    Dot(DVec3),
 }
 
 /// `n` lines round an ellipse of half-sizes `a` (local X) and `b` (Y) at
@@ -619,23 +648,54 @@ fn fill_shapes(points: Vec<Pos2>, color: Color32, stroke: Stroke) -> Vec<egui::S
         .collect()
 }
 
-/// Paint a glyph's world-space `marks` in `color` (lines with `stroke`),
-/// as `draw_locators` does for cameras, lights and locators.
+/// How `paint_marks` colours one item's glyph.
+pub(crate) struct MarkLook {
+    /// Lines and fills (the selection colour while selected).
+    pub(crate) color: Color32,
+    pub(crate) stroke: Stroke,
+    /// Selected items keep every line in `color` (LS-07), so axis lines
+    /// lose their axis colours.
+    pub(crate) selected: bool,
+    /// The view's forward direction, for lighting solid faces.
+    pub(crate) forward: DVec3,
+}
+
+/// LS-06 Point: the dot's radius in points (LS-Q1: "a pixel or so" in the
+/// reference; 2 points stays visible on high-density screens).
+pub(crate) const LOCATOR_DOT_RADIUS: f32 = 2.0;
+/// Solid locator faces: the light every face gets, and the share that
+/// follows how squarely a face looks at the view (a headlight). Chosen by
+/// eye so a box's three visible faces read as three tones.
+const SOLID_AMBIENT: f32 = 0.35;
+const SOLID_DIFFUSE: f32 = 0.65;
+
+/// Paint a glyph's world-space `marks` as `look` says, as
+/// `draw_locators` does for cameras, lights and locators.
 fn paint_marks(
     painter: &egui::Painter,
     projector: &crate::camera::Projector,
     marks: Vec<Mark>,
-    color: Color32,
-    stroke: Stroke,
+    look: &MarkLook,
 ) {
+    let (color, stroke) = (look.color, look.stroke);
     let project = |a: DVec3, b: DVec3| match (projector.project(a), projector.project(b)) {
         (Some((a, _)), Some((b, _))) => Some([a, b]),
         _ => None,
     };
+    let axes = theme::viewport::grid_axes();
     for mark in marks {
         match mark {
             Mark::Line([a, b]) => {
                 if let Some(seg) = project(a, b) {
+                    painter.line_segment(seg, stroke);
+                }
+            }
+            Mark::Axis([a, b], axis) => {
+                if let Some(seg) = project(a, b) {
+                    let mut stroke = stroke;
+                    if !look.selected {
+                        stroke.color = axes[axis.min(2)];
+                    }
                     painter.line_segment(seg, stroke);
                 }
             }
@@ -653,8 +713,64 @@ fn paint_marks(
                     painter.extend(fill_shapes(points, color, stroke));
                 }
             }
+            Mark::Solid { points, two_sided } => {
+                if let Some(shape) = solid_face(projector, &points, two_sided, look) {
+                    painter.add(shape);
+                }
+            }
+            Mark::Dot(p) => {
+                if let Some((c, _)) = projector.project(p) {
+                    painter.circle_filled(c, LOCATOR_DOT_RADIUS, color);
+                }
+            }
         }
     }
+}
+
+/// One solid locator face on screen, lit, or `None` when it faces away
+/// (a closed shape's back) or isn't in front of the view.
+fn solid_face(
+    projector: &crate::camera::Projector,
+    points: &[DVec3],
+    two_sided: bool,
+    look: &MarkLook,
+) -> Option<egui::Shape> {
+    if points.len() < 3 {
+        return None;
+    }
+    let screen: Vec<Pos2> = points
+        .iter()
+        .map(|&p| projector.project(p).map(|p| p.0))
+        .collect::<Option<_>>()?;
+    // Screen Y points down, so a face turned to the view winds clockwise
+    // there: a negative shoelace sum.
+    let twice_area: f32 = (0..screen.len())
+        .map(|k| {
+            let (a, b) = (screen[k], screen[(k + 1) % screen.len()]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    if !twice_area.is_finite() || twice_area.abs() < 1e-3 || (!two_sided && twice_area > 0.0) {
+        return None;
+    }
+    let normal = points
+        .windows(3)
+        .map(|w| (w[1] - w[0]).cross(w[2] - w[0]))
+        .find(|n| n.length_squared() > 1e-24)?
+        .normalize();
+    let facing = normal.dot(look.forward).abs() as f32;
+    let base = if look.selected {
+        look.color
+    } else {
+        theme::viewport::solid()
+    };
+    let light = SOLID_AMBIENT + SOLID_DIFFUSE * facing;
+    let lit = Color32::from_rgb(
+        (f32::from(base.r()) * light).min(255.0) as u8,
+        (f32::from(base.g()) * light).min(255.0) as u8,
+        (f32::from(base.b()) * light).min(255.0) as u8,
+    );
+    Some(egui::Shape::convex_polygon(screen, lit, Stroke::NONE))
 }
 
 /// The camera glyph (CL-13): a movie-camera body with two reels and a lens
@@ -1111,14 +1227,8 @@ impl Operandi {
                 }
                 marks
             }
-            _ if item.is_group_locator() => {
-                let world = scene.world_matrix(item.id).ok()?;
-                // A constant size on screen, like a camera at Display
-                // Size 0 (GL-10).
-                let at = world.transform_point3(DVec3::ZERO);
-                let mpp = self.camera.metres_per_pixel(at, r)?;
-                group_locator_marks(world, mpp * defaults::GROUP_LOCATOR_GLYPH_POINTS * grow)
-            }
+            // GL-10 / LS-05 / LS-06: Display Size and Shape.
+            _ if item.has_locator_shape() => self.locator_shape_marks(item, r, grow)?,
             _ => return None,
         })
     }
@@ -1285,7 +1395,13 @@ impl Operandi {
                     color
                 };
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
-            paint_marks(painter, &projector, marks, color, stroke);
+            let look = MarkLook {
+                color,
+                stroke,
+                selected,
+                forward: self.camera.basis().3,
+            };
+            paint_marks(painter, &projector, marks, &look);
         }
     }
 
@@ -1331,7 +1447,7 @@ impl Operandi {
             let (seg, dotted) = match mark {
                 Mark::Line(seg) => (seg, false),
                 Mark::Dotted(seg) => (seg, true),
-                Mark::Fill(_) => continue,
+                _ => continue,
             };
             if let (Some((a, _)), Some((b, _))) =
                 (projector.project(seg[0]), projector.project(seg[1]))

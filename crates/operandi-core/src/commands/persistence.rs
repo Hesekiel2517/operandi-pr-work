@@ -19,7 +19,18 @@ const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = KIT_MATERIAL_VERSION;
+const CURRENT_VERSION: u32 = LOCATOR_SHAPE_VERSION;
+/// Version 90: plain Locators (`LocatorKind::Plain`) and locator Display
+/// Size / Shape settings (`ItemCommon::locator_shape`, locator_shape.rs,
+/// LS-08). A v89 build would refuse both; a scene with neither keeps its
+/// older number.
+const LOCATOR_SHAPE_VERSION: u32 = 90;
+fn has_v90_locator_shapes(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.is_plain_locator() || i.common.locator_shape.is_some())
+}
 /// Version 89: kit materials in the Shader Tree (`LayerExtras::kit`,
 /// kit_materials.rs). A v88 build would refuse the unknown field; a scene
 /// with none keeps its older number.
@@ -853,7 +864,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v89_kit_material(scene) {
+    if has_v90_locator_shapes(scene) {
+        LOCATOR_SHAPE_VERSION
+    } else if has_v89_kit_material(scene) {
         KIT_MATERIAL_VERSION
     } else if has_v88_lxo_kept(scene) {
         LXO_KEPT_VERSION
@@ -1392,6 +1405,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < LOCATOR_SHAPE_VERSION && has_v90_locator_shapes(&doc.scene) {
+        return Err("Locators and locator shapes require native version 90".into());
     }
     if doc.version < LXO_KEPT_VERSION && has_v88_lxo_kept(&doc.scene) {
         return Err("Records kept from an LXO import require native version 88".into());

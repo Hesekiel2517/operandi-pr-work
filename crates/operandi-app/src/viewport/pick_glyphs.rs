@@ -33,11 +33,14 @@ impl Operandi {
             let mut nearest = f32::INFINITY;
             for mark in &marks {
                 let d = match mark {
-                    Mark::Line([a, b]) | Mark::Dotted([a, b]) => match (project(*a), project(*b)) {
-                        (Some(a), Some(b)) => crate::input::segment_distance(p, a, b),
-                        _ => continue,
-                    },
-                    Mark::Fill(points) => {
+                    Mark::Line([a, b]) | Mark::Dotted([a, b]) | Mark::Axis([a, b], _) => {
+                        match (project(*a), project(*b)) {
+                            (Some(a), Some(b)) => crate::input::segment_distance(p, a, b),
+                            _ => continue,
+                        }
+                    }
+                    // LS-07: a solid locator face picks from inside it.
+                    Mark::Fill(points) | Mark::Solid { points, .. } => {
                         let Some(shape) = points
                             .iter()
                             .map(|&q| project(q))
@@ -51,6 +54,10 @@ impl Operandi {
                             continue;
                         }
                     }
+                    Mark::Dot(q) => match project(*q) {
+                        Some(q) => q.distance(p),
+                        None => continue,
+                    },
                 };
                 nearest = nearest.min(d);
             }

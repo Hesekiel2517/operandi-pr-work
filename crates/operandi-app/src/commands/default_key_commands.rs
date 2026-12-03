@@ -173,10 +173,11 @@ pub(crate) fn register(r: &mut Commands) {
     });
     on(r, &["unparent"], |a, _| a.unparent_selected(false));
     on(r, &["unparent in place"], |a, _| a.unparent_selected(true));
-    // GL-02: Group Locator is Operandi's locator.
+    // LS-01: Add Locator makes a plain Locator (it made a Group Locator
+    // before Operandi had one).
     on(r, &["add locator"], |a, _| {
         a.run(Command::AddItem(
-            operandi_core::item_list::AddItemKind::GroupLocator,
+            operandi_core::item_list::AddItemKind::Locator,
         ))
     });
     on(r, &["select item channels"], |a, _| {

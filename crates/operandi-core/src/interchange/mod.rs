@@ -878,7 +878,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     let locators: Vec<u64> = model
         .items
         .iter()
-        .filter(|i| i.is_group_locator())
+        .filter(|i| i.is_transform_locator())
         .map(|i| i.id)
         .collect();
     if !locators.is_empty() {
@@ -898,9 +898,9 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
                 })?;
             }
         }
-        model.items.retain(|i| !i.is_group_locator());
+        model.items.retain(|i| !i.is_transform_locator());
         notes.push(format!(
-            "{} Group Locator(s) not exported; their children keep their places",
+            "{} Group Locator(s) and Locator(s) not exported; their children keep their places",
             locators.len()
         ));
     }

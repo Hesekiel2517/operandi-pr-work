@@ -21,6 +21,8 @@ pub enum AddItemKind {
     Light(LightKind),
     /// GL-02.
     GroupLocator,
+    /// LS-01: a plain Locator.
+    Locator,
     /// ENV §6 Create Environment. It goes to the end of the scene's items
     /// (not after the selected item), so it is the newest and tops the
     /// Shader Tree's Environments section (ENVIRONMENT-PLACEMENT §3.5).
@@ -40,11 +42,12 @@ pub enum AddItemKind {
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 18] = [
+    pub const ALL: [AddItemKind; 19] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
         AddItemKind::GroupLocator,
+        AddItemKind::Locator,
         AddItemKind::Mesh,
         AddItemKind::Light(LightKind::Area),
         AddItemKind::Light(LightKind::Cylinder),
@@ -68,6 +71,7 @@ impl AddItemKind {
             AddItemKind::Backdrop => "Backdrop Item",
             AddItemKind::Light(kind) => kind.item_name(),
             AddItemKind::GroupLocator => crate::locator::GROUP_LOCATOR_NAME,
+            AddItemKind::Locator => crate::locator::LOCATOR_NAME,
             AddItemKind::Environment => crate::environment::ENVIRONMENT_NAME,
             AddItemKind::Volume => crate::volume::VOLUME_NAME,
             AddItemKind::Splats => crate::splat_item::SPLATS_NAME,
@@ -92,6 +96,8 @@ impl AddItemKind {
             AddItemKind::Light(LightKind::Dome) => "light.dome",
             // Provisional (GL-Q2).
             AddItemKind::GroupLocator => "locator.group",
+            // LS-01: the script type name.
+            AddItemKind::Locator => "locator",
             AddItemKind::Environment => "environment",
             // Provisional (VDB-Q1).
             AddItemKind::Volume => "volume.vdb",

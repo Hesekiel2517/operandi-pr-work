@@ -457,6 +457,8 @@ mod light_properties_tier3;
 mod light_type_convert;
 #[path = "local_tunnel_rings.rs"]
 mod local_tunnel_rings;
+#[path = "locator_shapes.rs"]
+mod locator_shapes;
 #[path = "lock_hide.rs"]
 mod lock_hide;
 #[path = "loop_ngon_rim.rs"]

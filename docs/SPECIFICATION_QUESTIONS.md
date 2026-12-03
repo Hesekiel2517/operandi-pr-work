@@ -10835,3 +10835,13 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
   and change nothing; Loop Slice's is listed as display-only and Smooth Slip
   UVs waits for the shared Slip UVs (PR #434). Polygon Reduction Legacy Mode
   stays out (decided Q-RD-03).
+
+## Locator shapes (#148, spec locator-shapes-2026-12-03 LS-01..08, branch locator-shapes)
+
+- **LS-Q1** Circle segments and the Point dot weren't measured. Built: 48-segment circles, a 2-point dot. *Provisional.*
+- **LS-Q2** The settings are plain item settings (undoable, saved, scriptable with `item.channel`), not keyable channels yet.
+- **LS-Q3** Solid fill colour: the viewport's Solid colour, lit by a headlight; the selection colour while selected. *Provisional.*
+- **LS-Q4** Group Locator's default drawing: LS-05 describes a Locator's axis cross. Built: a Group Locator keeps its GL-10 corner brackets, a cube Display Size across above 0, a constant size on screen at 0. Does a Group Locator draw the axis cross instead?
+- **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
+- **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
+- **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
