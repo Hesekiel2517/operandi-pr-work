@@ -12,11 +12,13 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <map>
 #include <string>
 #include <thread>
+#include <tuple>
 
 #include "device/device.h"
 #include "scene/attribute.h"
@@ -3406,22 +3408,121 @@ void sync_scene(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_co
  * on the CPU instead of failing every time. */
 std::atomic<bool> gpu_failed{false};
 
-/* The GPU when asked for, present and not failed, otherwise the CPU. */
+/* What ranks one graphics card above another. Cycles' DeviceInfo has no
+ * size or "built in" flag, so these come from the driver's own attribute
+ * list (Device::device_capabilities). */
+struct GpuTraits {
+  /* NVIDIA streaming multiprocessors / AMD compute units: the card's size. */
+  int compute_units = 0;
+  /* Built into the processor (an AMD APU, say), so often slower than it. */
+  bool integrated = false;
+};
+
+/* Driver ("CUDA" or "HIP") and device number -> its traits. */
+using GpuTraitsMap = std::map<std::pair<std::string, int>, GpuTraits>;
+
+/* Reads Device::device_capabilities' text. Each driver has a section
+ * ("CUDA device capabilities:"), each device in it a "\t<name>" line in
+ * device-number order, then "\t\t<attribute>\t\t\t<value>" lines. Anything
+ * it doesn't recognise is skipped, so a changed layout only loses the
+ * ranking (Auto then falls back to the drivers' own order). */
+GpuTraitsMap parse_gpu_traits(const std::string &text)
+{
+  GpuTraitsMap traits;
+  std::string driver;
+  int num = -1;
+  size_t start = 0;
+  while (start <= text.size()) {
+    size_t end = text.find('\n', start);
+    if (end == std::string::npos) {
+      end = text.size();
+    }
+    const std::string line = text.substr(start, end - start);
+    start = end + 1;
+    if (line.rfind("CUDA device capabilities", 0) == 0) {
+      driver = "CUDA";
+      num = -1;
+    }
+    else if (line.rfind("HIP device capabilities", 0) == 0) {
+      driver = "HIP";
+      num = -1;
+    }
+    else if (!driver.empty() && line.size() > 1 && line[0] == '\t' && line[1] != '\t') {
+      num++;
+    }
+    else if (!driver.empty() && num >= 0 && line.rfind("\t\t", 0) == 0) {
+      const size_t tab = line.find('\t', 2);
+      if (tab == std::string::npos) {
+        continue;
+      }
+      const std::string attribute = line.substr(2, tab - 2);
+      const int value = std::atoi(line.c_str() + line.find_last_of('\t') + 1);
+      GpuTraits &t = traits[{driver, num}];
+      if (attribute == "CU_DEVICE_ATTRIBUTE_INTEGRATED" ||
+          attribute == "hipDeviceAttributeIntegrated")
+      {
+        t.integrated = value != 0;
+      }
+      else if (attribute == "CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT" ||
+               attribute == "hipDeviceAttributeMultiprocessorCount")
+      {
+        t.compute_units = value;
+      }
+    }
+  }
+  return traits;
+}
+
+/* The traits of every CUDA and HIP card, read once per run (the cards
+ * don't change while Operandi runs). Metal lists one GPU, so it needs none. */
+const GpuTraitsMap &gpu_traits()
+{
+  static const GpuTraitsMap traits = parse_gpu_traits(
+      Device::device_capabilities(DEVICE_MASK_CUDA | DEVICE_MASK_HIP));
+  return traits;
+}
+
+GpuTraits traits_of(const DeviceInfo &gpu)
+{
+  /* OptiX runs on a CUDA card and keeps its CUDA device number. */
+  const char *driver = gpu.type == DEVICE_HIP ? "HIP" : "CUDA";
+  const auto found = gpu_traits().find({driver, gpu.num});
+  return found == gpu_traits().end() ? GpuTraits() : found->second;
+}
+
+/* True when `a` should render rather than `b`: a card of its own before a
+ * built-in one, then OptiX (an NVIDIA RTX card's ray tracing cores), then
+ * the bigger card, then one that isn't also driving a display. Ties keep
+ * the drivers' order (CUDA lists the fastest first). */
+bool better_gpu(const DeviceInfo &a, const DeviceInfo &b)
+{
+  const GpuTraits ta = traits_of(a), tb = traits_of(b);
+  const auto rank = [](const DeviceInfo &d, const GpuTraits &t) {
+    return std::make_tuple(!t.integrated, d.type == DEVICE_OPTIX, t.compute_units, !d.display_device);
+  };
+  return rank(a, ta) > rank(b, tb);
+}
+
+/* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card
+ * that is present, allowed and hasn't failed this run, otherwise the CPU. */
 DeviceInfo pick_device(const OcSettings &s)
 {
-  if (s.use_gpu && !gpu_failed) {
+  if (s.use_gpu != OC_DEVICE_CPU && !gpu_failed) {
     const vector<DeviceInfo> gpus = Device::available_devices(DEVICE_MASK_METAL | DEVICE_MASK_CUDA |
                                                               DEVICE_MASK_OPTIX | DEVICE_MASK_HIP |
                                                               DEVICE_MASK_ONEAPI);
-    /* An NVIDIA RTX card is listed twice, as CUDA and as OptiX; OptiX uses
-     * its ray tracing cores, so it wins. */
+    const DeviceInfo *best = nullptr;
     for (const DeviceInfo &gpu : gpus) {
-      if (gpu.type == DEVICE_OPTIX) {
-        return gpu;
+      /* Auto leaves built-in cards to the CPU; Graphics Card takes them. */
+      if (s.use_gpu == OC_DEVICE_AUTO && traits_of(gpu).integrated) {
+        continue;
+      }
+      if (best == nullptr || better_gpu(gpu, *best)) {
+        best = &gpu;
       }
     }
-    if (!gpus.empty()) {
-      return gpus.front();
+    if (best != nullptr) {
+      return *best;
     }
   }
   const vector<DeviceInfo> cpus = Device::available_devices(DEVICE_MASK_CPU);
