@@ -93,7 +93,7 @@ impl Scene {
         Ok(())
     }
 
-    /// Rename several items at once (#447, IM-Q1 answered): the first of
+    /// Rename several items at once (#447, provisional): the first of
     /// `items` gets `name`, the others "name (2)", "name (3)", ... like
     /// Duplicate's copies, skipping names other items already use, so
     /// every renamed item stays tellable apart. One item just takes `name`.
