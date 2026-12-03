@@ -26,6 +26,14 @@
 | **Mode** | **Auto**, **Thick** or **Shift**. |
 | **UV Map** | Which UV map gets the side UVs. |
 
+## Shifting sideways
+
+When the shift moves a corner of the new polygons exactly onto one of the
+selected polygons' own points (for example a polygon moved sideways by its
+own width), Extrude reuses that point instead of making a second one in the
+same place. Side polygons that would end up flat, or lying on top of another
+polygon, are left out, so the result has no zero-area polygons.
+
 ## Related
 
 - [Polygon tab](index.md)

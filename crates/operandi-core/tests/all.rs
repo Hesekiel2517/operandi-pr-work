@@ -299,6 +299,8 @@ mod expand_selection_ops;
 #[cfg(operandi_specs)]
 #[path = "extrude_clean_spec.rs"]
 mod extrude_clean_spec;
+#[path = "extrude_landed_points.rs"]
+mod extrude_landed_points;
 #[path = "eye_hides_children.rs"]
 mod eye_hides_children;
 #[path = "falloff.rs"]

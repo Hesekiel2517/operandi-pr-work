@@ -563,14 +563,17 @@ const EXPECTED: &[(&str, &str)] = &[
         "EBC-O-E3-06-one-chamfer",
         "geometry: 19/10 points/polygons, expected 19/12",
     ),
-    // PE-O-02 not built: a sideways shift should reuse the points it lands on.
+    // Known, intentional difference (BF-Q1, Jason 2026-12-03): a sideways
+    // shift reuses the points it lands on, as the reference does, but the
+    // side walls that fold flat (or cover another polygon) go, where the
+    // reference keeps them and puts three polygons on one edge.
     (
         "PE-O-E1-nonplanar-shiftX",
-        "geometry: 8/6 points/polygons, expected 7/6",
+        "geometry: 7/5 points/polygons, expected 7/6",
     ),
     (
         "PE-O-E5-moved-item",
-        "geometry: 8/6 points/polygons, expected 6/6",
+        "geometry: 6/2 points/polygons, expected 6/6",
     ),
     // Q-EX-03 (decided 2026-11-05): border edges get a proper ridge, not
     // the reference's open sliver and notch; EE07 has the same border

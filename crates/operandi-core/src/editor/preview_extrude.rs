@@ -100,7 +100,6 @@ impl Editor {
                 tolerance,
             );
         }
-        let topology_changed = result.mesh != *item.mesh;
         let source_ids = live
             .identity_base
             .as_ref()
@@ -116,22 +115,40 @@ impl Editor {
                 source_ids.transported(&item.mesh, &result.mesh, &result.correspondence, next)
             })?
         };
-        self.identities
-            .current
-            .meshes
-            .insert(item.id, ids.clone().into());
+        // The cache holds the unwelded result's identities: the weld below
+        // depends on positions, which change every frame of a drag.
         self.session.live.as_mut().unwrap().identity_preview =
-            Some((result.correspondence.clone(), ids));
-        scene.active_mut().unwrap().mesh = result.mesh.into();
+            Some((result.correspondence.clone(), ids.clone()));
+        // BF-Q1: new points that landed on the selection's own points merge
+        // into them, and the side walls that fold flat go.
+        let mut caps = result.caps;
+        let mut moved_caps = result.moved_caps;
+        let mut left_out = plan.left_out;
+        let (mesh, ids) = match crate::polygons::extrude_weld::weld_landed_points(
+            &result.mesh,
+            &result.correspondence,
+        ) {
+            Some(w) => {
+                let welded_ids = self
+                    .identities
+                    .with_ids(|next| ids.reduced(&result.mesh, &w.mesh, &w.plan, next))?;
+                caps = w.remap(&caps);
+                moved_caps = w.remap(&moved_caps);
+                left_out = w.remap(&left_out);
+                (w.mesh, welded_ids)
+            }
+            None => (result.mesh, ids),
+        };
+        let topology_changed = mesh != *item.mesh;
+        self.identities.current.meshes.insert(item.id, ids.into());
+        scene.active_mut().unwrap().mesh = mesh.into();
         // While the tool is live the moving caps stay selected (a
         // continuation extrudes them again); Apply, and Drop
         // (`select_extrude_caps`), select both caps (PE-M-03).
         // Polygons a falloff left out stay selected (FAL-O-F2-01-w0).
-        let mut moved_caps = result.moved_caps;
-        moved_caps.extend_from_slice(&plan.left_out);
+        moved_caps.extend_from_slice(&left_out);
         scene.selection.faces = if apply {
-            let mut caps = result.caps;
-            caps.extend_from_slice(&plan.left_out);
+            caps.extend_from_slice(&left_out);
             caps
         } else {
             moved_caps.clone()
