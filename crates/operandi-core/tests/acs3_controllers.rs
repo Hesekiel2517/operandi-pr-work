@@ -43,8 +43,11 @@ fn built() -> Editor {
 /// arm, forearm, hand, 15 finger segments, thigh, shin, foot, toes).
 /// Plus the IK controllers and helpers of acs3_ik.rs (13 a side), the
 /// stretch controllers of acs3_stretch.rs (2 a side, 5 centre) and the
-/// panels of acs3_panels.rs (7 a side, 2 centre).
-const CONTROLLERS: usize = 59 + 26 + 9 + 16;
+/// panels of acs3_panels.rs (7 a side, 2 centre). Leftovers batch 1: 8
+/// stretch controllers a side (shoulder, hand, 5 fingers, eyeball), the
+/// jaw's, and the Head and Base panels. Batch 2: head, eyes and 2
+/// shoulder targets (3 each), the EyesController and Eyes and Shoulder panels.
+const CONTROLLERS: usize = 59 + 26 + 9 + 16 + 19 + 16;
 
 #[test]
 fn build_makes_fk_controllers_that_the_joints_follow() {
@@ -69,11 +72,9 @@ fn build_makes_fk_controllers_that_the_joints_follow() {
         // Root on the ground; the spine's Lower and Upper drive no joint
         // (acs3_spline_spine.rs tests them).
         // The IK, stretch and panel controllers (acs3_ik.rs,
-        // acs3_stretch.rs, acs3_panels.rs) drive no joint either.
+        // acs3_stretch.rs, acs3_panels.rs, acs3_aim.rs) drive no joint either.
         if ["root.C.main", "spine.C.lower", "spine.C.upper"].contains(&p.role.as_str())
-            || acs3_ik::is_ik_role(&p.role)
-            || acs3_stretch::is_role(&p.role)
-            || acs3_panels::is_role(&p.role)
+            || acs3_controllers::built_elsewhere(&p.role)
         {
             continue;
         }

@@ -1299,9 +1299,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `limb` (string): arm.L, arm.R, leg.L or leg.R (default the limb of the selected controller).
   - `to` (string): ik, fk or toggle (default toggle).
   - `match` (boolean): Match the pose before switching (default true).
-- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, IKStretching, SoftIK (legs), Thigh/Shin/Arm/Forearm AutoTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount. Neck and fingers: IndControllersVisible.
+- **`operandi.acs.panelSet`** — Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-  - `panel` (string, required): The panel: its part (leg.L, arm.R, spine, neck, thumb.L ...), its role (leg.L.panel) or its id.
+  - `panel` (string, required): The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id.
   - `channel` (string, required): The channel's name (IKStretching).
   - `value` (string, required): The value: a number (0..1 for amounts), or true/false for IndControllersVisible.
 - **`operandi.acs.animSpace`** — Set a controller's Animation Space, one undo step made in Setup. Dynamic adds a Space Switcher whose spaces are World and Default (the controller's parent), on Default, so nothing moves; Fixed removes the switcher and its keys. Build Skeleton makes the IK hands, reverse feet and pole vectors Dynamic.

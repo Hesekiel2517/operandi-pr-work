@@ -77,22 +77,45 @@ Each part that can squash and stretch has a **Stretch** controller, a flat cylin
 - **Neck_Stretch (Ctrl)** lengthens the neck; **Head_Stretch (Ctrl)** scales the head.
 - **Spine_HipsStretch (Ctrl)** and **Spine_ChestStretch (Ctrl)** scale the hips and the chest.
 - **Root_Stretch (Ctrl)**, on the floor at the Root, scales the whole character from the floor.
+- **Left.Shoulder_Stretch (Ctrl)** lengthens the collarbone (the arm moves out with it) and thins or thickens it; each finger's **Stretch** does the same for that finger.
+- **Left.Arm_HandStretch (Ctrl)**, **Jaw_Stretch (Ctrl)** and **Left.Eyeball_Stretch (Ctrl)** scale the hand, the jaw and an eyeball.
 
 Use the Scale tool on a Stretch controller in the Animate context. The scale keys like any channel.
 
 ## Panels
 
-A **Panel** controller holds a part's settings as sliders in **Properties**. Select it in the viewport (a small ring beside each hip, a box above each shoulder, a ring behind the chest and the neck, a tiny ring above each finger) and change its channels; each change is one undo step and keys with Auto Key.
+A **Panel** controller holds a part's settings as sliders in **Properties**. Select it in the viewport (a small ring beside each hip, a box above each shoulder, a ring behind the chest, the neck and the head, a small ring above the eyes and above each shoulder, a tiny ring above each finger, and the Base panel's ring on the floor beside the Root) and change its channels; each change is one undo step and keys with Auto Key.
 
 | Panel | Channel | What it does | Default |
 |---|---|---|---|
-| Leg, Arm | **IK/FK Blend** | 1 is IK, 0 is FK; values between mix the two. **Switch IK/FK** sets it. | Legs 1, arms 0 |
+| Leg, Arm | **IK/FK Blend** | 1 is IK, 0 is FK. **Switch IK/FK** sets it. | Legs 1, arms 0 |
+| Leg, Arm | **Auto Stepped Blending** | At 1 the limb stays FK until IK/FK Blend reaches 1, so a blend keyed between 0 and 1 snaps instead of mixing. Set it to 0 to mix the two. | 1 |
 | Leg, Arm | **IK Stretching** | How far the limb stretches to reach an IK goal beyond its length. | 0 |
-| Leg | **Soft IK** | Eases the leg in as it nears straight, so it doesn't snap. | 0 |
+| Leg, Arm | **Soft IK** | Eases the limb in as it nears straight, so it doesn't snap. | 0 |
 | Leg, Arm | **Thigh / Shin / Upper Arm / Forearm Auto Twist** | How much of the limb's twist the twist joints share out (0 turns it off). | 1 |
 | Leg, Arm | **… Minimum Twist**, **… Maximum Twist** | The share of the twist at the start of the bone and at its last twist joint. The thigh and upper arm twist from the hip or shoulder; the shin and forearm take the foot's or hand's twist. | 0 and 1 (shin 0.5) |
+| Leg, Arm | **Thigh / Shin / Upper Arm / Forearm Manual Twist** | An extra twist, in degrees, shared out along the bone the same way. | 0° |
 | Spine | **Stretch Amount** | Lets the spine grow or shrink to follow Spine_Upper instead of keeping its length. | 0 |
+| Leg, Arm, Spine, Neck, Head, Eyes, fingers | **Isolate Orientation** | At 1 the part keeps its own turn when the body above it turns: an arm stays level while the chest twists, the head keeps looking ahead while the neck bends. It still moves with the body. | 0 |
+| Head, Eyes | **Targeting** | At 1 the head (or the eyes) looks at its target instead of following its FK controller. | 0 |
+| Head, Eyes | **Stepped Blending** | At 1 the part stays FK until Targeting reaches 1, so a keyed blend snaps instead of mixing. | 0 |
+| Head | **Pin To Target** | Slides the head so its tip sits on the target. | 0 |
+| Head | **Stretch Amount** | Lets the head grow along its length to reach the target. | 0 |
+| Shoulder | **Targeting** | At 1 the shoulder aims at its target, and the arm comes with it. | 0 |
+| Shoulder | **Pin To Target** | Slides the shoulder so its tip sits on the target. | 0 |
+| Shoulder | **Auto Stretch Amount** | Lets the shoulder grow to reach its target, so the arm's root lands on it. | 0 |
 | Neck, fingers | **Show Controllers** | Turn off to hide that neck's or finger's own controllers. | On |
+| Base | **Cycle Mode** | Kept for ACS3 compatibility; nothing in the Biped uses it yet. | Off |
+
+## Head, eye and shoulder targets
+
+The head, the eyes and each shoulder can look at a target instead of following their FK controller.
+
+- **Head_TargetMain (Ctrl)**, the flat square in front of the face, is the head's target. Move it anywhere and, with the Head panel's **Targeting** at 1, the head turns to look at it. Turn its child **Head_TargetBank (Ctrl)** about its forward axis to roll the head without changing where it looks. **Head_AimUpVector (Ctrl)**, above the head, sets which way is up.
+- **EyesController_FKMain (Ctrl)**, the small pyramid in front of the eyes, turns both eyeballs together; each eyeball's own controller still turns that eye on top. **EyesController_TargetMain (Ctrl)** is the eyes' target: with the Eyes panel's **Targeting** at 1, the eyes look at it wherever it goes.
+- **Left.Shoulder_Target (Ctrl)** and its right twin sit at the end of each collarbone. With the Shoulder panel's **Targeting** at 1, the shoulder aims at it and the arm comes along. **Shoulder_UpVector (Ctrl)** sets the shoulder's up direction and **Shoulder_Extra (Ctrl)** rolls it.
+
+The head's targets ride with the neck, the eyes' with the head and each shoulder's with the chest, so they come along when the body moves. Targeting starts at 0, so a new rig behaves as plain FK until you turn it on.
 
 ## Spline spine
 
@@ -105,7 +128,7 @@ The spine works the ACS3 way: two big boxes drive it.
 
 The parts that make the spine bend (its outputs and the points it aims at) are hidden in every context. Changing **Vertebrae** or moving the spine guides and building again rebuilds the spine to match.
 
-The shoulders are plain FK for now. With the Spine panel's **Stretch Amount** up, the vertebrae spread out (or close up) to follow Spine_Upper wherever it goes.
+With the Spine panel's **Stretch Amount** up, the vertebrae spread out (or close up) to follow Spine_Upper wherever it goes.
 
 ## Binding
 
