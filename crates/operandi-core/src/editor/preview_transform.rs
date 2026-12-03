@@ -152,7 +152,7 @@ impl Editor {
                     let w = falloff.as_ref().map_or(1., |f| {
                         f.weight_at_mirrored(
                             world.transform_point3(sample),
-                            sample,
+                            crate::falloff::own_space(world).transform_point3(sample),
                             i,
                             target.partner.unwrap_or(i),
                             prepared.inputs(),

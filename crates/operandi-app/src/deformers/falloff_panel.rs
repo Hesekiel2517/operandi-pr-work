@@ -337,7 +337,7 @@ fn world_check(i: usize) -> tf::Field<FalloffP> {
             _ => {}
         },
     )
-    .tip("On: positions and weights are in world space, so touching meshes deform as one. Off: each mesh uses its own space, so copies deform alike")
+    .tip("On: positions and weights are in world space, so touching meshes deform as one. Off: each mesh uses its own axes and scale, measured where the mesh sits")
 }
 
 /// FO-05: the next press in the view draws this falloff.

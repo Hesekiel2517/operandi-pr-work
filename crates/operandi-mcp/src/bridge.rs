@@ -1858,8 +1858,12 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
         Some("percent") => false,
         Some("distance") => true,
         Some(_) => return Err("slide interpolation is percent or distance".into()),
-        // Only a distance given: Distance interpolation.
-        None => get("distance").is_some() && get("percent").is_none(),
+        // BF-05: the reset Interpolation is Percent; a Distance given
+        // without Distance interpolation changes nothing
+        // (ES-O-ES-grid-loop-dist). Vertex Slide keeps reading a lone
+        // distance as Distance interpolation.
+        None if tool == Tool::VertexSlide => get("distance").is_some() && get("percent").is_none(),
+        None => false,
     };
     p.edge_slide_distance = by_distance;
     let amount = if by_distance { "distance" } else { "percent" };
@@ -1910,8 +1914,8 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
 
 /// Edge Slide's own `slide` options (SL-04/SL-05): mode (radial or
 /// linear), direction [x, y, z] and use_handle_vector (Linear only), merge
-/// (Radial always merges, so false is refused there; Linear never merges),
-/// duplicate and segments.
+/// (Radial always merges, so false is ignored there, BF-06; Linear never
+/// merges), duplicate and segments.
 fn edge_slide_options(p: &mut operandi_core::Parameters, o: &Map<String, Value>) -> Result<()> {
     let get = |k: &str| o.get(k).filter(|v| !v.is_null());
     let flag = |k: &str| get(k).map(boolean).transpose();
@@ -1941,9 +1945,9 @@ fn edge_slide_options(p: &mut operandi_core::Parameters, o: &Map<String, Value>)
             "Slide's direction and use_handle_vector only apply when mode is linear".into(),
         );
     }
-    if flag("merge")? == Some(false) && !x.linear {
-        return Err("Edge Slide's Merge off only applies when mode is linear".into());
-    }
+    // BF-06 (ES-O-ES-percent1.0-merge0): Merge off in Radial is a setting
+    // that doesn't apply there; the slide still runs, merging.
+    flag("merge")?;
     if let Some(on) = flag("duplicate")? {
         x.duplicate = on;
     }

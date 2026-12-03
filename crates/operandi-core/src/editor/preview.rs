@@ -253,7 +253,7 @@ impl Editor {
                 }
                 None => field.weight_at_local(
                     world.transform_point3(centre),
-                    centre,
+                    crate::falloff::own_space(world).transform_point3(centre),
                     0,
                     Default::default(),
                 ),
