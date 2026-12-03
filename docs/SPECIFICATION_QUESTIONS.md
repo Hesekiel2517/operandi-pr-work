@@ -10777,3 +10777,10 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 ## Items list menu on several items (#447, branch items-menu-multi-select)
 
 - **IM-Q1 Rename… on several items.** Built: the row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. Does the reference give them all the same name instead? `item.name` from scripts still renames only the current item. *Provisional.*
+
+## Behaviour-check fixes (spec behaviour-fixes-2026-12-03, parity batch 7, branch behaviour-fixes-7)
+
+- **BF-Q2 Use World Transforms off on a turned or scaled item (BF-02).** Built: the item's position counts, its rotation and scale don't (only translation was measured). *Provisional.*
+- **BF-Q3 Negative Axis Slice Offset (BF-08).** A positive Offset counts modulo the spacing, measured from the min side (quad_numX1_off25). A negative one still wraps round the box's length as Jason's hands-on check found; no negative case is recorded. *Provisional.*
+- **BF-Q4 TH11 (BF-07).** Thicken with its Thicken box off already drops the original polygons (17/12) in core, through the editor (Thicken tool, configure then apply) and through the test bridge (`tool_run` Thicken with `thicken: false`). The 18/16 in the check is likely the check passing the box some other way. What does the check send?
+- **BF-Q5 Missing data (BF-09, BF-10).** `grid2_sds_method_crease` isn't in the specs repo. The repo's `grid_unsub_partial` records the reference refusing (`"error": true`), while BF-10 says it rebuilds. Both need the newer recordings pushed.

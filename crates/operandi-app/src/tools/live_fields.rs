@@ -1598,19 +1598,30 @@ impl Operandi {
     }
 }
 
-/// Edge Slide's amount row: Percent, or Distance with Distance
-/// interpolation.
+/// Edge Slide's Percent and Distance rows. Both are always shown; the one
+/// Interpolation doesn't use is greyed at 0 and ignored (UIC-117, BF-05:
+/// a Distance typed in Percent mode moves nothing).
 fn edge_slide_amounts(p: &Parameters, f: &mut Form) {
-    if p.edge_slide_distance {
-        f.field(dist(
+    let by_distance = p.edge_slide_distance;
+    let percent = if by_distance {
+        plain("shift", "Percent", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Percent")
+    } else {
+        plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v)
+    };
+    let distance = if by_distance {
+        dist(
             "edge_slide_distance",
             "Distance",
             |p| p.shift,
             |p, v| p.shift = v,
-        ));
+        )
     } else {
-        f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
-    }
+        dist("edge_slide_distance", "Distance", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Distance")
+    };
+    f.field(percent);
+    f.field(distance);
 }
 
 /// Edge Slide and Vertex Slide's Interpolation: switching resets the

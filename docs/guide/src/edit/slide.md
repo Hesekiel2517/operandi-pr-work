@@ -28,6 +28,9 @@ still follow their own edges, and Linear never merges points.
 
 | Property | What it does | Default |
 |---|---|---|
+| **Interpolation** | **Percent** slides a share of each edge; **Distance** slides a set length. Switching sets the amount back to 0. | Percent |
+| **Percent** | Percent interpolation: how far along each edge (1 is all the way). Greyed with Distance interpolation. | 0 |
+| **Distance** | Distance interpolation: how far, in metres. Greyed with Percent interpolation, where it does nothing. | 0 m |
 | **Mode** | Edges only. **Radial** picks the side from the mesh's origin; **Linear** picks it from **Direction**. | Radial |
 | **Direction** | Linear only. The direction that picks each point's side. Linear slides nothing while it is 0, 0, 0. | 0, 0, 0 |
 | **Use Handle Vector** | Linear only. Kept with the tool's settings; it doesn't change the slide yet. | Off |
