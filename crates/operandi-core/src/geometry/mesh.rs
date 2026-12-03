@@ -382,18 +382,73 @@ impl Mesh {
             // A contiguous corner-edge buffer avoids tree nodes/allocations during
             // repeated enumeration. Sorting preserves the canonical public order
             // used by selection indices; coincident positions never merge IDs.
-            let mut edges = Vec::with_capacity(self.faces.iter().map(|f| f.vertices.len()).sum());
-            for fi in 0..self.faces.len() {
-                for (a, b) in self.element_spans(fi) {
-                    edges.push((a.min(b), a.max(b)));
-                }
+            // Filled and sorted on every core for a big mesh: a scan's first
+            // command waited seconds on this sort.
+            let mut edges = self.fill_per_face(
+                (0, 0),
+                |fi| self.element_spans(fi).count(),
+                |fi, out| {
+                    for (slot, (a, b)) in out.iter_mut().zip(self.element_spans(fi)) {
+                        *slot = (a.min(b), a.max(b));
+                    }
+                },
+            );
+            if self.faces.len() >= PARALLEL_VALIDATE {
+                use rayon::prelude::*;
+                edges.par_sort_unstable();
+            } else {
+                edges.sort_unstable();
             }
-            edges.sort_unstable();
             edges.dedup();
             edges
         })
         .as_ref()
         .clone()
+    }
+    /// A list with `len(polygon)` entries per polygon, in polygon order,
+    /// each polygon's written by `fill`. A big mesh fills it on every core,
+    /// each block of polygons straight into its stretch of the list (a
+    /// parallel collect kept the list twice over while joining it).
+    pub(crate) fn fill_per_face<T: Copy + Send + Sync>(
+        &self,
+        blank: T,
+        len: impl Fn(usize) -> usize + Sync,
+        fill: impl Fn(usize, &mut [T]) + Sync,
+    ) -> Vec<T> {
+        use rayon::prelude::*;
+        /// Polygons one thread fills at a time.
+        const BLOCK: usize = 1 << 16;
+        let fill_block = |faces: std::ops::Range<usize>, mut out: &mut [T]| {
+            for fi in faces {
+                let (here, rest) = out.split_at_mut(len(fi));
+                fill(fi, here);
+                out = rest;
+            }
+        };
+        if self.faces.len() < PARALLEL_VALIDATE {
+            let mut list = vec![blank; (0..self.faces.len()).map(&len).sum()];
+            fill_block(0..self.faces.len(), &mut list);
+            return list;
+        }
+        let block = |b: usize| b * BLOCK..((b + 1) * BLOCK).min(self.faces.len());
+        let blocks = self.faces.len().div_ceil(BLOCK);
+        let sizes: Vec<usize> = (0..blocks)
+            .into_par_iter()
+            .map(|b| block(b).map(&len).sum())
+            .collect();
+        let mut list = vec![blank; sizes.iter().sum()];
+        let mut stretches = Vec::with_capacity(blocks);
+        let mut rest = list.as_mut_slice();
+        for &size in &sizes {
+            let (stretch, after) = rest.split_at_mut(size);
+            stretches.push(stretch);
+            rest = after;
+        }
+        stretches
+            .into_par_iter()
+            .enumerate()
+            .for_each(|(b, stretch)| fill_block(block(b), stretch));
+        list
     }
     pub fn normal(&self, face: usize) -> DVec3 {
         if self.is_polyline(face) {
@@ -510,60 +565,96 @@ impl Mesh {
     }
     /// Edges used by more than two polygons, or twice in the same direction,
     /// keyed "a:b" with each use as [polygon, from, to] in polygon order.
-    /// `edge_uses`' unsorted list, filled on every core straight into its
-    /// place: each block of polygons gets its stretch of the list (a
-    /// parallel collect kept the list twice over while joining it).
-    fn edge_uses_in_parallel(&self) -> Vec<((u32, u32), [u32; 3])> {
-        use rayon::prelude::*;
-        /// Polygons one thread fills at a time.
-        const BLOCK: usize = 1 << 16;
-        let uses_in = |b: usize| {
-            let start = b * BLOCK;
-            (start..(start + BLOCK).min(self.faces.len()))
-                .filter(|&fi| !self.is_polyline(fi))
-                .map(|fi| self.faces[fi].vertices.len())
-                .sum::<usize>()
-        };
-        let blocks = self.faces.len().div_ceil(BLOCK);
-        let sizes: Vec<usize> = (0..blocks).into_par_iter().map(uses_in).collect();
-        let mut edges = vec![((0u32, 0u32), [0u32; 3]); sizes.iter().sum()];
-        let mut stretches = Vec::with_capacity(blocks);
-        let mut rest = edges.as_mut_slice();
-        for &size in &sizes {
-            let (stretch, after) = rest.split_at_mut(size);
-            stretches.push(stretch);
-            rest = after;
-        }
-        stretches
-            .into_par_iter()
-            .enumerate()
-            .for_each(|(b, stretch)| {
-                let start = b * BLOCK;
-                let faces = start..(start + BLOCK).min(self.faces.len());
-                let uses =
-                    faces.flat_map(|fi| face_edge_uses(fi, &self.faces[fi], self.is_polyline(fi)));
-                for (slot, edge) in stretch.iter_mut().zip(uses) {
-                    *slot = edge;
-                }
-            });
-        edges
-    }
     pub(crate) fn edge_uses(&self) -> crate::topology_cache::EdgeUses {
-        // Edge uses as a flat list, sorted below: the same groups (in face
-        // order within each edge) as a sorted map, much faster on big meshes.
-        // Stable, so uses of one edge stay in face order; on every core for
-        // a big mesh (most of importing a scan's time went here), the list
-        // too.
-        let mut edges: Vec<((u32, u32), [u32; 3])>;
+        match self.exceptional_edges() {
+            Some(exceptional) if exceptional.is_empty() => BTreeMap::new(),
+            Some(exceptional) => self.uses_of(&exceptional),
+            None => self.edge_uses_by_list(),
+        }
+    }
+    /// The edges `edge_uses` lists, found by sorting one 8-byte key per
+    /// polygon side (low point, high point, direction) on every core for a
+    /// big mesh: most of importing a scan's time went into sorting the
+    /// full uses. `None` when a point number is too big for the key.
+    fn exceptional_edges(&self) -> Option<BTreeSet<(u32, u32)>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        /// The low point takes the key's top 31 bits.
+        const LOW_POINT_LIMIT: u32 = 1 << 31;
+        let too_big = AtomicBool::new(false);
+        let mut keys = self.fill_per_face(
+            0u64,
+            |fi| {
+                if self.is_polyline(fi) {
+                    0
+                } else {
+                    self.faces[fi].vertices.len()
+                }
+            },
+            |fi, out| {
+                let uses = face_edge_uses(fi, &self.faces[fi], self.is_polyline(fi));
+                for (slot, ((low, high), [_, from, _])) in out.iter_mut().zip(uses) {
+                    if low >= LOW_POINT_LIMIT {
+                        too_big.store(true, Ordering::Relaxed);
+                    }
+                    let backwards = u64::from(from != low);
+                    *slot = (u64::from(low) << 33) | (u64::from(high) << 1) | backwards;
+                }
+            },
+        );
+        if too_big.into_inner() {
+            return None;
+        }
         if self.faces.len() >= PARALLEL_VALIDATE {
             use rayon::prelude::*;
-            edges = self.edge_uses_in_parallel();
-            edges.par_sort_by_key(|e| e.0);
+            keys.par_sort_unstable();
         } else {
-            edges = (self.faces.iter().enumerate())
-                .flat_map(|(fi, f)| face_edge_uses(fi, f, self.is_polyline(fi)))
-                .collect();
-            edges.sort_by_key(|e| e.0);
+            keys.sort_unstable();
+        }
+        let mut exceptional = BTreeSet::new();
+        for group in keys.chunk_by(|x, y| x >> 1 == y >> 1) {
+            if group.len() > 2 || (group.len() == 2 && group[0] == group[1]) {
+                let key = group[0] >> 1;
+                exceptional.insert(((key >> 32) as u32, key as u32));
+            }
+        }
+        Some(exceptional)
+    }
+    /// Every use of the `exceptional` edges, keyed as `edge_uses` keys them.
+    fn uses_of(&self, exceptional: &BTreeSet<(u32, u32)>) -> crate::topology_cache::EdgeUses {
+        let mut uses: BTreeMap<(u32, u32), Vec<[u32; 3]>> = BTreeMap::new();
+        for (fi, f) in self.faces.iter().enumerate() {
+            for (edge, used) in face_edge_uses(fi, f, self.is_polyline(fi)) {
+                if exceptional.contains(&edge) {
+                    uses.entry(edge).or_default().push(used);
+                }
+            }
+        }
+        (uses.into_iter())
+            .map(|((a, b), list)| (format!("{a}:{b}"), list))
+            .collect()
+    }
+    /// `edge_uses` for a mesh whose point numbers don't fit the sort key:
+    /// every use, sorted (stable, so each edge's uses stay in polygon order).
+    fn edge_uses_by_list(&self) -> crate::topology_cache::EdgeUses {
+        let mut edges = self.fill_per_face(
+            ((0u32, 0u32), [0u32; 3]),
+            |fi| {
+                if self.is_polyline(fi) {
+                    0
+                } else {
+                    self.faces[fi].vertices.len()
+                }
+            },
+            |fi, out| {
+                let uses = face_edge_uses(fi, &self.faces[fi], self.is_polyline(fi));
+                for (slot, edge) in out.iter_mut().zip(uses) {
+                    *slot = edge;
+                }
+            },
+        );
+        {
+            use rayon::prelude::*;
+            edges.par_sort_by_key(|e| e.0);
         }
         let mut exceptions = BTreeMap::new();
         for group in edges.chunk_by(|x, y| x.0 == y.0) {
@@ -1051,5 +1142,39 @@ mod points_moved_tests {
         let mut m = fresh.clone();
         m.vertices[6].z = 0.5;
         assert!(!m.prove_points_moved(&fresh));
+    }
+
+    /// The fast `edge_uses` (sorted keys, then only the odd edges' uses)
+    /// and the edge list give what sorting every use gives, on a small
+    /// mesh and on one big enough to fill and sort on every core.
+    #[test]
+    fn sorted_keys_find_the_same_edge_uses_and_edges() {
+        for n in [6, 200] {
+            let mut mesh = grid(n);
+            let quad = |vertices: Vec<u32>| Face {
+                vertices,
+                uv: None,
+                material: String::new(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            };
+            // A third polygon on the edge 0-1, one running the same way as
+            // its first user, and a flipped copy of the last quad.
+            mesh.faces.push(quad(vec![1, 0, n + 3]));
+            mesh.faces.push(quad(vec![n + 1, n + 2, n + 3]));
+            let last = mesh.faces[(n * n - 1) as usize].vertices.clone();
+            mesh.faces.push(quad(last.into_iter().rev().collect()));
+            let fast = mesh.edge_uses();
+            assert_eq!(fast, mesh.edge_uses_by_list());
+            assert!(fast.len() >= 3, "n = {n}: {fast:?}");
+            let mut edges: Vec<(u32, u32)> = (0..mesh.faces.len())
+                .flat_map(|fi| mesh.element_spans(fi).collect::<Vec<_>>())
+                .map(|(a, b)| (a.min(b), a.max(b)))
+                .collect();
+            edges.sort_unstable();
+            edges.dedup();
+            assert_eq!(mesh.edges(), edges);
+        }
     }
 }
