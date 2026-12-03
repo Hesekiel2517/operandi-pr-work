@@ -1802,11 +1802,12 @@ fn bridge_schema() -> Value {
 /// `tool_run`'s `slide` schema (its own function: one json! macro would
 /// pass the recursion limit).
 fn slide_schema() -> Value {
-    json!({"type": "object", "description": "edge.slide / vert.slide options over the Reset values: interpolation (percent, default, or distance; only distance given means distance), percent (fraction of each rail; Radial: positive toward the side nearer the mesh's origin), distance (metres), stop (Stop Negative Slide), loop (Loop Slide, default true; Vertex Slide: stay within the edge), merge (Vertex Slide; Edge Slide Radial always merges so false is refused, Linear never merges), preserve_curvature, tension (1 = 100 %), slip_uvs, face_handle. Edge Slide only: mode (radial, default, or linear), direction [x, y, z] and use_handle_vector (linear only; direction picks each point's side), duplicate (slide a copy, leaving the edges), segments (extra rows with duplicate). reverse false is accepted; true isn't built and is refused. Edges slide in the order they were picked (select keeps pick order).", "additionalProperties": false, "properties": {
+    json!({"type": "object", "description": "edge.slide / vert.slide options over the Reset values: interpolation (percent, default, or distance; only distance given means distance), percent (fraction of each rail; Radial: positive toward the side nearer the mesh's origin), distance (metres), stop (Stop Negative Slide), loop (Loop Slide, default true; Vertex Slide: stay within the edge), merge (Vertex Slide; Edge Slide Radial always merges so false is refused, Linear never merges), preserve_curvature, tension (1 = 100 %), slip_uvs, face_handle, snapping and handle_line_size (stored; no effect on a typed slide). Edge Slide only: inset, reverse_inset and keep_aspect (refused away from 0/false/true: they need a profile preset), relax and projection (refused away from 0/false: only when sliding in a UV map), mode (radial, default, or linear), direction [x, y, z] and use_handle_vector (linear only; direction picks each point's side), duplicate (slide a copy, leaving the edges), segments (extra rows with duplicate). reverse false is accepted; true isn't built and is refused. Edges slide in the order they were picked (select keeps pick order).", "additionalProperties": false, "properties": {
         "interpolation": {"enum": ["percent", "distance"]}, "percent": {"type": "number"}, "distance": {"type": "number"},
         "stop": {"type": "boolean"}, "loop": {"type": "boolean"}, "merge": {"type": "boolean"},
         "preserve_curvature": {"type": "boolean"}, "tension": {"type": "number"}, "slip_uvs": {"type": "boolean"},
-        "mode": {"enum": ["radial", "linear"]}, "reverse": {"type": "boolean"}, "duplicate": {"type": "boolean"}, "face_handle": {"type": "boolean"},
+        "mode": {"enum": ["radial", "linear"]}, "reverse": {"type": "boolean"},
+        "snapping": {"type": "boolean"}, "handle_line_size": {"type": "number"}, "inset": {"type": "number"}, "reverse_inset": {"type": "boolean"}, "keep_aspect": {"type": "boolean"}, "relax": {"type": "number"}, "projection": {"type": "boolean"}, "duplicate": {"type": "boolean"}, "face_handle": {"type": "boolean"},
         "direction": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "use_handle_vector": {"type": "boolean"}, "segments": {"type": "integer", "minimum": 0}
     }})
 }
@@ -1815,7 +1816,14 @@ fn slide_schema() -> Value {
 /// over the Slide tool's Reset values (ES-D-01). Options Operandi's Slide
 /// doesn't have yet are refused unless given at their default.
 fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Result<()> {
-    const KEYS: [&str; 16] = [
+    const KEYS: [&str; 23] = [
+        "handle_line_size",
+        "inset",
+        "keep_aspect",
+        "projection",
+        "relax",
+        "reverse_inset",
+        "snapping",
         "interpolation",
         "percent",
         "distance",
@@ -1884,6 +1892,7 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
     if let Some(on) = flag("face_handle")? {
         p.vertex_slide_face_handle = on;
     }
+    slide_batch5_options(tool, p, o)?;
     if tool == Tool::VertexSlide {
         if let Some(on) = flag("merge")? {
             p.vertex_slide_merge = on;
@@ -1904,6 +1913,53 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
     }
     if flag("reverse")? == Some(true) {
         return Err("Slide's reverse option isn't built yet".into());
+    }
+    Ok(())
+}
+
+/// The slide/slice parity options (batch 5): snapping and
+/// handle_line_size are stored (SL-03, both slides); Edge Slide's profile
+/// options inset, reverse_inset and keep_aspect are refused away from
+/// their defaults with the reference's reasons (SL-01, no profiles yet),
+/// and relax and projection likewise, since a scripted slide is a 3D one
+/// (SL-02: only when sliding in a UV map).
+fn slide_batch5_options(
+    tool: Tool,
+    p: &mut operandi_core::Parameters,
+    o: &Map<String, Value>,
+) -> Result<()> {
+    let get = |k: &str| o.get(k).filter(|v| !v.is_null());
+    let flag = |k: &str| get(k).map(boolean).transpose();
+    if let Some(on) = flag("snapping")? {
+        p.slide_extras.snapping = on;
+    }
+    if let Some(x) = get("handle_line_size") {
+        p.slide_extras.handle_line_size = num(x)?;
+    }
+    let edge_only = [
+        "inset",
+        "reverse_inset",
+        "keep_aspect",
+        "relax",
+        "projection",
+    ];
+    if tool == Tool::VertexSlide {
+        if let Some(key) = edge_only.iter().find(|k| get(k).is_some()) {
+            return Err(format!("Vertex Slide has no {key} option"));
+        }
+        return Ok(());
+    }
+    let profile = "This option only applies when a profile preset is selected.";
+    if get("inset").map(num).transpose()?.is_some_and(|x| x != 0.) {
+        return Err("Edge Slide inset: This option only applies when a profile preset is selected and Keep Aspect is turned off.".into());
+    }
+    if flag("reverse_inset")? == Some(true) || flag("keep_aspect")? == Some(false) {
+        return Err(format!("Edge Slide reverse_inset/keep_aspect: {profile}"));
+    }
+    if get("relax").map(num).transpose()?.is_some_and(|x| x != 0.)
+        || flag("projection")? == Some(true)
+    {
+        return Err("Edge Slide relax/projection: only when sliding in a UV map".into());
     }
     Ok(())
 }

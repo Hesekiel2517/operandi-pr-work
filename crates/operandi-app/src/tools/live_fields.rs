@@ -605,6 +605,10 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         )
         .tip("Slid points take new UVs so the texture stays still (every UV map)"),
     );
+    if edges {
+        crate::tools::edge_slide_panel::edge_slide_handle_rows(f);
+        crate::tools::edge_slide_panel::edge_slide_uv_rows(p, f);
+    }
 }
 
 impl Operandi {

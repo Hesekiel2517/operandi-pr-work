@@ -10727,6 +10727,13 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance.
 - **SL-Q05 Loop Slide on edges.** Now a plain checkbox; the measured edge slides came out the same with it off, so it changes nothing on edges (Vertex Slide keeps its ±100 % meaning).
 
+## Slide and Slice parity options (spec slide-slice-parity-2026-12-03 SL-01..05, branch slide-slice-parity, provisional)
+
+- **SSP-Q01 Polygon Slice, where a cut stops inside a polygon (SL-04).** The measured 12/6 result means the end points belong to no polygon, so they're added as lone points; an edge crossing inside the line's reach on such a polygon isn't added (unmeasured). A cut drawn in a view keeps using the view's work plane and sets Axis to that axis (X/Y/Z); only typed cuts and Axis/Vector edits use Axis. The old PS-Q1 reading (a partly covered polygon was cut whole) is replaced.
+- **SSP-Q02 Edge Slide Relax and Projection (SL-02).** Greyed in 3D ("Only when sliding in a UV map"); live and stored in a UV slide but they change nothing yet: what they do to the slid UVs is on the hands-on list. Snapping (drag only) and Handle Line Size (the handle has no line to thicken yet) are stored only (SL-03).
+- **SSP-Q03 Edge Slice Count, Current Position, Distance 1/2, Direction (SL-05).** The spec suggested greyed rows "Not measured yet"; UIC-117 leaves unbuilt options out of the panel, so they're kept as unbuilt records instead. Showing them greyed would be a bible deviation (Jason's call).
+- **SSP-Q04 Edge Slide profile options (SL-01).** Inset, Reverse Direction, Reverse Inset and Keep Aspect are real greyed rows at their defaults with the reference's messages (greyed by another setting, so UIC-117 keeps them), and the test bridge refuses non-default values with the same reasons.
+
 ## Pen options (spec pen-curves-2026-12-02 PC-10..13, branch pen-options)
 
 - **PC-Q8 U/V Direction across a wall.** Measured only on one 3-segment line: v ran 0 to 1/3 at Offset 0.1 and 0.3. Built: v = 0 on the wall's right side and 1 / (segments of the line) on its left; every point of a rounded corner takes its path point's u. *Provisional.*

@@ -5302,3 +5302,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Edge Bevel: even rounds where a chain bends onto a diagonal (branch edge-bevel-chain-bends)
 
 - A tester's Y-shaped outline bunched its rows where the bevel turned from a cube edge onto an inset's diagonal. Now EB-CB-01..03: rows in the face's plane, even quarter circle, rails the full Inset along the unselected edges. Both measured chain-bend cases and all six fold cases match to six decimals. Provisional: EBC-Q-CB1 (edges shorter than the Inset).
+
+## 2026-12-03 — Slide and Slice parity options (branch slide-slice-parity)
+
+- Spec slide-slice-parity-2026-12-03 SL-01..05. Edge Slide: Inset, Reverse Direction, Reverse Inset and Keep Aspect greyed at their defaults with the reference's profile messages; Relax and Projection greyed in 3D, stored in a UV slide (no effect yet, SSP-Q02); Snapping, Face Handle and Handle Line Size stored. Polygon Slice: Axis (X/Y/Z/Custom, default Y) and Vector; the plane contains the axis and Infinite off measures the line as seen down it, so a polygon the line stops inside only gains lone end points (all five measured box cases match, `polygon_slice_axis.rs`; SSP-Q01). Edge Slice's Count/Current Position/Distance/Direction kept as unbuilt records (SSP-Q03). Guide: edit/slide.md, edit/slice-tools.md.
