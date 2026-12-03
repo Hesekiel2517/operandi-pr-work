@@ -108,6 +108,10 @@ impl Operandi {
         }
         let spec = spec(self.editor.scene.selection.mode);
         let rows = self.item_rows();
+        // #447: a cancelled or finished rename forgets its targets.
+        if self.rename_item.is_none() && self.items_tree.rename.is_none() {
+            self.item_list.rename_many.clear();
+        }
         if let Some(id) = self.rename_item.take() {
             let here = self.scenes.active_tab().id;
             let name = self.name.clone();
@@ -570,6 +574,13 @@ impl Operandi {
                 if let ItemKey::Item(s, id) = key
                     && s == here
                 {
+                    // #447: Rename… on a multi-selection renames them all.
+                    let many = std::mem::take(&mut self.item_list.rename_many);
+                    if many.len() > 1 && many.contains(&id) {
+                        self.name = name.clone();
+                        self.run(Command::RenameItems { items: many, name });
+                        return None;
+                    }
                     self.run(Command::SelectItem(Some(id)));
                     self.name = name.clone();
                     self.rename_active(name);
@@ -1109,13 +1120,21 @@ impl Operandi {
             }
         });
     }
+    /// #447: the order a multi-item Rename… names `items` in: the edited
+    /// row `clicked` takes the typed name, the others the numbered ones in
+    /// item list order.
+    pub(crate) fn rename_order(&self, mut items: Vec<u64>, clicked: u64) -> Vec<u64> {
+        let scene = &self.editor.scene;
+        items.sort_by_key(|id| (*id != clicked, scene.item_index(*id)));
+        items
+    }
     /// The right-click menu of one of the current scene's items.
     fn item_row_menu(&mut self, ui: &mut Ui, id: u64) {
         let Some(item) = self.editor.scene.item(id).cloned() else {
             return;
         };
         self.menu_owned_input = true;
-        self.parent_menu(ui, item.id, item.parent);
+        self.parent_menu(ui, item.id);
         // Note 10: every selected item when the clicked one is selected.
         if self.editor.session.live.is_none()
             && let Some(color) = crate::editor_color_ui::submenu(ui, item.common.editor_color)
@@ -1145,13 +1164,24 @@ impl Operandi {
             });
             ui.close();
         }
+        // #447: Delete Item and Rename… take every selected item when the
+        // clicked one is selected (as Lock above), else just the clicked one.
         if ui.gated(None, Button::new("Delete Item")).clicked() {
-            self.run(Command::SelectItem(Some(item.id)));
+            if !self.editor.scene.selected_items().contains(&item.id) {
+                self.run(Command::SelectItem(Some(item.id)));
+            }
+            // An item row's Delete Item deletes items, never a picked
+            // mesh operation row (#162 is the Delete key's case).
+            self.rig_row = None;
             self.request_delete();
             ui.close();
         }
         if ui.gated(None, Button::new("Rename…")).clicked() {
-            self.run(Command::SelectItem(Some(item.id)));
+            let targets = self.menu_targets(item.id);
+            if targets.len() == 1 {
+                self.run(Command::SelectItem(Some(item.id)));
+            }
+            self.item_list.rename_many = self.rename_order(targets, item.id);
             self.name = item.name.clone();
             self.rename_item = Some(item.id);
             ui.close();
@@ -1742,3 +1772,7 @@ mod rig_tests;
 #[cfg(test)]
 #[path = "item_list_meshop_tests.rs"]
 mod item_list_meshop_tests;
+
+#[cfg(test)]
+#[path = "item_menu_many_tests.rs"]
+mod item_menu_many_tests;

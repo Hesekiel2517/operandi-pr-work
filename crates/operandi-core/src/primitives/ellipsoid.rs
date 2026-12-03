@@ -25,7 +25,18 @@ pub struct EllipsoidParameters {
     /// shape_falloff.rs); the weights come from the tool falloff or the
     /// op's own copy.
     pub falloff: crate::ShapeFalloff,
+    /// Which side of the work plane a drawn ellipsoid grows to (LO-02).
+    /// Provisional: no effect on typed creation, as measured; stored only.
+    pub flip_plane: bool,
+    /// Hole Size (LO-03): measured with no effect on the plain ellipsoid
+    /// (1, 2 and 4 gave the same points and polygons). Stored only;
+    /// provisional, it may belong to a shape mode Operandi doesn't have.
+    pub hole_size: f64,
 }
+
+/// Hole Size after a reset (LO-03).
+pub const DEFAULT_HOLE_SIZE: f64 = 2.;
+
 impl Default for EllipsoidParameters {
     /// Observed EA-001 Reset, not a globally reset factory-profile claim.
     fn default() -> Self {
@@ -44,6 +55,8 @@ impl Default for EllipsoidParameters {
             selected_uv_map: None,
             symmetry_axis: None,
             falloff: crate::ShapeFalloff::default(),
+            flip_plane: false,
+            hole_size: DEFAULT_HOLE_SIZE,
         }
     }
 }
@@ -89,6 +102,7 @@ impl EllipsoidParameters {
             || !self.bulge_top.is_finite()
             || !self.bulge_side.is_finite()
             || !self.gaps.is_finite()
+            || !self.hole_size.is_finite()
             || (self.position.abs() + self.radius.abs()).max_element() > 1e9
             || self.radius.abs().max_element() > 1e8
         {

@@ -249,3 +249,24 @@ fn jitter_starts_at_seed_137() {
     assert_eq!(params(&e).jitter.seed, JITTER_TOOL_SEED);
     assert_eq!(JITTER_TOOL_SEED, 137);
 }
+
+#[test]
+fn slip_follows_smooth_too() {
+    // LO-06: Smooth offers the shared Slip UVs. The centre point of an
+    // uneven grid (columns at 0, 1, 3) smooths to the right, into the
+    // polygon where u runs 0.5..1 over x 1..3.
+    let smooth = |slip: bool| {
+        let mut e = editor(grid([0., 1., 3.], [0., 0.5, 1.]), vec![4]);
+        e.dispatch(Command::Activate(Tool::Smooth)).unwrap();
+        let mut p = params(&e);
+        p.slip_uvs = slip;
+        e.dispatch(Command::Preview(p)).unwrap();
+        e.dispatch(Command::Drop).unwrap();
+        mesh(&e)
+    };
+    let m = smooth(true);
+    let at = m.vertices[4];
+    assert!(at.x > 1. + 1e-3, "the centre moved right: {at}");
+    assert_centre_uv(&m, DVec2::new(0.5 + (at.x - 1.) / 4., at.y / 2.));
+    assert_centre_uv(&smooth(false), DVec2::new(0.5, 0.5));
+}
