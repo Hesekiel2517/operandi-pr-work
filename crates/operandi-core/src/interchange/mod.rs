@@ -396,7 +396,7 @@ pub fn import(path: &Path) -> Result<Imported> {
     import_with(path, &UsdImportOptions::default())
 }
 
-pub use import_steps::{CANCELED, Steps};
+pub use import_steps::{CANCELED, Progress, Steps};
 
 /// [`import`], with `usd` as a USD file's import options.
 pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
