@@ -111,7 +111,9 @@ fn landed_targets(result: &Mesh, correspondence: &EditCorrespondence) -> Option<
         let hit = candidates[start..]
             .iter()
             .take_while(|&&c| at(c).x <= p.x + tolerance)
-            .find(|&&c| at(c).distance(p) <= tolerance);
+            // A point that didn't move (a zero extent, or a falloff weight
+            // of zero) sits on its own source point: that is no landing.
+            .find(|&&c| c != correspondence.vertex_sources[v] && at(c).distance(p) <= tolerance);
         if let Some(&c) = hit {
             target[v] = c;
             landed = true;
