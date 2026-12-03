@@ -1,0 +1,45 @@
+# Tells the website to rebuild operandi3d.org/whats-new/ after every push to
+# main (a merge or a merge train landing), so the page doesn't wait for the
+# website's hourly timer, which GitHub often skips.
+#
+# It sends an "operandi-main" dispatch to operandi3d/website, whose
+# whats-new.yml workflow listens for it. It reuses the WEBSITE_DEPLOY_TOKEN
+# secret that guide.yml already needs ("Contents: Read and write" on
+# operandi3d/website is enough to send a dispatch). Without that secret the
+# job says so and stops; nothing else depends on it.
+#
+# Runs on GitHub's Linux machine: a few seconds, no checkout.
+name: What's new ping
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A burst of merges needs one refresh, not one per merge.
+concurrency:
+  group: whats-new-ping
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  ping:
+    if: github.repository == 'operandi3d/operandi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask the website to refresh What's new
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::WEBSITE_DEPLOY_TOKEN is not set; What's new waits for its hourly refresh."
+            exit 0
+          fi
+          gh api -X POST repos/operandi3d/website/dispatches \
+            -f event_type=operandi-main \
+            -f "client_payload[sha]=$GITHUB_SHA"
+          echo "Asked the website to refresh What's new for ${GITHUB_SHA::8}."
