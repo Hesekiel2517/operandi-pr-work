@@ -1,5 +1,5 @@
 //! Right-button Action Center placement with a transform tool (UIC-320,
-//! RB-01..RB-11, Jason 2026-12-01; thanks to Christian, GitHub #191).
+//! RB-01..RB-11, Jason 2026-12-01; see GitHub #191).
 //!
 //! With Move, Rotate, Scale or Transform live, a right press in the 3D view
 //! places the Action Center the way a left press off the handle does
