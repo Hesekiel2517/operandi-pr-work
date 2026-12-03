@@ -5302,3 +5302,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Edge Bevel: even rounds where a chain bends onto a diagonal (branch edge-bevel-chain-bends)
 
 - A tester's Y-shaped outline bunched its rows where the bevel turned from a cube edge onto an inset's diagonal. Now EB-CB-01..03: rows in the face's plane, even quarter circle, rails the full Inset along the unselected edges. Both measured chain-bend cases and all six fold cases match to six decimals. Provisional: EBC-Q-CB1 (edges shorter than the Inset).
+
+## 2026-12-03 — Extrude Width starts at 0 (branch extrude-width-zero)
+
+- Vertex and Edge Extrude start at Width 0, as the reference after a reset (LO-05); the start Width of 2026-11-04 is gone. LO-Q1 open for Jason, since that start Width was his fix.

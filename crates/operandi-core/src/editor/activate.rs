@@ -486,21 +486,12 @@ impl Editor {
         } else {
             params
         };
-        // Edge and Vertex Extrude start with a Width, so dragging the Extrude
-        // arrow alone extrudes (Width 0 changes nothing). Provisional
-        // (EXW-Q01).
+        // Edge and Vertex Extrude start with Width 0, as the reference does
+        // after a reset (LO-05, LO-Q1): the tool does nothing until a Width
+        // is dragged or typed.
         let params = match t {
-            Tool::EdgeExtrude => Parameters {
-                inset: crate::edge_extrude_start_width(&item.mesh, &self.scene.selection.edges)
-                    .unwrap_or(0.),
-                ..params
-            },
-            Tool::VertexExtrude => Parameters {
-                inset: crate::vertex_extrude_start_width(
-                    &item.mesh,
-                    &self.scene.selection.vertices,
-                )
-                .unwrap_or(0.),
+            Tool::EdgeExtrude | Tool::VertexExtrude => Parameters {
+                inset: 0.,
                 ..params
             },
             _ => params,

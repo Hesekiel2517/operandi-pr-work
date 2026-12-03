@@ -301,9 +301,7 @@ pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,
 };
-pub use edge_extrude::{
-    edge_extrude_geometry, edge_extrude_start_width, edge_extrude_with, vertex_extrude_start_width,
-};
+pub use edge_extrude::{edge_extrude_geometry, edge_extrude_with};
 pub use edge_relax::edge_relax_geometry;
 pub use edge_slide::{
     SlideExtras, edge_slide_extra, edge_slide_geometry, edge_slide_weighted, edge_slide_with,

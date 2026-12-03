@@ -1321,6 +1321,10 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   Extrude, so the tool did nothing. *Provisional*: Width starts at a tenth
   of the shortest edge touching the selection (`START_WIDTH_SHARE`). Is the
   reference's start a fixed value, the last-used Width, or something else?
+  **Answered (leftovers-parity LO-05, 2026-12-03):** 0 after a reset. The
+  start Width is gone and both tools start at 0. LO-Q1 (open, Jason): the
+  start Width was Jason's fix of 2026-11-04, so this is its own branch
+  (extrude-width-zero) to keep or drop.
 - EXW-Q02 Edge Extend (ME-T03) on interior edges. Jason: it works with more
   than one neighbouring polygon. *Provisional*: the new strip is a fin wound
   like the first neighbour, and the edge ends up shared by three polygons.
@@ -2025,8 +2029,8 @@ open question.
   arguments are refused, never ignored.
 - **Q-NM-01** (new-mesh): the item list's New adds the mesh at the end of
   the list, with the selected item's parent.
-- **VTO-Q03** (vertex-tool-options): Vertex Extrude still starts with a
-  Width (EXW-Q01) though the recorded default is 0.
+- **VTO-Q03** (vertex-tool-options): Vertex Extrude starts at the recorded
+  Width 0 since LO-05 (2026-12-03, LO-Q1 open).
 
 ## Render button and Preview window (render-preview, 2026-11-05)
 
@@ -6614,8 +6618,8 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
   of the two does the reference keep?
 - **VXE-Q1 Vertex Extrude starting Width (open, Jason).** Spec v1.3 VX-E
   says Width starts at 0; Operandi starts it at a tenth of the shortest
-  edge (EXW-Q01) so dragging the Extrude arrow alone does something. Left
-  as is until Jason decides.
+  edge (EXW-Q01) so dragging the Extrude arrow alone does something.
+  Now 0, as measured (LO-05); LO-Q1 asks Jason to confirm.
 - **LXO-LEG-Q05** (2026-11-14, branch lxoxide-borrow) Format 4.x records
   Operandi meets but doesn't use are skipped with a named note instead of
   refusing the file: sub-scene/reference records (IASS, AANI, REFS, SUBS,

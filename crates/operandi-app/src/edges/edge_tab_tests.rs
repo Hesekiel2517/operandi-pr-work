@@ -767,9 +767,11 @@ fn edge_extrude_handle_drag_from_fresh_tool_extrudes() {
     );
     draw(&mut a, &ctx, size, vec![]);
     let r = a.viewport_rect;
-    // A fresh tool already has a Width, so the Extrude arrow alone extrudes
-    // (Width 0 refused every Extrude; Jason, 2026-11-04).
-    assert!(a.editor.session.live.as_ref().unwrap().params.inset > 0.);
+    // A fresh tool starts at Width 0, as the reference does after a reset
+    // (LO-05): the Extrude arrow does nothing until a Width is set.
+    assert_eq!(a.editor.session.live.as_ref().unwrap().params.inset, 0.);
+    a.fields.insert("inset".into(), "0.2 m".into());
+    assert!(a.confirm_fields(), "{}", a.status);
     let (_, start, end, label) = a.handles(r).into_iter().next().expect("Extrude handle");
     assert_eq!(label, "Extrude");
     let along = (end - start).normalized() * 40.;
@@ -805,7 +807,7 @@ fn edge_extrude_handle_drag_from_fresh_tool_extrudes() {
     assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
 }
 #[test]
-fn vertex_extrude_starts_with_a_width() {
+fn vertex_extrude_starts_at_width_zero() {
     let mut a = Operandi::empty();
     a.run(Command::NewMesh);
     a.editor.scene.active_mut().unwrap().mesh =
@@ -817,8 +819,9 @@ fn vertex_extrude_starts_with_a_width() {
     a.execute("tool.set vert.extrude on");
     let l = a.editor.session.live.as_ref().expect("Vertex Extrude live");
     assert_eq!(l.tool, Tool::VertexExtrude, "{}", a.status);
-    assert!((l.params.inset - 0.2).abs() < 1e-12, "{}", l.params.inset);
-    // Extrude alone now works without touching Width.
+    // LO-05: Width 0 after a reset, as the reference; type one to extrude.
+    assert_eq!(l.params.inset, 0., "{}", l.params.inset);
+    a.fields.insert("inset".into(), "0.2 m".into());
     a.fields.insert("shift".into(), "0.3 m".into());
     assert!(a.confirm_fields(), "{}", a.status);
     a.run(Command::Drop);
