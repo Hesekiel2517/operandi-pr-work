@@ -232,3 +232,9 @@ stack of boxes (body, two arms, two legs, head) is fine.
     own map. Set the left thigh to (none) and OK: the body binds, and the
     left thigh no longer bends it. Escape closes the dialog with no
     change.
+32. **Full-body retarget (leftovers batch 4).** Import a BVH walk whose
+    character is a different size from the rig, Auto Link, then Bake
+    Retargeting: scrub the walk; the rig's feet stay on the floor and
+    don't slide while the source's foot is planted. Undo, then
+    Shift+click Bake (turns only): the feet now float, sink or slide
+    where the proportions differ.

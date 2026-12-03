@@ -171,7 +171,7 @@ Retargeting moves motion from another skeleton (a BVH motion capture file, or an
 
 1. Import the motion with **File ▸ Import** (`.bvh` files come in as joints with a key on every frame; the scene takes the file's frame rate and range).
 2. Select the source skeleton's root joint and click **Initialize Retargeting** on the Rig tab. The rig's controllers link to the source joints by name; common motion capture names (`Hips`, `Spine2`, `LeftArm`, `RightUpLeg` and the like, with or without a `prefix:`) are recognized.
-3. Click **Bake Retargeting**. Every linked controller gets a key on every frame of the current range, so the rig follows the source. The arms and legs switch to FK first.
+3. Click **Bake Retargeting**. Every linked controller gets a key on every frame of the current range, so the rig follows the source. The arms and legs switch to FK first. Each controller takes its source joint's turn, then the arms and legs bend so the feet go where the source's feet go (scaled to the rig's size, so planted feet stay planted) and the hands reach as far as the source's do. That keeps the feet on the floor even when the source's legs are longer or shorter. Shift+click bakes the turns only.
 4. **Reduce Keys** removes baked keys the curves don't need.
 5. **Clean Up Retargeting** forgets the source and links; the keys stay. You can delete the source skeleton then.
 
