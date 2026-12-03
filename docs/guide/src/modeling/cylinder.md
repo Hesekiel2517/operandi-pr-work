@@ -48,12 +48,16 @@ size.
 | **Segments** | How many rows of polygons go from end to end. | 1 |
 | **Polygon Type** | The kind of polygons made. | Face |
 | **Top Cap**, **Bottom Cap** | How each end is closed: **None**, **Single Polygon**, **Quad Grid** or **Radial**. **Quad Grid** fills the end with a grid of quads, like the cone's base, so it subdivides cleanly; an odd number of **Sides** leaves one triangle. | Single Polygon |
+| **Bulge** | Makes the cross-section squarer (above 0) or pointier (below 0); every ring gets the same outline and the caps follow it. Points on the X/Z axes don't move, so a 4-sided cylinder doesn't change. From -1.5 up. | 0 |
 | **Axis** | The axis from end to end. | Y |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
 | **Handle Mode** | Side handles resize that side. | Resize |
 | **Min**, **Max** | The lowest and highest corner. | from Position and Radius |
 
-Rows in grey aren't available yet; they show their value only. They are **Edge Weight**, **Distortion Compensation**, **Gaps** and **Show Corner**.
+Rows in grey aren't available yet; they show their value only. They are **Edge Weight** and **Show Corner**.
 
 - **Reset Tool Attributes** puts **Sides** and **Segments** back to their
   starting values; later uses start from them too.

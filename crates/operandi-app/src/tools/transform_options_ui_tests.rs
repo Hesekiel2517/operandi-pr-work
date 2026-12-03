@@ -1,0 +1,131 @@
+//! Parity batch 4 transform rows in the live panel (spec
+//! transform-parity-2026-12-03 TX-01..TX-06).
+use crate::live_fields::{LiveFields, LiveP};
+use crate::tool_form::{Bind, Item, ToolFields};
+use crate::*;
+
+fn live(tool: Tool, mode: Mode) -> Operandi {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::CubeShape::default().mesh().unwrap().into();
+    a.run(Command::Mode(mode));
+    let s = &mut a.editor.scene.selection;
+    s.vertices = (0..8).collect();
+    s.faces = (0..6).collect();
+    a.activate(tool);
+    assert!(
+        a.editor.session.live.is_some(),
+        "{tool:?} {mode:?}: {}",
+        a.status
+    );
+    a
+}
+
+/// Each row by key: its label and greyed reason.
+fn rows(a: &Operandi) -> Vec<(String, String, Option<String>)> {
+    let p = LiveFields::params(a).unwrap();
+    LiveFields::form(a, &p)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Field(f) => Some((
+                f.row.key.clone(),
+                f.row.label.clone(),
+                f.disabled_tip.clone(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+fn row(a: &Operandi, key: &str) -> Option<Option<String>> {
+    rows(a).into_iter().find(|r| r.0 == key).map(|r| r.2)
+}
+fn toggle(a: &mut Operandi, key: &str) {
+    let mut p: LiveP = LiveFields::params(a).unwrap();
+    let form = LiveFields::form(a, &p);
+    let field = form
+        .fields()
+        .into_iter()
+        .find(|f| f.row.key == key)
+        .unwrap();
+    let Bind::Check { get, set } = &field.bind else {
+        panic!("{key} is a checkbox");
+    };
+    let on = get(&p);
+    set(&mut p, !on);
+    LiveFields::publish(a, p).unwrap();
+}
+
+#[test]
+fn transform_switches_sit_above_and_grey_the_rows_they_guard() {
+    let mut a = live(Tool::Transform, Mode::Vertex);
+    let keys: Vec<String> = rows(&a).into_iter().map(|r| r.0).collect();
+    let at = |k: &str| keys.iter().position(|x| x == k).unwrap();
+    assert!(at("transform_translate") < at("delta0"));
+    assert_eq!(row(&a, "delta0"), Some(None));
+    toggle(&mut a, "transform_translate");
+    let p = &a.editor.session.live.as_ref().unwrap().params;
+    assert!(!p.transform_parts.translate);
+    for k in ["delta0", "delta1", "delta2"] {
+        assert_eq!(
+            row(&a, k),
+            Some(Some("Turn on Translate first".into())),
+            "{k}"
+        );
+    }
+    assert_eq!(row(&a, "rotation_delta0"), Some(None));
+    toggle(&mut a, "transform_scale");
+    assert_eq!(
+        row(&a, "scale_delta2"),
+        Some(Some("Turn on Scale first".into()))
+    );
+}
+
+#[test]
+fn slip_uvs_and_negative_scale_show_in_component_modes() {
+    for tool in [
+        Tool::Move,
+        Tool::Rotate,
+        Tool::Scale,
+        Tool::Transform,
+        Tool::Jitter,
+    ] {
+        let a = live(tool, Mode::Vertex);
+        assert_eq!(row(&a, "slip_uvs"), Some(None), "{tool:?}");
+        assert!(
+            row(&a, "transform_morph").unwrap().is_some(),
+            "Morph is greyed"
+        );
+    }
+    let mut a = live(Tool::Scale, Mode::Polygon);
+    assert_eq!(row(&a, "negative_scale"), Some(None));
+    toggle(&mut a, "slip_uvs");
+    assert!(a.editor.session.live.as_ref().unwrap().params.slip_uvs);
+    let a = live(Tool::Move, Mode::Item);
+    assert_eq!(row(&a, "slip_uvs"), None, "no Slip UVs on items");
+}
+
+#[test]
+fn hands_on_rows_are_stored_and_greyed() {
+    let a = live(Tool::Transform, Mode::Vertex);
+    assert_eq!(
+        row(&a, "transform_pivot"),
+        Some(Some("Only applies to items".into()))
+    );
+    for key in [
+        "transform_haul",
+        "transform_absolute_handle",
+        "transform_normal_maps",
+    ] {
+        assert!(row(&a, key).unwrap().is_some(), "{key}");
+    }
+    let a = live(Tool::Transform, Mode::Item);
+    assert!(
+        row(&a, "transform_pivot")
+            .unwrap()
+            .is_some_and(|why| why.starts_with("Not measured yet"))
+    );
+    let a = live(Tool::Jitter, Mode::Vertex);
+    assert!(row(&a, "jitter_lock_stacked").unwrap().is_some());
+}
