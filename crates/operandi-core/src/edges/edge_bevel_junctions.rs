@@ -303,11 +303,30 @@ fn end_uv(
 /// but at unequal distances from the edge, so no such circle exists), it
 /// keeps the midpoint level and [`profile`] draws the roundest curve that
 /// fits, an elliptic arc.
-fn profile_corner(v: DVec3, other: DVec3, a: DVec3, b: DVec3) -> DVec3 {
+///
+/// `at_point` (Edge Bevel, EBC-Q-RND1 answered 2026-11-28; a tester's
+/// tapered Y, 2026-12-03): both side points slid from `v` itself, and the
+/// profile turns about `v`: the quarter circle stretched to the two
+/// distances (round when they're equal), unless the surface is flat across
+/// the edge. So where the edge slants into a flat cap, the round stays in
+/// the cap instead of turning about a point off it.
+fn profile_corner(v: DVec3, other: DVec3, a: DVec3, b: DVec3, at_point: bool) -> DVec3 {
     let axis = (other - v).normalize_or_zero();
     let (ra, rb) = (a - v, b - v);
     let level = ((a + b) / 2. - v).dot(axis);
     let (sa, sb) = (ra.dot(axis), rb.dot(axis));
+    // Side points level along the edge (a straight end, or where three
+    // strips meet, EBC-B3-04) keep the measured corner level with them.
+    if at_point && (sa - sb).abs() > 1e-9 * (ra.length() + rb.length()) {
+        // The fold across the edge: the side points' directions seen along
+        // the edge (a flat surface folds 0° however far along they slid).
+        let across = |r: DVec3| (r - axis * r.dot(axis)).normalize_or_zero();
+        let (ua, ub) = (across(ra), across(rb));
+        let fold = std::f64::consts::PI - ua.dot(ub).clamp(-1., 1.).acos();
+        if fold > 1e-3 {
+            return v;
+        }
+    }
     // Distances from the edge line: how far the side points are from it.
     let (ha, hb) = ((ra - axis * sa).length(), (rb - axis * sb).length());
     let reach = ha.max(hb);
@@ -417,12 +436,18 @@ pub(crate) fn profile(
         .collect()
 }
 
-/// How a strip's profile rows are drawn: [`profile`]'s settings.
+/// How a strip's profile rows are drawn: [`profile`]'s settings, and
+/// whether both side points slid from the old point ([`profile_corner`]).
 struct RowShape<'a> {
     rows: u32,
     depth: f64,
     square: bool,
     shaped: Option<&'a [glam::DVec2]>,
+    at_point: bool,
+    /// The strip's single end lies in one flat end polygon (a cap) with
+    /// both side points: the round turns about the old point so it stays
+    /// in that polygon ([`end_in_cap`]).
+    in_cap: bool,
 }
 
 /// The one other selected edge at `v`'s point when exactly two selected
@@ -497,8 +522,34 @@ fn end_rows(
             return rows;
         }
     }
-    let corner = upright.unwrap_or_else(|| profile_corner(v, other, a, b));
+    let corner = match upright {
+        Some(u) => u,
+        None if shape.in_cap => v,
+        None => profile_corner(v, other, a, b, shape.at_point),
+    };
     draw(corner, a, b)
+}
+
+/// A tester's tapered Y (2026-12-03): where a bevelled edge slants into a
+/// flat end polygon (a cap), its round must stay in that cap. True when
+/// `v` has exactly one polygon besides the strip's two sides `f1` and `f2`
+/// and both side points `a` and `b` lie in its plane.
+fn end_in_cap(facts: &Strips, v: u32, (f1, f2): (usize, usize), (a, b): (DVec3, DVec3)) -> bool {
+    let mut others = facts.corners[&v]
+        .iter()
+        .filter(|c| c.face != f1 && c.face != f2);
+    let (Some(cap), None) = (others.next(), others.next()) else {
+        return false;
+    };
+    let normal = newell(facts.mesh, cap.face).normalize_or_zero();
+    let p = facts.p(v);
+    let reach = a.distance(p).max(b.distance(p));
+    // Off the plane by less than this share of the width counts as in it.
+    const FLAT: f64 = 1e-6;
+    normal != DVec3::ZERO
+        && [a, b]
+            .iter()
+            .all(|q| (*q - p).dot(normal).abs() <= FLAT * reach)
 }
 
 /// Where the lines `x + s·d1` and `y + t·d2` meet: the midpoint of their
@@ -569,10 +620,10 @@ mod profile_tests {
         let v = DVec3::ZERO;
         let a = DVec3::new(0.0866, 0., 0.05).normalize() * 0.1;
         let b = DVec3::new(0., 0.1, 0.);
-        let c = profile_corner(v, DVec3::Z, a, b);
+        let c = profile_corner(v, DVec3::Z, a, b, false);
         assert!(c.length() < 1e-12, "{c}");
         // Level but unequal: no such point, the corner stays level.
-        let c = profile_corner(v, DVec3::Z, DVec3::X * 0.3, DVec3::Y * 0.1);
+        let c = profile_corner(v, DVec3::Z, DVec3::X * 0.3, DVec3::Y * 0.1, false);
         assert!(c.length() < 1e-12, "{c}");
     }
 }
@@ -2323,6 +2374,7 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
     let depth = facts.settings.depth;
     let options = &facts.settings.options;
     let corners = &facts.corners;
+    let chamfer = facts.shape.chamfer;
     let face_of = &facts.face_of;
     let square = facts.shape.square;
     let rows = facts.shape.rows;
@@ -2396,8 +2448,17 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     depth,
                     square,
                     shaped: shaped.as_deref(),
+                    // Edge Bevel's ends turn about the old point
+                    // (EBC-Q-RND1); where the strip turns a corner its
+                    // rows are mitred first (EB-FOLD-01).
+                    at_point: !chamfer,
+                    in_cap: false,
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
+                let shape = RowShape {
+                    in_cap: !chamfer && turn.is_none() && end_in_cap(facts, v, (f1, f2), (a, b)),
+                    ..shape
+                };
                 let points = end_rows(p(v), p(other), turn, (a, b), upright, &shape);
                 for (k, q) in points.into_iter().enumerate() {
                     let id = push(out, q)?;

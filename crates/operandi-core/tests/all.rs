@@ -245,6 +245,8 @@ mod edge_bevel_roundness;
 mod edge_bevel_stuck;
 #[path = "edge_bevel_support.rs"]
 mod edge_bevel_support;
+#[path = "edge_bevel_tapered_caps.rs"]
+mod edge_bevel_tapered_caps;
 #[path = "edge_commands.rs"]
 mod edge_commands;
 #[path = "edge_delete_border_points.rs"]
