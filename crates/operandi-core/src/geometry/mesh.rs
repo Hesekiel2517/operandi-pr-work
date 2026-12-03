@@ -510,6 +510,44 @@ impl Mesh {
     }
     /// Edges used by more than two polygons, or twice in the same direction,
     /// keyed "a:b" with each use as [polygon, from, to] in polygon order.
+    /// `edge_uses`' unsorted list, filled on every core straight into its
+    /// place: each block of polygons gets its stretch of the list (a
+    /// parallel collect kept the list twice over while joining it).
+    fn edge_uses_in_parallel(&self) -> Vec<((u32, u32), [u32; 3])> {
+        use rayon::prelude::*;
+        /// Polygons one thread fills at a time.
+        const BLOCK: usize = 1 << 16;
+        let uses_in = |b: usize| {
+            let start = b * BLOCK;
+            (start..(start + BLOCK).min(self.faces.len()))
+                .filter(|&fi| !self.is_polyline(fi))
+                .map(|fi| self.faces[fi].vertices.len())
+                .sum::<usize>()
+        };
+        let blocks = self.faces.len().div_ceil(BLOCK);
+        let sizes: Vec<usize> = (0..blocks).into_par_iter().map(uses_in).collect();
+        let mut edges = vec![((0u32, 0u32), [0u32; 3]); sizes.iter().sum()];
+        let mut stretches = Vec::with_capacity(blocks);
+        let mut rest = edges.as_mut_slice();
+        for &size in &sizes {
+            let (stretch, after) = rest.split_at_mut(size);
+            stretches.push(stretch);
+            rest = after;
+        }
+        stretches
+            .into_par_iter()
+            .enumerate()
+            .for_each(|(b, stretch)| {
+                let start = b * BLOCK;
+                let faces = start..(start + BLOCK).min(self.faces.len());
+                let uses =
+                    faces.flat_map(|fi| face_edge_uses(fi, &self.faces[fi], self.is_polyline(fi)));
+                for (slot, edge) in stretch.iter_mut().zip(uses) {
+                    *slot = edge;
+                }
+            });
+        edges
+    }
     pub(crate) fn edge_uses(&self) -> crate::topology_cache::EdgeUses {
         // Edge uses as a flat list, sorted below: the same groups (in face
         // order within each edge) as a sorted map, much faster on big meshes.
@@ -519,12 +557,7 @@ impl Mesh {
         let mut edges: Vec<((u32, u32), [u32; 3])>;
         if self.faces.len() >= PARALLEL_VALIDATE {
             use rayon::prelude::*;
-            edges = self
-                .faces
-                .par_iter()
-                .enumerate()
-                .flat_map_iter(|(fi, f)| face_edge_uses(fi, f, self.is_polyline(fi)))
-                .collect();
+            edges = self.edge_uses_in_parallel();
             edges.par_sort_by_key(|e| e.0);
         } else {
             edges = (self.faces.iter().enumerate())

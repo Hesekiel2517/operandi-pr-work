@@ -1039,10 +1039,18 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     let cleaned = clean_faces(raw.faces, raw.points.len())
         .ok_or_else(|| format!("{}: polygon refers to a missing point", raw.name))?;
     let skipped = cleaned.iter().filter(|f| f.is_none()).count();
-    // Split on every core (one at a time this was the longest stretch of
-    // importing a 48M-polygon scan).
-    let (mut faces, uvs): (Vec<Face>, Vec<Vec<Option<DVec2>>>) =
-        cleaned.into_par_iter().flatten().unzip();
+    // Split on every core when every polygon is kept (one at a time this
+    // was the longest stretch of importing a 48M-polygon scan). Only a
+    // list rayon can index goes straight into its place: leaving out the
+    // skipped ones on every core kept the polygons twice over (45 GB).
+    let (mut faces, uvs): (Vec<Face>, Vec<Vec<Option<DVec2>>>) = if skipped == 0 {
+        cleaned
+            .into_par_iter()
+            .map(|f| f.expect("no polygon was skipped"))
+            .unzip()
+    } else {
+        cleaned.into_iter().flatten().unzip()
+    };
     if skipped > 0 {
         notes.push(format!(
             "{}: skipped {skipped} point/line element(s) with fewer than 3 corners",

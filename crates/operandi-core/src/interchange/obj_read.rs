@@ -73,10 +73,13 @@ pub(super) fn read_in_pieces(
     if let Some(e) = first_error {
         return Err(format!("OBJ line {}: {}", e.line, e.message));
     }
-    // One list in file order, joined on every core (moving 48M polygons
-    // one by one took seconds).
+    // One list in file order, a piece's whole block at a time (moving 48M
+    // polygons one by one took seconds; a parallel join kept a second copy
+    // of them all).
     let mut faces = Vec::with_capacity(counts.iter().map(|c| c.polygons).sum());
-    faces.par_extend(read.into_par_iter().flat_map(|r| r.unwrap_or_default()));
+    for mut piece in read.into_iter().map(|r| r.unwrap_or_default()) {
+        faces.append(&mut piece);
+    }
     let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {
