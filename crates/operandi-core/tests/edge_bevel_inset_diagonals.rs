@@ -1,11 +1,10 @@
-//! Edge Bevel keeps an even width where an unbevelled edge runs between
-//! two bevelled edges (a tester's scene, 2026-11-24): a box with an inset
-//! top pushed down into a hole, the hole's rim bevelled. The inset's
-//! diagonals run between two bevelled rim edges into each corner; the new
-//! point goes where the two strips' sides meet, the width from both rim
-//! edges, and the diagonal bends to it. (Loop Slide, which slid the point
-//! along the diagonal instead and narrowed the bevel, was removed on
-//! 2026-12-03: Jason, after a tester's pleated wall twisted with it.)
+//! Edge Bevel where an unbevelled edge runs between two bevelled edges (a
+//! tester's scene, 2026-11-24): a box with an inset top pushed down into a
+//! hole, the hole's rim bevelled. The inset's diagonals run between two
+//! bevelled rim edges into each corner; each new point slides the Inset
+//! along its diagonal, which stays straight (EB-CB-02, measured
+//! 2026-12-03: the rails move the full Inset along the unselected edges at
+//! a bend).
 use glam::DVec3;
 use operandi_core::*;
 
@@ -103,26 +102,22 @@ fn off_line(q: DVec3, a: DVec3, b: DVec3) -> f64 {
 }
 
 #[test]
-fn an_even_width_and_the_diagonals_bend() {
+fn the_diagonals_stay_straight() {
     let before = hole();
-    let p = |i: usize| before.vertices[i];
     for rows in [1, 2, 4] {
         let m = bevel(rows);
         for k in 0..4 {
-            let end = diagonal_end(&m, p(k));
-            // The rim edges at corner k: to the previous and next rim corner.
-            let (prev, next) = (4 + (k + 3) % 4, 4 + (k + 1) % 4);
-            for other in [prev, next] {
-                let d = off_line(end, p(4 + k), p(other));
-                assert!(
-                    (d - WIDTH).abs() < 1e-9,
-                    "rows {rows}: corner {k} is {d} from rim edge {}-{other}, want {WIDTH}",
-                    4 + k
-                );
-            }
+            let (outer, rim) = (before.vertices[k], before.vertices[4 + k]);
+            let end = diagonal_end(&m, outer);
             assert!(
-                off_line(end, p(k), p(4 + k)) > 1e-3,
-                "rows {rows}: corner {k}'s diagonal should bend (uneven inset)"
+                off_line(end, outer, rim) < 1e-9,
+                "rows {rows}: corner {k}'s diagonal bends to {end}"
+            );
+            // The Inset along it from the rim corner.
+            assert!(
+                (end.distance(rim) - WIDTH).abs() < 1e-9,
+                "rows {rows}: corner {k}'s point is {} along its diagonal",
+                end.distance(rim)
             );
         }
     }

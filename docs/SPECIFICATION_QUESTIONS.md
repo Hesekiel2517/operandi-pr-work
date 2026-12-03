@@ -10286,6 +10286,15 @@ changed as noted.
   the floor rail moves Inset × max(1, 2·sin(t/2)) along it. Old scripts'
   `loopSlide` and saved Mesh Stack ops' `loopSlide` are accepted and
   ignored.
+- **EBC-Q-CB1 (provisional, 2026-12-03).** EB-CB-01..03 (measured on a
+  tester's Y-shaped chain): where the chain bends onto an edge the surface
+  is flat across (an inset's diagonal), the rows lie in the face's plane,
+  the rails move the full Inset along the bend's two unselected edges, and
+  the rows are equal angle steps on a quarter circle about bend + Inset
+  along both. Built. Open: an unselected edge shorter than the Inset
+  between two strips would slide off its end; Operandi then puts its point
+  where the two strips' sides meet (as before), so wide bevels still work.
+  Unmeasured: what the reference does there.
 - **EBC-Q-CP1 (new option).** Mitering Style, Edge Bevel only, for corners
   where rounded strips meet: Default (the default), Neutral, Uniform, Pinch.
   Patch and Radial are built but hidden until finished.

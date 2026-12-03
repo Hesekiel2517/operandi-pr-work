@@ -510,7 +510,12 @@ fn end_rows(
         let flat = |q: DVec3| q - axis * (q - v).dot(axis);
         (axis, draw(v, flat(a), flat(b)))
     };
-    if let (None, Some(turn)) = (upright, turn) {
+    // EB-CB-01..03 (measured 2026-12-03): where the chain turns onto an
+    // edge the surface is flat across (an inset's diagonal), there is no
+    // round to mitre with; the rows turn about the old point.
+    let flat_run = |far: DVec3| fold_across(v, far, a, b) < FLAT_FOLD;
+    let onto_flat = turn.is_some_and(|t| flat_run(other) || flat_run(t));
+    if let (None, Some(turn), false) = (upright, turn, onto_flat) {
         let ((d1, r1), (d2, r2)) = (across(other), across(turn));
         let reach = TURN_ROW_REACH * a.distance(v).max(b.distance(v));
         let met: Option<Vec<DVec3>> = r1
@@ -524,7 +529,7 @@ fn end_rows(
     }
     let corner = match upright {
         Some(u) => u,
-        None if shape.in_cap => v,
+        None if shape.in_cap || (shape.at_point && onto_flat) => v,
         None => profile_corner(v, other, a, b, shape.at_point),
     };
     draw(corner, a, b)
@@ -551,6 +556,25 @@ fn end_in_cap(facts: &Strips, v: u32, (f1, f2): (usize, usize), (a, b): (DVec3, 
             .iter()
             .all(|q| (*q - p).dot(normal).abs() <= FLAT * reach)
 }
+
+/// Below this fold (radians) across an edge, the surface counts as flat
+/// there.
+const FLAT_FOLD: f64 = 1e-3;
+
+/// How far the surface folds across the edge from `v` toward `far`, seen
+/// from the side points `a` and `b` (0 where they lie flat across it).
+fn fold_across(v: DVec3, far: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let axis = (far - v).normalize_or_zero();
+    let across = |q: DVec3| {
+        let r = q - v;
+        (r - axis * r.dot(axis)).normalize_or_zero()
+    };
+    std::f64::consts::PI - across(a).dot(across(b)).clamp(-1., 1.).acos()
+}
+
+/// An unbevelled edge this close to a bevelled edge's line counts as
+/// carrying it on (the tester's rounded hole, 2026-11-24).
+const IN_LINE_DEGREES: f64 = 15.;
 
 /// Where the lines `x + s·d1` and `y + t·d2` meet: the midpoint of their
 /// closest points (they meet exactly when they share a plane). `None` when
@@ -1237,9 +1261,17 @@ fn push_flat_points(strips: &Strips, pushed: &mut Pushed) {
     }
 }
 
+/// What [`push_points_aside`] did, for the bevel's second run.
+struct PushedPoints {
+    /// Points that reached the end of their edge without making room.
+    stuck: BTreeSet<u32>,
+    /// Points that moved.
+    moved: BTreeSet<u32>,
+}
+
 /// Edge Bevel: push the points in the strips' way. `None` when nothing
-/// had to move; else the moved mesh and the points that got stuck.
-fn push_points_aside(strips: &Strips) -> Option<(Mesh, BTreeSet<u32>)> {
+/// had to move; else the moved mesh and what moved.
+fn push_points_aside(strips: &Strips) -> Option<(Mesh, PushedPoints)> {
     let mut pushed = Pushed {
         moved: strips.mesh.clone(),
         moved_points: BTreeSet::new(),
@@ -1247,7 +1279,13 @@ fn push_points_aside(strips: &Strips) -> Option<(Mesh, BTreeSet<u32>)> {
     };
     push_sliver_points(strips, &mut pushed);
     push_flat_points(strips, &mut pushed);
-    (!pushed.moved_points.is_empty()).then_some((pushed.moved, pushed.stuck_points))
+    (!pushed.moved_points.is_empty()).then_some((
+        pushed.moved,
+        PushedPoints {
+            stuck: pushed.stuck_points,
+            moved: pushed.moved_points,
+        },
+    ))
 }
 
 /// `stuck`: None lets Edge Bevel first push points in
@@ -1259,10 +1297,10 @@ fn general_with(
     settings: &EdgeBevelSettings,
     weights: Option<&[f64]>,
     what: &str,
-    stuck: Option<&BTreeSet<u32>>,
+    pushed: Option<&PushedPoints>,
 ) -> Result<EdgeBevelResult> {
-    let make_room = stuck.is_none();
-    let facts = Strips::new(mesh, selected, settings, weights, what, stuck)?;
+    let make_room = pushed.is_none();
+    let facts = Strips::new(mesh, selected, settings, weights, what, pushed)?;
     let chamfer = settings.chamfer;
     // The tester's rounded hole (2026-11-24): "if I'm bevelling, it's
     // because I want to move that stuff out of my way". A polygon with one
@@ -1278,16 +1316,9 @@ fn general_with(
     // bevel adapted to them instead, was removed on 2026-12-03, Jason.)
     if make_room
         && !chamfer
-        && let Some((moved, stuck_points)) = push_points_aside(&facts)
+        && let Some((moved, pushed)) = push_points_aside(&facts)
     {
-        return general_with(
-            &moved,
-            selected,
-            settings,
-            weights,
-            what,
-            Some(&stuck_points),
-        );
+        return general_with(&moved, selected, settings, weights, what, Some(&pushed));
     }
     let mut build = Build::start(mesh);
     mitre_points(&facts, &mut build)?;
@@ -1347,6 +1378,8 @@ struct Strips<'a> {
     what: &'a str,
     /// Points Edge Bevel pushed that ran out of edge.
     stuck: BTreeSet<u32>,
+    /// Points Edge Bevel pushed out of the strips' way.
+    moved: BTreeSet<u32>,
     width: f64,
     shape: StripShape,
     /// The selected edges' points.
@@ -1368,9 +1401,10 @@ impl<'a> Strips<'a> {
         settings: &'a EdgeBevelSettings,
         weights: Option<&'a [f64]>,
         what: &'a str,
-        stuck: Option<&BTreeSet<u32>>,
+        pushed: Option<&PushedPoints>,
     ) -> Result<Self> {
-        let stuck = stuck.cloned().unwrap_or_default();
+        let stuck = pushed.map(|p| p.stuck.clone()).unwrap_or_default();
+        let moved = pushed.map(|p| p.moved.clone()).unwrap_or_default();
         let options = &settings.options;
         // EBC-B3-07: with Edge End Triangle Fan, Edge Chamfer slides an interior
         // end point along the edges beyond (as Edge Bevel does) and fans
@@ -1471,6 +1505,7 @@ impl<'a> Strips<'a> {
             weights,
             what,
             stuck,
+            moved,
             width,
             shape: StripShape {
                 chamfer,
@@ -1903,10 +1938,29 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     let along = p(s) - p(v);
     let len = along.length();
     let dir = along / len;
-    // An unbevelled edge between two bevelled ones ends where
-    // the two strips' sides meet instead of sliding along it,
-    // so the width is even and it bends.
-    if !chamfer && let Some((q, def)) = even_point(v, s) {
+    // EB-CB-02 (measured 2026-12-03): an unbevelled edge between
+    // two bevelled ones keeps its line, its point sliding the
+    // Inset along it like any side point. Only an edge running
+    // within 15° of its strip's edge (the tester's rounded hole:
+    // the rim's edge carries on to the old corner) gives the
+    // strip no width to slide along, and an edge whose far point
+    // was pushed out of the way bends to the bevel (the tester,
+    // 2026-11-24: "the bevel comes first"); those take the point
+    // where the two strips' sides meet. So does an edge too short to
+    // slide the Inset along (provisional, EBC-Q-CB1), so a wide bevel
+    // still works where it did before.
+    let in_line = || {
+        partner(v, s).is_some_and(|o| {
+            let axis = (p(o) - p(v)).normalize_or_zero();
+            dir.cross(axis).length() < IN_LINE_DEGREES.to_radians().sin()
+        })
+    };
+    let runs_off =
+        || partner(v, s).is_some_and(|o| width * weight(v) * factor_of(v, o) >= len - 1e-9);
+    if !chamfer
+        && (in_line() || facts.moved.contains(&s) || runs_off())
+        && let Some((q, def)) = even_point(v, s)
+    {
         let id = push(out, q)?;
         defs.insert(id, def);
         on_edge.insert((v, s), id);

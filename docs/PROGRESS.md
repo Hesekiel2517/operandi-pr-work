@@ -5298,3 +5298,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Edge Bevel's Loop Slide removed (branch remove-loop-slide)
 
 - Jason: the reference has no Loop Slide, and a tester's pleated wall twisted its rows with it on (the default). Edge Bevel now always works as it did with it off, and corners follow EB-FOLD-01..05: rows mitred on each fold's bisector, floor rail Inset × max(1, 2·sin(t/2)) along it, convex and concave alike. All six measured fold cases match to six decimals. Old scripts and saved Mesh Stack ops with `loopSlide` still load (ignored). Edge Chamfer unchanged.
+
+## 2026-12-03 — Edge Bevel: even rounds where a chain bends onto a diagonal (branch edge-bevel-chain-bends)
+
+- A tester's Y-shaped outline bunched its rows where the bevel turned from a cube edge onto an inset's diagonal. Now EB-CB-01..03: rows in the face's plane, even quarter circle, rails the full Inset along the unselected edges. Both measured chain-bend cases and all six fold cases match to six decimals. Provisional: EBC-Q-CB1 (edges shorter than the Inset).
