@@ -82,6 +82,20 @@ the bottom of the view asks **Try Trackball Rotation?**: **Turn On** turns
 it on, **No Thanks** keeps the usual orbit. The note goes by itself after
 17 seconds and never comes back.
 
+## Distance Units
+
+**Input > Distance Units** sets how distances show in fields and which
+unit a number typed without one is in (**Default Unit**). You can always
+type another unit: `80 um`, `2.35 km` or `3 ft` are turned into the
+scene's own units.
+
+With **SI** or **Metric**, turn on **Automatic Unit** to show each
+distance in the unit that reads best instead of always the **Default
+Unit**: 250000 m shows as **250 km**, 0.5 m as **50 cm**, 4.5 mm as
+**4.5 mm**. A number you type without a unit is still in the **Default
+Unit**. **English** already picks inches or feet by **Inch Scale
+Cutoff**.
+
 ## 3D Mouse
 
 The **3D Mouse** page sets up a 3D mouse (a puck with a cap you push and

@@ -497,6 +497,23 @@ fn distance_units_section(ui: &mut egui::Ui, d: &mut DistanceUnits, dd: &UnitsPr
                 );
             },
         );
+        // #412: show each distance in the unit that reads best.
+        ui.gated_ui(
+            crate::unavailable::unless(
+                matches!(d.system, UnitSystem::Si | UnitSystem::Metric),
+                "Set Unit System to SI or Metric first",
+            ),
+            |ui| {
+                rows::check_d(
+                    ui,
+                    "Automatic Unit",
+                    &mut d.auto_unit,
+                    dd.distance.auto_unit,
+                    "Show each distance in the unit that reads best (km, m, cm, mm, µm) \
+                     instead of always the Default Unit",
+                );
+            },
+        );
         ui.gated_ui(
             crate::unavailable::unless(
                 d.system == UnitSystem::English,
