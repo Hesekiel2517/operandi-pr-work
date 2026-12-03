@@ -10780,7 +10780,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 
 ## Items list menu on several items (#447, branch items-menu-multi-select)
 
-- **IM-Q1 Rename… on several items.** Built: the row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. Does the reference give them all the same name instead? `item.name` from scripts still renames only the current item. *Provisional.*
+- **IM-Q1 (answered, Jason 2026-12-03) Rename… on several items.** The row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. `item.name` from scripts still renames only the current item.
 
 ## Behaviour-check fixes (spec behaviour-fixes-2026-12-03, parity batch 7, branch behaviour-fixes-7)
 
