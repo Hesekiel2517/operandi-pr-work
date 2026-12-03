@@ -525,8 +525,14 @@ impl Mesh {
                 edges.push(((a.min(b), a.max(b)), [fi as u32, a, b]));
             }
         }
-        // Stable, so uses of one edge stay in face order.
-        edges.sort_by_key(|e| e.0);
+        // Stable, so uses of one edge stay in face order; on every core for
+        // a big mesh (most of importing a scan's time went here).
+        if edges.len() >= PARALLEL_VALIDATE {
+            use rayon::prelude::*;
+            edges.par_sort_by_key(|e| e.0);
+        } else {
+            edges.sort_by_key(|e| e.0);
+        }
         let mut exceptions = BTreeMap::new();
         for group in edges.chunk_by(|x, y| x.0 == y.0) {
             let ((a, b), _) = group[0];

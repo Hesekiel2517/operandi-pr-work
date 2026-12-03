@@ -1,0 +1,314 @@
+//! The OBJ reader that reads in pieces on every core (`obj_read.rs`)
+//! against the one-line-at-a-time reader it replaced (kept below as the
+//! reference): the same meshes, notes and first error, whatever the
+//! piece size.
+use super::obj_read::read_in_pieces;
+use super::{RawFace, RawMesh};
+use crate::Result;
+use glam::{DVec2, DVec3};
+use std::collections::{BTreeSet, HashMap};
+
+/// Piece sizes that put piece borders everywhere in the small files below
+/// (1 byte is a piece per line).
+const PIECE_SIZES: [usize; 6] = [1, 3, 7, 16, 64, 1 << 20];
+
+/// Both readers on `text`, in both group modes, at every piece size.
+fn same_as_line_by_line(text: &str) {
+    for groups in [false, true] {
+        let mut old_notes = Vec::new();
+        let old = read_line_by_line(text.as_bytes(), "stem", groups, &mut old_notes);
+        let old = format!("{:?}", old.map(|m| format!("{m:?}")));
+        for size in PIECE_SIZES {
+            let mut notes = Vec::new();
+            let new = read_in_pieces(text.as_bytes(), "stem", groups, &mut notes, size);
+            let new = format!("{:?}", new.map(|m| format!("{m:?}")));
+            assert_eq!(new, old, "groups={groups} piece={size} text:\n{text}");
+            assert_eq!(notes, old_notes, "notes, groups={groups} piece={size}");
+        }
+    }
+}
+
+#[test]
+fn obj_pieces_read_common_files_the_same() {
+    for text in [
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        "v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 3",
+        "# comment\nv 0 0 0 # trailing\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 4 3\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\nv 5 5 5\nf -4 -1 -2\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\nf 1//1 2//1 3//1\nf 1/1 2 3/3\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.5\nf 1/-1 2/-1 3/-1\n",
+        "v 0 0 0\nv 1 0 0 \\\n\nv 0 1 0\nf 1 2 \\\n 3\n",
+        "v 0 0 0\r\nv 1 0 0\r\nv 0 1 \\\r\n0\r\nf 1 2 3\r\n",
+        "g a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng b\nv 1 1 0\nf 2 4 3\ng\nf 1 2 4\n",
+        "o first\ng a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng b\nf 3 2 1\no second\nv 1 1 1\nf 2 3 4\no\nf 1 3 4\n",
+        "o empty\no full\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\ns 1\nusemtl blue thing\nf 3 2 1\ns off\nf 1 3 2\ns 0\nusemtl\nf 2 1 3\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2\np 3\nf 1 2 3\nf\nfo 1 2 3\n",
+        "o\tnot_an_object_line\nv 0 0 0\nv 1 0 0\nv 0 1 0\ng g1\nf 1 2 3\ng g2\nf 1 3 2\n",
+        "  v 0 0 0\n\tv 1 0 0\nv 0 1 0\n   f 1 2 3   \n\n\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 9 9 9\nv 8 8 8\no a\nf 4 5 1\no b\nf 3 2 1\n",
+        "mtllib x.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\ncstype bezier\nf 1 2 3\n",
+        "\u{feff}v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    ] {
+        same_as_line_by_line(text);
+    }
+}
+
+#[test]
+fn obj_pieces_report_the_first_error_the_same() {
+    for text in [
+        "v 0 0 0\nf 1 2 3\n",
+        "v 0 0\nf 1 2 3\n",
+        "v 0 0 x\n",
+        "v 0 0 inf\n",
+        "vt\n",
+        "vt 0 nan\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 -4\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1/2 2/1 3/1\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 a\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4\nv 1 1 1\nf 1 2 4\n",
+        // A face error before a point error, and the other way round.
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\nv x 0 0\n",
+        "v 0 0 0\nv 1 0 0\nv x 0 0\nf 1 2 9\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/1 2/2 3/1\nvt q\n",
+        "v 0 0 0\n",
+        "",
+        "# nothing\n\n",
+        "v 0 0 0\nv 1 0 0\nl 1 2\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3/\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3//\n",
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 /3\n",
+    ] {
+        same_as_line_by_line(text);
+    }
+}
+
+/// Seeded random files of objects, groups, materials, smooth groups,
+/// texture coordinates and negative indices, a few with a broken line.
+#[test]
+fn obj_pieces_read_random_files_the_same() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    for _ in 0..60 {
+        let mut text = String::new();
+        let (mut points, mut uvs) = (0u64, 0u64);
+        for _ in 0..(20 + next(60)) {
+            match next(12) {
+                0..=3 => {
+                    points += 1;
+                    text += &format!("v {} {} {}\n", next(9), next(9), next(9));
+                }
+                4 => {
+                    uvs += 1;
+                    text += &format!("vt 0.{} 0.{}\n", next(9), next(9));
+                }
+                5..=7 if points >= 3 => {
+                    let corner = |next: &mut dyn FnMut(u64) -> u64| {
+                        let p = if next(4) == 0 {
+                            format!("-{}", 1 + next(points))
+                        } else {
+                            format!("{}", 1 + next(points))
+                        };
+                        if uvs > 0 && next(2) == 0 {
+                            format!("{p}/{}", 1 + next(uvs))
+                        } else {
+                            p
+                        }
+                    };
+                    let n = 3 + next(3);
+                    let corners: Vec<String> = (0..n).map(|_| corner(&mut next)).collect();
+                    text += &format!("f {}\n", corners.join(" "));
+                }
+                8 => text += &format!("o obj{}\n", next(4)),
+                9 => text += &format!("g grp{}\n", next(4)),
+                10 => text += &format!("usemtl m{}\n", next(3)),
+                _ => text += if next(2) == 0 { "s 1\n" } else { "s off\n" },
+            }
+        }
+        if next(5) == 0 {
+            text += "f 1 2 999999\n";
+        }
+        same_as_line_by_line(&text);
+    }
+}
+
+/// Opt-in timing of a whole OBJ import (reading, cleaning, checks):
+/// `OPERANDI_OBJ_PROBE=<file.obj> cargo test --release -p operandi-core
+/// --lib obj_import_probe -- --ignored --nocapture`.
+#[test]
+#[ignore = "opt-in timing (OPERANDI_OBJ_PROBE)"]
+fn obj_import_probe() {
+    let Some(path) = std::env::var_os("OPERANDI_OBJ_PROBE") else {
+        println!("OPERANDI_OBJ_PROBE not set");
+        return;
+    };
+    let t = std::time::Instant::now();
+    let imported = super::import(std::path::Path::new(&path)).expect("imports");
+    let (points, polygons) = imported.scene.items.iter().fold((0, 0), |(p, f), i| {
+        (p + i.mesh.vertices.len(), f + i.mesh.faces.len())
+    });
+    println!(
+        "OBJ import {:.2} s: {points} points, {polygons} polygons, {} threads",
+        t.elapsed().as_secs_f64(),
+        rayon::current_num_threads()
+    );
+}
+
+// The reader `obj_read.rs` replaced, unchanged: the reference above.
+
+fn read_line_by_line(
+    bytes: &[u8],
+    stem: &str,
+    groups_as_meshes: bool,
+    notes: &mut Vec<String>,
+) -> Result<Vec<RawMesh>> {
+    let text = String::from_utf8_lossy(bytes);
+    // Join "\" continuations so every statement is one logical line.
+    let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
+    // Import Groups as Separate Meshes splits on `g` even when the file has
+    // objects; otherwise groups split only a file without any.
+    let split_on_groups = groups_as_meshes
+        || !text
+            .lines()
+            .any(|l| l.trim_start().starts_with("o ") || l.trim() == "o");
+    let mut positions: Vec<DVec3> = Vec::new();
+    let mut texcoords: Vec<DVec2> = Vec::new();
+    let mut meshes: Vec<RawMesh> = Vec::new();
+    let mut current = RawMesh {
+        name: stem.into(),
+        ..Default::default()
+    };
+    let mut material = String::new();
+    let mut smooth = false;
+    let mut lines_skipped = 0usize;
+    for (number, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let mut words = line.split_whitespace();
+        let Some(keyword) = words.next() else {
+            continue;
+        };
+        let at = |e: String| format!("OBJ line {}: {e}", number + 1);
+        match keyword {
+            "v" => positions.push(parse_vec3(&mut words).map_err(at)?),
+            "vt" => {
+                let u = parse_f64(words.next()).map_err(at)?;
+                let v = words
+                    .next()
+                    .map_or(Ok(0.0), |w| parse_f64(Some(w)))
+                    .map_err(at)?;
+                texcoords.push(DVec2::new(u, v));
+            }
+            "f" | "fo" => {
+                let mut face = RawFace {
+                    material: material.clone(),
+                    smooth,
+                    ..Default::default()
+                };
+                let mut uv = Vec::new();
+                let mut all_uv = true;
+                for corner in words {
+                    let mut parts = corner.split('/');
+                    let p = resolve(parts.next(), positions.len()).map_err(at)?;
+                    let t = match parts.next() {
+                        Some(s) if !s.is_empty() => {
+                            Some(resolve(Some(s), texcoords.len()).map_err(at)?)
+                        }
+                        _ => None,
+                    };
+                    // File-wide index for now; `localize` renumbers per item.
+                    face.vertices.push(p as u32);
+                    match t {
+                        Some(t) => uv.push(texcoords[t]),
+                        None => all_uv = false,
+                    }
+                }
+                if all_uv && !uv.is_empty() {
+                    face.uv = Some(uv);
+                }
+                current.faces.push(face);
+            }
+            "o" | "g" => {
+                if keyword == "o" || split_on_groups {
+                    let name = line[keyword.len()..].trim();
+                    let finished = std::mem::take(&mut current);
+                    if !finished.faces.is_empty() {
+                        meshes.push(localize(finished, &positions));
+                    }
+                    current.name = if name.is_empty() {
+                        stem.into()
+                    } else {
+                        name.into()
+                    };
+                }
+            }
+            "usemtl" => material = line["usemtl".len()..].trim().to_owned(),
+            "s" => smooth = !matches!(words.next(), Some("off") | Some("0") | None),
+            "l" | "p" => lines_skipped += 1,
+            // Normals, materials libraries, curves and unknown statements
+            // carry nothing Operandi stores.
+            _ => {}
+        }
+    }
+    if !current.faces.is_empty() {
+        meshes.push(localize(current, &positions));
+    }
+    if lines_skipped > 0 {
+        notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
+    }
+    Ok(meshes)
+}
+
+/// Give an item only the points its polygons use, kept in file order.
+fn localize(mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
+    let used: BTreeSet<u32> = mesh
+        .faces
+        .iter()
+        .flat_map(|f| f.vertices.iter().copied())
+        .collect();
+    let local: HashMap<u32, u32> = used
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| (p, i as u32))
+        .collect();
+    mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
+    for f in &mut mesh.faces {
+        for v in &mut f.vertices {
+            *v = local[v];
+        }
+    }
+    mesh
+}
+
+fn parse_f64(word: Option<&str>) -> std::result::Result<f64, String> {
+    let w = word.ok_or("missing number")?;
+    let v: f64 = w.parse().map_err(|_| format!("'{w}' is not a number"))?;
+    if !v.is_finite() {
+        return Err(format!("'{w}' is not finite"));
+    }
+    Ok(v)
+}
+
+fn parse_vec3<'a>(words: &mut impl Iterator<Item = &'a str>) -> std::result::Result<DVec3, String> {
+    Ok(DVec3::new(
+        parse_f64(words.next())?,
+        parse_f64(words.next())?,
+        parse_f64(words.next())?,
+    ))
+}
+
+/// OBJ indices are 1-based; negative ones count back from the latest entry.
+fn resolve(word: Option<&str>, count: usize) -> std::result::Result<usize, String> {
+    let w = word.filter(|w| !w.is_empty()).ok_or("missing index")?;
+    let i: i64 = w.parse().map_err(|_| format!("'{w}' is not an index"))?;
+    let resolved = if i > 0 { i - 1 } else { count as i64 + i };
+    if i == 0 || resolved < 0 || resolved as usize >= count {
+        return Err(format!("index {i} is out of range"));
+    }
+    Ok(resolved as usize)
+}

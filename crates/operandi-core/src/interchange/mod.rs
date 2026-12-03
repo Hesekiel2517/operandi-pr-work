@@ -10,6 +10,7 @@
 //! the destination folder, so a failed export never leaves a partial file.
 use crate::{Face, Item, Mesh, Result, Scene};
 use glam::{DMat4, DVec2, DVec3};
+use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -40,6 +41,9 @@ mod lws;
 #[cfg(test)]
 mod lws_tests;
 mod obj;
+mod obj_read;
+#[cfg(test)]
+mod obj_read_tests;
 mod ply;
 mod step;
 mod stl;
@@ -429,16 +433,16 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
     let scaled = |mut meshes: Vec<RawMesh>, unit: FileUnit| {
         if unit != FileUnit::Meters || options.up_axis != 1 {
             for m in &mut meshes {
-                for p in &mut m.points {
-                    *p = turn * (*p * unit.metres());
-                }
+                m.points
+                    .par_iter_mut()
+                    .for_each(|p| *p = turn * (*p * unit.metres()));
             }
         }
         meshes
     };
     let meshes = match ext.as_str() {
         "obj" => scaled(
-            obj::read(&bytes, &stem, options.obj_groups_as_meshes, &mut notes)?,
+            obj_read::read(&bytes, &stem, options.obj_groups_as_meshes, &mut notes)?,
             options.obj_import_units,
         ),
         "stl" => scaled(
@@ -1032,39 +1036,11 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if raw.points.iter().any(|p| !p.is_finite()) {
         return Err(format!("{}: non-finite point coordinates", raw.name));
     }
-    let mut faces = Vec::new();
-    let mut uvs: Vec<Vec<Option<DVec2>>> = Vec::new();
-    let mut skipped = 0;
-    for f in raw.faces {
-        if f.vertices.iter().any(|&v| v as usize >= raw.points.len()) {
-            return Err(format!("{}: polygon refers to a missing point", raw.name));
-        }
-        // Collapse consecutive repeats (including last-to-first).
-        let mut corners: Vec<(u32, Option<DVec2>)> = Vec::new();
-        for (i, &v) in f.vertices.iter().enumerate() {
-            let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
-            if corners.last().is_none_or(|c| c.0 != v) {
-                corners.push((v, uv));
-            }
-        }
-        while corners.len() > 1 && corners.first().map(|c| c.0) == corners.last().map(|c| c.0) {
-            corners.pop();
-        }
-        if corners.iter().map(|c| c.0).collect::<BTreeSet<_>>().len() < 3 || corners.len() > 4096 {
-            skipped += 1;
-            continue;
-        }
-        let has_uv = f.uv.is_some() && corners.iter().all(|c| c.1.is_some_and(|u| u.is_finite()));
-        uvs.push(corners.iter().map(|c| c.1.filter(|_| has_uv)).collect());
-        faces.push(Face {
-            vertices: corners.iter().map(|c| c.0).collect(),
-            uv: None,
-            material: f.material,
-            smooth: f.smooth,
-            part: None,
-            material_label: None,
-        });
-    }
+    let cleaned = clean_faces(raw.faces, raw.points.len())
+        .ok_or_else(|| format!("{}: polygon refers to a missing point", raw.name))?;
+    let skipped = cleaned.iter().filter(|f| f.is_none()).count();
+    let (mut faces, uvs): (Vec<Face>, Vec<Vec<Option<DVec2>>>) =
+        cleaned.into_iter().flatten().unzip();
     if skipped > 0 {
         notes.push(format!(
             "{}: skipped {skipped} point/line element(s) with fewer than 3 corners",
@@ -1088,11 +1064,11 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
             points.push(raw.points[i]);
         }
     }
-    for f in &mut faces {
+    faces.par_iter_mut().for_each(|f| {
         for v in &mut f.vertices {
             *v = remap[*v as usize];
         }
-    }
+    });
     let mut mesh = Mesh {
         vertices: points,
         faces: faces.into(),
@@ -1105,24 +1081,100 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     Ok(Some(mesh))
 }
 
+/// Polygons with more corners than this are skipped on import.
+const MOST_CORNERS: usize = 4096;
+
+/// A polygon `clean_faces` keeps, with its UV per corner (an empty list
+/// when no polygon of the file has UVs).
+type CleanFace = (Face, Vec<Option<DVec2>>);
+
+/// `build_mesh`'s polygons, cleaned on every core, in order: repeated
+/// corners collapsed (including last-to-first), with their UVs per corner
+/// where the file gave every corner a finite one; `None` for a polygon
+/// skipped for having fewer than three distinct corners (or more than
+/// `MOST_CORNERS`). `None` overall when a polygon names a point past
+/// `points`.
+fn clean_faces(faces: Vec<RawFace>, points: usize) -> Option<Vec<Option<CleanFace>>> {
+    if faces
+        .par_iter()
+        .any(|f| f.vertices.iter().any(|&v| v as usize >= points))
+    {
+        return None;
+    }
+    // No UVs anywhere (most scans): no per-corner UV lists at all.
+    let any_uv = faces.par_iter().any(|f| f.uv.is_some());
+    Some(
+        faces
+            .into_par_iter()
+            .map(|f| clean_face(f, any_uv))
+            .collect(),
+    )
+}
+
+fn clean_face(f: RawFace, any_uv: bool) -> Option<CleanFace> {
+    let mut corners: Vec<(u32, Option<DVec2>)> = Vec::with_capacity(f.vertices.len());
+    for (i, &v) in f.vertices.iter().enumerate() {
+        let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
+        if corners.last().is_none_or(|c| c.0 != v) {
+            corners.push((v, uv));
+        }
+    }
+    while corners.len() > 1 && corners.first().map(|c| c.0) == corners.last().map(|c| c.0) {
+        corners.pop();
+    }
+    let vertices: Vec<u32> = corners.iter().map(|c| c.0).collect();
+    if !distinct_at_least_3(&vertices) || corners.len() > MOST_CORNERS {
+        return None;
+    }
+    let has_uv = f.uv.is_some() && corners.iter().all(|c| c.1.is_some_and(|u| u.is_finite()));
+    let uvs = if any_uv {
+        corners.iter().map(|c| c.1.filter(|_| has_uv)).collect()
+    } else {
+        Vec::new()
+    };
+    let face = Face {
+        vertices,
+        uv: None,
+        material: f.material,
+        smooth: f.smooth,
+        part: None,
+        material_label: None,
+    };
+    Some((face, uvs))
+}
+
+/// Has the list at least three different values?
+fn distinct_at_least_3(values: &[u32]) -> bool {
+    let Some(&a) = values.first() else {
+        return false;
+    };
+    let Some(&b) = values.iter().find(|&&v| v != a) else {
+        return false;
+    };
+    values.iter().any(|&v| v != a && v != b)
+}
+
 /// The checks every imported mesh gets: zero-area polygons are recorded as
 /// degenerate and non-manifold or mismatched edges as exceptions (both
 /// noted), then the mesh is validated.
 pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Result<()> {
     // No keyhole polygons (Jason 2026-11-29): a polygon whose doubled
     // bridge edges fake a hole comes in as ordinary polygons.
-    let (split, report) = crate::split_keyholes(mesh)?;
-    if report.any() {
-        *mesh = split;
-        notes.extend(report.note(name));
+    if crate::has_keyholes(mesh) {
+        let (split, report) = crate::split_keyholes(mesh)?;
+        if report.any() {
+            *mesh = split;
+            notes.extend(report.note(name));
+        }
     }
-    let degenerate: BTreeSet<u32> = (0..mesh.faces.len())
+    let degenerate: BTreeSet<u32> = (0..mesh.faces.len() as u32)
+        .into_par_iter()
         .filter(|&f| {
-            let face = &mesh.faces[f];
-            face.vertices.iter().collect::<BTreeSet<_>>().len() != face.vertices.len()
-                || mesh.normal(f) == DVec3::ZERO
+            let face = &mesh.faces[f as usize];
+            crate::keyholes::repeats(&face.vertices) || mesh.normal(f as usize) == DVec3::ZERO
         })
-        .map(|f| f as u32)
+        .collect::<Vec<u32>>()
+        .into_iter()
         .collect();
     if !degenerate.is_empty() {
         notes.push(format!(
