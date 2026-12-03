@@ -1369,10 +1369,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `source` (string, required): A joint of the source skeleton (item id), or none.
 - **`operandi.acs.retargetClearLinks`** — Remove every retarget link of the rig. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
-- **`operandi.acs.retargetBake`** — Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.
+- **`operandi.acs.retargetBake`** — Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height; with solve fullBody (the default) the arms and legs then bend so the feet follow the source's (scaled the same) and the hands reach as far as the source's. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `from` (integer): First frame (default the current range's start).
   - `to` (integer): Last frame (default the current range's end).
+  - `solve` (string): fullBody (default: then the arms and legs bend so the hands and feet reach the source's) or rotations (turns only).
 - **`operandi.acs.retargetReduceKeys`** — Remove keys from the channels a retarget bake writes wherever the curve stays within tolerance of every original key (default 0.0017: 0.1 degree, 0.1 mm). One undo step.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `tolerance` (number): Largest change allowed, radians or metres (default 0.0017).

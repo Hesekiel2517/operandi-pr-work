@@ -706,7 +706,14 @@
     {
       "command": "operandi.acs.retargetBake",
       "label": "Bake Retargeting",
-      "tooltip": "Key every linked controller on every frame of the current range so the rig follows the source; arms and legs switch to FK · operandi.acs.retargetBake"
+      "tooltip": "Key every linked controller on every frame of the current range so the rig follows the source, the hands and feet reaching where the source's go; arms and legs switch to FK · Shift+click: turns only · operandi.acs.retargetBake",
+      "variants": {
+        "shift": {
+          "line": "operandi.acs.retargetBake solve:rotations",
+          "label": "Bake Retargeting (Turns Only)",
+          "tooltip": "Bake with each controller taking only its source joint's turn; the hands and feet aren't moved to reach the source's · operandi.acs.retargetBake"
+        }
+      }
     },
     {
       "command": "operandi.acs.retargetReduceKeys",

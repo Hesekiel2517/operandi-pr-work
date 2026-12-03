@@ -559,3 +559,55 @@ fn an_action_preset_brings_the_curves_back() {
     e.dispatch(Command::Undo).unwrap();
     assert!(!e.scene.animation.channels.contains_key(&k));
 }
+
+#[test]
+fn full_body_bake_puts_the_feet_where_the_sources_go() {
+    let mut e = built();
+    let (root, names) = mixamo_source(&mut e, 1.5);
+    // The source's shin is 0.2 shorter than the rig's: turning its thigh
+    // carries its foot less far than the rig's turns alone would, so the
+    // rig's knee has to bend to keep up.
+    let src_foot = source(&names, "mixamorig:LeftFoot");
+    e.scene.item_mut(src_foot).unwrap().transform.translation.y += 0.2;
+    ok(&mut e, &format!("operandi.acs.retargetInit source:{root}"));
+    let r = rig(&e);
+    let foot = r.controller("leg.L.foot").unwrap();
+    let rest_foot = posed(&e, foot);
+    let src_thigh = source(&names, "mixamorig:LeftUpLeg");
+    key(&mut e, src_thigh, "rot.X", &[(0, 0.), (4, 0.6)]);
+    let foot_at = |e: &mut Editor, how: &str| {
+        ok(
+            e,
+            &format!("operandi.acs.retargetBake from:0 to:4 solve:{how}"),
+        );
+        at_frame(e, 4);
+        let at = posed(e, foot);
+        e.dispatch(Command::Undo).unwrap();
+        at
+    };
+    let turned = foot_at(&mut e, "rotations");
+    let reached = foot_at(&mut e, "fullBody");
+    at_frame(&mut e, 4);
+    let src_now = posed(&e, src_foot);
+    at_frame(&mut e, 0);
+    let src_rest = posed(&e, src_foot);
+    // Scale is rig hip height over source hip height.
+    let hips = r.joint("spine.C.root").unwrap();
+    let ground = e.scene.world_matrix(r.root).unwrap().w_axis.y;
+    let rig_h = posed(&e, hips).w_axis.y - ground;
+    let src_h = posed(&e, root).w_axis.y;
+    let want = rest_foot.w_axis.truncate()
+        + (src_now.w_axis.truncate() - src_rest.w_axis.truncate()) * (rig_h / src_h);
+    let got = reached.w_axis.truncate();
+    assert!(got.distance(want) < 1e-4, "{got} vs {want}");
+    assert!(
+        turned.w_axis.truncate().distance(want) > 1e-2,
+        "turns alone miss it"
+    );
+    // The foot keeps the turn its source has.
+    same_turn(rot(reached), rot(turned), 1e-6);
+    assert!(
+        err(&mut e, "operandi.acs.retargetBake solve:magic").contains("fullBody"),
+        "an unknown solve is refused"
+    );
+}

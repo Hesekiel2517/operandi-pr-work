@@ -29,6 +29,8 @@
 //! port can't use. Here each linked controller takes its source joint's
 //! turn since the rest pose, in world space (`R = S(t) · S₀⁻¹ · C₀`), and
 //! the hips go where the source's root goes, scaled by the two hip heights.
+//! The full-body solve (the default) then bends the arms and legs so the
+//! hands and feet reach the source's (acs3_retarget_reach.rs).
 //!
 //! PROVISIONAL (ACSF-Q40..Q44 in docs/SPECIFICATION_QUESTIONS.md): the
 //! world-space solve; the source root drives the Root controller so the
@@ -250,16 +252,16 @@ pub fn auto_links(scene: &Scene, rig: &CharacterRig, source: u64) -> Vec<Link> {
 
 /// What the bake needs of the rest pose: worlds of the sources and the
 /// controllers, and the controllers' own rest rotations.
-struct Rest {
-    source: HashMap<u64, DMat4>,
-    controller: HashMap<u64, DMat4>,
+pub(crate) struct Rest {
+    pub(crate) source: HashMap<u64, DMat4>,
+    pub(crate) controller: HashMap<u64, DMat4>,
     local_rot: HashMap<u64, DQuat>,
     /// Root controller relative to the hips joint: `H₀⁻¹ · Root₀`.
     root_from_hips: DMat4,
     hips: DMat4,
     source_root: DMat4,
     /// Target hip height over source hip height.
-    scale: f64,
+    pub(crate) scale: f64,
 }
 
 /// A source skeleton shorter than this (metres) is treated as level with
@@ -364,9 +366,9 @@ pub fn angles_near(order: crate::RotationOrder, q: DQuat, near: DVec3) -> DVec3 
 
 /// One linked controller, ordered for solving: `depth` counts linked
 /// controllers above it, so a level solves after everything it hangs from.
-struct Target {
-    ctrl: u64,
-    link: Link,
+pub(crate) struct Target {
+    pub(crate) ctrl: u64,
+    pub(crate) link: Link,
     depth: usize,
 }
 
@@ -422,14 +424,24 @@ pub type Baked = BTreeMap<(u64, &'static str), Vec<(Tick, f64)>>;
 const ROT: [&str; 3] = ["rot.X", "rot.Y", "rot.Z"];
 const POS: [&str; 3] = ["pos.X", "pos.Y", "pos.Z"];
 
+/// How the bake solves each frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Solve {
+    /// Each controller takes its source joint's turn, nothing more.
+    Rotations,
+    /// Then the arms and legs bend to reach where the source's hands and
+    /// feet are (acs3_retarget_reach.rs), as ACS3's full-body IK does.
+    FullBody,
+}
+
 /// Solves every frame from `first` to `last` (whole frames) and returns the
 /// keys: rotation on each linked controller, position on the Root.
 pub fn solve(
     scene: &Scene,
     rig: &CharacterRig,
     retarget: &Retarget,
-    first: i64,
-    last: i64,
+    (first, last): (i64, i64),
+    how: Solve,
 ) -> Result<Baked> {
     let targets = targets(scene, rig, retarget);
     if targets.is_empty() {
@@ -447,6 +459,9 @@ pub fn solve(
         crate::animation::pose(&mut work, t);
         work.time.current = t;
         solve_frame(&mut work, &targets, &rest, &mut cache)?;
+        if how == Solve::FullBody {
+            crate::rigging::acs3_retarget_reach::reach(&mut work, &targets, &rest, &mut cache)?;
+        }
         for target in &targets {
             let item = work.item(target.ctrl).ok_or("A controller went missing")?;
             for (axis, name) in ROT.iter().enumerate() {

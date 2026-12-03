@@ -599,11 +599,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.acs.retargetClearLinks"),
     script("operandi.acs.retargetBake", Items, "Bake Retargeting (ACS3): keys the linked controllers on every frame so the rig moves like the source skeleton.")
         .on_editor(
-            "Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.",
+            "Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height; with solve fullBody (the default) the arms and legs then bend so the feet follow the source's (scaled the same) and the hands reach as far as the source's. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jopt("from", "integer", "First frame (default the current range's start)."),
             jopt("to", "integer", "Last frame (default the current range's end)."),
+            jopt("solve", "string", "fullBody (default: then the arms and legs bend so the hands and feet reach the source's) or rotations (turns only)."),
         ],
             crate::rigging::acs3_retarget_commands::run,
         )
