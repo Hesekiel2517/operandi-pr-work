@@ -132,7 +132,7 @@ impl Default for HandsOnOptions {
 
 /// The tools that offer Slip UVs (TX-01): Transform, Move, Rotate and Scale
 /// (and the Deform presets built on them, Twist among them), Element Move,
-/// Bend, Jitter and Quantize.
+/// Bend, Jitter and Quantize; and Smooth (leftovers-parity LO-06).
 pub fn slips_uvs(tool: Tool) -> bool {
     matches!(
         tool,
@@ -144,6 +144,7 @@ pub fn slips_uvs(tool: Tool) -> bool {
             | Tool::Bend
             | Tool::Jitter
             | Tool::Quantize
+            | Tool::Smooth
     )
 }
 
