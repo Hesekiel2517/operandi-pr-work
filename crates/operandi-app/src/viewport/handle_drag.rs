@@ -286,10 +286,11 @@ impl Operandi {
             let rail = self.edge_slide_frame().map_or(1., |f| f.2.max(1e-9));
             params.shift += amount / rail;
         }
-        // Stop Negative Slide: the drag can't take the amount below 0
-        // (the core also caps each point at its rail's end).
-        if params.slide_extras.stop_negative {
-            params.shift = params.shift.max(0.);
+        // Stop Negative Slide drags both ways (ESS-01). Percent stops at
+        // ±100 % here so dragging back responds at once (ESS-02); the core
+        // limits a Distance to the shortest rail (ESS-03).
+        if params.slide_extras.stop_negative && !params.edge_slide_distance {
+            params.shift = params.shift.clamp(-1., 1.);
         }
     }
 

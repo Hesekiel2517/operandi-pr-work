@@ -2346,9 +2346,14 @@ only; these readings are Operandi's own until measured.
   chord place. A point pushed off a round loop goes back exactly onto
   the circle; a clean round loop doesn't move; a square loop rounds off.
   Offset does nothing on a loop. Loops of three edges are refused.
-- **TA1-Q04 Stop Negative Slide.** Built: negative amounts do nothing and
-  each point stops at its rail's end (and merges there). Unclear whether
-  it also stops at 100 %.
+- **TA1-Q04 Stop Negative Slide.** Answered for edges by ESS-01..04
+  (2026-12-03): both signs slide; Percent is limited to ±100 %, Distance
+  to the shortest rail across the selection. Vertex Slide (unmeasured)
+  keeps the old reading: negative amounts do nothing, each point stops at
+  its rail's end.
+- **ESS-Q1 / ESS-Q2 Stop with falloff, Stop in Linear.** Not measured.
+  Built (*provisional*): the limit applies to the typed amount, then the
+  falloff weight; Linear takes the same limits.
 - **TA1-Q05 Loop Slide.** ES-05 measured a Percent 1.5 edge slide passing
   the next loop with Loop Slide on (the default), so "on keeps the slide
   inside the rails" can't be right for edges. Built: Edge Slide's Loop

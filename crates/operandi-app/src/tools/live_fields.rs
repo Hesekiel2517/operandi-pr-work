@@ -537,6 +537,15 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         f.separator();
         crate::tools::edge_slide_panel::edge_slide_mode_rows(p, f);
     }
+    // ESS-06: Edge Slide's tip carries "Stop at Edges", the option's
+    // other name, so searching for it finds the option. Vertex Slide's
+    // behaviour (and tip) is unmeasured and stays as it was.
+    let stop_tip = if edges {
+        "Stop at Edges: slide either way, but stop at the neighbouring edges \
+         (Percent up to 100%, Distance up to the shortest edge)"
+    } else {
+        "Keep the slide between 0 and 100%: negative amounts do nothing"
+    };
     f.separator().field(
         check(
             "slide_stop_negative",
@@ -544,7 +553,7 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
             |p| p.slide_extras.stop_negative,
             |p, on| p.slide_extras.stop_negative = on,
         )
-        .tip("Keep the slide between 0 and 100%: negative amounts do nothing"),
+        .tip(stop_tip),
     );
     let loop_tip = if edges {
         "Kept with the tool's settings; an edge slide comes out the same either way"

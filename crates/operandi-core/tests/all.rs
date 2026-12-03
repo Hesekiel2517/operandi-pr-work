@@ -280,6 +280,8 @@ mod edge_slide_duplicate;
 #[cfg(operandi_specs)]
 #[path = "edge_slide_measured.rs"]
 mod edge_slide_measured;
+#[path = "edge_slide_stop.rs"]
+mod edge_slide_stop;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "editor_color.rs"]
