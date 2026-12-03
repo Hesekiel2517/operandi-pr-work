@@ -37,6 +37,8 @@ pub(crate) mod primitive_input;
 pub(crate) mod primitive_modifier_tests;
 pub(crate) mod primitive_panel;
 #[cfg(test)]
+pub(crate) mod primitive_parity_options_tests;
+#[cfg(test)]
 pub(crate) mod primitive_ui_tests;
 pub(crate) mod radius_feedback;
 #[cfg(test)]
