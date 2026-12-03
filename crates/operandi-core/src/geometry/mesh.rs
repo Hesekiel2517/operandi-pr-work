@@ -513,24 +513,23 @@ impl Mesh {
     pub(crate) fn edge_uses(&self) -> crate::topology_cache::EdgeUses {
         // Edge uses as a flat list, sorted below: the same groups (in face
         // order within each edge) as a sorted map, much faster on big meshes.
-        let corners: usize = self.faces.iter().map(|f| f.vertices.len()).sum();
-        let mut edges: Vec<((u32, u32), [u32; 3])> = Vec::with_capacity(corners);
-        for (fi, f) in self.faces.iter().enumerate() {
-            if self.is_polyline(fi) {
-                continue;
-            }
-            for i in 0..f.vertices.len() {
-                let a = f.vertices[i];
-                let b = f.vertices[(i + 1) % f.vertices.len()];
-                edges.push(((a.min(b), a.max(b)), [fi as u32, a, b]));
-            }
-        }
         // Stable, so uses of one edge stay in face order; on every core for
-        // a big mesh (most of importing a scan's time went here).
-        if edges.len() >= PARALLEL_VALIDATE {
+        // a big mesh (most of importing a scan's time went here), the list
+        // too.
+        let mut edges: Vec<((u32, u32), [u32; 3])>;
+        if self.faces.len() >= PARALLEL_VALIDATE {
             use rayon::prelude::*;
+            edges = self
+                .faces
+                .par_iter()
+                .enumerate()
+                .flat_map_iter(|(fi, f)| face_edge_uses(fi, f, self.is_polyline(fi)))
+                .collect();
             edges.par_sort_by_key(|e| e.0);
         } else {
+            edges = (self.faces.iter().enumerate())
+                .flat_map(|(fi, f)| face_edge_uses(fi, f, self.is_polyline(fi)))
+                .collect();
             edges.sort_by_key(|e| e.0);
         }
         let mut exceptions = BTreeMap::new();
@@ -920,6 +919,21 @@ impl Mesh {
         out.push([remaining[0], remaining[1], remaining[2]]);
         Ok(out)
     }
+}
+
+/// One polygon's edge uses for `Mesh::edge_uses`: per corner, the edge
+/// (lower point first) and [polygon, from, to]; none for a polyline.
+fn face_edge_uses(
+    fi: usize,
+    f: &Face,
+    polyline: bool,
+) -> impl Iterator<Item = ((u32, u32), [u32; 3])> + '_ {
+    let n = if polyline { 0 } else { f.vertices.len() };
+    (0..n).map(move |i| {
+        let a = f.vertices[i];
+        let b = f.vertices[(i + 1) % n];
+        ((a.min(b), a.max(b)), [fi as u32, a, b])
+    })
 }
 
 #[cfg(test)]

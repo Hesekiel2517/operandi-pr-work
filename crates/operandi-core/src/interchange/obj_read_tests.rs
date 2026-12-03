@@ -28,6 +28,26 @@ fn same_as_line_by_line(text: &str) {
     }
 }
 
+/// Text that isn't valid UTF-8 reads the same (each piece is checked on
+/// its own; a cut at a line end can't split a character).
+#[test]
+fn obj_pieces_read_broken_utf8_the_same() {
+    let text: &[u8] =
+        b"o caf\xc3\xa9\nv 0 0 0\nv 1 0 0\nv 0 1 0\no bad\xff\xfe\nf 1 2 3\ng cut\xe2\x82\nf 3 2 1\n";
+    for groups in [false, true] {
+        let mut old_notes = Vec::new();
+        let old = read_line_by_line(text, "stem", groups, &mut old_notes);
+        let old = format!("{:?}", old.map(|m| format!("{m:?}")));
+        for size in PIECE_SIZES {
+            let mut notes = Vec::new();
+            let new = read_in_pieces(text, "stem", groups, &mut notes, size);
+            let new = format!("{:?}", new.map(|m| format!("{m:?}")));
+            assert_eq!(new, old, "groups={groups} piece={size}");
+            assert_eq!(notes, old_notes, "notes, groups={groups} piece={size}");
+        }
+    }
+}
+
 #[test]
 fn obj_pieces_read_common_files_the_same() {
     for text in [
@@ -39,6 +59,7 @@ fn obj_pieces_read_common_files_the_same() {
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.5\nf 1/-1 2/-1 3/-1\n",
         "v 0 0 0\nv 1 0 0 \\\n\nv 0 1 0\nf 1 2 \\\n 3\n",
         "v 0 0 0\r\nv 1 0 0\r\nv 0 1 \\\r\n0\r\nf 1 2 3\r\n",
+        "v 0 0 0\nv 1 \\\n0 \\\n0\nv 0 1 0\nf 1 \\\n\\\n2 3\n",
         "g a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng b\nv 1 1 0\nf 2 4 3\ng\nf 1 2 4\n",
         "o first\ng a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\ng b\nf 3 2 1\no second\nv 1 1 1\nf 2 3 4\no\nf 1 3 4\n",
         "o empty\no full\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no\n",

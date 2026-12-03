@@ -47,8 +47,13 @@ pub(super) fn read_in_pieces(
     notes: &mut Vec<String>,
     piece_bytes: usize,
 ) -> Result<Vec<RawMesh>> {
-    let text = join_continuations(String::from_utf8_lossy(bytes));
-    let pieces = cut_at_line_ends(&text, piece_bytes);
+    // Each piece is checked as UTF-8 and has its continuations joined on
+    // its own core (one pass over a 4 GB file took seconds on one core).
+    let texts: Vec<Cow<'_, str>> = cut_at_line_ends(bytes, piece_bytes)
+        .into_par_iter()
+        .map(|piece| join_continuations(String::from_utf8_lossy(piece)))
+        .collect();
+    let pieces: Vec<&str> = texts.iter().map(|t| t.as_ref()).collect();
     let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
     // Import Groups as Separate Meshes splits on `g` even when the file has
     // objects; otherwise groups split only a file without any.
@@ -68,7 +73,10 @@ pub(super) fn read_in_pieces(
     if let Some(e) = first_error {
         return Err(format!("OBJ line {}: {}", e.line, e.message));
     }
-    let faces = read.into_iter().map(|r| r.unwrap_or_default());
+    // One list in file order, joined on every core (moving 48M polygons
+    // one by one took seconds).
+    let mut faces = Vec::with_capacity(counts.iter().map(|c| c.polygons).sum());
+    faces.par_extend(read.into_par_iter().flat_map(|r| r.unwrap_or_default()));
     let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {
@@ -90,26 +98,43 @@ fn join_continuations(text: Cow<'_, str>) -> Cow<'_, str> {
     }
 }
 
-/// `text` in pieces of about `size` bytes, each ending just after a line
-/// end (or at the end of the text), so every line lies in one piece and
-/// `str::lines` over the pieces gives the same lines as over the whole.
-fn cut_at_line_ends(text: &str, size: usize) -> Vec<&str> {
+/// `bytes` in pieces of about `size` bytes, each ending just after a line
+/// end (or at the end), so every line lies in one piece and `str::lines`
+/// over the pieces gives the same lines as over the whole. A line end that
+/// a `\` continues is never a cut, so a continued statement stays in one
+/// piece. Cutting at `\n` can't split a UTF-8 character (no multi-byte
+/// character contains that byte), so checking each piece on its own
+/// gives the same text as checking the whole.
+fn cut_at_line_ends(bytes: &[u8], size: usize) -> Vec<&[u8]> {
     let mut pieces = Vec::new();
-    let mut rest = text;
+    let mut rest = bytes;
     while !rest.is_empty() {
-        let end = if rest.len() <= size {
-            rest.len()
-        } else {
-            rest.as_bytes()[size..]
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or(rest.len(), |i| size + i + 1)
-        };
+        let mut end = rest.len().min(size);
+        loop {
+            match rest[end..].iter().position(|&b| b == b'\n') {
+                None => {
+                    end = rest.len();
+                    break;
+                }
+                Some(i) => {
+                    end += i + 1;
+                    if !continued(&rest[..end]) {
+                        break;
+                    }
+                }
+            }
+        }
         let (piece, after) = rest.split_at(end);
         pieces.push(piece);
         rest = after;
     }
     pieces
+}
+
+/// Whether `text`, which ends in a line end, ends in a `\` continuation
+/// (`\\\n` or `\\\r\n`, the two forms `join_continuations` joins).
+fn continued(text: &[u8]) -> bool {
+    text.ends_with(b"\\\n") || text.ends_with(b"\\\r\n")
 }
 
 /// A statement that changes what the polygons after it belong to.
@@ -361,7 +386,7 @@ fn read_polygon<'a>(
 /// takes its name, the first one the file's; meshes without polygons are
 /// left out.
 fn split_into_meshes(
-    faces: impl Iterator<Item = Vec<RawFace>>,
+    mut faces: Vec<RawFace>,
     counts: &[PieceCounts],
     starts: &[PieceStart],
     stem: &str,
@@ -378,19 +403,20 @@ fn split_into_meshes(
             }
         }
     }
-    let total: usize = counts.iter().map(|c| c.polygons).sum();
-    let mut faces = faces.flatten();
+    // Cut from the back, so each polygon is moved at most once more and a
+    // file of one object isn't moved at all.
     let mut meshes = Vec::new();
-    for (i, (from, name)) in cuts.iter().enumerate() {
-        let to = cuts.get(i + 1).map_or(total, |c| c.0);
-        if to > *from {
+    for (from, name) in cuts.iter().rev() {
+        let mesh_faces = faces.split_off(*from);
+        if !mesh_faces.is_empty() {
             meshes.push(RawMesh {
                 name: name.clone(),
-                faces: faces.by_ref().take(to - from).collect(),
+                faces: mesh_faces,
                 ..Default::default()
             });
         }
     }
+    meshes.reverse();
     meshes
 }
 
