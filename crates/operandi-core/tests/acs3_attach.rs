@@ -186,12 +186,18 @@ fn proxies_are_cut_from_the_weights_and_shown_in_their_own_resolution() {
         w1.transform_point3(start),
         w0.transform_point3(start) + DVec3::new(0., 0., 2.),
     );
+    // The Resolution field lists them, Proxy shown.
+    let field = character_rig_commands::selected_resolutions(&e.scene).expect("field");
+    assert_eq!(field.names, ["Default", "Proxy"]);
+    assert_eq!(field.current, Some(1));
     // Showing Default hides the proxies again.
     ok(&mut e, "operandi.acs.resolutionSet name:Default");
     assert!(!hidden(&e, body));
     assert!(proxies.iter().all(|&p| hidden(&e, p)));
-    // No name shows everything.
+    // No name shows everything; the field shows All (no current).
     ok(&mut e, "operandi.acs.resolutionSet");
+    let field = character_rig_commands::selected_resolutions(&e.scene).expect("field");
+    assert_eq!(field.current, None);
     assert!(!hidden(&e, body) && !hidden(&e, p));
 }
 
@@ -294,4 +300,60 @@ fn resolutions_add_rename_assign_and_remove() {
     e.scene.select_item(Some(low));
     e.dispatch(Command::DeleteItem).unwrap();
     assert!(rig(&e).resolutions[1].meshes.is_empty());
+}
+
+#[test]
+fn merge_rigid_puts_a_rigid_mesh_into_the_bound_mesh_on_its_joint() {
+    let (mut e, body) = bound_rig();
+    let hat = add_box(
+        &mut e,
+        DVec3::new(0., 1.9, 0.),
+        DVec3::splat(0.2),
+        [1, 1, 1],
+    );
+    ok(
+        &mut e,
+        &format!("operandi.acs.rigidAttach items:{hat} joint:head.C.base"),
+    );
+    let head = joint(&e, "head.C.base");
+    let hat_points: Vec<DVec3> = {
+        let w = e.scene.world_matrix(hat).unwrap();
+        let m = e.scene.item(hat).unwrap().mesh.open();
+        m.vertices.iter().map(|v| w.transform_point3(*v)).collect()
+    };
+    let before = e.scene.item(body).unwrap().mesh.open().vertices.len();
+    let steps0 = steps(&e);
+    ok(&mut e, "operandi.acs.mergeRigid");
+    assert_eq!(steps(&e), steps0 + 1);
+    // The hat is gone and no longer attached.
+    assert!(e.scene.item(hat).is_none());
+    assert!(rig(&e).attachments.is_empty());
+    // Its points are in the body, where they were, fully on the head.
+    let bw = e.scene.world_matrix(body).unwrap();
+    let m = e.scene.item(body).unwrap().mesh.open().clone();
+    assert_eq!(m.vertices.len(), before + hat_points.len());
+    for (k, p) in hat_points.iter().enumerate() {
+        near(bw.transform_point3(m.vertices[before + k]), *p);
+    }
+    let (_, skin) = skin_commands::skin_op(&e.scene, body).unwrap();
+    let k = skin
+        .joints
+        .iter()
+        .position(|j| *j == head)
+        .expect("head in skin");
+    let map = &m.attributes.point_weights[&skin.maps[k]];
+    for i in before..m.vertices.len() {
+        assert_eq!(map.get(&(i as u32)), Some(&1.), "point {i}");
+    }
+    // Undo brings the hat back, attached.
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(hat).is_some());
+    assert_eq!(rig(&e).attachments.len(), 1);
+    assert_eq!(
+        e.scene.item(body).unwrap().mesh.open().vertices.len(),
+        before
+    );
+    // With nothing to merge it says so.
+    ok(&mut e, &format!("operandi.acs.detach items:{hat}"));
+    assert!(err(&mut e, "operandi.acs.mergeRigid").contains("No rigid meshes"));
 }

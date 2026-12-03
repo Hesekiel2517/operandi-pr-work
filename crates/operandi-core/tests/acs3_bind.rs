@@ -220,6 +220,39 @@ fn bind_from_maps_takes_given_names() {
 }
 
 #[test]
+fn the_bind_map_dialog_lists_maps_and_an_empty_pick_is_none() {
+    let (mut e, mesh) = rigged();
+    let n = e.scene.item(mesh).unwrap().mesh.open().vertices.len() as u32;
+    let all: BTreeMap<u32, f64> = (0..n).map(|p| (p, 1.)).collect();
+    let thigh = joint(&e, "leg.L.thigh");
+    let thigh_name = e.scene.item(thigh).unwrap().name.clone();
+    let mut m = BTreeMap::new();
+    m.insert(thigh_name.clone(), all.clone());
+    m.insert("Spare".to_string(), all);
+    m.insert("Empty".to_string(), BTreeMap::new());
+    set_maps(&mut e, mesh, m);
+    e.scene.select_item(Some(mesh));
+    let c = character_rig_commands::bind_map_choice(&e.scene).expect("choice");
+    assert_eq!(c.mesh, mesh);
+    // Empty maps are left out; the rest come sorted.
+    let mut sorted = vec!["Spare".to_string(), thigh_name.clone()];
+    sorted.sort();
+    assert_eq!(c.maps, sorted);
+    let row = c.joints.iter().find(|j| j.role == "leg.L.thigh").unwrap();
+    assert_eq!(row.map.as_deref(), Some(thigh_name.as_str()));
+    // (none) for the thigh, Spare for the chest: only the chest binds.
+    let chest = joint(&e, "spine.C.chest");
+    ok(
+        &mut e,
+        &format!("operandi.acs.bindFromMap items:{mesh} map:\"leg.L.thigh=,spine.C.chest=Spare\""),
+    );
+    assert_eq!(skin_joints(&e, mesh), vec![chest]);
+    // Bound now: the dialog refuses to open.
+    let refused = character_rig_commands::bind_map_choice(&e.scene).unwrap_err();
+    assert!(refused.contains("bound already"), "{refused}");
+}
+
+#[test]
 fn copy_bind_keeps_the_joints_the_target_has_maps_for() {
     let (mut e, mesh) = rigged();
     ok(
@@ -331,6 +364,70 @@ fn mirror_weights_rebuilds_the_left_from_the_right() {
             &format!("operandi.acs.mirrorWeights items:{mesh} from:middle")
         )
         .contains("right")
+    );
+}
+
+/// How far the left side's points are nudged, so they no longer sit at
+/// their right twins' mirror spots (far past the position tolerance).
+const NUDGE: f64 = 0.004;
+
+#[test]
+fn topology_mirror_pairs_points_that_moved_off_their_mirror_spots() {
+    let (mut e, mesh) = rigged();
+    ok(
+        &mut e,
+        &format!("operandi.acs.bind items:{mesh} type:distance"),
+    );
+    let name = |e: &Editor, role: &str| e.scene.item(joint(e, role)).unwrap().name.clone();
+    let (left, right) = (name(&e, "leg.L.thigh"), name(&e, "leg.R.thigh"));
+    let good = maps(&e, mesh);
+    let rest = e.scene.item(mesh).unwrap().mesh.open().vertices.clone();
+    // The pairs by the even rest shape.
+    let twin = |i: usize| {
+        let p = rest[i];
+        rest.iter()
+            .position(|q| q.distance(DVec3::new(-p.x, p.y, p.z)) < 1e-6)
+    };
+    // Nudge the left side's points up and spoil the left thigh's weights.
+    {
+        let item = e.scene.item_mut(mesh).unwrap();
+        let mut m = item.mesh.open().clone();
+        for v in m.vertices.iter_mut().filter(|v| v.x > 1e-4) {
+            v.y += NUDGE;
+        }
+        item.mesh = m.into();
+    }
+    let mut spoilt = good.clone();
+    for w in spoilt.get_mut(&left).unwrap().values_mut() {
+        *w = 0.;
+    }
+    set_maps(&mut e, mesh, spoilt);
+    // By place, nothing on the left matches any more.
+    let by_place = err(&mut e, &format!("operandi.acs.mirrorWeights items:{mesh}"));
+    assert!(by_place.contains("No points match"), "{by_place}");
+    ok(
+        &mut e,
+        &format!("operandi.acs.mirrorWeights items:{mesh} symmetry:topology"),
+    );
+    let now = maps(&e, mesh);
+    let mut checked = 0;
+    for (i, p) in rest.iter().enumerate() {
+        if p.x >= -1e-4 {
+            continue;
+        }
+        let j = twin(i).expect("an even body");
+        let want = good[&right].get(&(i as u32)).copied().unwrap_or(0.);
+        let got = now[&left].get(&(j as u32)).copied().unwrap_or(0.);
+        assert!((want - got).abs() < 1e-9, "point {j}: {got} vs {want}");
+        checked += 1;
+    }
+    assert!(checked > 0);
+    assert!(
+        err(
+            &mut e,
+            &format!("operandi.acs.mirrorWeights items:{mesh} symmetry:mirror")
+        )
+        .contains("position or topology")
     );
 }
 

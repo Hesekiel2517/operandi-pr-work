@@ -1215,7 +1215,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.bindFromMap`** — Bind the meshes (items, default the selected meshes) to the rig's joints using their own weight maps, one undo step in the Form context: each joint takes the map given in map, else the map named like the joint, else like its role (case ignored); empty maps and joints with no map are left out. operandi.acs.bindMap shows the matches first.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Mesh item ids, comma separated (default the selected meshes).
-  - `map` (string): role=map (or joint name=map) pairs, comma separated, for maps named otherwise.
+  - `map` (string): role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map.
 - **`operandi.acs.bindMap`** — Read the bind map of item (default the selected mesh): rig, item, bound, and joints (role, joint id, name, map or null). map takes the same pairs as Bind from Maps.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `item` (integer): The mesh (default the selected one).
@@ -1235,6 +1235,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string): right (default) or left: the side copied.
   - `joints` (string): Only these joint roles (and their twins), comma separated.
   - `tolerance` (number): How close a point must be to its mirror spot, in metres (default 0.0001).
+  - `symmetry` (string): position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike.
 - **`operandi.acs.optimize`** — Remove from the skins of the meshes (items, default the selected bound meshes, else every mesh bound to the rig) the joints whose weight map is missing or empty; the maps stay. One undo step in the Form context.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Mesh item ids, comma separated (default the selected bound meshes, else all).
@@ -1245,6 +1246,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Item ids, comma separated (default the selected items).
   - `joint` (string): The joint: an id or a role such as head.C.base (default the last selected joint).
+- **`operandi.acs.mergeRigid`** — Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's).
+  - `into` (integer): The bound mesh to merge into (default the shown resolution's first bound bind mesh).
 - **`operandi.acs.detach`** — Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Item ids, comma separated (default the selected items).

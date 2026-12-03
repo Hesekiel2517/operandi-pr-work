@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
-            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise."),
+            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )
@@ -137,6 +137,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("from", "string", "right (default) or left: the side copied."),
             jopt("joints", "string", "Only these joint roles (and their twins), comma separated."),
             jopt("tolerance", "number", "How close a point must be to its mirror spot, in metres (default 0.0001)."),
+            jopt("symmetry", "string", "position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )
@@ -181,6 +182,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.rigidAttach joint:head.C.base"),
+    script("operandi.acs.mergeRigid", Items, "Merge Rigid Meshes (ACS3 mergeRigidOrProxyMesh): rigid meshes become part of a bound mesh, each weighted fully to its joint.")
+        .on_editor(
+            "Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's)."),
+            jopt("into", "integer", "The bound mesh to merge into (default the shown resolution's first bound bind mesh)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.mergeRigid"),
     script("operandi.acs.detach", Items, "Detach from Rig (ACS3 detachItem): rigid meshes or proxies stop following the rig and stay where they are.")
         .on_editor(
             "Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.",

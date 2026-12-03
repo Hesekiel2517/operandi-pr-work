@@ -200,3 +200,35 @@ stack of boxes (body, two arms, two legs, head) is fine.
     **Targeting** to 100%: the shoulder aims up and the arm rises with it;
     **Auto Stretch Amount** 100%: the arm's root sits on the target. Save,
     reopen: all the same. Cmd+Z each.
+28. **Base controller (leftovers batch 2b).** Build a Biped and go to
+    Animate. A ring (Base_Main) surrounds the Root's box on the floor.
+    Move and turn it: the whole character comes along, the Base panel
+    too. Move the Root: the body moves but Head_TargetMain stays where it
+    is. Turn the Base, turn the chest, then set the Left Arm panel's
+    Isolate Orientation to 100%: the arm turns back to the Base's turn.
+    With Base_Main selected, Space World / Default work. Cmd+Z each; save,
+    reopen.
+29. **Space drop-down (leftovers batch 2b).** In Animate, select the
+    Root: the Rig tab's **Space** drop-down (under the space flyout) is
+    greyed, its tooltip says why. Select the left IK hand box: it shows
+    Default. Shift-click the head controller and Add Space: it shows the
+    head's name. Open it: World, Default and the head are listed; pick
+    World: the hand doesn't move and now stays put when the body moves.
+    Cmd+Z puts it back; the switch is in the Command History.
+30. **Bind extras (leftovers batch 3).** Bind a body, attach a box "hat"
+    to the head (Attach Rigid Meshes), then Merge Rigid Meshes: the hat
+    item is gone, the body now has the hat's polygons, and turning the
+    head controller in Animate turns them with it. Cmd+Z brings the hat
+    back. Move a few points on the body's left side a little (uneven),
+    spoil the left thigh's weights, then Alt+click Mirror Weights: the
+    left side's weights come back from the right (plain click says no
+    points match).
+31. **Resolution drop-down and Bind Map (leftovers batch 3).** Before
+    any proxies, the Rig tab's **Resolution** drop-down is greyed with
+    its reason. Bind Proxies: it shows Proxy; pick Default, then All:
+    the body and proxies hide and show to match; each pick is one undo
+    step. Unbind the body (keep maps), select it, Shift+click Bind from
+    Maps: the Bind Map dialog lists every joint (it scrolls), each at its
+    own map. Set the left thigh to (none) and OK: the body binds, and the
+    left thigh no longer bends it. Escape closes the dialog with no
+    change.

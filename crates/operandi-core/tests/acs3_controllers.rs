@@ -47,7 +47,8 @@ fn built() -> Editor {
 /// stretch controllers a side (shoulder, hand, 5 fingers, eyeball), the
 /// jaw's, and the Head and Base panels. Batch 2: head, eyes and 2
 /// shoulder targets (3 each), the EyesController and Eyes and Shoulder panels.
-const CONTROLLERS: usize = 59 + 26 + 9 + 16 + 19 + 16;
+/// Batch 2b: Base_Main.
+const CONTROLLERS: usize = 59 + 26 + 9 + 16 + 19 + 16 + 1;
 
 #[test]
 fn build_makes_fk_controllers_that_the_joints_follow() {
@@ -63,7 +64,10 @@ fn build_makes_fk_controllers_that_the_joints_follow() {
     assert_eq!(parent(c("arm.L.forearm")), Some(c("arm.L.arm")));
     assert_eq!(parent(c("leg.R.thigh")), Some(c("spine.C.root")));
     assert_eq!(parent(c("index.L.seg1")), Some(c("arm.L.hand")));
-    assert_eq!(parent(c("root.C.main")), r.controllers_group);
+    // The Root hangs from the Base (leftovers batch 2b), the Base from the
+    // controllers' group.
+    assert_eq!(parent(c("root.C.main")), Some(c("base.C.main")));
+    assert_eq!(parent(c("base.C.main")), r.controllers_group);
     assert_eq!(parent(r.controllers_group.unwrap()), Some(r.root));
     // The Root controller sits on the ground under the rig; the others on
     // their joints, turned like them.

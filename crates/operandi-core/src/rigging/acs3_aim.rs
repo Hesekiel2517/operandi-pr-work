@@ -470,7 +470,7 @@ fn isolate_eyes(scene: &mut Scene, rig: &CharacterRig, tag: &str, eyes: u64) -> 
     let Some(panel) = rig.controller("eyes.C.panel") else {
         return Ok(());
     };
-    let root = rig.root;
+    let root = crate::rigging::acs3_base::rig_space(scene, rig.root);
     let space = rest_parent(scene, eyes);
     let root_q = rot(scene.world_matrix(root).unwrap_or(DMat4::IDENTITY));
     let (x, y, z) = (root_q.inverse() * rot(space)).to_euler(glam::EulerRot::XYZ);
@@ -518,12 +518,17 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     if let Some(s) = eyes(scene, &rig, &tag, &mut made)? {
         sites.push(s);
     }
+    // The head's target follows the Base (ACS3's Head_RigSpace plug);
+    // on a rig without one, the controller the head hangs from.
+    let head_space = rig.controller(crate::rigging::acs3_base::ROLE).or_else(|| {
+        rig.controller("head.C.base")
+            .and_then(|h| scene.item(h).and_then(|i| i.parent))
+    });
     if let (Some(base), Some(j), Some(tip), Some(parent)) = (
         rig.controller("head.C.base"),
         rig.joint("head.C.base"),
         rig.joint("head.C.tip"),
-        rig.controller("head.C.base")
-            .and_then(|h| scene.item(h).and_then(|i| i.parent)),
+        head_space,
     ) {
         sites.push(Site {
             module: "head",

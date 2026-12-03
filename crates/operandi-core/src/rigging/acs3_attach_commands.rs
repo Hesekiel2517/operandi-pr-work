@@ -9,6 +9,7 @@ use crate::character_rig::CharacterRig;
 use crate::character_rig_commands::{NO_RIG, ids, target_rig, text};
 use crate::rigging::acs3_attach::{self as attach, AttachKind};
 use crate::rigging::acs3_bind_commands::{form_step, meshes_arg};
+use crate::rigging::acs3_merge as merge;
 use crate::{Command, Editor, Result, Scene};
 use serde_json::{Map, Value};
 
@@ -86,9 +87,38 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
                 Ok(true)
             })?;
         }
+        "operandi.acs.mergeRigid" => run_merge(e, root, a)?,
         _ => run_resolution(e, root, name, a)?,
     }
     Ok(None)
+}
+
+/// `operandi.acs.mergeRigid`: the given (else the selected, else every)
+/// rigid mesh merged into `into` (else the shown resolution's first bound
+/// bind mesh).
+fn run_merge(e: &mut Editor, root: u64, a: &Args) -> Result<()> {
+    let all = merge::rigid_meshes(&e.scene, root);
+    let rigid = match ids(a, "items")? {
+        Some(items) => items,
+        None => {
+            let picked: Vec<u64> = e
+                .scene
+                .picked_items()
+                .into_iter()
+                .filter(|i| all.contains(i))
+                .collect();
+            if picked.is_empty() { all } else { picked }
+        }
+    };
+    let into = match crate::character_rig_commands::id_arg(a, "into")? {
+        Some(m) => m,
+        None => merge::default_target(&e.scene, root)
+            .ok_or("Bind a mesh to the rig first: rigid meshes merge into a bound mesh")?,
+    };
+    form_step(e, root, "Merge Rigid Meshes", |e| {
+        merge::merge_rigid(&mut e.scene, root, &rigid, into)?;
+        Ok(true)
+    })
 }
 
 /// The resolution commands (ACS3 `rs.bind.*Resolution*`).
@@ -152,4 +182,31 @@ fn run_resolution(e: &mut Editor, root: u64, name: &str, a: &Args) -> Result<()>
         }
         _ => Err(format!("Unknown Auto Rig command {name}")),
     }
+}
+
+/// What the Rig tab's Resolution field shows (ACS3's
+/// `rs.bind.resolutionPopup`): the rig's resolutions, and which is shown
+/// (`None`: every mesh shows).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolutionChoice {
+    pub rig: u64,
+    pub names: Vec<String>,
+    pub current: Option<usize>,
+}
+
+/// The Resolution field's choice: the selected (else newest) rig's
+/// resolutions, if it has any.
+pub fn selected_resolutions(scene: &Scene) -> Option<ResolutionChoice> {
+    let root = target_rig(scene, &Args::new()).ok()?;
+    let rig = scene.character_rig(root)?;
+    if rig.resolutions.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = rig.resolutions.iter().map(|r| r.name.clone()).collect();
+    let current = attach::current(rig).and_then(|r| names.iter().position(|n| *n == r.name));
+    Some(ResolutionChoice {
+        rig: root,
+        names,
+        current,
+    })
 }
