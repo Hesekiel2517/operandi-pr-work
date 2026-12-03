@@ -85,3 +85,16 @@ fn ellipsoid_flip_plane_and_hole_size_rows() {
     assert!(p.flip_plane);
     assert_eq!(p.hole_size, 4.);
 }
+
+#[test]
+fn cone_bulge_row_reshapes_the_preview_and_refuses_below_the_floor() {
+    let mut a = app("Cone");
+    a.sync_form::<ConeFields>(true);
+    a.fields.insert("cone_bulge".into(), "0.5".into());
+    assert!(a.confirm_fields(), "{}", a.status);
+    assert_eq!(ConeFields::params(&a).unwrap().bulge, 0.5);
+    a.fields.insert("cone_bulge".into(), "-3".into());
+    assert!(!a.confirm_fields());
+    assert!(a.field_errors.contains_key("cone_bulge"));
+    assert_eq!(ConeFields::params(&a).unwrap().bulge, 0.5);
+}

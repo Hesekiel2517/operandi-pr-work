@@ -10795,7 +10795,9 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
   reset, as measured (LO-05), is its own pull request (branch
   extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
 - **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
-  request so it can be dropped if leaving it out (CA-D01) was a choice.
+  request (branch cone-bulge) so it can be dropped if leaving it out
+  (CA-D01) was a choice. Floor −1.5 as the Cylinder's (PR-Q3); the UV
+  layout keeps the round ring's angles (provisional).
 - **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
   outlines in Operandi, so letters are always separate polygons and Line,
   Word and Character give the same polygons. *Provisional*: Split is

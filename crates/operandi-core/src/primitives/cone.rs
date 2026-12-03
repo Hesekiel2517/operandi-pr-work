@@ -9,10 +9,15 @@
 //!
 //! Provisional readings (spec open questions): Quad Grid's general layout
 //! (Q-CN-02) uses the grid below, which matches every measured case; Top
-//! Cap Radial and top Quad Grid with odd sides are refused (Q-CN-03); Bulge
-//! is not built (Q-CN-04); Distortion Compensation and Gaps keep their
+//! Cap Radial and top Quad Grid with odd sides are refused (Q-CN-03);
+//! Distortion Compensation and Gaps keep their
 //! current layouts (Q-CN-05, Q-CN-07); zero or negative radii are refused
 //! (Q-CN-12).
+//!
+//! Bulge (leftovers-parity LO-01) uses the Cylinder's rule: every ring is a
+//! superellipse with exponent n = 2 + Bulge, scaled to that ring's radius;
+//! the apex doesn't move. The UV layout keeps the round ring's angles.
+use crate::primitives::primitive_common::{MIN_CYLINDER_BULGE, superellipse_point};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
 
@@ -55,6 +60,9 @@ pub struct ConeParameters {
     /// other primitives' PR-02). Provisional: no effect on typed creation,
     /// as measured, so it is stored and nothing more.
     pub flip_plane: bool,
+    /// Rings bulge toward a square (positive) or pinch toward a star
+    /// (negative), LO-01. 0 is round.
+    pub bulge: f64,
 }
 impl Default for ConeParameters {
     fn default() -> Self {
@@ -74,6 +82,7 @@ impl Default for ConeParameters {
             selected_uv_map: None,
             falloff: crate::ShapeFalloff::default(),
             flip_plane: false,
+            bulge: 0.,
         }
     }
 }
@@ -111,10 +120,14 @@ impl ConeParameters {
             || !self.size.is_finite()
             || !self.edge_weight.is_finite()
             || !self.gaps.is_finite()
+            || !self.bulge.is_finite()
             || (self.position.abs() + self.size.abs()).max_element() > 1e9
             || self.size.abs().max_element() > 1e8
         {
             return Err("Cone fields must be finite and within the coordinate budget".into());
+        }
+        if self.bulge < MIN_CYLINDER_BULGE {
+            return Err(format!("Bulge must be {} or more", MIN_CYLINDER_BULGE));
         }
         let n = u64::from(self.sides.max(3));
         // A Quad Grid cap adds an inner ring of quads and its grid cells
@@ -277,8 +290,9 @@ pub fn cone_geometry(parameters: &ConeParameters) -> Result<Mesh> {
     Ok(mesh)
 }
 /// The base ring and the rings above it, shrinking linearly toward the
-/// apex (one ring when the cone is flat). Point 0 of a ring is on the
-/// negative side of the axis after the cone's axis.
+/// apex (one ring when the cone is flat), each shaped by Bulge (LO-01).
+/// Point 0 of a ring is on the negative side of the axis after the cone's
+/// axis.
 fn ring_points(p: &ConeParameters) -> Vec<DVec3> {
     let (n, m) = (p.sides, p.segments);
     let rings = if p.size[p.axis] == 0. { 1 } else { m };
@@ -288,6 +302,13 @@ fn ring_points(p: &ConeParameters) -> Vec<DVec3> {
         for i in 0..n {
             let theta = std::f64::consts::TAU * i as f64 / n as f64;
             let (s, c) = theta.sin_cos();
+            // Bulge 0 keeps the round ring bit for bit.
+            let (c, s) = if p.bulge == 0. {
+                (c, s)
+            } else {
+                let b = superellipse_point(c, s, p.bulge);
+                (b.x, b.y)
+            };
             let mut q = match p.axis {
                 0 => DVec3::new(0., -c, -s),
                 1 => DVec3::new(-s, 0., -c),

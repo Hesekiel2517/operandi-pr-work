@@ -641,6 +641,9 @@ pub struct ConeOp {
     /// Flip Plane (LO-02); older scenes have none: off.
     #[serde(rename = "flipPlane", default)]
     pub flip_plane: bool,
+    /// Bulge (LO-01); older scenes have none: 0, round.
+    #[serde(default)]
+    pub bulge: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
     pub falloff_scale: f64,
@@ -666,7 +669,10 @@ pub struct ConeOp {
 }
 impl ConeOp {
     pub fn parameters(&self) -> Result<ConeParameters> {
-        finite(&[self.edge_weight, self.gaps], "Edge Weight and Gaps")?;
+        finite(
+            &[self.edge_weight, self.gaps, self.bulge],
+            "Edge Weight, Gaps and Bulge",
+        )?;
         Ok(ConeParameters {
             falloff: self.drive()?,
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -683,6 +689,7 @@ impl ConeOp {
             gaps: self.gaps * 100.,
             selected_uv_map: uv_map(&self.uv_map),
             flip_plane: self.flip_plane,
+            bulge: self.bulge,
         })
     }
 }
@@ -704,6 +711,7 @@ impl From<&ConeParameters> for ConeOp {
             gaps,
             selected_uv_map,
             flip_plane,
+            bulge,
         } = c;
         Self {
             falloff_scale: falloff.scale,
@@ -732,6 +740,7 @@ impl From<&ConeParameters> for ConeOp {
             gaps: gaps / 100.,
             uv_map: selected_uv_map.clone().unwrap_or_default(),
             flip_plane: *flip_plane,
+            bulge: *bulge,
         }
     }
 }
@@ -1418,6 +1427,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice("capTop", "Top Cap", &cone_caps),
         choice("capBottom", "Bottom Cap", &cone_caps),
         Field::new("edgeWeight", "Edge Weight", FieldKind::Percent),
+        number("bulge", "Bulge"),
         axis(),
     ]);
     cone.extend(uv_rows());

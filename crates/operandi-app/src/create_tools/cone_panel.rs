@@ -103,6 +103,7 @@ impl ToolFields for ConeFields {
                     "Face polygons have no edge weight; choose another Polygon type",
                 ),
             )
+            .field(bulge())
             .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a));
         uv_rows(&mut f, app);
         f.separator()
@@ -154,8 +155,8 @@ impl ToolFields for ConeFields {
             Button::command("Drop", Command::Drop),
             Button::command("Cancel", Command::Cancel),
         ])
-        // Spec: CA-D01; odd grids and gestures pending
-        .note("Numeric settings only. Quad Grid supports even Sides (3 and 4 fall back). Odd grids and viewport dragging aren't available yet. No Bulge.");
+        // Spec: CA-D01 (Bulge since LO-01); odd grids and gestures pending
+        .note("Numeric settings only. Quad Grid supports even Sides (3 and 4 fall back). Odd grids and viewport dragging aren't available yet.");
         f
     }
     fn publish(app: &mut Operandi, p: ConeParameters) -> Result<()> {
@@ -178,6 +179,28 @@ impl ToolFields for ConeFields {
             "cone_gaps".into()
         })
     }
+}
+
+/// LO-01 Bulge: rings become superellipses, n = 2 + Bulge (as the
+/// Cylinder's); refused below the shared floor.
+fn bulge() -> tf::Field<ConeParameters> {
+    tf::number(
+        "cone_bulge",
+        "Bulge",
+        Unit::Scalar,
+        |p: &ConeParameters| p.bulge,
+        |p, v| {
+            if !v.is_finite() || v < operandi_core::MIN_CYLINDER_BULGE {
+                return Err(format!(
+                    "Bulge must be {} or more",
+                    operandi_core::MIN_CYLINDER_BULGE
+                ));
+            }
+            p.bulge = v;
+            Ok(())
+        },
+    )
+    .tip("Squares the rings off (positive) or pinches them in (negative); 0 is round")
 }
 
 /// Cone's UV rows: Make UVs, Distortion Compensation, Gaps and the map,
