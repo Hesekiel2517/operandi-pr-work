@@ -357,8 +357,8 @@ pub use profile::{
     ProfileShape, ProfileSource,
 };
 pub use slice::{
-    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PolygonSlice,
-    SliceParameters, SlicePoint, SliceShow,
+    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PlaneSliceAxis,
+    PolygonSlice, SliceParameters, SlicePoint, SliceShow,
 };
 pub use tweak::{
     TweakConnect, TweakElement, TweakGrab, TweakMirror, TweakMode, TweakOptions, TweakPlan,

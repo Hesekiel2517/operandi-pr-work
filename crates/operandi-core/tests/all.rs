@@ -777,6 +777,8 @@ mod polygon_scale_offset_core;
 mod polygon_scale_offset_eligibility;
 #[path = "polygon_set_part_upgrade.rs"]
 mod polygon_set_part_upgrade;
+#[path = "polygon_slice_axis.rs"]
+mod polygon_slice_axis;
 #[path = "polygon_spin_basic.rs"]
 mod polygon_spin_basic;
 #[path = "polygon_subdivide.rs"]

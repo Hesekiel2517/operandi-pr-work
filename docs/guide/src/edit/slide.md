@@ -38,6 +38,11 @@ still follow their own edges, and Linear never merges points.
 | **Segments** | With Duplicate, adds this many extra rows of polygons, evenly spaced between the edges and the copy. | 0 |
 | **Preserve Curvature** | Points follow the surface's curve instead of the straight edge. | Off |
 | **Slip UVs** | Slid points take new UVs so the texture stays still. | Off |
+| **Inset**, **Reverse Direction**, **Reverse Inset**, **Keep Aspect** | Edges only. These shape a profile for the duplicated strip, so they stay greyed until a profile preset is chosen (Slide has no profiles yet). | 0, On, Off, On |
+| **Snapping** | Kept with the tool's settings. A typed amount is never snapped. | Off |
+| **Face Handle** | Kept with the tool's settings; it doesn't change the slide. | On |
+| **Handle Line Size** | Edges only. Kept with the tool's settings. | 2.5 |
+| **Relax**, **Projection** | Edges only. They belong to sliding in a UV map, so they're greyed until **UV Map** names one. They're kept with the tool's settings but don't change the UVs yet. | 0%, Off |
 
 Slide works in Vertex and Edge modes; in Polygon and Item mode it is greyed
 (a polygon slide isn't available yet).
