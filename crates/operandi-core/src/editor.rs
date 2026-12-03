@@ -22,6 +22,8 @@ mod preview_transform;
 mod preview_vertices;
 mod tool;
 
+/// The Transform tool's batch 4 options (switches, hands-on rows).
+pub use crate::transforms::transform_options;
 pub use command::Command;
 pub use parameters::Parameters;
 pub use tool::Tool;

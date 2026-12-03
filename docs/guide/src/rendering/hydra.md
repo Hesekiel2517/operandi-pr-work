@@ -141,8 +141,8 @@ What to expect:
 
 - **Known issue:** 3Delight currently renders materials too shiny (a
   bug in 3Delight's MaterialX shaders that ignores how reflective a
-  surface should be). We've reported it to 3Delight's makers; it will
-  look right once they fix it. The install and **Turn On Kit** dialogs
+  surface should be). It will look right once 3Delight's makers fix
+  it. The install and **Turn On Kit** dialogs
   show the same note. Cycles shows the materials as they are.
   3Delight's **Simple Lighting** row (under **Renderer Settings**)
   hides the shine and renders faster, but only because it leaves out

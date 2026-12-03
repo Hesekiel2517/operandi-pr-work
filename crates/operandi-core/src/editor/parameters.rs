@@ -81,6 +81,14 @@ pub struct Parameters {
     /// Scale's Negative Scale option: item scales may go below zero
     /// (IT-04/05). Off refuses them and leaves the item as it was.
     pub negative_scale: bool,
+    /// The Transform tool's Translate / Rotate / Scale switches (spec
+    /// transform-parity-2026-12-03 TX-03).
+    pub transform_parts: crate::transforms::transform_options::TransformParts,
+    /// Slip UVs on the transform tools (TX-01): moved points take the UVs
+    /// of the original surface where they land.
+    pub slip_uvs: bool,
+    /// Options stored for the hands-on pass (TX-02, TX-05, TX-06).
+    pub hands_on: crate::transforms::transform_options::HandsOnOptions,
     /// Move / Rotate / Scale / Transform's Duplicate Mode (#184): what a
     /// Ctrl+Shift handle drag copies the selected items as.
     pub transform_duplicate: crate::transform_duplicate::TransformDuplicate,
@@ -196,6 +204,9 @@ impl Default for Parameters {
             vertex_merge_keep_small: false,
             vertex_merge_test_morphs: false,
             negative_scale: false,
+            transform_parts: Default::default(),
+            slip_uvs: false,
+            hands_on: Default::default(),
             transform_duplicate: Default::default(),
             absolute_handles: None,
             edge_weight_additive: false,

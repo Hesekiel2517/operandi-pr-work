@@ -23,6 +23,7 @@ Right-drag in the view to change **Range**.
 | **Range** | How far the move spreads to nearby points; 0 moves only the element. | 0 m |
 | **Connected Elements** | Which nearby points the range reaches: **Ignore** (any within range), **Use Connectivity**, **Rigid Connections** (the whole piece moves as one) or **Edge Loops**. | Ignore |
 | **Shape**, **In**, **Out** | How the move fades over **Range**. | Linear |
+| **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
 
 ## Related
 

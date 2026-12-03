@@ -144,17 +144,18 @@ fn dense_edge_preview_cancel_history_and_roundtrip_preserve_attributes() {
             assert_eq!(a, b * factor);
         }
     }
-    let before = editor.clone();
-    assert!(
-        editor
-            // A negative component scale is refused (0 is allowed, #24).
-            .dispatch(Command::Preview(Parameters {
-                delta: DVec3::splat(-1.),
-                ..Default::default()
-            }))
-            .is_err()
+    // A negative component scale clamps to 0 % without Negative Scale
+    // (TX-04; 0 is allowed, #24).
+    editor
+        .dispatch(Command::Preview(Parameters {
+            delta: DVec3::splat(-1.),
+            ..Default::default()
+        }))
+        .unwrap();
+    assert_eq!(
+        editor.session.live.as_ref().unwrap().params.delta,
+        DVec3::ZERO
     );
-    assert_eq!(editor.scene, before.scene);
     editor.dispatch(Command::Cancel).unwrap();
     assert_eq!(editor.scene, original);
     assert!(editor.history.undo.is_empty());
