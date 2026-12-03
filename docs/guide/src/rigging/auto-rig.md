@@ -32,7 +32,7 @@ Switching context isn't an undo step, and the scene remembers it.
 
 ## Controllers
 
-**Build Skeleton** also makes the rig's FK controllers, as ACS3 has them: a ring or box for each spine, neck, head, jaw, eye, shoulder, arm, hand, finger and leg joint, named the ACS3 way (`Left.Arm_Forearm (Ctrl)`), plus the Root controller, a flat box on the ground under the character. Each controller hangs from the one above it, so turning the upper arm swings the forearm and hand with it. The joints follow their controllers; twist and tip joints follow the joint they belong to.
+**Build Skeleton** also makes the rig's FK controllers, as ACS3 has them: a ring or box for each spine, neck, head, jaw, eye, shoulder, arm, hand, finger and leg joint, named the ACS3 way (`Left.Arm_Forearm (Ctrl)`), plus the Root controller, a flat box on the ground under the character, and the **Base** (`Base_Main (Ctrl)`), a ring around the Root that carries the whole rig. Move or turn the Base to place the character in the scene; the Root then animates the body's own travel on top of it. Each controller hangs from the one above it, so turning the upper arm swings the forearm and hand with it. The joints follow their controllers; twist and tip joints follow the joint they belong to.
 
 Switch to **Animate Context** to see them. With no tool active, press a controller to select it and drag around it to turn it about the view; the turn is one undo step. The Rotate tool works on a selected controller too. Building again moves the controllers onto the new joints and keeps their animation.
 
@@ -115,7 +115,7 @@ The head, the eyes and each shoulder can look at a target instead of following t
 - **EyesController_FKMain (Ctrl)**, the small pyramid in front of the eyes, turns both eyeballs together; each eyeball's own controller still turns that eye on top. **EyesController_TargetMain (Ctrl)** is the eyes' target: with the Eyes panel's **Targeting** at 1, the eyes look at it wherever it goes.
 - **Left.Shoulder_Target (Ctrl)** and its right twin sit at the end of each collarbone. With the Shoulder panel's **Targeting** at 1, the shoulder aims at it and the arm comes along. **Shoulder_UpVector (Ctrl)** sets the shoulder's up direction and **Shoulder_Extra (Ctrl)** rolls it.
 
-The head's targets ride with the neck, the eyes' with the head and each shoulder's with the chest, so they come along when the body moves. Targeting starts at 0, so a new rig behaves as plain FK until you turn it on.
+The head's target rides on the Base, so it stays put while the body moves (switch its space to follow something else); the eyes' target rides with the head and each shoulder's with the chest. Targeting starts at 0, so a new rig behaves as plain FK until you turn it on.
 
 ## Spline spine
 

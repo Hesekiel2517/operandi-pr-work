@@ -351,7 +351,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
         let p = at(scene, hj) - forward * (0.12 * size);
         add(scene, "head", c, hc, p)?;
     }
-    if let Some(main) = rig.controller("root.C.main") {
+    let base = rig.controller(crate::rigging::acs3_base::ROLE);
+    if let Some(main) = base.or_else(|| rig.controller("root.C.main")) {
         let p = at(scene, main) - right * (0.25 * size);
         add(scene, "base", c, main, p)?;
     }

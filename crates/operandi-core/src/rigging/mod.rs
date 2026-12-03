@@ -5,6 +5,7 @@
 pub mod acs3_aim;
 pub mod acs3_attach;
 pub mod acs3_attach_commands;
+pub mod acs3_base;
 pub mod acs3_bind;
 pub mod acs3_bind_commands;
 pub mod acs3_biped;

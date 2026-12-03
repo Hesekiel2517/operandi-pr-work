@@ -200,3 +200,11 @@ stack of boxes (body, two arms, two legs, head) is fine.
     **Targeting** to 100%: the shoulder aims up and the arm rises with it;
     **Auto Stretch Amount** 100%: the arm's root sits on the target. Save,
     reopen: all the same. Cmd+Z each.
+28. **Base controller (leftovers batch 2b).** Build a Biped and go to
+    Animate. A ring (Base_Main) surrounds the Root's box on the floor.
+    Move and turn it: the whole character comes along, the Base panel
+    too. Move the Root: the body moves but Head_TargetMain stays where it
+    is. Turn the Base, turn the chest, then set the Left Arm panel's
+    Isolate Orientation to 100%: the arm turns back to the Base's turn.
+    With Base_Main selected, Space World / Default work. Cmd+Z each; save,
+    reopen.
