@@ -13,7 +13,13 @@
 //!   the start point, Middle the middle of the capitals, Top their top.
 //! - Fonts: two fonts that ship with the app (Ubuntu Light, the default,
 //!   and Hack), then the fonts installed on the computer.
-//! - Split, Output Type (Bezier) and Font Type aren't built.
+//! - Split (line / word / character, LO-04) is stored: Operandi's text is
+//!   already ordinary polygons, one or more per letter, so every Split
+//!   gives the same polygons (provisional, LO-Q3).
+//! - Output Type Bezier (LO-04) writes each glyph outline as one closed
+//!   Bezier curve, the font's own curve pieces made cubic
+//!   (`text_outlines.rs`; exact points provisional).
+//! - Font Type isn't built.
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, HashMap};
@@ -39,6 +45,23 @@ pub enum TextJustification {
     Right,
 }
 
+/// How the text is cut into pieces (LO-04; default by line).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextSplit {
+    #[default]
+    Line,
+    Word,
+    Character,
+}
+/// What the text becomes (LO-04): filled polygons, or the glyph outlines
+/// as closed Bezier curves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOutput {
+    #[default]
+    Polygon,
+    Bezier,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextParameters {
     pub text: String,
@@ -55,6 +78,8 @@ pub struct TextParameters {
     pub axis: usize,
     pub flip: bool,
     pub make_uvs: bool,
+    pub split: TextSplit,
+    pub output: TextOutput,
 }
 impl Default for TextParameters {
     /// TXT-09 factory values (the font is ours).
@@ -70,6 +95,8 @@ impl Default for TextParameters {
             axis: 2,
             flip: false,
             make_uvs: false,
+            split: TextSplit::Line,
+            output: TextOutput::Polygon,
         }
     }
 }
@@ -483,9 +510,13 @@ fn simple(poly: &[u32], points: &[DVec2]) -> bool {
     signed_area(&q) > eps
 }
 
-/// Every polygon of the text as 2D points in metres on its own frame:
-/// x along the baseline from the start point, y up.
-fn layout(p: &TextParameters) -> Result<Vec<Vec<DVec2>>> {
+/// Calls `glyph` with every drawn letter's glyph and its origin, in metres
+/// on the text's own frame (x along the baseline from the start point,
+/// y up), and the font's units-to-metres scale.
+pub(crate) fn for_each_glyph(
+    p: &TextParameters,
+    mut glyph: impl FnMut(&ttf_parser::Face, ttf_parser::GlyphId, DVec2, f64),
+) -> Result<()> {
     let (bytes, index) = font_data(&p.font)?;
     let face = ttf_parser::Face::parse(&bytes, index)
         .map_err(|e| format!("Font \"{}\" can't be read: {e}", p.font))?;
@@ -501,7 +532,6 @@ fn layout(p: &TextParameters) -> Result<Vec<Vec<DVec2>>> {
         TextLocation::Middle => -cap / 2.,
         TextLocation::Top => -cap,
     };
-    let mut polys = Vec::new();
     for (row, line) in p.text.split('\n').enumerate() {
         // First pass: the line's width (letter advances plus tracking).
         let advance = |c: char| {
@@ -520,19 +550,28 @@ fn layout(p: &TextParameters) -> Result<Vec<Vec<DVec2>>> {
         let y = shift_y - row as f64 * line_height;
         for c in chars {
             if let Some(g) = face.glyph_index(c) {
-                let mut outline = Outline {
-                    offset: DVec2::new(x, y),
-                    scale,
-                    ..Default::default()
-                };
-                if face.outline_glyph(g, &mut outline).is_some() {
-                    outline_close(&mut outline);
-                    polys.extend(fill(outline.contours));
-                }
+                glyph(&face, g, DVec2::new(x, y), scale);
             }
             x += advance(c) + p.tracking;
         }
     }
+    Ok(())
+}
+
+/// Every polygon of the text as 2D points in metres on its own frame.
+fn layout(p: &TextParameters) -> Result<Vec<Vec<DVec2>>> {
+    let mut polys = Vec::new();
+    for_each_glyph(p, |face, g, offset, scale| {
+        let mut outline = Outline {
+            offset,
+            scale,
+            ..Default::default()
+        };
+        if face.outline_glyph(g, &mut outline).is_some() {
+            outline_close(&mut outline);
+            polys.extend(fill(outline.contours));
+        }
+    })?;
     Ok(polys)
 }
 fn outline_close(o: &mut Outline) {
@@ -544,6 +583,9 @@ fn outline_close(o: &mut Outline) {
 pub fn text_geometry(parameters: &TextParameters) -> Result<Mesh> {
     let p = parameters.clone().normalized();
     p.validate()?;
+    if p.output == TextOutput::Bezier {
+        return crate::curve_tools::text_outlines::outline_curves(&p);
+    }
     let polys = layout(&p)?;
     let (along, up) = p.frame();
     let mut mesh = Mesh::default();

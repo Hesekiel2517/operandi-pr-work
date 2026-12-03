@@ -59,7 +59,24 @@ pub struct SlideExtras {
     /// Linear's Use Handle Vector. Saved and shown; it changes no geometry
     /// (SL-04, provisional: the measured cases showed no difference).
     pub use_handle_vector: bool,
+    /// Snapping (SL-03, default off): stored only. A typed amount ignores
+    /// it; snapping a drag is provisional and not built.
+    pub snapping: bool,
+    /// Handle Line Size (SL-03): the handle line's on-screen thickness, in
+    /// pixels. Stored only; changes no geometry.
+    pub handle_line_size: f64,
+    /// Relax (SL-02, 0..1, default 0): only when sliding in a UV map.
+    /// Stored; what it does to the slid UVs is a hands-on check (SSP-Q02).
+    pub uv_relax: f64,
+    /// Projection (SL-02, default off): only when sliding in a UV map.
+    /// Stored only, like Relax (SSP-Q02).
+    pub uv_projection: bool,
 }
+
+/// Handle Line Size's default, from the reference's recorded value
+/// (SL-03).
+pub const HANDLE_LINE_SIZE: f64 = 2.5;
+
 impl Default for SlideExtras {
     fn default() -> Self {
         Self {
@@ -73,6 +90,10 @@ impl Default for SlideExtras {
             linear: false,
             direction: DVec3::ZERO,
             use_handle_vector: false,
+            snapping: false,
+            handle_line_size: HANDLE_LINE_SIZE,
+            uv_relax: 0.,
+            uv_projection: false,
         }
     }
 }
@@ -86,6 +107,12 @@ impl SlideExtras {
         }
         if self.segments > MAX_SEGMENTS {
             return Err(format!("Segments must be at most {MAX_SEGMENTS}"));
+        }
+        if !self.handle_line_size.is_finite() || self.handle_line_size <= 0. {
+            return Err("Handle Line Size must be more than 0".into());
+        }
+        if !self.uv_relax.is_finite() || !(0. ..=1.).contains(&self.uv_relax) {
+            return Err("Relax must be between 0% and 100%".into());
         }
         Ok(())
     }

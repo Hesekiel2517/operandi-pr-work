@@ -556,6 +556,13 @@ pub enum Command {
         transform: crate::scene::Transform,
     },
     Rename(String),
+    /// #447: rename `items` (the Items list menu on a multi-selection);
+    /// the first gets `name`, the others numbered copies of it
+    /// (`Scene::rename_items`).
+    RenameItems {
+        items: Vec<u64>,
+        name: String,
+    },
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as
@@ -577,6 +584,13 @@ pub enum Command {
     /// transform changes; without it the transform is kept and it moves.
     SetParent {
         item: u64,
+        parent: Option<u64>,
+        keep_position: bool,
+    },
+    /// #447: SetParent on each of `items` in one undo step (the Items
+    /// list menu on a multi-selection).
+    SetParents {
+        items: Vec<u64>,
         parent: Option<u64>,
         keep_position: bool,
     },

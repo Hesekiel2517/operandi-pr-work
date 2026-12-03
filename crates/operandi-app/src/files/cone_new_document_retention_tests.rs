@@ -70,6 +70,8 @@ fn requested() -> ConeParameters {
         gaps: 7.,
         selected_uv_map: Some(OLD_MAP.into()),
         falloff: Default::default(),
+        flip_plane: false,
+        bulge: 0.,
     }
 }
 
@@ -299,6 +301,8 @@ fn active_settings() -> ConeParameters {
         gaps: 4.,
         selected_uv_map: None,
         falloff: Default::default(),
+        flip_plane: false,
+        bulge: 0.,
     }
 }
 
