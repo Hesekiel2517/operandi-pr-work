@@ -973,93 +973,102 @@ pub struct ViewportGpu {
     /// subdivision then draws the ordinary way.
     patch_pipelines: Option<crate::subd_gpu::PatchPipelines>,
 }
-impl ViewportGpu {
-    pub fn new(state: egui_wgpu::RenderState) -> Self {
-        let device = &state.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Operandi viewport shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
+/// 4× multisampling where the device has it for the view's colour and
+/// depth formats, otherwise none.
+fn sample_count(adapter: &wgpu::Adapter) -> u32 {
+    let msaa = wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4;
+    if [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    ]
+    .iter()
+    .all(|&f| adapter.get_texture_format_features(f).flags.contains(msaa))
+    {
+        4
+    } else {
+        1
+    }
+}
+
+/// The plain overlay pipelines (position + colour triangles): depth-written
+/// triangles, and outlines pulled toward the eye so they sit on surfaces.
+fn overlay_pipelines(
+    device: &wgpu::Device,
+    samples: u32,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Operandi viewport shader"),
+        source: wgpu::ShaderSource::Wgsl(
+            r#"
 struct VertexOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4<f32> };
 @vertex fn vs(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>) -> VertexOut {
  var out: VertexOut; out.position=vec4<f32>(position,1.0); out.color=color; return out;
 }
 @fragment fn fs(in:VertexOut)->@location(0) vec4<f32>{return in.color;}
 "#
-                .into(),
-            ),
-        });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4];
-        let msaa = wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4;
-        let samples = if [
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureFormat::Depth32Float,
-        ]
-        .iter()
-        .all(|&f| {
-            state
-                .adapter
-                .get_texture_format_features(f)
-                .flags
-                .contains(msaa)
-        }) {
-            4
-        } else {
-            1
-        };
-        let make = |depth_write_enabled| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Operandi depth-tested viewport"),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 28,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    }],
+            .into(),
+        ),
+    });
+    let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4];
+    let make = |depth_write_enabled| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Operandi depth-tested viewport"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 28,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: if depth_write_enabled {
+                    Default::default()
+                } else {
+                    wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: -1.,
+                        clamp: 0.,
+                    }
                 },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
-                    stencil: Default::default(),
-                    bias: if depth_write_enabled {
-                        Default::default()
-                    } else {
-                        wgpu::DepthBiasState {
-                            constant: -2,
-                            slope_scale: -1.,
-                            clamp: 0.,
-                        }
-                    },
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                multiview: None,
-                cache: None,
-            })
-        };
-        let triangles = make(true);
-        let outlines = make(false);
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            multiview: None,
+            cache: None,
+        })
+    };
+    (make(true), make(false))
+}
+
+impl ViewportGpu {
+    pub fn new(state: egui_wgpu::RenderState) -> Self {
+        let device = &state.device;
+        let samples = sample_count(&state.adapter);
+        let (triangles, outlines) = overlay_pipelines(device, samples);
         let grid = crate::grid::Renderer::new(device, samples);
         let backdrops = crate::backdrop_gpu::Renderer::new(device, samples);
         let sky = crate::environment_gpu::Renderer::new(device, samples);
