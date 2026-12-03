@@ -355,6 +355,8 @@ pub const KINDS: &[&str] = &[
     "mod.math",
     "mod.clamp",
     "mod.switch",
+    // The Auto Rig's aim stretch (acs3_aim.rs); not in the menus.
+    "aimStretch",
     // The Auto Rig's Isolate Orientation (acs3_isolate.rs); not in the menus.
     "orientSpace",
     // The Auto Rig's twist spreading (acs3_twist.rs); not in the menus.
@@ -408,6 +410,7 @@ pub fn label(kind: &str) -> String {
         "mod.clamp" => "Clamp".into(),
         "mod.switch" => "Switch".into(),
         "orientSpace" => "Orientation Space".into(),
+        "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
@@ -437,6 +440,9 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
     }
     if crate::ik::is_ik(kind) {
         return crate::ik::default_value(kind, name);
+    }
+    if kind == crate::rigging::acs3_aim::KIND {
+        return crate::rigging::acs3_aim::default_value(name);
     }
     if kind == crate::rigging::acs3_twist::KIND {
         return crate::rigging::acs3_twist::default_value(name);
@@ -512,6 +518,10 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
         "mod.expression" | "mod.math" => return out,
         "orientSpace" => {
             out.extend(crate::rigging::acs3_isolate::CHANNELS.map(String::from));
+            return out;
+        }
+        "aimStretch" => {
+            out.extend(crate::rigging::acs3_aim::CHANNELS.map(String::from));
             return out;
         }
         "twist" => {

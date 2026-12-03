@@ -559,6 +559,7 @@ fn constrain(scene: &Scene, p: &Piece, w: DMat4, look: &dyn Fn(u64) -> DMat4) ->
             }
         }
         "twist" => crate::rigging::acs3_twist::constrain(p, w, look),
+        "aimStretch" => crate::rigging::acs3_aim::stretch(p, w, look),
         _ => w,
     }
 }

@@ -370,10 +370,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.acs.ikfk limb:arm.L to:ik"),
     script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, auto stepped blending, IK stretching, soft IK, twist (auto, minimum, maximum, manual), isolate orientation, spine stretch, show controllers, cycle mode.")
         .on_editor(
-            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, IKStretching, SoftIK (legs), Thigh/Shin/Arm/Forearm AutoTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount. Neck and fingers: IndControllersVisible.",
+            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, base, thumb.L ...), its role (leg.L.panel) or its id."),
+            jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id."),
             jreq("channel", "string", "The channel's name (IKStretching)."),
             jreq("value", "string", "The value: a number (0..1 for amounts), or true/false for IndControllersVisible."),
         ],

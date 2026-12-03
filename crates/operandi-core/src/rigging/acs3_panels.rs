@@ -87,7 +87,8 @@ pub fn look(role: &str) -> Option<Look> {
             offset: DVec3::ZERO,
         },
         "leg" => ring(0.0125),
-        "head" => ring(0.0125),
+        "head" | "eyes" => ring(0.0125),
+        "shoulder" => ring(0.01),
         "base" => ring(0.02),
         "spine" => ring(0.014),
         "neck" => ring(0.0125),
@@ -101,6 +102,9 @@ pub fn role(module: &str, side: Side) -> String {
 }
 
 fn name(module: &str, side: Side) -> String {
+    if module == "eyes" {
+        return "EyesController_Panel (Ctrl)".into();
+    }
     let side = match side {
         Side::Left => "Left.",
         Side::Right => "Right.",
@@ -133,7 +137,22 @@ pub fn channels(module: &str) -> Vec<Channel> {
             out.push(links::percent(SPINE_STRETCH, "Stretch Amount", 0.));
             out.push(isolate::channel());
         }
-        "head" => out.push(isolate::channel()),
+        "head" | "eyes" => {
+            // ACS3's Advanced Joint panel (acs3_aim.rs).
+            use crate::rigging::acs3_aim as aim;
+            out.push(links::percent(aim::TARGETING, "Targeting", 0.));
+            out.push(links::percent(aim::STEPPED, "Stepped Blending", 0.));
+            out.push(links::percent(aim::PIN, "Pin To Target", 0.));
+            out.push(links::percent(aim::TARGET_STRETCH, "Stretch Amount", 0.));
+            out.push(isolate::channel());
+        }
+        "shoulder" => {
+            // ACS3's Aim At Joint panel, plus Targeting (ours, ACSF-Q51).
+            use crate::rigging::acs3_aim as aim;
+            out.push(links::percent(aim::TARGETING, "Targeting", 0.));
+            out.push(links::percent(aim::PIN, "Pin To Target", 0.));
+            out.push(links::percent(aim::AUTO_STRETCH, "Auto Stretch Amount", 0.));
+        }
         "base" => out.push(links::boolean(CYCLE_MODE, "Cycle Mode", false)),
         _ => {
             out.push(isolate::channel());
@@ -322,34 +341,30 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     }
     // ---- the neck: behind its first segment.
     if let (Some(seg), Some(seg_j)) = (rig.controller("neck.C.seg1"), rig.joint("neck.C.seg1")) {
-        add(
-            scene,
-            "neck",
-            c,
-            seg,
-            at(scene, seg_j) - forward * (0.08 * size),
-        )?;
+        let p = at(scene, seg_j) - forward * (0.08 * size);
+        add(scene, "neck", c, seg, p)?;
     }
 
     // ---- the head (behind it) and the Base (on the ground, to the
     // character's right of the Root).
     if let (Some(hc), Some(hj)) = (rig.controller("head.C.base"), rig.joint("head.C.base")) {
-        add(
-            scene,
-            "head",
-            c,
-            hc,
-            at(scene, hj) - forward * (0.12 * size),
-        )?;
+        let p = at(scene, hj) - forward * (0.12 * size);
+        add(scene, "head", c, hc, p)?;
     }
     if let Some(main) = rig.controller("root.C.main") {
-        add(
-            scene,
-            "base",
-            c,
-            main,
-            at(scene, main) - right * (0.25 * size),
-        )?;
+        let p = at(scene, main) - right * (0.25 * size);
+        add(scene, "base", c, main, p)?;
+    }
+    // ---- the eyes (above them, on the head) and each shoulder (above it).
+    if let (Some(hc), Some(ej)) = (rig.controller("head.C.base"), rig.joint("eyes.C.base")) {
+        add(scene, "eyes", c, hc, at(scene, ej) + up * (0.05 * size))?;
+    }
+    for side in [Side::Left, Side::Right] {
+        let r = |p: &str| format!("shoulder.{}.{p}", side.token());
+        if let (Some(sc), Some(sj)) = (rig.controller(&r("base")), rig.joint(&r("base"))) {
+            let p = at(scene, sj) + up * (0.05 * size);
+            add(scene, "shoulder", side, sc, p)?;
+        }
     }
 
     let c = scene.character_rig_mut(root).expect("checked");

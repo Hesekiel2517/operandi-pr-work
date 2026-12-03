@@ -186,3 +186,17 @@ stack of boxes (body, two arms, two legs, head) is fine.
     joints turn, the hand doesn't. Scale **Jaw_Stretch**, a finger's
     **Stretch** (along Z: the finger gets longer) and **Shoulder_Stretch**
     (Z: the arm moves out). Save, reopen: all the same. Cmd+Z each.
+27. **Head, eye and shoulder targets (leftovers batch 2).** Build a Biped
+    and go to Animate. Move **Head_TargetMain** (the square in front of the
+    face): the head doesn't follow. Set the Head panel's **Targeting** to
+    100%: the head looks at the square; move the square around and the head
+    keeps looking at it. Turn **Head_TargetBank** about Z: the head rolls
+    but keeps looking at the square. **Pin To Target** 100%: the head's tip
+    lands on the square. Turn **EyesController_FKMain** (the pyramid in
+    front of the eyes): both eyes turn together and stay in their sockets.
+    Set the Eyes panel's **Targeting** to 100% and move
+    **EyesController_TargetMain**: the eyes follow it. Move
+    **Left.Shoulder_Target** up and set the Left Shoulder panel's
+    **Targeting** to 100%: the shoulder aims up and the arm rises with it;
+    **Auto Stretch Amount** 100%: the arm's root sits on the target. Save,
+    reopen: all the same. Cmd+Z each.

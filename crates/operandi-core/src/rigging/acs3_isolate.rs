@@ -173,7 +173,9 @@ fn sites(rig: &CharacterRig) -> Vec<(String, String, String)> {
 /// a panel rebuild clears and remakes it). The rest offset is measured
 /// from the scene as it is (the rig at rest).
 pub fn build(scene: &mut Scene, root: u64, rig: &CharacterRig, tag: &str) -> Result<()> {
-    let world = crate::rigging::rig_commands::evaluated_world;
+    // At rest (the scene's own worlds), whatever the pose: Build Skeleton
+    // measures rest offsets. Space switchers are on Default here.
+    let world = |s: &Scene, id: u64| s.world_matrix(id).unwrap_or(DMat4::IDENTITY);
     for (module, side, role) in sites(rig) {
         let Some(ctrl) = rig.controller(&role) else {
             continue;
@@ -181,7 +183,10 @@ pub fn build(scene: &mut Scene, root: u64, rig: &CharacterRig, tag: &str) -> Res
         let Some(panel) = rig.controller(&format!("{module}.{side}.panel")) else {
             continue;
         };
-        let space = crate::rigging::acs3_spaces::parent_space(scene, ctrl);
+        let space = scene
+            .item(ctrl)
+            .and_then(|i| i.parent)
+            .map_or(DMat4::IDENTITY, |p| world(scene, p));
         let offset = rot(world(scene, root)).inverse() * rot(space);
         let (x, y, z) = offset.to_euler(EulerRot::XYZ);
         let pivot = scene
