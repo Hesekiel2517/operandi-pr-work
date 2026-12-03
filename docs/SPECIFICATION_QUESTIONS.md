@@ -10764,3 +10764,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **PR-Q1 UV layouts differ from the reference's.** Our Cube, Sphere and Cylinder layouts are our own (Jason 2026-11-01), so the spec's measured UV numbers can't match; the rules do. Gaps: u' = g + u(1 − 2g) on every map, Cylinder caps included (the reference shrinks caps a little more; side rule kept). Compensation: Cube tiles and Cylinder wall/caps laid out again in real units; Sphere (all three modes), Torus and Capsule scale U and V by the sheet's real width and height. *Provisional* for Torus, Capsule, Tessellated and Quad Ball.
 - **PR-Q2 Flip Plane.** Stored on every primitive and op, with no effect on typed creation (as measured). Its effect while drawing waits for the hands-on pass.
 - **PR-Q3 Cylinder Bulge floor.** Clamped at −1.5 like the Torus and Capsule (refused below); measured cases go down to −0.9.
+
+## Items list menu on several items (#447, branch items-menu-multi-select)
+
+- **IM-Q1 Rename… on several items.** Built: the row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. Does the reference give them all the same name instead? `item.name` from scripts still renames only the current item. *Provisional.*

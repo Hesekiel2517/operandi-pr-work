@@ -394,6 +394,8 @@ mod inset_shift_tools;
 mod item_groups;
 #[path = "item_list_header.rs"]
 mod item_list_header;
+#[path = "item_menu_many.rs"]
+mod item_menu_many;
 #[path = "item_reorder.rs"]
 mod item_reorder;
 #[path = "item_shear.rs"]

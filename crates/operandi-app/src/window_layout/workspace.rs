@@ -1500,18 +1500,27 @@ impl Operandi {
         self.render_buttons(ui);
     }
     /// SEL-IT-01..03: Parent To and Unparent, each with or without keeping
-    /// the item's world position.
-    pub(crate) fn parent_menu(&mut self, ui: &mut Ui, item: u64, parent: Option<u64>) {
+    /// the item's world position. #447: they act on every selected item
+    /// when the clicked one is selected (as Lock and Editor Color do),
+    /// else just the clicked one; one undo step.
+    pub(crate) fn parent_menu(&mut self, ui: &mut Ui, item: u64) {
         let idle = self.editor.session.live.is_none();
+        let targets = self.menu_targets(item);
         let others: Vec<(u64, String)> = self
             .editor
             .scene
             .items
             .iter()
             // ENVIRONMENT-PLACEMENT §1: environments aren't parents.
-            .filter(|i| i.id != item && i.in_item_list())
+            .filter(|i| !targets.contains(&i.id) && i.in_item_list())
             .map(|i| (i.id, i.name.clone()))
             .collect();
+        let any_parented = targets.iter().any(|id| {
+            self.editor
+                .scene
+                .item(*id)
+                .is_some_and(|i| i.parent.is_some())
+        });
         for (title, keep_position) in [("Parent To", false), ("Parent To, Keep Position", true)] {
             ui.gated_ui(
                 crate::unavailable::first([
@@ -1525,8 +1534,8 @@ impl Operandi {
                     ui.menu_button(title, |ui| {
                         for (id, name) in &others {
                             if ui.button(name).clicked() {
-                                self.run(Command::SetParent {
-                                    item,
+                                self.run(Command::SetParents {
+                                    items: targets.clone(),
                                     parent: Some(*id),
                                     keep_position,
                                 });
@@ -1542,14 +1551,26 @@ impl Operandi {
                 .gated(
                     crate::unavailable::first([
                         crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                        crate::unavailable::unless(parent.is_some(), "The item has no parent"),
+                        crate::unavailable::unless(any_parented, "The item has no parent"),
                     ]),
                     Button::new(title),
                 )
                 .clicked()
             {
-                self.run(Command::SetParent {
-                    item,
+                // Only the items that have a parent: the others are
+                // already at the top level.
+                let items: Vec<u64> = targets
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        self.editor
+                            .scene
+                            .item(*id)
+                            .is_some_and(|i| i.parent.is_some())
+                    })
+                    .collect();
+                self.run(Command::SetParents {
+                    items,
                     parent: None,
                     keep_position,
                 });
