@@ -10757,13 +10757,16 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **PR-Q1 UV layouts differ from the reference's.** Our Cube, Sphere and Cylinder layouts are our own (Jason 2026-11-01), so the spec's measured UV numbers can't match; the rules do. Gaps: u' = g + u(1 − 2g) on every map, Cylinder caps included (the reference shrinks caps a little more; side rule kept). Compensation: Cube tiles and Cylinder wall/caps laid out again in real units; Sphere (all three modes), Torus and Capsule scale U and V by the sheet's real width and height. *Provisional* for Torus, Capsule, Tessellated and Quad Ball.
 - **PR-Q2 Flip Plane.** Stored on every primitive and op, with no effect on typed creation (as measured). Its effect while drawing waits for the hands-on pass.
 - **PR-Q3 Cylinder Bulge floor.** Clamped at −1.5 like the Torus and Capsule (refused below); measured cases go down to −0.9.
+
 ## Leftover options (parity batch 6, leftovers-parity-2026-12-03)
 
 - **LO-Q1** (open, Jason): Vertex and Edge Extrude Width at 0 after a
   reset, as measured (LO-05), is its own pull request (branch
   extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
 - **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
-  request so it can be dropped if leaving it out (CA-D01) was a choice.
+  request (branch cone-bulge) so it can be dropped if leaving it out
+  (CA-D01) was a choice. Floor −1.5 as the Cylinder's (PR-Q3); the UV
+  layout keeps the round ring's angles (provisional).
 - **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
   outlines in Operandi, so letters are always separate polygons and Line,
   Word and Character give the same polygons. *Provisional*: Split is
