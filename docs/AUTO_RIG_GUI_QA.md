@@ -215,3 +215,11 @@ stack of boxes (body, two arms, two legs, head) is fine.
     head's name. Open it: World, Default and the head are listed; pick
     World: the hand doesn't move and now stays put when the body moves.
     Cmd+Z puts it back; the switch is in the Command History.
+30. **Bind extras (leftovers batch 3).** Bind a body, attach a box "hat"
+    to the head (Attach Rigid Meshes), then Merge Rigid Meshes: the hat
+    item is gone, the body now has the hat's polygons, and turning the
+    head controller in Animate turns them with it. Cmd+Z brings the hat
+    back. Move a few points on the body's left side a little (uneven),
+    spoil the left thigh's weights, then Alt+click Mirror Weights: the
+    left side's weights come back from the right (plain click says no
+    points match).

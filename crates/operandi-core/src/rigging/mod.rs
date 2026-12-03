@@ -14,6 +14,7 @@ pub mod acs3_ik;
 pub mod acs3_ikfk;
 pub mod acs3_isolate;
 pub mod acs3_links;
+pub mod acs3_merge;
 pub mod acs3_panels;
 pub mod acs3_preset_commands;
 pub mod acs3_presets;

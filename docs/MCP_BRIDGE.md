@@ -1246,6 +1246,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Item ids, comma separated (default the selected items).
   - `joint` (string): The joint: an id or a role such as head.C.base (default the last selected joint).
+- **`operandi.acs.mergeRigid`** — Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.
+  - `rig` (integer): The rig's root (default the selected rig, else the newest).
+  - `items` (string): Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's).
+  - `into` (integer): The bound mesh to merge into (default the shown resolution's first bound bind mesh).
 - **`operandi.acs.detach`** — Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Item ids, comma separated (default the selected items).

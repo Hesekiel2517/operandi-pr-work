@@ -559,6 +559,12 @@
             }
           },
           {
+            "command": "operandi.acs.mergeRigid",
+            "label": "Merge Rigid Meshes",
+            "icon": "skin-mesh",
+            "tooltip": "Merge the selected rigid meshes (all of the rig's when none is selected) into the bound mesh, each weighted fully to its joint; the rigid meshes are deleted (ACS3) · operandi.acs.mergeRigid"
+          },
+          {
             "command": "operandi.acs.proxyAutoSetup",
             "label": "Bind Proxies",
             "icon": "split-weights",
