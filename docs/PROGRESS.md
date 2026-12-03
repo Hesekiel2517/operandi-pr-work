@@ -5310,3 +5310,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Slide and Slice parity options (branch slide-slice-parity)
 
 - Spec slide-slice-parity-2026-12-03 SL-01..05. Edge Slide: Inset, Reverse Direction, Reverse Inset and Keep Aspect greyed at their defaults with the reference's profile messages; Relax and Projection greyed in 3D, stored in a UV slide (no effect yet, SSP-Q02); Snapping, Face Handle and Handle Line Size stored. Polygon Slice: Axis (X/Y/Z/Custom, default Y) and Vector; the plane contains the axis and Infinite off measures the line as seen down it, so a polygon the line stops inside only gains lone end points (all five measured box cases match, `polygon_slice_axis.rs`; SSP-Q01). Edge Slice's Count/Current Position/Distance/Direction kept as unbuilt records (SSP-Q03). Guide: edit/slide.md, edit/slice-tools.md.
+## 2026-12-03 — Leftover parity options, batch 6 (branch leftover-parity-options)
+
+- Text: Output Type Bezier writes each glyph outline as a closed Bezier curve; Split is stored (LO-04, LO-Q3/Q4). Cone and Ellipsoid Flip Plane and Ellipsoid Hole Size stored, no effect on typed values (LO-02/03); their ops save them. Not built: the LO-06 stored-only rows (see SPECIFICATION_QUESTIONS). Extrude Width 0 (LO-05, LO-Q1) and Cone Bulge (LO-Q2) are their own branches.

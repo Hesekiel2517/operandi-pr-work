@@ -180,7 +180,8 @@ impl ToolFields for ConeFields {
     }
 }
 
-/// Cone's UV rows: Make UVs, Distortion Compensation, Gaps and the map.
+/// Cone's UV rows: Make UVs, Distortion Compensation, Gaps and the map,
+/// then Flip Plane.
 fn uv_rows(f: &mut ToolForm<ConeParameters>, app: &Operandi) {
     type P = ConeParameters;
     f.separator()
@@ -212,7 +213,19 @@ fn uv_rows(f: &mut ToolForm<ConeParameters>, app: &Operandi) {
             "cone-uv-map",
             |p: &P| p.selected_uv_map.clone(),
             |p, m| p.selected_uv_map = m,
-        ));
+        ))
+        // LO-02: stored, with no effect on typed values.
+        .field(
+            tf::check(
+                "cone-flip-plane",
+                "Flip Plane",
+                |p: &P| p.flip_plane,
+                |p, b| p.flip_plane = b,
+            )
+            .tip(
+                "Which side of the work plane a drawn shape grows to; typed values aren't affected",
+            ),
+        );
 }
 
 #[cfg(test)]

@@ -181,7 +181,8 @@ impl ToolFields for EllipsoidFields {
     }
 }
 
-/// Ellipsoid's UV rows: Make UVs, Distortion Compensation and Gaps.
+/// Ellipsoid's UV rows (Make UVs, Distortion Compensation, Gaps), then
+/// Flip Plane and Hole Size.
 fn uv_rows(f: &mut ToolForm<EllipsoidParameters>) {
     type P = EllipsoidParameters;
     f.field(tf::check(
@@ -202,7 +203,27 @@ fn uv_rows(f: &mut ToolForm<EllipsoidParameters>) {
         Unit::Scalar,
         |p: &P| p.gaps,
         |p, v| p.gaps = v,
-    ));
+    ))
+    // LO-02/LO-03: stored, with no effect on typed values.
+    .field(
+        tf::check(
+            "ell-flip-plane",
+            "Flip Plane",
+            |p: &P| p.flip_plane,
+            |p, b| p.flip_plane = b,
+        )
+        .tip("Which side of the work plane a drawn shape grows to; typed values aren't affected"),
+    )
+    .field(
+        plain(
+            "ell_hole_size",
+            "Hole Size",
+            Unit::Scalar,
+            |p: &P| p.hole_size,
+            |p, v| p.hole_size = v,
+        )
+        .tip("Stored for scripts; it doesn't change the ellipsoid"),
+    );
 }
 
 #[cfg(test)]

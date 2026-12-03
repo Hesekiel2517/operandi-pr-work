@@ -55,6 +55,7 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 | **Distortion Compensation** | Keeps UV tiles in proportion to the polygons' sizes. | Off |
 | **Gaps %** | Space left round the UV layout. | 0 |
 | **UV Map** | Which UV map gets the layout. | Texture |
+| **Flip Plane** | Which side of the work plane a drawn cone grows to. Typed values aren't affected. | Off |
 | **Min**, **Max** | The lowest and highest corner. | from Position and Size |
 
 - **Apply** adds the cone to the mesh and keeps the tool, so you can

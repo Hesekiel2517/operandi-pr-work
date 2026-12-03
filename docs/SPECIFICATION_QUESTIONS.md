@@ -10784,3 +10784,24 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **BF-Q3 Negative Axis Slice Offset (BF-08).** A positive Offset counts modulo the spacing, measured from the min side (quad_numX1_off25). A negative one still wraps round the box's length as Jason's hands-on check found; no negative case is recorded. *Provisional.*
 - **BF-Q4 TH11 (BF-07).** Thicken with its Thicken box off already drops the original polygons (17/12) in core, through the editor (Thicken tool, configure then apply) and through the test bridge (`tool_run` Thicken with `thicken: false`). The 18/16 in the check is likely the check passing the box some other way. What does the check send?
 - **BF-Q5 Missing data (BF-09, BF-10).** `grid2_sds_method_crease` isn't in the specs repo. The repo's `grid_unsub_partial` records the reference refusing (`"error": true`), while BF-10 says it rebuilds. Both need the newer recordings pushed.
+
+## Leftover options (parity batch 6, leftovers-parity-2026-12-03)
+
+- **LO-Q1** (open, Jason): Vertex and Edge Extrude Width at 0 after a
+  reset, as measured (LO-05), is its own pull request (branch
+  extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
+- **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
+  request so it can be dropped if leaving it out (CA-D01) was a choice.
+- **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
+  outlines in Operandi, so letters are always separate polygons and Line,
+  Word and Character give the same polygons. *Provisional*: Split is
+  stored only. Does Split change anything else the user can see (selection
+  pieces, polygon tags)?
+- **LO-Q4** Text Output Type Bezier: the curves keep the font's own
+  pieces (straight pieces get handles at a third and two thirds, quadratic
+  pieces are raised to cubic). Only the curve count was measured.
+- **LO-06 not built** (stored-only rows): Smooth Thread and Loop Slice Draw
+  Sliced Edges sit in panels on the function-size allowlist (a split first)
+  and change nothing; Loop Slice's is listed as display-only and Smooth Slip
+  UVs waits for the shared Slip UVs (PR #434). Polygon Reduction Legacy Mode
+  stays out (decided Q-RD-03).
