@@ -132,14 +132,17 @@ fn space_world(scene: &Scene, p: &Piece, index: usize) -> DMat4 {
 /// The posed space `ctrl`'s own transform lives in: its switcher's parent
 /// and offset when Dynamic, else its parent's posed world.
 pub fn parent_space(scene: &Scene, ctrl: u64) -> DMat4 {
-    if let Some(p) = switcher(scene, ctrl).filter(|p| p.flag("enable")) {
+    let space = if let Some(p) = switcher(scene, ctrl).filter(|p| p.flag("enable")) {
         let index = p.num("parent").round() as usize;
-        return space_world(scene, p, index) * p.offset_matrix();
-    }
-    scene
-        .item(ctrl)
-        .and_then(|i| i.parent)
-        .map_or(DMat4::IDENTITY, |p| evaluated_world(scene, p))
+        space_world(scene, p, index) * p.offset_matrix()
+    } else {
+        scene
+            .item(ctrl)
+            .and_then(|i| i.parent)
+            .map_or(DMat4::IDENTITY, |p| evaluated_world(scene, p))
+    };
+    // Isolate Orientation turns that space (acs3_isolate.rs).
+    crate::rigging::acs3_isolate::apply_posed(scene, ctrl, space)
 }
 
 /// Puts controller `id` at posed world `world` through whatever space it

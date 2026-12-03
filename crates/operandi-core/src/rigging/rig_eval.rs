@@ -319,17 +319,21 @@ impl Eval<'_> {
                     0 => DMat4::IDENTITY,
                     n => dp.targets.get(n - 1).map_or(DMat4::IDENTITY, |&t| look(t)),
                 };
-                parent * dp.offset_matrix() * local
+                let space = parent * dp.offset_matrix();
+                crate::rigging::acs3_isolate::apply(self.scene, id, space, &look) * local
             }
             None => match item.parent {
-                Some(p) => look(p) * local,
+                Some(p) => {
+                    crate::rigging::acs3_isolate::apply(self.scene, id, look(p), &look) * local
+                }
                 None => local,
             },
         };
-        for p in pieces
-            .iter()
-            .filter(|p| p.kind != "dynamicParent" && !crate::ik::is_ik(&p.kind))
-        {
+        for p in pieces.iter().filter(|p| {
+            p.kind != "dynamicParent"
+                && p.kind != crate::rigging::acs3_isolate::KIND
+                && !crate::ik::is_ik(&p.kind)
+        }) {
             w = constrain(self.scene, p, w, &look);
         }
         // IK last (ik.rs): it turns the root and sets its chain below.

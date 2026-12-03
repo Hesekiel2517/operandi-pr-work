@@ -174,3 +174,15 @@ stack of boxes (body, two arms, two legs, head) is fine.
     Rig and Load Preset…: its guides move to match. Save Action Preset…
     after a bake, clear the keys, Load Preset…: the motion comes back.
     Cmd+Z undoes each load.
+26. **Panels and stretch extras (leftovers batch 1).** Build a Biped and
+    go to Animate. Select the head's panel (a ring behind the head) and
+    the Base panel (a ring on the floor beside the Root): Properties shows
+    Isolate Orientation and Cycle Mode. Turn the left shoulder controller,
+    then set the Left Arm panel's **Isolate Orientation** to 100%: the arm
+    straightens back to its rest turn but stays on the shoulder. On the
+    Left Arm panel set **IK/FK Blend** to 50%: nothing changes (Auto Stepped
+    Blending is on); set **Auto Stepped Blending** to 0: the arm goes half
+    way to the IK hand. **Forearm Manual Twist** 45°: the forearm's twist
+    joints turn, the hand doesn't. Scale **Jaw_Stretch**, a finger's
+    **Stretch** (along Z: the finger gets longer) and **Shoulder_Stretch**
+    (Z: the arm moves out). Save, reopen: all the same. Cmd+Z each.

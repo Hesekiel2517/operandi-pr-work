@@ -120,6 +120,18 @@ pub const fn percent(name: &'static str, display: &'static str, default: f64) ->
     }
 }
 
+/// An angle channel (radians), unbounded.
+pub const fn angle(name: &'static str, display: &'static str) -> Channel {
+    Channel {
+        name,
+        display,
+        ty: UserType::Angle,
+        default: 0.,
+        min: None,
+        max: None,
+    }
+}
+
 /// An on/off channel.
 pub const fn boolean(name: &'static str, display: &'static str, default: bool) -> Channel {
     Channel {

@@ -43,8 +43,10 @@ fn built() -> Editor {
 /// arm, forearm, hand, 15 finger segments, thigh, shin, foot, toes).
 /// Plus the IK controllers and helpers of acs3_ik.rs (13 a side), the
 /// stretch controllers of acs3_stretch.rs (2 a side, 5 centre) and the
-/// panels of acs3_panels.rs (7 a side, 2 centre).
-const CONTROLLERS: usize = 59 + 26 + 9 + 16;
+/// panels of acs3_panels.rs (7 a side, 2 centre). Leftovers batch 1: 8
+/// stretch controllers a side (shoulder, hand, 5 fingers, eyeball), the
+/// jaw's, and the Head and Base panels.
+const CONTROLLERS: usize = 59 + 26 + 9 + 16 + 19;
 
 #[test]
 fn build_makes_fk_controllers_that_the_joints_follow() {

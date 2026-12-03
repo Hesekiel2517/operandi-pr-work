@@ -55,6 +55,8 @@ mod acs3_controllers;
 mod acs3_ik;
 #[path = "acs3_ikfk.rs"]
 mod acs3_ikfk;
+#[path = "acs3_leftovers.rs"]
+mod acs3_leftovers;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
 #[path = "acs3_spaces.rs"]

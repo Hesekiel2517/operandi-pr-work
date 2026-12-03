@@ -77,22 +77,28 @@ Each part that can squash and stretch has a **Stretch** controller, a flat cylin
 - **Neck_Stretch (Ctrl)** lengthens the neck; **Head_Stretch (Ctrl)** scales the head.
 - **Spine_HipsStretch (Ctrl)** and **Spine_ChestStretch (Ctrl)** scale the hips and the chest.
 - **Root_Stretch (Ctrl)**, on the floor at the Root, scales the whole character from the floor.
+- **Left.Shoulder_Stretch (Ctrl)** lengthens the collarbone (the arm moves out with it) and thins or thickens it; each finger's **Stretch** does the same for that finger.
+- **Left.Arm_HandStretch (Ctrl)**, **Jaw_Stretch (Ctrl)** and **Left.Eyeball_Stretch (Ctrl)** scale the hand, the jaw and an eyeball.
 
 Use the Scale tool on a Stretch controller in the Animate context. The scale keys like any channel.
 
 ## Panels
 
-A **Panel** controller holds a part's settings as sliders in **Properties**. Select it in the viewport (a small ring beside each hip, a box above each shoulder, a ring behind the chest and the neck, a tiny ring above each finger) and change its channels; each change is one undo step and keys with Auto Key.
+A **Panel** controller holds a part's settings as sliders in **Properties**. Select it in the viewport (a small ring beside each hip, a box above each shoulder, a ring behind the chest, the neck and the head, a tiny ring above each finger, and the Base panel's ring on the floor beside the Root) and change its channels; each change is one undo step and keys with Auto Key.
 
 | Panel | Channel | What it does | Default |
 |---|---|---|---|
-| Leg, Arm | **IK/FK Blend** | 1 is IK, 0 is FK; values between mix the two. **Switch IK/FK** sets it. | Legs 1, arms 0 |
+| Leg, Arm | **IK/FK Blend** | 1 is IK, 0 is FK. **Switch IK/FK** sets it. | Legs 1, arms 0 |
+| Leg, Arm | **Auto Stepped Blending** | At 1 the limb stays FK until IK/FK Blend reaches 1, so a blend keyed between 0 and 1 snaps instead of mixing. Set it to 0 to mix the two. | 1 |
 | Leg, Arm | **IK Stretching** | How far the limb stretches to reach an IK goal beyond its length. | 0 |
-| Leg | **Soft IK** | Eases the leg in as it nears straight, so it doesn't snap. | 0 |
+| Leg, Arm | **Soft IK** | Eases the limb in as it nears straight, so it doesn't snap. | 0 |
 | Leg, Arm | **Thigh / Shin / Upper Arm / Forearm Auto Twist** | How much of the limb's twist the twist joints share out (0 turns it off). | 1 |
 | Leg, Arm | **… Minimum Twist**, **… Maximum Twist** | The share of the twist at the start of the bone and at its last twist joint. The thigh and upper arm twist from the hip or shoulder; the shin and forearm take the foot's or hand's twist. | 0 and 1 (shin 0.5) |
+| Leg, Arm | **Thigh / Shin / Upper Arm / Forearm Manual Twist** | An extra twist, in degrees, shared out along the bone the same way. | 0° |
 | Spine | **Stretch Amount** | Lets the spine grow or shrink to follow Spine_Upper instead of keeping its length. | 0 |
+| Leg, Arm, Spine, Neck, Head, fingers | **Isolate Orientation** | At 1 the part keeps its own turn when the body above it turns: an arm stays level while the chest twists, the head keeps looking ahead while the neck bends. It still moves with the body. | 0 |
 | Neck, fingers | **Show Controllers** | Turn off to hide that neck's or finger's own controllers. | On |
+| Base | **Cycle Mode** | Kept for ACS3 compatibility; nothing in the Biped uses it yet. | Off |
 
 ## Spline spine
 

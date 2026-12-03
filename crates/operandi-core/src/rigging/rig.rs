@@ -355,6 +355,8 @@ pub const KINDS: &[&str] = &[
     "mod.math",
     "mod.clamp",
     "mod.switch",
+    // The Auto Rig's Isolate Orientation (acs3_isolate.rs); not in the menus.
+    "orientSpace",
     // The Auto Rig's twist spreading (acs3_twist.rs); not in the menus.
     "twist",
 ];
@@ -405,6 +407,7 @@ pub fn label(kind: &str) -> String {
         "mod.math" => "Math".into(),
         "mod.clamp" => "Clamp".into(),
         "mod.switch" => "Switch".into(),
+        "orientSpace" => "Orientation Space".into(),
         "twist" => "Twist Constraint".into(),
         other => match crate::ik::label(other) {
             Some(l) => l.into(),
@@ -418,6 +421,12 @@ const XYZ: [&str; 3] = ["X", "Y", "Z"];
 /// A channel's default; `None` for a name the kind doesn't have. Weights
 /// (`weight.<n>`) default to 1 for every target.
 pub fn default_value(kind: &str, name: &str) -> Option<f64> {
+    if kind == crate::rigging::acs3_isolate::KIND {
+        // Influence starts at 0 (the parent's turn), and there's no Affect.
+        return (name == "enable")
+            .then_some(1.)
+            .or_else(|| crate::rigging::acs3_isolate::default_value(name));
+    }
     let common = match name {
         "enable" | "influence" => Some(1.),
         "usePivots" => Some(0.),
@@ -501,6 +510,10 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
             return out;
         }
         "mod.expression" | "mod.math" => return out,
+        "orientSpace" => {
+            out.extend(crate::rigging::acs3_isolate::CHANNELS.map(String::from));
+            return out;
+        }
         "twist" => {
             out.extend(crate::rigging::acs3_twist::CHANNELS.map(String::from));
             return out;
