@@ -145,7 +145,7 @@ fn value_in<T: CornerValue>(
         }) => {
             if f != face {
                 // A point placed inside one polygon that lands on one of
-                // its edges (Loop Slide off, where the strip turns round a
+                // its edges (where the strip turns round a
                 // fold of the solid) is also on the polygon across that
                 // edge: read it there along the edge.
                 const ON: f64 = 1e-9;
@@ -293,8 +293,8 @@ fn end_uv(
 ///
 /// The forum's oval-corner report (2026-11-27): the corner used to sit
 /// level with the midpoint of `a` and `b`. Where the two side points sit at
-/// different places along the edge (Loop Slide sliding them along slanted
-/// side edges, as at a hexagon's corner), it was then nearer one side than
+/// different places along the edge (slid along slanted side edges, as at a
+/// hexagon's corner), it was then nearer one side than
 /// the other and the profile came out as a lopsided oval. Now it is the
 /// point on the edge as far from `a` as from `b` (at a plain end where both
 /// slid the same distance, the old point itself), so the profile is a true
@@ -303,28 +303,11 @@ fn end_uv(
 /// but at unequal distances from the edge, so no such circle exists), it
 /// keeps the midpoint level and [`profile`] draws the roundest curve that
 /// fits, an elliptic arc.
-///
-/// `at_point` (Edge Bevel with Loop Slide on, EBC-Q-RND1 answered
-/// 2026-11-28): both side points slid from `v` itself, and the profile
-/// turns about `v`: the quarter circle stretched to the two distances
-/// (round when they're equal), unless the surface is flat across the edge.
-fn profile_corner(v: DVec3, other: DVec3, a: DVec3, b: DVec3, at_point: bool) -> DVec3 {
+fn profile_corner(v: DVec3, other: DVec3, a: DVec3, b: DVec3) -> DVec3 {
     let axis = (other - v).normalize_or_zero();
     let (ra, rb) = (a - v, b - v);
     let level = ((a + b) / 2. - v).dot(axis);
     let (sa, sb) = (ra.dot(axis), rb.dot(axis));
-    // Side points level along the edge (a straight end, or where three
-    // strips meet, EBC-B3-04) keep the measured corner level with them.
-    if at_point && (sa - sb).abs() > 1e-9 * (ra.length() + rb.length()) {
-        // The fold across the edge: the side points' directions seen along
-        // the edge (a flat surface folds 0° however far along they slid).
-        let across = |r: DVec3| (r - axis * r.dot(axis)).normalize_or_zero();
-        let (ua, ub) = (across(ra), across(rb));
-        let fold = std::f64::consts::PI - ua.dot(ub).clamp(-1., 1.).acos();
-        if fold > 1e-3 {
-            return v;
-        }
-    }
     // Distances from the edge line: how far the side points are from it.
     let (ha, hb) = ((ra - axis * sa).length(), (rb - axis * sb).length());
     let reach = ha.max(hb);
@@ -434,14 +417,12 @@ pub(crate) fn profile(
         .collect()
 }
 
-/// How a strip's profile rows are drawn: [`profile`]'s settings, and
-/// whether both side points slid from the old point ([`profile_corner`]).
+/// How a strip's profile rows are drawn: [`profile`]'s settings.
 struct RowShape<'a> {
     rows: u32,
     depth: f64,
     square: bool,
     shaped: Option<&'a [glam::DVec2]>,
-    at_point: bool,
 }
 
 /// The one other selected edge at `v`'s point when exactly two selected
@@ -504,9 +485,7 @@ fn end_rows(
         let flat = |q: DVec3| q - axis * (q - v).dot(axis);
         (axis, draw(v, flat(a), flat(b)))
     };
-    // Loop Slide on keeps its measured profile (EBC-Q-RND1): a circle, or
-    // the quarter circle stretched about the old point.
-    if let (None, Some(turn), false) = (upright, turn, shape.at_point) {
+    if let (None, Some(turn)) = (upright, turn) {
         let ((d1, r1), (d2, r2)) = (across(other), across(turn));
         let reach = TURN_ROW_REACH * a.distance(v).max(b.distance(v));
         let met: Option<Vec<DVec3>> = r1
@@ -518,7 +497,7 @@ fn end_rows(
             return rows;
         }
     }
-    let corner = upright.unwrap_or_else(|| profile_corner(v, other, a, b, shape.at_point));
+    let corner = upright.unwrap_or_else(|| profile_corner(v, other, a, b));
     draw(corner, a, b)
 }
 
@@ -590,10 +569,10 @@ mod profile_tests {
         let v = DVec3::ZERO;
         let a = DVec3::new(0.0866, 0., 0.05).normalize() * 0.1;
         let b = DVec3::new(0., 0.1, 0.);
-        let c = profile_corner(v, DVec3::Z, a, b, false);
+        let c = profile_corner(v, DVec3::Z, a, b);
         assert!(c.length() < 1e-12, "{c}");
         // Level but unequal: no such point, the corner stays level.
-        let c = profile_corner(v, DVec3::Z, DVec3::X * 0.3, DVec3::Y * 0.1, false);
+        let c = profile_corner(v, DVec3::Z, DVec3::X * 0.3, DVec3::Y * 0.1);
         assert!(c.length() < 1e-12, "{c}");
     }
 }
@@ -893,7 +872,7 @@ pub(crate) fn general(
     general_with(mesh, selected, settings, weights, what, None)
 }
 
-/// The points Loop Slide off pushed out of the strips' way.
+/// The points Edge Bevel pushed out of the strips' way.
 struct Pushed {
     moved: Mesh,
     moved_points: BTreeSet<u32>,
@@ -1207,7 +1186,7 @@ fn push_flat_points(strips: &Strips, pushed: &mut Pushed) {
     }
 }
 
-/// Loop Slide off: push the points in the strips' way. `None` when nothing
+/// Edge Bevel: push the points in the strips' way. `None` when nothing
 /// had to move; else the moved mesh and the points that got stuck.
 fn push_points_aside(strips: &Strips) -> Option<(Mesh, BTreeSet<u32>)> {
     let mut pushed = Pushed {
@@ -1220,7 +1199,7 @@ fn push_points_aside(strips: &Strips) -> Option<(Mesh, BTreeSet<u32>)> {
     (!pushed.moved_points.is_empty()).then_some((pushed.moved, pushed.stuck_points))
 }
 
-/// `stuck`: None lets Edge Bevel with Loop Slide off first push points in
+/// `stuck`: None lets Edge Bevel first push points in
 /// its way (see below); then it runs again on the moved mesh, with the
 /// points that reached the end of their edge without making enough room.
 fn general_with(
@@ -1242,14 +1221,12 @@ fn general_with(
     // point slides out along its own edge away from the strips, just as far
     // as needed (so it moves smoothly as the width grows), at most 90% of
     // that edge, and the bevel runs on the moved mesh, the edges into it
-    // bending to the sides' even points (as with Loop Slide off).
-    // The tester (2026-11-24): with Loop Slide off the bevel comes first and
-    // the surrounding edges adapt to it from the start; with Loop Slide on
-    // the bevel adapts to them instead (nothing is pushed; see the squeeze
-    // below).
+    // bending to the sides' even points.
+    // The tester (2026-11-24): the bevel comes first and the surrounding
+    // edges adapt to it from the start. (Edge Bevel's Loop Slide, where the
+    // bevel adapted to them instead, was removed on 2026-12-03, Jason.)
     if make_room
         && !chamfer
-        && !settings.options.loop_slide
         && let Some((moved, stuck_points)) = push_points_aside(&facts)
     {
         return general_with(
@@ -1317,7 +1294,7 @@ struct Strips<'a> {
     weights: Option<&'a [f64]>,
     /// The tool's name, for messages.
     what: &'a str,
-    /// Points Loop Slide off pushed that ran out of edge.
+    /// Points Edge Bevel pushed that ran out of edge.
     stuck: BTreeSet<u32>,
     width: f64,
     shape: StripShape,
@@ -1548,7 +1525,7 @@ impl<'a> Strips<'a> {
                 .any(|s| !is_sel(v, s) && partner(v, s).is_none() && !slide_ok(v, s))
         })
     }
-    /// Loop Slide off (Edge Bevel): where unselected (v, s) runs between two
+    /// Edge Bevel: where unselected (v, s) runs between two
     /// selected edges, the point where the strips' two sides meet, each side
     /// its strip's width from its edge in its own polygon (the midpoint of
     /// the sides' closest approach when the polygons aren't flat together).
@@ -1558,7 +1535,6 @@ impl<'a> Strips<'a> {
         let facts = self;
         let mesh = facts.mesh;
         let width = facts.width;
-        let options = &facts.settings.options;
         let corners = &facts.corners;
         let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
         let p = |v: u32| facts.p(v);
@@ -1608,28 +1584,10 @@ impl<'a> Strips<'a> {
         if q.distance(p(v)) > 20. * d1.max(d2) {
             return None;
         }
-        // With Loop Slide on the bevel adapts to the geometry: the point
-        // stays at most half way to the far edges of its polygons (the
-        // tester's BevelStuck scene, 2026-11-25: a rim point right next to
-        // the inset's straight line put it past that line, and the big
-        // polygon around the hole crossed itself and covered it). It
-        // shrinks smoothly as the width grows past that. (With it off the
-        // geometry in the way was pushed instead.)
+        // The bevel comes first: geometry in the way was pushed aside
+        // before this (`push_points_aside`), so the point keeps its even
+        // width.
         let x = q - p(v);
-        let hit = if options.loop_slide {
-            [f1, f2]
-                .into_iter()
-                .map(|f| ray_room(mesh, f, v, x, newell(mesh, f)))
-                .fold(f64::INFINITY, f64::min)
-        } else {
-            f64::INFINITY
-        };
-        let x = if hit.is_finite() {
-            x * (0.5 * hit).min(1.)
-        } else {
-            x
-        };
-        let q = p(v) + x;
         // The point in a polygon's frame (for UVs): v + ta·(o − v) + tb·(s − v),
         // in f1's, or f2's where (v, s) runs in line with f1's edge (the
         // tester's rounded hole), else along that edge alone.
@@ -1748,8 +1706,7 @@ fn push_point(out: &mut Mesh, q: DVec3) -> Result<u32> {
 /// two selected edges (a corner whose surrounding polygons are split),
 /// the two strips' sides meet at one point: each side its strip's width
 /// from its edge in its own outer polygon, where they cross. Every edge
-/// between them ends there, as a real bevel's corner does. (One
-/// unselected edge between them still slides along it, Loop Slide.)
+/// between them ends there, as a real bevel's corner does.
 /// Before, each such edge took its own slid point, so the two strips
 /// never met and their corner was left as a hole closed by one polygon.
 /// Corner Pattern None keeps the two slid points instead and rounds the
@@ -1895,23 +1852,10 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     let along = p(s) - p(v);
     let len = along.length();
     let dir = along / len;
-    // Loop Slide off: an unbevelled edge between two bevelled
-    // ones ends where the two strips' sides meet instead of
-    // sliding along it, so the width is even and it bends.
-    // With Loop Slide on too, an edge running within 15° of its
-    // strip's edge (the tester's rounded hole: the rim's edge
-    // carries on to the old corner) gives the strip no width to
-    // slide along, so it takes the even point there.
-    let in_line = || {
-        partner(v, s).is_some_and(|o| {
-            let axis = (p(o) - p(v)).normalize_or_zero();
-            dir.cross(axis).length() < 15f64.to_radians().sin()
-        })
-    };
-    if !chamfer
-        && (!options.loop_slide || in_line())
-        && let Some((q, def)) = even_point(v, s)
-    {
+    // An unbevelled edge between two bevelled ones ends where
+    // the two strips' sides meet instead of sliding along it,
+    // so the width is even and it bends.
+    if !chamfer && let Some((q, def)) = even_point(v, s) {
         let id = push(out, q)?;
         defs.insert(id, def);
         on_edge.insert((v, s), id);
@@ -1994,65 +1938,47 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
     let (la, lb) = (a.length(), b.length());
     let (ua, ub) = (a / la, b / lb);
     let base = width * weight(v) * (factor_of(v, c.prev) + factor_of(v, c.next)) * 0.5;
-    // Edge Bevel (the tester's report, 2026-11-24: a chain that
-    // bends 45° twice narrowed and kinked): the point is where
-    // the strip's two sides cross, a full width from both
-    // edges, so the strip keeps its width through the bend
-    // (the same as before on square corners). Sliding the
-    // width along both edges left it ~70% wide at 135°. On
-    // very sharp corners it stays within three widths.
-    // The tester's rounded hole (2026-11-24): where the corner
-    // bends the other way (wider than 180° inside the polygon,
-    // as along a rounded rim seen from the top), the point goes
-    // to the polygon's side of both edges, not across them.
     // Each side line is `base` from its edge, toward the
-    // polygon's inside (left of the edge as the polygon runs).
+    // polygon's inside (left of the edge as the polygon runs);
+    // where the corner bends the other way (wider than 180°
+    // inside the polygon, as along a rounded rim seen from the
+    // top), the point still goes to the polygon's side.
     let normal = newell(mesh, c.face);
     let (na, nb) = (ua.cross(normal), normal.cross(ub));
-    // EBC-B3-03 (measured; 2026-11-26 fix): with Loop Slide on,
-    // a corner where the polygon bends less than 180° slides the
-    // width along both edges, as measured, so the strip narrows
-    // at the bend. Loop Slide off keeps the full width (above).
-    // EBC-Q-RND1 (answered 2026-11-28): the sum is |ua + ub| =
-    // 2·cos(φ/2) Insets along the bisector for the polygon's
-    // corner angle φ, floored at one Inset, so corners wider
-    // than 120° (a many-sided cap's rim) move exactly the Inset,
-    // as the wall side does, and their profiles are round.
-    let convex = (ua + ub).dot(na + nb) > 1e-12;
+    // EB-FOLD-03 (measured 2026-12-02; EBC-RND1-01): Edge Bevel's
+    // point moves along the corner's bisector, into the polygon,
+    // by the width × max(1, 2·sin(t/2)) for the turn t between
+    // the two edges (|ua + ub| = 2·|cos(φ/2)| for the polygon's
+    // corner angle φ), convex or concave alike. So a square turn
+    // keeps the full width from both edges, a gentler one is a
+    // little narrower (60°: 87%), and a corner turning less than
+    // 60° moves exactly the width.
     let offset = if chamfer && !parallel {
         (ua + ub) * base
-    } else if !chamfer && options.loop_slide && convex {
-        let sum = ua + ub;
-        sum * (base * (1. / sum.length().max(1e-12)).max(1.))
+    } else if !chamfer {
+        let into = (na + nb).normalize_or_zero();
+        into * (base * (ua + ub).length().max(1.))
     } else {
+        // Edge Chamfer's Parallel: where the strip's two sides cross.
         let cos = na.dot(nb);
-        let d = if cos > -1. + 1e-9 {
+        if cos > -1. + 1e-9 {
             (na + nb) * (base / (1. + cos))
         } else {
             DVec3::ZERO
-        };
-        let most = 3. * base;
-        if !chamfer && d.length() > most {
-            d * (most / d.length())
-        } else {
-            d
         }
     };
     // Where the polygon is too thin for the width (the sliver
     // between a rounded hole corner and the old square corner),
     // the point would land outside it and the polygon would
-    // flip. It slides toward the polygon's points off the
-    // strips instead, as Loop Slide does along an edge, at most
-    // half way.
-    // With Loop Slide off the bevel keeps its width (the
-    // polygon's other point was pushed out of the way, and its
-    // edges bend to even points), unless that point ran out of
-    // edge.
-    let keep = !options.loop_slide
-        && !mesh.faces[c.face]
-            .vertices
-            .iter()
-            .any(|x| stuck.contains(x));
+    // flip. The bevel keeps its width (the polygon's other point
+    // was pushed out of the way, and its edges bend to even
+    // points), unless that point ran out of edge: then it slides
+    // toward the polygon's points off the strips, at most half
+    // way.
+    let keep = !mesh.faces[c.face]
+        .vertices
+        .iter()
+        .any(|x| stuck.contains(x));
     let offset = if chamfer || keep || within(mesh, c.face, p(v) + offset, normal) {
         offset
     } else {
@@ -2398,7 +2324,6 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
     let options = &facts.settings.options;
     let corners = &facts.corners;
     let face_of = &facts.face_of;
-    let chamfer = facts.shape.chamfer;
     let square = facts.shape.square;
     let rows = facts.shape.rows;
     let shaped = &facts.shape.shaped;
@@ -2471,7 +2396,6 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     depth,
                     square,
                     shaped: shaped.as_deref(),
-                    at_point: !chamfer && options.loop_slide,
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
                 let points = end_rows(p(v), p(other), turn, (a, b), upright, &shape);

@@ -172,17 +172,14 @@ fn the_rounded_hole_is_valid_and_flat_on_top() {
     assert_eq!(r.len(), 4 + 4 * 4, "rim: four runs and four rounds of four");
 }
 
-/// The rim bevelled `w` wide with `rows` rows, Loop Slide on or off.
-fn rim_bevel(m: &Mesh, w: f64, rows: u32, loop_slide: bool) -> Result<Mesh> {
+/// The rim bevelled `w` wide with `rows` rows.
+fn rim_bevel(m: &Mesh, w: f64, rows: u32) -> Result<Mesh> {
     let settings = EdgeBevelSettings {
         width: w,
         rows,
         depth: 100.,
         chamfer: false,
-        options: EdgeBevelOptions {
-            loop_slide,
-            ..Default::default()
-        },
+        options: EdgeBevelOptions::default(),
     };
     let out = edge_bevel_with(m, &rim(m), &settings, None)?.mesh;
     out.validate()?;
@@ -231,32 +228,26 @@ fn full_width(out: &Mesh, w: f64) -> Option<DVec3> {
 #[test]
 fn bevelling_the_rounded_rim_keeps_the_top_clean() {
     let m = rounded_hole();
-    for loop_slide in [false, true] {
-        for rows in [1u32, 4] {
-            let what = format!("Loop Slide {loop_slide}, rows {rows}");
-            let out = rim_bevel(&m, 0.05, rows, loop_slide).unwrap();
-            dump(
-                &out,
-                &format!("{}{rows}", if loop_slide { "on" } else { "off" }),
-            );
-            let bad = faces_agree(&out);
-            assert!(bad.is_empty(), "{what}: {bad:?}");
-        }
+    for rows in [1u32, 4] {
+        let out = rim_bevel(&m, 0.05, rows).unwrap();
+        dump(&out, &format!("rows{rows}"));
+        let bad = faces_agree(&out);
+        assert!(bad.is_empty(), "rows {rows}: {bad:?}");
     }
 }
 
-/// The tester (2026-11-24): with Loop Slide off the bevel comes first, at
+/// The tester (2026-11-24): the bevel comes first, at
 /// its full width from the start, and the geometry in its way adapts: the
 /// old square corners slide out along their diagonals, smoothly and
 /// steadily as the width grows (they once snapped back: "it bugs out and
 /// resets and works differently"), and wide bevels still work.
 #[test]
-fn loop_slide_off_moves_the_corners_out_of_the_way() {
+fn the_corners_move_out_of_the_way() {
     let m = rounded_hole();
     let mut last = 0.6;
     for k in 1..=40 {
         let w = k as f64 * 0.01;
-        let out = rim_bevel(&m, w, 4, false).unwrap_or_else(|e| panic!("width {w}: {e}"));
+        let out = rim_bevel(&m, w, 4).unwrap_or_else(|e| panic!("width {w}: {e}"));
         if [5, 15, 30].contains(&k) {
             dump(&out, &format!("off-w{k}"));
         }
@@ -286,34 +277,4 @@ fn loop_slide_off_moves_the_corners_out_of_the_way() {
         last = corner;
     }
     assert!(last > 0.6 + 0.1, "the corners never moved");
-}
-
-/// With Loop Slide on the bevel adapts to the geometry instead: nothing
-/// around it moves, and nothing flips.
-#[test]
-fn loop_slide_on_leaves_the_corners_alone() {
-    let m = rounded_hole();
-    for k in 1..=15 {
-        let w = k as f64 * 0.01;
-        let out = rim_bevel(&m, w, 4, true).unwrap_or_else(|e| panic!("width {w}: {e}"));
-        if [5, 15].contains(&k) {
-            dump(&out, &format!("on-w{k}"));
-        }
-        let bad = faces_agree(&out);
-        assert!(bad.is_empty(), "width {w}: {bad:?}");
-        for &(i, sx, sz) in &CORNERS {
-            assert!(
-                out.vertices[i].distance(DVec3::new(0.6 * sx, 1., 0.6 * sz)) < 1e-12,
-                "width {w}: corner {i} moved"
-            );
-        }
-        // The straight runs keep their width on top: where each meets a
-        // round, the rim's edge carries straight on to the old corner, so
-        // sliding along it would give the strip no width there.
-        let run_end = DVec3::new(-0.4, 1., -0.6 - w);
-        assert!(
-            out.vertices.iter().any(|p| p.distance(run_end) < 0.2 * w),
-            "width {w}: no full-width side point where the run meets the round"
-        );
-    }
 }

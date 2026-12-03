@@ -1,9 +1,11 @@
 //! The tester's bent chain (2026-11-24 picture): a box with its top front
 //! edge cut at an angle and a loop cut around it. The right front vertical
 //! edge, the cut's right edge and the top right edges are bevelled, a chain
-//! that bends 45° twice. The strip kept the width along each edge only at
-//! square corners: at these bends its corner point sat about 70% of the
-//! width from the edges, so the strip narrowed and kinked.
+//! that bends 45° twice. At these bends its corner point sat about 70% of
+//! the width from the edges, so the strip narrowed and kinked. Now it is
+//! mitred: the point sits on the bend's bisector, the width along it
+//! (EB-FOLD-03, measured: Inset × max(1, 2·sin(t/2)) for the turn t), so
+//! it is the same 92% of the width from both edges at a 45° bend.
 use glam::DVec3;
 use operandi_core::*;
 
@@ -67,7 +69,7 @@ fn off(q: DVec3, a: DVec3, b: DVec3) -> f64 {
 }
 
 #[test]
-fn the_strip_keeps_its_width_through_the_bends() {
+fn the_strip_is_mitred_through_the_bends() {
     let m = shape();
     m.validate().unwrap();
     let key = |a: u32, b: u32| (a.min(b), a.max(b));
@@ -90,18 +92,17 @@ fn the_strip_keeps_its_width_through_the_bends() {
             rows,
             depth: 100.,
             chamfer: false,
-            // Loop Slide off keeps the width through the bends; on (the
-            // default) slides it along the edges as measured (EBC-B3-03).
             options: EdgeBevelOptions {
                 corner,
-                loop_slide: false,
                 ..Default::default()
             },
         };
         let out = edge_bevel_with(&m, &edges, &settings, None).unwrap().mesh;
         out.validate().unwrap();
         let at = |i: usize| DVec3::new(X, PROFILE[i].1, PROFILE[i].0);
-        // Each bend's point on the right face: a full width from both edges.
+        // Each bend's point on the right face: on the bisector, the same
+        // distance from both edges.
+        let from_edges = w * (22.5f64).to_radians().cos();
         for (before, bend, after) in [(0, 1, 2), (1, 2, 3)] {
             let (a, v, b) = (at(before), at(bend), at(after));
             let mitre = out
@@ -110,10 +111,13 @@ fn the_strip_keeps_its_width_through_the_bends() {
                 .filter(|q| {
                     (q.x - X).abs() < 1e-9 && q.distance(v) < 2. * w && q.distance(v) > 1e-6
                 })
-                .find(|&&q| (off(q, a, v) - w).abs() < 1e-9 && (off(q, v, b) - w).abs() < 1e-9);
+                .find(|&&q| {
+                    (off(q, a, v) - from_edges).abs() < 1e-9
+                        && (off(q, v, b) - from_edges).abs() < 1e-9
+                });
             assert!(
                 mitre.is_some(),
-                "rows {rows}, {corner:?}: the bend at {v} narrows the strip"
+                "rows {rows}, {corner:?}: the bend at {v} isn't mitred"
             );
         }
     }

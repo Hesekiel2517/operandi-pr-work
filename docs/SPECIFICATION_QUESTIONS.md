@@ -10280,6 +10280,12 @@ changed as noted.
   of its way (along their edge, or across the polygon beyond), so it keeps
   its full width. On: nothing moves; the strip slides along the edges beside
   it and narrows. `tool.attr edge.bevel loopSlide`.
+  **Removed 2026-12-03 (Jason):** the reference has no such option, and a
+  tester's pleated wall twisted with it on. EB-FOLD-01..05 (measured
+  2026-12-02): rows are mitred on each fold's bisector, convex and concave;
+  the floor rail moves Inset × max(1, 2·sin(t/2)) along it. Old scripts'
+  `loopSlide` and saved Mesh Stack ops' `loopSlide` are accepted and
+  ignored.
 - **EBC-Q-CP1 (new option).** Mitering Style, Edge Bevel only, for corners
   where rounded strips meet: Default (the default), Neutral, Uniform, Pinch.
   Patch and Radial are built but hidden until finished.

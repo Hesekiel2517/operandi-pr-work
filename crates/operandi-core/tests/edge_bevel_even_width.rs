@@ -1,9 +1,11 @@
-//! Edge Bevel's Loop Slide (a tester's request, 2026-11-24, from Blender
-//! screenshots): a box with an inset top pushed down into a hole, the
-//! hole's rim bevelled. The inset's diagonals run between two bevelled rim
-//! edges into each corner. On (the default), the new point slides along
-//! the diagonal, which stays straight. Off, it goes where the two strips'
-//! sides meet, the width from both rim edges, and the diagonal bends to it.
+//! Edge Bevel keeps an even width where an unbevelled edge runs between
+//! two bevelled edges (a tester's scene, 2026-11-24): a box with an inset
+//! top pushed down into a hole, the hole's rim bevelled. The inset's
+//! diagonals run between two bevelled rim edges into each corner; the new
+//! point goes where the two strips' sides meet, the width from both rim
+//! edges, and the diagonal bends to it. (Loop Slide, which slid the point
+//! along the diagonal instead and narrowed the bevel, was removed on
+//! 2026-12-03: Jason, after a tester's pleated wall twisted with it.)
 use glam::DVec3;
 use operandi_core::*;
 
@@ -49,7 +51,7 @@ pub(crate) fn hole() -> Mesh {
 const RIM: [(u32, u32); 4] = [(4, 5), (5, 6), (6, 7), (7, 4)];
 const WIDTH: f64 = 0.1;
 
-fn bevel(loop_slide: bool, rows: u32) -> Mesh {
+fn bevel(rows: u32) -> Mesh {
     let m = hole();
     m.validate().unwrap();
     let settings = EdgeBevelSettings {
@@ -57,10 +59,7 @@ fn bevel(loop_slide: bool, rows: u32) -> Mesh {
         rows,
         depth: 100.,
         chamfer: false,
-        options: EdgeBevelOptions {
-            loop_slide,
-            ..Default::default()
-        },
+        options: EdgeBevelOptions::default(),
     };
     let out = edge_bevel_with(&m, &RIM, &settings, None).unwrap();
     out.mesh.validate().unwrap();
@@ -104,31 +103,11 @@ fn off_line(q: DVec3, a: DVec3, b: DVec3) -> f64 {
 }
 
 #[test]
-fn loop_slide_on_keeps_the_diagonals_straight() {
-    let before = hole();
-    for rows in [1, 2, 4] {
-        let m = bevel(true, rows);
-        for k in 0..4 {
-            let (outer, rim) = (before.vertices[k], before.vertices[4 + k]);
-            let end = diagonal_end(&m, outer);
-            assert!(
-                off_line(end, outer, rim) < 1e-9,
-                "rows {rows}: corner {k}'s diagonal bends to {end}"
-            );
-            assert!(
-                end.distance(outer) < rim.distance(outer),
-                "it ends short of the rim corner"
-            );
-        }
-    }
-}
-
-#[test]
-fn loop_slide_off_gives_an_even_width_and_the_diagonals_bend() {
+fn an_even_width_and_the_diagonals_bend() {
     let before = hole();
     let p = |i: usize| before.vertices[i];
     for rows in [1, 2, 4] {
-        let m = bevel(false, rows);
+        let m = bevel(rows);
         for k in 0..4 {
             let end = diagonal_end(&m, p(k));
             // The rim edges at corner k: to the previous and next rim corner.
@@ -147,25 +126,4 @@ fn loop_slide_off_gives_an_even_width_and_the_diagonals_bend() {
             );
         }
     }
-}
-
-#[test]
-fn loop_slide_is_on_by_default() {
-    // The default options give exactly the Loop Slide on result, the
-    // measured one (EBC-B3-03; the maintainer, 2026-11-26).
-    let m = hole();
-    let settings = EdgeBevelSettings {
-        width: WIDTH,
-        rows: 2,
-        depth: 100.,
-        chamfer: false,
-        options: EdgeBevelOptions::default(),
-    };
-    assert!(
-        EdgeBevelOptions::default().loop_slide,
-        "Loop Slide is on by default"
-    );
-    let a = edge_bevel_with(&m, &RIM, &settings, None).unwrap().mesh;
-    let b = bevel(true, 2);
-    assert_eq!(a.vertices, b.vertices);
 }

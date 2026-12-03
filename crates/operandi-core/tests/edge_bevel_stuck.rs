@@ -2,7 +2,7 @@
 //! and a stepped hole with small rounded corners cut through the inset. The
 //! loop around the hole's front was bevelled. Unlike the top hole
 //! (edge_bevel_hole.rs), two of the old corners sit on the inset's straight
-//! lines, so no edge leads away from the bevel, and Loop Slide off couldn't
+//! lines, so no edge leads away from the bevel, and the bevel couldn't
 //! push them; and the rounds' wide corners were refused at a third of
 //! their edges' length.
 use glam::DVec3;
@@ -77,88 +77,72 @@ fn newell(m: &Mesh, f: &[u32]) -> DVec3 {
 #[test]
 fn the_front_hole_bevels_and_pushes_the_old_corners_away() {
     let (m, edges) = cube();
-    for loop_slide in [false, true] {
-        let mut last = [0.; 4];
-        // Past about 0.025 the step's small rounds (about 0.025 across)
-        // close to a point on the strip's inner side instead of folding.
-        // (With Loop Slide on, nothing moves out of the way, and past 0.09
-        // the strip runs out of edge to slide along.)
-        for k in 1..=if loop_slide { 18 } else { 48 } {
-            let w = k as f64 * 0.005;
-            let what = format!("Loop Slide {loop_slide}, width {w}");
-            let settings = EdgeBevelSettings {
-                width: w,
-                rows: 4,
-                depth: 100.,
-                chamfer: false,
-                options: EdgeBevelOptions {
-                    loop_slide,
-                    ..Default::default()
-                },
-            };
-            let out = edge_bevel_with(&m, &edges, &settings, None)
-                .unwrap_or_else(|e| panic!("{what}: {e}"))
-                .mesh;
-            out.validate().unwrap();
-            // Every polygon lying on the front faces out of it (-z) and
-            // doesn't cross itself (one did with Loop Slide on, and drew
-            // over the hole).
-            let p = |i: u32| out.vertices[i as usize];
-            for f in out.faces.iter() {
-                let v = &f.vertices;
-                let n = v.len();
-                if !v.iter().all(|&i| (p(i).z + 0.5).abs() < 1e-9) {
-                    continue;
-                }
-                assert!(
-                    newell(&out, v).z < 0.,
-                    "{what}: a front polygon flipped: {v:?}"
-                );
-                // No two corners in one place (a round's points closed onto
-                // one spot drew the polygon over the hole).
-                for i in 0..n {
-                    for j in i + 1..n {
-                        assert!(
-                            p(v[i]).distance(p(v[j])) > 1e-9,
-                            "{what}: a front polygon has two corners at {}",
-                            p(v[i])
-                        );
-                    }
-                }
-                for i in 0..n {
-                    for j in i + 2..n {
-                        assert!(
-                            (i == 0 && j == n - 1)
-                                || !crosses(p(v[i]), p(v[(i + 1) % n]), p(v[j]), p(v[(j + 1) % n])),
-                            "{what}: a front polygon crosses itself: {v:?}"
-                        );
-                    }
-                }
+    let mut last = [0.; 4];
+    // Past about 0.025 the step's small rounds (about 0.025 across)
+    // close to a point on the strip's inner side instead of folding.
+    for k in 1..=48 {
+        let w = k as f64 * 0.005;
+        let what = format!("width {w}");
+        let settings = EdgeBevelSettings {
+            width: w,
+            rows: 4,
+            depth: 100.,
+            chamfer: false,
+            options: EdgeBevelOptions::default(),
+        };
+        let out = edge_bevel_with(&m, &edges, &settings, None)
+            .unwrap_or_else(|e| panic!("{what}: {e}"))
+            .mesh;
+        out.validate().unwrap();
+        // Every polygon lying on the front faces out of it (-z) and
+        // doesn't cross itself (one did when the bevel slid instead of
+        // pushing, and drew over the hole).
+        let p = |i: u32| out.vertices[i as usize];
+        for f in out.faces.iter() {
+            let v = &f.vertices;
+            let n = v.len();
+            if !v.iter().all(|&i| (p(i).z + 0.5).abs() < 1e-9) {
+                continue;
             }
-            for (j, &i) in OLD.iter().enumerate() {
-                let moved = out.vertices[i].distance(m.vertices[i]);
-                if loop_slide {
-                    assert!(moved < 1e-12, "{what}: point {i} moved");
-                } else {
-                    // (Past 0.18 point 140 has reached the cube's edge and
-                    // slides sideways along it; past 0.24 the strip is wider
-                    // than the face.)
+            assert!(
+                newell(&out, v).z < 0.,
+                "{what}: a front polygon flipped: {v:?}"
+            );
+            // No two corners in one place (a round's points closed onto
+            // one spot drew the polygon over the hole).
+            for i in 0..n {
+                for j in i + 1..n {
                     assert!(
-                        w > 0.18 || moved >= last[j] - 1e-9,
-                        "{what}: point {i} went back"
+                        p(v[i]).distance(p(v[j])) > 1e-9,
+                        "{what}: a front polygon has two corners at {}",
+                        p(v[i])
                     );
-                    last[j] = moved;
+                }
+            }
+            for i in 0..n {
+                for j in i + 2..n {
+                    assert!(
+                        (i == 0 && j == n - 1)
+                            || !crosses(p(v[i]), p(v[(i + 1) % n]), p(v[j]), p(v[(j + 1) % n])),
+                        "{what}: a front polygon crosses itself: {v:?}"
+                    );
                 }
             }
         }
-        if !loop_slide {
-            for (j, &i) in OLD.iter().enumerate() {
-                assert!(
-                    last[j] > 0.01,
-                    "Loop Slide off: point {i} never moved out of the way"
-                );
-            }
+        for (j, &i) in OLD.iter().enumerate() {
+            let moved = out.vertices[i].distance(m.vertices[i]);
+            // (Past 0.18 point 140 has reached the cube's edge and
+            // slides sideways along it; past 0.24 the strip is wider
+            // than the face.)
+            assert!(
+                w > 0.18 || moved >= last[j] - 1e-9,
+                "{what}: point {i} went back"
+            );
+            last[j] = moved;
         }
+    }
+    for (j, &i) in OLD.iter().enumerate() {
+        assert!(last[j] > 0.01, "point {i} never moved out of the way");
     }
 }
 
@@ -199,34 +183,30 @@ fn any_number_of_rows_bevels_with_every_corner_pattern() {
         CornerPattern::Radial,
     ] {
         for rows in 1..=8 {
-            for loop_slide in [false, true] {
-                for (mesh, sel, w) in [
-                    (&m, &edges, 0.02),
-                    (&m, &edges, 0.06),
-                    (&b, &box_edges, 0.2),
-                ] {
-                    let what =
-                        format!("{pattern:?}, {rows} rows, Loop Slide {loop_slide}, width {w}");
-                    let settings = EdgeBevelSettings {
-                        width: w,
-                        rows,
-                        depth: 100.,
-                        chamfer: false,
-                        options: EdgeBevelOptions {
-                            loop_slide,
-                            corner: pattern,
-                            ..Default::default()
-                        },
-                    };
-                    let out = edge_bevel_with(mesh, sel, &settings, None)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"))
-                        .mesh;
-                    out.validate().unwrap_or_else(|e| panic!("{what}: {e}"));
-                    assert!(
-                        out.vertices.iter().all(|p| p.is_finite()),
-                        "{what}: a point went to infinity"
-                    );
-                }
+            for (mesh, sel, w) in [
+                (&m, &edges, 0.02),
+                (&m, &edges, 0.06),
+                (&b, &box_edges, 0.2),
+            ] {
+                let what = format!("{pattern:?}, {rows} rows, width {w}");
+                let settings = EdgeBevelSettings {
+                    width: w,
+                    rows,
+                    depth: 100.,
+                    chamfer: false,
+                    options: EdgeBevelOptions {
+                        corner: pattern,
+                        ..Default::default()
+                    },
+                };
+                let out = edge_bevel_with(mesh, sel, &settings, None)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+                    .mesh;
+                out.validate().unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    out.vertices.iter().all(|p| p.is_finite()),
+                    "{what}: a point went to infinity"
+                );
             }
         }
     }

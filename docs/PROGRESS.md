@@ -5294,3 +5294,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-02 — Picking parts built on every core (branch faster-picking-build)
 
 - The pause at the first hover over a heavy mesh, and after every edit of one, is its picking part being built: 115 ms of triangles and 190 ms of bounds tree for 486k quads, on one core. Big meshes now triangulate a run of polygons per core and build the tree's halves side by side, to the identical part: 310 ms to 100 ms.
+
+## 2026-12-03 — Edge Bevel's Loop Slide removed (branch remove-loop-slide)
+
+- Jason: the reference has no Loop Slide, and a tester's pleated wall twisted its rows with it on (the default). Edge Bevel now always works as it did with it off, and corners follow EB-FOLD-01..05: rows mitred on each fold's bisector, floor rail Inset × max(1, 2·sin(t/2)) along it, convex and concave alike. All six measured fold cases match to six decimals. Old scripts and saved Mesh Stack ops with `loopSlide` still load (ignored). Edge Chamfer unchanged.

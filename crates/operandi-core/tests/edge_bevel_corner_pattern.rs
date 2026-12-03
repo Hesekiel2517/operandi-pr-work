@@ -6,7 +6,7 @@
 //! the pole run across as rings (Radial) or chevrons (Uniform), and the
 //! third strip's rows run into the pole. No point inside the corner joins
 //! everything, and every polygon is a quad but the pole's thin triangles.
-use crate::edge_bevel_loop_slide::hole;
+use crate::edge_bevel_even_width::hole;
 use glam::DVec3;
 use operandi_core::*;
 

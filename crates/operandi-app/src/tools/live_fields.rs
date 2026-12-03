@@ -1758,22 +1758,11 @@ fn edge_bevel_form(
         .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
     );
     if bevel {
-        // A tester's request (2026-11-24), on by default: the measured
-        // result (EBC-Q-LS1, EBC-B3-03).
-        f.field(
-            check(
-                "edge_bevel_loop_slide",
-                "Loop Slide",
-                |p| p.edge_bevel.loop_slide,
-                |p, on| p.edge_bevel.loop_slide = on,
-            )
-            .tip("On: where an unbevelled edge runs between two bevelled edges, the new point slides along it, keeping the edge flow. Off: the point goes an even width from both edges and that edge bends to reach it"),
-        )
         // How corners where rounded strips meet are filled (a tester's
         // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
         // Mitering as Neutral and Balanced as Default, by the tester
-        // (2026-11-25).
-        .field(
+        // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
+        f.field(
             pick(
                 "edge-bevel-corner",
                 "Mitering Style",
