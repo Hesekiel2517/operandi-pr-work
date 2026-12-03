@@ -47,6 +47,8 @@ mod ac_symmetry_rulebook;
 mod acs3_aim;
 #[path = "acs3_attach.rs"]
 mod acs3_attach;
+#[path = "acs3_base.rs"]
+mod acs3_base;
 #[path = "acs3_bind.rs"]
 mod acs3_bind;
 #[path = "acs3_biped.rs"]

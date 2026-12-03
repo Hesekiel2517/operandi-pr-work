@@ -421,7 +421,8 @@ fn acs_space_switching_through_the_bridge() {
     let hand = |r: &Value| posed(part(&r["controllers"], "arm.L.ikHand"));
     let space = |r: &Value| part(&r["spaces"], "arm.L.ikHand").clone();
     let r = rig(&mut b);
-    assert_eq!(r["spaces"].as_array().unwrap().len(), 8);
+    // IK hands, reverse feet and poles (8), the Base and the head's target.
+    assert_eq!(r["spaces"].as_array().unwrap().len(), 10);
     assert_eq!(space(&r)["spaceName"], "Default");
     let before = hand(&r);
 
@@ -472,9 +473,9 @@ fn acs_space_switching_through_the_bridge() {
         "operandi.acs.animSpace",
         json!({"rig": root, "controller": "arm.L.ikHand", "space": "fixed"}),
     );
-    assert_eq!(rig(&mut b)["spaces"].as_array().unwrap().len(), 7);
+    assert_eq!(rig(&mut b)["spaces"].as_array().unwrap().len(), 9);
     call(&mut b, "undo", json!({})).unwrap();
-    assert_eq!(rig(&mut b)["spaces"].as_array().unwrap().len(), 8);
+    assert_eq!(rig(&mut b)["spaces"].as_array().unwrap().len(), 10);
 
     let e = call(
         &mut b,

@@ -2020,6 +2020,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::skeleton_tool_ui::register(r);
     crate::rigging::auto_rig_files_ui::register(r);
     crate::bind_dialog_ui::register(r);
+    crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
     crate::pie_forms::register(r);

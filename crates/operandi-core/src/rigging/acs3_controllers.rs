@@ -330,6 +330,9 @@ pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
     if crate::rigging::acs3_aim::is_role(role) {
         return crate::rigging::acs3_aim::look(role);
     }
+    if crate::rigging::acs3_base::is_role(role) {
+        return Some(crate::rigging::acs3_base::look());
+    }
     plan(rig)
         .into_iter()
         .find(|p| p.role == role)
@@ -457,6 +460,7 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers = made;
     c.controllers_group = Some(group);
+    crate::rigging::acs3_base::build(scene, root)?;
     crate::acs3_spline_spine::build(scene, root)?;
     crate::acs3_ik::build(scene, root)?;
     crate::rigging::acs3_stretch::build(scene, root)?;
@@ -466,12 +470,13 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
 }
 
 /// Controllers another module makes and keeps (IK, stretch, panels,
-/// aim targets): they drive no joint of their own role.
+/// aim targets, the Base): they drive no joint of their own role.
 pub fn built_elsewhere(role: &str) -> bool {
     crate::acs3_ik::is_ik_role(role)
         || crate::rigging::acs3_stretch::is_role(role)
         || crate::rigging::acs3_panels::is_role(role)
         || crate::rigging::acs3_aim::is_role(role)
+        || crate::rigging::acs3_base::is_role(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).

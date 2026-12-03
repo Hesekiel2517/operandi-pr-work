@@ -21,9 +21,9 @@
 //! to the rig root's turn, keeping the rest turn between them (so at rest
 //! nothing moves). Its Influence is linked to the panel channel.
 //!
-//! PROVISIONAL (ACSF-Q48 in docs/SPECIFICATION_QUESTIONS.md): the rig root
-//! item stands in for ACS3's Base (Base_Main isn't ported); the head's
-//! isolation works on its FK controller (head targeting isn't ported).
+//! PROVISIONAL (ACSF-Q48 in docs/SPECIFICATION_QUESTIONS.md): the parts
+//! turn with the Base controller (`acs3_base.rs`; the rig root on a rig
+//! built before it); the head's isolation works on its FK controller.
 use crate::Result;
 use crate::character_rig::CharacterRig;
 use crate::rig::Piece;
@@ -176,6 +176,8 @@ pub fn build(scene: &mut Scene, root: u64, rig: &CharacterRig, tag: &str) -> Res
     // At rest (the scene's own worlds), whatever the pose: Build Skeleton
     // measures rest offsets. Space switchers are on Default here.
     let world = |s: &Scene, id: u64| s.world_matrix(id).unwrap_or(DMat4::IDENTITY);
+    // The Base (ACS3's rig space), or the rig root on a rig without one.
+    let base = crate::rigging::acs3_base::rig_space(scene, root);
     for (module, side, role) in sites(rig) {
         let Some(ctrl) = rig.controller(&role) else {
             continue;
@@ -187,13 +189,13 @@ pub fn build(scene: &mut Scene, root: u64, rig: &CharacterRig, tag: &str) -> Res
             .item(ctrl)
             .and_then(|i| i.parent)
             .map_or(DMat4::IDENTITY, |p| world(scene, p));
-        let offset = rot(world(scene, root)).inverse() * rot(space);
+        let offset = rot(world(scene, base)).inverse() * rot(space);
         let (x, y, z) = offset.to_euler(EulerRot::XYZ);
         let pivot = scene
             .item(ctrl)
             .map_or(glam::DVec3::ZERO, |i| i.transform.translation);
         let id = links::new_id(scene)?;
-        let mut p = Piece::new(id, KIND, ctrl, vec![root]);
+        let mut p = Piece::new(id, KIND, ctrl, vec![base]);
         p.set("influence", 0.)?;
         for (name, v) in [
             ("offset.rot.X", x),

@@ -93,6 +93,41 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
     Ok(None)
 }
 
+/// What the rig tab's Space field offers (ACS3's Space Switching Tools
+/// popover, `rs.ctrl.setDynaParent ?`): the selected Dynamic controller,
+/// its spaces' names (World, Default, then the added parents) and the one
+/// it follows now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceChoice {
+    pub controller: u64,
+    pub spaces: Vec<String>,
+    pub current: usize,
+}
+
+/// The Space field's choice for the selection: the first selected
+/// controller of the selected (else newest) rig, if its space is Dynamic.
+pub fn selected_spaces(scene: &Scene) -> Option<SpaceChoice> {
+    let none = Args::new();
+    let root = target_rig(scene, &none).ok()?;
+    let ctrl = controller(scene, root, &none).ok()?;
+    let rig = scene.character_rig(root)?;
+    let entry = spaces::query(scene, rig)
+        .into_iter()
+        .find(|v| v["controller"].as_u64() == Some(ctrl))?;
+    let names = entry["spaces"]
+        .as_array()?
+        .iter()
+        .map(|s| s["name"].as_str().unwrap_or("?").to_owned())
+        .collect();
+    Some(SpaceChoice {
+        controller: ctrl,
+        spaces: names,
+        current: entry["space"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())?,
+    })
+}
+
 /// The controller `controller` names (an id or a role, `arm.L.ikHand`),
 /// else the first selected controller of the rig (ACS3 works on the
 /// selection).
