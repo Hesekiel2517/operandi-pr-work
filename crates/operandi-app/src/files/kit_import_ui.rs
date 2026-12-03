@@ -49,7 +49,7 @@ pub(crate) struct KitImportAsk {
 pub(crate) struct KitImportJob {
     path: PathBuf,
     to: Destination,
-    watch: Arc<ImportWatch>,
+    pub(crate) watch: Arc<ImportWatch>,
     result: mpsc::Receiver<JobOutcome>,
     started: std::time::Instant,
     /// Reading the file's tree (`structure = true`): the importer and the
@@ -146,8 +146,9 @@ pub(crate) fn kit_importer_for_path(path: &Path) -> Option<KitImporter> {
 
 impl Operandi {
     /// File > Import (the menu or the file panel) of `path`: a file type a
-    /// kit adds asks its options and imports in the background; anything
-    /// else imports straight away (`import_into_current`).
+    /// kit adds asks its options and imports in the background, as does a
+    /// big model file (background_import.rs); anything else imports
+    /// straight away (`import_into_current`).
     pub(crate) fn import_from_menu(
         &mut self,
         path: &Path,
@@ -155,7 +156,12 @@ impl Operandi {
         rest_at: Option<glam::DVec3>,
     ) {
         if kit_importer_for_path(path).is_none() {
-            self.import_into_current(path, kinds, rest_at);
+            // A big model file reads behind the progress window.
+            if crate::files::background_import::reads_in_background(path) {
+                self.start_file_import(path, Destination::Current { kinds, rest_at });
+            } else {
+                self.import_into_current(path, kinds, rest_at);
+            }
             return;
         }
         self.ask_kit_import(path, Destination::Current { kinds, rest_at });
@@ -238,15 +244,29 @@ impl Operandi {
         options: OptionValues,
         to: Destination,
     ) {
-        let job = (importer, options);
+        let worker_path = path.to_path_buf();
+        self.start_import_job(path, to, move |watch| {
+            operandi_core::kit_import::run_watched(&importer, &worker_path, &options, watch)
+        });
+    }
+
+    /// Runs `import` on a worker thread behind the progress window, which
+    /// shows what it reports to its watch and offers Cancel; its result
+    /// then goes `to` the new or current scene. Kit imports and big
+    /// built-in ones (background_import.rs) both run this way.
+    pub(crate) fn start_import_job(
+        &mut self,
+        path: &Path,
+        to: Destination,
+        import: impl FnOnce(&ImportWatch) -> std::result::Result<Imported, String> + Send + 'static,
+    ) {
         let watch = Arc::new(ImportWatch::new());
         let (send, result) = mpsc::channel();
-        let (worker_watch, worker_path) = (watch.clone(), path.to_path_buf());
+        let worker_watch = watch.clone();
         std::thread::spawn(move || {
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                operandi_core::kit_import::run_watched(&job.0, &worker_path, &job.1, &worker_watch)
-            }))
-            .unwrap_or_else(|_| Err("the import stopped on an internal error".into()));
+            let out =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| import(&worker_watch)))
+                    .unwrap_or_else(|_| Err("the import stopped on an internal error".into()));
             let _ = send.send(JobOutcome::Imported(Box::new(out)));
         });
         self.kit_import_job = Some(KitImportJob {
@@ -312,9 +332,11 @@ impl Operandi {
             crate::dialog_place::modal(ctx, Id::new("Kit import progress")).show(ctx, |ui| {
                 ui.set_max_width(360.);
                 ui.label(RichText::new(format!("{what} {name}")).strong());
-                // A helper that reports no fraction gets a moving bar.
+                // A helper that reports no fraction gets a moving bar;
+                // one that does still shows motion between its reports
+                // (a step of a big import can take seconds).
                 let bar = match progress.fraction {
-                    Some(f) => egui::ProgressBar::new(f).show_percentage(),
+                    Some(f) => egui::ProgressBar::new(f).show_percentage().animate(true),
                     None => egui::ProgressBar::new(0.).animate(true),
                 };
                 ui.add(bar);

@@ -18,6 +18,7 @@
 //! The result, and the first error by line, are exactly what reading the
 //! file line by line gives (`obj_read_tests.rs` checks both against the
 //! old one-line-at-a-time reader).
+use super::import_steps::{BUILDING_MESHES, READING_CONTENTS, Steps};
 use super::{RawFace, RawMesh};
 use crate::Result;
 use glam::{DVec2, DVec3};
@@ -29,16 +30,28 @@ use std::borrow::Cow;
 /// bookkeeping is noise.
 const PIECE_BYTES: usize = 4 << 20;
 
-pub(super) fn read(
+/// Reads an OBJ file's text, reporting each pass to `steps`
+/// (import_steps.rs).
+pub(super) fn read_watched(
     bytes: &[u8],
     stem: &str,
     groups_as_meshes: bool,
     notes: &mut Vec<String>,
+    steps: Steps,
 ) -> Result<Vec<RawMesh>> {
-    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES)
+    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES, steps)
 }
 
-/// [`read`], cutting the text into pieces of about `piece_bytes` (tests
+/// Where each pass starts within the "reading points and polygons" step
+/// (`READING_CONTENTS` to `BUILDING_MESHES`), timed on the import_steps.rs
+/// OBJ: checking and counting 9%, points 12%, polygons 40%, sorting them
+/// into meshes 39%.
+const PASS_COUNT: f32 = 0.;
+const PASS_POINTS: f32 = 0.09;
+const PASS_POLYGONS: f32 = 0.21;
+const PASS_SPLIT: f32 = 0.61;
+
+/// [`read_watched`], cutting the text into pieces of about `piece_bytes` (tests
 /// use tiny pieces so small files cross many piece borders).
 pub(super) fn read_in_pieces(
     bytes: &[u8],
@@ -46,7 +59,11 @@ pub(super) fn read_in_pieces(
     groups_as_meshes: bool,
     notes: &mut Vec<String>,
     piece_bytes: usize,
+    steps: Steps,
 ) -> Result<Vec<RawMesh>> {
+    let pass =
+        |share: f32, text: &str| steps.within(READING_CONTENTS, BUILDING_MESHES, share, text);
+    pass(PASS_COUNT, "Reading points and polygons")?;
     // Each piece is checked as UTF-8 and has its continuations joined on
     // its own core (one pass over a 4 GB file took seconds on one core).
     let texts: Vec<Cow<'_, str>> = cut_at_line_ends(bytes, piece_bytes)
@@ -59,7 +76,9 @@ pub(super) fn read_in_pieces(
     // objects; otherwise groups split only a file without any.
     let split_on_groups = groups_as_meshes || !counts.iter().any(|c| c.has_objects);
     let starts = piece_starts(&counts);
+    pass(PASS_POINTS, "Reading points")?;
     let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
+    pass(PASS_POLYGONS, "Reading polygons")?;
     let read: Vec<std::result::Result<Vec<RawFace>, LineError>> = pieces
         .par_iter()
         .zip(&starts)
@@ -80,14 +99,16 @@ pub(super) fn read_in_pieces(
     for mut piece in read.into_iter().map(|r| r.unwrap_or_default()) {
         faces.append(&mut piece);
     }
+    pass(PASS_SPLIT, "Sorting polygons into meshes")?;
     let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
     }
+    let mut tables = PointTables::new(positions.len());
     Ok(meshes
         .into_iter()
-        .map(|m| localize(m, &positions))
+        .map(|m| tables.localize(m, &positions))
         .collect())
 }
 
@@ -423,33 +444,58 @@ fn split_into_meshes(
     meshes
 }
 
-/// Give an item only the points its polygons use, kept in file order.
-fn localize(mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
-    let mut used: Vec<u32> = mesh
-        .faces
-        .par_iter()
-        .flat_map_iter(|f| f.vertices.iter().copied())
-        .collect();
-    used.par_sort_unstable();
-    used.dedup();
-    // A mesh using a fair share of the file's points renumbers through a
-    // table as long as the file's point list; a small one (one of many
-    // objects) looks its points up instead, so many objects don't each
-    // pay for a file-sized table.
-    if used.len() >= positions.len() / 8 {
-        let mut local = vec![0u32; positions.len()];
-        for (i, &p) in used.iter().enumerate() {
-            local[p as usize] = i as u32;
+/// File-sized tables `localize` reuses for every item, so a file of many
+/// objects doesn't pay for one each.
+struct PointTables {
+    /// The last item (counted from 1) seen using each of the file's points.
+    seen_by: Vec<std::sync::atomic::AtomicU32>,
+    /// Each point's number in the item being renumbered.
+    local: Vec<u32>,
+    /// Items localized so far.
+    items: u32,
+}
+
+impl PointTables {
+    fn new(points: usize) -> Self {
+        Self {
+            seen_by: (0..points).map(|_| 0.into()).collect(),
+            local: vec![0; points],
+            items: 0,
         }
-        renumber(&mut mesh, |v| local[v as usize]);
-    } else {
-        renumber(&mut mesh, |v| {
-            used.binary_search(&v)
-                .expect("every corner's point is used") as u32
-        });
     }
-    mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
-    mesh
+
+    /// Give an item only the points its polygons use, kept in file order.
+    /// Each point is marked once, so only the item's distinct points are
+    /// sorted (sorting every corner's point took a scan seconds).
+    fn localize(&mut self, mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
+        use std::sync::atomic::Ordering;
+        self.items += 1;
+        let item = self.items;
+        let seen_by = &self.seen_by;
+        let mut used: Vec<u32> = mesh
+            .faces
+            .par_iter()
+            .fold(Vec::new, |mut found, f| {
+                for &v in &f.vertices {
+                    if seen_by[v as usize].swap(item, Ordering::Relaxed) != item {
+                        found.push(v);
+                    }
+                }
+                found
+            })
+            .reduce(Vec::new, |mut a, mut b| {
+                a.append(&mut b);
+                a
+            });
+        used.par_sort_unstable();
+        for (i, &p) in used.iter().enumerate() {
+            self.local[p as usize] = i as u32;
+        }
+        let local = &self.local;
+        renumber(&mut mesh, |v| local[v as usize]);
+        mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
+        mesh
+    }
 }
 
 fn renumber(mesh: &mut RawMesh, local: impl Fn(u32) -> u32 + Sync) {

@@ -2685,7 +2685,12 @@ impl Operandi {
             return;
         }
         if interchange::is_importable(&path) {
-            self.import_interchange(path);
+            // A big model file reads behind the progress window.
+            if files::background_import::reads_in_background(&path) {
+                self.start_file_import(&path, kit_import_ui::Destination::NewScene);
+            } else {
+                self.import_interchange(path);
+            }
             return;
         }
         // A preset dropped on the app or picked in Open loads into the

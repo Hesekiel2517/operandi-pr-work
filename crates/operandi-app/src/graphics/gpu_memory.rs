@@ -69,6 +69,10 @@ pub struct Fill {
     started: Option<Instant>,
     /// Items this view left as boxes.
     pub waiting: usize,
+    /// Polygons of the items this view showed (`count`), and of those it
+    /// left as boxes: how far the view has filled in.
+    shown_polygons: usize,
+    waiting_polygons: usize,
     /// Items this view built for the first time, and the view before.
     taken: usize,
     taken_before: usize,
@@ -85,6 +89,8 @@ impl Default for Fill {
             began: None,
             started: None,
             waiting: 0,
+            shown_polygons: 0,
+            waiting_polygons: 0,
             taken: 0,
             taken_before: 0,
             pending: true,
@@ -105,6 +111,8 @@ impl Fill {
         self.whole = whole;
         self.started = None;
         self.waiting = 0;
+        self.shown_polygons = 0;
+        self.waiting_polygons = 0;
         self.taken_before = std::mem::take(&mut self.taken);
     }
     /// The time this view may spend on unbuilt items (`admit`).
@@ -162,12 +170,30 @@ impl Fill {
         self.last = self.last.max(took);
         self.pending = self.taken + self.waiting > 0;
     }
-    /// The view's note while items wait to be built.
+    /// Counts an item of `polygons` this view shows, `waiting` when it was
+    /// left as a box (`admit` said no).
+    pub fn count(&mut self, polygons: usize, waiting: bool) {
+        self.shown_polygons += polygons;
+        if waiting {
+            self.waiting_polygons += polygons;
+        }
+    }
+    /// How much of what the view shows is built, by polygons (0..=1),
+    /// while items wait to be built; `None` once it is all built.
+    pub fn filled(&self) -> Option<f32> {
+        (self.waiting > 0).then(|| {
+            let shown = self.shown_polygons.max(1) as f32;
+            (1. - self.waiting_polygons as f32 / shown).clamp(0., 1.)
+        })
+    }
+    /// The view's note while items wait to be built: how far it is, by
+    /// polygons, and how many items are left.
     pub fn note(&self) -> Option<String> {
         let n = self.waiting;
-        (n > 0).then(|| {
+        self.filled().map(|filled| {
             format!(
-                "Loading: {n} item{} still to draw",
+                "Loading: {:.0}% · {n} item{} still to draw",
+                filled * 100.,
                 if n == 1 { "" } else { "s" }
             )
         })

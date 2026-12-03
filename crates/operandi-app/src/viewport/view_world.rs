@@ -558,15 +558,16 @@ impl WorldFrame<'_> {
         // An item not built yet waits as a box once this
         // frame has built for long enough (gpu_memory.rs
         // `Fill`); the meshes being edited never wait.
-        if !active_ids.contains(&item.id)
+        let waits = !active_ids.contains(&item.id)
             && remembered != Some(item.id)
             && !self.resident_cache.holds(item.id)
-            && !self.gpu_memory.fill.admit()
-        {
+            && !self.gpu_memory.fill.admit();
+        // How far the view has filled in (its loading bar).
+        self.gpu_memory.fill.count(item.mesh.faces.len(), waits);
+        if waits {
             box_strokes(&item.mesh, matrix, waiting_wire, &mut draw.overlay.edges);
-            return true;
         }
-        false
+        waits
     }
 
     /// The selected polygons that tint `item`'s geometry: (whole item,

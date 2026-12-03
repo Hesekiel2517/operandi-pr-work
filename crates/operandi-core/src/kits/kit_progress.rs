@@ -60,6 +60,20 @@ impl ImportWatch {
     }
 }
 
+/// A built-in import running behind the same progress window reports
+/// to the watch too (interchange/import_steps.rs).
+impl crate::interchange::Progress for ImportWatch {
+    fn report(&self, fraction: f32, text: &str) {
+        self.set(ImportProgress {
+            fraction: Some(fraction),
+            text: text.to_owned(),
+        });
+    }
+    fn canceled(&self) -> bool {
+        self.is_canceled()
+    }
+}
+
 /// The progress a stdout line reports, if it is a progress line. The
 /// fraction is clamped to 0..=1; a line whose fraction isn't a number is
 /// not a progress line (it's ignored, like any other stdout line).
