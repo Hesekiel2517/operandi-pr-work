@@ -430,6 +430,8 @@ fn perf_big_scene() {
     let c = a.viewport_rect.center();
     let hover = b.frame(&mut a, vec![Event::PointerMoved(c)]);
     println!("PERF {name}/first_hover_ms {hover:.0}");
+    // The first hover builds the picking surface: its memory shows here.
+    println!("PERF {name}/rss_after_first_hover_mb {:.0}", rss_mb());
     let t = Instant::now();
     b.frame(
         &mut a,
