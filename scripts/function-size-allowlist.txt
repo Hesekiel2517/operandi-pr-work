@@ -131,7 +131,6 @@
 187 crates/operandi-app/src/window_layout/views.rs draw_dock_tree
 171 crates/operandi-app/src/window_layout/views.rs viewport
 217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
-196 crates/operandi-app/src/window_layout/workspace.rs item_transform_rows
 279 crates/operandi-core/src/cable/cable_build.rs build
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
 215 crates/operandi-core/src/cable/cable_sim_bake.rs bake
