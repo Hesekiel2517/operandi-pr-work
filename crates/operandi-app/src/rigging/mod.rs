@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod acs3_space_field;
 pub(crate) mod auto_rig_files_ui;
 pub(crate) mod bind_dialog_ui;
 pub(crate) mod character_rig_ui;

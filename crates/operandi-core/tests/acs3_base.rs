@@ -136,3 +136,31 @@ fn rebuild_and_save_keep_the_base() {
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig.pieces, e.scene.animation.rig.pieces);
 }
+
+#[test]
+fn the_space_field_lists_the_selected_controllers_spaces() {
+    use operandi_core::character_rig_commands::selected_spaces;
+    let mut e = built();
+    let hand = ctrl(&e, "arm.L.ikHand");
+    // A Fixed controller (the Root) offers nothing.
+    e.scene.select_item(Some(ctrl(&e, "root.C.main")));
+    assert!(selected_spaces(&e.scene).is_none());
+    ok(
+        &mut e,
+        "operandi.acs.spaceAdd controller:arm.L.ikHand parent:head.C.base",
+    );
+    e.scene.select_item(Some(hand));
+    let c = selected_spaces(&e.scene).expect("a Dynamic controller");
+    assert_eq!(c.controller, hand);
+    assert_eq!(c.spaces.len(), 3);
+    assert_eq!(&c.spaces[..2], ["World", "Default"]);
+    assert_eq!(c.current, 2);
+    // What a pick in the field runs: switch to World.
+    let at0 = at(&e, hand);
+    ok(
+        &mut e,
+        &format!("operandi.acs.spaceSet controller:{hand} space:0"),
+    );
+    assert_eq!(selected_spaces(&e.scene).unwrap().current, 0);
+    near(at(&e, hand), at0, 1e-9);
+}

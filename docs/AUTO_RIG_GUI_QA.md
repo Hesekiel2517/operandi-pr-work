@@ -208,3 +208,10 @@ stack of boxes (body, two arms, two legs, head) is fine.
     Isolate Orientation to 100%: the arm turns back to the Base's turn.
     With Base_Main selected, Space World / Default work. Cmd+Z each; save,
     reopen.
+29. **Space drop-down (leftovers batch 2b).** In Animate, select the
+    Root: the Rig tab's **Space** drop-down (under the space flyout) is
+    greyed, its tooltip says why. Select the left IK hand box: it shows
+    Default. Shift-click the head controller and Add Space: it shows the
+    head's name. Open it: World, Default and the head are listed; pick
+    World: the hand doesn't move and now stays put when the body moves.
+    Cmd+Z puts it back; the switch is in the Command History.

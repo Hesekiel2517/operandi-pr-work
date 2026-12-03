@@ -457,6 +457,9 @@
       "id": "rig-auto-rig-spaces"
     },
     {
+      "widget": "acs.spaceField"
+    },
+    {
       "command": "operandi.acs.bind",
       "label": "Bind to Rig",
       "icon": "skin-mesh",

@@ -5,6 +5,9 @@
 use crate::character_rig::{
     self as cr, BipedOptions, CharacterRig, RigContext, Side, side_of, world_pos,
 };
+/// The rig tab's Space field reads these (the app reaches core's rig
+/// modules through this one).
+pub use crate::rigging::acs3_space_commands::{SpaceChoice, selected_spaces};
 use crate::{Command, Editor, Result, Scene};
 use glam::DVec3;
 use serde_json::{Map, Value, json};

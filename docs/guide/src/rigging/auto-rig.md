@@ -59,11 +59,12 @@ Select any controller of an arm or leg and click **Switch IK/FK** on the Rig tab
 
 Some controllers can change what they follow while you animate. A hand that follows the body can let go of it and stay put in the world, or follow a cup it picks up. This is the controller's **space**.
 
-A controller whose space is **Dynamic** has three or more spaces to pick from: **World**, **Default** (the controller it hangs from, usually the Root) and any items you add. Build Skeleton makes the IK hand boxes, the reverse feet and the elbow and knee poles Dynamic; every other controller starts **Fixed** and simply follows its parent.
+A controller whose space is **Dynamic** has three or more spaces to pick from: **World**, **Default** (the controller it hangs from, usually the Root) and any items you add. Build Skeleton makes the IK hand boxes, the reverse feet, the elbow and knee poles, the Base and the head's target Dynamic; every other controller starts **Fixed** and simply follows its parent.
 
 1. In the Animate context, select a Dynamic controller, such as the left hand box.
 2. On the Rig tab, open the space flyout (the button under **Switch IK/FK**) and click **Space: World** or **Space: Default**. The controller doesn't move when you switch; from then on it follows the new space.
 3. To follow something else, select the controller, then Shift-click the item to follow, and click **Add Space**. **Remove Space** removes the added space the controller follows now and puts it back on Default. World and Default always stay.
+4. The **Space** drop-down below the flyout shows the space the selected controller follows now. Open it to switch to any of its spaces, including ones you added earlier. It is greyed when the selected controller's space is Fixed.
 
 To switch spaces partway through a shot, click **Animated Space** first. The switch is then keyed at the current frame, so frames before it keep the old space: the hand can follow the body until frame 24, then stay where it is. Turning **Animated Space** off removes those keys.
 

@@ -139,6 +139,12 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          form: forms have no inline-form control (a dialog for vertMap.new \
          would retire it)",
     ),
+    (
+        "acs.spaceField",
+        "Rig tab's Space drop-down: the selected Auto Rig controller's \
+         spaces (World, Default, added parents); forms have no drop-down \
+         control yet (a Choice control fed by a live list would retire it)",
+    ),
     // Layouts stage 4 (workbench.rs). Not `widget` controls in a form
     // file: the workbench renderer draws them for any form marked
     // `workbench`. Each button among them still runs a registry line and
