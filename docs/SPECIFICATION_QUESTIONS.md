@@ -3333,9 +3333,11 @@ Built with GQ-5 (weights clamped) and GQ-7 (plain mask reading). Ours:
 - **VM-Q01 Missing point values.** A point the map doesn't list reads
   weight 0 (colour black, opaque) but still counts as covered; only a mesh
   without the map at all leaves the layer out.
-- **VM-Q02 Subdivided surfaces.** Smooth pieces of a subdivision surface
-  get no vertex map value (the layer does nothing there); variation
-  numbers still work, taken from the cage polygon.
+- **VM-Q02 Subdivided surfaces.** v2 (2026-12-03, #446): smooth pieces of
+  a subdivision surface get the cage polygon's corner values, linearly
+  subdivided as UVs are (SDV-15), not the smooth limit of the map; before
+  that they got none and the layer vanished. Variation numbers come from
+  the cage polygon.
 - **VM-Q03 Colour maps on scalar effects** use the colour's brightness.
 - **VM-Q04 Islands** are polygons sharing a point; each item's islands and
   each item get a stable random number from its id (SplitMix64), so

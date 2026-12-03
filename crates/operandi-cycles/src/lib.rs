@@ -3252,6 +3252,9 @@ struct RenderSurface<'a> {
     subdivided: Vec<bool>,
     /// Per polygon: the cage polygon it comes from (`None`: the cage).
     sources: Option<Vec<usize>>,
+    /// The subdivision settings the surface was made with (`None`: the
+    /// cage).
+    settings: Option<operandi_core::subdivision::SubdivisionSettings>,
 }
 impl RenderSurface<'_> {
     fn source(&self, polygon: usize) -> Option<usize> {
@@ -3283,15 +3286,16 @@ fn render_surface<'a>(
             // from USD rendered every map at UV 0 and lost its normal map).
             subdivision::display_surface_edges(cage, &settings)
                 .ok()
-                .map(|(mesh, sources, _)| (mesh, sources))
+                .map(|(mesh, sources, _)| (mesh, sources, settings))
         })
         .flatten();
-    let Some((mesh, sources)) = evaluated else {
+    let Some((mesh, sources, settings)) = evaluated else {
         return RenderSurface {
             normals: operandi_core::shading::mesh_corner_normals(cage, smoothing),
             subdivided: vec![false; cage.faces.len()],
             mesh: std::borrow::Cow::Borrowed(cage),
             sources: None,
+            settings: None,
         };
     };
     let subdivided: Vec<bool> = sources
@@ -3325,6 +3329,7 @@ fn render_surface<'a>(
         normals,
         subdivided,
         sources: Some(sources),
+        settings: Some(settings),
     }
 }
 

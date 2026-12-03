@@ -5302,3 +5302,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Edge Bevel: even rounds where a chain bends onto a diagonal (branch edge-bevel-chain-bends)
 
 - A tester's Y-shaped outline bunched its rows where the bevel turned from a cube edge onto an inset's diagonal. Now EB-CB-01..03: rows in the face's plane, even quarter circle, rails the full Inset along the unselected edges. Both measured chain-bend cases and all six fold cases match to six decimals. Provisional: EBC-Q-CB1 (edges shorter than the Inset).
+
+## 2026-12-03 — Vertex Map Texture on subdivision surfaces (branch vertex-maps-on-subd, #446)
+
+- A Vertex Map Texture vanished from renders with Subdivision Surface on: smooth pieces got no map value (VM-Q02 v1). They now get the cage corners' values, linearly subdivided as UVs are (VM-Q02 v2), at viewport and render levels. Tests: `subdivided_surfaces_carry_the_vertex_map` (operandi-cycles), `carried_corner_values_follow_the_surface_like_uvs` (subdivision). The viewport doesn't draw vertex map textures yet, with or without subdivision.

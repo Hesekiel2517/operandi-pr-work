@@ -7,6 +7,9 @@ use std::collections::HashMap;
 /// A surface (`None`: the studio clay) and the mesh of its polygons.
 pub(crate) type SurfaceGroup = (Option<Principled>, RenderMesh);
 
+/// Per surface polygon, per corner: an attribute's RGBA.
+type CornerValues = Vec<Vec<[f32; 4]>>;
+
 /// What every item's surfaces share in one export.
 pub(crate) struct SurfaceExport<'a> {
     pub scene: &'a Scene,
@@ -36,6 +39,64 @@ struct ItemCage<'a> {
     islands: Vec<u32>,
     /// Cryptomatte Asset: the top-level ancestor (RO-Q16).
     asset_name: String,
+    /// Per vertex map attribute, made on first use: its values on every
+    /// surface polygon's corners, carried through subdivision (#446).
+    carried: std::cell::RefCell<HashMap<String, Option<CornerValues>>>,
+}
+
+impl ItemCage<'_> {
+    /// Attribute `name` at `corner` of surface polygon `index`. A cage
+    /// polygon reads the map directly; a subdivided piece reads the cage
+    /// polygon's corner values, linearly subdivided as UVs are (#446,
+    /// VM-Q02 v2). Variation numbers come from the cage polygon.
+    fn attribute(&self, name: &str, index: usize, corner: usize) -> [f32; 4] {
+        let surface = &self.surface;
+        let cage_face = surface.source(index).unwrap_or(index);
+        if !surface.subdivided[index] || name.starts_with("operandi:") {
+            return self.cage_value(name, cage_face, corner).map(|c| c as f32);
+        }
+        let mut carried = self.carried.borrow_mut();
+        let values = carried
+            .entry(name.to_owned())
+            .or_insert_with(|| self.carry(name));
+        values
+            .as_ref()
+            .and_then(|v| v.get(index))
+            .and_then(|c| c.get(corner))
+            .copied()
+            .unwrap_or([0.0; 4])
+    }
+
+    /// The renderer's value of attribute `name` at a cage corner.
+    fn cage_value(&self, name: &str, face: usize, corner: usize) -> [f64; 4] {
+        operandi_core::vertex_map_texture::corner_value(
+            name,
+            self.item.id,
+            &self.item.mesh,
+            face,
+            corner,
+            Some(&self.islands),
+        )
+    }
+
+    /// Attribute `name` on every surface polygon's corners.
+    fn carry(&self, name: &str) -> Option<CornerValues> {
+        let surface = &self.surface;
+        let (settings, sources) = (surface.settings.as_ref()?, surface.sources.as_ref()?);
+        let cage = &self.item.mesh;
+        let values =
+            operandi_core::subdivision::carry_corner_values(cage, settings, sources, |f| {
+                (0..cage.faces[f].vertices.len())
+                    .map(|c| glam::DVec4::from_array(self.cage_value(name, f, c)))
+                    .collect()
+            })?;
+        Some(
+            values
+                .into_iter()
+                .map(|p| p.into_iter().map(|v| v.as_vec4().to_array()).collect())
+                .collect(),
+        )
+    }
 }
 
 impl SurfaceExport<'_> {
@@ -79,6 +140,7 @@ impl SurfaceExport<'_> {
             islands: operandi_core::vertex_map_texture::islands(&item.mesh),
             asset_name,
             surface,
+            carried: Default::default(),
         };
         // Selection sets per cage polygon (G-01); a subdivided piece takes
         // its cage polygon's sets.
@@ -249,29 +311,13 @@ impl SurfaceExport<'_> {
             if wants_uvs {
                 r.uvs.extend(corners.map(|(_, uv)| uv));
             }
-            // Vertex maps and variation numbers (gradient family §3-4):
-            // a subdivided piece only knows its cage polygon, so it
-            // gets the variation but no map (provisional, VM-Q02).
+            // Vertex maps and variation numbers (gradient family §3-4).
             if let Some(names) = r.shader.as_ref().map(|s| &s.attributes)
                 && !names.is_empty()
             {
-                let cage_face = surface.source(index).unwrap_or(index);
-                let exact = !surface.subdivided[index];
                 for corner in t {
                     for name in names {
-                        let v = if exact || name.starts_with("operandi:") {
-                            operandi_core::vertex_map_texture::corner_value(
-                                name,
-                                cage.item.id,
-                                &cage.item.mesh,
-                                cage_face,
-                                corner,
-                                Some(&cage.islands),
-                            )
-                        } else {
-                            [0.0; 4]
-                        };
-                        r.attributes.push(v.map(|c| c as f32));
+                        r.attributes.push(cage.attribute(name, index, corner));
                     }
                 }
             }
