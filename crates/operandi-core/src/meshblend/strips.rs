@@ -56,6 +56,36 @@ pub struct StripParams {
     pub width: f64,
     /// Profile in percent (0 chamfer, 100 round).
     pub profile: f64,
+    /// A taper (#115): (width at the Start end, width at the other end),
+    /// used instead of `width`, which changes linearly along the join in
+    /// between. Ignored on a join that closes on itself (B-6).
+    pub taper: Option<(f64, f64)>,
+}
+
+impl StripParams {
+    /// One width all along.
+    pub fn even(width: f64, profile: f64) -> Self {
+        Self {
+            width,
+            profile,
+            taper: None,
+        }
+    }
+    /// The widest the strip gets anywhere.
+    fn widest(&self) -> f64 {
+        self.taper.map_or(self.width, |(a, b)| a.max(b))
+    }
+    /// The narrowest the strip gets anywhere.
+    fn narrowest(&self) -> f64 {
+        self.taper.map_or(self.width, |(a, b)| a.min(b))
+    }
+    /// The width `along` of the way from the Start end (0..1) to the other.
+    fn width_at(&self, along: f64) -> f64 {
+        match self.taper {
+            Some((start, end)) => start + (end - start) * along.clamp(0., 1.),
+            None => self.width,
+        }
+    }
 }
 
 /// A strip the builder laid, for the panel's list and per-strip edits.
@@ -68,6 +98,10 @@ pub struct StripInfo {
     pub items: (u64, u64),
     /// Length of the join line.
     pub length: f64,
+    /// Where the strip's Start end is (#115 B-5: a tapered strip's Start
+    /// Width applies there), in the result's space; `None` for a strip
+    /// that closes on itself, which has no ends (B-6).
+    pub start: Option<DVec3>,
 }
 
 /// What the builder made.
@@ -264,7 +298,32 @@ fn chains(sharp: &Joined, problems: &mut Vec<String>) -> Vec<Chain> {
 
 /// Strips of one width and profile on every join.
 pub fn build(sharp: &Joined, width: f64, profile: f64, rows: u32) -> Strips {
-    build_with(sharp, rows, |_| StripParams { width, profile })
+    build_with(sharp, rows, |_| StripParams::even(width, profile))
+}
+
+/// The order strip ids sort points in, lowest first: Y, then X, then Z.
+fn lower(a: &DVec3, b: &DVec3) -> std::cmp::Ordering {
+    a.y.total_cmp(&b.y)
+        .then(a.x.total_cmp(&b.x))
+        .then(a.z.total_cmp(&b.z))
+}
+
+/// Which end of an open chain is its Start (#115 Q2, provisional): the
+/// end nearer, along the join, to the join's lowest point (the order strip
+/// ids use), so it doesn't flip as sources move; on a tie, the lower end.
+/// `Some(true)` when it is `verts[0]`, `None` for a closed chain (B-6).
+fn starts_at_first(pos: &[DVec3], ch: &Chain) -> Option<bool> {
+    if ch.closed {
+        return None;
+    }
+    let at = |i: usize| pos[ch.verts[i] as usize];
+    let low = (0..ch.verts.len()).min_by(|&i, &j| lower(&at(i), &at(j)))?;
+    let (from_first, from_last) = (ch.cum[low], ch.length() - ch.cum[low]);
+    Some(match from_first.total_cmp(&from_last) {
+        std::cmp::Ordering::Less => true,
+        std::cmp::Ordering::Greater => false,
+        std::cmp::Ordering::Equal => lower(&at(0), &at(ch.verts.len() - 1)).is_le(),
+    })
 }
 
 /// The stable id of every chain (ST-07).
@@ -275,11 +334,7 @@ fn strip_ids(sharp: &Joined, chains: &[Chain]) -> Vec<StripInfo> {
             .verts
             .iter()
             .map(|&v| sharp.pos[v as usize])
-            .min_by(|a, b| {
-                a.y.total_cmp(&b.y)
-                    .then(a.x.total_cmp(&b.x))
-                    .then(a.z.total_cmp(&b.z))
-            })
+            .min_by(lower)
             .unwrap_or_default();
         (low.y, low.x, low.z, ch.length())
     };
@@ -297,10 +352,20 @@ fn strip_ids(sharp: &Joined, chains: &[Chain]) -> Vec<StripInfo> {
         let (x, y) = (item(chains[c].sides.0), item(chains[c].sides.1));
         let pair = (x.min(y), x.max(y));
         let n = seen.entry(pair).or_default();
+        let ch = &chains[c];
+        let start = starts_at_first(&sharp.pos, ch).map(|first| {
+            let v = if first {
+                ch.verts[0]
+            } else {
+                *ch.verts.last().expect("a chain has points")
+            };
+            sharp.pos[v as usize]
+        });
         out[c] = Some(StripInfo {
             id: format!("{}-{}-{}", pair.0, pair.1, *n),
             items: pair,
-            length: chains[c].length(),
+            length: ch.length(),
+            start,
         });
         *n += 1;
     }
@@ -314,17 +379,31 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
     let mut problems = Vec::new();
     let chains = chains(sharp, &mut problems);
     let infos = strip_ids(sharp, &chains);
-    let chain_params: Vec<StripParams> = infos.iter().map(&params).collect();
-    let widest = chain_params.iter().map(|p| p.width).fold(0., f64::max);
+    // A closed join has no ends to taper between (#115 B-6).
+    let chain_params: Vec<StripParams> = infos
+        .iter()
+        .zip(&chains)
+        .map(|(info, ch)| {
+            let p = params(info);
+            StripParams {
+                taper: p.taper.filter(|_| !ch.closed),
+                ..p
+            }
+        })
+        .collect();
+    let widest = chain_params
+        .iter()
+        .map(StripParams::widest)
+        .fold(0., f64::max);
     let narrowest = chain_params
         .iter()
-        .map(|p| p.width)
+        .map(StripParams::narrowest)
         .fold(f64::INFINITY, f64::min);
 
     // Step 2: distance to the nearest bordering join.
     let segs = Segments::new(&chains);
     let best = nearest_joins(sharp, &chains, &segs, 3. * widest);
-    let f = cut_field(&best, &segs, &chain_params);
+    let f = cut_field(sharp, &chains, &best, &segs, &chain_params);
 
     // Step 3: cut, then the rim of what's kept and its runs along joins.
     let (mut b, pieces) = cut(sharp, &f);
@@ -400,6 +479,14 @@ impl Segments {
         let (c, i) = self.list[s];
         let (a, b) = chains[c].ends(pos, i);
         closest_on_segment(p, a, b).1.distance(p)
+    }
+
+    /// How far along its chain (arc length from `verts[0]`) the point of
+    /// segment `s` nearest `p` is.
+    fn along(&self, chains: &[Chain], pos: &[DVec3], s: usize, p: DVec3) -> f64 {
+        let (c, i) = self.list[s];
+        let (a, b) = chains[c].ends(pos, i);
+        chains[c].cum[i] + closest_on_segment(p, a, b).0 * a.distance(b)
     }
 
     /// Segment `s` and its neighbours along its chain (itself again at an
@@ -500,15 +587,34 @@ fn nearest_joins(
     best
 }
 
-/// Per point: distance minus the width of the nearest join's strip,
-/// snapped to 0 near the cut line. The cut runs where this is 0.
-fn cut_field(best: &[(f64, usize)], segs: &Segments, chain_params: &[StripParams]) -> Vec<f64> {
+/// Per point: distance minus the width of the nearest join's strip there
+/// (a tapered strip's width at the point's place along its join, #115
+/// B-3), snapped to 0 near the cut line. The cut runs where this is 0.
+fn cut_field(
+    sharp: &Joined,
+    chains: &[Chain],
+    best: &[(f64, usize)],
+    segs: &Segments,
+    chain_params: &[StripParams],
+) -> Vec<f64> {
+    let pos = &sharp.pos;
+    let starts: Vec<Option<bool>> = chains.iter().map(|ch| starts_at_first(pos, ch)).collect();
     best.iter()
-        .map(|&(d, seg)| {
+        .enumerate()
+        .map(|(v, &(d, seg))| {
             if seg == usize::MAX {
                 return d;
             }
-            let width = chain_params[segs.list[seg].0].width;
+            let c = segs.list[seg].0;
+            let p = chain_params[c];
+            let width = match (p.taper, starts[c]) {
+                (Some(_), Some(first)) => {
+                    let len = chains[c].length().max(1e-300);
+                    let s = segs.along(chains, pos, seg, pos[v]) / len;
+                    p.width_at(if first { s } else { 1. - s })
+                }
+                _ => p.width,
+            };
             let x = d - width;
             if x.abs() < 0.02 * width { 0. } else { x }
         })
@@ -891,7 +997,9 @@ fn loft_chain(
         problems.push("a join too short to place a strip on".into());
         return;
     };
-    let width = params.width;
+    // Station spacing tolerances follow the narrowest place (a taper's
+    // narrow end), so nothing merges that the narrow end keeps apart.
+    let width = params.narrowest();
     let tie = 0.02 * width / len;
     let (Some((va, ua, fa)), Some((vb, ub, fb))) = (
         order_run(ch, &b.pos, sa[0], &ua, tie),

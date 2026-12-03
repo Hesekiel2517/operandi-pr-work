@@ -71,6 +71,26 @@ meshes it joins. Tick **Override Defaults** to give that strip its own
 so its settings stay with it. Scripts use `meshblend.strip` with the id
 in the strip's tooltip.
 
+### Tapered strips
+
+A strip can get wider or narrower along its length. With **Override
+Defaults** ticked, tick **Taper**: the strip's width then runs evenly from
+**Start Width** at one end to **End Width** at the other, and the single
+**Width** field is greyed. When you first tick Taper, both ends start at
+the strip's current width, so nothing moves until you change one.
+
+While a tapered strip is selected, a small dot in the viewport marks its
+**Start** end. That end stays the same when you move the meshes. To taper
+the other way, click **Swap Widths**. Where a tapered strip meets a corner
+patch, the patch takes that end's width, so there are no gaps or steps.
+
+A strip that closes on itself, like the ring where two boxes overlap, has
+no ends, so Taper is greyed for it. Start Width and End Width are greyed
+until Taper is ticked.
+
+Scripts set a taper with `meshblend.strip` and `taper`, `startWidth` and
+`endWidth`.
+
 ### Picking strips in the viewport
 
 Click **Pick Strips** at the top of **MeshBlend Strips** to pick strips by
@@ -91,8 +111,9 @@ Rows in **MeshBlend Strips** select the same strips, as in other lists:
 click one, Shift+click for a range, Ctrl+click to add or remove one.
 Selected strips show in the selection color in every 3D view.
 
-With several strips selected, changing **Override Defaults**, **Width** or
-**Profile** on one of them changes them all, and one undo puts them all
+With several strips selected, changing **Override Defaults**, **Width**,
+**Taper**, **Start Width**, **End Width** or **Profile** on one of them
+changes them all, and one undo puts them all
 back. Changing Width or Profile also turns Override Defaults on for each.
 
 The selection is kept while you move or edit the meshes. A strip that

@@ -17,6 +17,8 @@
 //! 7. Edits of several selected strips are one undo step (A-7).
 //! 8. A corner patch shows selected only while every strip it joins is
 //!    selected; never on hover (A-10).
+//! 9. A selected tapered strip shows a marker at its Start end; an
+//!    untapered or unselected one, and a ring, show none (#115 B-5, B-6).
 use crate::items::meshblend_strip_pick::StripPick;
 use crate::tree_list::ClickHow;
 use crate::*;
@@ -294,6 +296,9 @@ fn widths_of_several_strips_undo_in_one_step() {
             enabled: Some(true),
             width: Some(0.05),
             profile: None,
+            taper: None,
+            start_width: None,
+            end_width: None,
             clear: false,
         }));
     }
@@ -387,4 +392,70 @@ fn in_item_mode_a_press_is_the_strip_pickers_while_pick_strips_is_on() {
     let id = last_strips(&values(&a, blend))[0].id.clone();
     assert!(press(&mut a, at, r, Modifiers::NONE, 0.));
     assert!(a.strip_pick.is_selected(&id), "{}", a.status);
+}
+
+/// #115 B-5/B-6: the Start marker shows only on a selected, tapered,
+/// open strip, at that strip's Start end.
+#[test]
+fn a_selected_tapered_strip_marks_its_start() {
+    use crate::items::meshblend_strip_start::start_marks;
+    let (mut a, blend, _) = blended(&[
+        ([0.; 3], [1.; 3]),
+        ([0.6, 0.3, 0.], [1., 0.6, 0.6]),
+        ([0., 0.3, 0.6], [0.6, 0.6, 1.]),
+    ]);
+    let strips = last_strips(&values(&a, blend));
+    let s = strips[0].clone();
+    let start = s.start.expect("a strip between corners has ends");
+    a.strip_pick
+        .click_row(std::slice::from_ref(&s.id), &s.id, ClickHow::Only);
+    assert!(
+        start_marks(&a.editor.scene, &a.strip_pick).is_empty(),
+        "not tapered yet"
+    );
+    a.run(Command::MeshBlend(MeshBlendCommand::Strip {
+        blend: Some(blend),
+        id: s.id.clone(),
+        enabled: Some(true),
+        width: None,
+        profile: None,
+        taper: Some(true),
+        start_width: None,
+        end_width: Some(0.08),
+        clear: false,
+    }));
+    let _ = a.editor.evaluated(operandi_core::evaluate::Purpose::Final);
+    a.strip_pick.sync(&a.editor.scene);
+    let world = a.editor.scene.world_matrix(blend).unwrap();
+    assert_eq!(
+        start_marks(&a.editor.scene, &a.strip_pick),
+        vec![world.transform_point3(start)]
+    );
+    a.strip_pick.selected.clear();
+    assert!(
+        start_marks(&a.editor.scene, &a.strip_pick).is_empty(),
+        "not selected"
+    );
+    // Two boxes meet in a ring: no ends, no marker.
+    let (mut ring, blend, _) = two();
+    let only = last_strips(&values(&ring, blend))[0].clone();
+    assert_eq!(only.start, None);
+    ring.strip_pick
+        .click_row(std::slice::from_ref(&only.id), &only.id, ClickHow::Only);
+    ring.run(Command::MeshBlend(MeshBlendCommand::Strip {
+        blend: Some(blend),
+        id: only.id.clone(),
+        enabled: Some(true),
+        width: None,
+        profile: None,
+        taper: Some(true),
+        start_width: None,
+        end_width: None,
+        clear: false,
+    }));
+    let _ = ring
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    ring.strip_pick.sync(&ring.editor.scene);
+    assert!(start_marks(&ring.editor.scene, &ring.strip_pick).is_empty());
 }

@@ -10337,6 +10337,7 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
 - MB-Q10 Strip picking (#114) reads a result polygon's strip from the MeshBlend op's last run, so it works while the MeshBlend op is what shapes the drawn result. When ops above it change the polygon count it picks nothing (provisional); a map through later ops would fix that.
 - MB-Q11 Strip selection (#114): in the viewport Shift adds (the issue's A-3) while in the list Shift selects a range (UIC-31). Override Defaults, like Width and Profile, applies to every selected strip when ticked on a selected one; on a strip that isn't selected it changes that strip alone.
 - MB-Q12 Corner patches (#114, Sylvain 2026-11-30): a corner patch shows in the selection colour while every strip it joins is selected, so a full selection has no gaps. It still never shows the hover and a click on it is empty space (A-10).
+- MB-Q13 Tapered strips (#115), provisional: a strip's Start is the end nearer, along the join, to its lowest point (Y, then X, then Z, the order strip ids use; a tie goes to the lower end), marked while selected. Swap Widths swaps Start and End Width instead of moving Start. The narrowing for "width that fits" scales both ends together, so the taper keeps its shape. Turning Taper on in a script fills Start and End Width from the strip's Width override, else Strip Width (the distance field, even with Percent units).
 
 ## Primitive MeshOps with the tools' options (2026-11-25, GitHub #14, branch claude/project-thread-8fccr9, provisional)
 
