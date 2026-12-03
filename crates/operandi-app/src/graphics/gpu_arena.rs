@@ -122,13 +122,18 @@ pub enum Store {
     Shared(Slot),
     Own(VertexChunks),
     /// A big mesh's fill stored by corner numbers (gpu_scene.rs
-    /// `ItemGeometry::indices`): its distinct corners in one buffer and
-    /// its triangles' corner numbers in another. Drawn through the
-    /// numbers; never patched.
-    Indexed {
-        corners: wgpu::Buffer,
-        indices: wgpu::Buffer,
-    },
+    /// `ItemGeometry::indices`), in pieces: each piece's distinct corners
+    /// in one buffer and its triangles' corner numbers in another. Drawn
+    /// through the numbers; never patched.
+    Indexed(Vec<IndexedPiece>),
+}
+
+/// One piece of an indexed fill on the graphics card.
+pub struct IndexedPiece {
+    corners: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Its numbers among the whole fill's (where a draw range counts).
+    numbers: Range<u32>,
 }
 
 /// A staging write the caller fills: vertices `.1` (counted from the
@@ -164,24 +169,40 @@ impl Store {
                 Some(())
             }
             Store::Own(chunks) => chunks.views(queue, first, count, out),
-            Store::Indexed { .. } => None,
+            Store::Indexed(_) => None,
         }
     }
-    /// A fill stored by corner numbers: `corners` (a vertex list's bytes)
-    /// and `indices` (u32 corner numbers, three a triangle).
-    pub fn indexed(device: &wgpu::Device, label: &str, corners: &[u8], indices: &[u8]) -> Self {
+    /// A fill stored by corner numbers, given piece by piece: each
+    /// piece's corners (a vertex list's bytes) and its numbers (u32 corner
+    /// numbers into those corners, three a triangle).
+    pub fn indexed(
+        device: &wgpu::Device,
+        label: &str,
+        pieces: impl IntoIterator<Item = (Vec<u8>, Vec<u8>)>,
+    ) -> Self {
         use wgpu::util::DeviceExt;
-        let buffer = |contents, usage| {
+        let buffer = |contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
                 contents,
                 usage,
             })
         };
-        Store::Indexed {
-            corners: buffer(corners, wgpu::BufferUsages::VERTEX),
-            indices: buffer(indices, wgpu::BufferUsages::INDEX),
-        }
+        let mut first = 0u32;
+        let pieces = pieces
+            .into_iter()
+            .map(|(corners, indices)| {
+                let count = (indices.len() / std::mem::size_of::<u32>()) as u32;
+                let piece = IndexedPiece {
+                    corners: buffer(&corners, wgpu::BufferUsages::VERTEX),
+                    indices: buffer(&indices, wgpu::BufferUsages::INDEX),
+                    numbers: first..first + count,
+                };
+                first += count;
+                piece
+            })
+            .collect();
+        Store::Indexed(pieces)
     }
     /// Upload `bytes` (`arena.stride` bytes a vertex).
     pub fn upload(
@@ -211,7 +232,7 @@ impl Store {
         match self {
             Store::Shared(slot) => arena.write(queue, *slot, first, bytes),
             Store::Own(chunks) => chunks.write(queue, first, bytes),
-            Store::Indexed { .. } => debug_assert!(false, "an indexed fill is never patched"),
+            Store::Indexed(_) => debug_assert!(false, "an indexed fill is never patched"),
         }
     }
     /// Give a shared block back (the item was rebuilt or left the view).
@@ -228,8 +249,8 @@ enum Source<'a> {
     /// Vertices of shared buffer `.0`.
     Shared(u32, &'a wgpu::Buffer),
     Own(&'a VertexChunks),
-    /// Corner numbers `.1` into corners `.0`.
-    Indexed(&'a wgpu::Buffer, &'a wgpu::Buffer),
+    /// The pieces of a fill stored by corner numbers.
+    Indexed(&'a [IndexedPiece]),
 }
 
 /// One draw call: vertices `range` of `source`, with look bind group
@@ -272,7 +293,7 @@ impl<'a> Runs<'a> {
                 )
             }
             Store::Own(chunks) => (Source::Own(chunks), range),
-            Store::Indexed { corners, indices } => (Source::Indexed(corners, indices), range),
+            Store::Indexed(pieces) => (Source::Indexed(pieces), range),
         };
         if let Some(last) = self.runs.last_mut()
             && let (Source::Shared(a, _), Source::Shared(b, _)) = (last.source, source)
@@ -324,14 +345,28 @@ impl<'a> Runs<'a> {
                     chunks.draw(pass, run.range);
                     bound = None;
                 }
-                Source::Indexed(corners, indices) => {
-                    pass.set_vertex_buffer(0, corners.slice(..));
-                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(run.range, 0, 0..1);
+                Source::Indexed(pieces) => {
+                    draw_indexed(pass, pieces, run.range);
                     bound = None;
                 }
             }
         }
+    }
+}
+
+/// Draw the numbers `range` (counted over the whole fill) of an indexed
+/// fill, piece by piece.
+fn draw_indexed(pass: &mut wgpu::RenderPass<'_>, pieces: &[IndexedPiece], range: Range<u32>) {
+    for piece in pieces {
+        let from = range.start.max(piece.numbers.start);
+        let to = range.end.min(piece.numbers.end);
+        if from >= to {
+            continue;
+        }
+        pass.set_vertex_buffer(0, piece.corners.slice(..));
+        pass.set_index_buffer(piece.indices.slice(..), wgpu::IndexFormat::Uint32);
+        let first = piece.numbers.start;
+        pass.draw_indexed(from - first..to - first, 0, 0..1);
     }
 }
 

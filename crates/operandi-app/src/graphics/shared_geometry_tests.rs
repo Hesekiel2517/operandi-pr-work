@@ -785,8 +785,11 @@ fn a_big_mesh_nobody_edits_stores_its_fill_by_corner_numbers() {
     assert_eq!(g.indices.len(), plain.len());
     assert!(g.fill.len() < plain.len() / 5, "{} corners", g.fill.len());
     assert!(g.fill_ranges.is_empty());
-    let drawn: Vec<WorldVertex> = g.indices.iter().map(|&i| g.fill[i as usize]).collect();
-    assert!(drawn == plain, "the triangles the plain fill draws");
+    assert_eq!(g.index_pieces.len(), 1);
+    assert!(
+        g.drawn_fill() == plain,
+        "the triangles the plain fill draws"
+    );
     assert_eq!(
         resident.drawn_triangles(&source),
         Some(plain.len() as u64 / 3)
@@ -822,4 +825,55 @@ fn a_big_mesh_nobody_edits_stores_its_fill_by_corner_numbers() {
     small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
     let (g, ..) = resident.item_placed(&small, aside(), None, None, &s, false);
     assert!(g.indices.is_empty() && !g.fill_ranges.is_empty());
+}
+
+/// A mesh whose fill needs more corners than one buffer holds keeps it in
+/// pieces (gpu_scene.rs `index_pieces`): each piece's numbers name only
+/// its own corners, the triangles are the plain fill's in order, and the
+/// picture is the one the plain fill makes.
+#[test]
+fn a_fill_indexed_in_pieces_draws_the_same_triangles_and_picture() {
+    const PIECE: usize = 1_000;
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let plain = fresh(&source);
+    crate::gpu_scene::set_indexed_piece(Some(PIECE));
+    let mut resident = Resident::default();
+    resident.begin_items(std::iter::empty(), [source.id].into_iter(), false);
+    let (g, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
+    crate::gpu_scene::set_indexed_piece(None);
+    assert!(g.index_pieces.len() > 10, "{} pieces", g.index_pieces.len());
+    let (mut corners, mut numbers) = (0, 0);
+    for piece in &g.index_pieces {
+        assert_eq!(
+            (piece.corners.start, piece.indices.start),
+            (corners, numbers)
+        );
+        let size = piece.corners.end - piece.corners.start;
+        assert!(size as usize <= PIECE);
+        let own = &g.indices[piece.indices.start as usize..piece.indices.end as usize];
+        assert!(own.iter().all(|&i| i < size) && own.len() % 3 == 0);
+        (corners, numbers) = (piece.corners.end, piece.indices.end);
+    }
+    assert_eq!(
+        (corners as usize, numbers as usize),
+        (g.fill.len(), g.indices.len())
+    );
+    assert!(
+        g.drawn_fill() == plain,
+        "the triangles the plain fill draws"
+    );
+
+    let draw = |piece: Option<usize>| {
+        crate::gpu_scene::set_indexed_piece(piece);
+        let made = app(1).map(|(mut a, ctx, ..)| picture(&mut a, &ctx));
+        crate::gpu_scene::set_indexed_piece(None);
+        made
+    };
+    let (Some(pieces), Some(whole)) = (draw(Some(PIECE)), draw(None)) else {
+        println!("no graphics device");
+        return;
+    };
+    assert_eq!(differing(&pieces, &whole), 0);
+    assert!(whole.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
