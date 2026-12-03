@@ -20,6 +20,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use crate::graphics::fill_index::{FillIndexer, Indexed};
+
 /// A filled-triangle corner in world space: its smooth-shading normal
 /// (the polygon's own for faceted polygons; the shader makes its flat
 /// normal itself), its unlit color and its vertex-map color. The view's
@@ -349,9 +351,6 @@ pub struct IndexPiece {
 /// piece for all of it left a 48M-triangle scan's fill as plain triangles,
 /// 7.5 GB (2026-12-03).
 pub const INDEXED_PIECE: usize = 2_000_000;
-/// Indexing must leave at most this share of the corners to be worth the
-/// index list (a mesh of faceted quads keeps four of every six).
-const INDEXED_SHARE: f64 = 0.7;
 /// Slots in the table `index_fill` matches corners through (a power of
 /// two, twice a piece's corners, so a piece's corners rarely share one).
 const INDEX_SLOTS: usize = (2 * INDEXED_PIECE).next_power_of_two();
@@ -399,54 +398,25 @@ impl ItemGeometry {
     /// doesn't match (each piece's numbers name only its own corners).
     fn index_fill(&mut self) {
         let corners = self.fill.len();
-        if corners == 0 || corners > u32::MAX as usize / 2 {
+        if corners == 0 || !self.indices.is_empty() {
             return;
         }
-        let most = indexed_piece();
         let slots = INDEX_SLOTS.min(corners.next_power_of_two());
-        let mut last = vec![u32::MAX; slots];
-        let mut distinct: Vec<WorldVertex> = Vec::with_capacity(corners / 4);
-        let mut indices = Vec::with_capacity(corners);
-        let mut pieces = Vec::new();
-        let (mut piece_corners, mut piece_indices) = (0u32, 0u32);
-        for triangle in self.fill.chunks(3) {
-            // A new piece when this triangle might not fit.
-            if distinct.len() - piece_corners as usize + triangle.len() > most {
-                pieces.push(IndexPiece {
-                    corners: piece_corners..distinct.len() as u32,
-                    indices: piece_indices..indices.len() as u32,
-                });
-                (piece_corners, piece_indices) = (distinct.len() as u32, indices.len() as u32);
-            }
-            for v in triangle {
-                let slot = &mut last[corner_hash(v) as usize & (slots - 1)];
-                if *slot == u32::MAX || *slot < piece_corners || distinct[*slot as usize] != *v {
-                    *slot = distinct.len() as u32;
-                    distinct.push(*v);
-                }
-                indices.push(*slot - piece_corners);
-            }
+        let mut index = FillIndexer::new(corners, slots, indexed_piece());
+        index.push(&self.fill);
+        if let Ok(indexed) = index.finish() {
+            self.set_indexed(indexed);
         }
-        pieces.push(IndexPiece {
-            corners: piece_corners..distinct.len() as u32,
-            indices: piece_indices..indices.len() as u32,
-        });
-        if distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
-            return;
-        }
-        self.fill = distinct;
-        self.indices = indices;
-        self.index_pieces = pieces;
+    }
+
+    /// Keeps `indexed` as the fill; the per-polygon blocks go.
+    fn set_indexed(&mut self, indexed: Indexed) {
+        self.fill = indexed.fill;
+        self.indices = indexed.indices;
+        self.index_pieces = indexed.pieces;
         self.fill_ranges = Vec::new();
         self.shrink();
     }
-}
-
-/// A fill corner's position, hashed for `index_fill`'s table.
-fn corner_hash(v: &WorldVertex) -> u32 {
-    let [x, y, z] = v.position.map(f32::to_bits);
-    (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
-        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7)
 }
 
 /// Corners stored for one edge stroke (two triangles).
@@ -2853,6 +2823,9 @@ impl Resident {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
+        // (Smaller meshes share buffers and draw calls, which take plain
+        // triangles.)
+        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
         let mut geometry = build(
             item,
             matrix,
@@ -2862,14 +2835,9 @@ impl Resident {
             inputs.smoothing,
             &key.materials,
             per_stroke(item.mesh.faces.len(), patchable),
+            big && !patchable && !reference_drawing(),
         );
         geometry.shared = pooled;
-        // (Smaller meshes share buffers and draw calls, which take plain
-        // triangles.)
-        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
-        if big && !patchable && !reference_drawing() {
-            geometry.index_fill();
-        }
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
     }
 
@@ -5114,6 +5082,7 @@ pub fn fill_for_tests(item: &Item) -> Vec<WorldVertex> {
         &smoothing,
         &MaterialLooks::default(),
         false,
+        false,
     )
     .fill
 }
@@ -5132,6 +5101,7 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
         &smoothing,
         &MaterialLooks::default(),
         false,
+        false,
     )
     .fill
     .iter()
@@ -5149,6 +5119,7 @@ fn build(
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
     per_stroke: bool,
+    index: bool,
 ) -> ItemGeometry {
     let source = Source::patched(
         item,
@@ -5166,9 +5137,12 @@ fn build(
         ..Default::default()
     };
     let faces = item.mesh.faces.len();
-    if patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores() {
+    let parallel =
+        patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores();
+    if parallel {
+        let ways = Ways { per_stroke, index };
         build_in_parallel(
-            &mut out, item, matrix, selection, smooth, smoothing, materials, &source, per_stroke,
+            &mut out, item, matrix, selection, smooth, smoothing, materials, &source, ways,
         );
     } else {
         for f in 0..faces {
@@ -5227,9 +5201,27 @@ fn build(
         }
         .map(Arc::new);
     }
+    // (The parallel build indexed its runs as it joined them.)
+    if index && !parallel {
+        out.index_fill();
+    }
     out.shrink();
     out
 }
+
+/// How `build_in_parallel` keeps a big mesh's lists: its wire one record
+/// per stroke (`per_stroke`), its fill by corner numbers (`index`,
+/// `ItemGeometry::index_fill`).
+#[derive(Clone, Copy)]
+struct Ways {
+    per_stroke: bool,
+    index: bool,
+}
+
+/// Runs of polygons `build_in_parallel` draws at once, per core: a few, so
+/// a run of costlier polygons doesn't hold the others up, and few enough
+/// that the runs in flight are a small part of a big mesh's lists.
+const RUNS_IN_FLIGHT_PER_CORE: usize = 4;
 
 /// `build`'s polygons drawn on every core (heavy-mesh-speed): opening a
 /// million-polygon scene, or a tool that changes a big mesh's polygons,
@@ -5238,6 +5230,13 @@ fn build(
 /// normals, topology and the drawing thread's colours, and the runs' blocks
 /// are joined in polygon order, so the geometry is the same as on one
 /// thread.
+///
+/// A few runs per core are drawn at a time and joined before the next
+/// ones, and with `ways.index` each run's fill is indexed as it is joined
+/// (`FillIndexer`): only the runs in flight hold plain corners. Drawn all
+/// at once, every run's fill and then the joined copy of it were held
+/// together: 15 GB above where a 48M-triangle scan's first frame settled
+/// (2026-12-03).
 #[allow(clippy::too_many_arguments)]
 fn build_in_parallel(
     out: &mut ItemGeometry,
@@ -5248,7 +5247,7 @@ fn build_in_parallel(
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
     source: &Source,
-    per_stroke: bool,
+    ways: Ways,
 ) {
     use rayon::prelude::*;
     let lent = LentInputs {
@@ -5269,64 +5268,98 @@ fn build_in_parallel(
     };
     let state = DrawState::here();
     let faces = item.mesh.faces.len();
-    // A few runs per core, so a run of costlier polygons doesn't hold the
-    // others up.
-    let mut size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
+    let in_flight = rayon::current_num_threads() * RUNS_IN_FLIGHT_PER_CORE;
+    let mut size = faces.div_ceil(in_flight).max(1024);
     // One record per stroke: each run's six-corner strokes are cut down as
     // soon as it is drawn, so runs stay small enough that the corners of
     // the runs in flight are a small part of the whole.
-    if per_stroke {
+    if ways.per_stroke {
         size = size.min(PER_STROKE_RUN);
     }
-    type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
-    let runs: Vec<Run> = (0..faces.div_ceil(size))
-        .into_par_iter()
-        .map(|r| {
-            let _state = state.lend();
-            let source = Source::patched(
-                item,
-                matrix,
-                selection,
-                smooth,
-                None,
-                smoothing,
-                materials,
-                true,
-                Some(lent),
+    let run = |r: usize| -> Run {
+        let _state = state.lend();
+        let source = Source::patched(
+            item,
+            matrix,
+            selection,
+            smooth,
+            None,
+            smoothing,
+            materials,
+            true,
+            Some(lent),
+        );
+        let (mut fill, mut edges, mut ends) = (Vec::new(), Vec::new(), Vec::new());
+        for f in r * size..((r + 1) * size).min(faces) {
+            source.face(
+                f,
+                Some(source.base(f)),
+                source.wire(f),
+                false,
+                &mut fill,
+                &mut edges,
             );
-            let (mut fill, mut edges, mut ends) = (Vec::new(), Vec::new(), Vec::new());
-            for f in r * size..((r + 1) * size).min(faces) {
-                source.face(
-                    f,
-                    Some(source.base(f)),
-                    source.wire(f),
-                    false,
-                    &mut fill,
-                    &mut edges,
-                );
-                ends.push((fill.len(), edges.len()));
-            }
-            if per_stroke {
-                edges = one_record_per_stroke(&edges);
-            }
-            (fill, edges, ends, source.piece_normals_computed.get())
-        })
-        .collect();
-    let (nfill, nedges) = runs
-        .iter()
-        .fold((0, 0), |(a, b), r| (a + r.0.len(), b + r.1.len()));
-    out.fill.reserve(nfill);
-    out.fill_ranges.reserve(faces);
-    if per_stroke {
-        out.strokes.reserve(nedges);
-    } else {
-        out.edges.reserve(nedges);
-        out.edge_ranges.reserve(faces);
+            ends.push((fill.len(), edges.len()));
+        }
+        if ways.per_stroke {
+            edges = one_record_per_stroke(&edges);
+        }
+        (fill, edges, ends, source.piece_normals_computed.get())
+    };
+    let runs = faces.div_ceil(size);
+    let mut joined = Joined::new(out, faces, ways);
+    for first in (0..runs).step_by(in_flight) {
+        let drawn: Vec<Run> = (first..(first + in_flight).min(runs))
+            .into_par_iter()
+            .map(run)
+            .collect();
+        // Each run is dropped once joined.
+        for drawn in drawn {
+            joined.add(out, drawn);
+        }
     }
-    let mut computed = 0;
-    // Each run is dropped once copied, so memory holds about one copy.
-    for (fill, edges, ends, normals) in runs {
-        let (fill_base, edge_base) = (out.fill.len(), out.edges.len());
+    let computed = joined.finish(out);
+    source
+        .piece_normals_computed
+        .set(source.piece_normals_computed.get() + computed);
+}
+
+/// One run of `build_in_parallel`: its fill, its wire, each polygon's
+/// ends in both, and the smooth piece normals it worked out.
+type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
+
+/// `build_in_parallel`'s runs joined in order into an `ItemGeometry`.
+struct Joined {
+    ways: Ways,
+    /// The fill's corners so far (`fill_ranges` counts in plain corners
+    /// even while the fill is indexed).
+    corners: usize,
+    /// With `ways.index`: the fill so far, by corner numbers.
+    index: Option<FillIndexer>,
+    /// Smooth piece normals the runs worked out.
+    computed: u64,
+}
+impl Joined {
+    fn new(out: &mut ItemGeometry, faces: usize, ways: Ways) -> Self {
+        out.fill_ranges.reserve(faces);
+        if !ways.per_stroke {
+            out.edge_ranges.reserve(faces);
+        }
+        // A big mesh's corners are far more than a piece's, so its table
+        // takes the most slots, as `index_fill`'s would.
+        let index = ways
+            .index
+            .then(|| FillIndexer::new(faces * 3, INDEX_SLOTS, indexed_piece()));
+        Self {
+            ways,
+            corners: 0,
+            index,
+            computed: 0,
+        }
+    }
+    fn add(&mut self, out: &mut ItemGeometry, (fill, edges, ends, normals): Run) {
+        let per_stroke = self.ways.per_stroke;
+        let (fill_base, edge_base) = (self.corners, out.edges.len());
         let (mut fill_at, mut edge_at) = (fill_base, edge_base);
         for (fe, ee) in ends {
             out.fill_ranges.push(fill_at..fill_base + fe);
@@ -5335,17 +5368,29 @@ fn build_in_parallel(
             }
             (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
         }
-        out.fill.extend_from_slice(&fill);
+        self.corners += fill.len();
+        match &mut self.index {
+            Some(index) => index.push(&fill),
+            None => out.fill.extend_from_slice(&fill),
+        }
         if per_stroke {
             out.strokes.extend_from_slice(&edges);
         } else {
             out.edges.extend_from_slice(&edges);
         }
-        computed += normals;
+        self.computed += normals;
     }
-    source
-        .piece_normals_computed
-        .set(source.piece_normals_computed.get() + computed);
+    /// Keeps the indexed fill (or the plain one, when indexing didn't
+    /// save enough); returns the piece normals the runs worked out.
+    fn finish(self, out: &mut ItemGeometry) -> u64 {
+        if let Some(index) = self.index {
+            match index.finish() {
+                Ok(indexed) => out.set_indexed(indexed),
+                Err(index) => out.fill = index.into_plain(),
+            }
+        }
+        self.computed
+    }
 }
 
 /// What one patch did, for the speed guards.
