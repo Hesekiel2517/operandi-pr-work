@@ -148,3 +148,52 @@ fn weight_maps_render_between_the_zones() {
     let got = centre(&patch(weight(), None));
     assert!(near(got, [0.2, 0.4, 0.6]), "no map: {got:?}");
 }
+
+#[test]
+fn subdivided_surfaces_carry_the_vertex_map() {
+    // #446: with Subdivision Surface on, the map still reaches the render,
+    // linearly subdivided from the cage corners as UVs are.
+    use operandi_core::subdivision::{Toggle, toggle};
+    for kind in [Toggle::CatmullClark, Toggle::Subdivision] {
+        let mut scene = patch(weight(), Some(0.25));
+        let item = scene.items.last_mut().unwrap();
+        // One point of the square at weight 1, the rest at 0.25.
+        let first = item.mesh.faces[0].vertices[0];
+        item.mesh
+            .attributes
+            .point_weights
+            .get_mut("Paint")
+            .unwrap()
+            .insert(first, 1.0);
+        item.mesh = toggle(&item.mesh, &[], kind).unwrap().into();
+        for render_level in [false, true] {
+            let meshes = scene_meshes_at(&scene, render_level).unwrap();
+            let m = &meshes[0];
+            assert!(m.triangles.len() > 2, "{kind:?}: not subdivided");
+            assert_eq!(m.attributes.len(), m.triangles.len() * 3);
+            let weights: Vec<f32> = m.attributes.iter().map(|a| a[0]).collect();
+            assert!(
+                m.attributes
+                    .iter()
+                    .all(|a| a[3] == 1.0 && a[0] == a[1] && a[1] == a[2])
+            );
+            assert!(
+                weights
+                    .iter()
+                    .all(|&w| (0.25 - 1e-6..=1.0 + 1e-6).contains(&w))
+            );
+            assert!(
+                weights.iter().any(|&w| (w - 1.0).abs() < 1e-6),
+                "{kind:?}: corner lost"
+            );
+            assert!(
+                weights.iter().any(|&w| (w - 0.25).abs() < 1e-6),
+                "{kind:?}: far side lost"
+            );
+            assert!(
+                weights.iter().any(|&w| w > 0.3 && w < 0.95),
+                "{kind:?}: no blend"
+            );
+        }
+    }
+}
