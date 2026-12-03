@@ -51,6 +51,10 @@ pub struct ConeParameters {
     /// shape_falloff.rs); the weights come from the tool falloff or the
     /// op's own copy.
     pub falloff: crate::ShapeFalloff,
+    /// Which side of the work plane a drawn cone grows to (LO-02, as the
+    /// other primitives' PR-02). Provisional: no effect on typed creation,
+    /// as measured, so it is stored and nothing more.
+    pub flip_plane: bool,
 }
 impl Default for ConeParameters {
     fn default() -> Self {
@@ -69,6 +73,7 @@ impl Default for ConeParameters {
             gaps: 0.,
             selected_uv_map: None,
             falloff: crate::ShapeFalloff::default(),
+            flip_plane: false,
         }
     }
 }

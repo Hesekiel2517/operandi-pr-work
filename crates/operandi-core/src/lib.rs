@@ -137,7 +137,7 @@ pub use scene_items::{
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
 mod typeop;
 pub use curve_edit::{AddGeometry, CurveEdit};
-pub use text::{TextJustification, TextLocation, TextParameters};
+pub use text::{TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};
 #[allow(unused_imports)]
 pub use typeop::{
     typeop_document, typeop_docx, typeop_effect, typeop_fonts, typeop_hyphen, typeop_layout,

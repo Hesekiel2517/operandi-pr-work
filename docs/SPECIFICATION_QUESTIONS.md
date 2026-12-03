@@ -10751,3 +10751,24 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **KD-Q3 0 and Ctrl+0 from the other states.** Built: 0 swaps Basic and Advanced, and from hidden shows Advanced; Ctrl+0 hides, and shows Basic again (the previous style isn't remembered). Basic and Advanced still draw alike in Operandi.
 - **KD-Q4 What repeat repeats.** Built: Alt+R runs the newest line in the History that didn't fail and isn't a repeat; both keys look past a tool's values (`tool.attr`), Drop, Cancel and its `tool.set … off` end to the line that started the tool. Ctrl+R also skips interface, quiet (undo, redo, queries) and Selection-area commands. Does the reference count those the same?
 - **KD-Q5 L's locator and Z's channels.** Built: L adds a Group Locator (Operandi has no plain Locator); Z selects every keyable channel of the selected items, replacing the channel selection.
+
+## Leftover options (parity batch 6, leftovers-parity-2026-12-03)
+
+- **LO-Q1** (open, Jason): Vertex and Edge Extrude Width at 0 after a
+  reset, as measured (LO-05), is its own pull request (branch
+  extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
+- **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
+  request so it can be dropped if leaving it out (CA-D01) was a choice.
+- **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
+  outlines in Operandi, so letters are always separate polygons and Line,
+  Word and Character give the same polygons. *Provisional*: Split is
+  stored only. Does Split change anything else the user can see (selection
+  pieces, polygon tags)?
+- **LO-Q4** Text Output Type Bezier: the curves keep the font's own
+  pieces (straight pieces get handles at a third and two thirds, quadratic
+  pieces are raised to cubic). Only the curve count was measured.
+- **LO-06 not built** (stored-only rows): Smooth Thread and Loop Slice Draw
+  Sliced Edges sit in panels on the function-size allowlist (a split first)
+  and change nothing; Loop Slice's is listed as display-only and Smooth Slip
+  UVs waits for the shared Slip UVs (PR #434). Polygon Reduction Legacy Mode
+  stays out (decided Q-RD-03).

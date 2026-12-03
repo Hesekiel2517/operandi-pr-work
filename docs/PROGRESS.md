@@ -5302,3 +5302,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-03 — Edge Bevel: even rounds where a chain bends onto a diagonal (branch edge-bevel-chain-bends)
 
 - A tester's Y-shaped outline bunched its rows where the bevel turned from a cube edge onto an inset's diagonal. Now EB-CB-01..03: rows in the face's plane, even quarter circle, rails the full Inset along the unselected edges. Both measured chain-bend cases and all six fold cases match to six decimals. Provisional: EBC-Q-CB1 (edges shorter than the Inset).
+
+## 2026-12-03 — Leftover parity options, batch 6 (branch leftover-parity-options)
+
+- Text: Output Type Bezier writes each glyph outline as a closed Bezier curve; Split is stored (LO-04, LO-Q3/Q4). Cone and Ellipsoid Flip Plane and Ellipsoid Hole Size stored, no effect on typed values (LO-02/03); their ops save them. Not built: the LO-06 stored-only rows (see SPECIFICATION_QUESTIONS). Extrude Width 0 (LO-05, LO-Q1) and Cone Bulge (LO-Q2) are their own branches.

@@ -22,4 +22,5 @@ pub mod solid_sketch_editor;
 pub mod solid_sketch_store;
 pub mod solid_sketch_symmetry;
 pub mod text;
+pub(crate) mod text_outlines;
 pub mod topology_pen;
