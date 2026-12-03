@@ -223,11 +223,19 @@ fill the window with the view under the pointer, and again to go back.
 
 ### Open a very big scene
 
+A big model file (an OBJ, STL, PLY, FBX and so on of 32 MB or more)
+imports behind a small window with a progress bar, which says what it is
+doing (reading the file, reading points and polygons, building the
+meshes) and how long it has taken. **Cancel** (or **Esc**) stops it and
+leaves your scene as it was. Smaller files import at once.
+
 A scene with thousands of items fills in over a few moments instead of
 holding the window still until every item is ready. Items that are not
-drawn yet show as boxes, and a line in the 3D view says **Loading: N items
-still to draw**. You can orbit, select and work while it counts down. The
-mesh you are editing is always drawn first.
+drawn yet show as boxes, and a line in the 3D view says **Loading: 40% ·
+N items still to draw**, with a thin bar under it. The percentage counts
+polygons, so one huge part weighs more than many small ones. You can
+orbit, select and work while it counts down. The mesh you are editing is
+always drawn first.
 
 If the line says **Graphics memory full: N items drawn as boxes** instead,
 the scene is larger than your graphics memory: the heaviest items stay

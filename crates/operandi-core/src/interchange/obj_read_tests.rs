@@ -2,6 +2,7 @@
 //! against the one-line-at-a-time reader it replaced (kept below as the
 //! reference): the same meshes, notes and first error, whatever the
 //! piece size.
+use super::import_steps::Steps;
 use super::obj_read::read_in_pieces;
 use super::{RawFace, RawMesh};
 use crate::Result;
@@ -20,7 +21,14 @@ fn same_as_line_by_line(text: &str) {
         let old = format!("{:?}", old.map(|m| format!("{m:?}")));
         for size in PIECE_SIZES {
             let mut notes = Vec::new();
-            let new = read_in_pieces(text.as_bytes(), "stem", groups, &mut notes, size);
+            let new = read_in_pieces(
+                text.as_bytes(),
+                "stem",
+                groups,
+                &mut notes,
+                size,
+                Steps::none(),
+            );
             let new = format!("{:?}", new.map(|m| format!("{m:?}")));
             assert_eq!(new, old, "groups={groups} piece={size} text:\n{text}");
             assert_eq!(notes, old_notes, "notes, groups={groups} piece={size}");
@@ -40,7 +48,7 @@ fn obj_pieces_read_broken_utf8_the_same() {
         let old = format!("{:?}", old.map(|m| format!("{m:?}")));
         for size in PIECE_SIZES {
             let mut notes = Vec::new();
-            let new = read_in_pieces(text, "stem", groups, &mut notes, size);
+            let new = read_in_pieces(text, "stem", groups, &mut notes, size, Steps::none());
             let new = format!("{:?}", new.map(|m| format!("{m:?}")));
             assert_eq!(new, old, "groups={groups} piece={size}");
             assert_eq!(notes, old_notes, "notes, groups={groups} piece={size}");

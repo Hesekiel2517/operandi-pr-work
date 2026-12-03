@@ -4,6 +4,7 @@
 
 pub(crate) mod about;
 pub(crate) mod app_environment;
+pub(crate) mod background_import;
 #[cfg(test)]
 pub(crate) mod bridge_recovery_save_tests;
 pub(crate) mod bug_report;

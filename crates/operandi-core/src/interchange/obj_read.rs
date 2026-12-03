@@ -18,6 +18,7 @@
 //! The result, and the first error by line, are exactly what reading the
 //! file line by line gives (`obj_read_tests.rs` checks both against the
 //! old one-line-at-a-time reader).
+use super::import_steps::{BUILDING_MESHES, READING_CONTENTS, Steps};
 use super::{RawFace, RawMesh};
 use crate::Result;
 use glam::{DVec2, DVec3};
@@ -29,16 +30,28 @@ use std::borrow::Cow;
 /// bookkeeping is noise.
 const PIECE_BYTES: usize = 4 << 20;
 
-pub(super) fn read(
+/// Reads an OBJ file's text, reporting each pass to `steps`
+/// (import_steps.rs).
+pub(super) fn read_watched(
     bytes: &[u8],
     stem: &str,
     groups_as_meshes: bool,
     notes: &mut Vec<String>,
+    steps: Steps,
 ) -> Result<Vec<RawMesh>> {
-    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES)
+    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES, steps)
 }
 
-/// [`read`], cutting the text into pieces of about `piece_bytes` (tests
+/// Where each pass starts within the "reading points and polygons" step
+/// (`READING_CONTENTS` to `BUILDING_MESHES`), timed on the import_steps.rs
+/// OBJ: checking and counting 9%, points 12%, polygons 40%, sorting them
+/// into meshes 39%.
+const PASS_COUNT: f32 = 0.;
+const PASS_POINTS: f32 = 0.09;
+const PASS_POLYGONS: f32 = 0.21;
+const PASS_SPLIT: f32 = 0.61;
+
+/// [`read_watched`], cutting the text into pieces of about `piece_bytes` (tests
 /// use tiny pieces so small files cross many piece borders).
 pub(super) fn read_in_pieces(
     bytes: &[u8],
@@ -46,7 +59,11 @@ pub(super) fn read_in_pieces(
     groups_as_meshes: bool,
     notes: &mut Vec<String>,
     piece_bytes: usize,
+    steps: Steps,
 ) -> Result<Vec<RawMesh>> {
+    let pass =
+        |share: f32, text: &str| steps.within(READING_CONTENTS, BUILDING_MESHES, share, text);
+    pass(PASS_COUNT, "Reading points and polygons")?;
     // Each piece is checked as UTF-8 and has its continuations joined on
     // its own core (one pass over a 4 GB file took seconds on one core).
     let texts: Vec<Cow<'_, str>> = cut_at_line_ends(bytes, piece_bytes)
@@ -59,7 +76,9 @@ pub(super) fn read_in_pieces(
     // objects; otherwise groups split only a file without any.
     let split_on_groups = groups_as_meshes || !counts.iter().any(|c| c.has_objects);
     let starts = piece_starts(&counts);
+    pass(PASS_POINTS, "Reading points")?;
     let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
+    pass(PASS_POLYGONS, "Reading polygons")?;
     let read: Vec<std::result::Result<Vec<RawFace>, LineError>> = pieces
         .par_iter()
         .zip(&starts)
@@ -80,6 +99,7 @@ pub(super) fn read_in_pieces(
     for mut piece in read.into_iter().map(|r| r.unwrap_or_default()) {
         faces.append(&mut piece);
     }
+    pass(PASS_SPLIT, "Sorting polygons into meshes")?;
     let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {

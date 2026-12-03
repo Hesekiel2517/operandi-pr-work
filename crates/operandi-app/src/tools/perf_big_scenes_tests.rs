@@ -119,6 +119,10 @@ fn import(a: &mut Operandi, path: &std::path::Path) {
             path.to_path_buf(),
             &usd_import_dialog::options(&values, None),
         );
+    } else if operandi_core::interchange::is_importable(path) {
+        // At once, not behind the progress window (background_import.rs):
+        // the probe times the import itself.
+        a.import_interchange(path.to_path_buf());
     } else {
         a.open(path.to_path_buf());
     }

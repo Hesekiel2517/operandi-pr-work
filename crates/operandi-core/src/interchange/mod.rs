@@ -33,6 +33,7 @@ mod gltf_write;
 #[cfg(test)]
 mod gltf_write_tests;
 mod iges;
+mod import_steps;
 mod lwo;
 #[cfg(test)]
 mod lwo_tests;
@@ -395,8 +396,19 @@ pub fn import(path: &Path) -> Result<Imported> {
     import_with(path, &UsdImportOptions::default())
 }
 
+pub use import_steps::{CANCELED, Steps};
+
 /// [`import`], with `usd` as a USD file's import options.
 pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
+    import_watched(path, usd, Steps::none())
+}
+
+/// [`import_with`], reporting its progress to `steps` and stopping when
+/// they say the person canceled (import_steps.rs). USD files and file
+/// types a kit adds report only that they started.
+pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
+    use import_steps::{BUILDING_MESHES, READING_CONTENTS, READING_FILE};
+    steps.at(READING_FILE, "Reading the file")?;
     if is_usd(path) {
         let importer = USD_IMPORTER
             .get()
@@ -417,7 +429,13 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
     {
         return imported;
     }
-    let bytes = operandi_files::read_whole(path, MAX_IMPORT_BYTES)?;
+    let bytes = operandi_files::read_whole_with(path, MAX_IMPORT_BYTES, &mut |read, size| {
+        let done = read as f32 / size.max(1) as f32;
+        steps
+            .within(READING_FILE, READING_CONTENTS, done, "Reading the file")
+            .is_ok()
+    })?;
+    steps.at(READING_CONTENTS, "Reading points and polygons")?;
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -442,7 +460,13 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
     };
     let meshes = match ext.as_str() {
         "obj" => scaled(
-            obj_read::read(&bytes, &stem, options.obj_groups_as_meshes, &mut notes)?,
+            obj_read::read_watched(
+                &bytes,
+                &stem,
+                options.obj_groups_as_meshes,
+                &mut notes,
+                steps,
+            )?,
             options.obj_import_units,
         ),
         "stl" => scaled(
@@ -495,7 +519,11 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
         }
         _ => return Err(format!("Operandi can't import .{ext} files")),
     };
-    let scene = scene_from(meshes, &mut notes)?;
+    // The file's bytes aren't needed any more: give their memory back
+    // before the meshes are built (a 4 GB scan's text beside its meshes).
+    drop(bytes);
+    steps.at(BUILDING_MESHES, "Building the meshes")?;
+    let scene = scene_from(meshes, &mut notes, steps)?;
     Ok(Imported { scene, notes })
 }
 
@@ -994,11 +1022,19 @@ pub(crate) struct RawMesh {
     pub materials: BTreeMap<String, crate::Material>,
 }
 
-/// Build the new scene. Each non-empty raw mesh becomes one item.
-fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>) -> Result<Scene> {
+/// Build the new scene. Each non-empty raw mesh becomes one item; each
+/// one built is reported to `steps` by its share of the polygons.
+fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Result<Scene> {
+    use import_steps::{BUILDING_MESHES, CHECKING};
+    let total = meshes.iter().map(|m| m.faces.len()).sum::<usize>().max(1);
+    let mut built = 0;
     let mut scene = Scene::default();
     let mut first = None;
     for mut raw in meshes {
+        built += raw.faces.len();
+        if steps.canceled() {
+            return Err(CANCELED.into());
+        }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
         let Some(mesh) = build_mesh(raw, notes)? else {
@@ -1011,7 +1047,10 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>) -> Result<Scene> {
         }
         item.mesh = mesh.into();
         first.get_or_insert(item.id);
+        let done = built as f32 / total as f32;
+        steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
+    steps.at(CHECKING, "Checking the scene")?;
     if scene.items.is_empty() {
         return Err("The file has no polygons to import; current document preserved".into());
     }

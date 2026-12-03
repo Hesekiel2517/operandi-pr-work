@@ -640,6 +640,34 @@ impl crate::Operandi {
                 color,
             );
         }
+        self.draw_fill_bar(painter, r);
+    }
+
+    /// While a big scene fills in (gpu_memory.rs `Fill`), a thin bar under
+    /// its "Loading" line shows how much of the view is built, so a just
+    /// opened file never looks stuck.
+    fn draw_fill_bar(&self, painter: &Painter, r: Rect) {
+        /// The bar's size and its gap from the view's lower right corner,
+        /// in points: as wide as a typical "Loading" line, under it.
+        const WIDTH: f32 = 180.;
+        const HEIGHT: f32 = 3.;
+        const MARGIN: f32 = 10.;
+        const BELOW_TEXT: f32 = 6.;
+        let Some(filled) = self.gpu_memory.fill.filled() else {
+            return;
+        };
+        let right = r.right() - MARGIN;
+        let top = r.bottom() - BELOW_TEXT;
+        let track = Rect::from_min_max(
+            egui::pos2(right - WIDTH, top),
+            egui::pos2(right, top + HEIGHT),
+        );
+        painter.rect_filled(track, 1., crate::theme::field());
+        let done = Rect::from_min_max(
+            track.min,
+            egui::pos2(track.left() + WIDTH * filled, track.bottom()),
+        );
+        painter.rect_filled(done, 1., crate::theme::text());
     }
 
     /// Preferences > Defaults > Tool Settings.
