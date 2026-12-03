@@ -619,6 +619,44 @@ fn fill_shapes(points: Vec<Pos2>, color: Color32, stroke: Stroke) -> Vec<egui::S
         .collect()
 }
 
+/// Paint a glyph's world-space `marks` in `color` (lines with `stroke`),
+/// as `draw_locators` does for cameras, lights and locators.
+fn paint_marks(
+    painter: &egui::Painter,
+    projector: &crate::camera::Projector,
+    marks: Vec<Mark>,
+    color: Color32,
+    stroke: Stroke,
+) {
+    let project = |a: DVec3, b: DVec3| match (projector.project(a), projector.project(b)) {
+        (Some((a, _)), Some((b, _))) => Some([a, b]),
+        _ => None,
+    };
+    for mark in marks {
+        match mark {
+            Mark::Line([a, b]) => {
+                if let Some(seg) = project(a, b) {
+                    painter.line_segment(seg, stroke);
+                }
+            }
+            Mark::Dotted([a, b]) => {
+                if let Some(seg) = project(a, b) {
+                    painter.extend(egui::Shape::dashed_line(&seg, stroke, 3.0, 3.0));
+                }
+            }
+            Mark::Fill(points) => {
+                let points: Option<Vec<Pos2>> = points
+                    .into_iter()
+                    .map(|p| projector.project(p).map(|p| p.0))
+                    .collect();
+                if let Some(points) = points {
+                    painter.extend(fill_shapes(points, color, stroke));
+                }
+            }
+        }
+    }
+}
+
 /// The camera glyph (CL-13): a movie-camera body with two reels and a lens
 /// on the −Z side, `size` metres long (the caller keeps it a constant size
 /// on screen). Selected: dotted frustum lines from the lens out to the film
@@ -1120,46 +1158,8 @@ impl Operandi {
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
-            if let Some(settings) = item.texture_locator() {
-                if self.brush_hides_locators() {
-                    continue;
-                }
-                let selected = scene.selection.item == Some(item.id);
-                // Show Texture Locators (Viewport Properties > Visibility)
-                // draws every one.
-                if !selected && !shown_locators.contains(&item.id) && !drawing.texture_locators {
-                    continue;
-                }
-                // In the space the render places it (World Coordinates off:
-                // through its surface item, PD-Q07).
-                let Some(world) = self.locator_render_matrix(item.id) else {
-                    continue;
-                };
-                // Planar spec: the selected-item colour when the locator or
-                // its layer is selected; Show Texture Locators alone keeps
-                // the locator colour.
-                let color = if selected || shown_locators.contains(&item.id) {
-                    theme::viewport::selection()
-                } else {
-                    theme::viewport::locator()
-                };
-                let stroke = Stroke::new(1.0f32, color);
-                for mark in texture_locator_marks(world, settings) {
-                    let (seg, dotted) = match mark {
-                        Mark::Line(seg) => (seg, false),
-                        Mark::Dotted(seg) => (seg, true),
-                        Mark::Fill(_) => continue,
-                    };
-                    if let (Some((a, _)), Some((b, _))) =
-                        (projector.project(seg[0]), projector.project(seg[1]))
-                    {
-                        if dotted {
-                            painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 3.0, 3.0));
-                        } else {
-                            painter.line_segment([a, b], stroke);
-                        }
-                    }
-                }
+            if item.texture_locator().is_some() {
+                self.draw_texture_locator(painter, &projector, item, &shown_locators);
                 continue;
             }
             // KIT-1: an item whose kit is missing draws as its bounding
@@ -1285,31 +1285,61 @@ impl Operandi {
                     color
                 };
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
-            let project = |a: DVec3, b: DVec3| match (projector.project(a), projector.project(b)) {
-                (Some((a, _)), Some((b, _))) => Some([a, b]),
-                _ => None,
+            paint_marks(painter, &projector, marks, color, stroke);
+        }
+    }
+
+    /// One Texture Locator's gizmo, from `draw_locators`: drawn when
+    /// selected, when a selected Shading layer uses it (`shown`), or with
+    /// Show Texture Locators on.
+    fn draw_texture_locator(
+        &self,
+        painter: &egui::Painter,
+        projector: &crate::camera::Projector,
+        item: &operandi_core::Item,
+        shown_locators: &[u64],
+    ) {
+        let Some(settings) = item.texture_locator() else {
+            return;
+        };
+        let scene = &self.editor.scene;
+        let drawing = &self.display.settings.drawing;
+        if self.brush_hides_locators() {
+            return;
+        }
+        let selected = scene.selection.item == Some(item.id);
+        // Show Texture Locators (Viewport Properties > Visibility)
+        // draws every one.
+        if !selected && !shown_locators.contains(&item.id) && !drawing.texture_locators {
+            return;
+        }
+        // In the space the render places it (World Coordinates off:
+        // through its surface item, PD-Q07).
+        let Some(world) = self.locator_render_matrix(item.id) else {
+            return;
+        };
+        // Planar spec: the selected-item colour when the locator or
+        // its layer is selected; Show Texture Locators alone keeps
+        // the locator colour.
+        let color = if selected || shown_locators.contains(&item.id) {
+            theme::viewport::selection()
+        } else {
+            theme::viewport::locator()
+        };
+        let stroke = Stroke::new(1.0f32, color);
+        for mark in texture_locator_marks(world, settings) {
+            let (seg, dotted) = match mark {
+                Mark::Line(seg) => (seg, false),
+                Mark::Dotted(seg) => (seg, true),
+                Mark::Fill(_) => continue,
             };
-            for mark in marks {
-                match mark {
-                    Mark::Line([a, b]) => {
-                        if let Some(seg) = project(a, b) {
-                            painter.line_segment(seg, stroke);
-                        }
-                    }
-                    Mark::Dotted([a, b]) => {
-                        if let Some(seg) = project(a, b) {
-                            painter.extend(egui::Shape::dashed_line(&seg, stroke, 3.0, 3.0));
-                        }
-                    }
-                    Mark::Fill(points) => {
-                        let points: Option<Vec<Pos2>> = points
-                            .into_iter()
-                            .map(|p| projector.project(p).map(|p| p.0))
-                            .collect();
-                        if let Some(points) = points {
-                            painter.extend(fill_shapes(points, color, stroke));
-                        }
-                    }
+            if let (Some((a, _)), Some((b, _))) =
+                (projector.project(seg[0]), projector.project(seg[1]))
+            {
+                if dotted {
+                    painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 3.0, 3.0));
+                } else {
+                    painter.line_segment([a, b], stroke);
                 }
             }
         }
