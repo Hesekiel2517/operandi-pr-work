@@ -180,10 +180,8 @@
 234 crates/operandi-core/src/materialx/tree.rs build
 282 crates/operandi-core/src/materialx/tree.rs node
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
-156 crates/operandi-core/src/meshblend/commands.rs meshblend
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
-727 crates/operandi-core/src/meshblend/strips.rs build_with
 172 crates/operandi-core/src/meshops/generator_ops.rs transfer_vertex_map
 203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
 182 crates/operandi-core/src/meshops/mesh_stack_builtin.rs builtin

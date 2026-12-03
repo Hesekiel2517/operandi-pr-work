@@ -190,46 +190,7 @@ impl Editor {
                 }
                 Ok(())
             }),
-            MeshBlendCommand::Strip {
-                blend,
-                id,
-                enabled,
-                width,
-                profile,
-                clear,
-            } => self.meshblend_edit(blend, "MeshBlend Strip", |_, _, r| {
-                if id.trim().is_empty() {
-                    return Err("Name the strip by its id, like 3-7-0".into());
-                }
-                if clear {
-                    r.strips.retain(|o| o.id != id);
-                    return Ok(());
-                }
-                let o = match r.strips.iter().position(|o| o.id == id) {
-                    Some(i) => &mut r.strips[i],
-                    None => {
-                        r.strips.push(super::recipe::StripOverride {
-                            id: id.clone(),
-                            enabled: true,
-                            width: None,
-                            profile: None,
-                        });
-                        r.strips.last_mut().expect("just pushed")
-                    }
-                };
-                if let Some(v) = enabled {
-                    o.enabled = v;
-                }
-                if let Some(v) = width {
-                    o.width = Some(v);
-                }
-                if let Some(v) = profile {
-                    o.profile = Some(v);
-                }
-                // Keep the list in id order so saved files repeat.
-                r.strips.sort_by(|a, b| a.id.cmp(&b.id));
-                Ok(())
-            }),
+            cmd @ MeshBlendCommand::Strip { .. } => self.meshblend_strip(cmd),
             MeshBlendCommand::Convert { blend, duplicate } => {
                 let id = self.blend_item(blend)?;
                 let top = self
@@ -242,6 +203,55 @@ impl Editor {
                 self.meshop_freeze(OpRef { item: id, op: top }, duplicate)
             }
         }
+    }
+
+    /// `meshblend.strip`: one strip's own settings (SB-36), as one undo
+    /// step. Takes only [`MeshBlendCommand::Strip`].
+    fn meshblend_strip(&mut self, cmd: MeshBlendCommand) -> Result<()> {
+        let MeshBlendCommand::Strip {
+            blend,
+            id,
+            enabled,
+            width,
+            profile,
+            clear,
+        } = cmd
+        else {
+            return Err("meshblend_strip takes a Strip command".into());
+        };
+        self.meshblend_edit(blend, "MeshBlend Strip", |_, _, r| {
+            if id.trim().is_empty() {
+                return Err("Name the strip by its id, like 3-7-0".into());
+            }
+            if clear {
+                r.strips.retain(|o| o.id != id);
+                return Ok(());
+            }
+            let o = match r.strips.iter().position(|o| o.id == id) {
+                Some(i) => &mut r.strips[i],
+                None => {
+                    r.strips.push(super::recipe::StripOverride {
+                        id: id.clone(),
+                        enabled: true,
+                        width: None,
+                        profile: None,
+                    });
+                    r.strips.last_mut().expect("just pushed")
+                }
+            };
+            if let Some(v) = enabled {
+                o.enabled = v;
+            }
+            if let Some(v) = width {
+                o.width = Some(v);
+            }
+            if let Some(v) = profile {
+                o.profile = Some(v);
+            }
+            // Keep the list in id order so saved files repeat.
+            r.strips.sort_by(|a, b| a.id.cmp(&b.id));
+            Ok(())
+        })
     }
 
     /// The MeshBlend Item named by `blend`, or the selected one.
