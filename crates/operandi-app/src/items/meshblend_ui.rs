@@ -14,10 +14,12 @@
 use crate::form::{Unit, rows};
 use crate::items::meshblend_strip_pick::StripPick;
 use crate::tree_list::ClickHow;
-use crate::unavailable::Gate;
+use crate::unavailable::{self, Gate};
 use eframe::egui::Ui;
 use operandi_core::Command;
 use operandi_core::mesh_stack::OpStatus;
+use operandi_core::meshblend::recipe::StripOverride;
+use operandi_core::meshblend::strips::StripInfo;
 use operandi_core::meshblend::{MeshBlendCommand as C, Role, recipe_of};
 use operandi_core::scene::Item;
 
@@ -259,15 +261,6 @@ fn strip_section(
                 pick.picking = !pick.picking;
             }
             let order: Vec<String> = strips.iter().map(|s| s.id.clone()).collect();
-            // A-7: an edit of a selected strip applies to every selected
-            // strip (one undo step: the caller folds the commands).
-            let targets = |id: &str, pick: &StripPick| -> Vec<String> {
-                if pick.is_selected(id) {
-                    pick.selected.clone()
-                } else {
-                    vec![id.to_string()]
-                }
-            };
             for s in &strips {
                 let over = recipe.strips.iter().find(|o| o.id == s.id);
                 let on = over.is_some_and(|o| o.enabled);
@@ -319,44 +312,213 @@ fn strip_section(
                     "Tick Override Defaults to give this strip its own settings",
                 );
                 ui.gated_ui(why, |ui| {
-                    let mut w = over.and_then(|o| o.width).unwrap_or(recipe.strip_width);
-                    let r = rows::number_d(
-                        ui,
-                        "Width",
-                        &mut w,
-                        recipe.strip_width,
-                        Unit::Distance,
-                        0.0..=1e9,
-                        "This strip's Strip Width; with several strips selected, all of them \
-                         (meshblend.strip width)",
-                    );
-                    *dragged |= r.dragged();
-                    if r.changed() {
-                        for id in targets(&s.id, pick) {
-                            out.push(strip(blend, &id, Some(true), Some(w), None));
-                        }
-                    }
-                    let mut p = over.and_then(|o| o.profile).unwrap_or(recipe.strip_profile) * 100.;
-                    let r = rows::number_d(
-                        ui,
-                        "Profile",
-                        &mut p,
-                        recipe.strip_profile * 100.,
-                        Unit::Percent,
-                        0.0..=200.0,
-                        "This strip's Strip Profile: 0 % chamfer, 100 % round; with several \
-                         strips selected, all of them (meshblend.strip profile)",
-                    );
-                    *dragged |= r.dragged();
-                    if r.changed() {
-                        for id in targets(&s.id, pick) {
-                            out.push(strip(blend, &id, Some(true), None, Some(p / 100.)));
-                        }
-                    }
+                    let edit = StripEdit {
+                        blend,
+                        recipe,
+                        targets: targets(&s.id, pick),
+                    };
+                    strip_fields(ui, &edit, s, over, out, dragged);
                 });
             }
         });
     }
+}
+
+/// A-7: an edit of a selected strip applies to every selected strip (one
+/// undo step: the caller folds the commands).
+fn targets(id: &str, pick: &StripPick) -> Vec<String> {
+    if pick.is_selected(id) {
+        pick.selected.clone()
+    } else {
+        vec![id.to_string()]
+    }
+}
+
+/// Where one strip row's edits go: the MeshBlend Item, its recipe (for
+/// the defaults) and the strips an edit applies to (A-7).
+struct StripEdit<'a> {
+    blend: Option<u64>,
+    recipe: &'a operandi_core::meshblend::Recipe,
+    targets: Vec<String>,
+}
+
+impl StripEdit<'_> {
+    /// One `meshblend.strip` per target strip, each with `fill`'s values.
+    fn send(&self, out: &mut Vec<Command>, fill: impl Fn(&mut StripArgs)) {
+        for id in &self.targets {
+            let mut a = StripArgs {
+                enabled: Some(true),
+                ..StripArgs::default()
+            };
+            fill(&mut a);
+            out.push(Command::MeshBlend(C::Strip {
+                blend: self.blend,
+                id: id.clone(),
+                enabled: a.enabled,
+                width: a.width,
+                profile: a.profile,
+                taper: a.taper,
+                start_width: a.start_width,
+                end_width: a.end_width,
+                clear: false,
+            }));
+        }
+    }
+}
+
+/// The values one `meshblend.strip` sets (`None` leaves one as it is).
+#[derive(Default)]
+struct StripArgs {
+    enabled: Option<bool>,
+    width: Option<f64>,
+    profile: Option<f64>,
+    taper: Option<bool>,
+    start_width: Option<f64>,
+    end_width: Option<f64>,
+}
+
+/// One strip's own settings, shown while Override Defaults is on (SB-36):
+/// Width, or with Taper on a Start Width and End Width (#115 B-1..B-6),
+/// and Profile. Each greyed control stays in place and says why (UIC-92,
+/// UIC-117).
+fn strip_fields(
+    ui: &mut Ui,
+    edit: &StripEdit,
+    s: &StripInfo,
+    over: Option<&StripOverride>,
+    out: &mut Vec<Command>,
+    dragged: &mut bool,
+) {
+    let recipe = edit.recipe;
+    let width = over.and_then(|o| o.width).unwrap_or(recipe.strip_width);
+    let ring = s.start.is_none();
+    let taper = over
+        .and_then(|o| o.taper_widths(recipe.strip_width))
+        .filter(|_| !ring);
+    // B-6: a ring has no ends to taper between.
+    ui.gated_ui(unavailable::unless(!ring, RING), |ui| {
+        let mut on = taper.is_some();
+        if rows::check_d(
+            ui,
+            "Taper",
+            &mut on,
+            false,
+            "Let this strip's width change evenly from Start Width at its Start end (marked \
+             in the viewport while selected) to End Width at the other; with several strips \
+             selected, all of them (meshblend.strip taper)",
+        )
+        .changed()
+        {
+            edit.send(out, |a| a.taper = Some(on));
+        }
+    });
+    // B-3: while tapered, Start and End Width set the width instead.
+    ui.gated_ui(
+        unavailable::unless(
+            taper.is_none(),
+            "Taper is on: Start Width and End Width set this strip's width",
+        ),
+        |ui| {
+            let mut w = width;
+            let r = rows::number_d(
+                ui,
+                "Width",
+                &mut w,
+                recipe.strip_width,
+                Unit::Distance,
+                0.0..=1e9,
+                "This strip's Strip Width; with several strips selected, all of them \
+                 (meshblend.strip width)",
+            );
+            *dragged |= r.dragged();
+            if r.changed() {
+                edit.send(out, |a| a.width = Some(w));
+            }
+        },
+    );
+    taper_fields(ui, edit, taper, ring, width, out, dragged);
+    let mut p = over.and_then(|o| o.profile).unwrap_or(recipe.strip_profile) * 100.;
+    let r = rows::number_d(
+        ui,
+        "Profile",
+        &mut p,
+        recipe.strip_profile * 100.,
+        Unit::Percent,
+        0.0..=200.0,
+        "This strip's Strip Profile: 0 % chamfer, 100 % round; with several \
+         strips selected, all of them (meshblend.strip profile)",
+    );
+    *dragged |= r.dragged();
+    if r.changed() {
+        edit.send(out, |a| a.profile = Some(p / 100.));
+    }
+}
+
+/// Why a ring's Taper is greyed (#115 B-6).
+const RING: &str = "This strip is a closed loop, so it has no start or end";
+
+/// Start Width, End Width and Swap Widths: greyed in place until Taper is
+/// ticked (#115 B-2, UIC-92, UIC-117). `taper` is the strip's (Start, End)
+/// while tapered; otherwise both show `width`.
+fn taper_fields(
+    ui: &mut Ui,
+    edit: &StripEdit,
+    taper: Option<(f64, f64)>,
+    ring: bool,
+    width: f64,
+    out: &mut Vec<Command>,
+    dragged: &mut bool,
+) {
+    let why = if ring {
+        Some(RING)
+    } else {
+        unavailable::unless(taper.is_some(), "Tick Taper to use these")
+    };
+    let (start, end) = taper.unwrap_or((width, width));
+    ui.gated_ui(why, |ui| {
+        let mut v = start;
+        let r = rows::number_d(
+            ui,
+            "Start Width",
+            &mut v,
+            width,
+            Unit::Distance,
+            0.0..=1e9,
+            "The strip's width at its Start end, marked in the viewport while the strip is \
+             selected; with several strips selected, all of them (meshblend.strip startWidth)",
+        );
+        *dragged |= r.dragged();
+        if r.changed() {
+            edit.send(out, |a| a.start_width = Some(v));
+        }
+        let mut v = end;
+        let r = rows::number_d(
+            ui,
+            "End Width",
+            &mut v,
+            width,
+            Unit::Distance,
+            0.0..=1e9,
+            "The strip's width at its other end; with several strips selected, all of them \
+             (meshblend.strip endWidth)",
+        );
+        *dragged |= r.dragged();
+        if r.changed() {
+            edit.send(out, |a| a.end_width = Some(v));
+        }
+        if rows::button(ui, "Swap Widths")
+            .on_hover_text(
+                "Swap Start Width and End Width, so the strip tapers the other way \
+                 (meshblend.strip startWidth / endWidth)",
+            )
+            .clicked()
+        {
+            edit.send(out, |a| {
+                a.start_width = Some(end);
+                a.end_width = Some(start);
+            });
+        }
+    });
 }
 
 fn strip(
@@ -372,6 +534,9 @@ fn strip(
         enabled,
         width,
         profile,
+        taper: None,
+        start_width: None,
+        end_width: None,
         clear: false,
     })
 }

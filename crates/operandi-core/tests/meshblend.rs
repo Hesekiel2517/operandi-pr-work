@@ -538,6 +538,48 @@ fn a_strip_override_is_one_undo_step_and_saves() {
     assert_eq!(recipe(&e, blend), before);
 }
 
+/// #115 B-4, B-9, B-10: `meshblend.strip taper:true` fills Start and End
+/// Width with the strip's current width, saves, and is one undo step; a
+/// file written before tapers (no taper fields) loads unchanged.
+#[test]
+fn a_strip_taper_starts_at_the_current_width_and_saves() {
+    let (mut e, a, b, blend) = two_boxes();
+    let id = format!("{a}-{b}-0");
+    let set = |e: &mut Editor, args: serde_json::Value| {
+        operandi_core::command_exec::run(e, "meshblend.strip", args.as_object().unwrap()).unwrap();
+    };
+    set(&mut e, serde_json::json!({"id": id, "width": 0.15}));
+    let before = recipe(&e, blend);
+    set(&mut e, serde_json::json!({"id": id, "taper": true}));
+    let r = recipe(&e, blend);
+    assert!(r.strips[0].taper);
+    assert_eq!(
+        (r.strips[0].start_width, r.strips[0].end_width),
+        (Some(0.15), Some(0.15))
+    );
+    set(&mut e, serde_json::json!({"id": id, "endWidth": 0.3}));
+    assert_eq!(recipe(&e, blend).strips[0].end_width, Some(0.3));
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(recipe(&e, blend), before);
+    // Out of range is refused.
+    let bad = serde_json::json!({"id": id, "startWidth": -1.0});
+    assert!(
+        operandi_core::command_exec::run(&mut e, "meshblend.strip", bad.as_object().unwrap())
+            .is_err()
+    );
+    // An override saved before tapers existed.
+    let old: operandi_core::meshblend::recipe::StripOverride =
+        serde_json::from_value(serde_json::json!({"id": "1-2-0", "width": 0.1})).unwrap();
+    assert!(!old.taper);
+    assert_eq!(old.taper_widths(0.2), None);
+    // An untapered override saves no taper fields, so files repeat.
+    let text = serde_json::to_string(&old).unwrap();
+    assert!(!text.contains("taper") && !text.contains("Width"), "{text}");
+}
+
 /// #114: the app turns a picked result polygon into a strip through the
 /// op's last run. Every polygon of the result has an entry, strip polygons
 /// name a listed strip, and the two boxes' one strip is named.
