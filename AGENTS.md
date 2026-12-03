@@ -236,6 +236,13 @@ debug builds.
 - Each tool category has its own lifecycle (activate, drag, handles, live
   properties, drop, cancel, undo). Reuse shared services where the semantics
   match; keep tool-specific code local.
+- **Keep the door open for scene meaning** (the maintainer, 2026-12-03):
+  every change is a command whose result depends only on the scene and its
+  recorded arguments; item ids are never reused; new polygons keep their
+  source's material and part tags; new saved data is optional and
+  versioned; core runs headless on a copy of the scene. Check your work
+  against "Keep the door open for scene meaning" in
+  [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md) before calling it done.
 - Previews, committed edits, undo/redo and save/reopen must agree. Cancel and
   errors leave the scene as it was.
 - Buttons, menus, shortcuts and commands go through the same operations.
