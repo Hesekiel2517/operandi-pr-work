@@ -4026,7 +4026,7 @@ impl eframe::App for Operandi {
         }
         self.remember_action_context();
         self.settle_topology_pen();
-        self.keep_awake_while_rendering();
+        self.apply_render_preferences();
         let dropped: Vec<_> = ctx.input(|i| {
             i.raw
                 .dropped_files

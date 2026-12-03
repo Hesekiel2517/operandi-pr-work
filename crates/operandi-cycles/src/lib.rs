@@ -13,6 +13,7 @@ use operandi_core::Result;
 pub mod kit_outputs;
 pub mod kit_renderer;
 mod outputs;
+pub mod render_device;
 pub mod snapshot;
 mod surface_export;
 use operandi_core::camera_light::{
@@ -2076,7 +2077,9 @@ pub struct Settings {
     pub world: Vec<EnvironmentLayer>,
     pub base_color: [f32; 3],
     pub roughness: f32,
-    /// Render on the GPU (Metal on macOS) when there is one.
+    /// May render on a graphics card (Metal on macOS). Which one, or the
+    /// CPU, follows the user's choice (`render_device`); false keeps this
+    /// render on the CPU whatever the choice.
     pub gpu: bool,
     /// Clean up the remaining noise with OpenImageDenoise.
     pub denoise: bool,
@@ -3802,7 +3805,9 @@ mod abi {
     /// v26 (material values): OcSurface.values, OcSettings.value_*.
     /// v27 (Cycles built-in outputs): OcMesh names and segment colour,
     /// the manifest callback, the UV / Segment / cryptomatte passes.
-    pub const OC_ABI_VERSION: u32 = 30;
+    /// v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO /
+    /// GPU, and Auto picks the best graphics card, not the first.
+    pub const OC_ABI_VERSION: u32 = 31;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4991,7 +4996,7 @@ mod ffi {
             environment_fog_color: super::environment_fog_color(&s.world),
             base_color: s.base_color,
             roughness: s.roughness,
-            use_gpu: s.gpu as u32,
+            use_gpu: crate::render_device::device_choice().ffi_code(s.gpu),
             denoise: s.denoise as u32,
             resource_path: resources.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
             camera_orthographic: s.view.orthographic.is_some() as u32,

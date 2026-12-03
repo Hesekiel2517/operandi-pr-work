@@ -121,6 +121,32 @@ On Windows Operandi reads the device directly, so the 3D mouse maker's own
 settings app doesn't change how the view moves in Operandi. Use this page
 instead.
 
+## Render Device
+
+On the **Rendering** page, under **Final Rendering**. **Render Device**
+picks what Cycles renders on: final renders, the Preview and material
+thumbnails alike. It is a preference rather than a render setting
+because it belongs to your computer, not the scene.
+
+- **Automatic** (the default): the best graphics card in the computer.
+  A graphics card built into the processor is skipped, because it is
+  often slower than the processor itself. With no other card, Cycles
+  uses the CPU.
+- **CPU**: always the processor. Pick this when your graphics card turns
+  out slower than your CPU, or when it runs out of memory on big scenes.
+- **Graphics Card**: the best graphics card, built-in ones included.
+  With no graphics card at all, Cycles still uses the CPU.
+
+"Best" means a card of its own before a built-in one, then an NVIDIA RTX
+card, then the card with the most processing units. On a Mac there is
+only one graphics card, so **Automatic** and **Graphics Card** both use
+it.
+
+If a graphics card fails partway (a driver too old, not enough memory),
+Cycles finishes on the CPU and stays there until you restart Operandi.
+The Render window's **Device** statistics show what rendered each
+picture.
+
 ## Renderer Libraries
 
 On the **Rendering** page. Some renderer kits connect software you
