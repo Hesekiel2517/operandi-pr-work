@@ -216,18 +216,20 @@ mod edge_bevel_bend;
 mod edge_bevel_cap_edges;
 #[path = "edge_bevel_cap_point.rs"]
 mod edge_bevel_cap_point;
+#[path = "edge_bevel_chain_bends.rs"]
+mod edge_bevel_chain_bends;
 #[path = "edge_bevel_corner_data.rs"]
 mod edge_bevel_corner_data;
 #[path = "edge_bevel_corner_pattern.rs"]
 mod edge_bevel_corner_pattern;
-#[path = "edge_bevel_even_width.rs"]
-mod edge_bevel_even_width;
 #[path = "edge_bevel_folds.rs"]
 mod edge_bevel_folds;
 #[path = "edge_bevel_hole.rs"]
 mod edge_bevel_hole;
 #[path = "edge_bevel_inner_corner.rs"]
 mod edge_bevel_inner_corner;
+#[path = "edge_bevel_inset_diagonals.rs"]
+mod edge_bevel_inset_diagonals;
 #[path = "edge_bevel_l_shape.rs"]
 mod edge_bevel_l_shape;
 #[cfg(operandi_specs)]
