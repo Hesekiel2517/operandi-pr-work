@@ -240,6 +240,13 @@ pub struct ItemGeometry {
     pub indices: Vec<u32>,
     /// The wireframe, every polygon's sides in the plain color.
     pub edges: Vec<EdgeVertex>,
+    /// A giant mesh's wireframe (`per_stroke`) as one record per stroke,
+    /// each its first corner (`end` and `side` unused): the graphics card
+    /// draws each as six corners (gpu.rs `StrokePipelines`). Six stored
+    /// corners a stroke didn't fit: 31 GB for a 48M-triangle scan
+    /// (2026-12-03). `edges` and `edge_ranges` are then empty, so an edit
+    /// builds the item again instead of patching it.
+    pub strokes: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
     pub highlight: Vec<EdgeVertex>,
     /// Per cage polygon, its block in `highlight` (empty when it isn't
@@ -300,7 +307,8 @@ impl ItemGeometry {
             + self.highlight_ranges.capacity();
         (self.fill.capacity() * size_of::<WorldVertex>()
             + self.indices.capacity() * size_of::<u32>()
-            + (self.edges.capacity() + self.highlight.capacity()) * size_of::<EdgeVertex>()
+            + (self.edges.capacity() + self.strokes.capacity() + self.highlight.capacity())
+                * size_of::<EdgeVertex>()
             + ranges * size_of::<std::ops::Range<usize>>()) as u64
     }
 
@@ -311,6 +319,7 @@ impl ItemGeometry {
         self.fill.shrink_to_fit();
         self.indices.shrink_to_fit();
         self.edges.shrink_to_fit();
+        self.strokes.shrink_to_fit();
         self.highlight.shrink_to_fit();
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
@@ -380,6 +389,36 @@ impl ItemGeometry {
 
 /// Corners stored for one edge stroke (two triangles).
 pub const STROKE_CORNERS: usize = 6;
+/// From this many polygons a mesh nobody is editing keeps its wire as one
+/// record per stroke (`ItemGeometry::strokes`): six stored corners would
+/// take over 2.5 GB, on the card and off it. Meshes this heavy are built
+/// once and drawn many times; a 4.8M-triangle scan's corners took 3.1 GB.
+pub const PER_STROKE_POLYGONS: usize = 4_000_000;
+/// From this many polygons the wire is one record per stroke even while
+/// the mesh is edited (each edit then builds it again): six corners a
+/// stroke would take 12 GB or more, more than many machines have, and
+/// switching to a component mode would run them out of memory.
+pub const PER_STROKE_ALWAYS_POLYGONS: usize = 16_000_000;
+/// Polygons per parallel run when the wire is kept per stroke
+/// (`build_in_parallel`): each run's six-corner strokes (about 300 bytes
+/// a polygon) live only until the run is cut down.
+const PER_STROKE_RUN: usize = 65_536;
+
+/// Does a mesh of `polygons` keep its wire one record per stroke
+/// (`PER_STROKE_POLYGONS`)? `patchable`: it is being edited.
+fn per_stroke(polygons: usize, patchable: bool) -> bool {
+    if let Some(from) = PER_STROKE_FROM.with(std::cell::Cell::get) {
+        return polygons >= from;
+    }
+    !reference_drawing()
+        && (polygons >= PER_STROKE_ALWAYS_POLYGONS
+            || (polygons >= PER_STROKE_POLYGONS && !patchable))
+}
+
+/// One record per stroke: the first of each stroke's six corners.
+fn one_record_per_stroke(corners: &[EdgeVertex]) -> Vec<EdgeVertex> {
+    corners.iter().step_by(STROKE_CORNERS).copied().collect()
+}
 /// Strokes in one wire cluster (`WireCull`): few enough that a cluster is
 /// a small part of a mesh, many enough that a 486k-quad mesh's two
 /// thousand clusters are read in a fraction of a millisecond a frame.
@@ -418,15 +457,16 @@ pub struct WireCluster {
     pub features_end: u32,
 }
 impl WireCull {
-    /// The clusters of `edges` (six corners a stroke).
-    fn of(edges: &[EdgeVertex]) -> Option<Self> {
-        if edges.is_empty() || !edges.len().is_multiple_of(STROKE_CORNERS) {
+    /// The clusters of `edges`, `step` records a stroke: six corners
+    /// (`edges`), or one (`strokes`).
+    fn of(edges: &[EdgeVertex], step: usize) -> Option<Self> {
+        if edges.is_empty() || !edges.len().is_multiple_of(step) {
             return None;
         }
         let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let mut out = Self::default();
-        for (c, cluster) in edges.chunks(WIRE_CLUSTER * STROKE_CORNERS).enumerate() {
-            let strokes = || cluster.iter().step_by(STROKE_CORNERS);
+        for (c, cluster) in edges.chunks(WIRE_CLUSTER * step).enumerate() {
+            let strokes = || cluster.iter().step_by(step);
             let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
             let (lo, hi) = ends().fold(
                 (
@@ -2744,6 +2784,13 @@ impl Resident {
         } else {
             key
         };
+        // A big mesh nobody is editing: its fill by corner numbers. One
+        // being edited (or just edited: `edited` builds it to be patched)
+        // keeps plain triangles.
+        let patchable = match self.indexing {
+            Some(editing) => edited || (editing && self.active.contains(&item.id)),
+            None => true,
+        };
         let mut geometry = build(
             item,
             matrix,
@@ -2752,15 +2799,9 @@ impl Resident {
             inputs.patches,
             inputs.smoothing,
             &key.materials,
+            per_stroke(item.mesh.faces.len(), patchable),
         );
         geometry.shared = pooled;
-        // A big mesh nobody is editing: its fill by corner numbers. One
-        // being edited (or just edited: `edited` builds it to be patched)
-        // keeps plain triangles.
-        let patchable = match self.indexing {
-            Some(editing) => edited || (editing && self.active.contains(&item.id)),
-            None => true,
-        };
         // (Smaller meshes share buffers and draw calls, which take plain
         // triangles.)
         let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
@@ -2954,7 +2995,10 @@ impl Resident {
     fn edit_polygons(entry: &Entry, item: &Item, key: &Key, smooth: bool) -> Option<Vec<usize>> {
         // Lists given back, or a fill stored by corner numbers, have no
         // per-polygon blocks to rewrite.
-        if entry.geometry.released || !entry.geometry.indices.is_empty() {
+        if entry.geometry.released
+            || !entry.geometry.indices.is_empty()
+            || !entry.geometry.strokes.is_empty()
+        {
             return None;
         }
         // Weight edits don't move points: the weight tint rebuilds.
@@ -3333,7 +3377,11 @@ impl Resident {
             let r = size_of::<std::ops::Range<usize>>();
             for (k, used, cap) in [
                 (0, g.fill.len() * w, g.fill.capacity() * w),
-                (1, g.edges.len() * s, g.edges.capacity() * s),
+                (
+                    1,
+                    (g.edges.len() + g.strokes.len()) * s,
+                    (g.edges.capacity() + g.strokes.capacity()) * s,
+                ),
                 (2, g.highlight.len() * s, g.highlight.capacity() * s),
                 (
                     3,
@@ -4036,6 +4084,16 @@ pub fn reference_drawing() -> bool {
     return REFERENCE_DRAWING.with(std::cell::Cell::get);
     #[cfg(not(test))]
     false
+}
+thread_local! {
+    /// Tests: keep the wire one record per stroke from this many polygons
+    /// on, edited or not (`per_stroke`), so small meshes take the giant
+    /// meshes' path.
+    static PER_STROKE_FROM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+pub fn set_per_stroke_from(polygons: Option<usize>) {
+    PER_STROKE_FROM.with(|c| c.set(polygons));
 }
 pub fn set_show_locked(on: bool) {
     SHOW_LOCKED.with(|c| c.set(on));
@@ -4981,6 +5039,7 @@ pub fn fill_for_tests(item: &Item) -> Vec<WorldVertex> {
         None,
         &smoothing,
         &MaterialLooks::default(),
+        false,
     )
     .fill
 }
@@ -4998,6 +5057,7 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
         None,
         &smoothing,
         &MaterialLooks::default(),
+        false,
     )
     .fill
     .iter()
@@ -5005,6 +5065,7 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
     .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build(
     item: &Item,
     matrix: DMat4,
@@ -5013,6 +5074,7 @@ fn build(
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
+    per_stroke: bool,
 ) -> ItemGeometry {
     let source = Source::patched(
         item,
@@ -5032,7 +5094,7 @@ fn build(
     let faces = item.mesh.faces.len();
     if patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores() {
         build_in_parallel(
-            &mut out, item, matrix, selection, smooth, smoothing, materials, &source,
+            &mut out, item, matrix, selection, smooth, smoothing, materials, &source, per_stroke,
         );
     } else {
         for f in 0..faces {
@@ -5076,8 +5138,20 @@ fn build(
             wire: palette::wireframe(),
         }));
     }
+    // (The parallel build cut its runs down as it went.)
+    if per_stroke && out.strokes.is_empty() {
+        out.strokes = one_record_per_stroke(&std::mem::take(&mut out.edges));
+    }
+    if per_stroke {
+        out.edge_ranges = Vec::new();
+    }
     if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
-        out.wire = WireCull::of(&out.edges).map(Arc::new);
+        out.wire = if per_stroke {
+            WireCull::of(&out.strokes, 1)
+        } else {
+            WireCull::of(&out.edges, STROKE_CORNERS)
+        }
+        .map(Arc::new);
     }
     out.shrink();
     out
@@ -5100,6 +5174,7 @@ fn build_in_parallel(
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
     source: &Source,
+    per_stroke: bool,
 ) {
     use rayon::prelude::*;
     let lent = LentInputs {
@@ -5122,7 +5197,13 @@ fn build_in_parallel(
     let faces = item.mesh.faces.len();
     // A few runs per core, so a run of costlier polygons doesn't hold the
     // others up.
-    let size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
+    let mut size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
+    // One record per stroke: each run's six-corner strokes are cut down as
+    // soon as it is drawn, so runs stay small enough that the corners of
+    // the runs in flight are a small part of the whole.
+    if per_stroke {
+        size = size.min(PER_STROKE_RUN);
+    }
     type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
     let runs: Vec<Run> = (0..faces.div_ceil(size))
         .into_par_iter()
@@ -5151,6 +5232,9 @@ fn build_in_parallel(
                 );
                 ends.push((fill.len(), edges.len()));
             }
+            if per_stroke {
+                edges = one_record_per_stroke(&edges);
+            }
             (fill, edges, ends, source.piece_normals_computed.get())
         })
         .collect();
@@ -5158,20 +5242,31 @@ fn build_in_parallel(
         .iter()
         .fold((0, 0), |(a, b), r| (a + r.0.len(), b + r.1.len()));
     out.fill.reserve(nfill);
-    out.edges.reserve(nedges);
     out.fill_ranges.reserve(faces);
-    out.edge_ranges.reserve(faces);
+    if per_stroke {
+        out.strokes.reserve(nedges);
+    } else {
+        out.edges.reserve(nedges);
+        out.edge_ranges.reserve(faces);
+    }
     let mut computed = 0;
+    // Each run is dropped once copied, so memory holds about one copy.
     for (fill, edges, ends, normals) in runs {
         let (fill_base, edge_base) = (out.fill.len(), out.edges.len());
         let (mut fill_at, mut edge_at) = (fill_base, edge_base);
         for (fe, ee) in ends {
             out.fill_ranges.push(fill_at..fill_base + fe);
-            out.edge_ranges.push(edge_at..edge_base + ee);
+            if !per_stroke {
+                out.edge_ranges.push(edge_at..edge_base + ee);
+            }
             (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
         }
         out.fill.extend_from_slice(&fill);
-        out.edges.extend_from_slice(&edges);
+        if per_stroke {
+            out.strokes.extend_from_slice(&edges);
+        } else {
+            out.edges.extend_from_slice(&edges);
+        }
         computed += normals;
     }
     source
