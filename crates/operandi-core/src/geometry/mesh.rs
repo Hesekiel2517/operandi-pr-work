@@ -510,27 +510,59 @@ impl Mesh {
     }
     /// Edges used by more than two polygons, or twice in the same direction,
     /// keyed "a:b" with each use as [polygon, from, to] in polygon order.
+    /// `edge_uses`' unsorted list, filled on every core straight into its
+    /// place: each block of polygons gets its stretch of the list (a
+    /// parallel collect kept the list twice over while joining it).
+    fn edge_uses_in_parallel(&self) -> Vec<((u32, u32), [u32; 3])> {
+        use rayon::prelude::*;
+        /// Polygons one thread fills at a time.
+        const BLOCK: usize = 1 << 16;
+        let uses_in = |b: usize| {
+            let start = b * BLOCK;
+            (start..(start + BLOCK).min(self.faces.len()))
+                .filter(|&fi| !self.is_polyline(fi))
+                .map(|fi| self.faces[fi].vertices.len())
+                .sum::<usize>()
+        };
+        let blocks = self.faces.len().div_ceil(BLOCK);
+        let sizes: Vec<usize> = (0..blocks).into_par_iter().map(uses_in).collect();
+        let mut edges = vec![((0u32, 0u32), [0u32; 3]); sizes.iter().sum()];
+        let mut stretches = Vec::with_capacity(blocks);
+        let mut rest = edges.as_mut_slice();
+        for &size in &sizes {
+            let (stretch, after) = rest.split_at_mut(size);
+            stretches.push(stretch);
+            rest = after;
+        }
+        stretches
+            .into_par_iter()
+            .enumerate()
+            .for_each(|(b, stretch)| {
+                let start = b * BLOCK;
+                let faces = start..(start + BLOCK).min(self.faces.len());
+                let uses =
+                    faces.flat_map(|fi| face_edge_uses(fi, &self.faces[fi], self.is_polyline(fi)));
+                for (slot, edge) in stretch.iter_mut().zip(uses) {
+                    *slot = edge;
+                }
+            });
+        edges
+    }
     pub(crate) fn edge_uses(&self) -> crate::topology_cache::EdgeUses {
         // Edge uses as a flat list, sorted below: the same groups (in face
         // order within each edge) as a sorted map, much faster on big meshes.
-        let corners: usize = self.faces.iter().map(|f| f.vertices.len()).sum();
-        let mut edges: Vec<((u32, u32), [u32; 3])> = Vec::with_capacity(corners);
-        for (fi, f) in self.faces.iter().enumerate() {
-            if self.is_polyline(fi) {
-                continue;
-            }
-            for i in 0..f.vertices.len() {
-                let a = f.vertices[i];
-                let b = f.vertices[(i + 1) % f.vertices.len()];
-                edges.push(((a.min(b), a.max(b)), [fi as u32, a, b]));
-            }
-        }
         // Stable, so uses of one edge stay in face order; on every core for
-        // a big mesh (most of importing a scan's time went here).
-        if edges.len() >= PARALLEL_VALIDATE {
+        // a big mesh (most of importing a scan's time went here), the list
+        // too.
+        let mut edges: Vec<((u32, u32), [u32; 3])>;
+        if self.faces.len() >= PARALLEL_VALIDATE {
             use rayon::prelude::*;
+            edges = self.edge_uses_in_parallel();
             edges.par_sort_by_key(|e| e.0);
         } else {
+            edges = (self.faces.iter().enumerate())
+                .flat_map(|(fi, f)| face_edge_uses(fi, f, self.is_polyline(fi)))
+                .collect();
             edges.sort_by_key(|e| e.0);
         }
         let mut exceptions = BTreeMap::new();
@@ -920,6 +952,21 @@ impl Mesh {
         out.push([remaining[0], remaining[1], remaining[2]]);
         Ok(out)
     }
+}
+
+/// One polygon's edge uses for `Mesh::edge_uses`: per corner, the edge
+/// (lower point first) and [polygon, from, to]; none for a polyline.
+fn face_edge_uses(
+    fi: usize,
+    f: &Face,
+    polyline: bool,
+) -> impl Iterator<Item = ((u32, u32), [u32; 3])> + '_ {
+    let n = if polyline { 0 } else { f.vertices.len() };
+    (0..n).map(move |i| {
+        let a = f.vertices[i];
+        let b = f.vertices[(i + 1) % n];
+        ((a.min(b), a.max(b)), [fi as u32, a, b])
+    })
 }
 
 #[cfg(test)]
