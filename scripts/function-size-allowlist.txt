@@ -108,7 +108,6 @@
 350 crates/operandi-app/src/view/snapping.rs snapping_popover_ui
 161 crates/operandi-app/src/view/view_display_ui.rs display_menu
 266 crates/operandi-app/src/view/viewport_properties/rows.rs panel_tabs
-256 crates/operandi-app/src/viewport/handle_drag.rs update_handle
 353 crates/operandi-app/src/viewport/handles.rs all_handles
 159 crates/operandi-app/src/viewport/handles.rs handle_axis
 345 crates/operandi-app/src/viewport/view_ui.rs view_ui

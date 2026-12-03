@@ -580,6 +580,7 @@ fn edge_slide_takes_percent_and_distance() {
     let xs = loop_xs(&mut b, &before);
     assert_eq!(xs.len(), 4);
     assert!(xs.iter().all(|x| (x.abs() - 0.25).abs() < 1e-9), "{xs:?}");
+    let forward = xs;
     assert_eq!(undo_len(&mut b), undo + 1);
     call(&mut b, "undo", json!({})).unwrap();
     // Distance interpolation: 0.1 m along each 0.5 m rail.
@@ -600,15 +601,20 @@ fn edge_slide_takes_percent_and_distance() {
     if undo_len(&mut b) > steps {
         call(&mut b, "undo", json!({})).unwrap();
     }
-    // Stop Negative Slide: a negative percent does nothing.
+    // Stop Negative Slide (ESS-01): a negative percent still slides, to
+    // the other side.
     tool(
         &mut b,
         "edge.slide",
         json!({"slide": {"interpolation": "percent", "percent": -0.5, "stop": true}}),
     )
     .unwrap();
-    let xs = loop_xs(&mut b, &before);
-    assert!(xs.iter().all(|x| x.abs() < 1e-9), "{xs:?}");
+    let back = loop_xs(&mut b, &before);
+    assert!(
+        back.iter().zip(&forward).all(|(x, f)| (x + f).abs() < 1e-9),
+        "{back:?} vs {forward:?}"
+    );
+    call(&mut b, "undo", json!({})).unwrap();
     assert_eq!(mesh(&mut b), before);
     for (bad, words) in [
         (json!({"mode": "sideways"}), "radial or linear"),

@@ -34,7 +34,7 @@ still follow their own edges, and Linear never merges points.
 | **Mode** | Edges only. **Radial** picks the side from the mesh's origin; **Linear** picks it from **Direction**. | Radial |
 | **Direction** | Linear only. The direction that picks each point's side. Linear slides nothing while it is 0, 0, 0. | 0, 0, 0 |
 | **Use Handle Vector** | Linear only. Kept with the tool's settings; it doesn't change the slide yet. | Off |
-| **Stop Negative Slide** | Keeps the slide between 0% and 100%: negative amounts do nothing. | Off |
+| **Stop Negative Slide** | Also known as Stop at Edges. On edges, the slide still goes either way but stops at the neighbouring edges: Percent goes at most 100% each way, and Distance goes at most the length of the shortest edge any slid point travels along (across the whole selection). Points that reach their neighbour merge there. On points, it keeps the slide between 0% and 100%, so negative amounts do nothing. | Off |
 | **Loop Slide** | On points, keeps each point on its edge. On edges the slide comes out the same either way. | On |
 | **Merge Vertices** | Edges: shown for reference. Radial always merges points that reach their neighbour; Linear never does. | On |
 | **Duplicate** | Edges only. Leaves the selected edges where they are and slides a new copy, joined by a strip of new polygons, so you get a new loop. The copy joins the selection. At exactly 100% the copy merges into the next loop and nothing is added; past 100% isn't allowed. | Off |
