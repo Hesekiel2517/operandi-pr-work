@@ -752,6 +752,10 @@ struct ResidentBuffers {
     fill_count: u32,
     edges: std::sync::Arc<Store>,
     edge_count: u32,
+    /// `edges` holds one record per stroke (a giant mesh,
+    /// gpu_scene.rs `ItemGeometry::strokes`), `edge_count` of them, drawn
+    /// as six-corner instances (`StrokePipelines`).
+    per_stroke: bool,
     /// Some fill corner is drawn by a material program, which reads the
     /// item's own placement (`Placement::local`).
     programs: bool,
@@ -798,6 +802,7 @@ struct Lists {
     fill_count: u32,
     edges: std::sync::Arc<Store>,
     edge_count: u32,
+    per_stroke: bool,
     programs: bool,
     clear: bool,
     cut: bool,
@@ -815,6 +820,10 @@ struct Lists {
 struct WireGpu {
     cull: std::sync::Arc<crate::gpu_scene::WireCull>,
     features: Option<wgpu::Buffer>,
+    /// For a wire kept one record per stroke: the features' records
+    /// themselves, in `WireCull::features`' order (instances can't be
+    /// picked through an index list).
+    feature_strokes: Option<VertexChunks>,
 }
 impl ResidentBuffers {
     /// These buffers' lists, for one more item to draw.
@@ -824,6 +833,7 @@ impl ResidentBuffers {
             fill_count: self.fill_count,
             edges: self.edges.clone(),
             edge_count: self.edge_count,
+            per_stroke: self.per_stroke,
             programs: self.programs,
             clear: self.clear,
             cut: self.cut,
@@ -841,12 +851,28 @@ struct FadedWire<'a> {
     wire: &'a WireGpu,
     chunks: &'a VertexChunks,
     runs: Vec<crate::gpu_scene::WireRun>,
+    /// One record per stroke (`ResidentBuffers::per_stroke`).
+    per_stroke: bool,
 }
 impl FadedWire<'_> {
     /// Makes the draw calls, with the pipeline and the groups set.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         use crate::gpu_scene::WireRun;
         let corners = crate::gpu_scene::STROKE_CORNERS as u32;
+        if self.per_stroke {
+            for run in &self.runs {
+                match (run, &self.wire.feature_strokes) {
+                    (WireRun::Strokes(r), _) => {
+                        self.chunks.draw_instances(pass, corners, r.clone())
+                    }
+                    (WireRun::Features(r), Some(features)) => {
+                        features.draw_instances(pass, corners, r.clone());
+                    }
+                    (WireRun::Features(_), None) => {}
+                }
+            }
+            return;
+        }
         for run in &self.runs {
             match (run, &self.wire.features) {
                 (WireRun::Strokes(r), _) => {
@@ -900,6 +926,8 @@ pub struct ViewportGpu {
     world_dots: wgpu::RenderPipeline,
     /// Topology Mode's wire and points, drawn over everything (MT7).
     topology_edges: wgpu::RenderPipeline,
+    /// A giant mesh's wire, one record per stroke (`StrokePipelines`).
+    stroke_pipelines: StrokePipelines,
     topology_dots: wgpu::RenderPipeline,
     /// Selection x-ray: the hidden parts of selected strokes and points.
     xray_edges: wgpu::RenderPipeline,
@@ -1102,6 +1130,7 @@ impl ViewportGpu {
             topology_dots,
             xray_edges,
             xray_dots,
+            strokes: stroke_pipelines,
             clear: world_clear,
             clear_over: world_clear_over,
             glass: world_glass,
@@ -1185,6 +1214,7 @@ impl ViewportGpu {
             topology_dots,
             xray_edges,
             xray_dots,
+            stroke_pipelines,
             outline_mask,
             item_outline,
             world_clear,
@@ -1508,6 +1538,7 @@ impl ViewportGpu {
                 fill_count: lists.fill_count,
                 edges: lists.edges,
                 edge_count: lists.edge_count,
+                per_stroke: lists.per_stroke,
                 programs: lists.programs,
                 clear: lists.clear,
                 cut: lists.cut,
@@ -1533,39 +1564,26 @@ impl ViewportGpu {
         let queue = &self.state.queue;
         let (highlight, sent) = highlight_chunks(device, geometry);
         let fill = fill_bytes(&geometry.fill);
-        let edges = edge_bytes(&geometry.edges);
-        let edge_store = Store::upload(
-            &mut self.edge_arena,
-            device,
-            queue,
-            "Operandi resident edges",
-            &edges,
-        );
+        let per_stroke = !geometry.strokes.is_empty();
+        let (edge_store, edge_count, edges_sent) = if per_stroke {
+            stroke_store(device, &geometry.strokes)
+        } else {
+            let edges = edge_bytes(&geometry.edges);
+            let store = Store::upload(
+                &mut self.edge_arena,
+                device,
+                queue,
+                "Operandi resident edges",
+                &edges,
+            );
+            (store, geometry.edges.len() as u32, edges.len() as u64)
+        };
         // The wire's clusters, when it is in buffers of its own.
         let wire = geometry
             .wire
             .as_ref()
             .filter(|_| matches!(edge_store, Store::Own(_)))
-            .map(|cull| {
-                let corners: Vec<u8> = cull
-                    .features
-                    .iter()
-                    .flat_map(|&s| (0..6).map(move |k| s * 6 + k))
-                    .flat_map(u32::to_le_bytes)
-                    .collect();
-                let features = (!corners.is_empty()).then(|| {
-                    use wgpu::util::DeviceExt;
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("Operandi resident wire features"),
-                        contents: &corners,
-                        usage: wgpu::BufferUsages::INDEX,
-                    })
-                });
-                std::sync::Arc::new(WireGpu {
-                    cull: cull.clone(),
-                    features,
-                })
-            });
+            .map(|cull| std::sync::Arc::new(wire_gpu(device, cull, geometry, per_stroke)));
         // A fill stored by corner numbers goes up as its corners and the
         // numbers.
         let numbers: Vec<u8> = geometry
@@ -1588,7 +1606,8 @@ impl ViewportGpu {
             fill: std::sync::Arc::new(fill_store),
             fill_count: geometry.fill_corners() as u32,
             edges: std::sync::Arc::new(edge_store),
-            edge_count: geometry.edges.len() as u32,
+            edge_count,
+            per_stroke,
             programs: geometry.fill.iter().any(|v| v.program != 0),
             clear: geometry.clear,
             cut: geometry.cut,
@@ -1601,7 +1620,7 @@ impl ViewportGpu {
         };
         (
             lists,
-            sent + (fill.len() + numbers.len() + edges.len()) as u64,
+            sent + (fill.len() + numbers.len()) as u64 + edges_sent,
         )
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
@@ -2689,14 +2708,19 @@ impl ViewportGpu {
                 }
                 if b.edge_count > 0 && world.looks[k].wire() {
                     // A big mesh under a fade: only what the fade leaves.
-                    if !over
-                        && world.looks[k].fades_small_wire()
-                        && let Some(faded) = self.faded_wire(b, &world.camera)
-                    {
+                    let faded = (!over && world.looks[k].fades_small_wire())
+                        .then(|| self.faded_wire(b, &world.camera))
+                        .flatten();
+                    if faded.is_some() || b.per_stroke {
                         std::mem::take(&mut runs).draw(pass, 1, 3);
                         pass.set_bind_group(1, &looks[k].1, &[]);
                         pass.set_bind_group(3, self.wire_placement(b), &[]);
-                        faded.draw(pass);
+                        let (stroke, back) = if over {
+                            (&self.stroke_pipelines.topology, &self.topology_edges)
+                        } else {
+                            (&self.stroke_pipelines.plain, &self.world_edges)
+                        };
+                        self.draw_wire_of(pass, b, faded.as_ref(), stroke, back);
                         continue;
                     }
                     runs.push(
@@ -2743,12 +2767,15 @@ impl ViewportGpu {
                 buffer.draw(pass, 0..b.highlight_count);
             }
             if b.whole {
-                if world.looks[0].fades_small_wire()
-                    && let Some(faded) = self.faded_wire(b, &world.camera)
-                {
+                let faded = world.looks[0]
+                    .fades_small_wire()
+                    .then(|| self.faded_wire(b, &world.camera))
+                    .flatten();
+                if faded.is_some() || b.per_stroke {
                     std::mem::take(&mut runs).draw(pass, 1, 3);
                     pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
-                    faded.draw(pass);
+                    let plain = &self.stroke_pipelines.plain;
+                    self.draw_wire_of(pass, b, faded.as_ref(), plain, &self.world_edges);
                     continue;
                 }
                 runs.push(
@@ -2810,6 +2837,35 @@ impl ViewportGpu {
             b.buffer.draw(pass, 0..b.count);
         }
     }
+    /// Mesh `b`'s wire, or the part `faded` leaves, with bind groups 1 and
+    /// 3 set: through `stroke` when it is kept one record per stroke
+    /// (`StrokePipelines`), as is otherwise (the six-corner pipeline set).
+    /// Leaves `back`, the six-corner pipeline, set.
+    fn draw_wire_of(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        b: &ResidentBuffers,
+        faded: Option<&FadedWire>,
+        stroke: &wgpu::RenderPipeline,
+        back: &wgpu::RenderPipeline,
+    ) {
+        if !b.per_stroke {
+            if let Some(faded) = faded {
+                faded.draw(pass);
+            }
+            return;
+        }
+        pass.set_pipeline(stroke);
+        match (faded, &*b.edges) {
+            (Some(faded), _) => faded.draw(pass),
+            (None, Store::Own(chunks)) => {
+                let corners = crate::gpu_scene::STROKE_CORNERS as u32;
+                chunks.draw_instances(pass, corners, 0..b.edge_count);
+            }
+            (None, _) => {}
+        }
+        pass.set_pipeline(back);
+    }
     /// What of big mesh `b`'s wire this view sends under Fade Wireframe on
     /// Small Polygons (gpu_scene.rs `WireCull::runs`); `None` to send all
     /// of it as any other mesh's.
@@ -2821,9 +2877,18 @@ impl ViewportGpu {
         if crate::gpu_scene::reference_drawing() {
             return None;
         }
-        let strokes = b.edge_count / crate::gpu_scene::STROKE_CORNERS as u32;
+        let strokes = if b.per_stroke {
+            b.edge_count
+        } else {
+            b.edge_count / crate::gpu_scene::STROKE_CORNERS as u32
+        };
         let runs = wire.cull.runs(camera, b.matrix, strokes, WIRE_FADE_GONE)?;
-        Some(FadedWire { wire, chunks, runs })
+        Some(FadedWire {
+            wire,
+            chunks,
+            runs,
+            per_stroke: b.per_stroke,
+        })
     }
     fn draw_xray(
         &self,
@@ -2846,7 +2911,11 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
             }
-            if b.whole {
+            if b.whole && b.per_stroke {
+                pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
+                let xray = &self.stroke_pipelines.xray;
+                self.draw_wire_of(pass, b, None, xray, &self.xray_edges);
+            } else if b.whole {
                 pass.set_pipeline(&self.xray_edges);
                 let mut runs = Runs::default();
                 runs.push(
@@ -3680,6 +3749,74 @@ fn fill_vertex(v: &crate::gpu_scene::WorldVertex, b: &mut Bytes) {
     b.put(&v.tint.distortion);
 }
 
+/// A giant mesh's wire, one record per stroke, in buffers of its own (a
+/// piece holds whole strokes), with the strokes and bytes sent.
+fn stroke_store(
+    device: &wgpu::Device,
+    strokes: &[crate::gpu_scene::EdgeVertex],
+) -> (Store, u32, u64) {
+    let bytes = edge_bytes(strokes);
+    let chunks = VertexChunks::new(
+        device,
+        "Operandi resident strokes",
+        &bytes,
+        EDGE_STRIDE,
+        wgpu::BufferUsages::VERTEX,
+    );
+    (Store::Own(chunks), strokes.len() as u32, bytes.len() as u64)
+}
+
+/// A big mesh's wire clusters on the card (`WireGpu`): the strokes that
+/// never fade as corner numbers into six-corner wire, or as their own
+/// records for a wire kept one record per stroke.
+fn wire_gpu(
+    device: &wgpu::Device,
+    cull: &std::sync::Arc<crate::gpu_scene::WireCull>,
+    geometry: &crate::gpu_scene::ItemGeometry,
+    per_stroke: bool,
+) -> WireGpu {
+    if per_stroke {
+        let records: Vec<crate::gpu_scene::EdgeVertex> = cull
+            .features
+            .iter()
+            .map(|&s| geometry.strokes[s as usize])
+            .collect();
+        let feature_strokes = (!records.is_empty()).then(|| {
+            VertexChunks::new(
+                device,
+                "Operandi resident wire features",
+                &edge_bytes(&records),
+                EDGE_STRIDE,
+                wgpu::BufferUsages::VERTEX,
+            )
+        });
+        return WireGpu {
+            cull: cull.clone(),
+            features: None,
+            feature_strokes,
+        };
+    }
+    let corners: Vec<u8> = cull
+        .features
+        .iter()
+        .flat_map(|&s| (0..6).map(move |k| s * 6 + k))
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let features = (!corners.is_empty()).then(|| {
+        use wgpu::util::DeviceExt;
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Operandi resident wire features"),
+            contents: &corners,
+            usage: wgpu::BufferUsages::INDEX,
+        })
+    });
+    WireGpu {
+        cull: cull.clone(),
+        features,
+        feature_strokes: None,
+    }
+}
+
 /// 40 bytes per stroke corner: both ends; a byte each for the end, the
 /// side, the uses and the width (`STROKE_WIDTH_STEPS`); RGBA8; then the
 /// two sides' normals as 8-bit signed normalized numbers (the first with
@@ -4132,6 +4269,13 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
 fn stroke_k(q: vec4<u32>) -> vec3<f32> {
   return vec3<f32>(f32(q.x), f32(q.y) * 2.0 - 1.0, f32(q.w) / 16.0);
 }
+// A giant mesh's wire is one record per stroke (gpu_scene.rs
+// `ItemGeometry::strokes`), drawn as six-corner instances: corner `i` takes
+// the end and side the six stored corners have (`stroke_uses`: end
+// 0,0,1,0,1,1 and side -,+,+,-,+,-), as bits of 52 and 22.
+fn stroke_q(q: vec4<u32>, i: u32) -> vec4<u32> {
+  return vec4<u32>((52u >> i) & 1u, (22u >> i) & 1u, q.z, q.w);
+}
 fn highlight_k(k: vec3<f32>) -> vec3<f32> {
   if (place.sel.y > 0.5) { return vec3<f32>(k.x, k.y, 2.0); }
   return k;
@@ -4140,7 +4284,9 @@ fn highlight_c(c: vec4<f32>) -> vec4<f32> {
   if (place.sel.y > 0.5) { return place.sel_wire; }
   return c;
 }
-@vertex fn vs_edge(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_main(a, b, q, c_in, s1, s2); }
+@vertex fn vs_stroke(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_main(a, b, stroke_q(q, i), c_in, s1, s2); }
+fn edge_main(a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c_in: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>) -> Out {
   let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, k_in.z == 0.0 && !kept(a, b, s1, s2));
@@ -4151,7 +4297,9 @@ fn highlight_c(c: vec4<f32>) -> vec4<f32> {
 // Colored overlay colour (Topo Edge), or in the inactive row's colour
 // (Topo Back Edge) where every polygon beside it faces away; drawn
 // without the depth test, so over the background meshes.
-@vertex fn vs_edge_topo(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge_topo(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_topo_main(a, b, q, c_in, s1, s2); }
+@vertex fn vs_stroke_topo(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_topo_main(a, b, stroke_q(q, i), c_in, s1, s2); }
+fn edge_topo_main(a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c_in: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>) -> Out {
   let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, false);
@@ -4251,7 +4399,9 @@ fn edge_out_fading(a: vec3<f32>, b: vec3<f32>, k: vec3<f32>, c: vec4<f32>, fades
 @fragment fn fs(in: Out) -> @location(0) vec4<f32> { return in.color; }
 // Selection x-ray: only highlighted strokes (selection, k.z > 0), faded by
 // the x-ray opacity in cam.view.w; drawn where the depth test fails.
-@vertex fn vs_edge_xray(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out {
+@vertex fn vs_edge_xray(@location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_xray_main(a, b, q, c_in, s1, s2); }
+@vertex fn vs_stroke_xray(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) q: vec4<u32>, @location(3) c_in: vec4<f32>, @location(5) s1: vec4<f32>, @location(6) s2: vec4<f32>) -> Out { return edge_xray_main(a, b, stroke_q(q, i), c_in, s1, s2); }
+fn edge_xray_main(a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c_in: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>) -> Out {
   let k_in = stroke_k(q); let uses = f32(q.z);
   let k = highlight_k(k_in); let c = highlight_c(c_in);
   var out = edge_out_fading(a, b, k, c, k_in.z == 0.0 && !kept(a, b, s1, s2));
@@ -4312,7 +4462,13 @@ fn resident_pipeline(
             compilation_options: Default::default(),
             buffers: &[wgpu::VertexBufferLayout {
                 array_stride: stride,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                // A giant mesh's wire: one record per stroke, six corners
+                // an instance (`vs_stroke*`).
+                step_mode: if entry.starts_with("vs_stroke") {
+                    wgpu::VertexStepMode::Instance
+                } else {
+                    wgpu::VertexStepMode::Vertex
+                },
                 attributes,
             }],
         },
@@ -4328,7 +4484,7 @@ fn resident_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 // The overlay's opacity blends the wire over the fill.
-                blend: (entry == "vs_edge" || xray || always)
+                blend: (entry == "vs_edge" || entry == "vs_stroke" || xray || always)
                     .then_some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -4498,6 +4654,27 @@ fn world_pipelines(
     let fill = fill_pipeline(device, &layout, samples, &shader);
     let overlay = make("vs_fill", FILL_STRIDE, &fill_attributes, true, false);
     let edges = make("vs_edge", EDGE_STRIDE, &edge_attributes, false, false);
+    let strokes = StrokePipelines {
+        plain: make("vs_stroke", EDGE_STRIDE, &edge_attributes, false, false),
+        xray: make_with(
+            "vs_stroke_xray",
+            EDGE_STRIDE,
+            &edge_attributes,
+            false,
+            false,
+            true,
+            false,
+        ),
+        topology: make_with(
+            "vs_stroke_topo",
+            EDGE_STRIDE,
+            &edge_attributes,
+            false,
+            false,
+            false,
+            true,
+        ),
+    };
     let dots = make("vs_dot", 28, &dot_attributes, false, false);
     let xray_edges = make_with(
         "vs_edge_xray",
@@ -4531,6 +4708,7 @@ fn world_pipelines(
         xray_dots,
         topology_edges,
         topology_dots,
+        strokes,
         clear: clear(false),
         clear_over: clear(true),
         glass: glass_pipelines(device, &layout, samples, &shader),
@@ -5020,6 +5198,16 @@ impl ViewportGpu {
     }
 }
 
+/// The wire pipelines for a giant mesh's wire, one record per stroke drawn
+/// as six-corner instances (gpu_scene.rs `ItemGeometry::strokes`): the
+/// plain wire, the selection x-ray and Topology Mode's, as `world_edges`,
+/// `xray_edges` and `topology_edges` draw six stored corners a stroke.
+struct StrokePipelines {
+    plain: wgpu::RenderPipeline,
+    xray: wgpu::RenderPipeline,
+    topology: wgpu::RenderPipeline,
+}
+
 /// The resident-mesh pipelines (`world_pipelines`).
 struct WorldPipelines {
     camera_layout: wgpu::BindGroupLayout,
@@ -5032,6 +5220,7 @@ struct WorldPipelines {
     xray_dots: wgpu::RenderPipeline,
     topology_edges: wgpu::RenderPipeline,
     topology_dots: wgpu::RenderPipeline,
+    strokes: StrokePipelines,
     clear: wgpu::RenderPipeline,
     clear_over: wgpu::RenderPipeline,
     glass: [wgpu::RenderPipeline; GLASS_PASSES],

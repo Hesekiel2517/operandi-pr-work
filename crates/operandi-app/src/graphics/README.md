@@ -54,6 +54,13 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   `gpu_arena::Store::Indexed`); `fill.len()` is then not its triangle
   count (use `fill_corners()`), and it has no per-polygon blocks, so its
   first edit builds it again as plain triangles.
+- **A giant mesh's wire is kept one record per stroke.** From
+  `PER_STROKE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
+  polygons (gpu_scene.rs `per_stroke`), `ItemGeometry::strokes` holds one
+  `EdgeVertex` per stroke instead of six in `edges`, and the card draws it
+  as six-corner instances (`vs_stroke*` in gpu.rs). Such an item has no
+  `edge_ranges`, so an edit builds it again. The picture must match the
+  six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)
