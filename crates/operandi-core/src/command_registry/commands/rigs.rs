@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
-            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise."),
+            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )

@@ -186,12 +186,18 @@ fn proxies_are_cut_from_the_weights_and_shown_in_their_own_resolution() {
         w1.transform_point3(start),
         w0.transform_point3(start) + DVec3::new(0., 0., 2.),
     );
+    // The Resolution field lists them, Proxy shown.
+    let field = character_rig_commands::selected_resolutions(&e.scene).expect("field");
+    assert_eq!(field.names, ["Default", "Proxy"]);
+    assert_eq!(field.current, Some(1));
     // Showing Default hides the proxies again.
     ok(&mut e, "operandi.acs.resolutionSet name:Default");
     assert!(!hidden(&e, body));
     assert!(proxies.iter().all(|&p| hidden(&e, p)));
-    // No name shows everything.
+    // No name shows everything; the field shows All (no current).
     ok(&mut e, "operandi.acs.resolutionSet");
+    let field = character_rig_commands::selected_resolutions(&e.scene).expect("field");
+    assert_eq!(field.current, None);
     assert!(!hidden(&e, body) && !hidden(&e, p));
 }
 

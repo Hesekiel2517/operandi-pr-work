@@ -220,6 +220,39 @@ fn bind_from_maps_takes_given_names() {
 }
 
 #[test]
+fn the_bind_map_dialog_lists_maps_and_an_empty_pick_is_none() {
+    let (mut e, mesh) = rigged();
+    let n = e.scene.item(mesh).unwrap().mesh.open().vertices.len() as u32;
+    let all: BTreeMap<u32, f64> = (0..n).map(|p| (p, 1.)).collect();
+    let thigh = joint(&e, "leg.L.thigh");
+    let thigh_name = e.scene.item(thigh).unwrap().name.clone();
+    let mut m = BTreeMap::new();
+    m.insert(thigh_name.clone(), all.clone());
+    m.insert("Spare".to_string(), all);
+    m.insert("Empty".to_string(), BTreeMap::new());
+    set_maps(&mut e, mesh, m);
+    e.scene.select_item(Some(mesh));
+    let c = character_rig_commands::bind_map_choice(&e.scene).expect("choice");
+    assert_eq!(c.mesh, mesh);
+    // Empty maps are left out; the rest come sorted.
+    let mut sorted = vec!["Spare".to_string(), thigh_name.clone()];
+    sorted.sort();
+    assert_eq!(c.maps, sorted);
+    let row = c.joints.iter().find(|j| j.role == "leg.L.thigh").unwrap();
+    assert_eq!(row.map.as_deref(), Some(thigh_name.as_str()));
+    // (none) for the thigh, Spare for the chest: only the chest binds.
+    let chest = joint(&e, "spine.C.chest");
+    ok(
+        &mut e,
+        &format!("operandi.acs.bindFromMap items:{mesh} map:\"leg.L.thigh=,spine.C.chest=Spare\""),
+    );
+    assert_eq!(skin_joints(&e, mesh), vec![chest]);
+    // Bound now: the dialog refuses to open.
+    let refused = character_rig_commands::bind_map_choice(&e.scene).unwrap_err();
+    assert!(refused.contains("bound already"), "{refused}");
+}
+
+#[test]
 fn copy_bind_keeps_the_joints_the_target_has_maps_for() {
     let (mut e, mesh) = rigged();
     ok(

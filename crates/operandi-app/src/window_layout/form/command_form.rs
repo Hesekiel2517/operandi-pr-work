@@ -140,6 +140,12 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          would retire it)",
     ),
     (
+        "acs.resolutionField",
+        "Rig tab's Resolution drop-down: the selected Auto Rig's \
+         resolutions plus All; forms have no drop-down control yet (a \
+         Choice control fed by a live list would retire it)",
+    ),
+    (
         "acs.spaceField",
         "Rig tab's Space drop-down: the selected Auto Rig controller's \
          spaces (World, Default, added parents); forms have no drop-down \

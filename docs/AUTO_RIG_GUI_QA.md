@@ -223,3 +223,12 @@ stack of boxes (body, two arms, two legs, head) is fine.
     spoil the left thigh's weights, then Alt+click Mirror Weights: the
     left side's weights come back from the right (plain click says no
     points match).
+31. **Resolution drop-down and Bind Map (leftovers batch 3).** Before
+    any proxies, the Rig tab's **Resolution** drop-down is greyed with
+    its reason. Bind Proxies: it shows Proxy; pick Default, then All:
+    the body and proxies hide and show to match; each pick is one undo
+    step. Unbind the body (keep maps), select it, Shift+click Bind from
+    Maps: the Bind Map dialog lists every joint (it scrolls), each at its
+    own map. Set the left thigh to (none) and OK: the body binds, and the
+    left thigh no longer bends it. Escape closes the dialog with no
+    change.

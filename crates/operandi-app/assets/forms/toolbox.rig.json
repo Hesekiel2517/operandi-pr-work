@@ -492,7 +492,14 @@
             "command": "operandi.acs.bindFromMap",
             "label": "Bind from Maps",
             "icon": "add-joints-to-bind",
-            "tooltip": "Bind the selected meshes with the weight maps they already have: each joint takes the map named like it (ACS-42) · operandi.acs.bindFromMap"
+            "tooltip": "Bind the selected meshes with the weight maps they already have: each joint takes the map named like it (ACS-42) · Shift+click: Bind Map… (pick each joint's map) · operandi.acs.bindFromMap",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.bindMapDialog",
+                "label": "Bind Map…",
+                "tooltip": "Pick which of the selected mesh's weight maps each joint binds to, then bind (ACS3) · operandi.acs.bindMapDialog"
+              }
+            }
           },
           {
             "command": "operandi.acs.bindCopy",
@@ -598,6 +605,9 @@
         ]
       },
       "id": "rig-auto-rig-attach"
+    },
+    {
+      "widget": "acs.resolutionField"
     },
     {
       "form": {

@@ -5,8 +5,10 @@
 use crate::character_rig::{
     self as cr, BipedOptions, CharacterRig, RigContext, Side, side_of, world_pos,
 };
-/// The rig tab's Space field reads these (the app reaches core's rig
-/// modules through this one).
+/// The rig tab's Space and Resolution fields and the Bind Map dialog read
+/// these (the app reaches core's rig modules through this one).
+pub use crate::rigging::acs3_attach_commands::{ResolutionChoice, selected_resolutions};
+pub use crate::rigging::acs3_bind_commands::{BindMapChoice, BindMapRow, bind_map_choice};
 pub use crate::rigging::acs3_space_commands::{SpaceChoice, selected_spaces};
 use crate::{Command, Editor, Result, Scene};
 use glam::DVec3;

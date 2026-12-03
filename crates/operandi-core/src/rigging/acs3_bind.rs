@@ -153,7 +153,8 @@ pub struct MapMatch {
 /// ACS-42: the weight map of `mesh` each of the rig's joints would bind
 /// to. `given` (role or joint name → map) comes first; otherwise a map
 /// named like the joint (as Bind names them), then like its role, ignoring
-/// case. Only maps with some weight count (ACS3 skips empty maps).
+/// case; a role given an empty map gets none. Only maps with some weight
+/// count (ACS3 skips empty maps).
 pub fn map_matches(
     scene: &Scene,
     rig: &CharacterRig,
@@ -185,12 +186,14 @@ pub fn map_matches(
         .iter()
         .map(|p| {
             let joint_name = name(scene, p.item);
-            let map = given
-                .get(&p.role)
-                .or_else(|| given.get(&joint_name))
-                .and_then(|g| lookup(g))
-                .or_else(|| lookup(&joint_name))
-                .or_else(|| lookup(&p.role));
+            let map = match given.get(&p.role).or_else(|| given.get(&joint_name)) {
+                // An empty pick is ACS3's "(none)": the joint gets no map.
+                Some(g) if g.is_empty() => None,
+                g => g
+                    .and_then(|g| lookup(g))
+                    .or_else(|| lookup(&joint_name))
+                    .or_else(|| lookup(&p.role)),
+            };
             MapMatch {
                 role: p.role.clone(),
                 joint: p.item,
@@ -198,6 +201,24 @@ pub fn map_matches(
             }
         })
         .collect())
+}
+
+/// The weight maps of `mesh` a joint can bind to (those with some weight),
+/// sorted by name, as ACS3's per-joint map popup lists them.
+pub fn usable_maps(scene: &Scene, mesh: u64) -> Vec<String> {
+    scene
+        .item(mesh)
+        .filter(|i| i.is_mesh())
+        .map_or_else(Vec::new, |i| {
+            let m = i.mesh.open();
+            // point_weights is a BTreeMap, so the names come sorted.
+            m.attributes
+                .point_weights
+                .keys()
+                .filter(|k| has_weight(m, k))
+                .cloned()
+                .collect()
+        })
 }
 
 /// `rs.bind.map` (`Bind.fromMap`): binds `mesh` with the weight maps it

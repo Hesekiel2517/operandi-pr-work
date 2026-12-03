@@ -1215,7 +1215,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.acs.bindFromMap`** — Bind the meshes (items, default the selected meshes) to the rig's joints using their own weight maps, one undo step in the Form context: each joint takes the map given in map, else the map named like the joint, else like its role (case ignored); empty maps and joints with no map are left out. operandi.acs.bindMap shows the matches first.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `items` (string): Mesh item ids, comma separated (default the selected meshes).
-  - `map` (string): role=map (or joint name=map) pairs, comma separated, for maps named otherwise.
+  - `map` (string): role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map.
 - **`operandi.acs.bindMap`** — Read the bind map of item (default the selected mesh): rig, item, bound, and joints (role, joint id, name, map or null). map takes the same pairs as Bind from Maps.
   - `rig` (integer): The rig's root (default the selected rig, else the newest).
   - `item` (integer): The mesh (default the selected one).

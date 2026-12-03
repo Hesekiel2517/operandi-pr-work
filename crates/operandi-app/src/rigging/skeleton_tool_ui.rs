@@ -43,6 +43,8 @@ pub(crate) struct SkeletonTool {
     pub(crate) current: Option<u64>,
     /// The open Bind dialog (bind_dialog_ui.rs).
     pub(crate) bind: Option<form::Dialog>,
+    /// The open Bind Map dialog (bind_map_dialog_ui.rs).
+    pub(crate) bind_map: Option<crate::rigging::bind_map_dialog_ui::BindMapDialog>,
     /// The open Fill by Distance dialog and the mesh and influence it is
     /// for, if the Skin list's menu named them (influence_dialog_ui.rs).
     pub(crate) fill: Option<(form::Dialog, String)>,
@@ -68,6 +70,7 @@ impl Default for SkeletonTool {
             preserve: false,
             current: None,
             bind: None,
+            bind_map: None,
             fill: None,
             seen: None,
         }
@@ -411,6 +414,7 @@ impl Operandi {
     /// The Skeleton tool's options (SK-12..16), while it is on.
     pub(crate) fn skeleton_window(&mut self, ctx: &Context) {
         self.bind_dialog(ctx);
+        self.bind_map_dialog(ctx);
         self.fill_by_distance_dialog(ctx);
         self.joint_selects_its_map();
         self.pose_window(ctx);

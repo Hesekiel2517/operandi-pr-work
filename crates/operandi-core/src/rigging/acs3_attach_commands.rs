@@ -183,3 +183,30 @@ fn run_resolution(e: &mut Editor, root: u64, name: &str, a: &Args) -> Result<()>
         _ => Err(format!("Unknown Auto Rig command {name}")),
     }
 }
+
+/// What the Rig tab's Resolution field shows (ACS3's
+/// `rs.bind.resolutionPopup`): the rig's resolutions, and which is shown
+/// (`None`: every mesh shows).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolutionChoice {
+    pub rig: u64,
+    pub names: Vec<String>,
+    pub current: Option<usize>,
+}
+
+/// The Resolution field's choice: the selected (else newest) rig's
+/// resolutions, if it has any.
+pub fn selected_resolutions(scene: &Scene) -> Option<ResolutionChoice> {
+    let root = target_rig(scene, &Args::new()).ok()?;
+    let rig = scene.character_rig(root)?;
+    if rig.resolutions.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = rig.resolutions.iter().map(|r| r.name.clone()).collect();
+    let current = attach::current(rig).and_then(|r| names.iter().position(|n| *n == r.name));
+    Some(ResolutionChoice {
+        rig: root,
+        names,
+        current,
+    })
+}
