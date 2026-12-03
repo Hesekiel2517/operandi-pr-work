@@ -107,6 +107,14 @@ fn slip_uvs_and_negative_scale_show_in_component_modes() {
 }
 
 #[test]
+fn smooth_has_slip_uvs_but_no_morph() {
+    // LO-06: Smooth's Slip UVs row, without the transform tools' Morph.
+    let a = live(Tool::Smooth, Mode::Vertex);
+    assert_eq!(row(&a, "slip_uvs"), Some(None));
+    assert_eq!(row(&a, "transform_morph"), None);
+}
+
+#[test]
 fn hands_on_rows_are_stored_and_greyed() {
     let a = live(Tool::Transform, Mode::Vertex);
     assert_eq!(

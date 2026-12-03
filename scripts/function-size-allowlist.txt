@@ -17,8 +17,6 @@
 205 crates/operandi-app/src/commands/mcp.rs mcp_begin
 156 crates/operandi-app/src/controls/colour_field.rs show
 431 crates/operandi-app/src/controls/tree_list.rs body
-163 crates/operandi-app/src/create_tools/cone_panel.rs form
-156 crates/operandi-app/src/create_tools/ellipsoid_panel.rs form
 195 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
@@ -104,7 +102,7 @@
 269 crates/operandi-app/src/slicing/path_slice_panel.rs primitive_slice_form
 192 crates/operandi-app/src/tools/live_fields.rs bevel_form
 227 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
-435 crates/operandi-app/src/tools/live_fields.rs live_body
+426 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
 170 crates/operandi-app/src/uv/uv_tool_forms.rs project_form
 321 crates/operandi-app/src/uv_view.rs uv_view_input
@@ -131,7 +129,6 @@
 187 crates/operandi-app/src/window_layout/views.rs draw_dock_tree
 171 crates/operandi-app/src/window_layout/views.rs viewport
 217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
-196 crates/operandi-app/src/window_layout/workspace.rs item_transform_rows
 279 crates/operandi-core/src/cable/cable_build.rs build
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
 215 crates/operandi-core/src/cable/cable_sim_bake.rs bake
@@ -227,7 +224,6 @@
 178 crates/operandi-core/src/preset/lxp.rs advanced_values
 230 crates/operandi-core/src/preset/lxp.rs convert_with
 252 crates/operandi-core/src/preset/texture_set.rs material_preset
-189 crates/operandi-core/src/primitives/cone.rs cone_geometry
 217 crates/operandi-core/src/primitives/shapes.rs capsule_geometry
 165 crates/operandi-core/src/rigging/acs3_biped.rs joints
 172 crates/operandi-core/src/rigging/acs3_controllers.rs plan
@@ -272,7 +268,6 @@
 379 crates/operandi-cycles/src/lib.rs emit
 156 crates/operandi-cycles/src/lib.rs light_volumes
 198 crates/operandi-cycles/src/lib.rs scene_lights
-249 crates/operandi-cycles/src/lib.rs scene_meshes_of
 206 crates/operandi-cycles/src/outputs.rs output_pictures_in
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 7217 crates/operandi-icon-studio/src/studio.rs sample_mesh

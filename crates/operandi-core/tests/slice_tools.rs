@@ -528,10 +528,21 @@ fn polygon_slice_cuts_with_a_plane_and_infinite_off_keeps_to_the_line() {
     let mut e = editor(grid(4), Mode::Polygon);
     e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
     let mut p = params(&e);
-    // The line only covers x = 0..2 at z = 1.5: two polygons of the row.
-    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, 0.2, 1.8)];
+    // The line crosses x = 0..2 at z = 1.5 completely: two polygons of
+    // the row split.
+    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, -0.5, 2.)];
     preview(&mut e, p.clone());
     assert_eq!(mesh(&e).faces.len(), 16 + 2);
+    // SL-04: a line that stops inside polygons doesn't split them; they
+    // only gain points where it ends.
+    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, 0.2, 1.8)];
+    preview(&mut e, p.clone());
+    assert_eq!(
+        (mesh(&e).faces.len(), mesh(&e).vertices.len()),
+        (16, 25 + 2)
+    );
+    assert!(has_point(mesh(&e), DVec3::new(0.2, 0., 1.5)));
+    assert!(has_point(mesh(&e), DVec3::new(1.8, 0., 1.5)));
     p.slice.polygon_slice.infinite = true;
     preview(&mut e, p.clone());
     assert_eq!(mesh(&e).faces.len(), 16 + 4);

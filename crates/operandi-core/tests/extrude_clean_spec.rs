@@ -245,8 +245,8 @@ fn width_zero_and_nothing_selected_vertex_extrude() {
 }
 
 /// EE07 / VE08 through the editor: with nothing selected both tools turn
-/// on (they used to be refused), start with a Width, extrude everything on
-/// Drop, and undo puts the grid back.
+/// on (they used to be refused), extrude everything on Drop, and undo puts
+/// the grid back. They start at Width 0, as measured (LO-05, #442).
 #[test]
 fn nothing_selected_tools_start_and_apply() {
     let all = cases(SPEC);
@@ -261,7 +261,7 @@ fn nothing_selected_tools_start_and_apply() {
         e.dispatch(Command::Mode(mode)).unwrap();
         e.dispatch(Command::Activate(tool)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();
-        assert!(p.inset > 0., "{tool:?} starts with a Width");
+        assert_eq!(p.inset, 0., "{tool:?} starts at Width 0 (LO-05)");
         p.shift = 0.1;
         p.inset = if tool == Tool::EdgeExtrude { 0.05 } else { 0.1 };
         e.dispatch(Command::Preview(p)).unwrap();

@@ -23,6 +23,7 @@ pub mod item_transform_ops;
 pub mod kept_records;
 pub mod kit_item;
 pub mod last_mesh;
+pub mod many_items;
 pub mod polygon_groups;
 pub mod profile;
 pub mod profile_preset;

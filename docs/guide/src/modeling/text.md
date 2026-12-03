@@ -26,9 +26,11 @@
 | **Position** | Where the text starts (X, Y, Z). | 0 m |
 | **Location** | Which part of the letters sits on **Position**: **Top**, **Middle** or **Bottom**. | Bottom |
 | **Justification** | Which end of the line sits on **Position**: **Left**, **Center** or **Right**. | Left |
+| **Split** | Cuts the text into pieces by **Line**, **Word** or **Char**. Letters are always separate polygons in Operandi, so the shape doesn't change. | Line |
 | **Axis** | The axis the text faces along. | Z |
 | **Flip** | Mirrors the text so it reads from the other side. | Off |
 | **Make UVs** | Gives the letters a UV layout. | Off |
+| **Output Type** | **Polygon** fills the letters. **Bezier** draws each letter's outline as a closed Bezier curve instead (an **o** gives two: outside and inside). Curves get no UVs. | Polygon |
 
 - **Apply** adds the text to the mesh and keeps the tool, so you can
   make another.

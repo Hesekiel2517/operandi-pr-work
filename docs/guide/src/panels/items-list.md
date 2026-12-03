@@ -41,7 +41,13 @@ locators, groups) as a tree, with children under their parents. It is the
   is the view's. Over the browser, **Enter** adds the selected entry and
   **Esc** closes it. Click the circle again to close it. Once closed, it
   opens unpinned beside the button next time.
-- **Right-click** a row for that item's menu.
+- **Right-click** a row for that item's menu. When the row is one of
+  several selected items, the menu's choices work on all of them:
+  **Delete Item**, **Duplicate**, **Parent To**, **Unparent**, **Lock**,
+  **Editor Color** and the rest. **Rename…** gives the row you edit the
+  name you type and the other selected items numbered copies of it
+  ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
+  to work on just that item.
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
   steps has a small gear on its row, and its steps show under it, the
   last one on top. Click a step to see its values in **Properties**,
