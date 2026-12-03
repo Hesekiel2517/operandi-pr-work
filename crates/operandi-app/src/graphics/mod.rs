@@ -10,6 +10,7 @@ pub(crate) mod draw_depth_tests;
 #[cfg(test)]
 pub(crate) mod drawing_equivalence_tests;
 pub(crate) mod environment_gpu;
+pub(crate) mod fill_index;
 pub(crate) mod frame_stats;
 pub(crate) mod free_memory;
 #[cfg(test)]
