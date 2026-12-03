@@ -1010,6 +1010,8 @@ mod topology_pen;
 mod topology_tools;
 #[path = "transform_duplicate.rs"]
 mod transform_duplicate;
+#[path = "transform_parity_options.rs"]
+mod transform_parity_options;
 #[path = "transform_steps.rs"]
 mod transform_steps;
 #[path = "transformed_component_tools.rs"]

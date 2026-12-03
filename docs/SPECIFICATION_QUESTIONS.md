@@ -10742,3 +10742,10 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **KD-Q3 0 and Ctrl+0 from the other states.** Built: 0 swaps Basic and Advanced, and from hidden shows Advanced; Ctrl+0 hides, and shows Basic again (the previous style isn't remembered). Basic and Advanced still draw alike in Operandi.
 - **KD-Q4 What repeat repeats.** Built: Alt+R runs the newest line in the History that didn't fail and isn't a repeat; both keys look past a tool's values (`tool.attr`), Drop, Cancel and its `tool.set … off` end to the line that started the tool. Ctrl+R also skips interface, quiet (undo, redo, queries) and Selection-area commands. Does the reference count those the same?
 - **KD-Q5 L's locator and Z's channels.** Built: L adds a Group Locator (Operandi has no plain Locator); Z selects every keyable channel of the selected items, replacing the channel selection.
+
+## Transform options (spec transform-parity-2026-12-03 TX-01..06, branch transform-parity-options)
+
+- **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
+- **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
+- **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle fields (TX-07) are not added.

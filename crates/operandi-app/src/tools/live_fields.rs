@@ -71,10 +71,14 @@ impl ToolFields for LiveFields {
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
             app.channel_fields(&mut f);
         }
-        // IT-04/05: Negative Scale lets an item's scale go below zero.
-        if matches!(tool, Tool::Scale | Tool::Transform)
-            && app.editor.scene.selection.mode == Mode::Item
-        {
+        // IT-04/05: Negative Scale lets an item's scale go below zero; on
+        // meshes (TX-04) it mirrors the points instead of stopping at 0 %.
+        if matches!(tool, Tool::Scale | Tool::Transform) && p.params.uv.is_none() {
+            let tip = if app.editor.scene.selection.mode == Mode::Item {
+                "Allow negative item scale (mirroring the item)"
+            } else {
+                "Allow scale below 0 %, mirroring the points; off, it stops at 0 %"
+            };
             f.field(
                 tf::check(
                     "negative_scale",
@@ -82,9 +86,11 @@ impl ToolFields for LiveFields {
                     |p: &LiveP| p.params.negative_scale,
                     |p, on| p.params.negative_scale = on,
                 )
-                .tip("Allow negative item scale (mirroring the item)"),
+                .tip(tip),
             );
         }
+        // Parity batch 4: switches, Slip UVs and the hands-on rows.
+        app.transform_option_rows(tool, &p.params, &mut f);
         f.separator();
         if matches!(tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
             f.note(app.center_axis_note())

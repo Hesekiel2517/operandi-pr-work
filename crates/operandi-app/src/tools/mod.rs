@@ -67,4 +67,7 @@ pub(crate) mod tool_info;
 pub(crate) mod tool_properties_header_tests;
 #[cfg(test)]
 pub(crate) mod tool_speed_guard_tests;
+pub(crate) mod transform_options_ui;
+#[cfg(test)]
+pub(crate) mod transform_options_ui_tests;
 pub(crate) mod weld_drag;

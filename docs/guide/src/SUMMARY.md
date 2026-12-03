@@ -74,6 +74,7 @@
         - [Absolute Scaling](modeling/absolute-scaling.md)
         - [Mesh Paint](modeling/mesh-paint.md)
     - [Deform tab](deform/index.md)
+        - [Move, Rotate, Scale and Transform](deform/transform-tools.md)
         - [Element Move](deform/element-move.md)
         - [Element Push](deform/element-push.md)
         - [Flex](deform/flex.md)

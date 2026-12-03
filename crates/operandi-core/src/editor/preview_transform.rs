@@ -14,9 +14,24 @@ impl Editor {
         &self,
         scene: &mut Scene,
         live: &Live,
-        p: &Parameters,
+        p: &mut Parameters,
     ) -> Result<()> {
         let item_mode = scene.selection.mode == Mode::Item;
+        // TX-03: a switched-off part of the Transform tool refuses values.
+        p.transform_parts.check(live.tool, p)?;
+        // TX-04: on meshes, Negative Scale off clamps a factor at 0 (the
+        // field then reads back 0 %); on, the points mirror.
+        if !item_mode {
+            use crate::transforms::transform_options::clamp_mesh_scale;
+            match live.tool {
+                Tool::Transform => {
+                    p.scale_delta = clamp_mesh_scale(p.scale_delta, p.negative_scale)
+                }
+                Tool::Scale => p.delta = clamp_mesh_scale(p.delta, p.negative_scale),
+                _ => {}
+            }
+        }
+        let p = &*p;
         check_transform_values(live.tool, item_mode, p)?;
         if item_mode {
             self.preview_item_transform(scene, live, p)
@@ -190,8 +205,10 @@ fn check_transform_values(tool: Tool, item_mode: bool, p: &Parameters) -> Result
     // but never go negative.
     let negative_ok = p.negative_scale && item_mode;
     if let Some(f) = factors {
-        if !item_mode && f.min_element() < 0. {
-            return Err("Scale can't be below 0 %; turn on Negative Scale for items".into());
+        // TX-04: below 0 % on meshes only with Negative Scale (the preview
+        // clamps it to 0 % otherwise).
+        if !item_mode && !p.negative_scale && f.min_element() < 0. {
+            return Err("Scale can't be below 0 %; turn on Negative Scale".into());
         }
         if item_mode
             && (f.abs().min_element() <= MIN_ITEM_SCALE

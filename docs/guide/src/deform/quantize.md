@@ -17,6 +17,7 @@
 | Name | What it does | Default |
 |---|---|---|
 | **Step** | The grid's spacing along X, Y and Z; 0 leaves that axis alone. | 0 m |
+| **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
 
 ## Tips
 
