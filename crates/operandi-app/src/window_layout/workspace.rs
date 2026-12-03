@@ -708,20 +708,19 @@ impl Operandi {
                 // all three groups, so each row gets its own ID scope
                 // from its channel key; otherwise the labels' IDs clash.
                 ui.push_id(&key, |ui| {
-                    ui.horizontal(|ui| {
-                        // UIC-112: keys show red, and the light keys
-                        // (TK-20). Jason 2026-11-23: no
-                        // changed-from-default fill on transform rows;
-                        // animation lights cover it.
-                        self.anim_row(&channel_name(prefix, axis), false);
-                        crate::option_row::label(ui, &row.shown_label());
-                        let width = crate::form::rows::rest_width(ui).max(50.);
-                        let (cell, _) = ui.allocate_exact_size(
-                            vec2(width, crate::option_row::ROW_HEIGHT),
-                            Sense::hover(),
-                        );
-                        self.item_transform_cells(ui, item, selected, row, cell, current);
-                    })
+                    // UIC-112: keys show red, and the light keys
+                    // (TK-20). Jason 2026-11-23: no
+                    // changed-from-default fill on transform rows;
+                    // animation lights cover it.
+                    self.anim_row(&channel_name(prefix, axis), false);
+                    // #445, UIC-319: the shared row layout, so in a narrow
+                    // panel a label the column would cut off ("Scale
+                    // Factor X") goes on its own line above its field,
+                    // which then spans the row; short labels ("Y") keep
+                    // the three columns (UIC-110/111). The field always
+                    // fits the panel instead of running past its edge.
+                    let (rects, _) = crate::form::rows::frame(ui, Some(&row.shown_label()), "");
+                    self.item_transform_cells(ui, item, selected, row, rects.field, current);
                 })
             },
         );
@@ -1430,7 +1429,9 @@ impl Operandi {
         self.preset_center_click = false;
         self.run(Command::ActionContext(context));
     }
-    pub(crate) fn context_bar(&mut self, ui: &mut Ui) {
+    /// The mode bar's Action Center button and menu
+    /// (mode_bar_overflow.rs).
+    pub(crate) fn action_center_button(&mut self, ui: &mut Ui) {
         // N31 (Jason, 2026-11-17): the button names the action centre in use
         // and is lit (UIC-01) whenever it isn't None. AC-RULES v6 section
         // 3: the label is the centre, plus the axis when it isn't the
@@ -1442,16 +1443,20 @@ impl Operandi {
             icons::button(ui, icons::Icon::ActionCenter, &label).selected(set),
         )
         .ui(ui, |ui| self.action_center_menu(ui));
+    }
+
+    /// The mode bar's Falloff button and menu.
+    pub(crate) fn falloff_button(&mut self, ui: &mut Ui) {
         let label = format!(
             "Falloff: {}",
             self.editor.spatial_falloff.map_or("None", |f| f.label())
         );
         let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
         Popup::menu(&response).show(|ui| self.falloff_menu(ui));
-        self.symmetry_menu(ui);
-        // MC-03: the Mesh Constraint button, its own switch beside
-        // Snapping's (MC-02).
-        self.mesh_constraint_button(ui);
+    }
+
+    /// The mode bar's Snapping switch.
+    pub(crate) fn snapping_button(&mut self, ui: &mut Ui) {
         // SN-01: the snapping switch. Holding Option turns it into an
         // Options button for Snapping Options (Jason's QA); right-click
         // opens them too.
@@ -1503,6 +1508,10 @@ impl Operandi {
         if snapping.secondary_clicked() {
             self.open_snapping_options();
         }
+    }
+
+    /// The mode bar's Work Plane button.
+    pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         // Issue #142: a click aligns the work plane to the selection (back
         // to automatic with nothing selected); a right-click opens its
         // settings, as Snapping's button does.
@@ -1516,10 +1525,6 @@ impl Operandi {
         if workplane.secondary_clicked() {
             self.show_plane = !self.show_plane;
         }
-        // DA-1: Drop Action, after Work Plane and before Render.
-        self.drop_action_menu(ui);
-        // Render (F9) and Preview (F8), right of Work Plane (Jason's QA).
-        self.render_buttons(ui);
     }
     /// SEL-IT-01..03: Parent To and Unparent, each with or without keeping
     /// the item's world position. #447: they act on every selected item
@@ -1618,7 +1623,7 @@ impl Operandi {
     /// Symmetry setting (SYM-ST-01) and its commands. Arbitrary axis,
     /// Work Plane, Topology and UV symmetry are not built (SYM-Q05/06/11,
     /// SYM-SEL-06).
-    fn symmetry_menu(&mut self, ui: &mut Ui) {
+    pub(crate) fn symmetry_menu(&mut self, ui: &mut Ui) {
         let current = self.editor.symmetry;
         let label = format!("Symmetry: {}", current.label());
         // UIC-01/UIC-23: lit in the accent colour while Symmetry is on, like
