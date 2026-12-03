@@ -56,7 +56,7 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   first edit builds it again as plain triangles. A fill past
   `INDEXED_PIECE` corners is indexed in pieces (`index_pieces`), each
   piece's numbers counted from its own first corner.
-- **A giant mesh's wire is kept one record per stroke.** From
+- **A big mesh's wire is kept one record per stroke.** From
   `PER_STROKE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
   polygons (gpu_scene.rs `per_stroke`), `ItemGeometry::strokes` holds one
   `EdgeVertex` per stroke instead of six in `edges`, and the card draws it

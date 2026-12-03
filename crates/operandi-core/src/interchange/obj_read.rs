@@ -85,9 +85,10 @@ pub(super) fn read_in_pieces(
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
     }
+    let mut tables = PointTables::new(positions.len());
     Ok(meshes
         .into_iter()
-        .map(|m| localize(m, &positions))
+        .map(|m| tables.localize(m, &positions))
         .collect())
 }
 
@@ -423,33 +424,58 @@ fn split_into_meshes(
     meshes
 }
 
-/// Give an item only the points its polygons use, kept in file order.
-fn localize(mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
-    let mut used: Vec<u32> = mesh
-        .faces
-        .par_iter()
-        .flat_map_iter(|f| f.vertices.iter().copied())
-        .collect();
-    used.par_sort_unstable();
-    used.dedup();
-    // A mesh using a fair share of the file's points renumbers through a
-    // table as long as the file's point list; a small one (one of many
-    // objects) looks its points up instead, so many objects don't each
-    // pay for a file-sized table.
-    if used.len() >= positions.len() / 8 {
-        let mut local = vec![0u32; positions.len()];
-        for (i, &p) in used.iter().enumerate() {
-            local[p as usize] = i as u32;
+/// File-sized tables `localize` reuses for every item, so a file of many
+/// objects doesn't pay for one each.
+struct PointTables {
+    /// The last item (counted from 1) seen using each of the file's points.
+    seen_by: Vec<std::sync::atomic::AtomicU32>,
+    /// Each point's number in the item being renumbered.
+    local: Vec<u32>,
+    /// Items localized so far.
+    items: u32,
+}
+
+impl PointTables {
+    fn new(points: usize) -> Self {
+        Self {
+            seen_by: (0..points).map(|_| 0.into()).collect(),
+            local: vec![0; points],
+            items: 0,
         }
-        renumber(&mut mesh, |v| local[v as usize]);
-    } else {
-        renumber(&mut mesh, |v| {
-            used.binary_search(&v)
-                .expect("every corner's point is used") as u32
-        });
     }
-    mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
-    mesh
+
+    /// Give an item only the points its polygons use, kept in file order.
+    /// Each point is marked once, so only the item's distinct points are
+    /// sorted (sorting every corner's point took a scan seconds).
+    fn localize(&mut self, mut mesh: RawMesh, positions: &[DVec3]) -> RawMesh {
+        use std::sync::atomic::Ordering;
+        self.items += 1;
+        let item = self.items;
+        let seen_by = &self.seen_by;
+        let mut used: Vec<u32> = mesh
+            .faces
+            .par_iter()
+            .fold(Vec::new, |mut found, f| {
+                for &v in &f.vertices {
+                    if seen_by[v as usize].swap(item, Ordering::Relaxed) != item {
+                        found.push(v);
+                    }
+                }
+                found
+            })
+            .reduce(Vec::new, |mut a, mut b| {
+                a.append(&mut b);
+                a
+            });
+        used.par_sort_unstable();
+        for (i, &p) in used.iter().enumerate() {
+            self.local[p as usize] = i as u32;
+        }
+        let local = &self.local;
+        renumber(&mut mesh, |v| local[v as usize]);
+        mesh.points = used.iter().map(|&p| positions[p as usize]).collect();
+        mesh
+    }
 }
 
 fn renumber(mesh: &mut RawMesh, local: impl Fn(u32) -> u32 + Sync) {

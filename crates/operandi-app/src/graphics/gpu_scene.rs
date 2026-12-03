@@ -422,10 +422,13 @@ impl ItemGeometry {
 /// Corners stored for one edge stroke (two triangles).
 pub const STROKE_CORNERS: usize = 6;
 /// From this many polygons a mesh nobody is editing keeps its wire as one
-/// record per stroke (`ItemGeometry::strokes`): six stored corners would
-/// take over 2.5 GB, on the card and off it. Meshes this heavy are built
-/// once and drawn many times; a 4.8M-triangle scan's corners took 3.1 GB.
-pub const PER_STROKE_POLYGONS: usize = 4_000_000;
+/// record per stroke (`ItemGeometry::strokes`): six stored corners take
+/// about 300 bytes a polygon, on the card and off it, and such a mesh is
+/// built once and drawn many times. A scan's 4.8M triangles took 3.1 GB;
+/// a 47M-triangle model of 1,856 parts, nearly all under the old 4M
+/// threshold, took 19.5 GB of the card (2026-12-03), so it now starts
+/// where a mesh counts as big (`OWN_SPACE_POLYGONS`).
+pub const PER_STROKE_POLYGONS: usize = OWN_SPACE_POLYGONS;
 /// From this many polygons the wire is one record per stroke even while
 /// the mesh is edited (each edit then builds it again): six corners a
 /// stroke would take 12 GB or more, more than many machines have, and
