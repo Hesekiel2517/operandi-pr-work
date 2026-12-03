@@ -49,7 +49,7 @@ pub(super) struct ProjectedFace<'a> {
     points: Vec<(Pos2, f64)>,
     normal: DVec3,
     indices: &'a [u32],
-    tessellation: &'a [[usize; 3]],
+    tessellation: &'a [[u32; 3]],
     smooth: bool,
     wireframe: bool,
     style: view_display::Style,
@@ -486,7 +486,7 @@ impl Operandi {
             if !*wireframe {
                 for triangle in *tessellation {
                     for &j in triangle {
-                        triangles.push(vertex(&points[j], fill));
+                        triangles.push(vertex(&points[j as usize], fill));
                     }
                 }
             }
