@@ -68,27 +68,9 @@ impl ToolFields for EllipsoidFields {
                 |p, v| p.bulge_side = v,
             ))
             .separator()
-            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a))
-            .field(tf::check(
-                "ell-uvs",
-                "Make UVs",
-                |p: &P| p.make_uvs,
-                |p, b| p.make_uvs = b,
-            ))
-            .field(tf::check(
-                "ell-compensation",
-                "Distortion Compensation",
-                |p: &P| p.compensation,
-                |p, b| p.compensation = b,
-            ))
-            .field(plain(
-                "ell_gaps",
-                "Gaps %",
-                Unit::Scalar,
-                |p: &P| p.gaps,
-                |p, v| p.gaps = v,
-            ))
-            .separator()
+            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a));
+        uv_rows(&mut f);
+        f.separator()
             // Handle Mode and Show Corner (EA-Q01) are left out until built
             // (UIC-117).
             .separator()
@@ -197,6 +179,30 @@ impl ToolFields for EllipsoidFields {
     fn option_error_key(_: &Operandi, _: &str) -> Option<String> {
         Some("ell_gaps".into())
     }
+}
+
+/// Ellipsoid's UV rows: Make UVs, Distortion Compensation and Gaps.
+fn uv_rows(f: &mut ToolForm<EllipsoidParameters>) {
+    type P = EllipsoidParameters;
+    f.field(tf::check(
+        "ell-uvs",
+        "Make UVs",
+        |p: &P| p.make_uvs,
+        |p, b| p.make_uvs = b,
+    ))
+    .field(tf::check(
+        "ell-compensation",
+        "Distortion Compensation",
+        |p: &P| p.compensation,
+        |p, b| p.compensation = b,
+    ))
+    .field(plain(
+        "ell_gaps",
+        "Gaps %",
+        Unit::Scalar,
+        |p: &P| p.gaps,
+        |p, v| p.gaps = v,
+    ));
 }
 
 #[cfg(test)]
