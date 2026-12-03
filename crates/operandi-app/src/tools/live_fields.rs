@@ -823,16 +823,7 @@ impl Operandi {
             }
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));
-                if p.edge_slide_distance {
-                    f.field(dist(
-                        "edge_slide_distance",
-                        "Distance",
-                        |p| p.shift,
-                        |p, v| p.shift = v,
-                    ));
-                } else {
-                    f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
-                }
+                edge_slide_amounts(p, &mut f);
                 f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
                 slide_extras(p, &mut f, true);
                 // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
@@ -1604,6 +1595,21 @@ impl Operandi {
             }
             f.field(field);
         }
+    }
+}
+
+/// Edge Slide's amount row: Percent, or Distance with Distance
+/// interpolation.
+fn edge_slide_amounts(p: &Parameters, f: &mut Form) {
+    if p.edge_slide_distance {
+        f.field(dist(
+            "edge_slide_distance",
+            "Distance",
+            |p| p.shift,
+            |p, v| p.shift = v,
+        ));
+    } else {
+        f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
     }
 }
 
