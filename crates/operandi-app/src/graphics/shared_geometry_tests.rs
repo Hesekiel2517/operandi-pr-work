@@ -640,6 +640,143 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
     );
 }
 
+/// A closed sphere big enough to be clustered (gpu_scene.rs `FillCull`).
+fn big_sphere() -> Mesh {
+    let mesh = operandi_core::preset::matcap::sphere(200, 130, "Default").unwrap();
+    assert!(mesh.faces.len() >= OWN_SPACE_POLYGONS);
+    mesh
+}
+
+/// Where the shader's `project` puts `p` (clip x, y and w).
+fn clip(camera: &[f32; 24], p: DVec3) -> (f64, f64, f64) {
+    let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+    let d = p - v(0);
+    let z = d.dot(v(12));
+    let (x, y) = (
+        d.dot(v(4)) * f64::from(camera[16]),
+        d.dot(v(8)) * f64::from(camera[17]),
+    );
+    if camera[18] > 0.5 {
+        (x, y, z)
+    } else {
+        (x, y, 1.)
+    }
+}
+
+/// Leaving out clusters facing away (O8, gpu_scene.rs `FillCull`, with
+/// `backs`) never leaves out a triangle the fill pipeline would draw: one
+/// in front of the eye, wound counter-clockwise on screen, with a corner
+/// in view. On a closed sphere seen from outside about half the fill is
+/// left out; from inside, none of what faces in.
+#[test]
+fn clusters_facing_away_hold_no_triangle_the_card_would_draw() {
+    let s = SmoothingSettings::default();
+    let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+    let turned = DMat4::from_scale_rotation_translation(
+        DVec3::splat(1.5),
+        glam::DQuat::from_rotation_y(0.7),
+        DVec3::new(0.2, -0.1, 0.3),
+    );
+    let mut most_left = 0f64;
+    for mesh in [big_sphere(), big_mesh()] {
+        let mut item = source_and_instance().1;
+        item.mesh = mesh.into();
+        let (g, ..) = Resident::default().item(&item, DMat4::IDENTITY, None, None, &s);
+        let cull = g
+            .fill_cull
+            .as_ref()
+            .expect("a big mesh's fill is clustered");
+        let corners = g.fill_corners();
+        let plain: Vec<[f32; 3]> = if g.indices.is_empty() {
+            g.fill.iter().map(|v| v.position).collect()
+        } else {
+            g.indices
+                .iter()
+                .map(|&i| g.fill[i as usize].position)
+                .collect()
+        };
+        for view in [View::Perspective, View::Front, View::Top, View::Back] {
+            for (distance, placement) in [(3., DMat4::IDENTITY), (0.3, turned), (40., turned)] {
+                let mut camera = Camera {
+                    view,
+                    ..Default::default()
+                };
+                camera.distance = distance;
+                camera.yaw += 0.4;
+                camera.pitch -= 0.3;
+                let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
+                let ranges = cull
+                    .visible(&uniform, placement.as_mat4(), true)
+                    .expect("an even placement");
+                let mut sent = vec![false; corners];
+                for range in &ranges {
+                    sent[range.start as usize..range.end as usize].fill(true);
+                }
+                let left = sent.iter().filter(|&&n| !n).count();
+                most_left = most_left.max(left as f64 / corners as f64);
+                for (t, tri) in plain.chunks(3).enumerate() {
+                    let world =
+                        |k: usize| placement.transform_point3(glam::Vec3::from(tri[k]).as_dvec3());
+                    let c: Vec<_> = (0..3).map(|k| clip(&uniform, world(k))).collect();
+                    if c.iter().any(|&(_, _, w)| w <= 1e-6) {
+                        continue;
+                    }
+                    let q: Vec<_> = c.iter().map(|&(x, y, w)| (x / w, y / w)).collect();
+                    let area = (q[1].0 - q[0].0) * (q[2].1 - q[0].1)
+                        - (q[2].0 - q[0].0) * (q[1].1 - q[0].1);
+                    let on_screen = q.iter().any(|&(x, y)| x.abs() <= 1. && y.abs() <= 1.);
+                    if area > 1e-9 && on_screen {
+                        assert!(
+                            sent[3 * t],
+                            "{view:?} at {distance}: triangle {t} faces the view, not sent"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        most_left > 0.4,
+        "a sphere's far side is left out: {most_left}"
+    );
+}
+
+/// Clusters facing away left out (O8) change no pixel: a closed sphere
+/// and a wavy sheet seen from both sides draw the picture drawing
+/// everything makes.
+#[test]
+fn clusters_facing_away_change_no_pixel() {
+    let draw = |reference: bool, mesh: fn() -> Mesh| {
+        crate::gpu_scene::set_reference_drawing(reference);
+        let made = app(0).map(|(mut a, ctx, source, _)| {
+            a.editor.scene.item_mut(source).unwrap().mesh = mesh().into();
+            let mut pictures = Vec::new();
+            for pitch in [0., 2.4] {
+                a.camera.pitch = -0.3 + pitch;
+                picture(&mut a, &ctx);
+                pictures.push(picture(&mut a, &ctx));
+            }
+            pictures
+        });
+        crate::gpu_scene::set_reference_drawing(false);
+        made
+    };
+    for mesh in [big_sphere as fn() -> Mesh, big_mesh] {
+        let (Some(culled), Some(all)) = (draw(false, mesh), draw(true, mesh)) else {
+            println!("no graphics device");
+            return;
+        };
+        for (ours, theirs) in culled.iter().zip(&all) {
+            let pixels = ours.len() / 4;
+            assert!(
+                differing(ours, theirs) < pixels / 2000,
+                "{} of {pixels} pixels differ",
+                differing(ours, theirs)
+            );
+        }
+    }
+}
+
 /// Under Fade Wireframe on Small Polygons a big mesh sends the card only
 /// the wire the fade leaves (gpu_scene.rs `WireCull`): every stroke that
 /// can show in the view is sent, once, whatever the camera and placement.
@@ -790,7 +927,7 @@ fn a_big_mesh_sends_every_triangle_on_screen() {
             camera.pitch -= 0.3;
             let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
             let ranges = cull
-                .visible(&uniform, placement.as_mat4())
+                .visible(&uniform, placement.as_mat4(), false)
                 .expect("an even placement");
             let mut sent = vec![false; corners];
             for range in &ranges {
@@ -819,7 +956,7 @@ fn a_big_mesh_sends_every_triangle_on_screen() {
     // Scaled unevenly: all of it is sent.
     let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
     let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
-    assert!(cull.visible(&camera, uneven).is_none());
+    assert!(cull.visible(&camera, uneven, true).is_none());
     // An edit that moves points sends everything until the next build.
     let mut resident = Resident::default();
     resident.item(&source, DMat4::IDENTITY, None, None, &s);
