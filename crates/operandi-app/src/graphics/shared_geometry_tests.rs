@@ -640,6 +640,50 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
     );
 }
 
+/// An unselected item shrunk under a point across is kept on the card but
+/// not drawn (viewport/out_of_view.rs `too_small`, O9): the picture is
+/// the one drawing everything makes, a selected one stays drawn, and it
+/// draws again once it grows back.
+#[test]
+fn a_tiny_unselected_item_is_not_drawn_and_the_picture_is_the_same() {
+    let draw = |reference: bool| {
+        crate::gpu_scene::set_reference_drawing(reference);
+        let made = app(3).map(|(mut a, ctx, _, made)| {
+            let tiny = DVec3::splat(1e-6);
+            for &id in &made[..2] {
+                a.editor.scene.item_mut(id).unwrap().transform.scale = tiny;
+            }
+            // Selected items are always drawn, however small.
+            a.editor.scene.select_item(Some(made[1]));
+            let before = crate::viewport::out_of_view::left_out();
+            picture(&mut a, &ctx);
+            let small = picture(&mut a, &ctx);
+            let left_out = crate::viewport::out_of_view::left_out() - before;
+            a.editor.scene.item_mut(made[0]).unwrap().transform.scale = DVec3::ONE;
+            (small, picture(&mut a, &ctx), left_out)
+        });
+        crate::gpu_scene::set_reference_drawing(false);
+        made
+    };
+    let (Some(culled), Some(all)) = (draw(false), draw(true)) else {
+        println!("no graphics device");
+        return;
+    };
+    assert_eq!((culled.2, all.2), (2, 0), "one unselected item, two frames");
+    let pixels = culled.0.len() / 4;
+    for (ours, theirs) in [(&culled.0, &all.0), (&culled.1, &all.1)] {
+        assert!(
+            differing(ours, theirs) < pixels / 200,
+            "{} of {pixels} pixels differ",
+            differing(ours, theirs)
+        );
+    }
+    assert!(
+        differing(&culled.0, &culled.1) > 2_000,
+        "the item grown back is drawn"
+    );
+}
+
 /// Under Fade Wireframe on Small Polygons a big mesh sends the card only
 /// the wire the fade leaves (gpu_scene.rs `WireCull`): every stroke that
 /// can show in the view is sent, once, whatever the camera and placement.

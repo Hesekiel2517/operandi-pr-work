@@ -53,6 +53,47 @@ pub(super) fn out_of_view(camera: &[f32; 24], lo: DVec3, hi: DVec3, matrix: glam
     beyond.contains(&true)
 }
 
+/// Under this many points across on screen, an unselected item is left
+/// undrawn (`too_small`). One point is two pixels on a Retina screen: a
+/// full-bike view has hundreds of bolts this size, each still costing
+/// its whole fill and wire in the card's vertex stage (O9, 2026-12-04).
+/// Kept low so nothing visibly pops in or out while orbiting.
+pub(super) const TINY_POINTS: f64 = 1.;
+
+/// Whether the box `lo`..`hi` placed by `matrix` covers less than
+/// `TINY_POINTS` across in both directions in the view `camera` shows
+/// (gpu_scene.rs `camera_uniform`; its `[20]`, `[21]` are the view's
+/// size in points). A box reaching nearer than the near plane is never
+/// tiny.
+pub(super) fn too_small(camera: &[f32; 24], lo: DVec3, hi: DVec3, matrix: glam::DMat4) -> bool {
+    let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+    let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
+    let (sx, sy) = (f64::from(camera[16]), f64::from(camera[17]));
+    let perspective = camera[18] > 0.5;
+    let near = f64::from(camera[19]);
+    // Half the view's size in points: clip space's ±1 spans it.
+    let (half_w, half_h) = (f64::from(camera[20]) * 0.5, f64::from(camera[21]) * 0.5);
+    let (mut x_lo, mut x_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut y_lo, mut y_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for i in 0..8 {
+        let corner = DVec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        );
+        let p = matrix.transform_point3(corner) - eye;
+        let z = p.dot(forward);
+        if !p.is_finite() || (perspective && z < near) {
+            return false;
+        }
+        let w = if perspective { z } else { 1. };
+        let (x, y) = (p.dot(right) * sx / w * half_w, p.dot(up) * sy / w * half_h);
+        (x_lo, x_hi) = (x_lo.min(x), x_hi.max(x));
+        (y_lo, y_hi) = (y_lo.min(y), y_hi.max(y));
+    }
+    x_hi - x_lo < TINY_POINTS && y_hi - y_lo < TINY_POINTS
+}
+
 #[cfg(test)]
 thread_local! {
     /// Items left undrawn for being out of view, on this thread (tests).
@@ -122,5 +163,59 @@ mod tests {
             culled > 300,
             "boxes off to the sides are out of view: {culled}"
         );
+    }
+
+    /// A box counts as tiny exactly when what it covers on screen
+    /// (projected point by point, as `Camera::project` does) is under
+    /// `TINY_POINTS` across, in perspective and orthographic views, and
+    /// a box round the eye never does.
+    #[test]
+    fn tiny_boxes_cover_under_a_point() {
+        let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+        for view in [View::Perspective, View::Front, View::Top] {
+            let mut camera = Camera {
+                view,
+                ..Default::default()
+            };
+            camera.yaw += 0.4;
+            camera.pitch -= 0.3;
+            let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
+            let (mut tiny, mut big) = (0, 0);
+            for k in 0..60 {
+                // Boxes shrinking from a tenth of a unit to a ten-thousandth.
+                let size = 0.1 * 0.85f64.powi(k);
+                let matrix = glam::DMat4::from_translation(DVec3::new(0.3, -0.2, 0.1));
+                let (lo, hi) = (DVec3::splat(-size), DVec3::splat(size));
+                let (mut a, mut b) = (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN));
+                for s in 0..8 {
+                    let at = DVec3::new(f64::from(s & 1), f64::from(s >> 1 & 1), f64::from(s >> 2));
+                    let (q, _) = camera
+                        .project(matrix.transform_point3(lo + (hi - lo) * at), r)
+                        .expect("in front of the camera");
+                    (a, b) = (a.min(q), b.max(q));
+                }
+                let across = f64::from((b.x - a.x).max(b.y - a.y));
+                let small = too_small(&uniform, lo, hi, matrix);
+                // A little slack for single-precision rounding.
+                if across < TINY_POINTS * 0.99 {
+                    assert!(small, "{view:?} box {k} is {across} points across");
+                } else if across > TINY_POINTS * 1.01 {
+                    assert!(!small, "{view:?} box {k} is {across} points across");
+                }
+                if small { tiny += 1 } else { big += 1 }
+            }
+            assert!(tiny > 5 && big > 5, "{view:?}: {tiny} tiny, {big} not");
+            // A small box round the eye reaches past the near plane.
+            if view == View::Perspective {
+                let eye = camera.basis().0;
+                let matrix = glam::DMat4::from_translation(eye);
+                assert!(!too_small(
+                    &uniform,
+                    DVec3::splat(-1e-6),
+                    DVec3::splat(1e-6),
+                    matrix
+                ));
+            }
+        }
     }
 }

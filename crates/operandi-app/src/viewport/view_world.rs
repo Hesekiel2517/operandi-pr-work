@@ -520,7 +520,9 @@ impl WorldFrame<'_> {
             self.mark_dense_mesh(draw, group, item, matrix);
             // Kept on the card and up to date, but not drawn in a view it
             // is wholly outside of.
-            let drawn = if self.out_of_view(draw, group, item, matrix) {
+            let drawn = if self.out_of_view(draw, group, item, matrix)
+                || self.too_small(draw, group, item, matrix)
+            {
                 crate::gpu::LookGroup::Hidden
             } else {
                 group
@@ -573,6 +575,33 @@ impl WorldFrame<'_> {
             out_of_view::count_left_out();
         }
         out
+    }
+
+    /// Whether `item`, unselected (VP-04/05: a selected or remembered
+    /// item is in the Active group), covers under `TINY_POINTS` across
+    /// in this view (out_of_view.rs `too_small`), so is left undrawn
+    /// (O9). Never while the view draws shadows (a sliver can cast a long
+    /// one) or in the Advanced style (displacement leaves the box).
+    fn too_small(
+        &self,
+        draw: &crate::gpu::WorldDraw,
+        group: crate::gpu::LookGroup,
+        item: &operandi_core::Item,
+        matrix: glam::DMat4,
+    ) -> bool {
+        let tiny = group == crate::gpu::LookGroup::Inactive
+            && !draw.shadows
+            && draw.looks[1].style != crate::view_display::Style::Advanced
+            && !crate::gpu_scene::reference_drawing()
+            && item
+                .mesh
+                .shared()
+                .bounds()
+                .is_some_and(|(lo, hi)| out_of_view::too_small(&draw.camera, lo, hi, matrix));
+        if tiny {
+            out_of_view::count_left_out();
+        }
+        tiny
     }
 
     /// Items that draw as wire instead of being built: boxed ones,
