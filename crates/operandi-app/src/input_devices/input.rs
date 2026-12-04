@@ -810,6 +810,14 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
     migrate_version_1(bytes)
 }
 
+/// `bindings` as input-map.json's bytes: only what differs from the
+/// factory keys (keymap_file.rs). Other areas save maps through this.
+pub fn keymap_json(
+    bindings: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<u8>, String> {
+    crate::input_devices::keymap_file::to_json(bindings)
+}
+
 /// A version 1 file's whole map (`bytes`, if any), with the keys added
 /// since it was saved.
 fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<String, String> {
