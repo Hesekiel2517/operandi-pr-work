@@ -279,6 +279,11 @@ pub(super) struct Layouts {
     pub(crate) mode_bar_hidden: Vec<crate::window_layout::mode_bar_overflow::ModeBarPart>,
     #[cfg(test)]
     pub(crate) mode_bar_overflow_rect: Option<Rect>,
+    /// Each part drawn in the open overflow menu, with the room it took
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) mode_bar_menu_parts:
+        Vec<(crate::window_layout::mode_bar_overflow::ModeBarPart, Rect)>,
     pub(crate) mode_bar_drag: Option<egui::PointerButton>,
     /// UIC-15: a layout reset is waiting for confirmation.
     pub confirm_reset: Option<String>,
@@ -509,6 +514,8 @@ impl Layouts {
             mode_bar_hidden: Vec::new(),
             #[cfg(test)]
             mode_bar_overflow_rect: None,
+            #[cfg(test)]
+            mode_bar_menu_parts: Vec::new(),
             mode_bar_drag: None,
             confirm_reset: None,
             confirm_reset_keys: false,
