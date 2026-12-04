@@ -447,6 +447,20 @@ impl Scene {
                 self.items[index].mesh = mesh.into();
             }
         }
+        match edit {
+            ItemCommonEdit::StaticMesh(true) => {
+                self.pack_static();
+            }
+            // Editable again: its full form is the one it keeps.
+            ItemCommonEdit::StaticMesh(false) => {
+                for id in ids {
+                    if let Some(item) = self.item_mut(*id).filter(|i| i.mesh.has_packed()) {
+                        item.mesh.shared_mut();
+                    }
+                }
+            }
+            _ => {}
+        }
         Ok(())
     }
 

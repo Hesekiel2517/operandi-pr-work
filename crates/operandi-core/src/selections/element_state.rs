@@ -638,6 +638,9 @@ impl crate::Editor {
         {
             last.after = self.scene.clone();
         }
+        // Whatever the command opened of a Static Mesh to read it goes
+        // back (static_mesh.rs, HS-11).
+        self.scene.pack_static();
         Ok(())
     }
 }

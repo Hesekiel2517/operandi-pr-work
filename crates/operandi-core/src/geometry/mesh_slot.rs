@@ -17,14 +17,17 @@
 //!   on `DerefMut`, on assigning a new mesh, and never on packing or
 //!   opening. Caches can key on it instead of on a pointer.
 //!
-//! Nothing packs a slot on its own yet; the idle packer is stage 3. Until
-//! then a slot packs only when `pack()` is called, so the app behaves exactly
-//! as before.
+//! A slot packs only when `pack()` is called. Static Mesh items are the
+//! ones that call it (static_mesh.rs `Scene::pack_static`): nobody edits
+//! them, so they stay packed, and a copy of a slot that holds a packed
+//! form is packed too (`Clone`), so an undo checkpoint never keeps an open
+//! copy of one alive. The idle packer for editable meshes is stage 3.
 use crate::packed_mesh::{MeshRead, PackedMesh, worth_packing};
 use crate::{Mesh, Result, Shared};
+use glam::DVec3;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
 thread_local! {
@@ -46,12 +49,46 @@ pub fn read_opens() -> u64 {
     READ_OPENS.with(|n| n.get())
 }
 
+/// `OPERANDI_TRACE_OPENS=1` prints where each hidden open comes from
+/// (the code that should use `read()` instead), for hunting them down.
+fn trace_open() {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("OPERANDI_TRACE_OPENS").is_some()) {
+        eprintln!(
+            "mesh slot opened to be read:\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+    }
+}
+
 pub struct MeshSlot {
     /// The open form. Always set unless the slot is packed.
     open: OnceLock<Shared<Mesh>>,
     /// The packed form. When both are set they hold the same contents.
     packed: Option<PackedMesh>,
+    /// What every command asks of every mesh (`Facts`), for a slot with
+    /// a packed form: answered here, so asking doesn't open it.
+    facts: OnceLock<Arc<Facts>>,
     stamp: u64,
+}
+
+/// What `Scene::validate` and the views ask of a mesh that nobody is
+/// editing, worked out once from its open form (as `Shared<Mesh>`
+/// remembers them per allocation).
+struct Facts {
+    valid: Result<()>,
+    reach: f64,
+    bounds: Option<(DVec3, DVec3)>,
+}
+
+impl Facts {
+    fn of(mesh: &Shared<Mesh>) -> Arc<Self> {
+        Arc::new(Self {
+            valid: mesh.validate(),
+            reach: mesh.reach(),
+            bounds: mesh.bounds(),
+        })
+    }
 }
 
 /// A read-only view of a slot's mesh in whichever form it has, without
@@ -76,6 +113,7 @@ impl MeshSlot {
         Self {
             open: OnceLock::from(mesh.into()),
             packed: None,
+            facts: OnceLock::new(),
             stamp: next_stamp(),
         }
     }
@@ -85,6 +123,7 @@ impl MeshSlot {
         Self {
             open: OnceLock::new(),
             packed: Some(packed),
+            facts: OnceLock::new(),
             stamp: next_stamp(),
         }
     }
@@ -120,6 +159,7 @@ impl MeshSlot {
     pub fn shared(&self) -> &Shared<Mesh> {
         self.open.get_or_init(|| {
             READ_OPENS.with(|n| n.set(n.get() + 1));
+            trace_open();
             let packed = self
                 .packed
                 .as_ref()
@@ -140,6 +180,7 @@ impl MeshSlot {
             let _ = self.open.set(Shared::new(packed.to_mesh()));
         }
         self.packed = None;
+        self.facts = OnceLock::new();
         self.stamp = next_stamp();
         self.open.get_mut().expect("opened above")
     }
@@ -160,8 +201,45 @@ impl MeshSlot {
                 Err(_) => return false,
             }
         }
+        // Asked while the open form is still here to answer.
+        if let Some(open) = self.open.get() {
+            self.facts.get_or_init(|| Facts::of(open));
+        }
         self.open = OnceLock::new();
         true
+    }
+
+    /// The facts of a slot's contents: remembered for a slot with a
+    /// packed form (worked out through a passing open copy the first
+    /// time), asked of the open mesh otherwise.
+    fn facts(&self) -> Option<&Facts> {
+        let packed = self.packed.as_ref()?;
+        Some(
+            self.facts
+                .get_or_init(|| match self.open.get() {
+                    Some(open) => Facts::of(open),
+                    None => Facts::of(&Shared::new(packed.to_mesh())),
+                })
+                .as_ref(),
+        )
+    }
+
+    /// The largest point coordinate, in absolute value (`Shared<Mesh>::reach`),
+    /// without opening a packed slot.
+    pub fn reach(&self) -> f64 {
+        match self.facts() {
+            Some(facts) => facts.reach,
+            None => self.shared().reach(),
+        }
+    }
+
+    /// The points' bounds (`Shared<Mesh>::bounds`), without opening a
+    /// packed slot.
+    pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
+        match self.facts() {
+            Some(facts) => facts.bounds,
+            None => self.shared().bounds(),
+        }
     }
 
     /// Opens the slot for reading without counting it as a hidden open
@@ -191,9 +269,13 @@ impl MeshSlot {
         self.shared().to_owned_value()
     }
 
-    /// `Mesh::validate`, memoised on the open allocation (see `shared.rs`).
+    /// `Mesh::validate`, memoised on the open allocation (see `shared.rs`),
+    /// or for a slot with a packed form on the slot, so it isn't opened.
     pub fn validate(&self) -> Result<()> {
-        self.shared().validate()
+        match self.facts() {
+            Some(facts) => facts.valid.clone(),
+            None => self.shared().validate(),
+        }
     }
 }
 
@@ -203,14 +285,19 @@ impl Default for MeshSlot {
     }
 }
 impl Clone for MeshSlot {
+    /// A slot that holds a packed form is copied packed: its open copy,
+    /// when it has one, was opened only to be read, and a copy that kept
+    /// it (an undo checkpoint, a drag's base scene) would keep the full
+    /// form in memory after the slot itself is packed again.
     fn clone(&self) -> Self {
         let open = OnceLock::new();
-        if let Some(mesh) = self.open.get() {
+        if let Some(mesh) = self.open.get().filter(|_| self.packed.is_none()) {
             let _ = open.set(mesh.clone());
         }
         Self {
             open,
             packed: self.packed.clone(),
+            facts: self.facts.clone(),
             stamp: self.stamp,
         }
     }
