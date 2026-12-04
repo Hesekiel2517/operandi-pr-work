@@ -147,9 +147,7 @@ impl<R: Read + Seek> VdbReader<R> {
             read_string(&mut reader, 36)?
         } else {
             // Older versions stored the UUID as a byte string.
-            return Err(ParseError::Unsupported(format!(
-                "file version {file_version}"
-            )));
+            return Err(ParseError::Unsupported(format!("file version {file_version}")));
         };
 
         let meta_data = Self::read_metadata(&mut reader)?;
@@ -276,7 +274,13 @@ impl<R: Read + Seek> VdbReader<R> {
             (1 << (3 * log_2_dim)) as usize
         };
 
-        let data = Self::read_compressed(reader, header, gd, linear_dim, value_mask.as_bitslice())?;
+        let data = Self::read_compressed(
+            reader,
+            header,
+            gd,
+            linear_dim,
+            value_mask.as_bitslice(),
+        )?;
 
         Ok(NodeHeader {
             child_mask,
@@ -430,10 +434,14 @@ impl<R: Read + Seek> VdbReader<R> {
         // block (its HalfWriter returns early), not even the size.
         let data = if half && count == 0 {
             Vec::new()
-        } else if half && std::any::TypeId::of::<T>() == std::any::TypeId::of::<f32>() {
+        } else if half
+            && std::any::TypeId::of::<T>() == std::any::TypeId::of::<f32>()
+        {
             let data = Self::read_compressed_data::<f16>(reader, archive, gd, count)?;
             bytemuck::cast_vec(data.into_iter().map(f16::to_f32).collect::<Vec<f32>>())
-        } else if !half && std::any::TypeId::of::<T>() == std::any::TypeId::of::<f16>() {
+        } else if !half
+            && std::any::TypeId::of::<T>() == std::any::TypeId::of::<f16>()
+        {
             let data = Self::read_compressed_data::<f32>(reader, archive, gd, count)?;
             bytemuck::cast_vec(data.into_iter().map(f16::from_f32).collect::<Vec<_>>())
         } else {
@@ -632,9 +640,7 @@ impl<R: Read + Seek> VdbReader<R> {
                         node_3.origin = read_i_vec3(reader)?;
                         let num_buffers = reader.read_u8()?;
                         if num_buffers != 1 {
-                            return Err(ParseError::Unsupported(
-                                "leaves with several buffers".into(),
-                            ));
+                            return Err(ParseError::Unsupported("leaves with several buffers".into()));
                         }
                     }
 
