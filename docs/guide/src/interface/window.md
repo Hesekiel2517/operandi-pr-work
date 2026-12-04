@@ -241,7 +241,9 @@ If the line says **Graphics memory full: N items drawn as boxes** instead,
 the scene is larger than your graphics memory: the heaviest items stay
 boxes, and come back when there is room (hide or delete something big).
 They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes. Operandi reads how much
+flicker between boxes and meshes. Before it comes to boxes, the meshes you
+aren't editing keep their wireframe in a lighter form on the card, which
+draws the same and often makes the whole scene fit. Operandi reads how much
 graphics memory is free on macOS, and through Vulkan on Windows and Linux
 (with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
 slows the view to a crawl instead).

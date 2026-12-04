@@ -440,15 +440,60 @@ pub const PER_STROKE_ALWAYS_POLYGONS: usize = 16_000_000;
 /// a polygon) live only until the run is cut down.
 const PER_STROKE_RUN: usize = 65_536;
 
+/// From this many polygons a mesh nobody is editing keeps its wire one
+/// record per stroke while graphics memory is short (`set_compact_wire`).
+/// Six corners a stroke are most of what a scene takes on the card (about
+/// 360 of 460 bytes a triangle), so a scene that doesn't fit that way
+/// often does this way: a 47-million-triangle scene needs about 20 GB
+/// with six corners and about 8 GB with one record, on a 12 GB card
+/// (2026-12-04). Smaller meshes stay in the shared buffers, whose few draw
+/// calls are worth more than the little their wire takes.
+pub const COMPACT_WIRE_POLYGONS: usize = 1_024;
+
+/// Graphics memory is short (gpu_memory.rs `MemoryWatch::compact`): meshes
+/// built from now on keep the lighter wire. Read by builds on any thread.
+#[cfg(not(test))]
+static COMPACT_WIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(test)]
+thread_local! {
+    /// Each test's own, so tests running side by side don't change one
+    /// another's wire.
+    static COMPACT_WIRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The memory watch's word on whether graphics memory is short.
+pub fn set_compact_wire(on: bool) {
+    #[cfg(not(test))]
+    COMPACT_WIRE.store(on, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    COMPACT_WIRE.with(|c| c.set(on));
+}
+fn compact_wire() -> bool {
+    #[cfg(not(test))]
+    return COMPACT_WIRE.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    COMPACT_WIRE.with(std::cell::Cell::get)
+}
+
 /// Does a mesh of `polygons` keep its wire one record per stroke
 /// (`PER_STROKE_POLYGONS`)? `patchable`: it is being edited.
 fn per_stroke(polygons: usize, patchable: bool) -> bool {
     if let Some(from) = PER_STROKE_FROM.with(std::cell::Cell::get) {
         return polygons >= from;
     }
-    !reference_drawing()
-        && (polygons >= PER_STROKE_ALWAYS_POLYGONS
-            || (polygons >= PER_STROKE_POLYGONS && !patchable))
+    !reference_drawing() && per_stroke_when(polygons, patchable, compact_wire())
+}
+
+/// `per_stroke`'s rule: `compact` while graphics memory is short. A mesh
+/// being edited keeps six corners (an edit patches them in place) until
+/// it is too heavy for that either way.
+fn per_stroke_when(polygons: usize, patchable: bool, compact: bool) -> bool {
+    let unedited_from = if compact {
+        COMPACT_WIRE_POLYGONS
+    } else {
+        PER_STROKE_POLYGONS
+    };
+    polygons >= PER_STROKE_ALWAYS_POLYGONS || (polygons >= unedited_from && !patchable)
 }
 
 /// One record per stroke: the first of each stroke's six corners.
@@ -5486,7 +5531,12 @@ fn build(
     if per_stroke {
         out.edge_ranges = Vec::new();
     }
-    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+    // A smaller mesh kept one record per stroke (graphics memory is short,
+    // `COMPACT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
+    // every stroke of it would run through the card as an instance: with
+    // 1,500 such meshes in view, orbiting was 40% slower than with six
+    // corners (188 against 121 ms a frame, 2026-12-04).
+    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS || per_stroke {
         out.wire = if per_stroke {
             WireCull::of(&out.strokes, 1)
         } else {
@@ -6172,6 +6222,22 @@ fn node_stand_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_graphics_memory_lightens_the_wire_of_meshes_nobody_edits() {
+        // With room: only giant meshes.
+        assert!(!per_stroke_when(50_000, false, false));
+        assert!(per_stroke_when(PER_STROKE_POLYGONS, false, false));
+        // Short: every mesh big enough for a buffer of its own...
+        assert!(per_stroke_when(50_000, false, true));
+        assert!(per_stroke_when(COMPACT_WIRE_POLYGONS, false, true));
+        assert!(!per_stroke_when(COMPACT_WIRE_POLYGONS - 1, false, true));
+        // ...but never one being edited, whose edits patch six corners,
+        assert!(!per_stroke_when(50_000, true, true));
+        // until it is too heavy for those either way.
+        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, true));
+        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, false));
+    }
     use eframe::egui::{pos2, vec2};
 
     /// N13: one device pixel on Retina (two pixels before), unchanged on a
