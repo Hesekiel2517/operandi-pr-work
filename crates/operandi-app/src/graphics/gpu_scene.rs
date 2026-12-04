@@ -3051,7 +3051,13 @@ impl Resident {
         use rayon::prelude::*;
         self.prebuilt
             .retain(|id, _| items.iter().any(|(item, _)| item.id == *id));
-        let todo: Vec<(&Item, DMat4, Key)> = items
+        // As `drawn_at` builds an item nobody is editing: its wire one
+        // record per stroke while graphics memory is short. (Built with
+        // six corners whatever the watch said, the small parts of a
+        // 47-million-triangle scene took 2 GB more of a 12 GB card than
+        // built in turn, 2026-12-04.)
+        let patchable = self.indexing.is_none();
+        let todo: Vec<(&Item, DMat4, Key, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
                 item.mesh.faces.len() < PARALLEL_BUILD
@@ -3059,7 +3065,11 @@ impl Resident {
                     && !self.items.contains_key(&item.id)
                     && !self.prebuilt.contains_key(&item.id)
             })
-            .map(|&(item, matrix)| (item, matrix, self.key(item, None, false, false, smoothing)))
+            .map(|&(item, matrix)| {
+                let key = self.key(item, None, false, false, smoothing);
+                let strokes = per_stroke(item.mesh.faces.len(), patchable);
+                (item, matrix, key, strokes)
+            })
             .collect();
         if todo.len() < 2 {
             return;
@@ -3067,7 +3077,7 @@ impl Resident {
         let state = DrawState::here();
         let built: Vec<(u64, (Key, DMat4, ItemGeometry))> = todo
             .into_par_iter()
-            .map(|(item, matrix, key)| {
+            .map(|(item, matrix, key, strokes)| {
                 let _state = state.lend();
                 let geometry = build(
                     item,
@@ -3077,7 +3087,7 @@ impl Resident {
                     None,
                     smoothing,
                     &key.materials,
-                    false,
+                    strokes,
                     false,
                 );
                 (item.id, (key, matrix, geometry))

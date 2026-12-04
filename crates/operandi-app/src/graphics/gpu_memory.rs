@@ -32,6 +32,15 @@ const CALM: Duration = Duration::from_secs(1);
 const RECENT: Duration = Duration::from_secs(10);
 /// ...up to this.
 const CALM_MOST: Duration = Duration::from_secs(120);
+/// A reading over the high mark, but with the items still to build inside
+/// the budget, makes no stand-ins until the card has read that high for
+/// this long. Sending a big mesh holds the copies in flight as well as the
+/// buffers for a moment where the card's memory is the computer's: a
+/// 13-million-polygon mesh read 5.1 GB on arriving and about half that
+/// once settled, was boxed at the first reading, looked affordable again
+/// as a box, and came back and went every few frames, six seconds a time
+/// (Apple GPU, 11.8 GB budget, 2026-12-04).
+const SETTLE: Duration = Duration::from_secs(2);
 /// Bytes one drawn triangle is expected to take before any are held to
 /// measure from: the card's copy of the fill and wire, about 0.8 KB a
 /// plain quad (three 52-byte fill corners a triangle, and a 240-byte
@@ -253,6 +262,15 @@ pub struct MemoryWatch {
     /// When the last reading made stand-ins, and brought some back.
     boxed_at: Option<Instant>,
     returned_at: Option<Instant>,
+    /// What the card held when stand-ins last came back, and their
+    /// triangles: if they have to go again, what they added is what they
+    /// cost (`cost`).
+    returned: Option<(f64, u64)>,
+    /// How long a reading over the high mark waits while the budget itself
+    /// isn't passed (`SETTLE`; zero in tests unless set), and since when
+    /// the card has read that high.
+    pub settle: Duration,
+    strained_at: Option<Instant>,
 }
 impl Default for MemoryWatch {
     fn default() -> Self {
@@ -267,6 +285,9 @@ impl Default for MemoryWatch {
             compact: false,
             boxed_at: None,
             returned_at: None,
+            returned: None,
+            settle: if cfg!(test) { Duration::ZERO } else { SETTLE },
+            strained_at: None,
         }
     }
 }
@@ -356,8 +377,16 @@ impl MemoryWatch {
         } else {
             per
         };
+        let read = used;
         let used = used + pending as f64 * unbuilt;
-        if used > HIGH * budget && per > 0. {
+        let over = used > HIGH * budget && per > 0.;
+        if over && self.settling(used > budget, now) {
+            return;
+        }
+        if !over {
+            self.strained_at = None;
+        }
+        if over {
             let mut heaviest: Vec<(u64, u64, bool)> = items
                 .iter()
                 .copied()
@@ -372,6 +401,12 @@ impl MemoryWatch {
             {
                 self.calm = (self.calm * 2).min(CALM_MOST);
                 self.returned_at = None;
+                // What those that came back added is what they cost.
+                if let Some((before, triangles)) = self.returned.take()
+                    && triangles > 0
+                {
+                    self.cost = self.cost.max((read - before) / triangles as f64);
+                }
             }
             self.boxed_at = Some(now);
             self.cost = self.cost.max(per);
@@ -417,8 +452,31 @@ impl MemoryWatch {
                 }
                 self.stand_ins.remove(&id);
                 self.returned_at = Some(now);
+                let back = self.returned.filter(|_| k > 0).map_or(0, |(_, t)| t);
+                self.returned = Some((read, back + triangles));
             }
         }
+    }
+
+    /// The waits the app runs with (`CALM`, `SETTLE`), for a test that
+    /// measures what the app does: tests otherwise run with none.
+    #[cfg(test)]
+    pub fn with_the_apps_waits(&mut self) {
+        (self.calm, self.settle) = (CALM, SETTLE);
+    }
+
+    /// Whether a reading over the high mark should wait before it makes
+    /// stand-ins (`SETTLE`): while what the card holds and what is still to
+    /// build come to less than the budget itself (`past`: they don't).
+    /// (Waiting only when nothing was left to build missed the very
+    /// reading it was for: the big mesh is read right after it is sent,
+    /// with a few small items still waiting.)
+    fn settling(&mut self, past: bool, now: Instant) -> bool {
+        if past {
+            return false;
+        }
+        let since = *self.strained_at.get_or_insert(now);
+        now.saturating_duration_since(since) < self.settle
     }
 
     /// Time to ask the card again?
@@ -836,6 +894,83 @@ mod tests {
         assert!(back > 6_000, "{back}");
         let used = (1_000_000 + 1_000 * back as u64) * 1_024;
         assert!((used as f64) < RETURN * (10 * GB) as f64);
+    }
+
+    /// The 13-million-polygon mesh of the 2026-12-04 scene: the card reads
+    /// far over the high mark right after it is sent and settles under it.
+    /// No box for the passing reading; a box if it stays.
+    #[test]
+    fn a_passing_high_reading_with_everything_built_makes_no_box() {
+        let items = [(1, 34_000_000, true), (2, 13_000_000, true)];
+        let budget = 12 * GB;
+        let mut w = MemoryWatch {
+            settle: Duration::from_secs(2),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let read = |w: &mut MemoryWatch, used: u64, ms: u64| {
+            w.plan_at(Sample { used, budget }, &items, &none(), at(ms));
+        };
+        read(&mut w, 5 * GB, 0);
+        read(&mut w, 21 * GB / 2, 250);
+        assert!(w.stand_ins.is_empty(), "the mesh has just arrived");
+        // The same with a few small items still to build, as it was read.
+        let mut more = items.to_vec();
+        more.push((3, 900_000, false));
+        w.plan_at(
+            Sample {
+                used: 21 * GB / 2,
+                budget,
+            },
+            &more,
+            &none(),
+            at(300),
+        );
+        assert!(w.stand_ins.is_empty(), "nor with small items waiting");
+        read(&mut w, 8 * GB, 500);
+        read(&mut w, 8 * GB, 3_000);
+        assert!(w.stand_ins.is_empty(), "it settled");
+        // Staying that high is something else.
+        read(&mut w, 21 * GB / 2, 4_000);
+        read(&mut w, 21 * GB / 2, 5_000);
+        assert!(w.stand_ins.is_empty(), "not for two seconds yet");
+        read(&mut w, 21 * GB / 2, 6_100);
+        assert!(!w.stand_ins.is_empty(), "it stayed");
+        // Past the budget itself nothing waits.
+        let mut w = MemoryWatch {
+            settle: Duration::from_secs(2),
+            ..Default::default()
+        };
+        read(&mut w, 13 * GB, 0);
+        assert!(!w.stand_ins.is_empty());
+    }
+
+    /// A stand-in that came back and had to go again doesn't come back at
+    /// the scene's average price: it cost what the card gained.
+    #[test]
+    fn a_mesh_that_came_back_and_went_again_is_priced_at_what_it_added() {
+        let mut items: Vec<(u64, u64, bool)> = (1..=34).map(|id| (id, 1_000_000, true)).collect();
+        items.push((100, 13_000_000, true));
+        let budget = 12 * GB;
+        let mut w = MemoryWatch::default();
+        let t0 = Instant::now();
+        let read = |w: &mut MemoryWatch, used: u64, s: u64| {
+            let now = t0 + Duration::from_secs(s);
+            w.plan_at(Sample { used, budget }, &items, &none(), now);
+        };
+        read(&mut w, 21 * GB / 2, 0);
+        assert!(w.stand_ins.contains(&100), "the heavier one goes");
+        // As a box it looks affordable (5 GB for 34M triangles): back.
+        read(&mut w, 5 * GB, 1);
+        assert!(w.stand_ins.is_empty());
+        // It wasn't: 5.5 GB more. It goes, and stays gone.
+        read(&mut w, 21 * GB / 2, 2);
+        assert!(w.stand_ins.contains(&100));
+        for s in 3..200 {
+            read(&mut w, 5 * GB, s);
+        }
+        assert!(w.stand_ins.contains(&100), "priced at what it added");
     }
 
     #[test]

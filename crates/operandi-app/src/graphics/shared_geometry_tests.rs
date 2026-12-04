@@ -1068,3 +1068,34 @@ fn items_built_ahead_are_the_ones_built_in_turn() {
     assert_eq!(format!("{:?}", taken.fill), format!("{:?}", built.fill));
     assert_eq!(ahead.prebuilt_waiting(), 0);
 }
+
+/// Items built ahead take the lighter wire while graphics memory is short,
+/// as the ones built in turn do (they were built with six corners
+/// whatever the watch said: 2 GB more on a 12 GB card, 2026-12-04).
+#[test]
+fn items_built_ahead_take_the_lighter_wire_when_memory_is_short() {
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh().unwrap();
+    let mut first = scene.items[0].clone();
+    first.mesh = wavy_grid(40).into();
+    assert!(first.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
+    let mut second = first.clone();
+    second.id = first.id + 1;
+    let s = SmoothingSettings::default();
+    let at = DMat4::IDENTITY;
+    let built = |short: bool| {
+        crate::gpu_scene::set_compact_wire(short);
+        let mut ahead = Resident::default();
+        begin(&mut ahead, &[&first, &second], first.id, &[]);
+        ahead.prebuild(&[(&first, at), (&second, at)], &s);
+        assert_eq!(ahead.prebuilt_waiting(), 2);
+        let (taken, ..) = ahead.item(&first, at, None, None, &s);
+        assert_eq!(ahead.prebuilt_waiting(), 1, "taken, not built again");
+        crate::gpu_scene::set_compact_wire(false);
+        taken
+    };
+    let (roomy, short) = (built(false), built(true));
+    assert!(roomy.strokes.is_empty() && !roomy.edges.is_empty());
+    assert!(short.edges.is_empty());
+    assert_eq!(short.strokes.len() * 6, roomy.edges.len());
+}
