@@ -999,18 +999,19 @@ fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
     assert!(plain.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
 
-/// While graphics memory is short (gpu_scene.rs `set_compact_wire`) a mesh
-/// nobody is editing keeps its wire one record per stroke, a sixth of the
-/// bytes: the same strokes, in order. Editing it brings the six corners an
-/// edit patches back, and a mesh too small to matter is as before.
+/// A mesh nobody is editing keeps its wire one record per stroke
+/// (gpu_scene.rs `LIGHT_WIRE_POLYGONS`), a sixth of the bytes of six
+/// corners (forced here with `set_per_stroke_from`): the same strokes, in
+/// order. Editing it brings the six corners an edit patches back, and a
+/// mesh too small to matter keeps six corners in the shared buffers.
 #[test]
-fn short_graphics_memory_keeps_one_record_per_stroke() {
+fn meshes_nobody_edits_keep_one_record_per_stroke() {
     let (_, source, _) = source_and_instance();
-    assert!(source.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
-    assert!(source.mesh.faces.len() < crate::gpu_scene::PER_STROKE_POLYGONS);
+    assert!(source.mesh.faces.len() >= crate::gpu_scene::LIGHT_WIRE_POLYGONS);
     let s = SmoothingSettings::default();
     let build = |item: &Item, short: bool, edited: bool| {
-        crate::gpu_scene::set_compact_wire(short);
+        // Not `short`: six corners whatever the size.
+        crate::gpu_scene::set_per_stroke_from((!short).then_some(usize::MAX));
         let mut resident = Resident::default();
         resident.begin_items(std::iter::empty(), [item.id].into_iter(), false);
         let (g, ..) = resident.item_placed(item, DMat4::IDENTITY, None, None, &s, false);
@@ -1022,7 +1023,7 @@ fn short_graphics_memory_keeps_one_record_per_stroke() {
         } else {
             g
         };
-        crate::gpu_scene::set_compact_wire(false);
+        crate::gpu_scene::set_per_stroke_from(None);
         g
     };
     let (roomy, short) = (build(&source, false, false), build(&source, true, false));
@@ -1038,7 +1039,7 @@ fn short_graphics_memory_keeps_one_record_per_stroke() {
     let mut middling = source.clone();
     middling.mesh = wavy_grid(48).into();
     let polygons = middling.mesh.faces.len();
-    assert!((crate::gpu_scene::COMPACT_WIRE_POLYGONS..OWN_SPACE_POLYGONS).contains(&polygons));
+    assert!((crate::gpu_scene::LIGHT_WIRE_POLYGONS..OWN_SPACE_POLYGONS).contains(&polygons));
     let (roomy, short) = (
         build(&middling, false, false),
         build(&middling, true, false),
@@ -1150,29 +1151,30 @@ fn items_built_ahead_are_the_ones_built_in_turn() {
     assert_eq!(ahead.prebuilt_waiting(), 0);
 }
 
-/// Items built ahead take the lighter wire while graphics memory is short,
-/// as the ones built in turn do (they were built with six corners
-/// whatever the watch said: 2 GB more on a 12 GB card, 2026-12-04).
+/// Items built ahead take the light wire, as the ones built in turn do
+/// (they once were built with six corners whatever the memory watch said:
+/// 2 GB more on a 12 GB card, 2026-12-04).
 #[test]
-fn items_built_ahead_take_the_lighter_wire_when_memory_is_short() {
+fn items_built_ahead_take_the_light_wire() {
     let mut scene = operandi_core::Scene::default();
     scene.new_mesh().unwrap();
     let mut first = scene.items[0].clone();
     first.mesh = wavy_grid(40).into();
-    assert!(first.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
+    assert!(first.mesh.faces.len() >= crate::gpu_scene::LIGHT_WIRE_POLYGONS);
     let mut second = first.clone();
     second.id = first.id + 1;
     let s = SmoothingSettings::default();
     let at = DMat4::IDENTITY;
     let built = |short: bool| {
-        crate::gpu_scene::set_compact_wire(short);
+        // Not `short`: six corners whatever the size.
+        crate::gpu_scene::set_per_stroke_from((!short).then_some(usize::MAX));
         let mut ahead = Resident::default();
         begin(&mut ahead, &[&first, &second], first.id, &[]);
         ahead.prebuild(&[(&first, at), (&second, at)], &s);
         assert_eq!(ahead.prebuilt_waiting(), 2);
         let (taken, ..) = ahead.item(&first, at, None, None, &s);
         assert_eq!(ahead.prebuilt_waiting(), 1, "taken, not built again");
-        crate::gpu_scene::set_compact_wire(false);
+        crate::gpu_scene::set_per_stroke_from(None);
         taken
     };
     let (roomy, short) = (built(false), built(true));
