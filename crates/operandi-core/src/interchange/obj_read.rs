@@ -1,5 +1,5 @@
-//! Wavefront OBJ reading: one item per `o` object (or per `g` group when a
-//! file has no objects), polygons kept as n-gons, `usemtl` names as polygon
+//! Wavefront OBJ reading: one item per `o` object (and per `g` group with
+//! Import Groups as Separate Meshes on; OI-10), polygons kept as n-gons, `usemtl` names as polygon
 //! materials, `s` groups as smooth shading and `vt` coordinates as the
 //! Texture UV map. Normals (`vn`) are recomputed from the geometry rather
 //! than stored, and lines and points are skipped.
@@ -72,9 +72,9 @@ pub(super) fn read_in_pieces(
         .collect();
     let pieces: Vec<&str> = texts.iter().map(|t| t.as_ref()).collect();
     let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
-    // Import Groups as Separate Meshes splits on `g` even when the file has
-    // objects; otherwise groups split only a file without any.
-    let split_on_groups = groups_as_meshes || !counts.iter().any(|c| c.has_objects);
+    // OI-10: only Import Groups as Separate Meshes splits on `g`; with it
+    // off a file of groups and no objects is one mesh.
+    let split_on_groups = groups_as_meshes;
     let starts = piece_starts(&counts);
     pass(PASS_POINTS, "Reading points")?;
     let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
@@ -178,8 +178,6 @@ struct PieceCounts {
     texcoords: usize,
     polygons: usize,
     lines_and_points: usize,
-    /// A line that names an object, as the line-by-line reader tested it.
-    has_objects: bool,
     /// Each state change with the number of this piece's polygons before it.
     changes: Vec<(usize, StateChange)>,
 }
@@ -194,9 +192,6 @@ fn count_piece(piece: &str) -> PieceCounts {
     let mut c = PieceCounts::default();
     for raw in piece.lines() {
         c.lines += 1;
-        if !c.has_objects {
-            c.has_objects = raw.trim_start().starts_with("o ") || raw.trim() == "o";
-        }
         let (line, Some(keyword)) = statement(raw) else {
             continue;
         };

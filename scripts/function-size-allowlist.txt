@@ -45,7 +45,7 @@
 157 crates/operandi-app/src/main.rs execute_line
 365 crates/operandi-app/src/main.rs keyboard
 298 crates/operandi-app/src/main.rs run_ok_inner
-385 crates/operandi-app/src/main.rs with_environment
+386 crates/operandi-app/src/main.rs with_environment
 211 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
 447 crates/operandi-app/src/materials/shading_panel/layer_rows.rs shading_layer_rows
 332 crates/operandi-app/src/materials/shading_panel/layer_rows.rs texture_locator_properties

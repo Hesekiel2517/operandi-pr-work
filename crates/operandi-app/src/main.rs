@@ -622,6 +622,8 @@ struct Operandi {
     unify: Option<polygon_unify_dialog::UnifyDialog>,
     /// The USD import options dialog (docs/BEHAVIOR-USD-IMPORT.md).
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
+    /// The OBJ import options dialog (files/obj_import_dialog.rs).
+    obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -1595,6 +1597,7 @@ impl Operandi {
             file_error: None,
             unify: None,
             usd_import: None,
+            obj_import: None,
             flip_it: None,
             report_bug: Default::default(),
             revealed_path: None,
@@ -2690,6 +2693,11 @@ impl Operandi {
             self.ask_usd_import(path);
             return;
         }
+        // So does OBJ (OI-01, files/obj_import_dialog.rs).
+        if files::obj_import_dialog::is_obj(&path) {
+            self.ask_obj_import(path, kit_import_ui::Destination::NewScene);
+            return;
+        }
         // A kit's file type asks its options and reads in the background
         // (kit_import_ui.rs).
         if kit_import_ui::kit_importer_for_path(&path).is_some() {
@@ -3013,6 +3021,7 @@ impl Operandi {
             (self.import_job.is_some(), "import progress"),
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
+            (self.obj_import.is_some(), "OBJ import options"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -3872,6 +3881,7 @@ impl Operandi {
         self.file_error_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
+        self.obj_import_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);

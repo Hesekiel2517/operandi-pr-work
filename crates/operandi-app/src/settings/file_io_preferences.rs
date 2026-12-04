@@ -31,6 +31,9 @@ pub struct FileIoPreferences {
     version: u8,
     pub obj_import_units: FileUnit,
     pub obj_groups_as_meshes: bool,
+    /// OI-11: interactive OBJ imports skip the Import OBJ dialog and use
+    /// these preferences. Off; files saved before it had no entry.
+    pub obj_suppress_dialog: bool,
     pub obj_export_units: FileUnit,
     pub obj_save_groups: bool,
     pub obj_save_mtl: bool,
@@ -62,6 +65,7 @@ impl Default for FileIoPreferences {
             version: 1,
             obj_import_units: o.obj_import_units,
             obj_groups_as_meshes: o.obj_groups_as_meshes,
+            obj_suppress_dialog: false,
             obj_export_units: o.obj_export_units,
             obj_save_groups: o.obj_save_groups,
             obj_save_mtl: o.obj_save_mtl,
@@ -185,6 +189,13 @@ fn obj_section(
             &mut f.obj_groups_as_meshes,
             d.obj_groups_as_meshes,
             "Each OBJ group becomes its own mesh item",
+        );
+        rows::check_d(
+            ui,
+            "Suppress Import Options Dialog",
+            &mut f.obj_suppress_dialog,
+            d.obj_suppress_dialog,
+            "Import OBJ files without asking their options: these preferences are used",
         );
         rows::choice_d(
             ui,

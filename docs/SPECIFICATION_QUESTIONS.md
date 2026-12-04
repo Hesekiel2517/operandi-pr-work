@@ -10845,3 +10845,9 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
 - **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
 - **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
+
+## OBJ import options (spec obj-import-options-2026-12-04 OI-01..13, branch obj-import-options)
+
+- **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
+- **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
+- **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*

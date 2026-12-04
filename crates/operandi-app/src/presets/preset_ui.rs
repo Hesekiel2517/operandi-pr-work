@@ -237,6 +237,10 @@ impl Operandi {
         if self.usd_canonical(args) {
             return true;
         }
+        // OBJ import with options (obj_import_dialog.rs).
+        if self.obj_canonical(args) {
+            return true;
+        }
         // Load Image… on an environment (environment_ui.rs).
         if self.environment_canonical(args) {
             return true;
