@@ -620,6 +620,36 @@ fn the_default_action_center_still_writes_the_channels() {
 }
 
 #[test]
+fn a_lone_child_under_the_default_action_center_shows_its_parents_axes() {
+    // GitHub #506: one child of a turned parent takes Move in its
+    // parent's space (IT-07), so the handle's arrows point along the
+    // parent's axes and a drag along an arrow moves the child along it.
+    let mut r = rig(ActionContext::default());
+    r.e.dispatch(Command::SelectItems(vec![r.a])).unwrap();
+    r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let handle = r.e.handle_frame().expect("a handle frame");
+    assert!(handle.basis.abs_diff_eq(p1_axes(), 1e-12), "the parent's axes");
+    assert!(near(handle.center, A_PIVOT), "on the child's pivot");
+    r.e.dispatch(Command::Drop).unwrap();
+    let before = world(&r.e, r.a).w_axis.truncate();
+    let along_x = Use {
+        moved: dvec3(0.5, 0., 0.),
+        ..MOVE
+    };
+    apply(&mut r.e, along_x);
+    let moved = world(&r.e, r.a).w_axis.truncate() - before;
+    assert!(near(moved, handle.basis.x_axis * 0.5), "along the X arrow: {moved}");
+    // Without a parent, and with several items selected, the arrows stay
+    // the World's.
+    for selected in [vec![r.p1], vec![r.a, r.b]] {
+        r.e.dispatch(Command::SelectItems(selected)).unwrap();
+        r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
+        assert_eq!(r.e.handle_frame().unwrap().basis, DMat3::IDENTITY);
+        r.e.dispatch(Command::Drop).unwrap();
+    }
+}
+
+#[test]
 fn changing_the_action_center_re_applies_the_live_values_in_one_step() {
     // Section 7: no jump to zero, no doubling, one undo step.
     let origin = with(CenterMode::Origin, AxisOrientation::World);
