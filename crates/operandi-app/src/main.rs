@@ -3378,58 +3378,9 @@ impl Operandi {
         let mut command_keys: Vec<(String, Key)> = Vec::new();
         let mut conflict = false;
         let mut missing_physical = false;
+        let scope = self.key_scope(ctx);
+        use input_devices::key_dispatch::KeyPress;
         let mut numbers = self.native_numbers.iter();
-        let focus = Id::new("scene-list-focus");
-        if self
-            .scene_focus_tab
-            .is_some_and(|kind| !self.visible_scene_lists.contains_key(&kind))
-        {
-            ctx.memory_mut(|m| m.surrender_focus(focus));
-            self.scene_focus_tab = None;
-        }
-        let scene_focused = ctx.memory(|m| m.has_focus(focus));
-        let viewport_hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| self.viewport_rect.contains(p));
-        // View shortcuts (Maximise, Frame All, view type, shading, zoom...)
-        // act on the view under the pointer, whichever is active (UIC-70).
-        let pointer_over_view = self.pointer_over_a_view(ctx);
-        // MN-08.2: the pointer picks the panel, not the keyboard focus.
-        let hovered_panel = (!pointer_over_view)
-            .then(|| ctx.pointer_hover_pos().and_then(|p| self.dock_panel_at(p)))
-            .flatten();
-        self.panel_target = hovered_panel;
-        let hovered_view = self.view_under_pointer(ctx);
-        // Delete / Backspace over a view delete the selection of the
-        // selection mode, with the points left unused
-        // (input::viewport_delete_action; Jason, 2026-11-21). The pointer
-        // picks the target (MN-08.2): a Shader Tree showing beside the view
-        // no longer turns the keys off there (bug 2026-11-21, from the
-        // docking change of 2026-11-19). With a list focused they delete
-        // that list's rows, as before.
-        let mode = self.editor.scene.selection.mode;
-        let viewport_delete = !scene_focused && pointer_over_view;
-        self.corner.target = Some(hovered_view);
-        self.corner.target_pointer = ctx.pointer_hover_pos().filter(|_| pointer_over_view);
-        // SS-U03: on the factory map, viewport Escape drops armed or live Smooth
-        // Shift/Thicken like Q through the default Drop Cube assignment. It is a
-        // fallback only: if any other action is bound to the key (available,
-        // filtered out or conflicting) or Drop Cube is unbound/rebound, the
-        // existing resolution below is left unchanged.
-        let smooth_shift_default_drop = (viewport_hovered
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|l| l.tool.is_smooth_shift()))
-        .then(|| {
-            input::ACTIONS.iter().find(|&&(action, chord)| {
-                action == "Drop Cube" && self.bindings.get(action).is_some_and(|b| b == chord)
-            })
-        })
-        .flatten();
-        let escape_drops_tool = self.escape_drops_tool();
         ctx.input(|i| {
             for event in i.events.iter().chain(&held_tab) {
                 if let Event::Key {
@@ -3450,78 +3401,13 @@ impl Operandi {
                         }),
                     );
                     missing_physical |= digit.is_some() && location.is_none();
-                    let mut event_commands = Vec::new();
-                    for (action, binding) in &self.bindings {
-                        if (action != "Drop Cube"
-                            || self
-                                .editor
-                                .session.live
-                                .as_ref()
-                                .is_some_and(|live| live.tool == Tool::Box))
-                            && input::available(
-                                action,
-                                self.editor.scene.selection.mode,
-                                (self.editor_tool_active()
-                                    // UIC-306: Grow/Shrink re-target a live
-                                    // transform tool between drags.
-                                    && !(input::keeps_transform(action)
-                                        && self.editor.selection_keeps_tool()
-                                        && !self.pointer_held))
-                                    || self.edge_click.is_some()
-                                    || self.vertex_weld,
-                            )
-                            && !pie_menu::is_pie(action)
-                            && action != mini_properties::ACTION
-                            && !image_viewer_ui::is_viewer_action(action)
-                            && (action != "Tool Properties"
-                                || (!scene_focused
-                                    && self
-                                        .editor
-                                        .session.live
-                                        .as_ref()
-                                        .is_some_and(|l| l.tool.is_smooth_shift())))
-                            && (!action.starts_with("Delete Item")
-                                || scene_focused
-                                || viewport_delete)
-                            // SC-080 / UIC-70: Esc drops the selection of
-                            // the view under the pointer, not a panel's.
-                            && (action != "Drop Selection" || pointer_over_view)
-                            && (!action.ends_with(" View") || pointer_over_view)
-                            && (!viewport_buttons::pointer_view_action(action)
-                                || pointer_over_view
-                                // MN-08: Maximise over any docked panel.
-                                || (viewport_buttons::is_maximize(action)
-                                    && hovered_panel.is_some()))
-                            && (digit.is_none() || location == Some(binding.contains("Numpad")))
-                            && input::matches_chord(binding, *key, *modifiers)
-                        {
-                            event_commands.push(
-                                if viewport_delete && action.starts_with("Delete Item") {
-                                    input::viewport_delete_action(mode).to_owned()
-                                } else {
-                                    action.clone()
-                                },
-                            );
-                        }
-                    }
-                    if let Some(&(action, chord)) = smooth_shift_default_drop
-                        && input::matches_chord(chord, *key, *modifiers)
-                        && !self.bindings.iter().any(|(other, binding)| {
-                            other != action && input::matches_chord(binding, *key, *modifiers)
-                        })
-                    {
-                        event_commands.push(action.to_owned());
-                    }
-                    // UIC-24 / UIC-66: Esc over a view drops any tool,
-                    // like Q, when nothing else in the map takes it.
-                    if event_commands.is_empty()
-                        && *key == Key::Escape
-                        && modifiers.is_none()
-                        && pointer_over_view
-                        && escape_drops_tool
-                    {
-                        event_commands.push("Drop".to_owned());
-                    }
+                    let press = KeyPress {
+                        key: *key,
+                        modifiers: *modifiers,
+                        digit: digit.is_some(),
+                        location,
+                    };
+                    let event_commands = self.key_event_commands(&scope, press);
                     conflict |= event_commands.len() > 1;
                     if event_commands.len() == 1 {
                         command_keys.push((event_commands[0].clone(), *key));
@@ -3576,8 +3462,8 @@ impl Operandi {
             }
         }
         for c in commands {
-            if pointer_over_view && viewport_buttons::hovered_view_action(&c) {
-                self.activate_view(hovered_view);
+            if scope.pointer_over_view && viewport_buttons::hovered_view_action(&c) {
+                self.activate_view(scope.hovered_view);
             }
             let before = self.editor.session.active_task();
             self.execute_from(operandi_core::Source::Key, &c);

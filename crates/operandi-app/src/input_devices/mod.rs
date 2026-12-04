@@ -8,6 +8,7 @@ pub(crate) mod drop_keys_tests;
 pub(crate) mod input;
 #[cfg(test)]
 pub(crate) mod input_focus_tests;
+pub(crate) mod key_dispatch;
 pub(crate) mod key_toggles;
 #[cfg(test)]
 pub(crate) mod key_toggles_tests;
