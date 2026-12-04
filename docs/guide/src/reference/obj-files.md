@@ -3,6 +3,8 @@
 
 **File > Open…**, **File > Import…** and dropping a `.obj` file on the window read Wavefront OBJ files. Before the file comes in, the **Import OBJ** options ask how to read it. **OK** imports it; **Cancel** leaves everything as it was.
 
+With **File > Import…** (and a file dropped on the window) the file's items are added to the scene you have open. They arrive shown but not selected, and your selection stays as it was. This is the same for every file type Import reads.
+
 ## The options
 
 | Option | What it does | Default |
