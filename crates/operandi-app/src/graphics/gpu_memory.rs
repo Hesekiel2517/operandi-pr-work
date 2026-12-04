@@ -271,7 +271,21 @@ pub struct MemoryWatch {
     /// the card has read that high.
     pub settle: Duration,
     strained_at: Option<Instant>,
+    /// What the log last said of the card (`log_line`).
+    logged: Option<Logged>,
 }
+
+/// What a log line about the card says (`MemoryWatch::log_line`): a new
+/// line when any of it changes. Memory in whole gigabytes, so a scene
+/// filling in writes a line a gigabyte, not one a reading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Logged {
+    /// (used, budget) in whole gigabytes; `None` without a reading.
+    reading: Option<(u64, u64)>,
+    compact: bool,
+    stand_ins: usize,
+}
+
 impl Default for MemoryWatch {
     fn default() -> Self {
         Self {
@@ -288,11 +302,44 @@ impl Default for MemoryWatch {
             returned: None,
             settle: if cfg!(test) { Duration::ZERO } else { SETTLE },
             strained_at: None,
+            logged: None,
         }
     }
 }
 
 impl MemoryWatch {
+    /// The line for the app's log (it goes out with a bug report) when
+    /// what it would say has changed: what the card holds of what it may,
+    /// whether the lighter wireframe is on and how many items are boxes.
+    /// Or, once, that `backend` gives no reading at all: nothing then
+    /// keeps a big scene inside the card, and from a tester's report there
+    /// was no telling which of the two their machine did (2026-12-04).
+    fn log_line(&mut self, sample: Option<Sample>, backend: &str) -> Option<String> {
+        const GB: u64 = 1 << 30;
+        let now = Logged {
+            reading: sample.map(|s| (s.used / GB, s.budget / GB)),
+            compact: self.compact,
+            stand_ins: self.stand_ins.len(),
+        };
+        if self.logged == Some(now) {
+            return None;
+        }
+        self.logged = Some(now);
+        let gb = |bytes: u64| bytes as f64 / GB as f64;
+        Some(match sample {
+            None => format!(
+                "Graphics memory: no reading from {backend}; big scenes aren't kept inside the card"
+            ),
+            Some(s) => format!(
+                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; lighter wireframe {}; {} item(s) as boxes",
+                gb(s.used),
+                gb(s.budget),
+                if self.compact { "on" } else { "off" },
+                self.stand_ins.len()
+            ),
+        })
+    }
+
     /// Bring the stand-ins up to date for `sample`, given each drawn
     /// item's triangle count (`items`, any order). Memory per triangle is
     /// estimated from the items the card holds now, so one reading can
@@ -679,7 +726,11 @@ impl Operandi {
         if !self.gpu_memory.due() {
             return;
         }
+        let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
         let Some(sample) = sample(&gpu.state) else {
+            if let Some(line) = self.gpu_memory.log_line(None, &backend) {
+                crate::log_ring::log_line!("{line}");
+            }
             return;
         };
         let sample = shared_with_the_computer(sample, self.resident_cache.bytes());
@@ -697,6 +748,9 @@ impl Operandi {
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
         crate::gpu_scene::set_compact_wire(self.gpu_memory.compact);
+        if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
+            crate::log_ring::log_line!("{line}");
+        }
     }
 
     /// Each drawn item's weight for the watch (gpu_scene.rs `weight`: its
@@ -1274,6 +1328,37 @@ mod tests {
             info.backend, info.name, info.device_type
         );
         assert!(reading.is_none_or(|s| s.budget > 0));
+    }
+
+    #[test]
+    fn the_log_says_what_the_card_holds_when_that_changes() {
+        const GB: u64 = 1 << 30;
+        let mut watch = MemoryWatch::default();
+        let reading = |used| {
+            Some(Sample {
+                used,
+                budget: 12 * GB,
+            })
+        };
+        let first = watch.log_line(reading(4 * GB + GB / 2), "Vulkan").unwrap();
+        assert_eq!(
+            first,
+            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; lighter wireframe off; 0 item(s) as boxes"
+        );
+        // The same gigabyte: nothing new to say.
+        assert!(watch.log_line(reading(4 * GB + GB / 4), "Vulkan").is_none());
+        assert!(watch.log_line(reading(5 * GB), "Vulkan").is_some());
+        watch.compact = true;
+        let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
+        assert!(line.contains("lighter wireframe on"), "{line}");
+        watch.stand_ins.insert(7);
+        let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
+        assert!(line.contains("1 item(s) as boxes"), "{line}");
+        // No reading: said once.
+        let mut watch = MemoryWatch::default();
+        let line = watch.log_line(None, "Dx12").unwrap();
+        assert!(line.contains("no reading from Dx12"), "{line}");
+        assert!(watch.log_line(None, "Dx12").is_none());
     }
 
     #[test]
