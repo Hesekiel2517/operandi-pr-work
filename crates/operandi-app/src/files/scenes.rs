@@ -22,6 +22,7 @@
 //! current, what is per scene, keeping a tool live in its scene,
 //! Open filling an untouched new scene, switching to an already-open file,
 //! one save prompt per unsaved scene on quit, per-scene backups.
+use crate::files::background_drop;
 use crate::files::recovery_owner;
 use crate::unavailable::Gate;
 use crate::*;
@@ -57,6 +58,9 @@ pub(crate) struct OpenScenes {
     /// Which running copy of the app this is, for the journal names
     /// (`recovery_owner.rs`); claimed when the journals are read at launch.
     pub owner: crate::files::recovery_owner::RecoveryOwner,
+    /// Lets quit call off the app's running recovery journal write
+    /// (`journal_job`) while it is still encoding (journal_gate.rs).
+    pub journal_gate: crate::files::journal_gate::JournalGate,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -95,6 +99,7 @@ impl Default for OpenScenes {
             drop_rects: Vec::new(),
             pending: None,
             owner: Default::default(),
+            journal_gate: Default::default(),
         }
     }
 }
@@ -353,10 +358,14 @@ impl Operandi {
     /// Housekeeping after a different scene became the edited one.
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
-        self.surface_cache = Default::default();
-        self.subdivision_cache = Default::default();
+        // The CPU caches of a big scene are millions of small blocks too:
+        // free them off the UI thread (background_drop.rs).
+        background_drop::drop_in_background((
+            std::mem::take(&mut self.surface_cache),
+            std::mem::take(&mut self.subdivision_cache),
+            std::mem::take(&mut self.edge_cache),
+        ));
         self.resident_cache = Default::default();
-        self.edge_cache = Default::default();
         self.tweak_hover_cache = Default::default();
         self.edge_slide_frame_memo = Default::default();
         self.vertex_frame_memo = Default::default();
@@ -426,7 +435,7 @@ impl Operandi {
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
         self.drop_journal_of_closed_scene();
-        self.journaled = None;
+        background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
             free_in_background(&mut self.editor);
             self.initialize_new_document();
@@ -448,11 +457,26 @@ impl Operandi {
             .expect("an inactive tab holds its scene");
         self.exchange(&mut incoming);
         free_in_background(&mut incoming.editor);
-        drop(incoming);
+        // The rest (saved copy, recovery copy, tool state) too.
+        background_drop::drop_in_background(incoming);
         self.scenes.tabs.remove(closing);
         self.scenes.active = if next > closing { next - 1 } else { next };
         self.after_scene_change();
         self.status = format!("Scene closed; now {}", self.scene_label());
+    }
+
+    /// On quit, after everything is saved: leave every open scene, its
+    /// history and saved copies to the operating system instead of freeing
+    /// them (background_drop.rs). App-level helpers (render kits, the
+    /// bridge) are untouched and still shut down normally.
+    pub(crate) fn forget_scenes_on_quit(&mut self) {
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.scene));
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.history));
+        background_drop::forget_on_quit(std::mem::take(&mut self.saved));
+        background_drop::forget_on_quit(self.journaled.take());
+        for tab in &mut self.scenes.tabs {
+            background_drop::forget_on_quit(tab.parked.take());
+        }
     }
 
     /// Quit, one scene at a time: after the edited scene was saved or
@@ -474,7 +498,12 @@ impl Operandi {
             return;
         }
         // Nothing left unsaved: no journal should offer recovery next time.
-        if let Some(job) = self.journal_job.take() {
+        // A write still encoding is called off, not waited for (minutes for
+        // a huge scene); only one already writing its file is finished, so
+        // the file can be deleted below (journal_gate.rs).
+        if let Some(job) = self.journal_job.take()
+            && self.scenes.journal_gate.abandon()
+        {
             let _ = job.join();
         }
         // Unless the journals on disk belong to an earlier session the
