@@ -5712,7 +5712,8 @@ mod tests {
     }
 
     /// VS-T13: a fresh view, Item mode: the cube draws its plain wire,
-    /// Colored and black.
+    /// Colored and black, at the view's Wireframe Opacity (70 %; Jason,
+    /// 2026-12-04: the slider applies in Item mode too).
     #[test]
     fn vs_t13_fresh_view_item_mode_draws_a_black_plain_wire() {
         let d = ViewDisplay::default();
@@ -5720,7 +5721,7 @@ mod tests {
         for look in Look::pair(&d, Mode::Item) {
             assert!(look.wire());
             assert_eq!(look.overlay, crate::view_display::Overlay::Colored);
-            assert_eq!(look.opacity, 1.);
+            assert_eq!(look.opacity, 0.7);
             assert_eq!(colored_row(&look), [0.; 3]);
         }
     }

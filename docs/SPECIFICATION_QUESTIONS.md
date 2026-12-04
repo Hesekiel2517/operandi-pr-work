@@ -10845,3 +10845,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
 - **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
 - **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
+
+## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
+
+- **VS-Q10** (Jason, 2026-12-04) The viewport-display spec says Show Wireframe in Item Mode draws every mesh's wire "Uniform, full opacity", so the Wireframe Opacity slider did nothing in Item mode (a tester took it for broken). Jason's call: Item mode keeps the group's Wireframe Opacity, like component modes. Built that way; the box still decides whether the wire draws at all, and a None overlay still turns on as Colored. Spec side: update VS-6's "full opacity" wording.
