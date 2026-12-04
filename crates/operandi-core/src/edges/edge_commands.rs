@@ -285,6 +285,9 @@ pub(crate) struct OutFace {
 /// Weighted source corners `((face, corner), weight)`; weights sum to 1.
 pub(crate) type CornerBlend = Vec<((usize, usize), f64)>;
 
+/// The source corner `(face, corner)` a new corner copies, if any.
+type Donor = Option<(usize, usize)>;
+
 /// Provisional UV rule for new corners (Jason, 2026-11-01): within one
 /// source polygon, blend the UVs of the corners the new point was cut
 /// between. Staying inside one polygon keeps UV seams intact. Absent if any
@@ -604,25 +607,35 @@ fn weld_options(
             vs.pop();
             donors.pop();
         }
-        let distinct: BTreeSet<_> = vs.iter().collect();
-        if distinct.len() != vs.len() {
-            return Err(format!(
-                "{what} would fold a polygon onto itself; nothing changed"
-            ));
-        }
-        let small = !polyline && vs.len() < 3;
-        // Operandi has no one-point polygons yet: a polygon squashed to one
-        // corner goes even when kept (provisional, VXM-Q2).
-        if vs.len() >= if polyline { 2 } else { 3 } || (keep_small && vs.len() == 2) {
-            if small {
-                squashed.push(faces.len());
+        let pieces = if polyline {
+            let distinct: BTreeSet<_> = vs.iter().collect();
+            if distinct.len() != vs.len() {
+                return Err(format!(
+                    "{what} would fold a curve onto itself; nothing changed"
+                ));
             }
-            faces.push(OutFace {
-                template: fi,
-                vertices: vs,
-                donors,
-                blends: Vec::new(),
-            });
+            vec![(vs, donors)]
+        } else {
+            // Two corners of one polygon merged: it pinches at the merged
+            // point into separate loops (no keyholes), and loops too small
+            // to be polygons go like any squashed polygon.
+            split_at_repeats(vs, donors)
+        };
+        for (vs, donors) in pieces {
+            let small = !polyline && vs.len() < 3;
+            // Operandi has no one-point polygons yet: a polygon squashed to one
+            // corner goes even when kept (provisional, VXM-Q2).
+            if vs.len() >= if polyline { 2 } else { 3 } || (keep_small && vs.len() == 2) {
+                if small {
+                    squashed.push(faces.len());
+                }
+                faces.push(OutFace {
+                    template: fi,
+                    vertices: vs,
+                    donors,
+                    blends: Vec::new(),
+                });
+            }
         }
     }
     let mut healed = rebuild(mesh, vertices, faces, &[], what)?;
@@ -662,6 +675,24 @@ fn weld_options(
         *slot = new_of_old[to[old] as usize];
     }
     Ok((cleaned.mesh, remap))
+}
+
+/// Cut a closed corner loop wherever a point repeats into simple loops, in
+/// the same winding: `[m, x, m, y]` becomes `[m, x]` and `[m, y]`, and
+/// `[m, x, y, m, z, w]` becomes `[m, x, y]` and `[m, z, w]`. The loop has
+/// no neighbouring repeats and doesn't end on its first point.
+fn split_at_repeats(vs: Vec<u32>, donors: Vec<Donor>) -> Vec<(Vec<u32>, Vec<Donor>)> {
+    let mut pieces = Vec::new();
+    let mut stack: Vec<(u32, Donor)> = Vec::with_capacity(vs.len());
+    for (v, d) in vs.into_iter().zip(donors) {
+        if let Some(at) = stack.iter().position(|&(s, _)| s == v) {
+            let piece: Vec<(u32, Donor)> = stack.drain(at..).collect();
+            pieces.push(piece.into_iter().unzip());
+        }
+        stack.push((v, d));
+    }
+    pieces.push(stack.into_iter().unzip());
+    pieces
 }
 
 pub(crate) fn finish(out: Mesh, what: &str) -> Result<Mesh> {
