@@ -8394,6 +8394,21 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   (1,1)/√2; Operandi's Curve (the "natural end" rule, see the Draw tools
   note above) ends at about 38.7° on the same points. CX-10 says use
   Operandi's curve, so the section follows Operandi's tangent.
+- **CX-Q-FOLLOW / EC-xx Existing curves as paths (2026-12-04, spec
+  extrude-along-curve EC-01..31)** — built: EC-01 (a curve selected with
+  the polygons loads as Curve Extrude's path on activation, first
+  selected curve, world space, its own kind; a plain polyline becomes a
+  Pen path) and EC-02/EC-30 (the Curve Extrude, Curve Clone and Pen Clone
+  ops take **Path Item** + **Curve Index** and re-run when that curve
+  changes; Pen Clone stays one copy per point). Operandi's own addition
+  (provisional): a **Follow Curve** dropdown in the path tools' panel
+  listing every visible curve in the base scene, so a curve in another
+  mesh (EC-Q1) or the Clone tools' background-curve case works from the
+  tool too; the copy is an ordinary path and bakes on Drop. Not built:
+  Start / End / Curve Slide (EC-21), Align to Normal, the op's observed
+  starting values (EC table: Start at Source off, Cap Start on, Invert
+  off; the ops keep the extrude buttons' values until CX-Q5's Invert
+  reading is settled), EC-Q1..Q5.
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's

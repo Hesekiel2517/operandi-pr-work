@@ -721,6 +721,8 @@ mod parity_selection;
 mod part_action_center;
 #[path = "patch_live.rs"]
 mod patch_live;
+#[path = "path_from_curve.rs"]
+mod path_from_curve;
 #[cfg(operandi_specs)]
 #[path = "path_slice_cases.rs"]
 mod path_slice_cases;

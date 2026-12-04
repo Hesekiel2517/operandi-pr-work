@@ -21,6 +21,8 @@
 //! Invert on (the extrude presets) gives polygons facing out of the swept
 //! solid; the source counts as the first Clone copy; a closed sweep path
 //! returns to its start with its caps as set.
+pub mod from_curve;
+
 use crate::curves::{self, CurveKind};
 use crate::duplicate::{Copies, WeldAt, copy_faces, reverse_corners, source_faces};
 use crate::{Mesh, Mode, Result, Scene};
