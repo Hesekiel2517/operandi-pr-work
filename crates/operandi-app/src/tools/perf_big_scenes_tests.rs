@@ -365,6 +365,17 @@ fn perf_big_scene() {
         a.gpu_memory.stand_ins.len(),
         a.gpu_memory.last
     );
+    // Where the card's memory went, by list (items boxed again since
+    // count too: this is what was sent, not what is held).
+    if let Some(gpu) = &a.viewport_gpu {
+        for (list, bytes) in gpu.sent_lists() {
+            println!("PERF {name}/sent {list} bytes={bytes}");
+        }
+    }
+    let (polygons, points) = a.editor.scene.items.iter().fold((0, 0), |(f, p), i| {
+        (f + i.mesh.faces.len(), p + i.mesh.points().len())
+    });
+    println!("PERF {name}/scene polygons={polygons} points={points}");
     for (list, used, reserved) in a.resident_cache.cache_bytes() {
         println!("PERF {name}/cache {list} used={used} reserved={reserved}");
     }

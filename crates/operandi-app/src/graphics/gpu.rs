@@ -1021,6 +1021,8 @@ pub struct ViewportGpu {
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
+    /// The bytes `upload_lists` has sent, by list (`sent_lists`).
+    sent: [u64; 4],
     /// Subdivision patches' pipelines (subd_gpu.rs).
     /// `None` on a device below what patches need (`subd_gpu::supported`):
     /// subdivision then draws the ordinary way.
@@ -1268,6 +1270,7 @@ impl ViewportGpu {
             samples,
             targets: Default::default(),
             uploaded: 0,
+            sent: [0; 4],
         }
     }
     /// Writes a stroke's changed rectangle into painted picture `key`'s
@@ -1367,6 +1370,17 @@ impl ViewportGpu {
             out.push((view, [w, h], rgba));
         }
         out
+    }
+    /// The bytes sent for items' lists so far, by list: where a scene's
+    /// graphics memory goes (the big-scene probe prints it).
+    pub fn sent_lists(&self) -> [(&'static str, u64); 4] {
+        let [fill, numbers, wire, highlight] = self.sent;
+        [
+            ("fill corners", fill),
+            ("fill numbers", numbers),
+            ("wire", wire),
+            ("highlight", highlight),
+        ]
     }
     /// Bytes of cached mesh geometry uploaded so far (Frame Time).
     pub fn uploaded_bytes(&self) -> u64 {
@@ -1692,10 +1706,15 @@ impl ViewportGpu {
             wire,
             fill_cull: geometry.fill_cull.clone(),
         };
-        (
-            lists,
-            sent + geometry.fill.len() as u64 * FILL_STRIDE + numbers + edges_sent,
-        )
+        let fill_sent = geometry.fill.len() as u64 * FILL_STRIDE;
+        for (total, more) in self
+            .sent
+            .iter_mut()
+            .zip([fill_sent, numbers, edges_sent, sent])
+        {
+            *total += more;
+        }
+        (lists, sent + fill_sent + numbers + edges_sent)
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
     /// way: the viewport does it every few hundred megabytes of a big
