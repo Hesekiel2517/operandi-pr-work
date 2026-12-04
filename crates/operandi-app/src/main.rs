@@ -1934,7 +1934,11 @@ impl Operandi {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        for path in scenes::journal_files(&self.environment) {
+        // Only journals no running copy of the app owns (recovery_owner.rs).
+        self.scenes
+            .owner
+            .claim(self.environment.paths().data_root());
+        for path in scenes::orphan_journals(&self.environment, &mut self.scenes.owner) {
             match persistence::load(&path) {
                 Ok(scene) => {
                     scenes.push(scene);
