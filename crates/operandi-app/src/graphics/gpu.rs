@@ -19,6 +19,9 @@ struct Target {
     /// Item mode's silhouette mask, made when the view first outlines an
     /// item (item_outline_gpu.rs).
     outline: Option<crate::item_outline_gpu::OutlineTarget>,
+    /// The key of the picture it holds (frame_key.rs); `None` for a
+    /// picture that can't be shown again as it is.
+    drawn: Option<u64>,
 }
 /// How one group of items draws in a view (view_display.rs): its style,
 /// overlay and smoothing, as the shader's `Look` uniform.
@@ -1073,6 +1076,12 @@ pub struct ViewportGpu {
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
+    /// Counts what changes a picture without changing what a draw is
+    /// given (a paint stroke's rectangle written into a texture): part of
+    /// every picture's key (`card_state`).
+    changes: u64,
+    /// Draws answered with the picture the view already held (tests).
+    reused: u64,
     /// The bytes `upload_lists` has sent, by list (`sent_lists`).
     #[cfg(test)]
     sent: [u64; 4],
@@ -1311,6 +1320,8 @@ impl ViewportGpu {
             samples,
             targets: Default::default(),
             uploaded: 0,
+            changes: 0,
+            reused: 0,
             #[cfg(test)]
             sent: [0; 4],
         }
@@ -1319,6 +1330,8 @@ impl ViewportGpu {
     /// texture (`MaterialGpu::patch`); `false` when it isn't on the card.
     #[cfg(feature = "painting")]
     pub fn patch_painted(&mut self, key: u64, rect: (u32, u32, u32, u32), rgba: &[u8]) -> bool {
+        // The picture changes with nothing a draw is given changing.
+        self.changes += 1;
         self.materials.patch(&self.state.queue, key, rect, rgba)
     }
     /// Painted picture `key`'s pixels as the card was sent them (tests).
@@ -2005,6 +2018,12 @@ impl ViewportGpu {
     pub fn sample_count(&self) -> u32 {
         self.samples
     }
+    /// Draws answered with the picture the view already held (GitHub
+    /// #510, frame_key.rs).
+    #[cfg(test)]
+    pub fn reused_draws(&self) -> u64 {
+        self.reused
+    }
     // One argument per layer of the view, drawn in this order.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
@@ -2020,6 +2039,22 @@ impl ViewportGpu {
         storm: Option<&crate::storm_gpu::StormDraw>,
     ) -> TextureId {
         let size = size.map(|x| x.clamp(1, 8192));
+        // GitHub #510: nothing this view draws has changed since its last
+        // picture (the pointer moved over another panel, say): show that
+        // picture again and send the card nothing.
+        let key = self.picture_key(&crate::graphics::frame_key::FrameInputs {
+            size,
+            triangles,
+            edges,
+            grids,
+            backdrops,
+            sky,
+            world,
+            storm: storm.is_some(),
+        });
+        if let Some(held) = self.held_picture(view, size, key) {
+            return held;
+        }
         if let Some(world) = world {
             self.sync_view(view, world);
         }
@@ -2145,8 +2180,20 @@ impl ViewportGpu {
             }
         }
         self.state.queue.submit([encoder.finish()]);
-        target.id
+        let id = target.id;
+        if let Some(target) = self.targets.get_mut(&view) {
+            target.drawn = key;
+        }
+        id
     }
+}
+/// Developer override: `OPERANDI_ALWAYS_DRAW=1` in the environment draws
+/// every view on every frame, as before GitHub #510. For comparing what
+/// the card is asked to do, and for ruling this out if a view ever shows
+/// an old picture.
+fn always_draws() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OPERANDI_ALWAYS_DRAW").is_some_and(|v| v == "1"))
 }
 /// The views of one target's textures: the picture, its depth and, when
 /// multisampled, what the passes draw into.
@@ -2167,6 +2214,49 @@ struct UnderLayers {
 
 /// The steps of `draw`, in the order it runs them.
 impl ViewportGpu {
+    /// The key of the picture `inputs` would draw (frame_key.rs), or
+    /// `None` when it has to be drawn whatever the view holds: a material
+    /// shader is still compiling in the background, so the same inputs
+    /// will draw differently once it is ready.
+    fn picture_key(&self, inputs: &crate::graphics::frame_key::FrameInputs) -> Option<u64> {
+        if self.materials.compiling() || always_draws() {
+            return None;
+        }
+        crate::graphics::frame_key::frame_key(inputs, self.card_state())
+    }
+    /// What a draw reads besides what it is given, as one number for the
+    /// picture's key: writes into textures already on the card
+    /// (`changes`) and the theme's colours, which the selection and
+    /// rollover looks and the item outline read as they draw.
+    fn card_state(&self) -> u64 {
+        use crate::theme::viewport as colours;
+        use std::hash::Hasher;
+        let mut state = operandi_core::fxhash::FxHasher::default();
+        state.write_u64(self.changes);
+        state.write_u64(crate::theme::generation());
+        // The colours themselves too: they differ between view kinds
+        // (theme.rs `use_scheme`) with the theme unchanged.
+        for colour in [
+            colours::selection(),
+            colours::selection_fill(),
+            colours::rollover(),
+            colours::rollover_face(),
+        ] {
+            state.write_u32(u32::from_le_bytes(colour.to_array()));
+        }
+        state.write_u32(colours::selection_fill_strength().to_bits());
+        state.finish()
+    }
+    /// The picture `view` already holds, when it is the one `key` names at
+    /// this size.
+    fn held_picture(&mut self, view: u32, size: [u32; 2], key: Option<u64>) -> Option<TextureId> {
+        let target = self.targets.get(&view)?;
+        if key.is_none() || target.drawn != key || target.size != size {
+            return None;
+        }
+        self.reused += 1;
+        Some(target.id)
+    }
     /// This frame's environment light, resident items, camera and looks.
     fn sync_view(&mut self, view: u32, world: &WorldDraw) {
         let key = world.env_picture.as_ref().map_or(0, |p| p.key);
@@ -2324,6 +2414,7 @@ impl ViewportGpu {
                     multisampled,
                     id,
                     outline: None,
+                    drawn: None,
                 },
             );
         }
