@@ -8,7 +8,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
