@@ -1088,6 +1088,8 @@ mod vdb_deformers;
 mod vdb_volumes;
 #[path = "vertex_bevel_round.rs"]
 mod vertex_bevel_round;
+#[path = "vertex_join_shared_polygon.rs"]
+mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_tools.rs"]
