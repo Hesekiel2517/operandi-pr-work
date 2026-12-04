@@ -24,7 +24,8 @@ locators, groups) as a tree, with children under their parents. It is the
   **Control**-click (or **Cmd**-click on a Mac) adds or removes one item.
 - **Rename**: double-click the name and type.
 - **Parent an item**: drag it onto another item; drag it to the top level
-  to unparent it.
+  to unparent it. Hold the pointer near the top or bottom of the list
+  while dragging and the list scrolls, faster the nearer the edge.
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
