@@ -18,6 +18,11 @@
 6. Press **Q** (or **Esc**), or click **Cube** again, to drop the tool
    and keep the cube.
 
+A right drag sets the segments. After you've drawn the Cube, a right
+drag away from it changes all three **Segments** together, one every 20
+pixels sideways (up and down do nothing). Started on the Cube, or before
+you've drawn one, it changes only **Segments X**, one every 100 pixels.
+
 To draw it the same size in every direction instead, hold **Control** before
 you start the drag: the press is the centre and the pointer sets the
 size.
@@ -118,7 +123,7 @@ tool's handles (**Handle Mode**, **Min** and **Max**) aren't there. Scripts
 add it with `meshop.create type:prim.cube.item`.
 
 With the step selected in the stack and no tool on, its handles show in the
-**3D view**. Drag an arrow to move it along that axis, a plane square or the centre dot to move it across a plane, and a size square at its edge to resize it, and its falloff's handles to change the falloff (they work as the tool falloff's do: points, arrows and Size boxes). Each drag is one undo step. A right-drag anywhere else changes its segments, as with the tool: left and right for **Segments X**, up and down for **Segments Z**.
+**3D view**. Drag an arrow to move it along that axis, a plane square or the centre dot to move it across a plane, and a size square at its edge to resize it, and its falloff's handles to change the falloff (they work as the tool falloff's do: points, arrows and Size boxes). Each drag is one undo step. A right-drag anywhere else changes its segments: left and right for **Segments X**, up and down for **Segments Z**.
 
 ## Related
 

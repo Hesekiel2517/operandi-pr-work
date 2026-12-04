@@ -13,7 +13,7 @@
 //! hasn't been checked with off the main thread yet.
 use crate::files::kit_import_ui::Destination;
 use crate::*;
-use operandi_core::interchange::{self, Steps};
+use operandi_core::interchange::{self, IoOptions, Steps};
 use std::path::Path;
 
 /// Files at least this big import in the background. An OBJ this size
@@ -34,8 +34,18 @@ impl Operandi {
     /// the progress window; the result goes `to` the new or the current
     /// scene, as an import done at once would.
     pub(crate) fn start_file_import(&mut self, path: &Path, to: Destination) {
+        self.start_file_import_with(path, to, interchange::io_options());
+    }
+
+    /// [`Self::start_file_import`] with File I/O options `io` (the OBJ
+    /// import dialog's, obj_import_dialog.rs).
+    pub(crate) fn start_file_import_with(&mut self, path: &Path, to: Destination, io: IoOptions) {
         let worker_path = path.to_path_buf();
         self.start_import_job(path, to, move |watch| {
+            // The options are per thread and a new thread starts from the
+            // defaults: hand it the preferences (units, up axis, groups)
+            // this import was asked with.
+            interchange::set_io_options(io);
             interchange::import_watched(&worker_path, &Default::default(), Steps::new(watch))
         });
     }

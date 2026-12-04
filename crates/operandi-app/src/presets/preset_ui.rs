@@ -222,6 +222,33 @@ impl Operandi {
     }
 
     /// `preset.save` and `preset.load` typed or sent as commands.
+    /// The commands other areas handle in their own files, tried before
+    /// the preset ones; whether one of them took `text`.
+    fn other_canonical(&mut self, text: &str, args: &[String]) -> bool {
+        // The preset browser's commands (preset_browser.rs).
+        if self.preset_browser_canonical(text) {
+            return true;
+        }
+        // MaterialX import and export (materialx_ui.rs).
+        if self.materialx_canonical(args) {
+            return true;
+        }
+        // USD import with options (usd_import_dialog.rs).
+        if self.usd_canonical(args) {
+            return true;
+        }
+        // OBJ import with options (obj_import_dialog.rs).
+        if self.obj_canonical(args) {
+            return true;
+        }
+        // Load Image… on an environment (environment_ui.rs).
+        if self.environment_canonical(args) {
+            return true;
+        }
+        // Browse… on an Image Map layer (shading_panel.rs).
+        self.texture_load_image_canonical(args)
+    }
+
     pub(crate) fn preset_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
@@ -229,24 +256,7 @@ impl Operandi {
         let Some(first) = args.first().map(|a| a.to_ascii_lowercase()) else {
             return false;
         };
-        // The preset browser's commands (preset_browser.rs).
-        if self.preset_browser_canonical(text) {
-            return true;
-        }
-        // MaterialX import and export (materialx_ui.rs).
-        if self.materialx_canonical(&args) {
-            return true;
-        }
-        // USD import with options (usd_import_dialog.rs).
-        if self.usd_canonical(&args) {
-            return true;
-        }
-        // Load Image… on an environment (environment_ui.rs).
-        if self.environment_canonical(&args) {
-            return true;
-        }
-        // Browse… on an Image Map layer (shading_panel.rs).
-        if self.texture_load_image_canonical(&args) {
+        if self.other_canonical(text, &args) {
             return true;
         }
         if first == "help" && args.len() == 2 {

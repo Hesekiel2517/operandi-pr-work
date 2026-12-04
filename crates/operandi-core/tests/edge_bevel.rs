@@ -191,3 +191,23 @@ fn relax_rounds_a_flat_bevel_and_widens_with_offset() {
     );
     assert!(edge_relax_geometry(&flat, &rows[..1], 0.).is_err());
 }
+
+/// DT-05 (drag-tool parity v0.1): Depth past 100 % is taken (the middle
+/// drag reaches 132 % in 100 px) and bulges the round further out toward
+/// the source edge; past the top it is refused.
+#[test]
+fn depth_past_100_percent_bulges_further() {
+    let c = cube();
+    let edge = [top_front(&c)];
+    let corner = DVec3::new(0., 0.5, 0.5);
+    let nearest = |depth: f64| {
+        let (out, _) = edge_bevel_geometry(&c, &edge, 0.2, 4, depth, false).unwrap();
+        out.validate().unwrap();
+        out.vertices
+            .iter()
+            .map(|v| DVec3::new(0., v.y, v.z).distance(corner))
+            .fold(f64::MAX, f64::min)
+    };
+    assert!(nearest(132.) < nearest(100.) - 1e-6);
+    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_err());
+}

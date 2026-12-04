@@ -148,13 +148,18 @@ impl Operandi {
     /// File > Import (the menu or the file panel) of `path`: a file type a
     /// kit adds asks its options and imports in the background, as does a
     /// big model file (background_import.rs); anything else imports
-    /// straight away (`import_into_current`).
+    /// straight away (`import_into_current`). An OBJ asks its import
+    /// options first (OI-01, obj_import_dialog.rs).
     pub(crate) fn import_from_menu(
         &mut self,
         path: &Path,
         kinds: ImportKinds,
         rest_at: Option<glam::DVec3>,
     ) {
+        if crate::files::obj_import_dialog::is_obj(path) {
+            self.ask_obj_import(path.to_path_buf(), Destination::Current { kinds, rest_at });
+            return;
+        }
         if kit_importer_for_path(path).is_none() {
             // A big model file reads behind the progress window.
             if crate::files::background_import::reads_in_background(path) {

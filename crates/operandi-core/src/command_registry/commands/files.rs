@@ -60,6 +60,17 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("payloads", BOOL, N, Some("true")),
         ])
         .side_effect(),
+    // OBJ import options (OI-01..13): Operandi's own name, a placeholder
+    // like operandi.usd.import's.
+    script("operandi.obj.import", Files, "Imports an OBJ file with these options and never asks: units m/cm/mm/in (the unit the file's numbers are in) and groups true/false (every g group its own mesh, not only every o object); either left out follows Preferences > File I/O > Wavefront OBJ. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename opens the file panel, whose OBJ files ask the Import OBJ options.")
+        .operandi()
+        .args(&[
+            opt("filename", ArgType::Path, N, None),
+            opt("units", ArgType::Choice(&["m", "cm", "mm", "in"]), N, None),
+            opt("groups", BOOL, N, None),
+            opt("into", ArgType::Choice(&["new", "current"]), N, Some("new")),
+        ])
+        .side_effect(),
     script("scene.importReference", Files, "Adds a scene or model file's items (Operandi or Modo scene, OBJ, STL, glTF, GEO, PLY, FBX, 3MF, Alembic, USD, SVG as curves; picked by extension) to the current scene, selected, as one undo step; meshes/shaders/lights/environments/cameras:false leave those out. options:{...} gives a kit importer's option values as JSON (keys from its [[importer.option]] tables; the rest take their defaults). Without a filename opens the import panel. scene.open opens a file as its own scene.")
         .args(&[
             opt("filename", ArgType::Path, N, None),

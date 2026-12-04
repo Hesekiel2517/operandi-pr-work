@@ -8,7 +8,7 @@ use crate::*;
 
 impl Rig {
     /// A plain middle-button drag (a click when `by` is zero).
-    fn middle_drag(&mut self, from: Pos2, by: Vec2) {
+    pub(crate) fn middle_drag(&mut self, from: Pos2, by: Vec2) {
         let middle = |pos, pressed| Event::PointerButton {
             pos,
             pressed,
@@ -73,18 +73,13 @@ fn bevel_middle_click_repeats_the_bevel() {
     assert!(rig.a.navigation.is_none(), "the release ended the gesture");
 }
 
-/// A middle drag changes only the new step's Shift, along the normal.
+/// DT-07: a middle drag up adds only to the new step's Shift.
 #[test]
 fn bevel_middle_drag_changes_the_repeat_shift() {
     let mut rig = Rig::new(Mode::Polygon);
-    // The Front view looks straight down the grid's normal; Perspective
-    // shows the Shift arrow side-on enough to drag along it.
-    rig.a.camera.view = View::Perspective;
-    rig.frame(vec![]);
     let first = rig.pulled_bevel();
-    let (_, dir) = bevel_handle(&rig, 0);
     let corner = rig.corner();
-    rig.middle_drag(corner, dir * 40.);
+    rig.middle_drag(corner, vec2(0., -40.));
     assert_eq!(counts(&rig), TWO, "{}", rig.a.status);
     let second = rig.params();
     assert!(
@@ -96,17 +91,84 @@ fn bevel_middle_drag_changes_the_repeat_shift() {
     assert_eq!(second.inset, first.inset);
 }
 
-/// MR-06: with nothing pulled yet a middle press changes nothing and says
+/// MR-06: with nothing pulled yet a middle click changes nothing and says
 /// why.
 #[test]
-fn bevel_middle_press_with_nothing_pulled_does_nothing() {
+fn bevel_middle_click_with_nothing_pulled_does_nothing() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::Bevel);
-    let corner = rig.corner();
-    rig.middle_drag(corner, vec2(0., -40.));
+    rig.middle_click();
     assert_eq!(counts(&rig), (16, 9));
     assert_eq!(rig.a.status, NOTHING_TO_REPEAT);
     assert_eq!((rig.params().shift, rig.params().inset), (0., 0.));
+}
+
+/// DT-06 (measured): with nothing pulled yet a middle drag acts as a left
+/// drag: the same values, one bevel.
+#[test]
+fn dt06_bevel_middle_drag_with_nothing_pulled_acts_as_a_left_drag() {
+    let mut left = Rig::new(Mode::Polygon);
+    left.activate(Tool::Bevel);
+    let corner = left.corner();
+    left.drag(corner, vec2(0., -40.));
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    rig.middle_drag(corner, vec2(0., -40.));
+    assert!(rig.params().shift > 0., "{}", rig.a.status);
+    assert_eq!(
+        (rig.params().shift, rig.params().inset),
+        (left.params().shift, left.params().inset)
+    );
+    assert_eq!(counts(&rig), counts(&left));
+}
+
+/// DT-06 (measured): a fresh Polygon Extrude's middle drag extrudes like
+/// a left drag off the gizmo: 1:1 with the pointer in the view plane.
+#[test]
+fn dt06_extrude_middle_drag_with_nothing_made_acts_as_a_left_drag() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Extrude);
+    let before = counts(&rig);
+    let corner = rig.corner();
+    rig.middle_drag(corner, vec2(100., 0.));
+    assert_ne!(counts(&rig), before, "{}", rig.a.status);
+    let r = rig.a.viewport_rect;
+    let per_px = rig.a.camera.distance / (r.height() as f64 * 0.9);
+    let x = rig.params().extent.x;
+    assert!((x - 100. * per_px).abs() < 1e-6, "{x} vs {}", 100. * per_px);
+}
+
+/// DT-05 (measured): a fresh Edge Bevel's middle drag of 100 px right
+/// takes Depth from 100 % to 132 %, at the lowest Segments, and makes no
+/// geometry (Width is still 0).
+#[test]
+fn dt05_edge_bevel_middle_drag_changes_depth_at_any_segments() {
+    let mut rig = Rig::new(Mode::Edge);
+    rig.activate(Tool::EdgeBevel);
+    let before = counts(&rig);
+    assert_eq!(rig.params().chamfer.segments, 1);
+    assert_eq!(rig.params().chamfer.depth, 100.);
+    let corner = rig.corner();
+    rig.middle_drag(corner, vec2(100., 0.));
+    let depth = rig.params().chamfer.depth;
+    assert!((depth - 132.).abs() < 1e-9, "{depth}: {}", rig.a.status);
+    assert_eq!(rig.params().chamfer.segments, 1);
+    assert_eq!(counts(&rig), before);
+}
+
+/// DT-05: Square ignores Depth at every Segments, so the drag still
+/// refuses there.
+#[test]
+fn dt05_square_edge_bevel_still_refuses_depth() {
+    let mut rig = Rig::new(Mode::Edge);
+    rig.activate(Tool::EdgeBevel);
+    let mut p = rig.params();
+    p.edge_bevel.shape = operandi_core::EdgeBevelShape::Square;
+    assert!(rig.a.run_ok(Command::Preview(p)), "{}", rig.a.status);
+    rig.frame(vec![]);
+    let corner = rig.corner();
+    rig.middle_drag(corner, vec2(100., 0.));
+    assert_eq!(rig.params().chamfer.depth, 100.);
 }
 
 /// One Undo after the middle drag takes back the new step only, as after
@@ -279,19 +341,21 @@ fn edge_bevel_repeats_on_the_whole_strip() {
     }
 }
 
-/// MR-04: after a repeat, Edge Bevel's middle drag drives its middle row
-/// (Depth) on the new bevel; the Width carries over. (Depth needs more
-/// than one row, so with this one-row bevel the field says so.)
+/// DT-05 (measured): after a step, Edge Bevel's middle drag changes
+/// Depth on that step (no repeat, the Width kept); a middle click on the
+/// same bevel repeats it (MR-03a).
 #[test]
-fn edge_bevel_middle_drag_drives_the_repeat_s_depth() {
+fn edge_bevel_middle_drag_drives_this_step_s_depth() {
     let mut rig = Rig::new(Mode::Edge);
     box_with_top_edge(&mut rig);
     let first = rig.stepped(Tool::EdgeBevel, |p| p.chamfer.offset = 0.1);
     let corner = rig.corner();
     rig.middle_drag(corner, vec2(-60., 0.));
-    assert_eq!(counts(&rig), (14, 11), "{}", rig.a.status);
+    assert_eq!(counts(&rig), (10, 7), "{}", rig.a.status);
     assert_eq!(rig.params().chamfer.offset, first.chamfer.offset);
-    assert!(rig.a.status.starts_with("Depth"), "{}", rig.a.status);
+    assert!(rig.params().chamfer.depth < 100., "{}", rig.a.status);
+    rig.middle_click();
+    assert_eq!(counts(&rig), (14, 11), "{}", rig.a.status);
 }
 
 /// On the flat grid's middle edge a one-row Edge Bevel's strip can't be

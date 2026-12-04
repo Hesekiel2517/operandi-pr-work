@@ -23,6 +23,9 @@ pub(crate) enum HaulClick {
     LoopSliceRing(Modifiers),
     /// Smooth Shift: a middle click clones the shift, as before hauls.
     CloneSmoothShift,
+    /// Edge Bevel and Edge Chamfer: a middle click repeats the step
+    /// (MR-01); a middle drag changes Depth on this step (DT-05).
+    Repeat,
 }
 
 /// The value a haul has locked onto.
@@ -385,6 +388,11 @@ impl Operandi {
                 .map_or(200., |l| l.params.slice.loop_slice.length.max(1.));
             return Rate::PerPixel(100. / length * feel::LOOP_SLICE_BAR_PX_PER_PX);
         }
+        if key == "chamfer_depth" {
+            // DT-05 (measured on Edge Bevel; Edge Chamfer and Chamfer
+            // share the value and its feel): +32 % per 100 px.
+            return Rate::PerPixel(feel::DEPTH_PERCENT_PER_PX);
+        }
         match unit {
             Unit::Count => Rate::Whole,
             Unit::Distance => Rate::PerPixel(mpp),
@@ -392,6 +400,25 @@ impl Operandi {
             Unit::Percent => Rate::PerPixel(feel::PERCENT_PER_PX),
             Unit::Factor | Unit::Scalar | Unit::Suffix(_) => Rate::PerPixel(feel::SCALAR_PER_PX),
         }
+    }
+
+    /// Whether a haul may change field `key` although its panel row is
+    /// greyed. DT-05 (drag-tool parity v0.1, measured): Edge Bevel's middle
+    /// drag changes Depth at any Segments, so a Round (or profiled) bevel's
+    /// Depth, greyed only because Segments 1 has no middle points to move,
+    /// still takes the drag and keeps the value for when Segments goes up.
+    /// Square and Sharp still refuse: they ignore Depth at every Segments.
+    /// The row stays greyed (UIC-117): it still does nothing to the shape.
+    fn haul_past_greying(&self, owner: Owner, key: &str) -> bool {
+        let Some(live) = self.editor.session.live.as_ref() else {
+            return false;
+        };
+        let p = &live.params;
+        owner == Owner::Tool(Tool::EdgeBevel)
+            && live.tool == Tool::EdgeBevel
+            && key == "chamfer_depth"
+            && (p.edge_bevel.profile.active()
+                || p.edge_bevel.shape == operandi_core::EdgeBevelShape::Round)
     }
 
     /// The pointer moved to `pos` during a haul.
@@ -413,7 +440,10 @@ impl Operandi {
                 self.status = format!("Drag control {key} isn't on this tool's panel");
                 return;
             };
-            if let Some(why) = info.greyed {
+            if let Some(why) = info
+                .greyed
+                .filter(|_| !self.haul_past_greying(drag.owner, &key))
+            {
                 self.status = format!("{}: {why}", info.label);
                 // Lock onto nothing: the rest of this drag changes nothing.
                 drag.tracker.axis = Some(axis);
@@ -487,6 +517,10 @@ impl Operandi {
             }
             HaulClick::CloneSmoothShift => {
                 self.run(Command::CloneSmoothShift);
+                self.clear_fields();
+            }
+            HaulClick::Repeat => {
+                self.creation_repeat_click();
                 self.clear_fields();
             }
         }

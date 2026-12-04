@@ -298,7 +298,7 @@ impl Operandi {
             .unwrap_or(360);
         let output = parts.next().map(PathBuf::from);
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_orbit_bench(frames, output, true);
     }
@@ -361,7 +361,7 @@ impl Operandi {
         let output = parts.next().filter(|p| !p.is_empty()).map(PathBuf::from);
         let anywhere = parts.next() == Some("anywhere");
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_drag_bench(frames, anywhere, output, true);
     }

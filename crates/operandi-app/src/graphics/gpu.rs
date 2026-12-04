@@ -780,6 +780,9 @@ struct ResidentBuffers {
     /// A big mesh's wire clusters (`ItemGeometry::wire`), with the wire
     /// in buffers of its own; gone once a drag has patched the wire.
     wire: Option<std::sync::Arc<WireGpu>>,
+    /// A big mesh's fill clusters (`ItemGeometry::fill_cull`); gone once a
+    /// drag has patched the fill.
+    fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
     /// Its own placement, made when first needed: a whole selected item's
     /// fill or one drawn by a material program reads more than the matrix.
     placement: Option<Placement>,
@@ -817,6 +820,7 @@ struct Lists {
     built: glam::DMat4,
     shared: bool,
     wire: Option<std::sync::Arc<WireGpu>>,
+    fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
 }
 /// A big mesh's wire clusters on the card (gpu_scene.rs `WireCull`): the
 /// clusters, and the corner numbers of the strokes that never fade, six
@@ -849,6 +853,7 @@ impl ResidentBuffers {
             built: self.built,
             shared: self.shared,
             wire: self.wire.clone(),
+            fill_cull: self.fill_cull.clone(),
         }
     }
 }
@@ -1476,6 +1481,7 @@ impl ViewportGpu {
         b.cut = geometry.cut;
         // The clusters were measured before the points moved.
         b.wire = None;
+        b.fill_cull = None;
         uploaded += upload_ranges(
             &b.edges,
             &self.edge_arena,
@@ -1576,6 +1582,7 @@ impl ViewportGpu {
                 bounds: lists.bounds,
                 shared: lists.shared,
                 wire: lists.wire,
+                fill_cull: lists.fill_cull,
                 placement,
                 whole: false,
                 rollover: false,
@@ -1683,6 +1690,7 @@ impl ViewportGpu {
             built: geometry.built,
             shared: geometry.shared,
             wire,
+            fill_cull: geometry.fill_cull.clone(),
         };
         (
             lists,
@@ -2514,13 +2522,15 @@ impl ViewportGpu {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
             if b.fill_count > 0 && world.looks[k].fills() && !world.looks[k].see_through() {
-                runs.push(
-                    &self.fill_arena,
-                    &b.fill,
-                    0..b.fill_count,
-                    Some(&looks[k].1),
-                    self.fill_placement(b),
-                );
+                for range in self.fill_seen(b, &world.camera) {
+                    runs.push(
+                        &self.fill_arena,
+                        &b.fill,
+                        range,
+                        Some(&looks[k].1),
+                        self.fill_placement(b),
+                    );
+                }
             }
         }
         runs.draw(pass, 1, 3);
@@ -2949,6 +2959,15 @@ impl ViewportGpu {
             (None, _) => {}
         }
         pass.set_pipeline(back);
+    }
+    /// The corners of `b`'s fill a view through `camera` sends: a big
+    /// mesh's clusters in view (gpu_scene.rs `FillCull`), else all of it.
+    fn fill_seen(&self, b: &ResidentBuffers, camera: &[f32; 24]) -> Vec<std::ops::Range<u32>> {
+        b.fill_cull
+            .as_ref()
+            .filter(|cull| cull.corners == b.fill_count && !crate::gpu_scene::reference_drawing())
+            .and_then(|cull| cull.visible(camera, b.matrix))
+            .unwrap_or_else(|| std::iter::once(0..b.fill_count).collect())
     }
     /// What of big mesh `b`'s wire this view sends under Fade Wireframe on
     /// Small Polygons (gpu_scene.rs `WireCull::runs`); `None` to send all

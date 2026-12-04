@@ -738,6 +738,8 @@ mod pen_interactive_general;
 mod pen_interactive_options;
 #[path = "pen_make_quads.rs"]
 mod pen_make_quads;
+#[path = "pen_merge.rs"]
+mod pen_merge;
 #[path = "pen_numeric.rs"]
 mod pen_numeric;
 #[path = "pen_options_uvs.rs"]
@@ -891,6 +893,9 @@ mod schematic_pages;
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]
 mod sculpt_brush_engine;
+#[cfg(operandi_specs)]
+#[path = "sculpt_feel_cases.rs"]
+mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
 #[path = "select_ops_keep_tool.rs"]
@@ -1088,6 +1093,8 @@ mod vdb_deformers;
 mod vdb_volumes;
 #[path = "vertex_bevel_round.rs"]
 mod vertex_bevel_round;
+#[path = "vertex_join_shared_polygon.rs"]
+mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_tools.rs"]

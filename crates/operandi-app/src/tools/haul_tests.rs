@@ -374,7 +374,7 @@ fn edge_bevel_right_drag_sets_segments() {
         Modifiers::NONE,
     );
     assert_eq!(rows(&a), 1, "Segments 0, a flat strip: {}", a.status);
-    // Up/down works too: up adds.
+    // DT-04 (measured): up/down does nothing.
     haul(
         &mut a,
         &ctx,
@@ -383,7 +383,7 @@ fn edge_bevel_right_drag_sets_segments() {
         from - vec2(0., step * 3. + 1.),
         Modifiers::NONE,
     );
-    assert_eq!(rows(&a), 4, "up adds: {}", a.status);
+    assert_eq!(rows(&a), 1, "up does nothing: {}", a.status);
 }
 
 #[test]

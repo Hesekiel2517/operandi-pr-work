@@ -104,12 +104,17 @@ impl Operandi {
     /// Cube still has its factory chord (Esc) and no other action is on
     /// Esc, available or not. Unbinding or moving Drop Cube turns it off.
     pub(crate) fn escape_drops_tool(&self) -> bool {
+        self.tool_is_armed() && self.escape_is_factory_drop()
+    }
+
+    /// The factory-map half of [`Self::escape_drops_tool`], for tools that
+    /// aren't armed editor tools (a paint tool, #488).
+    pub(crate) fn escape_is_factory_drop(&self) -> bool {
         let factory = input::ACTIONS
             .iter()
             .find(|(a, _)| *a == "Drop Cube")
             .map(|(_, c)| *c);
-        self.tool_is_armed()
-            && self.bindings.get("Drop Cube").map(String::as_str) == factory
+        self.bindings.get("Drop Cube").map(String::as_str) == factory
             && !self.bindings.iter().any(|(action, chord)| {
                 !matches!(action.as_str(), "Drop" | "Drop Cube" | "Drop Selection")
                     && input::matches_chord(chord, Key::Escape, Modifiers::NONE)

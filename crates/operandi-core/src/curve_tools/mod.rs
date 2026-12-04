@@ -15,6 +15,7 @@ pub mod patch_live;
 pub mod path_tools;
 pub mod pen;
 pub mod pen_interactive;
+pub(crate) mod pen_merge;
 pub(crate) mod pen_uvs;
 pub mod sketch;
 pub mod sketch_extrude;

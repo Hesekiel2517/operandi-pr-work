@@ -110,7 +110,9 @@ fn vertex_selection_limits_the_brush() {
         20,
     );
     assert!(z(&scene, id, mid) > 0.001);
-    assert_eq!(z(&scene, id, mid), z(&free_scene, free_id, mid));
+    // (The brush's direction is the average of the touched points'
+    // normals, summed in a different order with a selection.)
+    assert!((z(&scene, id, mid) - z(&free_scene, free_id, mid)).abs() < 1e-12);
     assert!(z(&scene, id, right) > 0.001);
     assert_eq!(z(&scene, id, left), 0.);
     assert_eq!(z(&scene, id, at(10, 11)), 0.);

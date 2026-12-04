@@ -728,8 +728,14 @@ fn paint_marks(
 }
 
 /// One solid locator face on screen, lit, or `None` when it faces away
-/// (a closed shape's back) or isn't in front of the view.
-fn solid_face(
+/// (a closed shape's back) or isn't in front of the view. A plain
+/// triangle fan with no anti-aliased fringe (#490): egui feathers a
+/// `convex_polygon`'s edge out to transparent, so two faces meeting at an
+/// edge both let the background through there, which drew a thin line
+/// along every edge of a solid cone or sphere and a fringe at the cone's
+/// tip. Neighbouring faces share their edge points exactly, so the fans
+/// meet without a gap.
+pub(crate) fn solid_face(
     projector: &crate::camera::Projector,
     points: &[DVec3],
     two_sided: bool,
@@ -770,7 +776,20 @@ fn solid_face(
         (f32::from(base.g()) * light).min(255.0) as u8,
         (f32::from(base.b()) * light).min(255.0) as u8,
     );
-    Some(egui::Shape::convex_polygon(screen, lit, Stroke::NONE))
+    Some(egui::Shape::mesh(flat_fan(&screen, lit)))
+}
+
+/// A convex polygon as one-colour triangles fanning from its first
+/// corner, with no feathering.
+fn flat_fan(screen: &[Pos2], color: Color32) -> egui::epaint::Mesh {
+    let mut mesh = egui::epaint::Mesh::default();
+    for &p in screen {
+        mesh.colored_vertex(p, color);
+    }
+    for k in 1..screen.len() as u32 - 1 {
+        mesh.add_triangle(0, k, k + 1);
+    }
+    mesh
 }
 
 /// The camera glyph (CL-13): a movie-camera body with two reels and a lens
