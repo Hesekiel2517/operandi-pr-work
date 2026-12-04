@@ -562,6 +562,9 @@ impl Operandi {
                                 self.input_map_extra_rows(ui, name);
                             }
                         }
+                        if global {
+                            self.input_map_line_rows(ui, &all);
+                        }
                     });
                 if rows.is_empty() {
                     ui.label(RichText::new("No actions match.").color(theme::weak_text()));
@@ -1111,34 +1114,23 @@ impl Operandi {
                 "Some keys can't be used; press new ones for the keys marked in red".into();
             return;
         }
-        let path = self.environment.paths().input_map();
-        let temp = path.with_extension("json.tmp");
         // Only what differs from the factory keys (G4, keymap_file.rs).
         let keys = crate::input_devices::keymap_file::Keys {
             actions: self.input_map_ui.bindings_draft.clone(),
             extras: self.input_map_ui.extra_keys_draft.clone(),
         };
-        let result = crate::input_devices::keymap_file::to_json(&keys).and_then(|b| {
-            std::fs::write(&temp, b)
-                .and_then(|()| std::fs::rename(&temp, &path))
-                .map_err(|e| e.to_string())
-        });
-        match result {
-            Ok(()) => {
-                self.global_keys = keys;
-                let layout = self.layouts.current.clone();
-                if let Err(e) =
-                    self.set_layout_keys(&layout, self.input_map_ui.layout_keys_draft.clone())
-                {
-                    self.status = e;
-                    return;
-                }
-                self.refresh_bindings();
-                self.status = "Input map saved".into();
-                self.show_bindings = false;
-            }
-            Err(e) => self.status = e,
+        if let Err(e) = self.save_global_keys(keys) {
+            self.status = e;
+            return;
         }
+        let layout = self.layouts.current.clone();
+        if let Err(e) = self.set_layout_keys(&layout, self.input_map_ui.layout_keys_draft.clone()) {
+            self.status = e;
+            return;
+        }
+        self.refresh_bindings();
+        self.status = "Input map saved".into();
+        self.show_bindings = false;
     }
 }
 

@@ -175,3 +175,13 @@ name map yet, so placeholders. Wire targets are `<node>.<input>` or
 | `operandi.nodes.setValue` | A free node's input value |
 | `operandi.nodes.move` | Place a box |
 | `operandi.nodes.hide` / `.show` / `.showAll` | Hide boxes in the view, show them again |
+
+Scoped input map part D (2026-12-04, IM-38): the reference binds keys
+through its own input-mapping commands; until the registry thread maps
+them, placeholders (class "ui", side effect: they save the input map):
+
+| Placeholder | What it does |
+|---|---|
+| `operandi.key.bind` (`key:`, `command:`, `panel:`, `modes:`, `tool:`) | Add an extra key for any command line |
+| `operandi.key.unbind` (`key:`, `command:`) | Take a key away (extra keys and Input Map rows) |
+| `operandi.key.query` (`key:`) | Report what a key runs and where |

@@ -15,6 +15,10 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
 - `space_mouse/`: 3D mice (decode, motion, buttons, preferences, and the
   3DxWare driver source on macOS).
 - `menu_chord_text.rs`: a menu entry's shortcut text per platform.
+- `keymap.rs`: the scoped key map: each key's chord, command and scope
+  (panel, modes, tool state); the most specific match wins (IM-22).
+- `keymap_file.rs`: input-map.json as a diff from the factory keys.
+- `key_dispatch.rs`: which commands a key press runs.
 
 The editable input map itself (shortcuts and the Input Map editor) is in
 [`settings/`](../settings/README.md) (`preferences.rs`,

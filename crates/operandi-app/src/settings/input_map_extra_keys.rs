@@ -352,3 +352,38 @@ fn new_key_scope_row(ui: &mut egui::Ui, form: &mut NewKey) {
             });
     });
 }
+
+impl Operandi {
+    /// Keys for command lines that aren't Input Map rows (Map Command to
+    /// Key, `operandi.key.bind`): a row per line, then its keys.
+    pub(crate) fn input_map_line_rows(&mut self, ui: &mut egui::Ui, rows: &[String]) {
+        let mut lines: Vec<String> = self
+            .input_map_ui
+            .extra_keys_draft
+            .iter()
+            .filter(|key| !rows.contains(&key.command))
+            .filter(|key| {
+                crate::settings::input_map_editor::visible(
+                    &self.input_map_ui,
+                    &key.command,
+                    &key.chord,
+                )
+            })
+            .map(|key| key.command.clone())
+            .collect();
+        lines.sort();
+        lines.dedup();
+        for line in lines {
+            ui.label(RichText::new(&line).monospace());
+            ui.label(
+                RichText::new("A command line")
+                    .small()
+                    .color(theme::weak_text()),
+            );
+            ui.label("");
+            ui.horizontal(|ui| self.input_map_add_key_button(ui, &line));
+            ui.end_row();
+            self.input_map_extra_rows(ui, &line);
+        }
+    }
+}
