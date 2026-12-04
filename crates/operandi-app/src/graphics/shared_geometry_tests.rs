@@ -827,6 +827,49 @@ fn a_big_mesh_nobody_edits_stores_its_fill_by_corner_numbers() {
     assert!(g.indices.is_empty() && !g.fill_ranges.is_empty());
 }
 
+/// While graphics memory is short (gpu_scene.rs `set_compact_wire`) a mesh
+/// nobody is editing keeps its wire one record per stroke, a sixth of the
+/// bytes: the same strokes, in order. Editing it brings the six corners an
+/// edit patches back, and a mesh too small to matter is as before.
+#[test]
+fn short_graphics_memory_keeps_one_record_per_stroke() {
+    let (_, source, _) = source_and_instance();
+    assert!(source.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
+    assert!(source.mesh.faces.len() < crate::gpu_scene::PER_STROKE_POLYGONS);
+    let s = SmoothingSettings::default();
+    let build = |item: &Item, short: bool, edited: bool| {
+        crate::gpu_scene::set_compact_wire(short);
+        let mut resident = Resident::default();
+        resident.begin_items(std::iter::empty(), [item.id].into_iter(), false);
+        let (g, ..) = resident.item_placed(item, DMat4::IDENTITY, None, None, &s, false);
+        let g = if edited {
+            let moved = showing(item, &nudged(&item.mesh));
+            resident
+                .item_placed(&moved, DMat4::IDENTITY, None, None, &s, true)
+                .0
+        } else {
+            g
+        };
+        crate::gpu_scene::set_compact_wire(false);
+        g
+    };
+    let (roomy, short) = (build(&source, false, false), build(&source, true, false));
+    assert!(roomy.strokes.is_empty() && !roomy.edges.is_empty());
+    assert!(short.edges.is_empty());
+    let corners = crate::gpu_scene::STROKE_CORNERS;
+    assert_eq!(short.strokes.len() * corners, roomy.edges.len());
+    assert!(short.strokes.iter().eq(roomy.edges.iter().step_by(corners)));
+    assert!(short.drawn_fill() == roomy.drawn_fill());
+    // Edited: six corners again.
+    let edited = build(&source, true, true);
+    assert!(edited.strokes.is_empty() && !edited.edges.is_empty());
+    // Too small to matter.
+    let mut small = source.clone();
+    small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
+    let small = build(&small, true, false);
+    assert!(small.strokes.is_empty() && !small.edges.is_empty());
+}
+
 /// A mesh whose fill needs more corners than one buffer holds keeps it in
 /// pieces (gpu_scene.rs `index_pieces`): each piece's numbers name only
 /// its own corners, the triangles are the plain fill's in order, and the
