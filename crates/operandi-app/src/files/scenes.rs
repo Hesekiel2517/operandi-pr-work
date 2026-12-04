@@ -355,24 +355,38 @@ impl Operandi {
         }
     }
 
+    /// Empty the view caches and memos, freeing what they held off the UI
+    /// thread (background_drop.rs). They hold the meshes they were built
+    /// from (shared, so a closed scene's polygons are freed by whichever
+    /// holder lets go last) as well as millions of blocks of their own:
+    /// the picking surface, subdivided meshes, the GPU scene's keys and
+    /// built lists (its card buffers are freed by the graphics driver
+    /// from any thread), edges and drag memos.
+    fn free_scene_caches(&mut self) {
+        use std::mem::take;
+        background_drop::drop_in_background((
+            (
+                take(&mut self.surface_cache),
+                take(&mut self.subdivision_cache),
+                take(&mut self.resident_cache),
+                take(&mut self.edge_cache),
+                take(&mut self.tweak_hover_cache),
+            ),
+            (
+                take(&mut self.edge_slide_frame_memo),
+                take(&mut self.vertex_frame_memo),
+                take(&mut self.edge_frame_memo),
+                take(&mut self.selection_normal_memo),
+                take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.whole_mesh_basis_memo),
+            ),
+        ));
+    }
+
     /// Housekeeping after a different scene became the edited one.
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
-        // The CPU caches of a big scene are millions of small blocks too:
-        // free them off the UI thread (background_drop.rs).
-        background_drop::drop_in_background((
-            std::mem::take(&mut self.surface_cache),
-            std::mem::take(&mut self.subdivision_cache),
-            std::mem::take(&mut self.edge_cache),
-        ));
-        self.resident_cache = Default::default();
-        self.tweak_hover_cache = Default::default();
-        self.edge_slide_frame_memo = Default::default();
-        self.vertex_frame_memo = Default::default();
-        self.edge_frame_memo = Default::default();
-        self.selection_normal_memo = Default::default();
-        self.twist_bevel_frame_memo = Default::default();
-        self.whole_mesh_basis_memo = Default::default();
+        self.free_scene_caches();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
@@ -438,6 +452,10 @@ impl Operandi {
         background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
             free_in_background(&mut self.editor);
+            // The caches still hold the closed scene's meshes; left to the
+            // next frame's eviction, the last of them would be freed on
+            // the UI thread (a minute for 47M polygons on Windows).
+            self.free_scene_caches();
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
