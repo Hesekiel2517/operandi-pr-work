@@ -109,6 +109,9 @@ impl Editor {
         if let Command::LoadPreset { preset, group } = &cmd {
             return self.load_preset((**preset).clone(), *group).map(|()| None);
         }
+        if let Command::ImportScene { scene } = &cmd {
+            return self.import_scene((**scene).clone()).map(|()| None);
+        }
         if let Command::InsertMaterialPreset { preset, beside } = &cmd {
             return self
                 .insert_material_preset((**preset).clone(), *beside)

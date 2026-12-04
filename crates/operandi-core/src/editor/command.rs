@@ -702,6 +702,11 @@ pub enum Command {
         preset: Box<crate::preset::Preset>,
         group: Option<crate::shader_tree::NodeId>,
     },
+    /// File > Import: add another file's items to the scene, shown but not
+    /// selected (preset/import_scene.rs). One undo step.
+    ImportScene {
+        scene: Box<crate::Scene>,
+    },
     /// Add a material preset's layers to the shader tree without replacing
     /// anything (`operandi.materialx.import`): directly above `beside`, in
     /// its group, or where Add Layer puts a group with none. One undo step.
