@@ -375,7 +375,7 @@ impl Operandi {
                     let active: std::collections::HashSet<u64> = self
                         .editor
                         .scene
-                        .ready_to_edit_meshes()
+                        .shown_active_meshes()
                         .into_iter()
                         .collect();
                     self.resident_cache.release(
