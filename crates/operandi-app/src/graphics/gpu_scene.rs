@@ -5238,7 +5238,12 @@ fn build(
     if per_stroke {
         out.edge_ranges = Vec::new();
     }
-    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+    // A smaller mesh kept one record per stroke (graphics memory is short,
+    // `COMPACT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
+    // every stroke of it would run through the card as an instance: with
+    // 1,500 such meshes in view, orbiting was 40% slower than with six
+    // corners (188 against 121 ms a frame, 2026-12-04).
+    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS || per_stroke {
         out.wire = if per_stroke {
             WireCull::of(&out.strokes, 1)
         } else {

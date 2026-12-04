@@ -14,7 +14,13 @@ use std::sync::Arc;
 
 /// A wavy grid of just over `OWN_SPACE_POLYGONS` quads.
 fn big_mesh() -> Mesh {
-    let n = (OWN_SPACE_POLYGONS as f64).sqrt().ceil() as u32 + 1;
+    let mesh = wavy_grid((OWN_SPACE_POLYGONS as f64).sqrt().ceil() as u32 + 1);
+    assert!(mesh.faces.len() >= OWN_SPACE_POLYGONS);
+    mesh
+}
+
+/// A wavy grid of `n` by `n` quads.
+fn wavy_grid(n: u32) -> Mesh {
     let mut mesh = Mesh::default();
     for j in 0..=n {
         for i in 0..=n {
@@ -36,7 +42,6 @@ fn big_mesh() -> Mesh {
             });
         }
     }
-    assert!(mesh.faces.len() >= OWN_SPACE_POLYGONS);
     mesh
 }
 
@@ -860,6 +865,20 @@ fn short_graphics_memory_keeps_one_record_per_stroke() {
     assert_eq!(short.strokes.len() * corners, roomy.edges.len());
     assert!(short.strokes.iter().eq(roomy.edges.iter().step_by(corners)));
     assert!(short.drawn_fill() == roomy.drawn_fill());
+    // A mid-sized mesh too, and with clusters, so a view that fades the
+    // wire sends only what shows of it (with six corners it has none: it
+    // draws from the shared buffers).
+    let mut middling = source.clone();
+    middling.mesh = wavy_grid(48).into();
+    let polygons = middling.mesh.faces.len();
+    assert!((crate::gpu_scene::COMPACT_WIRE_POLYGONS..OWN_SPACE_POLYGONS).contains(&polygons));
+    let (roomy, short) = (
+        build(&middling, false, false),
+        build(&middling, true, false),
+    );
+    assert!(roomy.strokes.is_empty() && roomy.wire.is_none());
+    assert_eq!(short.strokes.len() * corners, roomy.edges.len());
+    assert!(short.wire.as_ref().is_some_and(|w| !w.clusters.is_empty()));
     // Edited: six corners again.
     let edited = build(&source, true, true);
     assert!(edited.strokes.is_empty() && !edited.edges.is_empty());
