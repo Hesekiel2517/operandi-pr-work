@@ -1600,7 +1600,9 @@ impl Operandi {
             live.nozzle.1 += 1;
             self.sculpt_nozzle(first, live.nozzle.0, 0, 0.)
         };
-        live.stroke.dab(first);
+        // SF-03: a press lays no dab (grab brushes capture, per-sample
+        // brushes act once); the first dab lands one spacing along.
+        live.stroke.press(first);
         if live.stroke.is_grab() && !live.stroke.grabbed() {
             self.status = format!("{}: nothing under the brush to grab", title(brush));
         } else {
@@ -1653,6 +1655,10 @@ impl Operandi {
             live.last = None;
             return;
         };
+        if live.stroke.per_sample() {
+            self.sculpt_sample(live, p, r, hit.point, hit.normal);
+            return;
+        }
         let spacing = live.stroke.setup().settings.spacing();
         // This pointer event's pen pressure; dabs blend to it from the last
         // dab's (SC-45).
@@ -1716,6 +1722,38 @@ impl Operandi {
         if live.last != old_last {
             live.pressure = to_pressure;
         }
+    }
+
+    /// A per-sample brush (Smooth, Shift smoothing, the pinches, Spin):
+    /// one application at the pointer for each pointer motion event, not
+    /// spaced dabs; holding still adds nothing (SF-15, SF-26..28).
+    fn sculpt_sample(&mut self, live: &mut LiveStroke, p: Pos2, r: Rect, at: DVec3, normal: DVec3) {
+        if live.last.is_some_and(|(q, _, _)| q == p) {
+            return;
+        }
+        let pressure = pen_pressure(p);
+        let radius = match live.fixed_radius {
+            Some(radius) => Some(radius),
+            None => self.sculpt_radius(at, r),
+        };
+        if let Some(radius) = radius {
+            let dab = Dab {
+                center: at,
+                radius: radius * live.size_factor(pressure),
+                view: self.sculpt_view(at),
+                normal,
+                pressure,
+            };
+            #[cfg(feature = "painting")]
+            let dab = {
+                let n = live.nozzle.1;
+                live.nozzle.1 += 1;
+                self.sculpt_nozzle(dab, live.nozzle.0, n, 0.)
+            };
+            live.stroke.dab(dab);
+        }
+        live.last = Some((p, at, normal));
+        live.pressure = pressure;
     }
 
     /// The release (or a lost pointer): the stroke becomes one undo step
