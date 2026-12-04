@@ -5,13 +5,14 @@
 //!   Rectangle, Diamond, N-Sided and Star, each one closed curve in a
 //!   plane, with the reference's channels and defaults.
 //! - The path tools as ops: Curve Extrude, Curve Clone and Pen Clone, with
-//!   their path kept as the op's own points (Operandi has no curve items
-//!   for the op to read yet; provisional, CX-Q7).
+//!   their path kept as the op's own points, or (Path Item, EC-02/EC-30)
+//!   read live from a curve of another mesh item, so editing that curve
+//!   re-runs the op.
 //!
 //! Every shape offers the "Curve" previous-op group (CC-75); the path ops
 //! offer the Sweep's and Clone's groups.
 use crate::curves::{CurveKind, bezier_points};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
 use crate::path_tools::{PathKind, PathTool};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
@@ -294,6 +295,13 @@ pub struct PathOp {
     pub merge: bool,
     pub dist: f64,
     pub size: f64,
+    /// The mesh item whose curve is the path (EC-02); 0 = the op's own
+    /// points. Scenes saved before it read as 0.
+    #[serde(default, rename = "curveItem")]
+    pub curve_item: u64,
+    /// Which of the Path Item's curves, counting from 0 (EC-02).
+    #[serde(default, rename = "curveIndex")]
+    pub curve_index: u32,
 }
 impl PathOp {
     fn defaults(sweep: bool, kind: PathKind) -> Self {
@@ -318,6 +326,8 @@ impl PathOp {
             merge: false,
             dist: 0.,
             size: 1.,
+            curve_item: 0,
+            curve_index: 0,
         }
     }
     /// The tool settings these values describe.
@@ -349,6 +359,48 @@ impl PathOp {
         t.clone.size = self.size;
         t
     }
+    /// The tool settings with the path read from the Path Item's curve
+    /// when one is set (EC-02, EC-30: live, in this mesh's space). `None`
+    /// passes the mesh through: the item is gone, isn't a mesh or has no
+    /// curves (with a note on the step's row, SAFE-08). A Curve Index past
+    /// the last curve is an error.
+    pub fn tool_in(&self, ctx: &OpContext) -> Result<Option<PathTool>> {
+        let mut t = self.tool();
+        if self.curve_item == 0 {
+            return Ok(Some(t));
+        }
+        let note = |text: String| {
+            ctx.note(OpNote {
+                item: self.curve_item,
+                text,
+                problem: true,
+            });
+            Ok(None)
+        };
+        let Some(link) = ctx.links.iter().find(|l| l.item == self.curve_item) else {
+            return note("Path Item: the item is gone".into());
+        };
+        let source = match &link.source {
+            Ok(s) => s,
+            Err(why) => return note(format!("Path Item: {why}")),
+        };
+        let curves = crate::path_tools::from_curve::curves_in(&source.local_mesh());
+        if curves.is_empty() {
+            return note(format!("Path Item: {} has no curves", source.name));
+        }
+        let Some((_, path)) = curves.get(self.curve_index as usize) else {
+            return Err(format!(
+                "Curve Index {}: {} has {} curve{} (0 to {})",
+                self.curve_index,
+                source.name,
+                curves.len(),
+                if curves.len() == 1 { "" } else { "s" },
+                curves.len() - 1
+            ));
+        };
+        crate::path_tools::from_curve::copy_shape(&mut t.curve, path)?;
+        Ok(Some(t))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -361,7 +413,9 @@ impl Default for CurveExtrudeOp {
 }
 impl TypedOp for CurveExtrudeOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let t = self.0.tool();
+        let Some(t) = self.0.tool_in(ctx)? else {
+            return Ok(ctx.input.clone());
+        };
         if !t.has_path() {
             return Ok(ctx.input.clone());
         }
@@ -403,8 +457,14 @@ impl Default for PenCloneOp {
         Self(PathOp::defaults(false, PathKind::Pen))
     }
 }
-fn clone_run(op: &PathOp, ctx: &OpContext) -> Result<Mesh> {
-    let t = op.tool();
+fn clone_run(op: &PathOp, ctx: &OpContext, pen: bool) -> Result<Mesh> {
+    let Some(mut t) = op.tool_in(ctx)? else {
+        return Ok(ctx.input.clone());
+    };
+    if pen {
+        // Pen Clone: one copy per point, whatever the Path Item's curve.
+        t.curve.kind = PathKind::Pen;
+    }
     if !t.has_path() {
         return Ok(ctx.input.clone());
     }
@@ -430,14 +490,12 @@ fn clone_run(op: &PathOp, ctx: &OpContext) -> Result<Mesh> {
 }
 impl TypedOp for CurveCloneOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        clone_run(&self.0, ctx)
+        clone_run(&self.0, ctx, false)
     }
 }
 impl TypedOp for PenCloneOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let mut op = self.0.clone();
-        op.kind = 3;
-        clone_run(&op, ctx)
+        clone_run(&self.0, ctx, true)
     }
 }
 
@@ -485,6 +543,15 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
                 "Path Type",
                 FieldKind::Choice(PathKind::ALL.iter().map(|k| k.label().into()).collect()),
             ),
+        ),
+        field("curveItem", "Path Item", FieldKind::Item),
+        field(
+            "curveIndex",
+            "Curve Index",
+            FieldKind::Count {
+                min: 0,
+                max: 10_000,
+            },
         ),
         field("points", "Path", FieldKind::Hidden),
         field("closed", "Closed", FieldKind::Check),
