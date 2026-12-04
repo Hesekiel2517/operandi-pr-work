@@ -237,8 +237,6 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 166 crates/operandi-core/src/scene_items/volume_bricks.rs bake
-155 crates/operandi-core/src/sculpting/sculpt.rs new
-180 crates/operandi-core/src/sculpting/sculpt.rs offset_dab
 168 crates/operandi-core/src/selections/select_conditional.rs matched
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
 159 crates/operandi-core/src/slicing/boolean.rs drive_gather

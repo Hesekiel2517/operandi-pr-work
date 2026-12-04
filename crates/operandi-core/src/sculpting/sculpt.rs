@@ -1064,6 +1064,80 @@ fn newell(world: &[DVec3], vertices: &[u32]) -> DVec3 {
     n
 }
 
+/// The polygon lookup of a stroke's mesh (world positions `world`, cells
+/// `size` wide): every visible polygon with an area.
+fn face_grid(
+    mesh: &Mesh,
+    protection: Option<&crate::Protection>,
+    world: &[DVec3],
+    size: f64,
+) -> FaceGrid {
+    let mut faces = FaceGrid::new(size.max(1e-9), mesh.faces.len());
+    for f in 0..mesh.faces.len() {
+        let hidden = protection.is_some_and(|p| p.face_hidden.get(f).copied().unwrap_or(false));
+        if hidden || mesh.is_polyline(f) || mesh.faces[f].vertices.len() < 3 {
+            continue;
+        }
+        let (flo, fhi) = face_box(world, &mesh.faces[f].vertices);
+        faces.place(f as u32, flo, fhi);
+    }
+    faces
+}
+
+/// The points no brush moves (SC-03, SC-72, SC-73, SCS-01): locked,
+/// loose, unselected (`allowed`), and with Lock Borders / Lock Corners
+/// the border points or corners.
+fn frozen_points(
+    mesh: &Mesh,
+    protection: Option<&crate::Protection>,
+    allowed: Option<&[bool]>,
+    border: &[bool],
+    point_faces: &crate::topology_cache::PointFaces,
+    setup: &StrokeSetup,
+) -> Vec<bool> {
+    let n = mesh.vertices.len();
+    let used = mesh.used_points();
+    let mut frozen: Vec<bool> = match protection {
+        Some(p) => p.pinned.clone(),
+        None => vec![false; n],
+    };
+    for v in 0..n {
+        // Loose points (no polygon) have no surface to sculpt.
+        frozen[v] |= !used[v];
+        // SCS-01/04/08: unselected points join what is frozen.
+        if let Some(a) = allowed {
+            frozen[v] |= !a.get(v).copied().unwrap_or(false);
+        }
+        if border[v] {
+            let corner = point_faces.of(v as u32).len() <= 1;
+            frozen[v] |= setup.lock_borders || (setup.lock_corners && corner);
+        }
+    }
+    frozen
+}
+
+/// Vertex Map Tools: the weight map a stroke paints, if any.
+fn weight_layer(
+    scene: &Scene,
+    id: u64,
+    mesh: &Mesh,
+    setup: &StrokeSetup,
+) -> Option<weights::WeightLayer> {
+    let name = setup
+        .brush
+        .is_vertex_map()
+        .then_some(setup.weight_map.as_deref())
+        .flatten()?;
+    let mut layer = weights::WeightLayer::new(mesh, name);
+    // SK-43: a joint map normalises across its skin only.
+    if let Some(maps) = crate::skin_weights::skin_maps(scene, id)
+        && maps.iter().any(|m| m == name)
+    {
+        layer.others.retain(|(n, _, _)| maps.contains(n));
+    }
+    Some(layer)
+}
+
 impl Target {
     /// `allowed`: with a component selection in force (SCS-01), the points
     /// a brush may move; every other point is frozen.
@@ -1106,17 +1180,7 @@ impl Target {
             points.insert(c, v as u32);
         }
         let protection = crate::Protection::of(mesh, &item.elements);
-        let mut faces = FaceGrid::new(size.max(1e-9), mesh.faces.len());
-        for f in 0..mesh.faces.len() {
-            let hidden = protection
-                .as_ref()
-                .is_some_and(|p| p.face_hidden.get(f).copied().unwrap_or(false));
-            if hidden || mesh.is_polyline(f) || mesh.faces[f].vertices.len() < 3 {
-                continue;
-            }
-            let (flo, fhi) = face_box(&world, &mesh.faces[f].vertices);
-            faces.place(f as u32, flo, fhi);
-        }
+        let faces = face_grid(mesh, protection.as_ref(), &world, size);
         let edge_counts = mesh.edge_counts();
         let mut border = vec![false; world.len()];
         for (&(a, b), &n) in edge_counts.iter() {
@@ -1129,23 +1193,14 @@ impl Target {
             }
         }
         let point_faces = mesh.point_faces();
-        let used = mesh.used_points();
-        let mut frozen: Vec<bool> = match &protection {
-            Some(p) => p.pinned.clone(),
-            None => vec![false; world.len()],
-        };
-        for v in 0..world.len() {
-            // Loose points (no polygon) have no surface to sculpt.
-            frozen[v] |= !used[v];
-            // SCS-01/04/08: unselected points join what is frozen.
-            if let Some(a) = allowed {
-                frozen[v] |= !a.get(v).copied().unwrap_or(false);
-            }
-            if border[v] {
-                let corner = point_faces.of(v as u32).len() <= 1;
-                frozen[v] |= setup.lock_borders || (setup.lock_corners && corner);
-            }
-        }
+        let frozen = frozen_points(
+            mesh,
+            protection.as_ref(),
+            allowed,
+            &border,
+            &point_faces,
+            setup,
+        );
         let n = world.len();
         let symmetry = setup.symmetry;
         let partner = match symmetry.axis {
@@ -1189,21 +1244,7 @@ impl Target {
             point_cell,
             faces,
             frozen,
-            weights: setup
-                .brush
-                .is_vertex_map()
-                .then_some(setup.weight_map.as_deref())
-                .flatten()
-                .map(|name| {
-                    let mut layer = weights::WeightLayer::new(mesh, name);
-                    // SK-43: a joint map normalises across its skin only.
-                    if let Some(maps) = crate::skin_weights::skin_maps(scene, id)
-                        && maps.iter().any(|m| m == name)
-                    {
-                        layer.others.retain(|(n, _, _)| maps.contains(n));
-                    }
-                    layer
-                }),
+            weights: weight_layer(scene, id, mesh, setup),
             falloff_w: match &setup.falloff {
                 Some(f) => Some(
                     f.weights(scene, id)?
@@ -2012,21 +2053,7 @@ impl Stroke {
             return;
         }
         if acting == SculptBrush::Smooth {
-            // Shift- and Low Pressure smoothing use the brush's Smooth
-            // Amount; the Smooth brush its own Offset Amount (SC-61,
-            // SC-62, SC-120).
-            let strength = if self.setup.shift || acting != self.acting {
-                settings.smooth_amount
-            } else {
-                settings.offset_amount
-            }
-            .clamp(0., 1.);
-            let t = &mut self.targets[i];
-            t.smooth_pass(&touches, strength);
-            if self.setup.ctrl {
-                // SC-63: inflate back so the shape keeps its volume.
-                t.smooth_pass(&touches, -strength * TAUBIN_MU);
-            }
+            self.smooth_dab(i, &touches, acting);
             return;
         }
         let r = dab.radius;
@@ -2054,106 +2081,35 @@ impl Stroke {
             SculptBrush::Clay => {
                 self.clay_moves(i, dab, &touches, average, mirrored, strength.abs())
             }
-            SculptBrush::Smudge => {
-                // SCT-19 (Nudge): carried along the pointer's step, along
-                // the surface.
-                let t = &self.targets[i];
-                let s = strength * ctrl;
-                touches
-                    .iter()
-                    .map(|touch| {
-                        let p = t.world[touch.v as usize];
-                        let offset = brushes::tangent_offset(touch.normal, motion);
-                        (
-                            touch.v,
-                            p + brushes::grab(offset, (touch.weight * s).clamp(-1., 1.)),
-                        )
-                    })
-                    .collect()
-            }
+            SculptBrush::Smudge => self.smudge_moves(i, &touches, motion, strength * ctrl),
             SculptBrush::Scar => {
-                // SCT-25 (Crease): pressed in along the normal, and pinched
-                // toward the stroke line in equal shares (SCT-Q09).
-                let t = &self.targets[i];
-                let across = average.cross(motion).normalize_or_zero();
-                let s = strength * share;
-                touches
-                    .iter()
-                    .map(|touch| {
-                        let p = t.world[touch.v as usize];
-                        let w = touch.weight;
-                        let mut m = brushes::draw(-average * ctrl, r, s, w);
-                        if across != DVec3::ZERO {
-                            m += brushes::pinch(p, dab.center, &[across], (w * s).clamp(0., 1.));
-                        }
-                        (touch.v, p + m)
-                    })
-                    .collect()
+                self.scar_moves(i, dab, &touches, average, motion, strength * share)
             }
             SculptBrush::Flatten => {
                 self.flatten_moves(i, dab, &touches, average, mirrored, strength, share)
             }
             SculptBrush::TangentPinch | SculptBrush::CenterPinch => {
-                // SCT-33, SCT-36 (Pinch): toward the stroke line or the
-                // centre, sliding in each point's tangent plane.
-                let t = &self.targets[i];
-                let across = average.cross(motion).normalize_or_zero();
-                if acting == SculptBrush::TangentPinch && across == DVec3::ZERO {
-                    return;
-                }
                 let s = (strength * share * ctrl).clamp(-1., 1.);
-                touches
-                    .iter()
-                    .map(|touch| {
-                        let p = t.world[touch.v as usize];
-                        let n = touch.normal;
-                        let m = if acting == SculptBrush::TangentPinch {
-                            brushes::pinch(p, dab.center, &[across], touch.weight * s)
-                        } else {
-                            let (a, b) = n.any_orthonormal_pair();
-                            brushes::pinch(p, dab.center, &[a, b], touch.weight * s)
-                        };
-                        (touch.v, p + (m - n * m.dot(n)))
-                    })
-                    .collect()
+                // Tangent Pinch with no stroke direction yet does nothing.
+                let Some(moves) = self.pinch_moves(i, dab, &touches, average, motion, acting, s)
+                else {
+                    return;
+                };
+                moves
             }
             SculptBrush::Spin => {
-                // SCT-46 (Rotate): about the Normal Mode axis through the
-                // centre; clockwise looking down the axis (SCT-Q13).
                 let t = &self.targets[i];
                 let axis = self.brush_normal(t, settings.normal_mode, dab, average, mirrored);
                 let hand = if mirrored { -1. } else { 1. };
                 let turn = -strength * share * SPIN_RADIANS_PER_RADIUS * ctrl * hand;
-                touches
-                    .iter()
-                    .map(|touch| {
-                        let p = t.world[touch.v as usize];
-                        let m = brushes::rotate(p, dab.center, axis, turn * touch.weight);
-                        (touch.v, p + m)
-                    })
-                    .collect()
+                self.spin_moves(i, dab, &touches, axis, turn)
             }
             SculptBrush::Attenuate => {
-                // SCT-43: fade this level's detail toward the smoothed lower
-                // level (multires.rs), or with SCT-Q12's alternative toward
-                // the shape at the press.
-                let t = &self.targets[i];
-                let rest = match &t.rest {
-                    Some(rest) => rest,
-                    None if ATTENUATE_ON_PLAIN_MESHES => &t.world_base,
-                    None => return,
+                // Nothing to fade toward: the dab does nothing.
+                let Some(moves) = self.attenuate_moves(i, &touches, strength.abs()) else {
+                    return;
                 };
-                touches
-                    .iter()
-                    .map(|touch| {
-                        let v = touch.v as usize;
-                        let k = (touch.weight * strength.abs()).clamp(0., 1.);
-                        (
-                            touch.v,
-                            t.world[v] + brushes::smooth(t.world[v], rest[v], k),
-                        )
-                    })
-                    .collect()
+                moves
             }
             // Grab brushes, Smooth and the Vertex Map Tools are handled
             // elsewhere.
@@ -2185,6 +2141,164 @@ impl Stroke {
         if settings.smooth_mode == SmoothMode::Uniform {
             t.smooth_pass(&touches, settings.smooth_amount * UNIFORM_SMOOTH);
         }
+    }
+
+    /// Smooth on target `i`: one smoothing pass over `touches`. Shift- and
+    /// Low Pressure smoothing use the brush's Smooth Amount; the Smooth
+    /// brush its own Offset Amount (SC-61, SC-62, SC-120).
+    fn smooth_dab(&mut self, i: usize, touches: &[Touch], acting: SculptBrush) {
+        let settings = self.setup.settings;
+        let strength = if self.setup.shift || acting != self.acting {
+            settings.smooth_amount
+        } else {
+            settings.offset_amount
+        }
+        .clamp(0., 1.);
+        let t = &mut self.targets[i];
+        t.smooth_pass(touches, strength);
+        if self.setup.ctrl {
+            // SC-63: inflate back so the shape keeps its volume.
+            t.smooth_pass(touches, -strength * TAUBIN_MU);
+        }
+    }
+
+    /// SCT-19 Smudge (Nudge): carried along the pointer's step `motion`,
+    /// along the surface, by `s` (signed strength) × weight.
+    fn smudge_moves(
+        &self,
+        i: usize,
+        touches: &[Touch],
+        motion: DVec3,
+        s: f64,
+    ) -> Vec<(u32, DVec3)> {
+        let t = &self.targets[i];
+        touches
+            .iter()
+            .map(|touch| {
+                let p = t.world[touch.v as usize];
+                let offset = brushes::tangent_offset(touch.normal, motion);
+                (
+                    touch.v,
+                    p + brushes::grab(offset, (touch.weight * s).clamp(-1., 1.)),
+                )
+            })
+            .collect()
+    }
+
+    /// SCT-25 Scar (Crease): pressed in along the normal, and pinched
+    /// toward the stroke line in equal shares (SCT-Q09); `s` is the dab's
+    /// strength.
+    fn scar_moves(
+        &self,
+        i: usize,
+        dab: &Dab,
+        touches: &[Touch],
+        average: DVec3,
+        motion: DVec3,
+        s: f64,
+    ) -> Vec<(u32, DVec3)> {
+        let t = &self.targets[i];
+        let ctrl = if self.setup.ctrl { -1. } else { 1. };
+        let r = dab.radius;
+        let across = average.cross(motion).normalize_or_zero();
+        touches
+            .iter()
+            .map(|touch| {
+                let p = t.world[touch.v as usize];
+                let w = touch.weight;
+                let mut m = brushes::draw(-average * ctrl, r, s, w);
+                if across != DVec3::ZERO {
+                    m += brushes::pinch(p, dab.center, &[across], (w * s).clamp(0., 1.));
+                }
+                (touch.v, p + m)
+            })
+            .collect()
+    }
+
+    /// SCT-33, SCT-36 Tangent / Center Pinch (Pinch): toward the stroke
+    /// line or the centre by `s` × weight, sliding in each point's tangent
+    /// plane.
+    #[allow(clippy::too_many_arguments)]
+    fn pinch_moves(
+        &self,
+        i: usize,
+        dab: &Dab,
+        touches: &[Touch],
+        average: DVec3,
+        motion: DVec3,
+        acting: SculptBrush,
+        s: f64,
+    ) -> Option<Vec<(u32, DVec3)>> {
+        let t = &self.targets[i];
+        let across = average.cross(motion).normalize_or_zero();
+        if acting == SculptBrush::TangentPinch && across == DVec3::ZERO {
+            return None;
+        }
+        let moves = touches
+            .iter()
+            .map(|touch| {
+                let p = t.world[touch.v as usize];
+                let n = touch.normal;
+                let m = if acting == SculptBrush::TangentPinch {
+                    brushes::pinch(p, dab.center, &[across], touch.weight * s)
+                } else {
+                    let (a, b) = n.any_orthonormal_pair();
+                    brushes::pinch(p, dab.center, &[a, b], touch.weight * s)
+                };
+                (touch.v, p + (m - n * m.dot(n)))
+            })
+            .collect();
+        Some(moves)
+    }
+
+    /// SCT-46 Spin (Rotate): about `axis` through the centre by `turn`
+    /// radians × weight; clockwise looking down the axis (SCT-Q13).
+    fn spin_moves(
+        &self,
+        i: usize,
+        dab: &Dab,
+        touches: &[Touch],
+        axis: DVec3,
+        turn: f64,
+    ) -> Vec<(u32, DVec3)> {
+        let t = &self.targets[i];
+        touches
+            .iter()
+            .map(|touch| {
+                let p = t.world[touch.v as usize];
+                let m = brushes::rotate(p, dab.center, axis, turn * touch.weight);
+                (touch.v, p + m)
+            })
+            .collect()
+    }
+
+    /// SCT-43 Attenuate: fade this level's detail toward the smoothed lower
+    /// level (multires.rs), or with SCT-Q12's alternative toward the shape
+    /// at the press; `strength` × weight per dab.
+    fn attenuate_moves(
+        &self,
+        i: usize,
+        touches: &[Touch],
+        strength: f64,
+    ) -> Option<Vec<(u32, DVec3)>> {
+        let t = &self.targets[i];
+        let rest = match &t.rest {
+            Some(rest) => rest,
+            None if ATTENUATE_ON_PLAIN_MESHES => &t.world_base,
+            None => return None,
+        };
+        let moves = touches
+            .iter()
+            .map(|touch| {
+                let v = touch.v as usize;
+                let k = (touch.weight * strength).clamp(0., 1.);
+                (
+                    touch.v,
+                    t.world[v] + brushes::smooth(t.world[v], rest[v], k),
+                )
+            })
+            .collect();
+        Some(moves)
     }
 
     /// Push, Inflate, Carve and Fold (Draw / Inflate): along the normal by
