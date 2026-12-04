@@ -1,0 +1,253 @@
+//! The scoped input map (input-map spec 2026-12-04, IM-01..05, IM-20..23;
+//! Jason 2026-12-04 "build it now").
+//!
+//! A [`Binding`] is a chord, the command line it runs, and its [`Scope`]:
+//! which panel the pointer must be over, which selection modes and tool
+//! states it works in, which tools must be active and which spot of the
+//! panel. The dispatcher (`key_dispatch.rs`) reads scopes from here, not
+//! from code: of the bindings that match a key press, the most specific
+//! scope wins (IM-22), and two equally specific ones are a clash.
+//!
+//! A command's default scope is where the command itself works
+//! (`input::available`), narrowed to the panel its job needs (view keys
+//! over a view, Render window keys in that window). A binding can name a
+//! narrower or panel-specific scope; the Items list's L is one.
+use crate::input_devices::input;
+use operandi_core::Mode;
+use serde::{Deserialize, Serialize};
+
+/// The selection modes, in [`When`] bit order.
+pub const MODES: [Mode; 4] = [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item];
+
+/// The panel a key press goes to (IM-02): the one under the pointer, or a
+/// focused list (KM-10).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Panel {
+    /// Anywhere in the main window (the global map).
+    #[default]
+    Any,
+    /// A 3D or UV view.
+    View,
+    /// The Items list.
+    ItemsList,
+    /// The Render window (its own OS window).
+    RenderWindow,
+}
+
+/// The selection modes and tool states a binding works in: one bit per
+/// mode (in [`MODES`] order) and per "no tool / tool active".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct When(pub u8);
+
+impl When {
+    /// Every mode, with or without a tool.
+    pub const ALL: Self = Self(0xff);
+
+    fn bit(mode: Mode, live: bool) -> u8 {
+        let index = MODES.iter().position(|m| *m == mode).unwrap_or(0);
+        1 << (index * 2 + usize::from(live))
+    }
+
+    /// Whether it includes `mode` with (`live`) or without a tool.
+    pub fn has(self, mode: Mode, live: bool) -> bool {
+        self.0 & Self::bit(mode, live) != 0
+    }
+
+    /// Where `action`'s command works (`input::available`).
+    pub fn of_action(action: &str) -> Self {
+        let mut bits = 0;
+        for mode in MODES {
+            for live in [false, true] {
+                if input::available(action, mode, live) {
+                    bits |= Self::bit(mode, live);
+                }
+            }
+        }
+        Self(bits)
+    }
+
+    /// Whether some mode and tool state is in both.
+    pub fn overlaps(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
+impl Default for When {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+
+/// Where a binding works (IM-01). Every part left at its default means
+/// "any".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Scope {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub panel: Panel,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub when: When,
+    /// Tools (by label), one of which must be active (IM-04). Empty: any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// A named spot inside the panel (IM-05). None: anywhere in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Where a key press happens, as the scopes read it.
+#[derive(Clone, Debug)]
+pub struct Here<'a> {
+    pub panel: Panel,
+    pub mode: Mode,
+    pub live: bool,
+    /// The active tool's label, if any.
+    pub tool: Option<&'a str>,
+    /// The spot under the pointer inside the panel, if it has names.
+    pub region: Option<&'a str>,
+}
+
+impl Scope {
+    /// The default scope of a key for `action` (see the module comment).
+    pub fn of_action(action: &str) -> Self {
+        let panel = if crate::image_viewer_ui::is_viewer_action(action) {
+            Panel::RenderWindow
+        } else if input::items_list_command(action).is_some() {
+            Panel::ItemsList
+        } else if action.ends_with(" View")
+            || action == "Drop Selection"
+            || (crate::viewport_buttons::pointer_view_action(action)
+                && !crate::viewport_buttons::is_maximize(action))
+        {
+            // SC-080 / UIC-70: these act on the view under the pointer.
+            Panel::View
+        } else {
+            Panel::Any
+        };
+        let tools = match action {
+            "Drop Cube" => vec![operandi_core::Tool::Box.label().to_owned()],
+            _ => vec![],
+        };
+        Self {
+            panel,
+            when: When::of_action(action),
+            tools,
+            region: None,
+        }
+    }
+
+    /// Whether the binding works `here`.
+    pub fn applies(&self, here: &Here<'_>) -> bool {
+        (self.panel == Panel::Any || self.panel == here.panel)
+            && self.when.has(here.mode, here.live)
+            && (self.tools.is_empty()
+                || here.tool.is_some_and(|t| self.tools.iter().any(|s| s == t)))
+            && self
+                .region
+                .as_deref()
+                .is_none_or(|r| here.region == Some(r))
+    }
+
+    /// How specific the scope is (IM-22: tool state > region > panel >
+    /// selection mode); the most specific matching binding wins.
+    pub fn specificity(&self) -> u8 {
+        const TOOL: u8 = 8;
+        const REGION: u8 = 4;
+        const PANEL: u8 = 2;
+        const MODE: u8 = 1;
+        let mut score = 0;
+        if !self.tools.is_empty() {
+            score += TOOL;
+        }
+        if self.region.is_some() {
+            score += REGION;
+        }
+        if self.panel != Panel::Any {
+            score += PANEL;
+        }
+        if self.when != When::ALL {
+            score += MODE;
+        }
+        score
+    }
+
+    /// Whether some key press could reach both scopes.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let window = |p: Panel| p == Panel::RenderWindow;
+        let panels = self.panel == other.panel
+            || (window(self.panel) == window(other.panel)
+                && (self.panel == Panel::Any || other.panel == Panel::Any));
+        let tools = self.tools.is_empty()
+            || other.tools.is_empty()
+            || self.tools.iter().any(|t| other.tools.contains(t));
+        let regions =
+            self.region.is_none() || other.region.is_none() || self.region == other.region;
+        panels && tools && regions && self.when.overlaps(other.when)
+    }
+
+    /// Whether the two can fire on the same key press with neither winning:
+    /// they overlap and are as specific as each other (IM-35: a more
+    /// specific one simply wins there).
+    pub fn clashes(&self, other: &Self) -> bool {
+        self.overlaps(other) && self.specificity() == other.specificity()
+    }
+}
+
+/// One key (IM-01): a chord, the command line it runs, and where.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Binding {
+    pub chord: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scope: Scope,
+}
+
+impl Binding {
+    /// Whether this binding's chord is the pressed key.
+    pub fn matches(&self, key: eframe::egui::Key, modifiers: eframe::egui::Modifiers) -> bool {
+        input::matches_chord(&self.chord, key, modifiers)
+    }
+}
+
+/// The whole map: every binding, any number per command (IM-32).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyMap {
+    pub bindings: Vec<Binding>,
+}
+
+impl KeyMap {
+    /// The keys of an action -> chord map (the Input Map's rows), each
+    /// with its action's default scope. An "Items List: <command>" row is
+    /// a key for `<command>` over the Items list.
+    pub fn from_actions(actions: &std::collections::BTreeMap<String, String>) -> Self {
+        let bindings = actions
+            .iter()
+            .filter(|(_, chord)| !chord.is_empty())
+            .map(|(action, chord)| Binding {
+                chord: chord.clone(),
+                command: input::items_list_command(action)
+                    .unwrap_or(action)
+                    .to_owned(),
+                scope: Scope::of_action(action),
+            })
+            .collect();
+        Self { bindings }
+    }
+
+    /// The bindings that win for one key press (IM-22): of those `fires`
+    /// accepts (chord and scope match), the most specific. More than one
+    /// is a clash.
+    pub fn resolve(&self, mut fires: impl FnMut(&Binding) -> bool) -> Vec<&Binding> {
+        let mut hits: Vec<&Binding> = self.bindings.iter().filter(|b| fires(b)).collect();
+        let best = hits.iter().map(|b| b.scope.specificity()).max();
+        hits.retain(|b| Some(b.scope.specificity()) == best);
+        hits
+    }
+}

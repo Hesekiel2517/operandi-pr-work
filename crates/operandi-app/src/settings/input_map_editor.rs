@@ -188,7 +188,7 @@ pub fn clashes(bindings: &BTreeMap<String, String>, action: &str, chord: &str) -
         .filter(|(other, binding)| {
             other.as_str() != action
                 && same_chord(binding, chord)
-                && input::contexts_overlap(action, other)
+                && input::keys_clash(action, other)
         })
         .map(|(other, _)| other.clone())
         .collect()
@@ -205,7 +205,7 @@ pub fn shared(bindings: &BTreeMap<String, String>, action: &str, chord: &str) ->
         .filter(|(other, binding)| {
             other.as_str() != action
                 && same_chord(binding, chord)
-                && !input::contexts_overlap(action, other)
+                && !input::keys_clash(action, other)
         })
         .map(|(other, _)| other.clone())
         .collect()
@@ -1097,8 +1097,11 @@ mod tests {
         assert!(problems.contains_key("Move") && problems.contains_key("Scale"));
         // Numpad1 (Top View) and 1 (Vertices) are different keys.
         assert!(clashes(&map, "Top View", "Numpad1").is_empty());
+        // A view key on 1 doesn't clash with Vertices' 1: over a view the
+        // view key wins (IM-22), elsewhere 1 is still Vertices.
         map.insert("Top View".into(), "1".into());
-        assert_eq!(clashes(&map, "Top View", "1"), vec!["Vertices".to_owned()]);
+        assert!(clashes(&map, "Top View", "1").is_empty());
+        assert_eq!(shared(&map, "Top View", "1"), vec!["Vertices".to_owned()]);
     }
 
     #[test]

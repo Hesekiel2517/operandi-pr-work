@@ -6,7 +6,8 @@
 //! ([`input::items_list_command`]) works over the Items list, and there it
 //! wins over the same key's app-wide job (KM-10/KM-11, IM-22).
 use crate::input_devices::input;
-use crate::{Operandi, Tool, image_viewer_ui, mini_properties, pie_menu, viewport_buttons};
+use crate::input_devices::keymap::{Binding, Here, KeyMap, Panel};
+use crate::{Operandi, mini_properties, pie_menu, viewport_buttons};
 use eframe::egui::{Context, Id, Key, Modifiers, Rect};
 
 /// Where the Items list was drawn, and in which pass.
@@ -153,26 +154,32 @@ impl Operandi {
             || self.vertex_weld
     }
 
-    /// Whether `action`, bound to `binding`, runs for this key press.
-    fn key_action_applies(
-        &self,
-        scope: &KeyScope,
-        action: &str,
-        binding: &str,
-        press: KeyPress,
-    ) -> bool {
-        (action != "Drop Cube"
-            || self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|live| live.tool == Tool::Box))
-            && input::available(action, self.editor.scene.selection.mode, self.key_live(action))
-            && !pie_menu::is_pie(action)
-            && action != mini_properties::ACTION
-            && !image_viewer_ui::is_viewer_action(action)
-            && (action != "Tool Properties"
+    /// Where this key press happens, for `binding`'s scope (whether a
+    /// tool counts as live depends on the command, UIC-306).
+    fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
+        Here {
+            panel: if scope.pointer_over_view {
+                Panel::View
+            } else if scope.items_list {
+                Panel::ItemsList
+            } else {
+                Panel::Any
+            },
+            mode: scope.mode,
+            live: self.key_live(command),
+            tool: self.editor.session.live.as_ref().map(|l| l.tool.label()),
+            region: None,
+        }
+    }
+
+    /// Whether `binding` runs for this key press: its chord and scope
+    /// match, and the few rules that are not scope data yet agree.
+    fn key_binding_applies(&self, scope: &KeyScope, binding: &Binding, press: KeyPress) -> bool {
+        let command = binding.command.as_str();
+        binding.scope.applies(&self.key_here(scope, command))
+            && !pie_menu::is_pie(command)
+            && command != mini_properties::ACTION
+            && (command != "Tool Properties"
                 || (!scope.scene_focused
                     && self
                         .editor
@@ -180,47 +187,33 @@ impl Operandi {
                         .live
                         .as_ref()
                         .is_some_and(|l| l.tool.is_smooth_shift())))
-            && (!action.starts_with("Delete Item") || scope.scene_focused || scope.viewport_delete)
-            // SC-080 / UIC-70: Esc drops the selection of
-            // the view under the pointer, not a panel's.
-            && (action != "Drop Selection" || scope.pointer_over_view)
-            && (!action.ends_with(" View") || scope.pointer_over_view)
-            && (!viewport_buttons::pointer_view_action(action)
+            && (!command.starts_with("Delete Item") || scope.scene_focused || scope.viewport_delete)
+            // MN-08: Maximise over a view or any docked panel.
+            && (!viewport_buttons::is_maximize(command)
                 || scope.pointer_over_view
-                // MN-08: Maximise over any docked panel.
-                || (viewport_buttons::is_maximize(action) && scope.over_panel))
-            && (input::items_list_command(action).is_none() || scope.items_list)
-            && (!press.digit || press.location == Some(binding.contains("Numpad")))
-            && input::matches_chord(binding, press.key, press.modifiers)
+                || scope.over_panel)
+            && (!press.digit || press.location == Some(binding.chord.contains("Numpad")))
+            && binding.matches(press.key, press.modifiers)
     }
 
-    /// The actions one key press runs (more than one is a conflict).
+    /// The commands one key press runs (more than one is a conflict): the
+    /// most specific matching bindings (IM-22), so over the Items list its
+    /// L (Add Locator) beats Select Loop's.
     pub(crate) fn key_event_commands(&self, scope: &KeyScope, press: KeyPress) -> Vec<String> {
         let KeyPress { key, modifiers, .. } = press;
-        let mut event_commands = Vec::new();
-        let mut panel_commands = Vec::new();
-        for (action, binding) in &self.bindings {
-            if !self.key_action_applies(scope, action, binding, press) {
-                continue;
-            }
-            if let Some(command) = input::items_list_command(action) {
-                panel_commands.push(command.to_owned());
-            } else {
-                event_commands.push(
-                    if scope.viewport_delete && action.starts_with("Delete Item") {
-                        input::viewport_delete_action(scope.mode).to_owned()
-                    } else {
-                        action.clone()
-                    },
-                );
-            }
-        }
-        // IM-22: over its panel, a panel's key beats the same key's
-        // app-wide job (L adds a locator over the Items list, Select Loop
-        // in Edge mode elsewhere).
-        if !panel_commands.is_empty() {
-            return panel_commands;
-        }
+        let keymap = KeyMap::from_actions(&self.bindings);
+        let mut event_commands: Vec<String> = keymap
+            .resolve(|b| self.key_binding_applies(scope, b, press))
+            .into_iter()
+            .map(|b| {
+                if scope.viewport_delete && b.command.starts_with("Delete Item") {
+                    input::viewport_delete_action(scope.mode).to_owned()
+                } else {
+                    b.command.clone()
+                }
+            })
+            .collect();
+        event_commands.dedup();
         if let Some(&(action, chord)) = scope.smooth_shift_default_drop
             && input::matches_chord(chord, key, modifiers)
             && !self.bindings.iter().any(|(other, binding)| {
