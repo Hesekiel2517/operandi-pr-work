@@ -62,11 +62,11 @@ impl Arena {
         }
     }
     /// Shared buffers that also take fills stored by corner numbers.
-    pub fn with_numbers(label: &'static str, numbers: &'static str, stride: u64) -> Self {
+    pub fn with_numbers(label: &'static str, stride: u64) -> Self {
         Self {
             numbers: Some(Box::new(Self {
                 usage: wgpu::BufferUsages::INDEX,
-                ..Self::new(numbers, NUMBER_BYTES)
+                ..Self::new("Operandi shared fill numbers", NUMBER_BYTES)
             })),
             ..Self::new(label, stride)
         }
@@ -554,7 +554,7 @@ mod tests {
             return;
         };
         let (device, queue) = (&state.device, &state.queue);
-        let mut arena = Arena::with_numbers("test", "test numbers", 44);
+        let mut arena = Arena::with_numbers("test", 44);
         let corners = |n: usize| vec![1u8; n * 44];
         let numbers = |n: u32| (0..n).collect::<Vec<u32>>();
         let mut store = |c: usize, n: u32| {

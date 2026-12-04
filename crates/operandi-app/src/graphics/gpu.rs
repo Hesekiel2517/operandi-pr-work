@@ -913,6 +913,22 @@ impl FadedWire<'_> {
         }
     }
 }
+/// The renderers of item kinds that draw themselves (volumes, splats).
+fn kind_renderers(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    samples: u32,
+) -> Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>> {
+    let targets = crate::item_kinds_gpu::Targets {
+        color: wgpu::TextureFormat::Rgba8Unorm,
+        depth: wgpu::TextureFormat::Depth32Float,
+        samples,
+    };
+    vec![
+        Box::new(crate::volume_gpu::Renderer::new(device, queue, targets)),
+        Box::new(crate::splat_gpu::Renderer::new(device, targets)),
+    ]
+}
 /// `geometry`'s fill on the card: `fill` (its plain triangles' bytes) in
 /// the shared buffers or buffers of its own, or, stored by corner
 /// numbers, its corners and numbers: shared when it is one small piece,
@@ -1165,19 +1181,7 @@ impl ViewportGpu {
         let backdrops = crate::backdrop_gpu::Renderer::new(device, samples);
         let sky = crate::environment_gpu::Renderer::new(device, samples);
         let storm = crate::storm_gpu::Renderer::new(device, samples);
-        let kind_targets = crate::item_kinds_gpu::Targets {
-            color: wgpu::TextureFormat::Rgba8Unorm,
-            depth: wgpu::TextureFormat::Depth32Float,
-            samples,
-        };
-        let kinds: Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>> = vec![
-            Box::new(crate::volume_gpu::Renderer::new(
-                device,
-                &state.queue,
-                kind_targets,
-            )),
-            Box::new(crate::splat_gpu::Renderer::new(device, kind_targets)),
-        ];
+        let kinds = kind_renderers(device, &state.queue, samples);
         let placement_layout = placement_layout(device);
         let (shadow_sample_layout, patch_scene_layout, shadow_pass_layout, shadow_pass) =
             shadow_pipeline(device, &placement_layout);
@@ -1293,11 +1297,7 @@ impl ViewportGpu {
             world_clear_over,
             world_glass,
             dot_buffers: Default::default(),
-            fill_arena: Arena::with_numbers(
-                "Operandi shared fill",
-                "Operandi shared fill numbers",
-                FILL_STRIDE,
-            ),
+            fill_arena: Arena::with_numbers("Operandi shared fill", FILL_STRIDE),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
             placement_layout,
