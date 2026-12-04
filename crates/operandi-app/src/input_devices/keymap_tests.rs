@@ -1,6 +1,5 @@
 //! The scoped input map's data and "most specific wins" (IM-01..05,
 //! IM-20..23).
-use crate::input_devices::input;
 use crate::input_devices::keymap::{Binding, Here, KeyMap, MODES, Panel, Scope, When};
 use operandi_core::Mode;
 
@@ -51,13 +50,11 @@ fn default_scopes_come_from_where_the_command_works() {
         cube.tools,
         vec![operandi_core::Tool::Box.label().to_owned()]
     );
-    let items_l = Scope::of_action("Items List: Add Locator");
-    assert_eq!(items_l.panel, Panel::ItemsList);
 }
 
 #[test]
 fn the_most_specific_binding_wins() {
-    let map = KeyMap::from_actions(&input::default_bindings());
+    let map = KeyMap::factory();
     // L: Loop in the component modes, Add Locator in Items mode, and Add
     // Locator over the Items list whatever the mode.
     assert_eq!(l_runs(&map, &here(Panel::View, Mode::Edge)), ["Loop"]);

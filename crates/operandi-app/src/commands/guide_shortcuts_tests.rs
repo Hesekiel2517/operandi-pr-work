@@ -70,6 +70,21 @@ fn page() -> String {
             guide_chord(chord)
         ));
     }
+    // Keys beyond an action's own (IM-32), each with where it works.
+    out.push_str(
+        "\n## Panel and extra keys\n\n\
+         These keys work only where the second column says, and there they \
+         win over the same key's job in the table above.\n\n\
+         | Action | Where | Key |\n|---|---|---|\n",
+    );
+    for key in crate::input_devices::keymap::default_extra_keys() {
+        out.push_str(&format!(
+            "| {} | {} | **{}** |\n",
+            key.command,
+            crate::settings::input_map_extra_keys::scope_words(&key.scope),
+            guide_chord(&key.chord)
+        ));
+    }
     out
 }
 

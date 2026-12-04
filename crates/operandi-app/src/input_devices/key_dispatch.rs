@@ -2,9 +2,14 @@
 //! of `Operandi::keyboard`, split out of it (split when touched,
 //! 2026-12-04) with no change in behaviour.
 //!
-//! Panel keys (#504 follow-up, Jason 2026-12-04): an Items list key
-//! ([`input::items_list_command`]) works over the Items list, and there it
-//! wins over the same key's app-wide job (KM-10/KM-11, IM-22).
+//! Panel keys (#504 follow-up, Jason 2026-12-04): a key scoped to the
+//! Items list (the factory's L, `keymap::default_extra_keys`) works over
+//! the Items list, and there it wins over the same key's app-wide job
+//! (KM-10/KM-11, IM-22).
+//!
+//! Two equally specific keys can both match once the user keeps a clash
+//! (Jason 2026-12-04, "warn and keep both"): then the user's own key wins
+//! over the factory's, as the Input Map's warning says.
 use crate::input_devices::input;
 use crate::input_devices::keymap::{Binding, Here, KeyMap, Panel};
 use crate::{Operandi, mini_properties, pie_menu, viewport_buttons};
@@ -201,9 +206,15 @@ impl Operandi {
     /// L (Add Locator) beats Select Loop's.
     pub(crate) fn key_event_commands(&self, scope: &KeyScope, press: KeyPress) -> Vec<String> {
         let KeyPress { key, modifiers, .. } = press;
-        let keymap = KeyMap::from_actions(&self.bindings);
-        let mut event_commands: Vec<String> = keymap
-            .resolve(|b| self.key_binding_applies(scope, b, press))
+        let keymap = KeyMap::new(&self.bindings, &self.global_keys.extras);
+        let mut winners = keymap.resolve(|b| self.key_binding_applies(scope, b, press));
+        if winners.len() > 1 {
+            let factory = KeyMap::factory();
+            if winners.iter().any(|b| !factory.bindings.contains(b)) {
+                winners.retain(|b| !factory.bindings.contains(b));
+            }
+        }
+        let mut event_commands: Vec<String> = winners
             .into_iter()
             .map(|b| {
                 if scope.viewport_delete && b.command.starts_with("Delete Item") {

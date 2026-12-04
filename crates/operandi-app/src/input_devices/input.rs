@@ -503,9 +503,6 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Parent", "Ctrl+P"),
     ("Unparent", "Ctrl+Shift+P"),
     ("Add Locator", "L"),
-    // Panel key (#504, Jason 2026-12-04): over the Items list L adds a
-    // locator in every selection mode; the views keep L (Select Loop).
-    ("Items List: Add Locator", "L"),
     ("Select Item Channels", "Z"),
     ("Select Animated Items", "Shift+Z"),
     // SN-01/SN-04 (snapping-2026-11-05).
@@ -799,15 +796,9 @@ const M3_VERTEX_ACTIONS: &[&str] = &[
 /// The input map saved at `path`: a version 2 diff (keymap_file.rs) on
 /// today's factory keys, or a version 1 whole map brought up to date by
 /// the migrations below. A missing or damaged file is the factory map.
+#[cfg(test)]
 pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
-    let bytes = std::fs::read(path).ok();
-    if let Some(map) = bytes
-        .as_deref()
-        .and_then(crate::input_devices::keymap_file::parse)
-    {
-        return map;
-    }
-    migrate_version_1(bytes)
+    load_keys(path).actions
 }
 
 /// Same chord, including the keypad/main-row distinction.
@@ -820,12 +811,24 @@ pub fn same_chord(a: &str, b: &str) -> bool {
     }
 }
 
-/// `bindings` as input-map.json's bytes: only what differs from the
-/// factory keys (keymap_file.rs). Other areas save maps through this.
-pub fn keymap_json(
-    bindings: &std::collections::BTreeMap<String, String>,
-) -> Result<Vec<u8>, String> {
-    crate::input_devices::keymap_file::to_json(bindings)
+/// Every key saved at `path`: the rows' chords (as `load_bindings`) and
+/// the extra keys. A version 1 file had no extra keys: the factory's.
+pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
+    use crate::input_devices::keymap_file;
+    let bytes = std::fs::read(path).ok();
+    if let Some(keys) = bytes.as_deref().and_then(keymap_file::parse) {
+        return keys;
+    }
+    keymap_file::Keys {
+        actions: migrate_version_1(bytes),
+        extras: crate::input_devices::keymap::default_extra_keys(),
+    }
+}
+
+/// `keys` as input-map.json's bytes: only what differs from the factory
+/// keys (keymap_file.rs). Other areas save maps through this.
+pub fn keymap_json(keys: &crate::input_devices::keymap_file::Keys) -> Result<Vec<u8>, String> {
+    crate::input_devices::keymap_file::to_json(keys)
 }
 
 /// A version 1 file's whole map (`bytes`, if any), with the keys added
@@ -1271,8 +1274,6 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
             mode == operandi_core::Mode::Item && !live
         }
         "Items: Frame Selection" => mode == operandi_core::Mode::Item,
-        // Any mode: the Items list decides (key_dispatch.rs).
-        "Items List: Add Locator" => !live,
         // KD-03: Items-mode keys; P is Make in Edge and Vertex mode, L
         // Loop and Z Extend in component modes.
         "Parent"
@@ -1366,22 +1367,19 @@ pub fn keys_clash(a: &str, b: &str) -> bool {
     Scope::of_action(a).clashes(&Scope::of_action(b))
 }
 
-/// The start of a key bound to the Items list (#504 follow-up, Jason
-/// 2026-12-04): "Items List: <command>" runs `<command>`.
-pub const ITEMS_LIST_PREFIX: &str = "Items List: ";
-
-/// The command an Items list key runs, or `None` for any other action.
-/// Such a key works while the pointer is over the Items list, or the list
-/// has the keyboard focus and the pointer is off the views (KM-10), and
-/// there it wins over the same key's app-wide job (IM-22). This is the one
-/// panel scope so far; the full scoped input map waits until after the
-/// freeze.
-pub fn items_list_command(action: &str) -> Option<&str> {
-    action.strip_prefix(ITEMS_LIST_PREFIX)
+/// Whether every chord parses and none takes a File-menu key: what Save
+/// Input Map needs. Clashing keys are allowed (Jason 2026-12-04, "warn
+/// and keep both", IM-35); the Input Map warns about them.
+pub fn chords_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
+    bindings
+        .iter()
+        .filter(|(_, b)| !b.is_empty())
+        .all(|(action, binding)| chord(binding).is_some() && !reserved_file_chord(action, binding))
 }
 
-/// Input-map validity: every chord parses, and actions sharing a chord never
-/// clash ([`keys_clash`]).
+/// No clashes at all: every chord parses, and actions sharing a chord
+/// never clash ([`keys_clash`]). The factory map always is.
+#[cfg(test)]
 pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
     let mut by_chord: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
     for (action, binding) in bindings.iter().filter(|(_, b)| !b.is_empty()) {

@@ -9,10 +9,17 @@
 //! key keeps it and the newcomer starts unassigned (the rule the old
 //! per-key migrations followed, now for every key).
 //!
+//! A factory key the user saw clash with one of their keys and kept
+//! anyway (Jason 2026-12-04, "warn and keep both", IM-35) is listed under
+//! `kept`, so it isn't mistaken for a newcomer.
+//!
+//! Extra keys (a command's second key, a panel key; IM-32) are saved the
+//! same way, under `extras` and `extras_removed`.
+//!
 //! Version 1 files (the whole map, action -> chord) still load through
 //! `input::load_bindings`'s migrations; the next save writes version 2.
 use crate::input_devices::input;
-use crate::input_devices::keymap::{Binding, Scope};
+use crate::input_devices::keymap::{self, Binding};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -21,6 +28,23 @@ pub const VERSION: u32 = 2;
 
 /// An action -> chord map (the Input Map's rows).
 pub type Actions = BTreeMap<String, String>;
+
+/// Every key the user has: a chord per Input Map row, and the extra keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Keys {
+    pub actions: Actions,
+    pub extras: Vec<Binding>,
+}
+
+impl Keys {
+    /// The factory keys.
+    pub fn factory() -> Self {
+        Self {
+            actions: input::default_bindings(),
+            extras: keymap::default_extra_keys(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct KeymapFile {
@@ -31,100 +55,132 @@ pub struct KeymapFile {
     /// Factory keys the user took away (IM-41's "(none)").
     #[serde(default)]
     pub removed: Vec<Binding>,
+    /// Factory keys kept although one of the user's keys clashes with
+    /// them (IM-35).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<Binding>,
+    /// Extra keys the user added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<Binding>,
+    /// Factory extra keys the user took away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras_removed: Vec<Binding>,
 }
 
-/// The binding an Input Map row stands for.
-fn action_binding(action: &str, chord: &str) -> Binding {
-    Binding {
-        chord: chord.to_owned(),
-        command: input::items_list_command(action)
-            .unwrap_or(action)
-            .to_owned(),
-        scope: Scope::of_action(action),
-    }
+/// Whether the user's key `mine` (row `action`) would take `chord` from
+/// the factory row `other`: same chord, and they clash.
+fn takes(mine: &str, theirs: &str, other: &str, chord: &str) -> bool {
+    !theirs.is_empty() && input::same_chord(theirs, chord) && input::keys_clash(mine, other)
 }
 
-/// The Input Map row a saved binding belongs to: the action whose
-/// command and default scope it has.
-fn binding_action(binding: &Binding, factory: &Actions) -> String {
-    let panel_row = format!("{}{}", input::ITEMS_LIST_PREFIX, binding.command);
-    [binding.command.clone(), panel_row]
-        .into_iter()
-        .find(|action| factory.contains_key(action) && Scope::of_action(action) == binding.scope)
-        .unwrap_or_else(|| binding.command.clone())
-}
-
-/// What `actions` changes from the factory map.
-pub fn diff(actions: &Actions) -> KeymapFile {
-    let factory = input::default_bindings();
+/// What `keys` changes from the factory keys.
+pub fn diff(keys: &Keys) -> KeymapFile {
+    let factory = Keys::factory();
     let mut file = KeymapFile {
         version: VERSION,
         ..Default::default()
     };
-    for (action, chord) in actions {
-        let default = factory.get(action).map(String::as_str).unwrap_or("");
+    let mut changed = vec![];
+    for (action, chord) in &keys.actions {
+        let default = factory
+            .actions
+            .get(action)
+            .map(String::as_str)
+            .unwrap_or("");
         if chord == default {
             continue;
         }
+        changed.push(action);
         if !default.is_empty() {
-            file.removed.push(action_binding(action, default));
+            file.removed.push(Binding::row(action, default));
         }
         if !chord.is_empty() {
-            file.bindings.push(action_binding(action, chord));
+            file.bindings.push(Binding::row(action, chord));
         }
     }
+    // An unchanged factory key that clashes with a changed one was kept
+    // on purpose (the editor warned).
+    for (action, chord) in &keys.actions {
+        let unchanged = factory.actions.get(action) == Some(chord) && !chord.is_empty();
+        if unchanged
+            && changed
+                .iter()
+                .any(|mine| takes(mine, &keys.actions[*mine], action, chord))
+        {
+            file.kept.push(Binding::row(action, chord));
+        }
+    }
+    file.extras = keys
+        .extras
+        .iter()
+        .filter(|b| !factory.extras.contains(b))
+        .cloned()
+        .collect();
+    file.extras_removed = factory
+        .extras
+        .iter()
+        .filter(|b| !keys.extras.contains(b))
+        .cloned()
+        .collect();
     // A factory action missing from the map (never the case for a map the
     // app made) keeps its factory key.
     file
 }
 
-/// The action map `file` makes from today's factory keys.
-pub fn apply(file: &KeymapFile) -> Actions {
-    let factory = input::default_bindings();
-    let mut actions = factory.clone();
+/// The keys `file` makes from today's factory keys.
+pub fn apply(file: &KeymapFile) -> Keys {
+    let factory = Keys::factory();
+    let mut actions = factory.actions.clone();
     let mut changed = std::collections::BTreeSet::new();
     for gone in &file.removed {
-        let action = binding_action(gone, &factory);
+        let action = gone.command.clone();
         if actions.get(&action) == Some(&gone.chord) {
             actions.insert(action.clone(), String::new());
             changed.insert(action);
         }
     }
     for added in &file.bindings {
-        let action = binding_action(added, &factory);
+        let action = added.command.clone();
         actions.insert(action.clone(), added.chord.clone());
         changed.insert(action);
     }
     // A factory key that would clash with one of the user's own keys
-    // starts unassigned (see the module comment). One that is more or
-    // less specific than the user's key doesn't clash: both stay, and the
-    // more specific wins where both apply (IM-22, Jason 2026-12-04 "warn
-    // and keep both"), as the Input Map allowed when it was saved.
-    for (action, chord) in factory.iter().filter(|(_, c)| !c.is_empty()) {
-        if changed.contains(action) {
+    // starts unassigned (see the module comment), unless the user kept
+    // it. One that is more or less specific than the user's key doesn't
+    // clash: both stay, and the more specific wins where both apply
+    // (IM-22).
+    for (action, chord) in factory.actions.iter().filter(|(_, c)| !c.is_empty()) {
+        if changed.contains(action) || file.kept.contains(&Binding::row(action, chord)) {
             continue;
         }
-        let taken = changed.iter().any(|mine| {
-            let theirs = &actions[mine];
-            !theirs.is_empty()
-                && input::same_chord(theirs, chord)
-                && input::keys_clash(mine, action)
-        });
-        if taken {
+        if changed
+            .iter()
+            .any(|mine| takes(mine, &actions[mine], action, chord))
+        {
             actions.insert(action.clone(), String::new());
         }
     }
-    actions
+    let mut extras: Vec<Binding> = factory
+        .extras
+        .into_iter()
+        .filter(|b| !file.extras_removed.contains(b))
+        .collect();
+    for added in &file.extras {
+        if !extras.contains(added) {
+            extras.push(added.clone());
+        }
+    }
+    Keys { actions, extras }
 }
 
-/// A version 2 file's map, or `None` for anything else (a version 1 map,
-/// a damaged file).
-pub fn parse(bytes: &[u8]) -> Option<Actions> {
+/// A version 2 file's keys, or `None` for anything else (a version 1
+/// map, a damaged file).
+pub fn parse(bytes: &[u8]) -> Option<Keys> {
     let file: KeymapFile = serde_json::from_slice(bytes).ok()?;
     (file.version >= VERSION).then(|| apply(&file))
 }
 
-/// `actions` as the file's bytes.
-pub fn to_json(actions: &Actions) -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(&diff(actions)).map_err(|e| e.to_string())
+/// `keys` as the file's bytes.
+pub fn to_json(keys: &Keys) -> Result<Vec<u8>, String> {
+    serde_json::to_vec_pretty(&diff(keys)).map_err(|e| e.to_string())
 }
