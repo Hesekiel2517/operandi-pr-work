@@ -45,7 +45,7 @@
 157 crates/operandi-app/src/main.rs execute_line
 365 crates/operandi-app/src/main.rs keyboard
 298 crates/operandi-app/src/main.rs run_ok_inner
-398 crates/operandi-app/src/main.rs with_environment
+385 crates/operandi-app/src/main.rs with_environment
 211 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
 447 crates/operandi-app/src/materials/shading_panel/layer_rows.rs shading_layer_rows
 332 crates/operandi-app/src/materials/shading_panel/layer_rows.rs texture_locator_properties
@@ -73,7 +73,7 @@
 191 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_questions
 174 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_tree
 168 crates/operandi-app/src/presets/preset_browser_ui.rs thumbnail_grid
-216 crates/operandi-app/src/presets/preset_ui.rs preset_canonical
+204 crates/operandi-app/src/presets/preset_ui.rs preset_canonical
 231 crates/operandi-app/src/render/camera_light_ui.rs light_rows
 163 crates/operandi-app/src/render/camera_props_ui.rs camera_effects_tab
 183 crates/operandi-app/src/render/camera_props_ui.rs camera_overlay_tab
@@ -90,7 +90,6 @@
 530 crates/operandi-app/src/rigging/schematic_ui.rs schematic_ui
 289 crates/operandi-app/src/sculpting/sculpt_ui.rs row_field
 153 crates/operandi-app/src/sculpting/sculpt_ui.rs toolbox_rows
-185 crates/operandi-app/src/settings/file_io_preferences.rs file_io_page
 200 crates/operandi-app/src/settings/input_map_editor.rs input_map_window
 156 crates/operandi-app/src/settings/navigation_preferences.rs remapping_page
 242 crates/operandi-app/src/settings/preferences.rs colors_page

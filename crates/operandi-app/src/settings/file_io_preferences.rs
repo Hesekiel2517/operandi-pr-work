@@ -170,6 +170,55 @@ pub fn save_rgba(
     }
 }
 
+/// Preferences > File I/O > Wavefront OBJ (`f`; `d` the defaults).
+fn obj_section(
+    ui: &mut egui::Ui,
+    f: &mut FileIoPreferences,
+    d: &FileIoPreferences,
+    units: &[(FileUnit, &'static str)],
+) {
+    use crate::form::rows;
+    rows::section(ui, "Wavefront OBJ", false, |ui| {
+        rows::check_d(
+            ui,
+            "Import Groups as Separate Meshes",
+            &mut f.obj_groups_as_meshes,
+            d.obj_groups_as_meshes,
+            "Each OBJ group becomes its own mesh item",
+        );
+        rows::choice_d(
+            ui,
+            "Import Units",
+            &mut f.obj_import_units,
+            &d.obj_import_units,
+            units,
+            "The unit an OBJ file's numbers are read in",
+        );
+        rows::check_d(
+            ui,
+            "Save Meshes as Groups",
+            &mut f.obj_save_groups,
+            d.obj_save_groups,
+            "Each mesh item is written as an OBJ group",
+        );
+        rows::check_d(
+            ui,
+            "Save Material File",
+            &mut f.obj_save_mtl,
+            d.obj_save_mtl,
+            "Write a .mtl file beside the OBJ",
+        );
+        rows::choice_d(
+            ui,
+            "Export Units",
+            &mut f.obj_export_units,
+            &d.obj_export_units,
+            units,
+            "The unit an OBJ file's numbers are written in",
+        );
+    });
+}
+
 impl crate::Operandi {
     /// Preferences > File I/O.
     pub(crate) fn file_io_page(&mut self, ui: &mut egui::Ui) {
@@ -183,45 +232,7 @@ impl crate::Operandi {
                 let d = FileIoPreferences::default();
                 use crate::form::{Unit, rows};
                 let units: Vec<_> = FileUnit::ALL.iter().map(|&u| (u, u.label())).collect();
-                rows::section(ui, "Wavefront OBJ", false, |ui| {
-                    rows::check_d(
-                        ui,
-                        "Import Groups as Separate Meshes",
-                        &mut f.obj_groups_as_meshes,
-                        d.obj_groups_as_meshes,
-                        "Each OBJ group becomes its own mesh item",
-                    );
-                    rows::choice_d(
-                        ui,
-                        "Import Units",
-                        &mut f.obj_import_units,
-                        &d.obj_import_units,
-                        &units,
-                        "The unit an OBJ file's numbers are read in",
-                    );
-                    rows::check_d(
-                        ui,
-                        "Save Meshes as Groups",
-                        &mut f.obj_save_groups,
-                        d.obj_save_groups,
-                        "Each mesh item is written as an OBJ group",
-                    );
-                    rows::check_d(
-                        ui,
-                        "Save Material File",
-                        &mut f.obj_save_mtl,
-                        d.obj_save_mtl,
-                        "Write a .mtl file beside the OBJ",
-                    );
-                    rows::choice_d(
-                        ui,
-                        "Export Units",
-                        &mut f.obj_export_units,
-                        &d.obj_export_units,
-                        &units,
-                        "The unit an OBJ file's numbers are written in",
-                    );
-                });
+                obj_section(ui, f, &d, &units);
                 rows::section(ui, "STL", false, |ui| {
                     rows::choice_d(
                         ui,

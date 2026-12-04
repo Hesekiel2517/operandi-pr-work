@@ -1470,6 +1470,33 @@ impl Operandi {
         operandi_core::interchange::set_usd_exporter(operandi_usd::export);
         operandi_core::interchange::set_usd_importer(operandi_usd::import);
     }
+    /// The upper sidebar's tabs at start-up.
+    fn upper_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "upper-sidebar-tabs",
+            &[
+                panel_registry::PanelKind::Items,
+                panel_registry::PanelKind::ShaderTree,
+                panel_registry::PanelKind::Groups,
+                // Last, so the other tabs keep their places (MO-10
+                // puts it beside the Items list; provisional).
+                panel_registry::PanelKind::MeshStack,
+            ],
+        )
+    }
+    /// The Preset Browser at start-up, its thumbnails in the temp folder.
+    fn start_preset_browser() -> Box<preset_browser::PresetBrowser> {
+        Box::new(preset_browser::PresetBrowser::new(
+            std::env::temp_dir().join("operandi-thumbs"),
+        ))
+    }
+    /// The lower sidebar's tabs at start-up.
+    fn lower_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "lower-sidebar-tabs",
+            &[panel_registry::PanelKind::Properties],
+        )
+    }
     fn with_environment(environment: app_environment::AppEnvironment) -> Self {
         Self::install_usd_interchange();
         Self {
@@ -1580,24 +1607,11 @@ impl Operandi {
             scene_focus_tab: None,
             visible_scene_lists: BTreeMap::new(),
             scene_available_height: 1.,
-            upper_frame: panel_registry::PanelGroup::new(
-                "upper-sidebar-tabs",
-                &[
-                    panel_registry::PanelKind::Items,
-                    panel_registry::PanelKind::ShaderTree,
-                    panel_registry::PanelKind::Groups,
-                    // Last, so the other tabs keep their places (MO-10
-                    // puts it beside the Items list; provisional).
-                    panel_registry::PanelKind::MeshStack,
-                ],
-            ),
+            upper_frame: Self::upper_sidebar_tabs(),
             shading: Default::default(),
             properties_tab: String::new(),
             properties_tab_rects: Vec::new(),
-            lower_frame: panel_registry::PanelGroup::new(
-                "lower-sidebar-tabs",
-                &[panel_registry::PanelKind::Properties],
-            ),
+            lower_frame: Self::lower_sidebar_tabs(),
             scene_rect: Rect::NOTHING,
             scene_rows: BTreeMap::new(),
             items_drawn_rows: Vec::new(),
@@ -1768,9 +1782,7 @@ impl Operandi {
             graph_window: Default::default(),
             window_pie: Default::default(),
             snaps_open: false,
-            preset_browser: Box::new(preset_browser::PresetBrowser::new(
-                std::env::temp_dir().join("operandi-thumbs"),
-            )),
+            preset_browser: Self::start_preset_browser(),
             snap_preset: None,
             planar: Default::default(),
             radius_feedback: None,
