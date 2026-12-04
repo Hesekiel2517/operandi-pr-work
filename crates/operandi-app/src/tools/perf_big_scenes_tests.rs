@@ -334,6 +334,31 @@ fn perf_big_scene() {
         );
         return;
     }
+    // OPERANDI_PERF_SELECT_ALL=polygon (or item): every mesh selected, in
+    // that selection mode, as after a load that selects what it brought
+    // in. Use with OPERANDI_PERF_SKIP_COMMAND, which keeps the mode.
+    if let Ok(mode) = std::env::var("OPERANDI_PERF_SELECT_ALL") {
+        let meshes: Vec<u64> = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.is_mesh())
+            .map(|i| i.id)
+            .collect();
+        let scene = &mut a.editor.scene;
+        scene.select_item(meshes.first().copied());
+        scene.selection.also = meshes.iter().skip(1).copied().collect();
+        scene.selection.mode = if mode == "polygon" {
+            Mode::Polygon
+        } else {
+            Mode::Item
+        };
+        println!(
+            "PERF {name}/select_all {} meshes, {mode} mode",
+            meshes.len()
+        );
+    }
     // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
     // user hides all but one part to look at it.
     if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {

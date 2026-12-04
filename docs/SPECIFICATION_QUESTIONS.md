@@ -6097,6 +6097,10 @@ Spec: preset-browser-gaps-2026-11-12/GAPS.md. *Provisional* readings:
   alone in the default grey material; files over 256 MB keep the 3D glyph.
 - **PG-Q07 (PG-08)** A mesh dropped on a mesh is always a new item; nothing
   merges (as before).
+- **PG-Q08 (PG-07)** (decided, Jason 2026-12-04) Imported items arrive
+  shown but not selected, and the selection stays as it was. PG-07 had
+  them selected; a model of thousands of parts then arrived with every
+  part selected. Loading an Assembly preset still selects what it adds.
 
 ## Modo content folder — 2026-11-12 (branch claude/project-thread-ssvwc2)
 

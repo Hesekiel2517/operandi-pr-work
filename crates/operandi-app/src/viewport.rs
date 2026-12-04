@@ -37,8 +37,8 @@ mod work_plane;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
 use dense_box::{
-    DENSE_BOX_POLYGONS, box_corner_strokes, box_strokes, muscle_wire_color, too_dense_for_wire,
-    wire_strokes,
+    DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
+    too_dense_for_wire, wire_strokes,
 };
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
