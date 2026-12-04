@@ -628,7 +628,10 @@ fn a_lone_child_under_the_default_action_center_shows_its_parents_axes() {
     r.e.dispatch(Command::SelectItems(vec![r.a])).unwrap();
     r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let handle = r.e.handle_frame().expect("a handle frame");
-    assert!(handle.basis.abs_diff_eq(p1_axes(), 1e-12), "the parent's axes");
+    assert!(
+        handle.basis.abs_diff_eq(p1_axes(), 1e-12),
+        "the parent's axes"
+    );
     assert!(near(handle.center, A_PIVOT), "on the child's pivot");
     r.e.dispatch(Command::Drop).unwrap();
     let before = world(&r.e, r.a).w_axis.truncate();
@@ -638,7 +641,10 @@ fn a_lone_child_under_the_default_action_center_shows_its_parents_axes() {
     };
     apply(&mut r.e, along_x);
     let moved = world(&r.e, r.a).w_axis.truncate() - before;
-    assert!(near(moved, handle.basis.x_axis * 0.5), "along the X arrow: {moved}");
+    assert!(
+        near(moved, handle.basis.x_axis * 0.5),
+        "along the X arrow: {moved}"
+    );
     // Without a parent, and with several items selected, the arrows stay
     // the World's.
     for selected in [vec![r.p1], vec![r.a, r.b]] {

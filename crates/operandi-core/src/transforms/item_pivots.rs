@@ -174,8 +174,7 @@ fn item_edit(
     placed: Option<DVec3>,
     several: bool,
 ) -> ItemEdit {
-    if context != ActionContext::default() || placed.is_some() || scene.workplane_axes().is_some()
-    {
+    if context != ActionContext::default() || placed.is_some() || scene.workplane_axes().is_some() {
         ItemEdit::About
     } else if several {
         ItemEdit::ChannelsWorldMove
