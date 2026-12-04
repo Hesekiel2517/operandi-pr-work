@@ -32,7 +32,7 @@ const CALM: Duration = Duration::from_secs(1);
 const RECENT: Duration = Duration::from_secs(10);
 /// ...up to this.
 const CALM_MOST: Duration = Duration::from_secs(120);
-/// A reading over the high mark with every item built, but still inside
+/// A reading over the high mark, but with the items still to build inside
 /// the budget, makes no stand-ins until the card has read that high for
 /// this long. Sending a big mesh holds the copies in flight as well as the
 /// buffers for a moment where the card's memory is the computer's: a
@@ -266,8 +266,8 @@ pub struct MemoryWatch {
     /// triangles: if they have to go again, what they added is what they
     /// cost (`cost`).
     returned: Option<(f64, u64)>,
-    /// How long a reading over the high mark waits when everything is
-    /// built already (`SETTLE`; zero in tests unless set), and since when
+    /// How long a reading over the high mark waits while the budget itself
+    /// isn't passed (`SETTLE`; zero in tests unless set), and since when
     /// the card has read that high.
     pub settle: Duration,
     strained_at: Option<Instant>,
@@ -380,7 +380,7 @@ impl MemoryWatch {
         let read = used;
         let used = used + pending as f64 * unbuilt;
         let over = used > HIGH * budget && per > 0.;
-        if over && self.settling(pending, read > budget, now) {
+        if over && self.settling(used > budget, now) {
             return;
         }
         if !over {
@@ -459,11 +459,13 @@ impl MemoryWatch {
     }
 
     /// Whether a reading over the high mark should wait before it makes
-    /// stand-ins (`SETTLE`): only when nothing is left to build (boxing
-    /// what isn't built costs nothing) and the card is still inside its
-    /// budget (`past`: it isn't).
-    fn settling(&mut self, pending: u64, past: bool, now: Instant) -> bool {
-        if pending > 0 || past {
+    /// stand-ins (`SETTLE`): while what the card holds and what is still to
+    /// build come to less than the budget itself (`past`: they don't).
+    /// (Waiting only when nothing was left to build missed the very
+    /// reading it was for: the big mesh is read right after it is sent,
+    /// with a few small items still waiting.)
+    fn settling(&mut self, past: bool, now: Instant) -> bool {
+        if past {
             return false;
         }
         let since = *self.strained_at.get_or_insert(now);
@@ -906,6 +908,19 @@ mod tests {
         read(&mut w, 5 * GB, 0);
         read(&mut w, 21 * GB / 2, 250);
         assert!(w.stand_ins.is_empty(), "the mesh has just arrived");
+        // The same with a few small items still to build, as it was read.
+        let mut more = items.to_vec();
+        more.push((3, 900_000, false));
+        w.plan_at(
+            Sample {
+                used: 21 * GB / 2,
+                budget,
+            },
+            &more,
+            &none(),
+            at(300),
+        );
+        assert!(w.stand_ins.is_empty(), "nor with small items waiting");
         read(&mut w, 8 * GB, 500);
         read(&mut w, 8 * GB, 3_000);
         assert!(w.stand_ins.is_empty(), "it settled");
