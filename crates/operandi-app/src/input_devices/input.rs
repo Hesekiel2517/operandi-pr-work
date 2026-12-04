@@ -810,6 +810,16 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
     migrate_version_1(bytes)
 }
 
+/// Same chord, including the keypad/main-row distinction.
+pub fn same_chord(a: &str, b: &str) -> bool {
+    match (chord(a), chord(b)) {
+        (Some(x), Some(y)) => {
+            format!("{x:?}") == format!("{y:?}") && a.contains("Numpad") == b.contains("Numpad")
+        }
+        _ => false,
+    }
+}
+
 /// `bindings` as input-map.json's bytes: only what differs from the
 /// factory keys (keymap_file.rs). Other areas save maps through this.
 pub fn keymap_json(

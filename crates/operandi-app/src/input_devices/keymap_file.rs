@@ -107,7 +107,7 @@ pub fn apply(file: &KeymapFile) -> Actions {
         let taken = changed.iter().any(|mine| {
             let theirs = &actions[mine];
             !theirs.is_empty()
-                && crate::input_map_editor::same_chord(theirs, chord)
+                && input::same_chord(theirs, chord)
                 && input::keys_clash(mine, action)
         });
         if taken {
