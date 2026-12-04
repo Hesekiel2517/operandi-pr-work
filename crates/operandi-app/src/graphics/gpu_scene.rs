@@ -3620,6 +3620,13 @@ impl Resident {
     /// the last `WARM_FRAMES` frames (`Entry::edited`), up to `budget`
     /// bytes in all, the most recently edited first (that one always).
     /// The first edit of an item whose lists are gone builds it once more.
+    ///
+    /// Of `active`, only the meshes this frame held ready to edit
+    /// (`begin_items`) count: past `READY_TO_EDIT_POLYGONS` the other
+    /// selected meshes are built in the light form no edit patches, so
+    /// keeping their lists bought nothing and held up to `budget` bytes
+    /// (an eighth of the computer's memory) for a scene loaded with
+    /// everything selected.
     pub fn release(
         &mut self,
         holds: impl Fn(u64, u64) -> bool,
@@ -3631,6 +3638,11 @@ impl Resident {
             return;
         }
         let now = self.settle_pass.unwrap_or(0);
+        let active: operandi_core::fxhash::FxHashSet<u64> = active
+            .iter()
+            .copied()
+            .filter(|id| self.active.contains(id))
+            .collect();
         // The Mesh Instances of an item being edited keep their lists
         // too: an edit that reaches them patches the lists
         // (`Others::Follow`) instead of building them again each time.
@@ -4079,12 +4091,6 @@ impl Resident {
                 .then(|| item.subdivision.clone().unwrap_or_default()),
             topology,
         };
-        // HID-03 hidden points draw nothing; LCK-23 locked points draw in
-        // the locked colour.
-        let protection = operandi_core::Protection::of(&item.mesh, &item.elements);
-        let hidden = |i: usize| protection.as_ref().is_some_and(|p| p.vertex_hidden[i]);
-        let locked =
-            |i: usize| key.locked && protection.as_ref().is_some_and(|p| p.vertex_locked[i]);
         if let Some(entry) = self.dots.get_mut(&item.id)
             && (entry.key == key || dots_still_match(entry, &key))
             && let Some(d) = delta(matrix, entry.matrix, live)
@@ -4092,6 +4098,13 @@ impl Resident {
             entry.key = key;
             return (entry.dots.clone(), entry.generation, d);
         }
+        // HID-03 hidden points draw nothing; LCK-23 locked points draw in
+        // the locked colour. Worked out only on a rebuild: it is a pass
+        // over the whole mesh.
+        let protection = operandi_core::Protection::of(&item.mesh, &item.elements);
+        let hidden = |i: usize| protection.as_ref().is_some_and(|p| p.vertex_hidden[i]);
+        let locked =
+            |i: usize| key.locked && protection.as_ref().is_some_and(|p| p.vertex_locked[i]);
         let mesh = &item.mesh;
         let shown = shown();
         let points: &[DVec3] = shown.as_deref().unwrap_or(&mesh.vertices);
@@ -6547,8 +6560,9 @@ mod tests {
         let one = drawn(&mut resident, &scene.items[0]).0.bytes();
         drawn(&mut resident, &scene.items[1]);
         drawn(&mut resident, &scene.items[2]);
-        // Never edited, but selected: kept for their first edit to patch,
-        // however many frames pass.
+        // Never edited, but selected and ready to edit: kept for their
+        // first edit to patch, however many frames pass.
+        resident.begin_items(std::iter::empty(), ids.iter().copied(), true);
         resident.begin_frame(1_000);
         resident.release(|_, _| true, &active, u64::MAX);
         assert_eq!(resident.releases(), 0);
@@ -6566,10 +6580,25 @@ mod tests {
         resident.release(|_, _| true, &active, 0);
         assert_eq!(resident.releases(), 2);
         assert!(!resident.geometry(ids[1]).unwrap().released);
-        // No longer selected, and its edit long ago: gone too.
+        // Selected but not held ready to edit (too many polygons selected
+        // at once), and its edit long ago: gone too.
+        resident.begin_items(std::iter::empty(), std::iter::empty(), true);
+        resident.begin_frame(2_000);
+        resident.release(|_, _| true, &active, u64::MAX);
+        assert_eq!(resident.releases(), 3);
+        assert!(!resident.lists_held());
+    }
+
+    #[test]
+    fn deselected_meshes_give_their_lists_back() {
+        let item = box_and_moved().0;
+        let mut resident = Resident::default();
+        resident.begin_items(std::iter::empty(), [item.id].into_iter(), true);
+        drawn(&mut resident, &item);
+        // No longer selected: gone.
         resident.begin_frame(2_000);
         resident.release(|_, _| true, &std::collections::HashSet::new(), u64::MAX);
-        assert_eq!(resident.releases(), 3);
+        assert_eq!(resident.releases(), 1);
         assert!(!resident.lists_held());
     }
 
