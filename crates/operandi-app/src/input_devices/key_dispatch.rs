@@ -1,9 +1,44 @@
 //! Which shortcut actions a key press runs, and running them: the middle
 //! of `Operandi::keyboard`, split out of it (split when touched,
 //! 2026-12-04) with no change in behaviour.
+//!
+//! Panel keys (#504 follow-up, Jason 2026-12-04): an Items list key
+//! ([`input::items_list_command`]) works over the Items list, and there it
+//! wins over the same key's app-wide job (KM-10/KM-11, IM-22).
 use crate::input_devices::input;
 use crate::{Operandi, Tool, image_viewer_ui, mini_properties, pie_menu, viewport_buttons};
-use eframe::egui::{Context, Id, Key, Modifiers};
+use eframe::egui::{Context, Id, Key, Modifiers, Rect};
+
+/// Where the Items list was drawn, and in which pass.
+const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
+
+/// Notes that the Items list (docked or a popover copy) covers `rect` this
+/// pass.
+pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
+    let id = Id::new(ITEMS_LIST_RECTS);
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let (drawn, rects) = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(id);
+        if *drawn != pass {
+            *drawn = pass;
+            rects.clear();
+        }
+        rects.push(rect);
+    });
+}
+
+/// Whether the pointer is over the Items list as drawn this pass or the
+/// one before (keys may be read before the panels are drawn).
+fn pointer_over_items_list(ctx: &Context) -> bool {
+    let Some(pointer) = ctx.pointer_hover_pos() else {
+        return false;
+    };
+    let pass = ctx.cumulative_pass_nr();
+    let (drawn, rects) = ctx
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::new(ITEMS_LIST_RECTS)))
+        .unwrap_or_default();
+    drawn + 1 >= pass && rects.iter().any(|r| r.contains(pointer))
+}
 
 /// What the shortcut filter needs to know about where the pointer and the
 /// keyboard focus are this frame.
@@ -17,6 +52,9 @@ pub(crate) struct KeyScope {
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
+    /// The Items list's own keys apply: the pointer is over it, or it has
+    /// the focus and the pointer is off the views (KM-10).
+    pub(crate) items_list: bool,
     /// SS-U03: Escape's default Drop Cube fallback for Smooth Shift.
     pub(crate) smooth_shift_default_drop: Option<&'static (&'static str, &'static str)>,
     pub(crate) escape_drops_tool: bool,
@@ -94,6 +132,10 @@ impl Operandi {
             pointer_over_view,
             over_panel: hovered_panel.is_some(),
             hovered_view,
+            items_list: pointer_over_items_list(ctx)
+                || (scene_focused
+                    && !pointer_over_view
+                    && self.scene_focus_tab == Some(crate::panel_registry::PanelKind::Items)),
             smooth_shift_default_drop,
             escape_drops_tool: self.escape_drops_tool(),
         }
@@ -147,6 +189,7 @@ impl Operandi {
                 || scope.pointer_over_view
                 // MN-08: Maximise over any docked panel.
                 || (viewport_buttons::is_maximize(action) && scope.over_panel))
+            && (input::items_list_command(action).is_none() || scope.items_list)
             && (!press.digit || press.location == Some(binding.contains("Numpad")))
             && input::matches_chord(binding, press.key, press.modifiers)
     }
@@ -155,8 +198,14 @@ impl Operandi {
     pub(crate) fn key_event_commands(&self, scope: &KeyScope, press: KeyPress) -> Vec<String> {
         let KeyPress { key, modifiers, .. } = press;
         let mut event_commands = Vec::new();
+        let mut panel_commands = Vec::new();
         for (action, binding) in &self.bindings {
-            if self.key_action_applies(scope, action, binding, press) {
+            if !self.key_action_applies(scope, action, binding, press) {
+                continue;
+            }
+            if let Some(command) = input::items_list_command(action) {
+                panel_commands.push(command.to_owned());
+            } else {
                 event_commands.push(
                     if scope.viewport_delete && action.starts_with("Delete Item") {
                         input::viewport_delete_action(scope.mode).to_owned()
@@ -165,6 +214,12 @@ impl Operandi {
                     },
                 );
             }
+        }
+        // IM-22: over its panel, a panel's key beats the same key's
+        // app-wide job (L adds a locator over the Items list, Select Loop
+        // in Edge mode elsewhere).
+        if !panel_commands.is_empty() {
+            return panel_commands;
         }
         if let Some(&(action, chord)) = scope.smooth_shift_default_drop
             && input::matches_chord(chord, key, modifiers)

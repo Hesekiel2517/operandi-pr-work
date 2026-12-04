@@ -503,6 +503,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Parent", "Ctrl+P"),
     ("Unparent", "Ctrl+Shift+P"),
     ("Add Locator", "L"),
+    // Panel key (#504, Jason 2026-12-04): over the Items list L adds a
+    // locator in every selection mode; the views keep L (Select Loop).
+    ("Items List: Add Locator", "L"),
     ("Select Item Channels", "Z"),
     ("Select Animated Items", "Shift+Z"),
     // SN-01/SN-04 (snapping-2026-11-05).
@@ -1235,6 +1238,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
             mode == operandi_core::Mode::Item && !live
         }
         "Items: Frame Selection" => mode == operandi_core::Mode::Item,
+        // Any mode: the Items list decides (key_dispatch.rs).
+        "Items List: Add Locator" => !live,
         // KD-03: Items-mode keys; P is Make in Edge and Vertex mode, L
         // Loop and Z Extend in component modes.
         "Parent"
@@ -1320,6 +1325,12 @@ pub fn contexts_overlap(a: &str, b: &str) -> bool {
     if viewer(a) != viewer(b) {
         return false;
     }
+    // An Items list key beats an app-wide one over the list, so the two
+    // never fight (IM-22).
+    let list = |action| items_list_command(action).is_some();
+    if list(a) != list(b) {
+        return false;
+    }
     [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item]
         .into_iter()
         .any(|mode| {
@@ -1327,6 +1338,20 @@ pub fn contexts_overlap(a: &str, b: &str) -> bool {
                 .into_iter()
                 .any(|live| available(a, mode, live) && available(b, mode, live))
         })
+}
+
+/// The start of a key bound to the Items list (#504 follow-up, Jason
+/// 2026-12-04): "Items List: <command>" runs `<command>`.
+pub const ITEMS_LIST_PREFIX: &str = "Items List: ";
+
+/// The command an Items list key runs, or `None` for any other action.
+/// Such a key works while the pointer is over the Items list, or the list
+/// has the keyboard focus and the pointer is off the views (KM-10), and
+/// there it wins over the same key's app-wide job (IM-22). This is the one
+/// panel scope so far; the full scoped input map waits until after the
+/// freeze.
+pub fn items_list_command(action: &str) -> Option<&str> {
+    action.strip_prefix(ITEMS_LIST_PREFIX)
 }
 
 /// Input-map validity: every chord parses, and actions sharing a chord never

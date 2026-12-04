@@ -90,6 +90,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Parent | **Control+P** |
 | Unparent | **Control+Shift+P** |
 | Add Locator | **L** |
+| Items List: Add Locator | **L** |
 | Select Item Channels | **Z** |
 | Select Animated Items | **Shift+Z** |
 | Snapping Toggle | **X** |
