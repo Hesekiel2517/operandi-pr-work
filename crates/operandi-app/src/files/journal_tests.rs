@@ -174,3 +174,29 @@ fn a_failing_recovery_copy_shows_its_dialog_once_until_a_write_succeeds() {
     a.journal_result(Err("disk full".into()));
     assert!(a.file_error.is_some(), "shown again after a success");
 }
+
+/// Close Scene doesn't wait for a recovery write still running (minutes
+/// for a scene of tens of millions of polygons): the write finishes in the
+/// background, its file goes, and nothing of the closed scene is kept as
+/// journaled.
+#[test]
+fn close_scene_does_not_wait_for_a_running_journal_write() {
+    let (mut a, _ctx, _) = sphere_with_move();
+    a.run(Command::Cancel);
+    let path = a.journal_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let scene = a.editor.scene.clone();
+    let slow = Duration::from_millis(400);
+    let write_to = path.clone();
+    a.journal_job = Some(std::thread::spawn(move || {
+        std::thread::sleep(slow);
+        persistence::save(&write_to, &scene).map(|()| Some(scene))
+    }));
+    let started = Instant::now();
+    a.close_active_scene();
+    assert!(started.elapsed() < slow / 2, "{:?}", started.elapsed());
+    assert!(a.journal_job.is_some(), "the write is still collected");
+    a.finish_journal();
+    assert!(!path.exists(), "the closed scene's journal is gone");
+    assert!(a.journaled.is_none() && !a.journal_error_shown);
+}
