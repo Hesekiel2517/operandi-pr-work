@@ -458,6 +458,13 @@ impl MemoryWatch {
         }
     }
 
+    /// The waits the app runs with (`CALM`, `SETTLE`), for a test that
+    /// measures what the app does: tests otherwise run with none.
+    #[cfg(test)]
+    pub fn with_the_apps_waits(&mut self) {
+        (self.calm, self.settle) = (CALM, SETTLE);
+    }
+
     /// Whether a reading over the high mark should wait before it makes
     /// stand-ins (`SETTLE`): while what the card holds and what is still to
     /// build come to less than the budget itself (`past`: they don't).
