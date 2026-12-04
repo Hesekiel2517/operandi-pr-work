@@ -41,6 +41,11 @@ locators, groups) as a tree, with children under their parents. It is the
   is the view's. Over the browser, **Enter** adds the selected entry and
   **Esc** closes it. Click the circle again to close it. Once closed, it
   opens unpinned beside the button next time.
+- **Press L over the list** to add a Locator, in any selection mode. Over
+  the 3D view **L** keeps its own job (**Loop** in Vertex, Edge and
+  Polygon mode). The list's key also works while the list has the focus
+  and the pointer isn't over a view. Change it in the **Input Map** as
+  **Items List: Add Locator**.
 - **Right-click** a row for that item's menu. When the row is one of
   several selected items, the menu's choices work on all of them:
   **Delete Item**, **Duplicate**, **Parent To**, **Unparent**, **Lock**,

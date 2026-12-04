@@ -147,6 +147,8 @@ impl Operandi {
             f.text_pattern = state.search.wildcard;
             f.text_case = state.search.match_case;
         }
+        // Where the list's own keys work (key_dispatch.rs).
+        crate::input_devices::key_dispatch::note_items_list_rect(ui.ctx(), ui.clip_rect());
         // Rects for tests and the drag code elsewhere: the copy the
         // pointer is over (the docked one unless it is over the popover).
         let here = self.scenes.active_tab().id;
