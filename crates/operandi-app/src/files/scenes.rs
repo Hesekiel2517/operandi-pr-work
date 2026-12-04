@@ -22,6 +22,7 @@
 //! current, what is per scene, keeping a tool live in its scene,
 //! Open filling an untouched new scene, switching to an already-open file,
 //! one save prompt per unsaved scene on quit, per-scene backups.
+use crate::files::recovery_owner;
 use crate::unavailable::Gate;
 use crate::*;
 use std::collections::BTreeSet;
@@ -53,6 +54,9 @@ pub(crate) struct OpenScenes {
     pub drop_rects: Vec<(Rect, u64, Option<u64>)>,
     /// A drop between scenes, carried out after the list is drawn.
     pub pending: Option<SceneRowAction>,
+    /// Which running copy of the app this is, for the journal names
+    /// (`recovery_owner.rs`); claimed when the journals are read at launch.
+    pub owner: crate::files::recovery_owner::RecoveryOwner,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -65,8 +69,9 @@ pub(crate) struct Tab {
     /// `next_untitled`); shown while it has never been saved
     /// (1 shows as plain "Untitled").
     pub untitled: u32,
-    /// Recovery journal slot: 1 is `recovery.opscene`, N is
-    /// `recovery-N.opscene`.
+    /// Recovery journal slot: in copy 1 of the app, 1 is
+    /// `recovery.opscene` and N is `recovery-N.opscene`
+    /// (`recovery_owner::journal_name` names other copies' files).
     pub slot: u32,
     pub parked: Option<Box<SceneState>>,
 }
@@ -89,6 +94,7 @@ impl Default for OpenScenes {
             confirm_last_mesh: None,
             drop_rects: Vec::new(),
             pending: None,
+            owner: Default::default(),
         }
     }
 }
@@ -236,7 +242,11 @@ impl Operandi {
     }
     /// Where the scene being edited keeps its recovery journal.
     pub(crate) fn journal_path(&self) -> PathBuf {
-        slot_path(&self.environment, self.scenes.active_tab().slot)
+        slot_path(
+            &self.environment,
+            self.scenes.owner.copy(),
+            self.scenes.active_tab().slot,
+        )
     }
 
     /// A never-saved, unchanged scene with no history: Open fills it
@@ -423,7 +433,11 @@ impl Operandi {
         // user chose to keep (Recover Scene, Cancel; Astra P7-001).
         if !self.journal_blocked {
             for tab in &self.scenes.tabs {
-                let _ = std::fs::remove_file(slot_path(&self.environment, tab.slot));
+                let _ = std::fs::remove_file(slot_path(
+                    &self.environment,
+                    self.scenes.owner.copy(),
+                    tab.slot,
+                ));
             }
         }
         self.journaled = None;
@@ -685,40 +699,65 @@ impl Operandi {
     }
 }
 
-/// Journal file for `slot`.
-pub(crate) fn slot_path(environment: &app_environment::AppEnvironment, slot: u32) -> PathBuf {
-    let first = environment.paths().recovery();
-    if slot <= 1 {
-        first
-    } else {
-        first.with_file_name(format!("recovery-{slot}.opscene"))
-    }
+/// Journal file for scene `slot` of running copy `copy`.
+pub(crate) fn slot_path(
+    environment: &app_environment::AppEnvironment,
+    copy: u32,
+    slot: u32,
+) -> PathBuf {
+    environment
+        .paths()
+        .recovery()
+        .with_file_name(recovery_owner::journal_name(copy, slot))
 }
 
-/// Every journal left in the data folder, first slot first.
-pub(crate) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
-    let first = environment.paths().recovery();
-    let mut found: Vec<(u32, PathBuf)> = Vec::new();
-    if first.exists() {
-        found.push((1, first.clone()));
-    }
-    if let Some(dir) = first.parent()
-        && let Ok(entries) = std::fs::read_dir(dir)
-    {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(n) = name
-                .strip_prefix("recovery-")
-                .and_then(|r| r.strip_suffix(".opscene"))
-                .and_then(|n| n.parse::<u32>().ok())
-                && n > 1
-            {
-                found.push((n, entry.path()));
-            }
-        }
-    }
+/// Every journal left in the data folder, by any copy of the app, as
+/// (copy, slot, path) sorted by copy then slot.
+fn all_journals(environment: &app_environment::AppEnvironment) -> Vec<(u32, u32, PathBuf)> {
+    let Some(dir) = environment
+        .paths()
+        .recovery()
+        .parent()
+        .map(Path::to_path_buf)
+    else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let (copy, slot) = recovery_owner::parse_journal_name(&name)?;
+            Some((copy, slot, entry.path()))
+        })
+        .collect();
     found.sort();
-    found.into_iter().map(|(_, p)| p).collect()
+    found
+}
+
+/// Every journal left in the data folder, first copy and slot first.
+#[cfg(test)]
+pub(crate) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
+    all_journals(environment)
+        .into_iter()
+        .map(|(_, _, p)| p)
+        .collect()
+}
+
+/// The journals this copy may offer to recover: its own and those of
+/// copies that aren't running any more. Another running copy's journals
+/// are its live safety net and are left alone (2026-12-04).
+pub(crate) fn orphan_journals(
+    environment: &app_environment::AppEnvironment,
+    owner: &mut recovery_owner::RecoveryOwner,
+) -> Vec<PathBuf> {
+    let root = environment.paths().data_root();
+    all_journals(environment)
+        .into_iter()
+        .filter(|(copy, _, _)| owner.may_recover(root, *copy))
+        .map(|(_, _, p)| p)
+        .collect()
 }
 
 /// What a scene row in the Items list asks for; applied after the list is

@@ -350,6 +350,8 @@ fn cancelled_recovery_survives_close_scene_and_quit() {
     b.keep_journals();
     b.close_active_scene();
     assert_eq!(scenes::journal_files(&b.environment).len(), 2);
+    // Each relaunch is a new run: the one before it has quit.
+    drop(b);
     // Cancel, then edit, discard and quit.
     let mut c = relaunch(&a);
     c.keep_journals();
@@ -357,10 +359,41 @@ fn cancelled_recovery_survives_close_scene_and_quit() {
     c.continue_quit();
     assert!(c.allow_close);
     assert_eq!(scenes::journal_files(&c.environment).len(), 2);
+    drop(c);
     // Both journals are still offered.
     let d = relaunch(&a);
     assert_eq!(d.recovery.as_ref(), Some(&first));
     assert_eq!(d.recovery_more, vec![second]);
+}
+
+/// Two copies of the app running on one data folder (2026-12-04): the
+/// second writes its own journal, isn't offered the first copy's live one,
+/// and quitting it never deletes it. Once the first copy is gone (a
+/// crash), the next launch offers its work.
+#[test]
+fn a_second_running_copy_leaves_the_first_copys_journal_alone() {
+    let base = app();
+    let mut first = relaunch(&base);
+    edit(&mut first);
+    first.journal();
+    let unsaved = first.editor.scene.clone();
+    let first_journal = first.journal_path();
+    assert!(first_journal.exists());
+
+    let mut second = relaunch(&base);
+    assert!(second.recovery.is_none(), "the first copy is still running");
+    edit(&mut second);
+    second.journal();
+    assert_ne!(second.journal_path(), first_journal);
+    assert!(second.journal_path().exists());
+    second.continue_quit();
+    assert!(second.allow_close);
+    assert!(!second.journal_path().exists(), "its own journal went");
+    assert!(first_journal.exists(), "the first copy's is untouched");
+
+    drop(first); // crashed, journal left behind
+    let third = relaunch(&base);
+    assert_eq!(third.recovery.as_ref(), Some(&unsaved));
 }
 
 /// Astra P7-002: a damaged first journal doesn't hide the healthy ones,
