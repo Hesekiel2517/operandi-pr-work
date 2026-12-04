@@ -1022,6 +1022,7 @@ pub struct ViewportGpu {
     /// (Window > Frame Time).
     uploaded: u64,
     /// The bytes `upload_lists` has sent, by list (`sent_lists`).
+    #[cfg(test)]
     sent: [u64; 4],
     /// Subdivision patches' pipelines (subd_gpu.rs).
     /// `None` on a device below what patches need (`subd_gpu::supported`):
@@ -1270,6 +1271,7 @@ impl ViewportGpu {
             samples,
             targets: Default::default(),
             uploaded: 0,
+            #[cfg(test)]
             sent: [0; 4],
         }
     }
@@ -1373,6 +1375,7 @@ impl ViewportGpu {
     }
     /// The bytes sent for items' lists so far, by list: where a scene's
     /// graphics memory goes (the big-scene probe prints it).
+    #[cfg(test)]
     pub fn sent_lists(&self) -> [(&'static str, u64); 4] {
         let [fill, numbers, wire, highlight] = self.sent;
         [
@@ -1707,6 +1710,7 @@ impl ViewportGpu {
             fill_cull: geometry.fill_cull.clone(),
         };
         let fill_sent = geometry.fill.len() as u64 * FILL_STRIDE;
+        #[cfg(test)]
         for (total, more) in self
             .sent
             .iter_mut()
