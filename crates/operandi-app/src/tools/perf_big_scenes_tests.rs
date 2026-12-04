@@ -372,6 +372,12 @@ fn perf_big_scene() {
             println!("PERF {name}/sent {list} bytes={bytes}");
         }
     }
+    let kinds = ["indexed", "left plain", "never tried"];
+    for (kind, [fills, corners, distinct]) in
+        kinds.iter().zip(crate::graphics::fill_index::tally::read())
+    {
+        println!("PERF {name}/fills {kind} fills={fills} corners={corners} distinct={distinct}");
+    }
     let (polygons, points) = a.editor.scene.items.iter().fold((0, 0), |(f, p), i| {
         (f + i.mesh.faces.len(), p + i.mesh.points().len())
     });

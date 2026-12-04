@@ -952,7 +952,7 @@ fn small_parts(count: usize) -> Option<(Operandi, Context)> {
         item.mesh = if k % 2 == 0 {
             wavy_grid(40 + k as u32)
         } else {
-            Mesh::box_mesh(DVec3::ZERO, DVec3::splat(0.4), 3).unwrap()
+            Mesh::box_mesh(DVec3::ZERO, DVec3::splat(0.4), 1).unwrap()
         }
         .into();
         item.transform.translation = DVec3::new(0.6 * k as f64 - 1.2, 0.1 * k as f64, 0.);

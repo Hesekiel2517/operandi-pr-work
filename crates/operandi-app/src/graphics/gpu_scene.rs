@@ -5570,6 +5570,10 @@ fn build(
     if index && !parallel {
         out.index_fill();
     }
+    #[cfg(test)]
+    if !index {
+        crate::graphics::fill_index::tally::add(2, out.fill.len(), out.fill.len());
+    }
     out.shrink();
     out
 }
