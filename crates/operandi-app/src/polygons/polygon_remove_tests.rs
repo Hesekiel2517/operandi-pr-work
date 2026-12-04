@@ -341,8 +341,7 @@ fn rem_001_saved_input_map_remap_and_legacy_map_default() {
     assert_eq!(a.status, "Input map saved");
     assert!(!a.show_bindings);
     let path = a.environment.paths().input_map();
-    let stored: BTreeMap<String, String> =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let stored: BTreeMap<String, String> = input::load_bindings(&path);
     assert_eq!(stored["Remove"], "Alt+Backspace");
 
     let reload = |stored: BTreeMap<String, String>| {

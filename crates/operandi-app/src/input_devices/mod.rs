@@ -15,6 +15,9 @@ pub(crate) mod key_toggles;
 #[cfg(test)]
 pub(crate) mod key_toggles_tests;
 pub(crate) mod keymap;
+pub(crate) mod keymap_file;
+#[cfg(test)]
+pub(crate) mod keymap_file_tests;
 #[cfg(test)]
 pub(crate) mod keymap_tests;
 #[cfg(test)]

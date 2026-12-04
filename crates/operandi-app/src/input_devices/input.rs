@@ -796,9 +796,24 @@ const M3_VERTEX_ACTIONS: &[&str] = &[
     "Vertex Collapse",
     "Vertex Remove",
 ];
+/// The input map saved at `path`: a version 2 diff (keymap_file.rs) on
+/// today's factory keys, or a version 1 whole map brought up to date by
+/// the migrations below. A missing or damaged file is the factory map.
 pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
-    let mut stored: std::collections::BTreeMap<String, String> = std::fs::read(path)
-        .ok()
+    let bytes = std::fs::read(path).ok();
+    if let Some(map) = bytes
+        .as_deref()
+        .and_then(crate::input_devices::keymap_file::parse)
+    {
+        return map;
+    }
+    migrate_version_1(bytes)
+}
+
+/// A version 1 file's whole map (`bytes`, if any), with the keys added
+/// since it was saved.
+fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<String, String> {
+    let mut stored: std::collections::BTreeMap<String, String> = bytes
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     // Pies became forms (UIC-311): a map saved before then names the

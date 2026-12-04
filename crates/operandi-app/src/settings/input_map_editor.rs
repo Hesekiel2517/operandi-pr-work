@@ -960,9 +960,9 @@ impl Operandi {
         }
         let path = self.environment.paths().input_map();
         let temp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(&self.bindings_draft)
-            .map_err(|e| e.to_string())
-            .and_then(|b| {
+        // Only what differs from the factory keys (G4, keymap_file.rs).
+        let result =
+            crate::input_devices::keymap_file::to_json(&self.bindings_draft).and_then(|b| {
                 std::fs::write(&temp, b)
                     .and_then(|()| std::fs::rename(&temp, &path))
                     .map_err(|e| e.to_string())
