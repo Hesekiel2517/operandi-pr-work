@@ -183,6 +183,8 @@ struct Look {
   // Show Material Transparency (gpu.rs Look::glass_on), then the Checker
   // (UVT-114, uv_checker.rs): (on, checker, -, -).
   glass: vec4<f32>,
+  // A slim fill corner's vertex-map colour (gpu.rs Look, fill_slim.rs).
+  plain_map: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;
 // A view-space direction in world space (display_shading.rs ViewBasis).
