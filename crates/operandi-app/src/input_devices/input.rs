@@ -815,6 +815,12 @@ pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::K
     }
 }
 
+/// `keys` as input-map.json's bytes: only what differs from the factory
+/// keys (keymap_file.rs). Other areas save maps through this.
+pub fn keymap_json(keys: &crate::input_devices::keymap_file::Keys) -> Result<Vec<u8>, String> {
+    crate::input_devices::keymap_file::to_json(keys)
+}
+
 /// A version 1 file's whole map (`bytes`, if any), with the keys added
 /// since it was saved.
 fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<String, String> {

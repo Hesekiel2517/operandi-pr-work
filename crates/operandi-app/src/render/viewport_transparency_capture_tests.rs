@@ -130,6 +130,11 @@ fn wall_shadow(amount: f64, transparency_on: bool) -> Option<f64> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str| {
         a.editor.scene.new_mesh().unwrap();
@@ -221,6 +226,11 @@ fn refracted_wall(ior: f64) -> Option<Vec<u8>> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str, turn: f64| {
         a.editor.scene.new_mesh().unwrap();
@@ -342,6 +352,11 @@ fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     a.editor.scene.new_mesh().unwrap();
     let mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
@@ -571,6 +586,11 @@ fn checker_cube(subdivided: bool) {
     ] {
         group.style = Style::Texture;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     if subdivided {
         crate::subd_gpu::set_min_pieces(0);
