@@ -3,14 +3,20 @@
 //!
 //! The editor works on `bindings_draft`; nothing changes until Save Input
 //! Map writes the draft to disk and makes it live. Shortcuts are assigned by
-//! pressing them, not by typing their names. Two actions may share a key
-//! only when they never apply at the same time (`input::contexts_overlap`),
-//! the same rule the saved map has always followed.
+//! pressing them, not by typing their names. Actions share a key freely
+//! when they never apply at the same time or one is more specific (IM-22).
+//! Two equally specific keys that can fire together clash: the editor
+//! warns and keeps both (Jason 2026-12-04, IM-35), and the user's own key
+//! wins over the factory's. Only keys Operandi can't read block Save.
+//!
+//! A command can have more keys than its row's (IM-32): extra keys, each
+//! with its own scope (`input_map_extra_keys.rs`).
 //!
 //! Layouts stage 5 (LAY-20, UIC-201): "Keys for" chooses the global map or
 //! the current layout's own keys (`layout_keys_draft`). A layout key works
 //! only in that layout; rows it sets or hides carry a marker whose tooltip
 //! names the layout. Save writes both (layout_keys.rs).
+use crate::input_devices::keymap::{Binding, KeyMap};
 use crate::layout_keys::{self, Mark};
 use crate::unavailable::Gate;
 use crate::{Operandi, input, theme};
@@ -18,7 +24,7 @@ use eframe::egui::{
     self, Align, Context, Event, Id, Key, Layout, Modifiers, RichText, ScrollArea, Sense, vec2,
 };
 use operandi_core::Mode;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a press of keys is being recorded for.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,9 +33,12 @@ pub enum Recording {
     Action(String),
     /// Search for the next chord ("what does this key do?").
     Search,
+    /// The key of the Add Key form.
+    NewKey,
 }
 
-/// Shown after an assignment that clashes with other actions.
+/// Shown after an assignment that clashes with other actions (a warning:
+/// both are kept unless the user removes one).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clash {
     pub action: String,
@@ -66,6 +75,10 @@ pub struct State {
     pub bindings_draft: BTreeMap<String, String>,
     /// The draft of the current layout's keys.
     pub layout_keys_draft: BTreeMap<String, String>,
+    /// The draft of the extra keys (IM-32; global only).
+    pub extra_keys_draft: Vec<Binding>,
+    /// The Add Key form, while open.
+    pub adding: Option<crate::settings::input_map_extra_keys::NewKey>,
 }
 
 impl State {
@@ -73,6 +86,7 @@ impl State {
     fn close(&mut self) {
         self.recording = None;
         self.clash = None;
+        self.adding = None;
     }
 }
 
@@ -182,20 +196,33 @@ pub(crate) fn same_chord(a: &str, b: &str) -> bool {
 }
 
 /// Other actions bound to `chord` that can apply at the same time as
-/// `action`.
+/// `action`, as specifically (rows only).
 pub fn clashes(bindings: &BTreeMap<String, String>, action: &str, chord: &str) -> Vec<String> {
-    if chord.is_empty() {
+    clashes_with(bindings, &[], &Binding::row(action, chord))
+}
+
+/// The commands of other keys (rows and extra keys) with `key`'s chord
+/// that can fire on the same press, neither more specific (IM-22).
+pub fn clashes_with(
+    rows: &BTreeMap<String, String>,
+    extras: &[Binding],
+    key: &Binding,
+) -> Vec<String> {
+    if key.chord.is_empty() {
         return vec![];
     }
-    bindings
-        .iter()
-        .filter(|(other, binding)| {
-            other.as_str() != action
-                && same_chord(binding, chord)
-                && input::keys_clash(action, other)
+    let mut others: Vec<String> = KeyMap::new(rows, extras)
+        .bindings
+        .into_iter()
+        .filter(|other| {
+            other.command != key.command
+                && same_chord(&other.chord, &key.chord)
+                && other.scope.clashes(&key.scope)
         })
-        .map(|(other, _)| other.clone())
-        .collect()
+        .map(|other| other.command)
+        .collect();
+    others.dedup();
+    others
 }
 
 /// Other actions sharing `chord` that never apply at the same time as
@@ -215,25 +242,35 @@ pub fn shared(bindings: &BTreeMap<String, String>, action: &str, chord: &str) ->
         .collect()
 }
 
-/// Actions with a problem: a chord that doesn't parse, or one shared with
-/// an action that can apply at the same time.
-pub fn problems(bindings: &BTreeMap<String, String>) -> BTreeMap<String, Vec<String>> {
+/// Actions whose key blocks Save: a chord that doesn't parse, or one the
+/// File menu keeps.
+pub fn problems(bindings: &BTreeMap<String, String>) -> BTreeSet<String> {
     bindings
         .iter()
-        .filter(|(_, b)| !b.is_empty())
-        .filter_map(|(action, binding)| {
-            if input::chord(binding).is_none() || input::reserved_file_chord(action, binding) {
-                return Some((action.clone(), vec![]));
-            }
-            let others = clashes(bindings, action, binding);
+        .filter(|(action, binding)| {
+            !binding.is_empty()
+                && (input::chord(binding).is_none() || input::reserved_file_chord(action, binding))
+        })
+        .map(|(action, _)| action.clone())
+        .collect()
+}
+
+/// Actions whose key clashes with another (rows and extra keys), with the
+/// others' commands: warned about, never blocking (IM-35).
+pub fn warnings(
+    rows: &BTreeMap<String, String>,
+    extras: &[Binding],
+) -> BTreeMap<String, Vec<String>> {
+    rows.iter()
+        .filter(|(_, chord)| !chord.is_empty())
+        .filter_map(|(action, chord)| {
+            let others = clashes_with(rows, extras, &Binding::row(action, chord));
             (!others.is_empty()).then(|| (action.clone(), others))
         })
         .collect()
 }
 
-/// Problems in `layout` over `global`: keys of the layout that clash with
-/// each other (global keys they share a context with are hidden, not
-/// clashes).
+/// Problems in `layout` over `global`: keys of the layout Save can't take.
 pub fn problems_in_layout(
     global: &BTreeMap<String, String>,
     layout: &BTreeMap<String, String>,
@@ -242,7 +279,7 @@ pub fn problems_in_layout(
         return 0;
     }
     problems(&layout_keys::layered(global, layout))
-        .keys()
+        .iter()
         .filter(|a| layout.contains_key(*a))
         .count()
 }
@@ -297,10 +334,6 @@ pub fn context(action: &str) -> String {
         text.push_str(
             ", Items list focused (over a viewport: deletes the selected points, edges or polygons with the points left unused, or the items)",
         );
-    } else if input::items_list_command(action).is_some() {
-        text.push_str(
-            ", pointer over the Items list (or the list focused); wins over the same key there",
-        );
     } else if action == "Drop Cube" {
         text = "While the Cube tool is active".into();
     }
@@ -335,7 +368,19 @@ pub fn visible(state: &State, action: &str, binding: &str) -> bool {
     action.to_lowercase().contains(&query) || binding.to_lowercase() == query
 }
 
-fn shortcut_button(text: RichText, recording: bool, width: f32) -> egui::Button<'static> {
+/// How a row's key is marked: it blocks Save, or it clashes (the other
+/// commands).
+#[derive(Clone, Copy)]
+struct RowMarks<'a> {
+    problem: bool,
+    warning: Option<&'a Vec<String>>,
+}
+
+pub(crate) fn shortcut_button(
+    text: RichText,
+    recording: bool,
+    width: f32,
+) -> egui::Button<'static> {
     let button = egui::Button::new(text).min_size(vec2(width, 0.));
     if recording {
         button.fill(theme::orange())
@@ -361,6 +406,11 @@ impl Operandi {
                             self.input_map_ui.only_assigned = false;
                         }
                         Recording::Action(action) => self.assign(&action, chord),
+                        Recording::NewKey => {
+                            if let Some(adding) = &mut self.input_map_ui.adding {
+                                adding.chord = chord;
+                            }
+                        }
                     }
                 }
                 None => {}
@@ -374,6 +424,7 @@ impl Operandi {
         }
         let shown = self.input_map_shown();
         let problems = problems(&shown);
+        let warnings = warnings(&shown, &self.input_map_ui.extra_keys_draft);
         // Save needs both maps clean, whichever one shows.
         let other_problems = match self.input_map_ui.scope {
             Scope::Global => problems_in_layout(
@@ -381,8 +432,8 @@ impl Operandi {
                 &self.input_map_ui.layout_keys_draft,
             ),
             Scope::Layout => self::problems(&self.input_map_ui.bindings_draft)
-                .keys()
-                .filter(|a| !problems.contains_key(*a))
+                .iter()
+                .filter(|a| !problems.contains(*a))
                 .count(),
         };
         let defaults = input::default_bindings();
@@ -398,12 +449,13 @@ impl Operandi {
             let width = ui.available_width();
             ui.allocate_ui(vec2(width, NOTICE_HEIGHT), |ui| {
                 ui.set_min_size(vec2(width, NOTICE_HEIGHT));
-                if !self.input_map_clash(ui) {
+                if !self.input_map_new_key_form(ui) && !self.input_map_clash(ui) {
                     let hint = match self.input_map_ui.scope {
                         Scope::Global => {
-                            "Click a shortcut, then press the keys you want (Esc cancels). \
-                             Actions that never apply at the same time can share a key, \
-                             like B for Bevel in Polygons and Edge Bevel in Edges."
+                            "Click a shortcut, then press the keys you want (Esc cancels); \
+                             + adds another key with its own panel and modes. Actions that \
+                             never apply at the same time share keys (B is Bevel in Polygons, \
+                             Edge Bevel in Edges), and a panel's key wins over a global one."
                                 .to_owned()
                         }
                         Scope::Layout => format!(
@@ -415,7 +467,7 @@ impl Operandi {
                     ui.label(RichText::new(hint).color(theme::weak_text()));
                 }
             });
-            self.input_map_rows(ui, &shown, &defaults, &problems);
+            self.input_map_rows(ui, &shown, &defaults, &problems, &warnings);
             ui.separator();
             egui::CollapsingHeader::new("Advanced")
                 .id_salt("input-map-advanced")
@@ -438,16 +490,28 @@ impl Operandi {
         }
     }
 
-    /// The Input Map's list: a row per action the filters let through.
+    /// The Input Map's list: a row per action the filters let through,
+    /// each followed by its extra keys.
     fn input_map_rows(
         &mut self,
         ui: &mut egui::Ui,
         shown: &BTreeMap<String, String>,
         defaults: &BTreeMap<String, String>,
-        problems: &BTreeMap<String, Vec<String>>,
+        problems: &BTreeSet<String>,
+        warnings: &BTreeMap<String, Vec<String>>,
     ) {
         let state = &self.input_map_ui;
         let only_layout = state.scope == Scope::Layout && state.only_layout;
+        let global = state.scope == Scope::Global;
+        // A row shows when its own key or one of its extra keys matches.
+        let extra_chords = |name: &str| -> Vec<&str> {
+            state
+                .extra_keys_draft
+                .iter()
+                .filter(|b| global && b.command == name)
+                .map(|b| b.chord.as_str())
+                .collect()
+        };
         // UIC-311: every pie can be bound, a user's own too; its row is
         // the line that opens it, named "Pie: <name>".
         let all = self.input_map_actions();
@@ -456,6 +520,9 @@ impl Operandi {
             .filter(|name| {
                 let binding = shown.get(*name).map_or("", String::as_str);
                 (visible(state, name, binding)
+                    || extra_chords(name)
+                        .into_iter()
+                        .any(|chord| visible(state, name, chord))
                     || (crate::pie_menu::is_pie(name)
                         && visible(state, &self.action_label(name), binding)))
                     && (!only_layout || self.input_map_ui.layout_keys_draft.contains_key(*name))
@@ -491,8 +558,15 @@ impl Operandi {
                         ui.label("");
                         ui.end_row();
                         for name in &rows {
-                            self.input_map_row(ui, name, shown, defaults, problems);
+                            let marks = RowMarks {
+                                problem: problems.contains(name),
+                                warning: warnings.get(name),
+                            };
+                            self.input_map_row(ui, name, shown, defaults, marks);
                             ui.end_row();
+                            if global {
+                                self.input_map_extra_rows(ui, name);
+                            }
                         }
                     });
                 if rows.is_empty() {
@@ -507,7 +581,7 @@ impl Operandi {
         &mut self,
         ui: &mut egui::Ui,
         defaults: &BTreeMap<String, String>,
-        problems: &BTreeMap<String, Vec<String>>,
+        problems: &BTreeSet<String>,
         other_problems: usize,
         was_recording: bool,
     ) -> bool {
@@ -515,14 +589,18 @@ impl Operandi {
         let mut close = false;
         ui.horizontal(|ui| {
             if self.input_map_ui.scope == Scope::Global {
-                let changed = &self.input_map_ui.bindings_draft != defaults;
+                let default_extras = crate::input_devices::keymap::default_extra_keys();
+                let changed = &self.input_map_ui.bindings_draft != defaults
+                    || self.input_map_ui.extra_keys_draft != default_extras;
                 if ui
                     .gated(crate::unavailable::unless(changed, "Every shortcut is already the default"), egui::Button::new("Reset All to Defaults"))
-                    .on_hover_text("Puts every global shortcut back to the factory map. Layouts' own keys stay. Nothing is saved until Save Input Map.")
+                    .on_hover_text("Puts every global shortcut and extra key back to the factory map. Layouts' own keys stay. Nothing is saved until Save Input Map.")
                     .clicked()
                 {
                     self.input_map_ui.bindings_draft = defaults.clone();
+                    self.input_map_ui.extra_keys_draft = default_extras;
                     self.input_map_ui.clash = None;
+                    self.input_map_ui.adding = None;
                     self.status = "All shortcuts reset to defaults (not saved yet)".into();
                 }
             }
@@ -547,14 +625,14 @@ impl Operandi {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let other = match self.input_map_ui.scope {
-                    Scope::Global => format!("Fix the shortcuts marked in red under This layout ({layout_name}) first."),
-                    Scope::Layout => "Fix the shortcuts marked in red under Global first.".to_owned(),
+                    Scope::Global => format!("Press new keys for the shortcuts marked in red under This layout ({layout_name}) first."),
+                    Scope::Layout => "Press new keys for the shortcuts marked in red under Global first.".to_owned(),
                 };
                 let save = ui.gated(
                     if problems.is_empty() {
                         crate::unavailable::unless(other_problems == 0, &other)
                     } else {
-                        crate::unavailable::unless(false, "Fix the shortcuts marked in red first.")
+                        crate::unavailable::unless(false, "Press new keys for the shortcuts marked in red first.")
                     },
                     egui::Button::new("Save Input Map"),
                 );
@@ -606,6 +684,7 @@ impl Operandi {
             if self.input_map_ui.scope != before {
                 self.input_map_ui.recording = None;
                 self.input_map_ui.clash = None;
+                self.input_map_ui.adding = None;
             }
             if self.input_map_ui.scope == Scope::Layout {
                 ui.checkbox(
@@ -659,15 +738,17 @@ impl Operandi {
         });
     }
 
-    /// The clash banner; false when there's nothing to show.
+    /// The clash warning after an assignment (IM-35): both keys stay
+    /// unless the user removes one; false when there's nothing to show.
     fn input_map_clash(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(clash) = self.input_map_ui.clash.clone() else {
             return false;
         };
         // The banner goes away once the clash is resolved some other way.
         let shown = self.input_map_shown();
+        let key = Binding::row(&clash.action, &clash.chord);
         if shown.get(&clash.action) != Some(&clash.chord)
-            || clashes(&shown, &clash.action, &clash.chord).is_empty()
+            || clashes_with(&shown, &self.input_map_ui.extra_keys_draft, &key).is_empty()
         {
             self.input_map_ui.clash = None;
             return false;
@@ -676,11 +757,12 @@ impl Operandi {
         let others: Vec<String> = clash.others.iter().map(|o| self.action_label(o)).collect();
         let action = self.action_label(&clash.action);
         egui::Frame::group(ui.style())
-            .stroke(egui::Stroke::new(1.0_f32, theme::error()))
+            .stroke(egui::Stroke::new(1.0_f32, theme::orange()))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(format!(
-                    "{} is already used by {}, which can apply at the same time as {}.",
+                    "{} already does {} wherever {} works. Both are kept; where both \
+                     apply, your own key runs instead of a factory one.",
                     input::display_chord(&clash.chord),
                     others.join(", "),
                     action
@@ -699,6 +781,13 @@ impl Operandi {
                         self.input_map_ui.clash = None;
                         self.status =
                             format!("{} now runs {}", input::display_chord(&clash.chord), action);
+                    }
+                    if ui
+                        .button("Keep Both")
+                        .on_hover_text("Close this warning; the row stays marked")
+                        .clicked()
+                    {
+                        self.input_map_ui.clash = None;
                     }
                     if ui
                         .button(format!("Undo (keep {} as it was)", action))
@@ -727,7 +816,7 @@ impl Operandi {
         name: &str,
         shown: &BTreeMap<String, String>,
         defaults: &BTreeMap<String, String>,
-        problems: &BTreeMap<String, Vec<String>>,
+        marks: RowMarks<'_>,
     ) {
         let scope = self.input_map_ui.scope;
         let binding = shown.get(name).cloned().unwrap_or_default();
@@ -791,43 +880,7 @@ impl Operandi {
                 .small()
                 .color(theme::weak_text()),
         );
-        let recording =
-            self.input_map_ui.recording.as_ref() == Some(&Recording::Action(name.to_owned()));
-        let problem = problems.get(name);
-        let text = if recording {
-            RichText::new("Press keys…").color(theme::on_orange())
-        } else if binding.is_empty() {
-            RichText::new("—").color(theme::weak_text())
-        } else if problem.is_some() {
-            RichText::new(input::display_chord(&binding)).color(theme::error())
-        } else {
-            RichText::new(input::display_chord(&binding))
-        };
-        let mut button = ui.add(shortcut_button(text, recording, 130.));
-        button = match problem {
-            Some(others) if others.is_empty() => {
-                button.on_hover_text("Not a key Operandi understands; press a new one")
-            }
-            Some(others) => button.on_hover_text(format!(
-                "Also used by {} at the same time",
-                others.join(", ")
-            )),
-            None if recording => button.on_hover_text("Press the keys; Esc cancels"),
-            None => {
-                let shared = shared(shown, name, &binding);
-                if shared.is_empty() {
-                    button.on_hover_text("Click, then press the new shortcut")
-                } else {
-                    button.on_hover_text(format!(
-                        "Click, then press the new shortcut.\nAlso used (in other contexts) by {}",
-                        shared.join(", ")
-                    ))
-                }
-            }
-        };
-        if button.clicked() {
-            self.input_map_ui.recording = (!recording).then(|| Recording::Action(name.to_owned()));
-        }
+        self.input_map_shortcut_button(ui, name, &binding, shown, marks);
         ui.horizontal(|ui| {
             if ui
                 .gated(
@@ -858,6 +911,7 @@ impl Operandi {
                     {
                         self.assign(name, default.clone());
                     }
+                    self.input_map_add_key_button(ui, name);
                 }
                 Scope::Layout => {
                     if ui
@@ -881,6 +935,55 @@ impl Operandi {
         });
     }
 
+    /// A row's shortcut: click it, then press the new keys.
+    fn input_map_shortcut_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        binding: &str,
+        shown: &BTreeMap<String, String>,
+        marks: RowMarks<'_>,
+    ) {
+        let recording =
+            self.input_map_ui.recording.as_ref() == Some(&Recording::Action(name.to_owned()));
+        let text = if recording {
+            RichText::new("Press keys…").color(theme::on_orange())
+        } else if binding.is_empty() {
+            RichText::new("—").color(theme::weak_text())
+        } else if marks.problem {
+            RichText::new(input::display_chord(binding)).color(theme::error())
+        } else if marks.warning.is_some() {
+            RichText::new(format!("⚠ {}", input::display_chord(binding))).color(theme::orange())
+        } else {
+            RichText::new(input::display_chord(binding))
+        };
+        let mut button = ui.add(shortcut_button(text, recording, 130.));
+        button = match (marks.problem, marks.warning) {
+            (true, _) => button.on_hover_text(
+                "Not a key Operandi can use here (unreadable, or kept for the File menu); press a new one",
+            ),
+            (false, Some(others)) => button.on_hover_text(format!(
+                "Also does {} at the same time. Both are kept; your own key runs instead of a factory one.",
+                others.join(", ")
+            )),
+            (false, None) if recording => button.on_hover_text("Press the keys; Esc cancels"),
+            (false, None) => {
+                let shared = shared(shown, name, binding);
+                if shared.is_empty() {
+                    button.on_hover_text("Click, then press the new shortcut")
+                } else {
+                    button.on_hover_text(format!(
+                        "Click, then press the new shortcut.\nAlso used (in other contexts) by {}",
+                        shared.join(", ")
+                    ))
+                }
+            }
+        };
+        if button.clicked() {
+            self.input_map_ui.recording = (!recording).then(|| Recording::Action(name.to_owned()));
+        }
+    }
+
     /// Every row the Input Map lists: the factory actions, then any pie
     /// they don't already open (a user's pies, UIC-311).
     pub(crate) fn input_map_actions(&self) -> Vec<String> {
@@ -900,8 +1003,9 @@ impl Operandi {
     /// Open the Input Map on the saved maps: the global one and the
     /// current layout's keys.
     pub(crate) fn open_input_map(&mut self) {
-        self.input_map_ui.bindings_draft = self.global_bindings.clone();
+        self.input_map_ui.bindings_draft = self.global_keys.actions.clone();
         self.input_map_ui.layout_keys_draft = self.current_layout_keys();
+        self.input_map_ui.extra_keys_draft = self.global_keys.extras.clone();
         self.show_bindings = true;
     }
 
@@ -956,7 +1060,11 @@ impl Operandi {
             previous = Some(previous.unwrap_or_default());
         }
         let shown = self.input_map_shown();
-        let others = clashes(&shown, action, &chord);
+        let extras = match scope {
+            Scope::Global => self.input_map_ui.extra_keys_draft.as_slice(),
+            Scope::Layout => &[],
+        };
+        let others = clashes_with(&shown, extras, &Binding::row(action, &chord));
         self.input_map_ui.clash = (!others.is_empty()).then(|| Clash {
             action: action.to_owned(),
             chord: chord.clone(),
@@ -997,29 +1105,33 @@ impl Operandi {
     /// Write the drafts (the input map file and the current layout's keys)
     /// and make them live.
     pub(crate) fn save_input_map(&mut self) {
-        // Chords must be unique unless their actions never share a context,
-        // globally and with this layout's keys on top.
-        if !input::bindings_valid(&self.input_map_ui.bindings_draft)
+        // Every chord must be one Operandi reads, globally and with this
+        // layout's keys on top. Clashes are allowed (IM-35).
+        if !input::chords_valid(&self.input_map_ui.bindings_draft)
             || problems_in_layout(
                 &self.input_map_ui.bindings_draft,
                 &self.input_map_ui.layout_keys_draft,
             ) > 0
         {
-            self.status = "Use valid unique chords; only supported keypad digit/decimal chords may be assigned".into();
+            self.status =
+                "Some keys can't be used; press new ones for the keys marked in red".into();
             return;
         }
         let path = self.environment.paths().input_map();
         let temp = path.with_extension("json.tmp");
         // Only what differs from the factory keys (G4, keymap_file.rs).
-        let result = crate::input_devices::keymap_file::to_json(&self.input_map_ui.bindings_draft)
-            .and_then(|b| {
-                std::fs::write(&temp, b)
-                    .and_then(|()| std::fs::rename(&temp, &path))
-                    .map_err(|e| e.to_string())
-            });
+        let keys = crate::input_devices::keymap_file::Keys {
+            actions: self.input_map_ui.bindings_draft.clone(),
+            extras: self.input_map_ui.extra_keys_draft.clone(),
+        };
+        let result = crate::input_devices::keymap_file::to_json(&keys).and_then(|b| {
+            std::fs::write(&temp, b)
+                .and_then(|()| std::fs::rename(&temp, &path))
+                .map_err(|e| e.to_string())
+        });
         match result {
             Ok(()) => {
-                self.global_bindings = self.input_map_ui.bindings_draft.clone();
+                self.global_keys = keys;
                 let layout = self.layouts.current.clone();
                 if let Err(e) =
                     self.set_layout_keys(&layout, self.input_map_ui.layout_keys_draft.clone())
@@ -1145,8 +1257,10 @@ mod tests {
         let mut map = input::default_bindings();
         map.insert("Move".into(), "R".into());
         assert_eq!(clashes(&map, "Move", "R"), vec!["Scale".to_owned()]);
-        let problems = problems(&map);
-        assert!(problems.contains_key("Move") && problems.contains_key("Scale"));
+        // A clash is a warning, not a problem that blocks Save (IM-35).
+        assert!(problems(&map).is_empty());
+        let warnings = warnings(&map, &[]);
+        assert!(warnings.contains_key("Move") && warnings.contains_key("Scale"));
         // Numpad1 (Top View) and 1 (Vertices) are different keys.
         assert!(clashes(&map, "Top View", "Numpad1").is_empty());
         // A view key on 1 doesn't clash with Vertices' 1: over a view the
@@ -1255,7 +1369,7 @@ mod window_tests {
             a.input_map_ui.clash.as_ref().map(|c| c.others.clone()),
             Some(vec!["Scale".to_owned()])
         );
-        assert!(!problems(&a.input_map_ui.bindings_draft).is_empty());
+        assert!(!warnings(&a.input_map_ui.bindings_draft, &[]).is_empty());
         click(&mut a, &ctx, "Remove it from Scale");
         assert_eq!(a.input_map_ui.bindings_draft["Scale"], "");
         assert!(a.input_map_ui.clash.is_none());

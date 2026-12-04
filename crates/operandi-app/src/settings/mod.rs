@@ -11,6 +11,9 @@ pub(crate) mod history_limit_more_tests;
 #[cfg(test)]
 pub(crate) mod history_limit_tests;
 pub(crate) mod input_map_editor;
+pub(crate) mod input_map_extra_keys;
+#[cfg(test)]
+pub(crate) mod input_map_extra_keys_tests;
 pub(crate) mod mesh_items_preferences;
 pub(crate) mod navigation_preferences;
 pub(crate) mod preferences;

@@ -290,15 +290,17 @@ fn every_parser_name_is_in_the_registry() {
     // The Input Map: every action is a command, except the Image Viewer's
     // keys, which only that window handles, and the Mini Properties key,
     // which the app runs as `attr.formPopover` at the pointer (UIC-66).
-    // An Items list key runs the command after its prefix.
     names.extend(
         input::ACTIONS
             .iter()
             .map(|(a, _)| a.to_string())
-            .filter_map(|a| {
-                (!a.starts_with("Image Viewer:") && a != mini_properties::ACTION)
-                    .then(|| input::items_list_command(&a).unwrap_or(&a).to_owned())
-            }),
+            .filter(|a| !a.starts_with("Image Viewer:") && a != mini_properties::ACTION),
+    );
+    // Extra keys run commands too.
+    names.extend(
+        crate::input_devices::keymap::default_extra_keys()
+            .into_iter()
+            .map(|b| b.command),
     );
     let missing: BTreeSet<String> = names
         .iter()

@@ -1075,11 +1075,12 @@ struct Operandi {
     fold_serial: u64,
     recovery_warning: Option<String>,
     journal_blocked: bool,
-    /// The keys that fire in the current layout: `global_bindings` with
+    /// The keys that fire in the current layout: `global_keys.actions` with
     /// the layout's own keys on top (layout_keys.rs, LAY-20).
     bindings: BTreeMap<String, String>,
-    /// The global input map, as saved in input-map.json.
-    global_bindings: BTreeMap<String, String>,
+    /// The global input map, as saved in input-map.json: a key per
+    /// action, and extra keys (IM-32) such as the Items list's L.
+    global_keys: crate::input_devices::keymap_file::Keys,
     /// The layout keys `bindings` was last built with.
     layout_keys_applied: BTreeMap<String, String>,
     show_bindings: bool,
@@ -1304,7 +1305,7 @@ impl Operandi {
                 )
             })
             .unwrap_or_else(|| "GPU unavailable".into());
-        let bindings = input::load_bindings(&environment.paths().input_map());
+        let keys = input::load_keys(&environment.paths().input_map());
         let mut app = Self::with_environment(environment);
         app.click_to_start = true;
         app.native_panels = true;
@@ -1312,8 +1313,8 @@ impl Operandi {
         app.crash_prompt =
             bug_report::CrashPrompt::at_launch(&app.environment.paths().crashes(), &gpu);
         app.gpu = gpu;
-        app.global_bindings = bindings.clone();
-        app.bindings = bindings;
+        app.bindings = keys.actions.clone();
+        app.global_keys = keys;
         app.viewport_gpu = cc.wgpu_render_state.clone().map(gpu::ViewportGpu::new);
         if mcp::on_at_launch() {
             app.set_mcp(&cc.egui_ctx, true);
@@ -1846,7 +1847,7 @@ impl Operandi {
             recovery_warning: None,
             journal_blocked: false,
             bindings: input::default_bindings(),
-            global_bindings: input::default_bindings(),
+            global_keys: crate::input_devices::keymap_file::Keys::factory(),
             layout_keys_applied: BTreeMap::new(),
             show_bindings: false,
             input_map_ui: Default::default(),

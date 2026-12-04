@@ -10,7 +10,7 @@
 //! layout: the global map with the layout's keys on top ([`layered`]).
 //! Every key hint (button and menu shortcuts, toolbox `{binding}`
 //! placeholders, pie labels) and the shortcut dispatcher read it, so they
-//! all follow a layout switch. `Operandi::global_bindings` is the global
+//! all follow a layout switch. `Operandi::global_keys.actions` is the global
 //! map as saved.
 //!
 //! Lookup order (provisional, LAY-Q55): the selection mode, tool state,
@@ -112,7 +112,7 @@ impl Operandi {
     /// top. Called whenever either changes.
     pub(crate) fn refresh_bindings(&mut self) {
         let keys = self.current_layout_keys();
-        self.bindings = layered(&self.global_bindings, &keys);
+        self.bindings = layered(&self.global_keys.actions, &keys);
         self.layout_keys_applied = keys;
     }
 
@@ -220,23 +220,24 @@ impl Operandi {
                 keys.remove(action);
             }
         }
-        let clashes = crate::input_map_editor::problems(&layered(&self.global_bindings, &keys));
-        if let Some(others) = clashes.get(action).filter(|o| !o.is_empty()) {
-            return Err(format!(
-                "{} is already {}'s key in the {layout} layout",
-                chord
-                    .as_deref()
-                    .map(input::display_chord)
-                    .unwrap_or_default(),
-                others.join(", ")
-            ));
-        }
+        // A clash is kept, with a warning (IM-35, Jason 2026-12-04).
+        let shown = layered(&self.global_keys.actions, &keys);
+        let others = match chord.as_deref() {
+            Some(c) => crate::input_map_editor::clashes(&shown, action, c),
+            None => vec![],
+        };
         self.set_layout_keys(layout, keys)?;
         self.status = match chord {
             None => format!("{action} uses the global key in {layout}"),
             Some(c) if c.is_empty() => format!("{action} has no key in {layout}"),
             Some(c) => format!("{action}: {} in {layout}", input::display_chord(&c)),
         };
+        if !others.is_empty() {
+            self.status.push_str(&format!(
+                " (also {}'s key there; both are kept)",
+                others.join(", ")
+            ));
+        }
         Ok(())
     }
 

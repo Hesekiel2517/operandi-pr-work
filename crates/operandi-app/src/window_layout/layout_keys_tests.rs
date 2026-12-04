@@ -257,7 +257,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     assert_eq!(a.status, "Input map saved");
     assert_eq!(a.bindings["Move"], "R");
     assert_eq!(a.bindings["Scale"], "");
-    assert_eq!(a.global_bindings["Move"], "W");
+    assert_eq!(a.global_keys.actions["Move"], "W");
     // The global scope changes the global map for every layout.
     a.open_input_map();
     assert_eq!(a.input_map_ui.layout_keys_draft, keys(&[("Move", "R")]));
@@ -284,7 +284,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
 }
 
 #[test]
-fn set_key_refuses_unknown_actions_bad_keys_and_layout_clashes() {
+fn set_key_refuses_unknown_actions_and_bad_keys_and_warns_on_clashes() {
     let root = data_root();
     let (mut a, _ctx) = app(&root);
     a.execute("operandi.layout.setKey action:{No Such Thing} key:Q");
@@ -292,9 +292,10 @@ fn set_key_refuses_unknown_actions_bad_keys_and_layout_clashes() {
     a.execute("operandi.layout.setKey action:Move key:Ctrl+Nope");
     assert!(a.status.contains("isn't a key"), "{}", a.status);
     a.execute("operandi.layout.setKey action:Move key:R");
+    // A clash is kept with a warning (Jason 2026-12-04, IM-35).
     a.execute("operandi.layout.setKey action:Rotate key:R");
-    assert!(a.status.contains("already Move's key"), "{}", a.status);
-    assert_eq!(a.bindings["Rotate"], "E");
+    assert!(a.status.contains("also Move's key"), "{}", a.status);
+    assert_eq!(a.bindings["Rotate"], "R");
     a.execute("operandi.layout.setKey action:Move key:R layout:Nowhere");
     assert!(a.status.contains("No layout named Nowhere"), "{}", a.status);
 }

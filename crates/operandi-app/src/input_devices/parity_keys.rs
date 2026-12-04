@@ -42,8 +42,6 @@ const ADDED: &[&str] = &[
     "Parent",
     "Unparent",
     "Add Locator",
-    // #504 follow-up: the Items list's own L.
-    "Items List: Add Locator",
     "Select Item Channels",
     "Select Animated Items",
     "Smaller Handles",

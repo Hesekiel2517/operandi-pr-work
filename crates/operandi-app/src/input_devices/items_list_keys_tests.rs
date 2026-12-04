@@ -7,7 +7,6 @@ use crate::tests::{box_app, draw, key};
 use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
-const ITEMS_LIST_L: &str = "Items List: Add Locator";
 
 /// An app and context after a couple of frames, so the panels have rects.
 fn drawn_app(mode: Mode) -> (Operandi, Context) {
@@ -92,14 +91,17 @@ fn a_focused_items_list_takes_l_with_the_pointer_off_the_views() {
 
 #[test]
 fn the_panel_key_never_clashes_with_app_wide_keys() {
-    assert_eq!(input::default_bindings()[ITEMS_LIST_L], "L");
-    assert_eq!(input::items_list_command(ITEMS_LIST_L), Some("Add Locator"));
-    assert_eq!(input::items_list_command("Add Locator"), None);
-    for other in ["Loop", "Add Locator"] {
-        assert!(!input::keys_clash(ITEMS_LIST_L, other), "{other}");
-    }
-    assert!(input::bindings_valid(&input::default_bindings()));
+    use crate::input_devices::keymap::{Panel, default_extra_keys};
+    let extras = default_extra_keys();
+    let l = extras
+        .iter()
+        .find(|b| b.chord == "L" && b.scope.panel == Panel::ItemsList)
+        .expect("the factory's Items list L");
+    assert_eq!(l.command, "Add Locator");
+    let rows = input::default_bindings();
+    assert!(crate::input_map_editor::clashes_with(&rows, &extras, l).is_empty());
+    assert!(crate::input_map_editor::warnings(&rows, &extras).is_empty());
     // The Input Map says where it works.
-    let context = crate::input_map_editor::context(ITEMS_LIST_L);
-    assert!(context.contains("Items list"), "{context}");
+    let words = crate::settings::input_map_extra_keys::scope_words(&l.scope);
+    assert_eq!(words, "Over the Items list · any mode · no active tool");
 }

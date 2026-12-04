@@ -16,6 +16,7 @@
     - [Shader Tree](panels/shader-tree.md)
     - [Vertex Maps](panels/vertex-maps.md)
     - [Preferences](panels/preferences.md)
+    - [The Input Map](interface/input-map.md)
     - [Pie menus](interface/pie-menus.md)
     - [Viewport zones](interface/windows-pie.md)
     - [Menus](menus/index.md)

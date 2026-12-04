@@ -46,6 +46,8 @@ pub struct When(pub u8);
 impl When {
     /// Every mode, with or without a tool.
     pub const ALL: Self = Self(0xff);
+    /// Every mode, no tool active (the even bits).
+    pub const IDLE: Self = Self(0x55);
 
     fn bit(mode: Mode, live: bool) -> u8 {
         let index = MODES.iter().position(|m| *m == mode).unwrap_or(0);
@@ -65,6 +67,21 @@ impl When {
                 if input::available(action, mode, live) {
                     bits |= Self::bit(mode, live);
                 }
+            }
+        }
+        Self(bits)
+    }
+
+    /// The modes switched on in `modes` (in [`MODES`] order), with no
+    /// tool (`idle`) and/or with one (`live`).
+    pub fn from_parts(modes: [bool; 4], idle: bool, live: bool) -> Self {
+        let mut bits = 0;
+        for (mode, on) in MODES.into_iter().zip(modes) {
+            if on && idle {
+                bits |= Self::bit(mode, false);
+            }
+            if on && live {
+                bits |= Self::bit(mode, true);
             }
         }
         Self(bits)
@@ -119,8 +136,6 @@ impl Scope {
     pub fn of_action(action: &str) -> Self {
         let panel = if crate::image_viewer_ui::is_viewer_action(action) {
             Panel::RenderWindow
-        } else if input::items_list_command(action).is_some() {
-            Panel::ItemsList
         } else if action.ends_with(" View")
             || action == "Drop Selection"
             || (crate::viewport_buttons::pointer_view_action(action)
@@ -210,6 +225,16 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// The key an Input Map row stands for: its action's command, with
+    /// the action's default scope.
+    pub fn row(action: &str, chord: &str) -> Self {
+        Self {
+            chord: chord.to_owned(),
+            command: action.to_owned(),
+            scope: Scope::of_action(action),
+        }
+    }
+
     /// Whether this binding's chord is the pressed key.
     pub fn matches(&self, key: eframe::egui::Key, modifiers: eframe::egui::Modifiers) -> bool {
         input::matches_chord(&self.chord, key, modifiers)
@@ -224,21 +249,20 @@ pub struct KeyMap {
 
 impl KeyMap {
     /// The keys of an action -> chord map (the Input Map's rows), each
-    /// with its action's default scope. An "Items List: <command>" row is
-    /// a key for `<command>` over the Items list.
-    pub fn from_actions(actions: &std::collections::BTreeMap<String, String>) -> Self {
+    /// with its action's default scope, then the extra keys (IM-32).
+    pub fn new(actions: &std::collections::BTreeMap<String, String>, extras: &[Binding]) -> Self {
         let bindings = actions
             .iter()
             .filter(|(_, chord)| !chord.is_empty())
-            .map(|(action, chord)| Binding {
-                chord: chord.clone(),
-                command: input::items_list_command(action)
-                    .unwrap_or(action)
-                    .to_owned(),
-                scope: Scope::of_action(action),
-            })
+            .map(|(action, chord)| Binding::row(action, chord))
+            .chain(extras.iter().filter(|b| !b.chord.is_empty()).cloned())
             .collect();
         Self { bindings }
+    }
+
+    /// The factory map: the factory rows and extra keys.
+    pub fn factory() -> Self {
+        Self::new(&input::default_bindings(), &default_extra_keys())
     }
 
     /// The bindings that win for one key press (IM-22): of those `fires`
@@ -250,4 +274,24 @@ impl KeyMap {
         hits.retain(|b| Some(b.scope.specificity()) == best);
         hits
     }
+}
+
+/// The factory's extra keys: keys beyond each command's own row (IM-32),
+/// usually panel keys (IM-24).
+pub fn default_extra_keys() -> Vec<Binding> {
+    vec![
+        // Over the Items list, L adds a locator in every selection mode,
+        // wherever L does something else over the views (#504, Jason
+        // 2026-12-04; IM-24). Not while a tool is active: the Add
+        // Locator row isn't either.
+        Binding {
+            chord: "L".into(),
+            command: "Add Locator".into(),
+            scope: Scope {
+                panel: Panel::ItemsList,
+                when: When::IDLE,
+                ..Scope::default()
+            },
+        },
+    ]
 }
