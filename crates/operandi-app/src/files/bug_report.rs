@@ -266,23 +266,9 @@ fn push_lines(text: &mut String, lines: &[String]) {
 
 // ---------------------------------------------------------------- open / reveal
 
-/// Opens `url` in the default browser.
+/// Opens `url` in the default browser (system_open.rs).
 pub fn open_url(url: &str) -> std::io::Result<()> {
-    let mut command = if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("open");
-        c.arg(url);
-        c
-    } else if cfg!(target_os = "windows") {
-        // `start` treats its first quoted argument as a window title.
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", ""]).arg(url);
-        c
-    } else {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    command.spawn().map(|_| ())
+    crate::system_open::open(std::ffi::OsStr::new(url))
 }
 
 /// Shows `path` selected in Finder (Explorer / the file manager elsewhere).
