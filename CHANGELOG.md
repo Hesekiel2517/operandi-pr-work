@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Panel keys: with the pointer over the Items list, L adds a Locator in
+  any selection mode. Over the 3D view L keeps its job (Loop in Vertex,
+  Edge and Polygon mode). It's its own Input Map entry, Items List: Add
+  Locator.
 - UV views stay responsive on big meshes: the UV map is worked out once
   per edit and drawn by the graphics card, so a 486k-quad map redraws in
   a few milliseconds instead of seconds, and the Overlap overlay on

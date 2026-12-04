@@ -293,6 +293,10 @@ pub fn context(action: &str) -> String {
         text.push_str(
             ", Items list focused (over a viewport: deletes the selected points, edges or polygons with the points left unused, or the items)",
         );
+    } else if input::items_list_command(action).is_some() {
+        text.push_str(
+            ", pointer over the Items list (or the list focused); wins over the same key there",
+        );
     } else if action == "Drop Cube" {
         text = "While the Cube tool is active".into();
     }
