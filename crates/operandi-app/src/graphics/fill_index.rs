@@ -103,10 +103,12 @@ impl FillIndexer {
     /// plain triangles (`into_plain`).
     pub fn finish(mut self) -> Result<Indexed, Box<Self>> {
         let corners = self.indices.len() + self.rest.len();
-        if corners == 0
+        let refused = corners == 0
             || !self.rest.is_empty()
-            || self.distinct.len() as f64 > corners as f64 * INDEXED_SHARE
-        {
+            || self.distinct.len() as f64 > corners as f64 * INDEXED_SHARE;
+        #[cfg(test)]
+        tally::add(refused as usize, corners, self.distinct.len());
+        if refused {
             return Err(Box::new(self));
         }
         self.close_piece();
@@ -134,8 +136,31 @@ impl FillIndexer {
 /// A fill corner's position, hashed for the index's table.
 fn corner_hash(v: &WorldVertex) -> u32 {
     let [x, y, z] = v.position.map(f32::to_bits);
-    (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
-        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7)
+    let h = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
+        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
+    // Mixed down into the low bits, which pick the slot: without this a
+    // small table's slot came almost from x alone, so a grid's corners
+    // one row apart pushed one another out and half were stored twice.
+    let h = (h ^ (h >> 16)).wrapping_mul(0x85EB_CA6B);
+    h ^ (h >> 13)
+}
+
+/// What indexing did so far, for the big-scene probe: fills, their
+/// corners and the distinct ones, for fills kept indexed (`[0]`), fills
+/// left plain because too few corners repeat (`[1]`) and fills never
+/// tried (`[2]`: a mesh being edited).
+#[cfg(test)]
+pub(crate) mod tally {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static COUNTS: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
+    pub fn add(kind: usize, corners: usize, distinct: usize) {
+        for (count, more) in COUNTS[kind].iter().zip([1, corners, distinct]) {
+            count.fetch_add(more as u64, Relaxed);
+        }
+    }
+    pub fn read() -> [[u64; 3]; 3] {
+        [0, 1, 2].map(|k| [0, 1, 2].map(|n| COUNTS[k][n].load(Relaxed)))
+    }
 }
 
 #[cfg(test)]

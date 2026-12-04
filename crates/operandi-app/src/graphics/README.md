@@ -49,9 +49,11 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   Smaller items are built at their places. Don't assume an item's cached
   points are world points: go through `ItemGeometry::built` and the
   placement the cache returns.
-- **A big mesh's fill may be indexed.** One nobody is editing stores
-  distinct corners and corner numbers (`ItemGeometry::indices`,
-  `gpu_arena::Store::Indexed`); `fill.len()` is then not its triangle
+- **A fill may be indexed, whatever the mesh's size.** A mesh nobody is
+  editing stores distinct corners and corner numbers
+  (`ItemGeometry::indices`; on the card `gpu_arena::Store::Indexed` for a
+  big mesh, `Store::SharedIndexed` in the shared buffers for a small
+  one); `fill.len()` is then not its triangle
   count (use `fill_corners()`), and it has no per-polygon blocks, so its
   first edit builds it again as plain triangles. A fill past
   `INDEXED_PIECE` corners is indexed in pieces (`index_pieces`), each

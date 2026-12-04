@@ -313,6 +313,11 @@ fn plain_polygons_carry_the_selected_maps_uvs_for_the_checker() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
     a.run(Command::UvMap(UvMapEdit::New(Some("Other".into()))));
+    let shown = |checker| gpu_scene::Tints {
+        checker,
+        ..Default::default()
+    };
+    gpu_scene::set_tints(shown(true));
     // "Other" is empty: every corner has no UV in the selected map.
     let item = a.editor.scene.active().unwrap();
     let none = gpu_scene::checker_uvs_for_tests(item);
@@ -322,6 +327,11 @@ fn plain_polygons_carry_the_selected_maps_uvs_for_the_checker() {
     let some = gpu_scene::checker_uvs_for_tests(item);
     assert!(some.contains(&[0.5, 0.5]));
     assert!(some.iter().all(|uv| *uv != uv_checker::NO_UV));
+    // While no view shows the Checker the corners carry none, so corners
+    // that differ only there are stored once (gpu_scene.rs `Tints`).
+    gpu_scene::set_tints(shown(false));
+    let off = gpu_scene::checker_uvs_for_tests(item);
+    assert!(off.iter().all(|uv| *uv == uv_checker::NO_UV));
 }
 
 #[test]

@@ -119,6 +119,13 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
 pub struct Tints {
     pub weights: Option<String>,
     pub distortion: bool,
+    /// Some view shows the Checker: corners no material program draws
+    /// carry the selected map's UVs for it. Off, they carry none, so
+    /// corners of a mesh whose every polygon has UVs of its own (a CAD
+    /// export) are still the same corner and are stored once
+    /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
+    /// plain fills differed only there (2026-12-04).
+    pub checker: bool,
 }
 
 /// One corner of an edge stroke: the edge's two ends, which end this corner
@@ -358,6 +365,8 @@ pub const INDEXED_PIECE: usize = 2_000_000;
 /// Slots in the table `index_fill` matches corners through (a power of
 /// two, twice a piece's corners, so a piece's corners rarely share one).
 const INDEX_SLOTS: usize = (2 * INDEXED_PIECE).next_power_of_two();
+/// Slots a corner in a fill smaller than that (`index_fill`).
+const SLOTS_PER_CORNER: usize = 4;
 
 impl ItemGeometry {
     /// Corners the fill draws: three a triangle.
@@ -405,7 +414,10 @@ impl ItemGeometry {
         if corners == 0 || !self.indices.is_empty() {
             return;
         }
-        let slots = INDEX_SLOTS.min(corners.next_power_of_two());
+        // Room to spare in a small mesh's table: with a slot a corner, a
+        // 12-by-12 grid's corners pushed one another out and twice as many
+        // as its points were kept.
+        let slots = INDEX_SLOTS.min((corners * SLOTS_PER_CORNER).next_power_of_two());
         let mut index = FillIndexer::new(corners, slots, indexed_piece());
         index.push(&self.fill);
         if let Ok(indexed) = index.finish() {
@@ -3057,6 +3069,8 @@ impl Resident {
         // 47-million-triangle scene took 2 GB more of a 12 GB card than
         // built in turn, 2026-12-04.)
         let patchable = self.indexing.is_none();
+        // (Read here: tests keep the reference drawing per thread.)
+        let index = !patchable && indexes_fills();
         let todo: Vec<(&Item, DMat4, Key, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
@@ -3088,7 +3102,7 @@ impl Resident {
                     smoothing,
                     &key.materials,
                     strokes,
-                    false,
+                    index,
                 );
                 (item.id, (key, matrix, geometry))
             })
@@ -3153,15 +3167,14 @@ impl Resident {
         } else {
             key
         };
-        // A big mesh nobody is editing: its fill by corner numbers. One
-        // being edited (or just edited: `edited` builds it to be patched)
-        // keeps plain triangles.
+        // A mesh nobody is editing: its fill by corner numbers (a small
+        // one's in the shared buffers, gpu_arena.rs `Store::SharedIndexed`).
+        // One being edited (or just edited: `edited` builds it to be
+        // patched) keeps plain triangles.
         let patchable = match self.indexing {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
-        // (Smaller meshes share buffers and draw calls, which take plain
-        // triangles.)
         let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
         // Built ahead on every core (`prebuild`) for this key and place.
         if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
@@ -3182,7 +3195,7 @@ impl Resident {
             inputs.smoothing,
             &key.materials,
             per_stroke(item.mesh.faces.len(), patchable),
-            big && !patchable && !reference_drawing(),
+            !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
@@ -4322,6 +4335,9 @@ struct Source<'a> {
     /// The mesh's selected UV map (UVE-1 section 1): polygons without a
     /// material program carry its UVs for the Checker (UVT-114).
     checker_map: Option<String>,
+    /// Some view shows the Checker (`Tints::checker`): corners carry the
+    /// selected map's UVs for it.
+    checker: bool,
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
@@ -4456,6 +4472,24 @@ thread_local! {
 pub fn set_reference_drawing(on: bool) {
     REFERENCE_DRAWING.with(|c| c.set(on));
 }
+#[cfg(test)]
+thread_local! {
+    /// Tests: keep every fill as plain triangles (`indexes_fills`).
+    static PLAIN_FILLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+pub fn set_plain_fills(on: bool) {
+    PLAIN_FILLS.with(|c| c.set(on));
+}
+/// Whether a mesh nobody is editing stores its fill by corner numbers
+/// (always, in the app).
+fn indexes_fills() -> bool {
+    #[cfg(test)]
+    if PLAIN_FILLS.with(std::cell::Cell::get) {
+        return false;
+    }
+    !reference_drawing()
+}
 /// Whether tests asked for the reference drawing (always false in the app).
 pub fn reference_drawing() -> bool {
     #[cfg(test)]
@@ -4525,6 +4559,7 @@ impl<'a> Source<'a> {
     fn checker_uv(&self, m: &Mesh, f: usize, c: usize) -> [f32; 2] {
         self.checker_map
             .as_deref()
+            .filter(|_| self.checker)
             .and_then(|name| m.uv_maps.get(name))
             .and_then(|rows| rows.get(f))
             .and_then(|r| r.get(c).copied().flatten())
@@ -4619,10 +4654,12 @@ impl<'a> Source<'a> {
             },
             show_locked: show_locked(),
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
+            checker: false,
             weights: None,
             distortion: None,
         };
         let shown = tints();
+        source.checker = shown.checker;
         source.weights = shown
             .weights
             .as_ref()
@@ -5563,6 +5600,10 @@ fn build(
     // (The parallel build indexed its runs as it joined them.)
     if index && !parallel {
         out.index_fill();
+    }
+    #[cfg(test)]
+    if !index {
+        crate::graphics::fill_index::tally::add(2, out.fill.len(), out.fill.len());
     }
     out.shrink();
     out

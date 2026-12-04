@@ -910,12 +910,93 @@ fn a_big_mesh_nobody_edits_stores_its_fill_by_corner_numbers() {
     other.mesh = big_mesh().into();
     let (g, ..) = resident.item_placed(&other, aside(), None, None, &s, false);
     assert!(!g.indices.is_empty());
-    // A small mesh is as before.
+    // A small mesh nobody is editing too (its corners and numbers go
+    // into the shared buffers, gpu_arena.rs `Store::SharedIndexed`)...
     let mut small = source.clone();
     small.id += 9;
-    small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
-    let (g, ..) = resident.item_placed(&small, aside(), None, None, &s, false);
+    small.mesh = wavy_grid(60).into();
+    let plain = fresh(&small);
+    let (g, ..) = resident.item_placed(&small, DMat4::IDENTITY, None, None, &s, false);
+    assert_eq!(g.indices.len(), plain.len());
+    assert!(g.fill.len() < plain.len() / 5, "{} corners", g.fill.len());
+    assert!(g.drawn_fill() == plain);
+    // ...until its first edit, which builds it as plain triangles for
+    // the next to patch.
+    let moved = showing(&small, &nudged(&small.mesh));
+    let (g, _, patch, _) = resident.item_placed(&moved, DMat4::IDENTITY, None, None, &s, true);
+    assert!(patch.is_none() && g.indices.is_empty() && g.fill == fresh(&moved));
+    let again = showing(&moved, &nudged(&moved.mesh));
+    let (_, _, patch, _) = resident.item_placed(&again, DMat4::IDENTITY, None, None, &s, true);
+    assert!(patch.is_some());
+    // The active small mesh in a component mode is plain from the start.
+    small.id += 1;
+    let (g, ..) = resident.item_placed(&small, DMat4::IDENTITY, None, None, &s, false);
+    assert!(!g.indices.is_empty());
+    resident.begin_items(std::iter::empty(), [small.id + 1].into_iter(), true);
+    small.id += 1;
+    let (g, ..) = resident.item_placed(&small, DMat4::IDENTITY, None, None, &s, false);
     assert!(g.indices.is_empty() && !g.fill_ranges.is_empty());
+}
+
+/// A view with a real (headless) card and `count` small meshes side by
+/// side, none selected; `None` without a card.
+fn small_parts(count: usize) -> Option<(Operandi, Context)> {
+    let state = crate::performance_tests::headless_gpu()?;
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = Operandi::empty();
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    for k in 0..count {
+        a.run(Command::NewMesh);
+        let item = a.editor.scene.active_mut().unwrap();
+        item.mesh = if k % 2 == 0 {
+            wavy_grid(40 + k as u32)
+        } else {
+            Mesh::box_mesh(DVec3::ZERO, DVec3::splat(0.4), 1).unwrap()
+        }
+        .into();
+        item.transform.translation = DVec3::new(0.6 * k as f64 - 1.2, 0.1 * k as f64, 0.);
+        item.transform.rotation.y = 0.3 * k as f64;
+    }
+    a.run(Command::Mode(Mode::Item));
+    a.camera.view = crate::camera::View::Perspective;
+    a.frame(false);
+    a.camera.yaw += 0.4;
+    a.camera.pitch -= 0.3;
+    a.editor.scene.select_item(None);
+    Some((a, ctx))
+}
+
+/// Small meshes nobody is editing send each distinct corner once, with
+/// corner numbers, into the shared buffers: far fewer bytes than three
+/// corners a triangle, and the same picture, pixel for pixel (the same
+/// triangles in the same order). A 47-million-triangle model of 1,856
+/// parts sent 4.9 GB of its 5.4 GB fill as small parts' plain triangles
+/// (2026-12-04).
+#[test]
+fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
+    let draw = |plain: bool| {
+        crate::gpu_scene::set_plain_fills(plain);
+        let made = small_parts(5).map(|(mut a, ctx)| {
+            let made = picture(&mut a, &ctx);
+            let [(_, fill), (_, numbers), ..] = a.viewport_gpu.as_ref().unwrap().sent_lists();
+            (made, fill, numbers)
+        });
+        crate::gpu_scene::set_plain_fills(false);
+        made
+    };
+    let (Some((indexed, fill, numbers)), Some((plain, all, none))) = (draw(false), draw(true))
+    else {
+        println!("no graphics device");
+        return;
+    };
+    assert_eq!(none, 0);
+    assert!(
+        numbers > 0 && fill + numbers < all / 2,
+        "{fill} + {numbers} of {all}"
+    );
+    assert_eq!(differing(&indexed, &plain), 0);
+    assert!(plain.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
 
 /// While graphics memory is short (gpu_scene.rs `set_compact_wire`) a mesh
@@ -1098,4 +1179,38 @@ fn items_built_ahead_take_the_lighter_wire_when_memory_is_short() {
     assert!(roomy.strokes.is_empty() && !roomy.edges.is_empty());
     assert!(short.edges.is_empty());
     assert_eq!(short.strokes.len() * 6, roomy.edges.len());
+}
+
+/// A mesh whose every polygon has UVs of its own (a CAD export: no two
+/// polygons share a UV corner) still stores each corner once while no view
+/// shows the Checker, the only reader of those UVs on a mesh no material
+/// program draws. With the Checker on they are different corners.
+#[test]
+fn uvs_nobody_reads_dont_keep_corners_apart() {
+    let mut mesh = wavy_grid(60);
+    let rows = (0..mesh.faces.len())
+        .map(|f| {
+            let at = |c: usize| Some(glam::DVec2::new(f as f64 * 1e-4, c as f64 * 0.1));
+            (0..4).map(at).collect()
+        })
+        .collect();
+    mesh.uv_maps.insert("Texture".into(), rows);
+    let (_, mut item, _) = source_and_instance();
+    item.mesh = mesh.into();
+    let s = SmoothingSettings::default();
+    let corners = |checker: bool| {
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            checker,
+            ..Default::default()
+        });
+        let mut resident = Resident::default();
+        resident.begin_items(std::iter::empty(), std::iter::empty(), false);
+        let (g, ..) = resident.item_placed(&item, DMat4::IDENTITY, None, None, &s, false);
+        crate::gpu_scene::set_tints(Default::default());
+        (g.fill.len(), g.fill_corners())
+    };
+    let (kept, all) = corners(false);
+    assert!(kept < all / 5, "{kept} of {all} corners");
+    let (kept, all) = corners(true);
+    assert!(kept > all / 2, "{kept} of {all} corners");
 }

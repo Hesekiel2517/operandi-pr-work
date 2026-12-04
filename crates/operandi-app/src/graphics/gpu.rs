@@ -913,6 +913,58 @@ impl FadedWire<'_> {
         }
     }
 }
+/// The renderers of item kinds that draw themselves (volumes, splats).
+fn kind_renderers(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    samples: u32,
+) -> Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>> {
+    let targets = crate::item_kinds_gpu::Targets {
+        color: wgpu::TextureFormat::Rgba8Unorm,
+        depth: wgpu::TextureFormat::Depth32Float,
+        samples,
+    };
+    vec![
+        Box::new(crate::volume_gpu::Renderer::new(device, queue, targets)),
+        Box::new(crate::splat_gpu::Renderer::new(device, targets)),
+    ]
+}
+/// `geometry`'s fill on the card: `fill` (its plain triangles' bytes) in
+/// the shared buffers or buffers of its own, or, stored by corner
+/// numbers, its corners and numbers: shared when it is one small piece,
+/// else piece by piece (one copy of a giant mesh's fill at a time).
+fn fill_store(
+    arena: &mut Arena,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    geometry: &crate::gpu_scene::ItemGeometry,
+    fill: &[u8],
+) -> Store {
+    const LABEL: &str = "Operandi resident fill";
+    if geometry.indices.is_empty() {
+        return Store::upload(arena, device, queue, LABEL, fill);
+    }
+    let at = |r: &std::ops::Range<u32>| r.start as usize..r.end as usize;
+    if let [piece] = &geometry.index_pieces[..] {
+        let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
+        let numbers = &geometry.indices[at(&piece.indices)];
+        if let Some(store) = Store::shared_indexed(arena, device, queue, &corners, numbers) {
+            return store;
+        }
+    }
+    Store::indexed(
+        device,
+        LABEL,
+        geometry.index_pieces.iter().map(|piece| {
+            let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
+            let numbers = geometry.indices[at(&piece.indices)]
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect();
+            (corners, numbers)
+        }),
+    )
+}
 /// Gives a block back to its arena once no item draws from it.
 fn release_store(store: std::sync::Arc<Store>, arena: &mut Arena) {
     if let Ok(store) = std::sync::Arc::try_unwrap(store) {
@@ -1021,6 +1073,9 @@ pub struct ViewportGpu {
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
+    /// The bytes `upload_lists` has sent, by list (`sent_lists`).
+    #[cfg(test)]
+    sent: [u64; 4],
     /// Subdivision patches' pipelines (subd_gpu.rs).
     /// `None` on a device below what patches need (`subd_gpu::supported`):
     /// subdivision then draws the ordinary way.
@@ -1126,19 +1181,7 @@ impl ViewportGpu {
         let backdrops = crate::backdrop_gpu::Renderer::new(device, samples);
         let sky = crate::environment_gpu::Renderer::new(device, samples);
         let storm = crate::storm_gpu::Renderer::new(device, samples);
-        let kind_targets = crate::item_kinds_gpu::Targets {
-            color: wgpu::TextureFormat::Rgba8Unorm,
-            depth: wgpu::TextureFormat::Depth32Float,
-            samples,
-        };
-        let kinds: Vec<Box<dyn crate::item_kinds_gpu::KindRenderer>> = vec![
-            Box::new(crate::volume_gpu::Renderer::new(
-                device,
-                &state.queue,
-                kind_targets,
-            )),
-            Box::new(crate::splat_gpu::Renderer::new(device, kind_targets)),
-        ];
+        let kinds = kind_renderers(device, &state.queue, samples);
         let placement_layout = placement_layout(device);
         let (shadow_sample_layout, patch_scene_layout, shadow_pass_layout, shadow_pass) =
             shadow_pipeline(device, &placement_layout);
@@ -1254,7 +1297,7 @@ impl ViewportGpu {
             world_clear_over,
             world_glass,
             dot_buffers: Default::default(),
-            fill_arena: Arena::new("Operandi shared fill", FILL_STRIDE),
+            fill_arena: Arena::with_numbers("Operandi shared fill", FILL_STRIDE),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
             placement_layout,
@@ -1268,6 +1311,8 @@ impl ViewportGpu {
             samples,
             targets: Default::default(),
             uploaded: 0,
+            #[cfg(test)]
+            sent: [0; 4],
         }
     }
     /// Writes a stroke's changed rectangle into painted picture `key`'s
@@ -1367,6 +1412,18 @@ impl ViewportGpu {
             out.push((view, [w, h], rgba));
         }
         out
+    }
+    /// The bytes sent for items' lists so far, by list: where a scene's
+    /// graphics memory goes (the big-scene probe prints it).
+    #[cfg(test)]
+    pub fn sent_lists(&self) -> [(&'static str, u64); 4] {
+        let [fill, numbers, wire, highlight] = self.sent;
+        [
+            ("fill corners", fill),
+            ("fill numbers", numbers),
+            ("wire", wire),
+            ("highlight", highlight),
+        ]
     }
     /// Bytes of cached mesh geometry uploaded so far (Frame Time).
     pub fn uploaded_bytes(&self) -> u64 {
@@ -1648,32 +1705,8 @@ impl ViewportGpu {
                 None => wire_gpu(device, cull, geometry, per_stroke),
             })
             .map(std::sync::Arc::new);
-        // A fill stored by corner numbers goes up piece by piece, each as
-        // its corners and its numbers.
         let numbers = (geometry.indices.len() * std::mem::size_of::<u32>()) as u64;
-        let fill_store = if geometry.indices.is_empty() {
-            Store::upload(
-                &mut self.fill_arena,
-                device,
-                queue,
-                "Operandi resident fill",
-                &fill,
-            )
-        } else {
-            Store::indexed(
-                device,
-                "Operandi resident fill",
-                geometry.index_pieces.iter().map(|piece| {
-                    let at = |r: &std::ops::Range<u32>| r.start as usize..r.end as usize;
-                    let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
-                    let numbers = geometry.indices[at(&piece.indices)]
-                        .iter()
-                        .flat_map(|i| i.to_le_bytes())
-                        .collect();
-                    (corners, numbers)
-                }),
-            )
-        };
+        let fill_store = fill_store(&mut self.fill_arena, device, queue, geometry, &fill);
         let lists = Lists {
             fill: std::sync::Arc::new(fill_store),
             fill_count: geometry.fill_corners() as u32,
@@ -1692,10 +1725,16 @@ impl ViewportGpu {
             wire,
             fill_cull: geometry.fill_cull.clone(),
         };
-        (
-            lists,
-            sent + geometry.fill.len() as u64 * FILL_STRIDE + numbers + edges_sent,
-        )
+        let fill_sent = geometry.fill.len() as u64 * FILL_STRIDE;
+        #[cfg(test)]
+        for (total, more) in self
+            .sent
+            .iter_mut()
+            .zip([fill_sent, numbers, edges_sent, sent])
+        {
+            *total += more;
+        }
+        (lists, sent + fill_sent + numbers + edges_sent)
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
     /// way: the viewport does it every few hundred megabytes of a big
