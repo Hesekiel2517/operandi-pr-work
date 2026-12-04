@@ -1157,8 +1157,10 @@ struct Operandi {
     /// above.
     scenes: scenes::OpenScenes,
     journaled: Option<Scene>,
-    /// A recovery journal write running in the background.
-    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Scene>>>,
+    /// A recovery journal write running in the background: the scene it
+    /// wrote, or `None` for the write of a scene closed meanwhile
+    /// (scenes.rs `close_active_scene`), whose file is gone again.
+    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Option<Scene>>>>,
     /// When the recovery journal last wrote (see `journal_when_due`).
     journal_written: Option<std::time::Instant>,
     /// A failed recovery copy or auto-save showed its dialog; later
@@ -1215,7 +1217,7 @@ impl Operandi {
             let scene = self.editor.scene.clone();
             let path = self.journal_path();
             self.journal_job = Some(std::thread::spawn(move || {
-                persistence::save(&path, &scene).map(|()| scene)
+                persistence::save(&path, &scene).map(|()| Some(scene))
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -1231,7 +1233,11 @@ impl Operandi {
             let result = job
                 .join()
                 .unwrap_or_else(|_| Err("the write stopped unexpectedly".into()));
-            let result = result.map(|scene| self.journaled = Some(scene));
+            let result = result.map(|scene| {
+                if let Some(scene) = scene {
+                    self.journaled = Some(scene);
+                }
+            });
             self.journal_result(result);
         }
     }
@@ -3801,6 +3807,7 @@ impl Operandi {
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
         self.watch_gpu_memory();
+        self.wake_for_gpu_memory(ctx);
         self.layout_cursor(ctx);
         self.pie_window(ctx);
         self.workbench_frame_end(ctx);
