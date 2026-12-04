@@ -45,10 +45,9 @@ const CALM_MOST: Duration = Duration::from_secs(120);
 const PRIOR_PER_TRIANGLE: f64 = 460.;
 
 /// Bytes a triangle not yet built is expected to take with the lighter
-/// wire (`MemoryWatch::compact`): the fill as above and one 40-byte record
-/// for each side two polygons share, a third of `PRIOR_PER_TRIANGLE`
-/// rounded up.
-const COMPACT_PER_TRIANGLE: f64 = 160.;
+/// wire (`MemoryWatch::compact`): 176 measured on a 47-million-triangle
+/// scene of 1,856 items (2026-12-04; 488 with six corners), rounded up.
+const COMPACT_PER_TRIANGLE: f64 = 180.;
 
 /// A pretend budget in megabytes, for trying the watch on a machine with
 /// room to spare (the lighter wire, then boxes): the reading's budget is
@@ -338,14 +337,22 @@ impl MemoryWatch {
         let heavy = used + pending as f64 * per;
         if heavy > HIGH * budget && pending > 0 {
             self.compact = true;
-        } else if (held + pending) as f64 * PRIOR_PER_TRIANGLE < LOW * budget {
-            self.compact = false;
+        } else if self.compact {
+            // Back to six corners only when the whole scene, boxes and
+            // all, would fit that way with room to spare. (Counting only
+            // what is drawn, the first boxes made the rest look small
+            // enough for six corners again, and the scene settled half
+            // boxes at the full price.)
+            let all: u64 = items.iter().map(|&(_, t, _)| t).sum();
+            self.compact = all as f64 * PRIOR_PER_TRIANGLE >= LOW * budget;
         }
-        // (Once some are held, their measured cost stands for the rest:
-        // it is the lighter wire's own soon enough, and until then it
-        // errs towards boxes, which come back.)
-        let unbuilt = if self.compact && held == 0 {
-            COMPACT_PER_TRIANGLE
+        // The items still to build take the lighter wire's price, however
+        // dear the ones held look: those may have six corners, and the
+        // first few of a scene carry everything else the card holds.
+        // (Too low a guess mends itself: the next reading boxes what
+        // doesn't fit.)
+        let unbuilt = if self.compact {
+            per.min(COMPACT_PER_TRIANGLE)
         } else {
             per
         };
@@ -925,21 +932,34 @@ mod tests {
 
     #[test]
     fn items_not_built_count_at_the_measured_cost() {
-        // 1M triangles held in 3 GB (3 KB each): 2M more would reach 9 of
-        // 10 GB, so the bigger pending item waits.
+        // 1M triangles held in 3 GB (3 KB each): 1.5M more would reach 7.5
+        // of 10 GB, which fits; nothing changes.
+        let budget = 10 * GB;
         let mut w = MemoryWatch::default();
-        w.plan(
-            Sample {
-                used: 3 * GB,
-                budget: 10 * GB,
-            },
-            &[
-                (1, 1_000_000, true),
-                (2, 1_500_000, false),
-                (3, 500_000, false),
-            ],
-            &none(),
-        );
+        let mut items = [
+            (1, 1_000_000, true),
+            (2, 1_500_000, false),
+            (3, 500_000, false),
+        ];
+        let held = Sample {
+            used: 3 * GB,
+            budget,
+        };
+        w.plan(held, &items[..2], &none());
+        assert!(!w.compact && w.stand_ins.is_empty());
+        // 2M more would reach 9 GB at that cost: they take the lighter
+        // wire first...
+        w.plan(held, &items, &none());
+        assert!(w.compact && w.stand_ins.is_empty());
+        // ...and when they turn out as dear as the first, the reading
+        // after they are built boxes the heaviest.
+        items[1].2 = true;
+        items[2].2 = true;
+        let dear = Sample {
+            used: 9 * GB,
+            budget,
+        };
+        w.plan(dear, &items, &none());
         assert_eq!(w.stand_ins, BTreeSet::from([2]));
     }
 
@@ -994,7 +1014,8 @@ mod tests {
     #[test]
     fn a_scene_too_big_at_six_corners_takes_the_lighter_wire_before_any_box() {
         // On a 12 GB card: about 21 GB at six corners a stroke, about
-        // 7.5 GB with one record, so nothing needs to be a box.
+        // 9 GB with one record at the plan's price, so nothing needs to
+        // be a box.
         let sample = Sample {
             used: GB / 4,
             budget: 11 * GB,
@@ -1060,14 +1081,38 @@ mod tests {
     fn what_the_card_held_before_any_item_is_not_the_items_cost() {
         // The app alone holds 1 GB. The first small item of a scene that
         // fits comes up: its bytes, not the app's, price the rest.
-        let budget = 11 * GB;
+        let budget = 12 * GB;
         let mut items = motorbike();
         let mut watch = MemoryWatch::default();
         watch.plan(Sample { used: GB, budget }, &items, &none());
         items[1].2 = true;
-        let used = GB + items[1].1 * 160;
+        let used = GB + items[1].1 * 180;
         watch.plan(Sample { used, budget }, &items, &none());
         assert!(watch.stand_ins.is_empty());
+    }
+
+    #[test]
+    fn the_lighter_wire_stays_while_boxes_hide_part_of_the_scene() {
+        // The first reading comes after a few items were built, the
+        // app's own gigabyte looking like theirs: no flood of boxes.
+        let budget = 12 * GB;
+        let mut items = motorbike();
+        for item in &mut items[1..40] {
+            item.2 = true;
+        }
+        let mut watch = MemoryWatch::default();
+        watch.plan(Sample { used: GB, budget }, &items, &none());
+        assert!(watch.compact);
+        assert!(watch.stand_ins.is_empty());
+        // Too big even so (a 6 GB card): boxes, and the rest still takes
+        // the lighter wire at the readings after.
+        let budget = 6 * GB;
+        let mut watch = MemoryWatch::default();
+        for _ in 0..3 {
+            watch.plan(Sample { used: GB, budget }, &items, &none());
+            assert!(watch.compact);
+            assert!(!watch.stand_ins.is_empty());
+        }
     }
 
     #[test]
