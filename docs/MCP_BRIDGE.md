@@ -55,7 +55,8 @@ The app answers the same messages against the scene on screen. Two ways in:
 | Launch command | Scene it drives |
 |---|---|
 | `operandi-mcp` | its own headless scene (no window, no GPU) |
-| `operandi-mcp --attach [SOCKET]` | the running app's scene, via Window > MCP Bridge |
+| `operandi-mcp --attach [SOCKET or N]` | the running app's scene, via Window > MCP Bridge |
+| `operandi-mcp --list` | prints the running copies' numbers, sockets and process ids |
 
 ```bash
 claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
@@ -67,12 +68,20 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   always-open control socket is fine on a dev machine and not something to
   ship switched on.
 - **Toggle:** Window > MCP Bridge (checkmark). While on, the window title ends
-  in `· MCP` and the status bar names the socket.
+  in `· MCP` (`· MCP 2` and so on for a later copy, below) and the status
+  bar names the socket.
 - **Socket:** a Unix domain socket, owner-only (0600), at
   `$TMPDIR/operandi-mcp.sock` or `OPERANDI_MCP_SOCKET`. Not a network port:
-  nothing off the machine, and no other user on it, can connect. A second
-  Operandi leaves a live socket alone; a stale one from a crash is replaced.
-  macOS and Linux only for now.
+  nothing off the machine, and no other user on it, can connect. A stale
+  socket from a crash is replaced. macOS and Linux only for now.
+- **Several copies at once** (2026-12-04): a copy that finds the default
+  socket live takes the next free one, `operandi-mcp-2.sock`, `-3` and so on
+  (up to 16), and its title says `· MCP 2`. A copy launched with
+  `OPERANDI_MCP_SOCKET` uses exactly that socket, or none if it's taken.
+  `--attach` with no argument connects to the lowest-numbered running copy
+  (and says so on stderr when there are several); `--attach 2` picks the
+  second; `--list` shows them all. A socket is "running" while its
+  `<socket>.lock` is locked; the lock also holds the serving process id.
 - **Threads:** socket threads only move JSON lines. Each request runs on the
   UI thread between frames (`crates/operandi-app/src/commands/mcp.rs`), against the
   app's own `Editor`, so undo labels, the viewport and the person's Undo all

@@ -24,10 +24,79 @@ type Connections = Arc<Mutex<Vec<(u64, UnixStream)>>>;
 /// macOS the temp dir is per user, which keeps the path short (socket paths
 /// are limited to about 100 bytes).
 pub fn default_socket_path() -> PathBuf {
+    socket_override().unwrap_or_else(default_base)
+}
+
+/// `OPERANDI_MCP_SOCKET`, when set: that exact address and no other.
+pub fn socket_override() -> Option<PathBuf> {
     std::env::var_os("OPERANDI_MCP_SOCKET")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("operandi-mcp.sock"))
+}
+
+/// The first copy's address; later copies number theirs from it
+/// ([`numbered_socket_path`]).
+pub fn default_base() -> PathBuf {
+    std::env::temp_dir().join("operandi-mcp.sock")
+}
+
+/// How many copies of the app can serve at once, each at its own numbered
+/// address. Far more than anyone runs; it bounds the search.
+pub const MAX_SERVERS: u32 = 16;
+
+/// The address copy `number` of the app uses: `base` itself for 1, then
+/// `<stem>-<number>.<extension>` (`operandi-mcp-2.sock`).
+pub fn numbered_socket_path(base: &Path, number: u32) -> PathBuf {
+    if number <= 1 {
+        return base.to_owned();
+    }
+    let stem = base.file_stem().unwrap_or_default().to_string_lossy();
+    let name = match base.extension() {
+        Some(ext) => format!("{stem}-{number}.{}", ext.to_string_lossy()),
+        None => format!("{stem}-{number}"),
+    };
+    base.with_file_name(name)
+}
+
+/// A server that's running at one of `base`'s numbered addresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Running {
+    pub number: u32,
+    pub path: PathBuf,
+    /// The serving process, when it wrote one.
+    pub pid: Option<u32>,
+}
+
+/// The servers running at `base`'s numbered addresses, lowest first. A
+/// server is running while its lock is held (see [`Server::start`]).
+pub fn running(base: &Path) -> Vec<Running> {
+    (1..=MAX_SERVERS)
+        .filter_map(|number| {
+            let path = numbered_socket_path(base, number);
+            let lock = std::fs::File::open(lock_path(&path)).ok()?;
+            match lock.try_lock_shared() {
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                _ => return None,
+            }
+            let pid = std::fs::read_to_string(lock_path(&path))
+                .ok()
+                .and_then(|s| s.trim().parse().ok());
+            Some(Running { number, path, pid })
+        })
+        .collect()
+}
+
+/// Why a start failed: the address is someone else's, or something else.
+enum StartError {
+    Busy(String),
+    Other(String),
+}
+impl StartError {
+    fn into_message(self) -> String {
+        match self {
+            Self::Busy(e) | Self::Other(e) => e,
+        }
+    }
 }
 
 fn lock_path(socket: &Path) -> PathBuf {
@@ -54,6 +123,7 @@ pub struct Server {
     /// Held while serving; see [`Server::start`].
     _lock: std::fs::File,
     path: PathBuf,
+    number: u32,
     requests: Receiver<Request>,
     stop: Arc<AtomicBool>,
     connections: Connections,
@@ -69,13 +139,43 @@ impl Server {
     /// Probing the socket file with a connect is not reliable: on macOS a
     /// connect to a leftover file can succeed with nobody listening.
     pub fn start(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+        Self::start_at(path, 1, Arc::new(wake)).map_err(StartError::into_message)
+    }
+
+    /// Listen at the first free numbered address from `base` (`base`, then
+    /// `<name>-2.sock`, `-3` … up to [`MAX_SERVERS`]), so a second copy of
+    /// the app gets its own bridge instead of none (Jason, 2026-12-04).
+    pub fn start_next_free(
+        base: &Path,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        for number in 1..=MAX_SERVERS {
+            match Self::start_at(&numbered_socket_path(base, number), number, wake.clone()) {
+                Ok(server) => return Ok(server),
+                Err(StartError::Busy(_)) => continue,
+                Err(StartError::Other(e)) => return Err(e),
+            }
+        }
+        Err(format!(
+            "{MAX_SERVERS} copies of Operandi are already serving MCP next to {}",
+            base.display()
+        ))
+    }
+
+    fn start_at(
+        path: &Path,
+        number: u32,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<Self, StartError> {
+        let other = |e: String| StartError::Other(e);
         let lock_path = lock_path(path);
-        let lock = std::fs::OpenOptions::new()
+        let mut lock = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&lock_path)
-            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+            .map_err(|e| other(format!("{}: {e}", lock_path.display())))?;
         // A child process forked while the previous holder closed the file
         // keeps a copy of the lock until it execs, so allow a short wait.
         let mut attempts = 0;
@@ -91,44 +191,54 @@ impl Server {
         match locked {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(format!(
+                return Err(StartError::Busy(format!(
                     "another Operandi is already serving MCP at {}",
                     path.display()
-                ));
+                )));
             }
             Err(std::fs::TryLockError::Error(e)) => {
-                return Err(format!("{}: {e}", lock_path.display()));
+                return Err(other(format!("{}: {e}", lock_path.display())));
             }
         }
+        // Which process holds it, for `operandi-mcp --list`; best effort.
+        let _ = lock
+            .set_len(0)
+            .and_then(|()| write!(lock, "{}", std::process::id()));
         // We hold the lock, so any socket file here is a leftover.
         if std::fs::symlink_metadata(path).is_ok() {
-            std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::remove_file(path).map_err(|e| other(format!("{}: {e}", path.display())))?;
         }
-        let listener = UnixListener::bind(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let listener =
+            UnixListener::bind(path).map_err(|e| other(format!("{}: {e}", path.display())))?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+            .map_err(|e| other(format!("{}: {e}", path.display())))?;
         listener
             .set_nonblocking(true)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+            .map_err(|e| other(format!("{}: {e}", path.display())))?;
         let (send, requests) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let connections = Arc::new(Mutex::new(Vec::new()));
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         {
             let stop = stop.clone();
             let connections = connections.clone();
             std::thread::Builder::new()
                 .name("operandi-mcp-listen".into())
                 .spawn(move || accept_loop(listener, send, stop, connections, wake))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| other(e.to_string()))?;
         }
         Ok(Self {
             _lock: lock,
             path: path.to_owned(),
+            number,
             requests,
             stop,
             connections,
         })
+    }
+
+    /// Which numbered address this is: 1 for the default, 2 for `-2` …
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn path(&self) -> &Path {
