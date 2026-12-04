@@ -171,6 +171,8 @@ impl Operandi {
         let point = self.pen_snap(point, None, r);
         // SYM3-23: a point placed near the symmetry plane lands on it.
         let point = self.symmetry_seam_snap(point, r);
+        // DT-15: with Merge on, a click on or near a mesh point lands on it.
+        let point = self.pen_merge_point(pos, r).unwrap_or(point);
         self.sync_pen_uv_view();
         self.run(if end {
             Command::PenCaptureEnd(point)

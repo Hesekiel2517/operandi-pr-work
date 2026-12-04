@@ -1,0 +1,281 @@
+//! Drag-tool parity v0.2 (spec drag-tool-parity-2026-12-04, DT-03..15):
+//! bevel haul rate, Ctrl fine drags, Shift new steps, middle drags after a
+//! step, Edge Bevel's vertical Mitering drag, Edge-mode Ctrl+Shift
+//! extrude, the Cube's right drag and Pen Merge. Original test scenes.
+use crate::tests::pointer;
+use crate::tools::drag_anywhere_tests::{ONE, Rig, TWO, counts};
+use crate::viewport::BEVEL_HAUL_RATE;
+use crate::*;
+
+/// Metres per view point at the rig's framing (the drags' view scale).
+fn per_px(rig: &Rig) -> f64 {
+    rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9)
+}
+
+/// A left drag with `mods` held, in four steps.
+fn drag_with(rig: &mut Rig, from: Pos2, by: Vec2, mods: Modifiers) {
+    rig.frame(vec![Event::PointerMoved(from)]);
+    rig.frame(vec![pointer(from, true, mods)]);
+    for step in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(from + by * (step as f32 / 4.))]);
+    }
+    rig.frame(vec![pointer(from + by, false, mods)]);
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+/// DT-03 (measured): Polygon Bevel's Inset moves 0.28 of the pointer.
+#[test]
+fn dt03_bevel_inset_hauls_at_028_of_the_pointer() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(100., 0.));
+    let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+    assert!(
+        close(rig.params().inset, want),
+        "{} vs {want}",
+        rig.params().inset
+    );
+}
+
+/// DT-03 and DT-12 (measured): Edge Bevel's Width sideways and Mitering
+/// Offset up/down, at the bevel rate, one value per drag.
+#[test]
+fn dt12_edge_bevel_up_drives_mitering() {
+    let mut rig = Rig::new(Mode::Edge);
+    rig.activate(Tool::EdgeBevel);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(0., -100.));
+    let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+    let p = rig.params();
+    assert!(
+        close(p.edge_bevel.support, want),
+        "{}",
+        p.edge_bevel.support
+    );
+    assert_eq!(p.chamfer.offset, 0.);
+    rig.drag(corner, vec2(100., 0.));
+    let p = rig.params();
+    assert!(close(p.chamfer.offset, want), "{}", p.chamfer.offset);
+    assert!(close(p.edge_bevel.support, want), "up/down kept");
+}
+
+/// DT-09 (measured): Ctrl + drag off the handles is ten times finer, and
+/// the first direction still wins.
+#[test]
+fn dt09_ctrl_drag_off_the_handles_is_ten_times_finer() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    drag_with(&mut rig, corner, vec2(100., -60.), Modifiers::CTRL);
+    let want = 0.1 * BEVEL_HAUL_RATE * 100. * per_px(&rig);
+    let p = rig.params();
+    assert!(
+        close(p.inset, want),
+        "{} vs {want}: {}",
+        p.inset,
+        rig.a.status
+    );
+    assert_eq!(p.shift, 0.);
+}
+
+/// DT-10 (measured, one case): Shift + drag after a step keeps it, starts
+/// a new step from zero and hauls ten times faster.
+#[test]
+fn dt10_shift_drag_starts_a_new_step_from_zero_ten_times_faster() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(50., 0.));
+    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    drag_with(&mut rig, corner, vec2(50., 0.), Modifiers::SHIFT);
+    assert_eq!(counts(&rig), TWO, "{}", rig.a.status);
+    let want = 10. * BEVEL_HAUL_RATE * 50. * per_px(&rig);
+    let p = rig.params();
+    assert!(close(p.inset, want), "{} vs {want}", p.inset);
+    assert_eq!(p.shift, 0.);
+}
+
+/// DT-07 (measured): a middle drag after a Bevel step repeats it and adds
+/// the drag to the value it started along, at 0.64 of the plain rate.
+#[test]
+fn dt07_bevel_middle_drag_adds_to_the_repeat() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(50., 0.));
+    let first = rig.params().inset;
+    rig.middle_drag(corner, vec2(100., 0.));
+    assert_eq!(counts(&rig), TWO, "{}", rig.a.status);
+    let want = first + 0.64 * BEVEL_HAUL_RATE * 100. * per_px(&rig);
+    let p = rig.params();
+    assert!((p.inset - want).abs() < 1e-6, "{} vs {want}", p.inset);
+    assert_eq!(p.shift, 0.);
+}
+
+/// DT-05 (measured): after a step, Edge Bevel's middle drag changes
+/// Depth on that step (one step, the Width kept).
+#[test]
+fn dt05_edge_bevel_middle_drag_after_a_step_keeps_one_step() {
+    let mut rig = Rig::new(Mode::Edge);
+    rig.activate(Tool::EdgeBevel);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(50., 0.));
+    let one = counts(&rig);
+    let width = rig.params().chamfer.offset;
+    assert!(width > 0., "{}", rig.a.status);
+    rig.middle_drag(corner, vec2(100., 0.));
+    let p = rig.params();
+    assert!(
+        close(p.chamfer.depth, 132.),
+        "{}: {}",
+        p.chamfer.depth,
+        rig.a.status
+    );
+    assert_eq!(p.chamfer.offset, width);
+    assert_eq!(counts(&rig), one);
+}
+
+/// DT-11 (measured): Ctrl+Shift drag with Move in Edge mode, off the
+/// handles, extrudes the edge: a new edge moved with the pointer, joined
+/// to the old one by a new quad; Move is back afterwards.
+#[test]
+fn dt11_ctrl_shift_drag_in_edge_mode_extrudes_the_edge() {
+    let mut rig = Rig::new(Mode::Edge);
+    rig.a.editor.scene.selection.edges = vec![(0, 1)];
+    rig.frame(vec![]);
+    rig.activate(Tool::Move);
+    let (points, faces) = counts(&rig);
+    let corner = rig.corner();
+    assert_eq!(rig.a.handle_hit(corner, rig.a.viewport_rect), None);
+    drag_with(
+        &mut rig,
+        corner,
+        vec2(0., 100.),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(counts(&rig), (points + 2, faces + 1), "{}", rig.a.status);
+    assert_eq!(rig.tool(), Some(Tool::Move));
+    let m = &rig.a.editor.scene.active().unwrap().mesh;
+    let low = m.vertices.iter().map(|v| v.y).fold(f64::MAX, f64::min);
+    let want = -100. * per_px(&rig);
+    assert!(
+        (low - want).abs() < 1e-6,
+        "the new edge moved 1:1: {low} vs {want}"
+    );
+}
+
+/// A right drag with no modifiers, in four steps.
+fn right_drag(rig: &mut Rig, from: Pos2, by: Vec2) {
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        modifiers: Modifiers::NONE,
+        button: PointerButton::Secondary,
+    };
+    rig.frame(vec![Event::PointerMoved(from)]);
+    rig.frame(vec![press(from, true)]);
+    for step in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(from + by * (step as f32 / 4.))]);
+    }
+    rig.frame(vec![press(from + by, false)]);
+}
+
+/// A Cube drawn by a left drag around the view's centre, still live.
+fn drawn_cube(rig: &mut Rig) {
+    rig.activate(Tool::Box);
+    let centre = rig.a.viewport_rect.center();
+    rig.drag(centre - vec2(60., 60.), vec2(120., 120.));
+    let live = rig.a.editor.session.live.as_ref().unwrap();
+    assert!(rig.a.editor.scene != live.base, "{}", rig.a.status);
+}
+
+/// DT-13 (measured): after drawing, a right drag off the shape sets all
+/// three counts together at the whole-step rate; vertical does nothing.
+#[test]
+fn dt13_cube_right_drag_off_the_shape_sets_every_count() {
+    let mut rig = Rig::new(Mode::Polygon);
+    drawn_cube(&mut rig);
+    let base = rig.params().segments;
+    let corner = rig.corner();
+    right_drag(&mut rig, corner, vec2(100., 0.));
+    let steps = (100. / operandi_core::haul::feel::WHOLE_STEP_PX) as u32;
+    assert_eq!(
+        rig.params().segments,
+        base.map(|n| n + steps),
+        "{}",
+        rig.a.status
+    );
+    let after = rig.params().segments;
+    right_drag(&mut rig, corner, vec2(0., -100.));
+    assert_eq!(rig.params().segments, after, "vertical does nothing");
+}
+
+/// DT-13 (provisional): starting on the shape, or with nothing drawn,
+/// only X changes, one step per 100 px.
+#[test]
+fn dt13_cube_right_drag_on_the_shape_or_undrawn_is_slow_x_only() {
+    use crate::primitive_input::SLOW_SEGMENT_STEP_PX;
+    let steps = (200. / SLOW_SEGMENT_STEP_PX) as u32;
+    let mut rig = Rig::new(Mode::Polygon);
+    drawn_cube(&mut rig);
+    let base = rig.params().segments;
+    let centre = rig.a.viewport_rect.center();
+    right_drag(&mut rig, centre, vec2(200., 0.));
+    assert_eq!(rig.params().segments, [base[0] + steps, base[1], base[2]]);
+
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Box);
+    let base = rig.params().segments;
+    let corner = rig.corner();
+    right_drag(&mut rig, corner, vec2(200., 0.));
+    assert_eq!(rig.params().segments, [base[0] + steps, base[1], base[2]]);
+}
+
+/// The Pen's draft points after a click at `at`.
+fn pen_click(rig: &mut Rig, at: Pos2) -> Vec<DVec3> {
+    rig.frame(vec![Event::PointerMoved(at)]);
+    rig.frame(vec![pointer(at, true, Modifiers::NONE)]);
+    rig.frame(vec![pointer(at, false, Modifiers::NONE)]);
+    let draft = rig.a.editor.session.pen_draft.as_ref().expect("Pen draft");
+    draft.points().to_vec()
+}
+
+/// DT-15 (measured): with Merge on, a click within 5 px of a mesh point
+/// lands exactly on it; off, or farther away, the click lands where it is.
+#[test]
+fn dt15_pen_merge_puts_a_near_click_on_the_mesh_point() {
+    use crate::viewport::pen_merge::PEN_MERGE_PX;
+    for (merge, off, lands) in [
+        (true, PEN_MERGE_PX - 2., true),
+        (true, PEN_MERGE_PX + 3., false),
+        (false, 2., false),
+    ] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.execute("tool.set prim.pen on");
+        rig.a.run(Command::PenOptions(PenOptions {
+            merge,
+            ..rig.a.editor.session.pen_draft.as_ref().unwrap().options()
+        }));
+        rig.frame(vec![]);
+        let point = rig.a.editor.scene.active().unwrap().mesh.vertices[0];
+        let world = rig
+            .a
+            .editor
+            .scene
+            .world_matrix(rig.a.editor.scene.active().unwrap().id)
+            .unwrap()
+            .transform_point3(point);
+        let (at, _) = rig.a.camera.project(world, rig.a.viewport_rect).unwrap();
+        let points = pen_click(&mut rig, at + vec2(off, 0.));
+        let last = *points.last().unwrap();
+        assert_eq!(
+            last == world,
+            lands,
+            "merge {merge}, {off} px: {last} vs {world}"
+        );
+    }
+}

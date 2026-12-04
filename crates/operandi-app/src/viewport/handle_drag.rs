@@ -108,8 +108,8 @@ impl Operandi {
     ) -> Option<Parameters> {
         if axis == FREE_HANDLE {
             self.update_free_handle(base, start, p, tool, r);
-        } else if axis == OFF_HANDLE {
-            self.update_off_handle(base, start, p, tool, r);
+        } else if is_off_handle(axis) {
+            self.update_off_handle(axis, base, start, p, tool, r);
         } else if is_plane_handle(axis) {
             self.update_plane_handle(axis, base, start, p, tool, r);
         } else if precision_handles::is_precision_handle(axis) {
@@ -144,6 +144,12 @@ impl Operandi {
             let (_, right, up, _) = self.camera.basis();
             let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let d = p - start;
+            if d == Vec2::ZERO {
+                // Nothing moved (a click, or its release): republishing the
+                // press's values would take back the in-place extrusion a
+                // fresh Extrude's press just made (DT-Q10).
+                return None;
+            }
             let mut params = base;
             params.extent += (right * d.x as f64 - up * d.y as f64) * scale;
             self.publish_handle_params(tool, params);
@@ -493,6 +499,71 @@ impl Operandi {
         self.handle_constrain = modifiers.ctrl;
         self.haul_axis = None;
     }
+    /// DT-06: a middle press on a creation tool that has made nothing yet
+    /// acts as a left drag, but a click must still change nothing (MR-06).
+    /// So while nothing has changed and the pointer is still inside the
+    /// click's dead zone, the drag waits.
+    pub(super) fn middle_drag_waiting(&self, g: &input::Navigation, tool: Tool, pos: Pos2) -> bool {
+        let d = pos - g.start;
+        g.button == PointerButton::Middle
+            && tool.repeats_on_middle()
+            && d.x.abs().max(d.y.abs()) < operandi_core::haul::feel::AXIS_LOCK_PX
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| self.editor.scene == l.base)
+    }
+    /// How fast this drag off the handles runs: Ctrl makes it ten times
+    /// finer (DT-09), a Shift new step ten times faster (DT-10), a middle
+    /// repeat's drag adds at `REPEAT_HAUL_SPEED` (DT-07).
+    fn off_handle_speed(&self, kind: usize, tool: Tool) -> f32 {
+        let fine =
+            if self.handle_constrain && super::pointer_press_gesture::ctrl_hauls_off_handle(tool) {
+                FINE_HAUL_SPEED
+            } else {
+                1.
+            };
+        fine * match kind {
+            OFF_HANDLE_NEW_STEP => NEW_STEP_HAUL_SPEED,
+            OFF_HANDLE_REPEAT => REPEAT_HAUL_SPEED,
+            _ => 1.,
+        }
+    }
+    /// DT-01 (drag-tool parity v0.1, measured; DL-04): a drag off the
+    /// handles that drives two values drives only the one along its first
+    /// clear direction, for the rest of the drag. Returns the drag with the
+    /// other direction taken out, or `None` while the pointer is still
+    /// inside the dead zone (nothing changes yet). Tools that drive one
+    /// value, or a free move in the view, keep the whole drag.
+    fn lock_off_handle_drag(&mut self, tool: Tool, d: Vec2) -> Option<Vec2> {
+        use operandi_core::haul::feel;
+        // Measured on Polygon Bevel; Edge Bevel's up/down drives Mitering
+        // (DT-12), so it locks too. Smooth Shift, Edge and Vertex Extrude
+        // and Edge Extend's Local haul also drive two values off the
+        // handles; they keep both until measured (DT-Q6).
+        if !matches!(tool, Tool::Bevel | Tool::EdgeBevel) {
+            return Some(d);
+        }
+        // The press reset `haul_axis`; a Bevel drag off the handles is
+        // never a Ctrl haul, so the field holds the screen direction here.
+        if self.haul_axis.is_none() {
+            if d.x.abs().max(d.y.abs()) < feel::AXIS_LOCK_PX {
+                return None;
+            }
+            self.haul_axis = Some(if d.x.abs() >= d.y.abs() {
+                DVec3::X
+            } else {
+                DVec3::Y
+            });
+        }
+        Some(if self.haul_axis == Some(DVec3::X) {
+            vec2(d.x, 0.)
+        } else {
+            vec2(0., d.y)
+        })
+    }
     /// HM-10/12/71: the axis a Ctrl drag is locked to, picked once the
     /// pointer has travelled `HAUL_AXIS_PICK_PIXELS` from the press and kept
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
@@ -628,23 +699,23 @@ impl Operandi {
     /// view plane. Provisional (DRAG-Q01).
     pub(super) fn update_off_handle(
         &mut self,
+        kind: usize,
         base: Parameters,
         start: Pos2,
         p: Pos2,
         tool: Tool,
         r: Rect,
     ) {
-        let d = p - start;
+        let Some(d) = self.lock_off_handle_drag(tool, p - start) else {
+            return;
+        };
+        let d = d * self.off_handle_speed(kind, tool);
         let scale = self.camera.distance / (r.height() as f64 * 0.9);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
         let mut params = base;
         match tool {
-            Tool::Bevel => {
-                params.shift += vertical;
-                // Like the Inset square: out (right) enlarges the cap.
-                params.inset -= horizontal;
-            }
+            Tool::Bevel | Tool::EdgeBevel => bevel_family_haul(tool, &mut params, d, scale),
             Tool::SmoothShift | Tool::Thicken => {
                 params.smooth_shift.offset += vertical;
                 params.smooth_shift.scale += d.x as f64 * 0.01;
@@ -653,7 +724,7 @@ impl Operandi {
                 params.shift += vertical;
                 params.inset = (params.inset + horizontal).max(0.);
             }
-            Tool::Chamfer | Tool::EdgeBevel | Tool::EdgeChamfer => {
+            Tool::Chamfer | Tool::EdgeChamfer => {
                 params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
             }
             // As Bevel's: right enlarges the inner copy (less Inset); Shift
@@ -830,5 +901,22 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         Tool::CurveExtrude | Tool::CurveClone => true,
         Tool::Transform | Tool::VertexCreate => true,
         _ => false,
+    }
+}
+
+/// The bevel family's drag off the handles (`d` already locked and sped),
+/// at `BEVEL_HAUL_RATE` of the pointer at the view's `scale` (DT-03).
+/// Polygon Bevel: up/down is Shift; right insets, left goes outward (DT-02).
+/// Edge Bevel: sideways is Width, up/down Mitering Offset (DT-12); both
+/// stop at 0.
+fn bevel_family_haul(tool: Tool, params: &mut Parameters, d: Vec2, scale: f64) {
+    let rate = scale * BEVEL_HAUL_RATE;
+    let (horizontal, vertical) = (d.x as f64 * rate, -d.y as f64 * rate);
+    if tool == Tool::Bevel {
+        params.shift += vertical;
+        params.inset += horizontal;
+    } else {
+        params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
+        params.edge_bevel.support = (params.edge_bevel.support + vertical).max(0.);
     }
 }

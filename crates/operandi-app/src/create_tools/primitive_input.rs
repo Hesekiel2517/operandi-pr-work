@@ -10,8 +10,31 @@ pub enum Gesture {
     RadialDraw(Parameters, u8, DVec3),
     RadialSide(usize, bool, Parameters, Tool),
     Side(usize, bool, Parameters, bool),
-    Segments(Parameters, u8),
+    Segments(Parameters, SegmentsDrag),
 }
+
+/// Which counts a Cube right drag changes (DT-13, drag-tool parity v0.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentsDrag {
+    /// Off the drawn shape: all three counts together, one step per
+    /// `WHOLE_STEP_PX` of sideways drag (the DT-04 rate); vertical does
+    /// nothing.
+    All,
+    /// On the shape, or with nothing drawn: X only, one step per
+    /// `SLOW_SEGMENT_STEP_PX` (provisional).
+    XSlow,
+}
+
+/// DT-13 (provisional, one measured case): the Cube's right drag started
+/// on the shape or with nothing drawn adds one X segment per this many
+/// pixels.
+pub(crate) const SLOW_SEGMENT_STEP_PX: f64 = 100.;
+
+/// The session detent's old default. The Advanced row ("Cube segment
+/// detent") still edits `segment_detent_pixels`, which starts at this; it
+/// now scales the measured rate (this value = as measured). Retiring the
+/// row waits for `input_map_window` and `with_environment` to be split.
+const DEFAULT_SEGMENT_DETENT_PX: f64 = 12.;
 impl Operandi {
     pub(crate) fn update_primitive(
         &mut self,
@@ -124,30 +147,7 @@ impl Operandi {
                     self.clear_fields();
                 }
             }
-            Gesture::Segments(base, plane) => {
-                let (u, v) = match plane {
-                    1 => (1, 2),
-                    2 => (0, 1),
-                    _ => (0, 2),
-                };
-                let delta = pos - g.start;
-                let mut params = base.clone();
-                for (axis, pixels) in [(u, delta.x as f64), (v, -delta.y as f64)] {
-                    let count =
-                        base.segments[axis] as f64 + (pixels / self.segment_detent_pixels).trunc();
-                    params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
-                }
-                if self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .is_some_and(|live| live.params != params)
-                {
-                    self.run(Command::Preview(params));
-                    self.clear_fields();
-                }
-            }
+            Gesture::Segments(..) => self.segments_drag(gesture, g, pos),
             Gesture::Side(axis, maximum, params, jump) => {
                 if g.start.distance(pos) < 1. && *jump {
                     return;
@@ -353,13 +353,75 @@ impl Operandi {
         }
         self.clear_fields();
     }
+    /// The Cube's right drag (DT-13): sideways only, every count together
+    /// off the shape, or X alone and slower on it.
+    fn segments_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2) {
+        let Gesture::Segments(base, mode) = gesture else {
+            return;
+        };
+        let scale = self.segment_detent_pixels / DEFAULT_SEGMENT_DETENT_PX;
+        let (step, axes) = match mode {
+            SegmentsDrag::All => (
+                operandi_core::haul::feel::WHOLE_STEP_PX as f64 * scale,
+                &[0, 1, 2][..],
+            ),
+            SegmentsDrag::XSlow => (SLOW_SEGMENT_STEP_PX * scale, &[0][..]),
+        };
+        let steps = ((pos.x - g.start.x) as f64 / step).trunc();
+        let mut params = base.clone();
+        for &axis in axes {
+            let count = base.segments[axis] as f64 + steps;
+            params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
+        }
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| live.params != params)
+        {
+            self.run(Command::Preview(params));
+            self.clear_fields();
+        }
+    }
+    /// DT-13: a right press off a drawn Cube changes every count; on the
+    /// shape (inside its projected outline), or with nothing drawn, only X.
+    fn segments_mode(&self, live: &Live, pos: Pos2, r: Rect) -> SegmentsDrag {
+        if self.editor.scene == live.base || self.on_drawn_box(&live.params, pos, r) {
+            SegmentsDrag::XSlow
+        } else {
+            SegmentsDrag::All
+        }
+    }
+    /// Whether `pos` falls inside the screen outline of the box's eight
+    /// corners (provisional: the outline's bounding rectangle).
+    fn on_drawn_box(&self, params: &Parameters, pos: Pos2, r: Rect) -> bool {
+        let half = params.size / 2.;
+        let mut outline = Rect::NOTHING;
+        for corner in 0..8 {
+            let sign = DVec3::new(
+                if corner & 1 == 0 { -1. } else { 1. },
+                if corner & 2 == 0 { -1. } else { 1. },
+                if corner & 4 == 0 { -1. } else { 1. },
+            );
+            let Some((at, _)) = self.camera.project(params.position + half * sign, r) else {
+                return false;
+            };
+            outline.extend_with(at);
+        }
+        outline.contains(pos)
+    }
     pub(crate) fn begin_primitive_alternate(
         &mut self,
         live: Live,
-        plane: u8,
+        pos: Pos2,
+        r: Rect,
     ) -> input::GestureKind {
         match live.tool {
-            Tool::Box => input::GestureKind::segments(live.params, plane),
+            Tool::Box => {
+                let mode = self.segments_mode(&live, pos, r);
+                input::GestureKind::segments(live.params, mode)
+            }
             _ => {
                 self.status =
                     "Alternate mouse hauling is unavailable; use numeric Sides and Segments".into();

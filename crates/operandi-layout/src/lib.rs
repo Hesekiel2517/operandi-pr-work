@@ -399,6 +399,9 @@ impl Pane {
 
     /// Docked toolbox and tab-group content retains the stock column
     /// minimums. Standalone panel splitting uses the VST-23 minimum.
+    /// A panel docked on its own (Properties dragged out of its group)
+    /// keeps the side column's width minimum too: its rows need the same
+    /// room wherever it sits (#445).
     pub fn dock_min_size(self) -> [f32; 2] {
         match self {
             Self::Toolbox => [200., 180.],
@@ -437,18 +440,36 @@ fn grid_columns(grid: &egui_tiles::Grid, count: usize) -> usize {
     }
 }
 
+/// A tile the app gives a least width of its own, in points, in place of
+/// its panels' minimums: the tool bar's column (the width its mode set,
+/// which Compact and Collapsed put under the Toolbox's minimum), or a
+/// panel docked on its own whose rows need more room than
+/// [`Pane::dock_min_size`] knows (Properties, #445).
+pub type LeastWidth = (TileId, f32);
+
 /// The smallest a tile may be: a panel's own minimum; a split adds its
 /// children's along its axis (plus gaps) and takes the largest across it;
 /// a grid does that per column and per row; tabs take their largest.
 pub fn tile_min(tree: &Tree<Pane>, id: TileId) -> [f32; 2] {
+    min_with(tree, id, &[], false)
+}
+
+/// [`tile_min`] with the app's own least widths. `shown_only` leaves a
+/// split's hidden children out (a collapsed column, a floating panel's
+/// empty slot): they take no room in it.
+fn min_with(tree: &Tree<Pane>, id: TileId, least: &[LeastWidth], shown_only: bool) -> [f32; 2] {
     use egui_tiles::Container;
-    match tree.tiles.get(id) {
+    let min = match tree.tiles.get(id) {
         Some(Tile::Pane(pane)) => pane.dock_min_size(),
         Some(Tile::Container(Container::Linear(linear))) => {
             let a = axis(linear.dir);
             let mut out = [0., 0.];
-            for (index, &child) in linear.children.iter().enumerate() {
-                let min = tile_min(tree, child);
+            let children = linear
+                .children
+                .iter()
+                .filter(|&&c| !shown_only || tree.tiles.is_visible(c));
+            for (index, &child) in children.enumerate() {
+                let min = min_with(tree, child, least, shown_only);
                 out[a] += min[a] + if index > 0 { GAP } else { 0. };
                 out[1 - a] = f32::max(out[1 - a], min[1 - a]);
             }
@@ -461,7 +482,7 @@ pub fn tile_min(tree: &Tree<Pane>, id: TileId) -> [f32; 2] {
             let mut col_min = vec![0_f32; cols];
             let mut row_min = vec![0_f32; rows];
             for (index, &child) in children.iter().enumerate() {
-                let min = tile_min(tree, child);
+                let min = min_with(tree, child, least, shown_only);
                 col_min[index % cols] = col_min[index % cols].max(min[0]);
                 row_min[index / cols] = row_min[index / cols].max(min[1]);
             }
@@ -472,12 +493,16 @@ pub fn tile_min(tree: &Tree<Pane>, id: TileId) -> [f32; 2] {
             ]
         }
         Some(Tile::Container(Container::Tabs(tabs))) => {
-            tabs.children.iter().fold([0., 0.], |acc, &child| {
-                let min = tile_min(tree, child);
+            tabs.children.iter().fold([0_f32, 0.], |acc, &child| {
+                let min = min_with(tree, child, least, shown_only);
                 [acc[0].max(min[0]), acc[1].max(min[1])]
             })
         }
         None => [0., 0.],
+    };
+    match least.iter().find(|(tile, _)| *tile == id) {
+        Some(&(_, width)) => [width, min[1]],
+        None => min,
     }
 }
 
@@ -486,6 +511,207 @@ pub fn tile_min(tree: &Tree<Pane>, id: TileId) -> [f32; 2] {
 pub fn window_min(tree: &Tree<Pane>) -> [f32; 2] {
     let need = tree.root.map_or([0., 0.], |root| tile_min(tree, root));
     [need[0].max(WINDOW_MIN[0]), need[1].max(WINDOW_MIN[1])]
+}
+
+/// How wide `target` will be laid out when its tree is `width` points
+/// wide, from the splits' shares alone. A tile's own rect is where it
+/// drew last frame, which is the wrong answer in the frame a window
+/// changes size (#445). `None` when `target` isn't in the tree, is
+/// hidden, or sits inside a grid.
+pub fn laid_width(tree: &Tree<Pane>, target: TileId, width: f32) -> Option<f32> {
+    laid_width_under(tree, tree.root?, target, width)
+}
+
+fn laid_width_under(tree: &Tree<Pane>, id: TileId, target: TileId, width: f32) -> Option<f32> {
+    use egui_tiles::{Container, LinearDir};
+    if !tree.tiles.is_visible(id) {
+        return None;
+    }
+    if id == target {
+        return Some(width);
+    }
+    match tree.tiles.get(id)? {
+        Tile::Container(Container::Linear(linear)) => {
+            let shown: Vec<TileId> = linear
+                .children
+                .iter()
+                .copied()
+                .filter(|&c| tree.tiles.is_visible(c))
+                .collect();
+            if linear.dir == LinearDir::Vertical {
+                return shown
+                    .iter()
+                    .find_map(|&c| laid_width_under(tree, c, target, width));
+            }
+            let total: f32 = shown.iter().map(|&c| linear.shares[c]).sum();
+            let available = (width - GAP * shown.len().saturating_sub(1) as f32).max(0.);
+            let total = if total > 0. { total } else { 1. };
+            shown.iter().find_map(|&c| {
+                laid_width_under(tree, c, target, available * linear.shares[c] / total)
+            })
+        }
+        Tile::Container(Container::Tabs(tabs)) => tabs
+            .children
+            .iter()
+            .find_map(|&c| laid_width_under(tree, c, target, width)),
+        _ => None,
+    }
+}
+
+/// Sizes for one split's children when some would be under their
+/// minimums: those take their minimum and the others give up the room, in
+/// proportion to their sizes. `None` when nothing is under its minimum,
+/// or when the split is too short for every minimum (then all shrink
+/// together, as before).
+fn held_sizes(sizes: &[f32], mins: &[f32]) -> Option<Vec<f32>> {
+    let total: f32 = sizes.iter().sum();
+    let short = |size: f32, min: f32| size < min - 1e-3;
+    if !sizes.iter().zip(mins).any(|(&s, &m)| short(s, m)) || mins.iter().sum::<f32>() > total {
+        return None;
+    }
+    let mut held = vec![false; sizes.len()];
+    let mut out = sizes.to_vec();
+    // Each pass pins at least one more child, so it ends.
+    for _ in 0..sizes.len() {
+        let pinned: f32 = (0..out.len()).filter(|&i| held[i]).map(|i| mins[i]).sum();
+        let free: f32 = (0..out.len()).filter(|&i| !held[i]).map(|i| sizes[i]).sum();
+        let scale = if free > 0. {
+            (total - pinned) / free
+        } else {
+            0.
+        };
+        let mut again = false;
+        for i in 0..out.len() {
+            out[i] = if held[i] { mins[i] } else { sizes[i] * scale };
+            if !held[i] && short(out[i], mins[i]) {
+                held[i] = true;
+                again = true;
+            }
+        }
+        if !again {
+            break;
+        }
+    }
+    Some(out)
+}
+
+/// A split whose shares [`hold_minimums`] moved for one frame: its shown
+/// children with their shares before and after.
+pub struct HeldSplit {
+    split: TileId,
+    was: Vec<(TileId, f32)>,
+    held: Vec<(TileId, f32)>,
+}
+
+/// Panels keep their minimum sizes when their window shrinks (#445).
+/// A split hands out its room by shares, so a narrower window made every
+/// panel narrower, a side panel as readily as the view next to it, until
+/// its fields were cut off. Before a tree `size` points big draws, each
+/// split whose shown children would go under their minimums
+/// ([`Pane::dock_min_size`], or the app's `least` widths) moves its shares
+/// so those children keep their minimum and the others (the views,
+/// usually) give up the room. A window too small for every minimum
+/// shrinks them all together. Grids (a quad of views) are left as they
+/// are.
+///
+/// This is for the one frame: after the tree has drawn, hand the result
+/// to [`release_minimums`], so a window made small and then big again
+/// has its panels as wide as they were.
+pub fn hold_minimums(
+    tree: &mut Tree<Pane>,
+    size: [f32; 2],
+    least: &[LeastWidth],
+) -> Vec<HeldSplit> {
+    let mut held = Vec::new();
+    if let Some(root) = tree.root {
+        hold_tile_minimums(tree, root, size, least, &mut held);
+    }
+    held
+}
+
+/// After a tree held by [`hold_minimums`] has drawn: every held split
+/// gets its own shares back, unless they changed while it drew (a
+/// divider was dragged): then what the drag left is the split's sizes
+/// from now on.
+pub fn release_minimums(tree: &mut Tree<Pane>, held: Vec<HeldSplit>) {
+    use egui_tiles::Container;
+    for split in held {
+        let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(split.split)
+        else {
+            continue;
+        };
+        if split
+            .held
+            .iter()
+            .all(|&(c, share)| linear.shares[c] == share)
+        {
+            for (child, share) in split.was {
+                linear.shares.set_share(child, share);
+            }
+        }
+    }
+}
+
+fn hold_tile_minimums(
+    tree: &mut Tree<Pane>,
+    id: TileId,
+    size: [f32; 2],
+    least: &[LeastWidth],
+    out: &mut Vec<HeldSplit>,
+) {
+    use egui_tiles::Container;
+    let (children, a, shares) = match tree.tiles.get(id) {
+        Some(Tile::Container(Container::Linear(linear))) => {
+            let children: Vec<TileId> = linear
+                .children
+                .iter()
+                .copied()
+                .filter(|&c| tree.tiles.is_visible(c))
+                .collect();
+            let shares: Vec<f32> = children.iter().map(|&c| linear.shares[c]).collect();
+            (children, axis(linear.dir), shares)
+        }
+        // The front tab fills the group (less its tab row, which only
+        // makes this a little generous).
+        Some(Tile::Container(Container::Tabs(tabs))) => {
+            if let Some(front) = tabs.active {
+                hold_tile_minimums(tree, front, size, least, out);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let available = size[a] - GAP * children.len().saturating_sub(1) as f32;
+    let share_sum: f32 = shares.iter().sum();
+    if children.is_empty() || available <= 0. || share_sum <= 0. {
+        return;
+    }
+    let mut sizes: Vec<f32> = shares.iter().map(|s| s / share_sum * available).collect();
+    let mins: Vec<f32> = children
+        .iter()
+        .map(|&c| min_with(tree, c, least, true)[a])
+        .collect();
+    if let Some(held) = held_sizes(&sizes, &mins) {
+        sizes = held;
+        if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(id) {
+            // The shown children's shares keep their sum, so hidden ones
+            // (a collapsed column) keep their part of the split.
+            let now: Vec<f32> = sizes.iter().map(|s| s / available * share_sum).collect();
+            for (&child, &share) in children.iter().zip(&now) {
+                linear.shares.set_share(child, share);
+            }
+            out.push(HeldSplit {
+                split: id,
+                was: children.iter().copied().zip(shares).collect(),
+                held: children.iter().copied().zip(now).collect(),
+            });
+        }
+    }
+    for (&child, &along) in children.iter().zip(&sizes) {
+        let mut child_size = size;
+        child_size[a] = along;
+        hold_tile_minimums(tree, child, child_size, least, out);
+    }
 }
 
 /// One line of dividers (a split's children, or a grid's columns or rows):
@@ -539,8 +765,8 @@ fn clamp_line(old: &[f32], new: &mut [f32], mins: &[f32], available: f32) {
 /// back just far enough that no panel on either side goes below its
 /// minimum; dragging a panel shut can't happen. `before` is the tree as it
 /// was before it drew; `after` has laid out, so its tiles' rects are this
-/// frame's.
-pub fn clamp_dividers(before: &Tree<Pane>, after: &mut Tree<Pane>) {
+/// frame's. `least` holds the app's own least widths.
+pub fn clamp_dividers(before: &Tree<Pane>, after: &mut Tree<Pane>, least: &[LeastWidth]) {
     use egui_tiles::Container;
     let ids: Vec<TileId> = after.tiles.tile_ids().collect();
     for id in ids {
@@ -567,7 +793,7 @@ pub fn clamp_dividers(before: &Tree<Pane>, after: &mut Tree<Pane>) {
                 let mins: Vec<f32> = now
                     .children
                     .iter()
-                    .map(|&c| tile_min(after, c)[a])
+                    .map(|&c| min_with(after, c, least, false)[a])
                     .collect();
                 clamp_line(&old_shares, &mut new_shares, &mins, available);
                 let children = now.children.clone();
@@ -587,7 +813,7 @@ pub fn clamp_dividers(before: &Tree<Pane>, after: &mut Tree<Pane>) {
                 let mut col_min = vec![0_f32; cols];
                 let mut row_min = vec![0_f32; rows];
                 for (index, &child) in children.iter().enumerate() {
-                    let min = tile_min(after, child);
+                    let min = min_with(after, child, least, false);
                     col_min[index % cols] = col_min[index % cols].max(min[0]);
                     row_min[index / cols] = row_min[index / cols].max(min[1]);
                 }
@@ -2516,8 +2742,9 @@ mod tests {
             });
         });
         for (id, tile) in tree.tiles.iter() {
-            if let Tile::Pane(p) = tile {
-                out.push((*p, tree.tiles.rect(*id).unwrap().width()));
+            // A hidden panel has no place.
+            if let (Tile::Pane(p), Some(rect)) = (tile, tree.tiles.rect(*id)) {
+                out.push((*p, rect.width()));
             }
         }
         out.sort_by_key(|(p, _)| *p);
@@ -2638,6 +2865,188 @@ mod tests {
         assert!(split_fits(Pane::Items, [201., 100.], Side::Right));
     }
 
+    /// Toolbox, a view and a column of Items over Properties, as after
+    /// docking the side panels into the view area.
+    fn docked_sides() -> Tree<Pane> {
+        let mut tiles = Tiles::default();
+        let toolbox = tiles.insert_pane(Pane::Toolbox);
+        let view = tiles.insert_pane(Pane::Viewport(0));
+        let items = tiles.insert_pane(Pane::Items);
+        let properties = tiles.insert_pane(Pane::Properties);
+        let column = tiles.insert_vertical_tile(vec![items, properties]);
+        let root = tiles.insert_horizontal_tile(vec![toolbox, view, column]);
+        let mut tree = Tree::new("docked-sides", root, tiles);
+        if let Some(Tile::Container(egui_tiles::Container::Linear(l))) = tree.tiles.get_mut(root) {
+            for (child, share) in [(toolbox, 244.), (view, 896.), (column, 300.)] {
+                l.shares.set_share(child, share);
+            }
+        }
+        tree
+    }
+
+    fn width_of(widths: &[(Pane, f32)], pane: Pane) -> f32 {
+        widths.iter().find(|(p, _)| *p == pane).unwrap().1
+    }
+
+    #[test]
+    fn a_shrinking_window_takes_room_from_the_view_not_from_panels_at_their_minimum() {
+        // #445: at 700 wide plain shares give Properties 146 points.
+        let mut tree = docked_sides();
+        let plain = widths(&mut tree.clone(), 700.);
+        assert!(width_of(&plain, Pane::Properties) < 150., "{plain:?}");
+        let _ = hold_minimums(&mut tree, [700., 400.], &[]);
+        let held = widths(&mut tree, 700.);
+        let [toolbox, _] = Pane::Toolbox.dock_min_size();
+        let [side, _] = Pane::Properties.dock_min_size();
+        assert!(
+            (width_of(&held, Pane::Toolbox) - toolbox).abs() < 0.5,
+            "{held:?}"
+        );
+        assert!(
+            (width_of(&held, Pane::Properties) - side).abs() < 0.5,
+            "{held:?}"
+        );
+        assert!(
+            (width_of(&held, Pane::Items) - side).abs() < 0.5,
+            "{held:?}"
+        );
+        let view = 700. - 2. * GAP - toolbox - side;
+        assert!(
+            (width_of(&held, Pane::Viewport(0)) - view).abs() < 0.5,
+            "{held:?}"
+        );
+    }
+
+    #[test]
+    fn released_splits_get_their_shares_back_unless_a_divider_moved() {
+        let mut tree = docked_sides();
+        let before = tree.clone();
+        let was = hold_minimums(&mut tree, [700., 400.], &[]);
+        assert!(tree != before);
+        release_minimums(&mut tree, was);
+        assert!(tree == before, "small then big again changed the split");
+        // A divider dragged while held: the drag's sizes stay.
+        let was = hold_minimums(&mut tree, [700., 400.], &[]);
+        let root = tree.root.unwrap();
+        let view = tree.tiles.find_pane(&Pane::Viewport(0)).unwrap();
+        if let Some(Tile::Container(egui_tiles::Container::Linear(l))) = tree.tiles.get_mut(root) {
+            let share = l.shares[view] * 0.9;
+            l.shares.set_share(view, share);
+        }
+        let dragged = tree.clone();
+        release_minimums(&mut tree, was);
+        assert!(tree == dragged);
+    }
+
+    #[test]
+    fn a_window_with_room_for_everyone_keeps_its_shares() {
+        let mut tree = docked_sides();
+        let before = tree.clone();
+        hold_minimums(&mut tree, [1442., 400.], &[]);
+        assert_eq!(widths(&mut tree, 1442.), widths(&mut before.clone(), 1442.));
+        assert!(
+            tree == before,
+            "shares moved with nothing under its minimum"
+        );
+    }
+
+    #[test]
+    fn a_window_too_small_for_every_minimum_shrinks_them_together() {
+        let mut tree = docked_sides();
+        let before = tree.clone();
+        // 200 + 120 + 240 + two gaps = 562 is the least; 500 can't hold it.
+        assert!(hold_minimums(&mut tree, [500., 400.], &[]).is_empty());
+        assert!(tree == before);
+    }
+
+    #[test]
+    fn a_hidden_panel_asks_for_no_room_and_keeps_its_share() {
+        let mut tree = docked_sides();
+        let toolbox = tree.tiles.find_pane(&Pane::Toolbox).unwrap();
+        tree.tiles.set_visible(toolbox, false);
+        let was = hold_minimums(&mut tree, [400., 400.], &[]);
+        let held = widths(&mut tree, 400.);
+        let [side, _] = Pane::Properties.dock_min_size();
+        assert!(
+            (width_of(&held, Pane::Properties) - side).abs() < 0.5,
+            "{held:?}"
+        );
+        assert!((width_of(&held, Pane::Viewport(0)) - (400. - GAP - side)).abs() < 0.5);
+        // Shown again in a wide window, the toolbox has its old share of
+        // the row: 244 of 1440.
+        release_minimums(&mut tree, was);
+        tree.tiles.set_visible(toolbox, true);
+        let back = widths(&mut tree, 1442.);
+        assert!(
+            (width_of(&back, Pane::Toolbox) - 244.).abs() < 1.,
+            "{back:?}"
+        );
+    }
+
+    #[test]
+    fn a_fixed_column_keeps_its_width_under_its_panels_minimum() {
+        // The tool bar in Compact: 64 points, under the Toolbox's 200.
+        let mut tree = docked_sides();
+        let toolbox = tree.tiles.find_pane(&Pane::Toolbox).unwrap();
+        let root = tree.root.unwrap();
+        if let Some(Tile::Container(egui_tiles::Container::Linear(l))) = tree.tiles.get_mut(root) {
+            l.shares.set_share(toolbox, 64.);
+        }
+        // 64 + 1076 + 300 = 1440: nothing short, nothing moves.
+        let before = tree.clone();
+        assert!(hold_minimums(&mut tree, [1442., 400.], &[(toolbox, 64.)]).is_empty());
+        assert!(tree == before);
+        // At 502 the column would get 150: it holds 240, the bar its 64.
+        let bar = laid_width(&tree, toolbox, 502.).unwrap();
+        let _held = hold_minimums(&mut tree, [502., 400.], &[(toolbox, bar)]);
+        let held = widths(&mut tree, 502.);
+        assert!(
+            (width_of(&held, Pane::Toolbox) - bar).abs() < 0.5,
+            "{held:?}"
+        );
+        assert!(
+            (width_of(&held, Pane::Properties) - 240.).abs() < 0.5,
+            "{held:?}"
+        );
+    }
+
+    #[test]
+    fn laid_width_is_the_width_the_tree_then_draws_with() {
+        let mut tree = docked_sides();
+        for width in [1442., 900., 640.] {
+            let drawn = widths(&mut tree, width);
+            for pane in [
+                Pane::Toolbox,
+                Pane::Viewport(0),
+                Pane::Items,
+                Pane::Properties,
+            ] {
+                let id = tree.tiles.find_pane(&pane).unwrap();
+                let laid = laid_width(&tree, id, width).unwrap();
+                assert!(
+                    (laid - width_of(&drawn, pane)).abs() < 0.01,
+                    "{pane:?} at {width}"
+                );
+            }
+        }
+        let toolbox = tree.tiles.find_pane(&Pane::Toolbox).unwrap();
+        tree.tiles.set_visible(toolbox, false);
+        assert_eq!(laid_width(&tree, toolbox, 900.), None);
+    }
+
+    #[test]
+    fn held_sizes_pin_what_is_short_and_scale_the_rest() {
+        assert_eq!(held_sizes(&[300., 300.], &[100., 100.]), None);
+        assert_eq!(held_sizes(&[50., 60.], &[100., 100.]), None);
+        let held = held_sizes(&[100., 500., 100.], &[200., 120., 240.]).unwrap();
+        assert_eq!(held, vec![200., 260., 240.]);
+        // Pinning one can push another under: 80 of the 600 left would
+        // give the middle 160, under its 200.
+        let held = held_sizes(&[100., 200., 500.], &[150., 200., 100.]).unwrap();
+        assert_eq!(held[..2], [150., 200.]);
+        assert!((held[2] - 450.).abs() < 1e-3, "{held:?}");
+    }
+
     #[test]
     fn minimums_add_along_a_split_and_windows_never_go_below_their_floor() {
         let layout = three_views();
@@ -2665,7 +3074,7 @@ mod tests {
             l.shares.set_share(a, 1.9);
             l.shares.set_share(b, 0.1);
         }
-        clamp_dividers(&before, &mut layout.main);
+        clamp_dividers(&before, &mut layout.main, &[]);
         let w = widths(&mut layout.main, width);
         assert!((w[1].1 - 120.).abs() < 0.5, "{w:?}");
         assert!((w[0].1 - 280.).abs() < 0.5, "{w:?}");
@@ -2681,7 +3090,7 @@ mod tests {
             l.shares.set_share(b, sb + 0.2);
         }
         let dragged = layout.main.clone();
-        clamp_dividers(&before, &mut layout.main);
+        clamp_dividers(&before, &mut layout.main, &[]);
         assert_eq!(layout.main, dragged);
     }
 

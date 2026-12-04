@@ -8,6 +8,10 @@ pub(crate) mod mesh_paint_ui;
 #[cfg(all(test, not(feature = "painting")))]
 pub(crate) mod no_painting_tests;
 #[cfg(feature = "painting")]
+pub(crate) mod paint_tool_drop;
+#[cfg(all(test, feature = "painting"))]
+pub(crate) mod paint_tool_drop_tests;
+#[cfg(feature = "painting")]
 pub(crate) mod painting;
 #[cfg(all(test, feature = "painting"))]
 pub(crate) mod painting_autocreate_tests;

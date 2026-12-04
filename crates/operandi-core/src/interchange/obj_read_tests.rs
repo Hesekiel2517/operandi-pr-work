@@ -56,6 +56,64 @@ fn obj_pieces_read_broken_utf8_the_same() {
     }
 }
 
+/// OI-10's cases: which items each file gives with Import Groups as
+/// Separate Meshes off and on (name, polygons).
+#[test]
+fn oi_10_groups_split_only_with_the_option_on() {
+    const TRI: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\n";
+    let items = |body: &str, groups: bool| -> Vec<(String, usize)> {
+        let text = format!("{TRI}{body}");
+        read_in_pieces(
+            text.as_bytes(),
+            "file",
+            groups,
+            &mut Vec::new(),
+            1 << 20,
+            Steps::none(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.name, m.faces.len()))
+        .collect()
+    };
+    let named = |list: &[(&str, usize)]| -> Vec<(String, usize)> {
+        list.iter().map(|(n, c)| (n.to_string(), *c)).collect()
+    };
+    let f = "f 1 2 3\n";
+    // `g A`, `g B` with no `o`: one mesh off (the change from before), A and B on.
+    let groups_only = format!("g A\n{f}g B\n{f}");
+    assert_eq!(items(&groups_only, false), named(&[("file", 2)]));
+    assert_eq!(items(&groups_only, true), named(&[("A", 1), ("B", 1)]));
+    // `o X`, `o Y`: X and Y either way.
+    let objects = format!("o X\n{f}o Y\n{f}");
+    assert_eq!(items(&objects, false), named(&[("X", 1), ("Y", 1)]));
+    assert_eq!(items(&objects, true), named(&[("X", 1), ("Y", 1)]));
+    // `o X` {g A, g B}, `o Y`: X (2) and Y off; A, B and Y on.
+    let mixed = format!("o X\ng A\n{f}g B\n{f}o Y\n{f}");
+    assert_eq!(items(&mixed, false), named(&[("X", 2), ("Y", 1)]));
+    assert_eq!(items(&mixed, true), named(&[("A", 1), ("B", 1), ("Y", 1)]));
+    // `o X` {g A, g B}, `o Y` {g C}: X and Y off; A, B and C on.
+    let nested = format!("o X\ng A\n{f}g B\n{f}o Y\ng C\n{f}");
+    assert_eq!(items(&nested, false), named(&[("X", 2), ("Y", 1)]));
+    assert_eq!(items(&nested, true), named(&[("A", 1), ("B", 1), ("C", 1)]));
+    // Neither `o` nor `g`: one mesh either way.
+    let plain = format!("{f}{f}");
+    assert_eq!(items(&plain, false), named(&[("file", 2)]));
+    assert_eq!(items(&plain, true), named(&[("file", 2)]));
+    // The current material carries across a split.
+    let material = format!("usemtl red\ng A\n{f}g B\n{f}");
+    let meshes = read_in_pieces(
+        format!("{TRI}{material}").as_bytes(),
+        "file",
+        true,
+        &mut Vec::new(),
+        1 << 20,
+        Steps::none(),
+    )
+    .unwrap();
+    assert!(meshes.iter().all(|m| m.faces[0].material == "red"));
+}
+
 #[test]
 fn obj_pieces_read_common_files_the_same() {
     for text in [
@@ -189,7 +247,8 @@ fn obj_import_probe() {
     );
 }
 
-// The reader `obj_read.rs` replaced, unchanged: the reference above.
+// The reader `obj_read.rs` replaced, the reference above (unchanged but
+// for OI-10's grouping rule).
 
 fn read_line_by_line(
     bytes: &[u8],
@@ -200,12 +259,9 @@ fn read_line_by_line(
     let text = String::from_utf8_lossy(bytes);
     // Join "\" continuations so every statement is one logical line.
     let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
-    // Import Groups as Separate Meshes splits on `g` even when the file has
-    // objects; otherwise groups split only a file without any.
-    let split_on_groups = groups_as_meshes
-        || !text
-            .lines()
-            .any(|l| l.trim_start().starts_with("o ") || l.trim() == "o");
+    // OI-10 (2026-12-04): only Import Groups as Separate Meshes splits on
+    // `g`; before, a file without objects split on its groups too.
+    let split_on_groups = groups_as_meshes;
     let mut positions: Vec<DVec3> = Vec::new();
     let mut texcoords: Vec<DVec2> = Vec::new();
     let mut meshes: Vec<RawMesh> = Vec::new();

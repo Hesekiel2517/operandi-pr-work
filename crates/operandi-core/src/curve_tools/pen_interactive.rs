@@ -54,6 +54,9 @@ pub struct PenOptions {
     pub orient: bool,
     pub local: bool,
     pub corner: bool,
+    /// Merge (DT-15, default off): a click on an existing point of the
+    /// mesh, or within a few pixels of it, reuses that point on Drop.
+    pub merge: bool,
 }
 
 /// Pen Project To (PC-13): how Make UVs maps the new geometry.
@@ -93,6 +96,7 @@ impl Default for PenOptions {
             orient: false,
             local: false,
             corner: false,
+            merge: false,
         }
     }
 }
@@ -939,12 +943,17 @@ impl Editor {
         let new_point =
             u32::try_from(item.mesh.vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
         crate::append_geometry(&mut item.mesh, mesh)?;
+        let mut new_points: Vec<u32> = (new_point..new_point + points_made).collect();
+        if options.merge {
+            merge_onto_existing(&mut item.mesh, new_point, &mut new_points)?;
+        }
+        let faces_now = item.mesh.faces.len() as u32;
         if options.select_new {
             // The new element is the selection; a points-only result selects
             // its points (provisional, PEN-Q-I01).
-            candidate.selection.faces = (new_face..new_face + elements).collect();
+            candidate.selection.faces = (new_face..faces_now).collect();
             candidate.selection.vertices = if elements == 0 {
-                (new_point..new_point + points_made).collect()
+                new_points
             } else {
                 Vec::new()
             };
@@ -963,4 +972,20 @@ impl Editor {
         self.record(label.into(), before);
         Ok(())
     }
+}
+
+/// Pen Merge on Drop (DT-15): the new points that landed on old ones are
+/// welded onto them; `new_points` follows the renumbering (a merged point
+/// is the old one now, still part of what the Pen made).
+fn merge_onto_existing(mesh: &mut Mesh, first_new: u32, new_points: &mut Vec<u32>) -> Result<()> {
+    let Some((merged, remap)) = crate::curve_tools::pen_merge::merge_new_points(mesh, first_new)?
+    else {
+        return Ok(());
+    };
+    *mesh = merged;
+    *new_points = new_points
+        .iter()
+        .filter_map(|&v| remap[v as usize])
+        .collect();
+    Ok(())
 }

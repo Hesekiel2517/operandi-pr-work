@@ -79,7 +79,7 @@ impl TipShape {
             Self::Linear => Curve::Linear,
             Self::Smooth => Curve::Smooth,
             Self::Bulge => Curve::Sphere,
-            Self::Fat => return 1. - t.powi(4),
+            Self::Fat => return table_curve(&FAT_PROFILE, t),
             Self::Sharp => Curve::Sharp,
             Self::VerySharp => Curve::Pow4,
             // Needs the tip's profile: `Tip::weight` handles it.
@@ -87,6 +87,52 @@ impl TipShape {
         };
         curve.strength(t, 1.)
     }
+}
+
+/// SF-01: the Fat tip's measured falloff, weight at d = 0, 0.05 … 1.0 of
+/// the radius (half strength at about 0.49 R; a soft bell with no flat
+/// top). Read between rows with `table_curve`.
+pub const FAT_PROFILE: [f64; 21] = [
+    1.000, 0.996, 0.988, 0.966, 0.936, 0.891, 0.833, 0.767, 0.692, 0.595, 0.491, 0.395, 0.310,
+    0.226, 0.155, 0.099, 0.063, 0.034, 0.014, 0.003, 0.,
+];
+
+/// A curve through `table`'s rows, evenly spaced over 0..1, read at `t`
+/// with a monotone cubic (Fritsch-Carlson): smooth, and never overshoots
+/// between rows, so a falling table gives a falling curve (SF-01).
+pub fn table_curve(table: &[f64], t: f64) -> f64 {
+    let n = table.len();
+    if n < 2 {
+        return table.first().copied().unwrap_or(0.);
+    }
+    let segments = (n - 1) as f64;
+    let x = t.clamp(0., 1.) * segments;
+    let k = (x.floor() as usize).min(n - 2);
+    let u = x - k as f64;
+    // Secant slopes per row step, and each row's tangent.
+    let secant = |i: usize| table[i + 1] - table[i];
+    let tangent = |i: usize| -> f64 {
+        if i == 0 {
+            return secant(0);
+        }
+        if i == n - 1 {
+            return secant(n - 2);
+        }
+        let (a, b) = (secant(i - 1), secant(i));
+        if a * b <= 0. {
+            0.
+        } else {
+            // Harmonic mean keeps the cubic monotone.
+            2. * a * b / (a + b)
+        }
+    };
+    let (y0, y1) = (table[k], table[k + 1]);
+    let (m0, m1) = (tangent(k), tangent(k + 1));
+    let (u2, u3) = (u * u, u * u * u);
+    (2. * u3 - 3. * u2 + 1.) * y0
+        + (u3 - 2. * u2 + u) * m0
+        + (-2. * u3 + 3. * u2) * y1
+        + (u3 - u2) * m1
 }
 
 /// The brush tip (SC-20, SC-21, SC-31).

@@ -9,11 +9,15 @@
 
 1. Press **3** for Polygons and select the polygons.
 2. Press **Shift+X**, or click **Extrude**.
-3. Drag the handles, or type **Extent** and click **Apply**.
+3. Drag anywhere in the view: the first drag makes the extrusion and moves it
+   with the pointer (a click alone makes it in place). Then drag the handles,
+   or type **Extent** and click **Apply**.
 4. **Shift**-click in the view away from the handles to extrude again from
    the new caps (**Continue on Caps**).
 5. Middle-click to extrude again from the new caps by the same amount;
-   a middle drag then moves the new extrusion.
+   a middle drag then moves the new extrusion. Before anything is
+   extruded, a middle drag works like a left drag and a middle click does
+   nothing.
 6. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
 ## Properties

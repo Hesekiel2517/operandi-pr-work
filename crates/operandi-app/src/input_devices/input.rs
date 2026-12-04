@@ -1362,8 +1362,11 @@ impl GestureKind {
             axis, maximum, params, jump,
         ))
     }
-    pub fn segments(params: operandi_core::Parameters, plane: u8) -> Self {
-        Self::Primitive(crate::primitive_input::Gesture::Segments(params, plane))
+    pub fn segments(
+        params: operandi_core::Parameters,
+        mode: crate::primitive_input::SegmentsDrag,
+    ) -> Self {
+        Self::Primitive(crate::primitive_input::Gesture::Segments(params, mode))
     }
 }
 #[cfg(test)]

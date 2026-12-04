@@ -31,6 +31,7 @@ pub(crate) mod kit_import_ui;
 pub(crate) mod kit_structure_ui;
 #[cfg(test)]
 pub(crate) mod new_scene_empty_mesh_tests;
+pub(crate) mod obj_import_dialog;
 pub(crate) mod open_documents;
 pub(crate) mod project_files;
 pub(crate) mod project_ui;

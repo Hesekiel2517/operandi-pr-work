@@ -622,6 +622,8 @@ struct Operandi {
     unify: Option<polygon_unify_dialog::UnifyDialog>,
     /// The USD import options dialog (docs/BEHAVIOR-USD-IMPORT.md).
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
+    /// The OBJ import options dialog (files/obj_import_dialog.rs).
+    obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -1136,8 +1138,11 @@ struct Operandi {
     /// The locator the Shading panel's layer selection pointed at last
     /// frame: a change selects it (PD-Q02).
     layer_seen: Option<u64>,
-    /// The work-plane axis a Ctrl haul with Move/Transform locked to, once
-    /// the pointer has travelled far enough to pick it (HM-12).
+    /// The axis this press's drag locked to, once the pointer has travelled
+    /// far enough to pick it; reset per press. A Ctrl haul with
+    /// Move/Transform: the work-plane axis (HM-12). Polygon Bevel's drag
+    /// off the handles (DT-01, never with Ctrl): the screen direction,
+    /// `DVec3::X` sideways or `DVec3::Y` up/down (`lock_off_handle_drag`).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
@@ -1470,6 +1475,33 @@ impl Operandi {
         operandi_core::interchange::set_usd_exporter(operandi_usd::export);
         operandi_core::interchange::set_usd_importer(operandi_usd::import);
     }
+    /// The upper sidebar's tabs at start-up.
+    fn upper_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "upper-sidebar-tabs",
+            &[
+                panel_registry::PanelKind::Items,
+                panel_registry::PanelKind::ShaderTree,
+                panel_registry::PanelKind::Groups,
+                // Last, so the other tabs keep their places (MO-10
+                // puts it beside the Items list; provisional).
+                panel_registry::PanelKind::MeshStack,
+            ],
+        )
+    }
+    /// The Preset Browser at start-up, its thumbnails in the temp folder.
+    fn start_preset_browser() -> Box<preset_browser::PresetBrowser> {
+        Box::new(preset_browser::PresetBrowser::new(
+            std::env::temp_dir().join("operandi-thumbs"),
+        ))
+    }
+    /// The lower sidebar's tabs at start-up.
+    fn lower_sidebar_tabs() -> panel_registry::PanelGroup {
+        panel_registry::PanelGroup::new(
+            "lower-sidebar-tabs",
+            &[panel_registry::PanelKind::Properties],
+        )
+    }
     fn with_environment(environment: app_environment::AppEnvironment) -> Self {
         Self::install_usd_interchange();
         Self {
@@ -1568,6 +1600,7 @@ impl Operandi {
             file_error: None,
             unify: None,
             usd_import: None,
+            obj_import: None,
             flip_it: None,
             report_bug: Default::default(),
             revealed_path: None,
@@ -1580,24 +1613,11 @@ impl Operandi {
             scene_focus_tab: None,
             visible_scene_lists: BTreeMap::new(),
             scene_available_height: 1.,
-            upper_frame: panel_registry::PanelGroup::new(
-                "upper-sidebar-tabs",
-                &[
-                    panel_registry::PanelKind::Items,
-                    panel_registry::PanelKind::ShaderTree,
-                    panel_registry::PanelKind::Groups,
-                    // Last, so the other tabs keep their places (MO-10
-                    // puts it beside the Items list; provisional).
-                    panel_registry::PanelKind::MeshStack,
-                ],
-            ),
+            upper_frame: Self::upper_sidebar_tabs(),
             shading: Default::default(),
             properties_tab: String::new(),
             properties_tab_rects: Vec::new(),
-            lower_frame: panel_registry::PanelGroup::new(
-                "lower-sidebar-tabs",
-                &[panel_registry::PanelKind::Properties],
-            ),
+            lower_frame: Self::lower_sidebar_tabs(),
             scene_rect: Rect::NOTHING,
             scene_rows: BTreeMap::new(),
             items_drawn_rows: Vec::new(),
@@ -1768,9 +1788,7 @@ impl Operandi {
             graph_window: Default::default(),
             window_pie: Default::default(),
             snaps_open: false,
-            preset_browser: Box::new(preset_browser::PresetBrowser::new(
-                std::env::temp_dir().join("operandi-thumbs"),
-            )),
+            preset_browser: Self::start_preset_browser(),
             snap_preset: None,
             planar: Default::default(),
             radius_feedback: None,
@@ -2678,6 +2696,11 @@ impl Operandi {
             self.ask_usd_import(path);
             return;
         }
+        // So does OBJ (OI-01, files/obj_import_dialog.rs).
+        if files::obj_import_dialog::is_obj(&path) {
+            self.ask_obj_import(path, kit_import_ui::Destination::NewScene);
+            return;
+        }
         // A kit's file type asks its options and reads in the background
         // (kit_import_ui.rs).
         if kit_import_ui::kit_importer_for_path(&path).is_some() {
@@ -3001,6 +3024,7 @@ impl Operandi {
             (self.import_job.is_some(), "import progress"),
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
+            (self.obj_import.is_some(), "OBJ import options"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -3090,6 +3114,8 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        #[cfg(feature = "painting")]
+        self.drop_paint_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -3860,6 +3886,7 @@ impl Operandi {
         self.file_error_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
+        self.obj_import_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
@@ -4078,6 +4105,8 @@ impl eframe::App for Operandi {
         }
         self.keep_utility_exclusive();
         self.keep_sculpt_exclusive();
+        #[cfg(feature = "painting")]
+        self.keep_paint_exclusive();
         self.keep_draw_valid();
         self.sync_symmetry_notice();
         // What the last Reset or Freeze skipped (locked items, animated

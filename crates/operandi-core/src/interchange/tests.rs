@@ -78,8 +78,8 @@ fn obj_reader_handles_common_forms_and_groups() {
     fs::write(
         &path,
         "# two quads, the second with negative and v//vn indices\n\
-         g first\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvn 0 0 1\nf 1 2 3 4\n\
-         g second\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf -4//1 -3//1 -2//1 -1//1\nl 1 2\n",
+         o first\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvn 0 0 1\nf 1 2 3 4\n\
+         o second\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf -4//1 -3//1 -2//1 -1//1\nl 1 2\n",
     )
     .unwrap();
     let imported = import(&path).unwrap();

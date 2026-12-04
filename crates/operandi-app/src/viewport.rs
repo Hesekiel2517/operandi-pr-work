@@ -13,6 +13,7 @@ mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
 pub(crate) mod out_of_view;
+pub(crate) mod pen_merge;
 mod pick;
 mod pick_glyphs;
 pub(super) mod plane_handles;
@@ -125,6 +126,29 @@ pub(super) const EDGE_DOUBLE_CLICK_DISTANCE: f32 = 6.;
 /// up/down acts like the tool's move arrow (its first handle), left/right
 /// like its scale widget (its second handle). See `update_off_handle`.
 pub(super) const OFF_HANDLE: usize = 12;
+/// The same drag off the handles after Shift kept the last step and
+/// started a new one from zero: the haul runs ten times faster (DT-10,
+/// measured on Polygon Bevel, provisional: one case).
+pub(super) const OFF_HANDLE_NEW_STEP: usize = 30;
+/// The same drag off the handles after a middle press repeated the last
+/// step: it adds to the repeat's values at `REPEAT_HAUL_SPEED` (DT-07).
+pub(super) const OFF_HANDLE_REPEAT: usize = 31;
+/// Whether `axis` is one of the drags off the handles.
+pub(super) fn is_off_handle(axis: usize) -> bool {
+    matches!(axis, OFF_HANDLE | OFF_HANDLE_NEW_STEP | OFF_HANDLE_REPEAT)
+}
+/// DT-03 (measured): the bevel family's distance hauls (Polygon Bevel
+/// Inset and Shift, Edge Bevel Width and Mitering Offset) move 0.28 of the
+/// pointer's travel at the view's scale: exact at a fitted framing, about
+/// 25 % high far zoomed out (DT-Q1).
+pub(super) const BEVEL_HAUL_RATE: f64 = 0.28;
+/// DT-09 (measured): Ctrl makes a drag off the handles ten times finer.
+pub(super) const FINE_HAUL_SPEED: f32 = 0.1;
+/// DT-10 (measured, one case): Shift's new step hauls ten times faster.
+pub(super) const NEW_STEP_HAUL_SPEED: f32 = 10.;
+/// DT-07 (measured, one case per direction; provisional DT-Q2): a middle
+/// drag after a Polygon Bevel step adds at 0.64 of the plain rate.
+pub(super) const REPEAT_HAUL_SPEED: f32 = 0.64;
 /// Edge Extend's Local handles (Inset, Shift); only Edge Extend uses these
 /// ids, as Extrude and Vertex Bevel use 9 and 10 for theirs.
 pub(super) const EXTEND_INSET_HANDLE: usize = 9;

@@ -10845,3 +10845,62 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
 - **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
 - **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
+
+## OBJ import options (spec obj-import-options-2026-12-04 OI-01..13, branch obj-import-options)
+
+- **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
+- **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
+- **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*
+
+## Sculpt feel (spec sculpt-feel-2026-12-04 SF-01..31, branch sculpt-feel)
+
+Built: the Fat tip is the measured bell (SF-01), dabs every 0.1 R (SF-05),
+no dab on a click (SF-03/04), R × Amount / 6 per dab (SF-06), Attenuated as
+a soft limit (SF-11), one push direction per dab from the press surface
+(SF-14), Smooth once per pointer sample (SF-15..19), Fold digs (SF-20),
+Scar pulls in (SF-21), Flatten works on one dab (SF-22), Smudge (SF-29),
+Emboss press (SF-25). 75 of the 146 reference cases match
+(`tests/sculpt_feel_cases.rs`; the misses are below).
+
+- **SF-Q1..Q5** as in the spec. Built: two full averaging steps per Smooth
+  sample; per-dab strength × √(step / 5 %) (matches the 20 % and 100 %
+  lines); pen pressure unchanged; pinch 0.17 and spin 0.062 rad per sample
+  at 100 % (fitted to the 25 % dabs only; the 10 % and 100 % cases are off by
+  up to 40 %). *Provisional.*
+- **SF-Q6** Fold's and Smooth's own profiles (SF-18, SF-20) were measured
+  with the default tip only. Built: with any other tip shape or Bias, both
+  follow the tip's curve. *Provisional.*
+- **SF-Q7** Scar: the sideways pull follows SF-18's wide profile (fits the
+  one-dab cases), at most half the way to the crease line per dab (so
+  points don't land on each other), and the dip never goes deeper than one
+  dab. The 9-sample sparse line case (no sideways pull, 0.075 m dip) doesn't
+  fit that and is unexplained. *Provisional.*
+- **SF-Q8** Additive lines come out about 8 % higher than measured (0.124 vs
+  0.115 m) while single dabs match within 0.1 %; the attenuated soft limit
+  (0.92 R) was fitted on our own additive sum, so the default lines match.
+  The sparse attenuated line is 5 % high. Unexplained.
+- **SF-Q9** Not matched, left as is: the reference's Smooth "dab" cases
+  (their pass count is lower than section 8's 13 samples gives), Flatten
+  and Clay lines (the reference's dense lines move less than its sparse
+  ones), Emboss at R 0.125, Move held still (moves 0.035 m in the
+  reference) and Uniform smoothing on a checker.
+
+## Drag-tool parity v0.1 (spec drag-tool-parity-2026-12-04 DT-01..10, branch drag-tool-parity)
+
+- Built: DT-01 (Polygon Bevel only), DT-02, DT-04, DT-05, DT-06, DT-08. Waiting for v0.2: DT-03, DT-07, DT-09, DT-10.
+- **DT-Q6** DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
+- **DT-Q7** DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
+- **DT-Q8** DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
+- **DT-Q9** DT-06: a middle *click* with nothing made yet still does nothing (MR-06, Jason's deviation); only a drag acts as a left drag. DT-08: Ctrl+Shift off a handle copies with Rotate, Scale and Transform too (measured with Move only). *Provisional.*
+- **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
+- **DT-Q11** DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
+
+## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
+
+- Built: DT-03 (Polygon and Edge Bevel haul 0.28 of the pointer), DT-04 vertical ignored on Edge Bevel/Chamfer right drags, DT-05 (Edge Bevel middle drag = Depth of the current step; a click still repeats), DT-07 (Bevel middle drag adds to Inset or Shift at 0.64), DT-09 (Ctrl off the handles = 1/10), DT-10 (Shift off the handles on Bevel = new step at 10×), DT-11 (Edge mode Ctrl+Shift Move = Edge Extend, Move comes back), DT-12 (Edge Bevel vertical = Mitering Offset), DT-13 (Cube right drag), DT-15 (Pen Merge, 5 px). DT-14 needed nothing. Research questions DT-Q1..Q5 stay with Research.
+- **DT-Q12** (answered, Jason 2026-12-04: keep our rule; revisit only if someone complains) DT-06's Bevel "zero step, then a driven step" isn't built: a fresh Bevel's middle drag still acts as a plain left drag, and a middle click still does nothing (MR-06).
+- **DT-Q13** DT-01's one-value lock covers Polygon Bevel and Edge Bevel only; the other two-value drags wait for DT-Q6.
+- **DT-Q14** DT-09's Ctrl slows left drags off the handles only, and not on Edge/Vertex Slide, Edge Extend or Vertex Tear (their Ctrl already means something). Right and middle hauls ignore Ctrl. DT-07's 0.64 and DT-10's 10× rest on one case each (DT-Q2). *Provisional.*
+- **DT-Q15** DT-11 is built for Move in Edge mode only; Vertex mode waits for DT-Q3. Rotate, Scale and Transform keep the plain copy.
+- **DT-Q16** DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
+- **DT-Q17** DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
