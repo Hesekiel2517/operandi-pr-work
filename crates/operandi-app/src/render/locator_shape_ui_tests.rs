@@ -205,3 +205,44 @@ fn a_click_on_a_solid_shape_selects_the_locator() {
     let p = a.camera.project(DVec3::new(4.2, 0.5, 0.1), r).unwrap().0;
     assert_eq!(a.pick_glyph(p, r), Some(id));
 }
+
+/// #490: a solid Cone's and Sphere's faces draw with no see-through
+/// fringe. egui feathers a polygon's edge out to transparent, so two faces
+/// meeting at an edge let the background through as a thin line (and a
+/// fringe at the cone's tip). Tessellated as the app does (feathering on),
+/// every drawn vertex must be fully opaque.
+#[test]
+fn solid_cone_and_sphere_faces_have_no_see_through_edges() {
+    use crate::camera_light_ui::{MarkLook, solid_face};
+    use egui::epaint::{Mesh, TessellationOptions, Tessellator};
+    for shape in [CustomShape::Cone, CustomShape::Sphere] {
+        let (mut a, id) = app(AddItemKind::Locator);
+        a.camera.view = crate::camera::View::Perspective;
+        a.camera.distance = 4.;
+        set(&mut a, id, |s| {
+            s.draw_shape = DrawShape::Custom;
+            s.shape = shape;
+        });
+        let projector = a.camera.projector(view_rect());
+        let look = MarkLook {
+            color: Color32::WHITE,
+            stroke: Stroke::NONE,
+            selected: false,
+            forward: a.camera.basis().3,
+        };
+        let mut tessellator = Tessellator::new(2.0, TessellationOptions::default(), [1, 1], vec![]);
+        let mut mesh = Mesh::default();
+        let mut drawn = 0;
+        for points in solids(&marks(&a, id)) {
+            if let Some(face) = solid_face(&projector, &points, false, &look) {
+                drawn += 1;
+                tessellator.tessellate_shape(face, &mut mesh);
+            }
+        }
+        assert!(drawn > 10, "{shape:?}: {drawn} faces drawn");
+        assert!(
+            mesh.vertices.iter().all(|v| v.color.a() == 255),
+            "{shape:?}: some face edges fade to transparent"
+        );
+    }
+}
