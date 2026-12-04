@@ -963,3 +963,46 @@ fn a_fill_indexed_in_pieces_draws_the_same_triangles_and_picture() {
     assert_eq!(differing(&pieces, &whole), 0);
     assert!(whole.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
+
+/// Small items built ahead on every core (gpu_scene.rs `prebuild`) are
+/// taken by the item walk, and are the geometry building each there would
+/// have made; one whose key changed in between is built again.
+#[test]
+fn items_built_ahead_are_the_ones_built_in_turn() {
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh().unwrap();
+    let mut first = scene.items[0].clone();
+    let mut mesh = big_mesh();
+    mesh.faces.truncate(400);
+    first.mesh = mesh.into();
+    let mut second = first.clone();
+    second.id = first.id + 1;
+    let mut third = first.clone();
+    third.id = first.id + 2;
+    let s = SmoothingSettings::default();
+    let placed = DMat4::from_translation(DVec3::new(1., 2., 3.));
+    let mut ahead = Resident::default();
+    ahead.prebuild(
+        &[
+            (&first, placed),
+            (&second, placed),
+            (&third, DMat4::IDENTITY),
+        ],
+        &s,
+    );
+    assert_eq!(ahead.prebuilt_waiting(), 3);
+    for item in [&first, &second] {
+        let (taken, ..) = ahead.item(item, placed, None, None, &s);
+        let (built, ..) = Resident::default().item(item, placed, None, None, &s);
+        assert_eq!(format!("{:?}", taken.fill), format!("{:?}", built.fill));
+        assert_eq!(format!("{:?}", taken.edges), format!("{:?}", built.edges));
+        assert_eq!(taken.fill_ranges, built.fill_ranges);
+        assert_eq!(taken.edge_ranges, built.edge_ranges);
+    }
+    assert_eq!(ahead.prebuilt_waiting(), 1);
+    // Asked for at another place: built there instead.
+    let (taken, ..) = ahead.item(&third, placed, None, None, &s);
+    let (built, ..) = Resident::default().item(&third, placed, None, None, &s);
+    assert_eq!(format!("{:?}", taken.fill), format!("{:?}", built.fill));
+    assert_eq!(ahead.prebuilt_waiting(), 0);
+}

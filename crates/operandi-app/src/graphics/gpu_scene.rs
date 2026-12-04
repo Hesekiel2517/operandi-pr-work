@@ -2454,7 +2454,16 @@ pub struct Resident {
     /// an edit of one item copied shared lists (tests and probes).
     adoptions: u64,
     forks: u64,
+    /// Small items built ahead on every core (`prebuild`), with the key
+    /// and placement they were built for; `drawn_at` takes one instead of
+    /// building when both still match.
+    prebuilt: operandi_core::fxhash::FxHashMap<u64, (Key, DMat4, ItemGeometry)>,
 }
+
+/// Polygons a frame builds ahead on every core, at most (`prebuild`):
+/// about a second of one core's building, a fraction of a frame on all of
+/// them.
+pub const PREBUILD_POLYGONS: usize = 1_000_000;
 
 /// Polygons a frame rebuilds, at most, for items that only moved
 /// (heavy-mesh-speed). Until then an item draws through a matrix from
@@ -2926,19 +2935,13 @@ impl Resident {
         live: bool,
         on_card: &dyn Fn(u64) -> bool,
     ) -> Drawn {
-        let key = Key {
-            smoothing: smoothing.clone(),
-            mesh: MeshRef(item.mesh.shared().clone()),
-            selected: selection,
-            subdivision: (smooth.is_some() || patches.is_some())
-                .then(|| item.subdivision.clone().unwrap_or_default()),
-            palette: crate::theme::viewport_generation(),
-            materials: self.materials.clone(),
-            elements: item.elements.clone(),
-            show_locked: show_locked(),
-            patched: patches.is_some(),
-            tints: tints(),
-        };
+        let key = self.key(
+            item,
+            selection,
+            smooth.is_some() || patches.is_some(),
+            patches.is_some(),
+            smoothing,
+        );
         let inputs = BuildInputs {
             smooth,
             patches,
@@ -2969,6 +2972,79 @@ impl Resident {
             self.drawn_at(item, origin, key, &inputs, false, true),
             matrix,
         )
+    }
+
+    /// What `item`'s geometry depends on (`Key`).
+    fn key(
+        &self,
+        item: &Item,
+        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        subdivided: bool,
+        patched: bool,
+        smoothing: &SmoothingSettings,
+    ) -> Key {
+        Key {
+            smoothing: smoothing.clone(),
+            mesh: MeshRef(item.mesh.shared().clone()),
+            selected: selection,
+            subdivision: subdivided.then(|| item.subdivision.clone().unwrap_or_default()),
+            palette: crate::theme::viewport_generation(),
+            materials: self.materials.clone(),
+            elements: item.elements.clone(),
+            show_locked: show_locked(),
+            patched,
+            tints: tints(),
+        }
+    }
+
+    /// Builds `items` (small, plain items never built yet, at their
+    /// placements, with no selection tint) on every core at once, for
+    /// this frame's `item_patched` to take. A model of a couple of thousand
+    /// parts was built one part at a time on the drawing thread, so its
+    /// first picture filled in over most of a minute (2026-12-04).
+    pub fn prebuild(&mut self, items: &[(&Item, DMat4)], smoothing: &SmoothingSettings) {
+        use rayon::prelude::*;
+        self.prebuilt
+            .retain(|id, _| items.iter().any(|(item, _)| item.id == *id));
+        let todo: Vec<(&Item, DMat4, Key)> = items
+            .iter()
+            .filter(|(item, matrix)| {
+                item.mesh.faces.len() < PARALLEL_BUILD
+                    && !own_space(item, *matrix)
+                    && !self.items.contains_key(&item.id)
+                    && !self.prebuilt.contains_key(&item.id)
+            })
+            .map(|&(item, matrix)| (item, matrix, self.key(item, None, false, false, smoothing)))
+            .collect();
+        if todo.len() < 2 {
+            return;
+        }
+        let state = DrawState::here();
+        let built: Vec<(u64, (Key, DMat4, ItemGeometry))> = todo
+            .into_par_iter()
+            .map(|(item, matrix, key)| {
+                let _state = state.lend();
+                let geometry = build(
+                    item,
+                    matrix,
+                    &None,
+                    None,
+                    None,
+                    smoothing,
+                    &key.materials,
+                    false,
+                    false,
+                );
+                (item.id, (key, matrix, geometry))
+            })
+            .collect();
+        self.prebuilt.extend(built);
+    }
+
+    /// Items built ahead and not taken yet (tests).
+    #[cfg(test)]
+    pub fn prebuilt_waiting(&self) -> usize {
+        self.prebuilt.len()
     }
 
     /// Before a frame's items are drawn: the big mesh (`OWN_SPACE_POLYGONS`
@@ -3032,6 +3108,16 @@ impl Resident {
         // (Smaller meshes share buffers and draw calls, which take plain
         // triangles.)
         let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
+        // Built ahead on every core (`prebuild`) for this key and place.
+        if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
+            && built_for == key
+            && at == matrix
+            && !edited
+            && !big
+        {
+            geometry.shared = pooled;
+            return self.keep_built(item.id, key, matrix, Arc::new(geometry), edited);
+        }
         let mut geometry = build(
             item,
             matrix,
@@ -4227,7 +4313,7 @@ struct FullInputs<'a> {
 
 /// From this many points, polygons or pieces a full build works out its
 /// world points and normals, and draws its polygons, on every core.
-const PARALLEL_BUILD: usize = 1 << 14;
+pub(crate) const PARALLEL_BUILD: usize = 1 << 14;
 
 #[cfg(test)]
 thread_local! {

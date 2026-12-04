@@ -330,6 +330,22 @@ fn perf_big_scene() {
         );
         return;
     }
+    // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
+    // user hides all but one part to look at it.
+    if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {
+        let smallest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| !i.mesh.faces.is_empty())
+            .min_by_key(|i| i.mesh.faces.len())
+            .map(|i| i.id);
+        for item in &mut a.editor.scene.items {
+            item.visible = Some(item.id) == smallest || item.mesh.faces.is_empty();
+        }
+        println!("PERF {name}/hide all but {smallest:?}");
+    }
     // OPERANDI_PERF_FILL: fill in over frames as the app does (a time
     // budget a frame, the rest as boxes), each frame's time printed.
     if std::env::var_os("OPERANDI_PERF_FILL").is_some() {
