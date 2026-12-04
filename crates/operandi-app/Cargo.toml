@@ -45,6 +45,9 @@ sysinfo = { version = "0.40.3", default-features = false, features = ["system"] 
 # row on Linux and Windows. eframe already uses it; this only names it.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 egui-winit = { version = "=0.33.3", default-features = false }
+# Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
+# in the build through wgpu, at this version.
+ash = { version = "=0.38.0", default-features = false }
 
 # Listing monitors for the main window's saved place (window_state.rs).
 # Already in the build through winit, with these features.

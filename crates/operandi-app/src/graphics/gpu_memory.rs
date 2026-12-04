@@ -8,8 +8,10 @@
 //! the room there is. A line in the view says how many
 //! items are stand-ins.
 //!
-//! The budget is the Metal device's recommended working set on macOS.
-//! Other platforms report no budget yet, so nothing is ever replaced there.
+//! The budget is the Metal device's recommended working set on macOS, and
+//! on Windows and Linux what the Vulkan driver reports for the card's own
+//! memory (`VK_EXT_memory_budget`). DirectX 12 and OpenGL report no budget
+//! yet, so nothing is ever replaced there.
 use crate::Operandi;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -398,8 +400,9 @@ impl MemoryWatch {
 
 /// The card's memory use and budget, where the platform says.
 #[cfg(target_os = "macos")]
-pub fn sample(device: &egui_wgpu::wgpu::Device) -> Option<Sample> {
+pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     use egui_wgpu::wgpu::hal::api::Metal;
+    let device = &state.device;
     // SAFETY: `as_hal` lends the Metal device wgpu owns for this call only.
     // We read two counters from it and keep no handle, issue no commands
     // and change no state, so wgpu's own use of the device is unaffected.
@@ -431,9 +434,121 @@ pub fn list_budget() -> u64 {
     (half_the_memory() / 4).max(2 << 30)
 }
 
+/// The card's memory use and budget, where the platform says: through
+/// Vulkan, the driver's own count for this app and what it may use
+/// (`VK_EXT_memory_budget`). Without it a scene bigger than the card kept
+/// every item on it: Windows then moves what doesn't fit to the
+/// computer's memory, and each frame took minutes (a 47-million-triangle
+/// scene, about 20 GB, on a 12 GB card; 2026-12-04).
 #[cfg(not(target_os = "macos"))]
-pub fn sample(_device: &egui_wgpu::wgpu::Device) -> Option<Sample> {
-    None
+pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    use ash::vk;
+    use egui_wgpu::wgpu::hal::api::Vulkan;
+    let device = &state.device;
+    // SAFETY: `as_hal` lends the Vulkan device wgpu owns for this call
+    // only. We read the physical device's memory counters and keep no
+    // handle, issue no commands and change no state.
+    let hal = unsafe { device.as_hal::<Vulkan>() }?;
+    let instance = hal.shared_instance();
+    // wgpu enables both extensions whenever the driver has them.
+    if !hal
+        .enabled_device_extensions()
+        .contains(&ash::ext::memory_budget::NAME)
+        || !instance
+            .extensions()
+            .contains(&ash::khr::get_physical_device_properties2::NAME)
+    {
+        return None;
+    }
+    let query = ash::khr::get_physical_device_properties2::Instance::new(
+        instance.entry(),
+        instance.raw_instance(),
+    );
+    let mut budgets = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+    let mut properties = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budgets);
+    // SAFETY: the physical device belongs to this instance, the instance
+    // has the query's extension (checked above), and the device has the
+    // budget extension, so the driver fills the chained struct.
+    unsafe {
+        query.get_physical_device_memory_properties2(hal.raw_physical_device(), &mut properties);
+    }
+    let memory = properties.memory_properties;
+    let heaps: Vec<Heap> = (0..memory.memory_heap_count as usize)
+        .map(|i| Heap {
+            on_card: memory.memory_heaps[i]
+                .flags
+                .contains(vk::MemoryHeapFlags::DEVICE_LOCAL),
+            used: budgets.heap_usage[i],
+            budget: budgets.heap_budget[i],
+        })
+        .collect();
+    // Only a card with memory of its own is held to it: a chip built into
+    // the processor draws from the computer's memory whatever its pools
+    // are called (some name a small one "the card's").
+    let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
+    card_sample(&heaps, own)
+}
+
+/// One of the driver's memory pools, as `VK_EXT_memory_budget` reports it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[derive(Clone, Copy, Debug)]
+struct Heap {
+    /// The card's own memory, not the computer's memory lent to it.
+    on_card: bool,
+    used: u64,
+    budget: u64,
+}
+
+/// The reading from the driver's pools, added up: only those on the card
+/// when it has memory of its `own`, every pool otherwise. `None` when no
+/// such pool has a budget, so the watch never works from a made-up number.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn card_sample(heaps: &[Heap], own: bool) -> Option<Sample> {
+    let on_card = || {
+        heaps
+            .iter()
+            .filter(move |h| (h.on_card || !own) && h.budget > 0)
+    };
+    on_card().next()?;
+    Some(Sample {
+        used: on_card().map(|h| h.used).sum(),
+        budget: on_card().map(|h| h.budget).sum(),
+    })
+}
+
+/// On Apple silicon the card's memory is the computer's: count the
+/// viewport's own copy of the geometry too (gpu_scene.rs `bytes`,
+/// `resident`), and keep the budget to half the computer's memory, and to
+/// what the geometry holds now plus what is still available: the scene
+/// itself, undo, the system and other apps need the rest (a 100,000-item
+/// scene held 19 GB before its first frame, and the card's own budget
+/// alone let the app pass 70 GB on a 64 GB Mac, big-scene-perf
+/// 2026-11-28).
+#[cfg(target_os = "macos")]
+fn shared_with_the_computer(sample: Sample, resident: u64) -> Sample {
+    let used = sample.used + resident;
+    // Not all of what is free is the geometry's to take: each item costs
+    // memory that isn't counted here too (on a million-item set about as
+    // much again, which took the last of the computer's memory while the
+    // budget still showed room). An eighth of the computer's memory stays
+    // free, or half of what the geometry holds where that is less, so a
+    // small scene on a full computer isn't boxed for it.
+    let reserve = (half_the_memory() / 4).min(used / 2);
+    let free = crate::free_memory::free_bytes().saturating_sub(reserve);
+    Sample {
+        used,
+        budget: sample
+            .budget
+            .min(half_the_memory())
+            .min(used.saturating_add(free)),
+    }
+}
+
+/// Elsewhere the driver's reading is the card's own memory, which the
+/// computer's memory neither adds to nor takes from: it stands as read.
+#[cfg(not(target_os = "macos"))]
+fn shared_with_the_computer(sample: Sample, _resident: u64) -> Sample {
+    sample
 }
 
 impl Operandi {
@@ -446,34 +561,10 @@ impl Operandi {
         if !self.gpu_memory.due() {
             return;
         }
-        let Some(sample) = sample(&gpu.state.device) else {
+        let Some(sample) = sample(&gpu.state) else {
             return;
         };
-        // On Apple silicon the card's memory is the computer's: count the
-        // viewport's own copy of the geometry too (gpu_scene.rs `bytes`),
-        // and keep the budget to half the computer's memory, and to what
-        // the geometry holds now plus what is still available: the scene
-        // itself, undo, the system and other apps need the rest (a
-        // 100,000-item scene held 19 GB before its first frame, and the
-        // card's own budget alone let the app pass 70 GB on a 64 GB Mac,
-        // big-scene-perf 2026-11-28).
-        let used = sample.used + self.resident_cache.bytes();
-        // Not all of what is free is the geometry's to take: each item
-        // costs memory that isn't counted here too (on a million-item set
-        // about as much again, which took the last of the computer's
-        // memory while the budget still showed room). An eighth of the
-        // computer's memory stays free, or half of what the geometry
-        // holds where that is less, so a small scene on a full computer
-        // isn't boxed for it.
-        let reserve = (half_the_memory() / 4).min(used / 2);
-        let free = crate::free_memory::free_bytes().saturating_sub(reserve);
-        let sample = Sample {
-            used,
-            budget: sample
-                .budget
-                .min(half_the_memory())
-                .min(used.saturating_add(free)),
-        };
+        let sample = shared_with_the_computer(sample, self.resident_cache.bytes());
         let items = self.item_triangles();
         let keep = self
             .editor
@@ -790,6 +881,89 @@ mod tests {
             &none(),
         );
         assert_eq!(w.stand_ins, BTreeSet::from([2]));
+    }
+
+    #[test]
+    fn the_cards_own_memory_is_the_reading() {
+        // A 12 GB card holding 20 GB: 11 GB on the card, the rest in the
+        // computer's memory the system lends it.
+        let card = Heap {
+            on_card: true,
+            used: 11 * GB,
+            budget: 11 * GB + GB / 2,
+        };
+        let lent = Heap {
+            on_card: false,
+            used: 9 * GB,
+            budget: 60 * GB,
+        };
+        assert_eq!(
+            card_sample(&[card, lent], true),
+            Some(Sample {
+                used: card.used,
+                budget: card.budget
+            })
+        );
+        // No pool on the card, or one without a budget: no reading.
+        assert_eq!(card_sample(&[lent], true), None);
+        assert_eq!(card_sample(&[Heap { budget: 0, ..card }], true), None);
+        assert_eq!(card_sample(&[], true), None);
+        // A chip that shares the computer's memory isn't held to the
+        // small pool some drivers call its own.
+        let small = Heap {
+            on_card: true,
+            used: GB / 4,
+            budget: GB / 2,
+        };
+        assert_eq!(
+            card_sample(&[small, lent], false),
+            Some(Sample {
+                used: small.used + lent.used,
+                budget: small.budget + lent.budget
+            })
+        );
+    }
+
+    #[test]
+    fn a_scene_bigger_than_the_card_boxes_its_heaviest_items() {
+        // 47 million triangles over 1,856 items on a 12 GB card, read
+        // before anything is built: enough of the heaviest become boxes
+        // for the rest to fit.
+        let items: Vec<(u64, u64, bool)> = (0..1856u64)
+            .map(|i| (i, if i == 0 { 13_100_000 } else { 18_400 }, false))
+            .collect();
+        let sample = Sample {
+            used: GB / 4,
+            budget: 11 * GB,
+        };
+        let mut watch = MemoryWatch::default();
+        watch.plan(sample, &items, &none());
+        assert!(watch.stand_ins.contains(&0));
+        let kept: u64 = items
+            .iter()
+            .filter(|(id, _, _)| !watch.stand_ins.contains(id))
+            .map(|&(_, t, _)| t)
+            .sum();
+        let estimate = sample.used as f64 + kept as f64 * PRIOR_PER_TRIANGLE;
+        assert!(estimate <= LOW * sample.budget as f64);
+        assert!(kept > 0);
+    }
+
+    /// On a real card (skipped without one): a reading, where the driver
+    /// gives one, has a budget, and prints for a look
+    /// (`cargo test -p operandi-app a_real_card_reads -- --nocapture`).
+    #[test]
+    fn a_real_card_reads_with_a_budget() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            return;
+        };
+        let info = state.adapter.get_info();
+        let reading = sample(&state);
+        println!(
+            "graphics memory on {:?} {} ({:?}): {reading:?}",
+            info.backend, info.name, info.device_type
+        );
+        assert!(reading.is_none_or(|s| s.budget > 0));
     }
 
     #[test]
