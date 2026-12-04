@@ -9,7 +9,6 @@
 //!   line can have a key (G3), not only the Input Map's actions. They change
 //!   the global map and save it at once, like the Input Map's Save; a
 //!   clash warns and keeps both (IM-35).
-use crate::commands::command_handlers::{Commands, on_words};
 use crate::input_devices::keymap::{Binding, KeyMap, Panel};
 use crate::input_devices::keymap_file;
 use crate::settings::input_map_editor::{self, Recording};
@@ -73,19 +72,6 @@ fn bind_args(args: &[Option<String>]) -> Result<Binding, String> {
         return Err(format!("{} is reserved for the File menu", key.chord));
     }
     Ok(key)
-}
-
-/// Attaches the `operandi.key.*` commands to their handler.
-pub(crate) fn register(r: &mut Commands) {
-    on_words(
-        r,
-        &[
-            "operandi.key.bind",
-            "operandi.key.unbind",
-            "operandi.key.query",
-        ],
-        |a, c| a.key_command(c.entry.name, c.rest),
-    );
 }
 
 impl Operandi {

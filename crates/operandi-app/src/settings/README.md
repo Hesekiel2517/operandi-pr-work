@@ -14,6 +14,8 @@ any preference.
 - `prefs_file.rs`: the one load/save path for small preference JSON files
   (size cap, parse, validity check).
 - `input_map_editor.rs`: view, search and rebind shortcuts.
+- `input_map_extra_keys.rs`: extra keys per command and the Add Key
+  form; `key_commands.rs`: Map Command to Key and `operandi.key.*`.
 - `color_theme.rs`: user colour themes (palettes in `theme/presets.rs`).
 - One file per Preferences page: `defaults_preferences.rs`,
   `selection_preferences.rs`, `units_preferences.rs`,

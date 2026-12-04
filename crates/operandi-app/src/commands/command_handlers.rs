@@ -827,7 +827,7 @@ fn build() -> Commands {
     }
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
-    crate::input_devices::key_commands::register(&mut r);
+    key_commands(&mut r);
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
@@ -839,6 +839,19 @@ fn build() -> Commands {
     #[cfg(feature = "painting")]
     crate::painting::register(&mut r);
     r
+}
+
+/// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
+fn key_commands(r: &mut Commands) {
+    on_words(
+        r,
+        &[
+            "operandi.key.bind",
+            "operandi.key.unbind",
+            "operandi.key.query",
+        ],
+        |a, c| a.key_command(c.entry.name, c.rest),
+    );
 }
 
 /// Get Arnold Kit… (`operandi.kit.get`, kit_get_ui.rs) and the renderer
