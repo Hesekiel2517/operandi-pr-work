@@ -293,7 +293,7 @@ pub(crate) enum Cell {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TreeRow<K> {
     pub key: K,
     pub depth: usize,

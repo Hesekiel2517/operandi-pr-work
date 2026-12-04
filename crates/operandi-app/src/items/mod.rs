@@ -17,6 +17,7 @@ pub(crate) mod item_extras_ui;
 pub(crate) mod item_list_header_tests;
 pub(crate) mod item_list_ui;
 pub(crate) mod item_transform_ui;
+pub(crate) mod items_rows_cache;
 pub(crate) mod items_tree;
 pub(crate) mod kit_item_ui;
 #[cfg(test)]

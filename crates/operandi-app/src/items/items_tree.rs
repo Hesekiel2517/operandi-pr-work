@@ -107,7 +107,8 @@ impl Operandi {
             self.items_tree.search.text.clear();
         }
         let spec = spec(self.editor.scene.selection.mode);
-        let rows = self.item_rows();
+        // O10: rebuilt only when something the rows show changed.
+        let (rows, fresh) = self.cached_item_rows();
         // #447: a cancelled or finished rename forgets its targets.
         if self.rename_item.is_none() && self.items_tree.rename.is_none() {
             self.item_list.rename_many.clear();
@@ -180,7 +181,9 @@ impl Operandi {
         if copy {
             std::mem::swap(&mut self.items_tree, &mut self.items_tree_copy);
         }
-        self.items_drawn_rows = rows.clone();
+        if fresh {
+            self.items_drawn_rows = rows.to_vec();
+        }
         let order: Vec<u64> = rows
             .iter()
             .filter_map(|r| match r.key {
