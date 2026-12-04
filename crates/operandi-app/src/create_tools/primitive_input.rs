@@ -124,30 +124,7 @@ impl Operandi {
                     self.clear_fields();
                 }
             }
-            Gesture::Segments(base, plane) => {
-                let (u, v) = match plane {
-                    1 => (1, 2),
-                    2 => (0, 1),
-                    _ => (0, 2),
-                };
-                let delta = pos - g.start;
-                let mut params = base.clone();
-                for (axis, pixels) in [(u, delta.x as f64), (v, -delta.y as f64)] {
-                    let count =
-                        base.segments[axis] as f64 + (pixels / self.segment_detent_pixels).trunc();
-                    params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
-                }
-                if self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .is_some_and(|live| live.params != params)
-                {
-                    self.run(Command::Preview(params));
-                    self.clear_fields();
-                }
-            }
+            Gesture::Segments(..) => self.segments_drag(gesture, g, pos),
             Gesture::Side(axis, maximum, params, jump) => {
                 if g.start.distance(pos) < 1. && *jump {
                     return;
@@ -352,6 +329,34 @@ impl Operandi {
             self.run(Command::ConfigureEllipsoid(p));
         }
         self.clear_fields();
+    }
+    /// The Cube's right drag: Segments on the drawing plane's two axes
+    /// (split out of `update_primitive`, no behaviour change).
+    fn segments_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2) {
+        let Gesture::Segments(base, plane) = gesture else {
+            return;
+        };
+        let (u, v) = match plane {
+            1 => (1, 2),
+            2 => (0, 1),
+            _ => (0, 2),
+        };
+        let delta = pos - g.start;
+        let mut params = base.clone();
+        for (axis, pixels) in [(u, delta.x as f64), (v, -delta.y as f64)] {
+            let count = base.segments[axis] as f64 + (pixels / self.segment_detent_pixels).trunc();
+            params.segments[axis] = count.clamp(1., u32::MAX as f64) as u32;
+        }
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| live.params != params)
+        {
+            self.run(Command::Preview(params));
+            self.clear_fields();
+        }
     }
     pub(crate) fn begin_primitive_alternate(
         &mut self,
