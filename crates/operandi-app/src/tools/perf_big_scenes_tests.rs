@@ -239,6 +239,22 @@ fn instancing_stats(a: &Operandi, name: &str) {
         groups.len()
     );
     println!("PERF {name}/instancing largest_groups (instances, polygons)={largest:?}");
+    // Meshes and their polygons by size: what builds on one thread
+    // (under `PARALLEL_BUILD`) and what on every core.
+    let mut buckets = [(0usize, 0usize); 6];
+    for i in &a.editor.scene.items {
+        let n = i.mesh.faces.len();
+        let b = [1_000, 16_384, 100_000, 1_000_000, 4_000_000]
+            .iter()
+            .position(|&limit| n < limit)
+            .unwrap_or(5);
+        buckets[b].0 += 1;
+        buckets[b].1 += n;
+    }
+    println!(
+        "PERF {name}/sizes (meshes, polygons) <1k {:?} <16k {:?} <100k {:?} <1M {:?} <4M {:?} 4M+ {:?}",
+        buckets[0], buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]
+    );
 }
 
 #[test]
@@ -434,6 +450,17 @@ fn perf_big_scene() {
     b.frame(&mut a, vec![]);
     let orbit_frames = if only == "orbit" { 100_000 } else { 120 };
     orbit_split(&b, &mut a, &format!("{name}/orbit_item_mode"), orbit_frames);
+    // OPERANDI_PERF_ZOOM=<factor>: orbit again zoomed in that many times
+    // (a close look at part of the model).
+    if let Some(zoom) = std::env::var("OPERANDI_PERF_ZOOM")
+        .ok()
+        .and_then(|z| z.parse::<f64>().ok())
+    {
+        let distance = a.camera.distance;
+        a.camera.distance = distance / zoom;
+        orbit_split(&b, &mut a, &format!("{name}/orbit_zoomed_{zoom}"), 120);
+        a.camera.distance = distance;
+    }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
     // OPERANDI_PERF_SETTLE: let the memory watch give stand-ins back until
     // their count holds still (5 s, at most 3 minutes), then orbit again.

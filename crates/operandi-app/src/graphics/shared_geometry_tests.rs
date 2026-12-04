@@ -737,6 +737,92 @@ fn a_faded_big_mesh_sends_every_stroke_that_can_show_once() {
     assert!(patch.is_some() && g.wire.is_none());
 }
 
+/// A big mesh's fill is sent in clusters (gpu_scene.rs `FillCull`): every
+/// triangle with a corner on screen is sent, whatever the camera and
+/// placement, and zoomed in on a corner most of the mesh is left out.
+#[test]
+fn a_big_mesh_sends_every_triangle_on_screen() {
+    use crate::gpu_scene::FILL_CLUSTER;
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let (g, ..) = Resident::default().item(&source, DMat4::IDENTITY, None, None, &s);
+    let cull = g
+        .fill_cull
+        .as_ref()
+        .expect("a big mesh's fill is clustered");
+    let corners = g.fill_corners();
+    assert_eq!(cull.corners as usize, corners);
+    assert_eq!(cull.clusters.len(), corners.div_ceil(FILL_CLUSTER));
+    // The fill as plain corners, by corner number.
+    let plain: Vec<[f32; 3]> = if g.indices.is_empty() {
+        g.fill.iter().map(|v| v.position).collect()
+    } else {
+        g.indices
+            .iter()
+            .map(|&i| g.fill[i as usize].position)
+            .collect()
+    };
+    let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+    let turned = DMat4::from_scale_rotation_translation(
+        DVec3::splat(1.5),
+        glam::DQuat::from_rotation_y(0.7),
+        DVec3::new(0.2, -0.1, 0.3),
+    );
+    let mut left_out_somewhere = false;
+    for view in [View::Perspective, View::Front, View::Top] {
+        for (distance, placement) in [
+            (3., DMat4::IDENTITY),
+            (0.02, turned),
+            (0.02, DMat4::IDENTITY),
+            (40., turned),
+        ] {
+            let mut camera = Camera {
+                view,
+                ..Default::default()
+            };
+            camera.distance = distance;
+            camera.yaw += 0.4;
+            camera.pitch -= 0.3;
+            let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
+            let ranges = cull
+                .visible(&uniform, placement.as_mat4())
+                .expect("an even placement");
+            let mut sent = vec![false; corners];
+            for range in &ranges {
+                assert!(range.end as usize <= corners);
+                for k in range.clone() {
+                    sent[k as usize] = true;
+                }
+            }
+            let left = sent.iter().filter(|&&n| !n).count();
+            left_out_somewhere |= left > corners / 2;
+            for (k, p) in plain.iter().enumerate() {
+                let world = placement.transform_point3(glam::Vec3::from(*p).as_dvec3());
+                if camera.project(world, r).is_some_and(|(q, _)| r.contains(q)) {
+                    assert!(
+                        sent[k],
+                        "{view:?} at {distance}: corner {k} on screen not sent"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        left_out_somewhere,
+        "zoomed in, most of the fill is not sent"
+    );
+    // Scaled unevenly: all of it is sent.
+    let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
+    let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
+    assert!(cull.visible(&camera, uneven).is_none());
+    // An edit that moves points sends everything until the next build.
+    let mut resident = Resident::default();
+    resident.item(&source, DMat4::IDENTITY, None, None, &s);
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (g, _, patch) = resident.item(&moved, DMat4::IDENTITY, None, None, &s);
+    assert!(patch.is_some() && g.fill_cull.is_none());
+}
+
 /// The faded wire of big meshes makes the picture drawing every stroke
 /// makes, near (some strokes long enough to show) and far (only sharp
 /// edges and borders left).

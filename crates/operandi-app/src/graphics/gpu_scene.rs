@@ -285,6 +285,9 @@ pub struct ItemGeometry {
     /// small meshes, and once an edit has moved points (until the next
     /// build), when every stroke is sent as before.
     pub wire: Option<Arc<WireCull>>,
+    /// A big mesh's fill in clusters, so a view sends the graphics card
+    /// only what it can see (`FillCull`). `None` like `wire`.
+    pub fill_cull: Option<Arc<FillCull>>,
     /// Built in the mesh's own space (`OWN_SPACE_POLYGONS`) rather than at
     /// one item's place: every item that shows the mesh with this look
     /// draws these lists through its own placement, and the graphics card
@@ -303,6 +306,7 @@ impl ItemGeometry {
             released: true,
             shared: self.shared,
             wire: self.wire.clone(),
+            fill_cull: self.fill_cull.clone(),
             ..Default::default()
         }
     }
@@ -560,27 +564,9 @@ impl WireCull {
         strokes: u32,
         gone: f32,
     ) -> Option<Vec<WireRun>> {
-        let m = placement.as_dmat4();
-        let axes = [
-            m.x_axis.truncate(),
-            m.y_axis.truncate(),
-            m.z_axis.truncate(),
-        ];
-        let scale = axes[0].length();
-        let even = axes
-            .iter()
-            .all(|a| (a.length() - scale).abs() <= scale * 1e-4)
-            && axes[0].dot(axes[1]).abs() <= scale * scale * 1e-4
-            && axes[1].dot(axes[2]).abs() <= scale * scale * 1e-4
-            && axes[0].dot(axes[2]).abs() <= scale * scale * 1e-4;
-        if !(even && scale > 0. && m.determinant() > 0. && m.is_finite()) {
-            return None;
-        }
-        let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
-        let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
-        let (sx, sy) = (f64::from(camera[16]), f64::from(camera[17]));
-        let perspective = camera[18] > 0.5;
-        let near = f64::from(camera[19]);
+        let view = ViewTest::new(camera, placement)?;
+        let (sx, sy) = (view.sx, view.sy);
+        let (perspective, near) = (view.perspective, view.near);
         // Points a unit is across at depth 1 (perspective) or anywhere
         // (orthographic), the larger of the two axes; in perspective a
         // stroke off to the side can look longer by the view's slant.
@@ -592,21 +578,14 @@ impl WireCull {
         for (c, cluster) in self.clusters.iter().enumerate() {
             let features = features_from..cluster.features_end;
             features_from = cluster.features_end;
-            let p = m.transform_point3(glam::Vec3::from(cluster.centre).as_dvec3()) - eye;
-            let radius = f64::from(cluster.radius) * scale;
-            let (x, y, z) = (p.dot(right) * sx, p.dot(up) * sy, p.dot(forward));
             // Wholly past one side of the view, with room for the wire's
             // width: nothing of it shows.
-            let reach = radius * sx.max(sy) * 1.1;
-            let limit = if perspective { z } else { 1. } * 1.05;
-            let out_of_view = x.abs() - reach > limit
-                || y.abs() - reach > limit
-                || (perspective && z + radius < near * 0.5);
-            if out_of_view {
+            let (z, radius) = view.depth(cluster.centre, cluster.radius);
+            if view.out_of_view(cluster.centre, cluster.radius) {
                 continue;
             }
             let nearest = z - radius;
-            let longest = f64::from(cluster.longest) * scale * points;
+            let longest = f64::from(cluster.longest) * view.scale * points;
             let shows = if perspective {
                 nearest <= near || longest * slant / nearest > f64::from(gone)
             } else {
@@ -635,6 +614,233 @@ impl WireCull {
             }
         }
         Some(runs)
+    }
+}
+
+/// Whether a sphere in a big mesh's own space lies wholly outside a view
+/// (`camera_uniform`), the mesh drawn through `placement`: the clusters of
+/// `WireCull` and `FillCull` that a view leaves out.
+pub struct ViewTest {
+    m: glam::DMat4,
+    /// The placement's (even) scale.
+    scale: f64,
+    eye: DVec3,
+    right: DVec3,
+    up: DVec3,
+    forward: DVec3,
+    sx: f64,
+    sy: f64,
+    perspective: bool,
+    near: f64,
+}
+impl ViewTest {
+    /// `None` when the placement scales unevenly or mirrors (the clusters'
+    /// spheres and sharp edges then don't hold): everything is sent.
+    pub fn new(camera: &[f32; 24], placement: glam::Mat4) -> Option<Self> {
+        let m = placement.as_dmat4();
+        let axes = [
+            m.x_axis.truncate(),
+            m.y_axis.truncate(),
+            m.z_axis.truncate(),
+        ];
+        let scale = axes[0].length();
+        let even = axes
+            .iter()
+            .all(|a| (a.length() - scale).abs() <= scale * 1e-4)
+            && axes[0].dot(axes[1]).abs() <= scale * scale * 1e-4
+            && axes[1].dot(axes[2]).abs() <= scale * scale * 1e-4
+            && axes[0].dot(axes[2]).abs() <= scale * scale * 1e-4;
+        if !(even && scale > 0. && m.determinant() > 0. && m.is_finite()) {
+            return None;
+        }
+        let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+        Some(Self {
+            m,
+            scale,
+            eye: v(0),
+            right: v(4),
+            up: v(8),
+            forward: v(12),
+            sx: f64::from(camera[16]),
+            sy: f64::from(camera[17]),
+            perspective: camera[18] > 0.5,
+            near: f64::from(camera[19]),
+        })
+    }
+    /// The sphere's centre's depth in front of the eye, and its radius,
+    /// in world units.
+    fn depth(&self, centre: [f32; 3], radius: f32) -> (f64, f64) {
+        let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
+        (p.dot(self.forward), f64::from(radius) * self.scale)
+    }
+    /// Wholly past one side of the view, with room for a wire's width.
+    pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
+        self.sides(centre, radius) == Sides::Out
+    }
+    /// Where the sphere lies against the view's sides.
+    fn sides(&self, centre: [f32; 3], radius: f32) -> Sides {
+        let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
+        let radius = f64::from(radius) * self.scale;
+        let (x, y, z) = (
+            p.dot(self.right) * self.sx,
+            p.dot(self.up) * self.sy,
+            p.dot(self.forward),
+        );
+        let reach = radius * self.sx.max(self.sy) * 1.1;
+        let limit = if self.perspective { z } else { 1. } * 1.05;
+        if x.abs() - reach > limit
+            || y.abs() - reach > limit
+            || (self.perspective && z + radius < self.near * 0.5)
+        {
+            Sides::Out
+        } else if x.abs() + reach < limit
+            && y.abs() + reach < limit
+            && (!self.perspective || z - radius > self.near)
+        {
+            Sides::In
+        } else {
+            Sides::Across
+        }
+    }
+}
+
+/// A sphere against a view's sides (`ViewTest::sides`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sides {
+    Out,
+    In,
+    Across,
+}
+
+/// Fill corners (by corner number, three a triangle) in one `FillCull`
+/// cluster: small enough that a cluster of polygons stored in rows (as
+/// scans and many files are) is still a small patch, so zooming in on part
+/// of a giant mesh leaves most of it out.
+pub const FILL_CLUSTER: usize = 3 * 64;
+/// Clusters in one group: a view tests a group's sphere first and only
+/// tests its clusters when the group crosses a side of the view, so a
+/// 13M-polygon part is a few thousand tests a frame, not 200,000.
+pub const FILL_GROUP: usize = 64;
+
+/// A big mesh's fill in clusters of `FILL_CLUSTER` consecutive corners
+/// (by corner number, so the same whether the fill is stored plainly or
+/// indexed), each with a sphere round its corners: a view draws only the
+/// clusters it can see. Before this a 13M-polygon part sent every
+/// triangle to the graphics card however close the view was zoomed in
+/// (2026-12-04).
+#[derive(Debug, Default, PartialEq)]
+pub struct FillCull {
+    pub clusters: Vec<FillCluster>,
+    /// Spheres round each `FILL_GROUP` clusters.
+    pub groups: Vec<FillCluster>,
+    /// The fill's corners.
+    pub corners: u32,
+}
+/// `FILL_CLUSTER` consecutive corners of a mesh's fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillCluster {
+    /// A sphere round the corners, in the geometry's own space.
+    pub centre: [f32; 3],
+    pub radius: f32,
+}
+impl FillCull {
+    /// The corner-number ranges a view through `camera` draws of a fill
+    /// drawn through `placement`, neighbours joined; `None` to draw it all.
+    pub fn visible(
+        &self,
+        camera: &[f32; 24],
+        placement: glam::Mat4,
+    ) -> Option<Vec<std::ops::Range<u32>>> {
+        let view = ViewTest::new(camera, placement)?;
+        // Runs of clusters drawn, in clusters.
+        let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut draw = |clusters: std::ops::Range<usize>| match runs.last_mut() {
+            Some(last) if last.end == clusters.start => last.end = clusters.end,
+            _ => runs.push(clusters),
+        };
+        for (g, group) in self.groups.iter().enumerate() {
+            let first = g * FILL_GROUP;
+            let clusters = first..(first + FILL_GROUP).min(self.clusters.len());
+            match view.sides(group.centre, group.radius) {
+                Sides::Out => {}
+                Sides::In => draw(clusters),
+                Sides::Across => {
+                    for c in clusters {
+                        let cluster = &self.clusters[c];
+                        if !view.out_of_view(cluster.centre, cluster.radius) {
+                            draw(c..c + 1);
+                        }
+                    }
+                }
+            }
+        }
+        let corner = |c: usize| ((c * FILL_CLUSTER) as u32).min(self.corners);
+        Some(
+            runs.into_iter()
+                .map(|r| corner(r.start)..corner(r.end))
+                .collect(),
+        )
+    }
+}
+
+/// `FillCull` worked out as a fill's corners arrive in order (a parallel
+/// build indexes each run's corners as it joins them, so they are never
+/// all in one list).
+#[derive(Default)]
+struct FillClusters {
+    done: FillCull,
+    lo: glam::Vec3,
+    hi: glam::Vec3,
+    /// Corners in the cluster being measured.
+    open: usize,
+}
+impl FillClusters {
+    fn add(&mut self, fill: &[WorldVertex]) {
+        for corner in fill {
+            let p = glam::Vec3::from(corner.position);
+            if self.open == 0 {
+                (self.lo, self.hi) = (p, p);
+            } else {
+                (self.lo, self.hi) = (self.lo.min(p), self.hi.max(p));
+            }
+            self.open += 1;
+            if self.open == FILL_CLUSTER {
+                self.close();
+            }
+        }
+        self.done.corners += fill.len() as u32;
+    }
+    fn close(&mut self) {
+        let centre = (self.lo + self.hi) * 0.5;
+        self.done.clusters.push(FillCluster {
+            centre: centre.into(),
+            radius: (self.hi - centre).length(),
+        });
+        self.open = 0;
+    }
+    fn finish(mut self) -> FillCull {
+        if self.open > 0 {
+            self.close();
+        }
+        self.done.groups = (self.done.clusters.chunks(FILL_GROUP))
+            .map(|group| {
+                let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
+                    lo.min(glam::Vec3::from(c.centre) - c.radius)
+                });
+                let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
+                    hi.max(glam::Vec3::from(c.centre) + c.radius)
+                });
+                let centre = (lo + hi) * 0.5;
+                let radius = group.iter().fold(0f32, |r, c| {
+                    r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
+                });
+                FillCluster {
+                    centre: centre.into(),
+                    radius,
+                }
+            })
+            .collect();
+        self.done
     }
 }
 
@@ -3127,6 +3333,7 @@ impl Resident {
         };
         // The clusters were measured before the points moved.
         geometry.wire = None;
+        geometry.fill_cull = None;
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -5200,6 +5407,12 @@ fn build(
             WireCull::of(&out.edges, STROKE_CORNERS)
         }
         .map(Arc::new);
+        // (The parallel build measured them as it joined its runs.)
+        if !parallel {
+            let mut clusters = FillClusters::default();
+            clusters.add(&out.fill);
+            out.fill_cull = Some(Arc::new(clusters.finish()));
+        }
     }
     // (The parallel build indexed its runs as it joined them.)
     if index && !parallel {
@@ -5338,6 +5551,8 @@ struct Joined {
     index: Option<FillIndexer>,
     /// Smooth piece normals the runs worked out.
     computed: u64,
+    /// The fill's clusters, for a mesh that gets them (`FillCull`).
+    clusters: Option<FillClusters>,
 }
 impl Joined {
     fn new(out: &mut ItemGeometry, faces: usize, ways: Ways) -> Self {
@@ -5355,6 +5570,7 @@ impl Joined {
             corners: 0,
             index,
             computed: 0,
+            clusters: (faces >= OWN_SPACE_POLYGONS).then(FillClusters::default),
         }
     }
     fn add(&mut self, out: &mut ItemGeometry, (fill, edges, ends, normals): Run) {
@@ -5369,6 +5585,9 @@ impl Joined {
             (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
         }
         self.corners += fill.len();
+        if let Some(clusters) = &mut self.clusters {
+            clusters.add(&fill);
+        }
         match &mut self.index {
             Some(index) => index.push(&fill),
             None => out.fill.extend_from_slice(&fill),
@@ -5383,6 +5602,7 @@ impl Joined {
     /// Keeps the indexed fill (or the plain one, when indexing didn't
     /// save enough); returns the piece normals the runs worked out.
     fn finish(self, out: &mut ItemGeometry) -> u64 {
+        out.fill_cull = self.clusters.map(|c| Arc::new(c.finish()));
         if let Some(index) = self.index {
             match index.finish() {
                 Ok(indexed) => out.set_indexed(indexed),
