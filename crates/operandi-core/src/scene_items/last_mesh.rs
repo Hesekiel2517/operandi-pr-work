@@ -257,6 +257,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ToggleItemSelection { .. }
             | Command::ShaderTree { .. }
             | Command::LoadPreset { .. }
+            | Command::ImportScene { .. }
             | Command::InsertMaterialPreset { .. }
             | Command::SetEnvironmentImage { .. }
             | Command::ApplyEnvironmentPreset { .. }
