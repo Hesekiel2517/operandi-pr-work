@@ -172,6 +172,36 @@ fn orbit_split(b: &Bench, a: &mut Operandi, label: &str, frames: usize) {
     );
 }
 
+/// The app's first frames after an import: items build for a time budget
+/// a frame and the rest wait as boxes (gpu_memory.rs `Fill`), so each
+/// frame's time, the boxes left and the share filled show where the wait
+/// before the first picture goes.
+fn fill_in_as_the_app_does(b: &Bench, a: &mut Operandi, name: &str) {
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+    let t = Instant::now();
+    let mut frames = 0;
+    loop {
+        let builds = a.resident_cache.builds();
+        let ms = b.frame(a, vec![]);
+        frames += 1;
+        println!(
+            "PERF {name}/fill frame={frames} ms={ms:.0} at_s={:.1} built={} waiting={} filled={:?}",
+            t.elapsed().as_secs_f64(),
+            a.resident_cache.builds() - builds,
+            a.gpu_memory.fill.waiting,
+            a.gpu_memory.fill.filled()
+        );
+        if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs() > 600 {
+            break;
+        }
+    }
+    println!(
+        "PERF {name}/fill_done seconds={:.1} frames={frames}",
+        t.elapsed().as_secs_f64()
+    );
+    a.gpu_memory.fill.time = None;
+}
+
 /// Instancing statistics for fix 2b: meshes shared between items, by the
 /// address of the open mesh they show (instances and copies sharing a mesh
 /// share one allocation; content stamps differ per item, so they can't
@@ -283,6 +313,11 @@ fn perf_big_scene() {
             crate::free_memory::free_bytes()
         );
         return;
+    }
+    // OPERANDI_PERF_FILL: fill in over frames as the app does (a time
+    // budget a frame, the rest as boxes), each frame's time printed.
+    if std::env::var_os("OPERANDI_PERF_FILL").is_some() {
+        fill_in_as_the_app_does(&b, &mut a, &name);
     }
     let first = b.frame(&mut a, vec![]);
     println!("PERF {name}/first_frame_ms {first:.0}");
