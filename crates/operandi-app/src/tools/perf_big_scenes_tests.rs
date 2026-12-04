@@ -281,6 +281,10 @@ fn perf_big_scene() {
     };
     println!("PERF adapter {:?}", state.adapter.get_info().name);
     let mut a = Operandi::empty();
+    // The memory watch as the app runs it: tests have no waits, and
+    // without them a mesh boxed on a passing reading comes back and goes
+    // again at once, which the app doesn't do.
+    a.gpu_memory.with_the_apps_waits();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.camera.view = crate::camera::View::Perspective;
     b.frame(&mut a, vec![]);

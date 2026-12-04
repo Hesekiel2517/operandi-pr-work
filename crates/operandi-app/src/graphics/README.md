@@ -59,8 +59,12 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
 - **A giant mesh's wire is kept one record per stroke.** From
   `PER_STROKE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
   polygons (gpu_scene.rs `per_stroke`), `ItemGeometry::strokes` holds one
-  `EdgeVertex` per stroke instead of six in `edges`, and the card draws it
-  as six-corner instances (`vs_stroke*` in gpu.rs). Such an item has no
+  `EdgeVertex` per stroke instead of six in `edges`. On the card it is a
+  table of its distinct stroke ends plus a 20-byte record per stroke naming
+  two of them, drawn as six plain vertices a stroke whose vertex stage
+  reads both lists (wire_pull.rs, `vs_pull*` in gpu.rs); where the vertex
+  stage can't read lists, or the table doesn't fit one binding, 40-byte
+  records drawn as six-corner instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
   six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
