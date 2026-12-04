@@ -801,6 +801,16 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
     load_keys(path).actions
 }
 
+/// Same chord, including the keypad/main-row distinction.
+pub fn same_chord(a: &str, b: &str) -> bool {
+    match (chord(a), chord(b)) {
+        (Some(x), Some(y)) => {
+            format!("{x:?}") == format!("{y:?}") && a.contains("Numpad") == b.contains("Numpad")
+        }
+        _ => false,
+    }
+}
+
 /// Every key saved at `path`: the rows' chords (as `load_bindings`) and
 /// the extra keys. A version 1 file had no extra keys: the factory's.
 pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
