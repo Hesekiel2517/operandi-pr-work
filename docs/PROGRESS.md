@@ -5326,3 +5326,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-04 — Sculpt feel: softer tip, wider dab spacing, per-sample Smooth (branch sculpt-feel)
 
 - Spec sculpt-feel-2026-12-04 SF-01..31: the Fat tip is the measured soft bell (shared with painting), dabs every 0.1 R with R × Amount / 6 each and no dab on a click, Attenuated a soft limit, push direction fixed per dab from the press surface, Smooth (and Shift) two full averaging steps per pointer sample ignoring Amount, Fold digs, Scar pulls in, Flatten works on one dab, Smudge, Emboss press. 75 of 146 reference cases match (`sculpt_feel_cases.rs`); open SF-Q1..Q9. GUI pass: docs/SCULPT_FEEL_GUI_QA.md.
+## 2026-12-04 — Drag-tool parity v0.1 (branch drag-tool-parity)
+
+- Spec drag-tool-parity-2026-12-04: Polygon Bevel's drag anywhere locks to its first clear direction (DT-01) and right now insets (DT-02); right-drag counts step every 20 px (DT-04); Edge Bevel's middle drag changes Depth at any Segments, 32 % per 100 px (DT-05); a middle drag before any step acts as a left drag (DT-06); Ctrl+Shift drag off the handles copies (DT-08). Open: DT-Q6..Q9. DT-03/07/09/10 wait for v0.2.

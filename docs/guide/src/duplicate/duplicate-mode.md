@@ -1,9 +1,10 @@
 <!-- help-ids: Duplicate Mode ; template: tool ; since: 0.1.0 -->
 # Drag out copies (Duplicate Mode)
 
-**Control**+**Shift**+drag on a handle of **Move**, **Rotate**, **Scale** or
+**Control**+**Shift**+drag with **Move**, **Rotate**, **Scale** or
 **Transform** copies the selected items and moves the copies; the originals
-stay where they are.
+stay where they are. Drag a handle to move the copies along it, or drag
+anywhere else in the view to move them as a plain drag would.
 
 ## How to use
 
@@ -11,7 +12,7 @@ stay where they are.
 2. Press **W** (or pick **Move**, **Rotate**, **Scale** or **Transform**).
 3. In **Tool Properties**, set **Duplicate Mode** to **Duplicate** or
    **Instance**.
-4. Hold **Control**+**Shift** and drag a handle.
+4. Hold **Control**+**Shift** and drag a handle, or anywhere in the view.
 
 The copies are selected when you let go, so the next drag keeps moving
 them. Making the copies and dragging them are two undo steps: **Undo** once

@@ -193,6 +193,12 @@ impl Operandi {
             }
             input::GestureKind::PolyHaul(drag) => self.poly_haul_drag(drag, g.start, pos, r),
             input::GestureKind::Handle(axis, params, tool) => {
+                // DT-06: a middle press standing in for a left drag acts
+                // only once the pointer has moved (a click stays MR-06's
+                // no-op).
+                if self.middle_drag_waiting(g, *tool, pos) {
+                    return;
+                }
                 self.update_handle(*axis, params.clone(), g.start, pos, *tool, r);
                 self.note_drag_readout(*axis, *tool);
             }

@@ -10885,3 +10885,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
   ones), Emboss at R 0.125, Move held still (moves 0.035 m in the
   reference) and Uniform smoothing on a checker.
 
+## Drag-tool parity v0.1 (spec drag-tool-parity-2026-12-04 DT-01..10, branch drag-tool-parity)
+
+- Built: DT-01 (Polygon Bevel only), DT-02, DT-04, DT-05, DT-06, DT-08. Waiting for v0.2: DT-03, DT-07, DT-09, DT-10.
+- **DT-Q6** DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
+- **DT-Q7** DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
+- **DT-Q8** DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
+- **DT-Q9** DT-06: a middle *click* with nothing made yet still does nothing (MR-06, Jason's deviation); only a drag acts as a left drag. DT-08: Ctrl+Shift off a handle copies with Rotate, Scale and Transform too (measured with Move only). *Provisional.*
+- **DT-Q10** DT-03 says a left drag on Polygon Extrude follows the pointer in both apps. On a fresh Extrude here, the first left press makes the extrusion at zero and that drag moves nothing (the next drag does); the DT-06 middle drag moves it at once, 1:1. Should the first left drag move it too?
+- **DT-Q11** DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*

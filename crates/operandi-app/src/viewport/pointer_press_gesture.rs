@@ -217,49 +217,67 @@ impl Operandi {
         } else if l.tool.is_smooth_shift() && !l.applied {
             self.run(Command::Preview(l.params));
             input::GestureKind::Blocked
-        } else if modifiers.ctrl
-            && modifiers.shift
-            && !modifiers.alt
-            && l.tool.transforms_items()
-            && let Some(axis) = self.handle_hit(pos, r)
-        {
-            // IT-PHY-04: Ctrl+Shift on a handle duplicates the
-            // selected items and drags the copies, leaving the
-            // originals. Duplicate Mode (#184) picks plain
-            // copies or Mesh Instances.
-            // HM-06: in Vertex/Edge/Polygon mode it copies the
-            // whole selected polygons into the same mesh.
-            let tool = l.tool;
-            let mode = l.params.transform_duplicate;
-            let component = self.editor.scene.selection.mode != Mode::Item;
-            self.run(Command::Drop);
-            let copied = if component {
-                self.run_ok(Command::DuplicateSelectedPolygons)
-            } else {
-                self.run_ok(Command::DuplicateForDrag(mode))
-            };
-            let status = self.status.clone();
-            self.activate(tool);
-            let captured = if copied {
-                i2_route::capture(&mut self.editor, axis, false)
-            } else {
-                // Nothing to copy: the tool comes back and the
-                // refusal stays on the status line.
-                Err(status)
-            };
-            match captured {
-                Ok((params, ticket)) => {
-                    self.i2_gesture_ticket = ticket;
-                    self.clear_fields();
-                    input::GestureKind::Handle(axis, params, tool)
-                }
-                Err(e) => {
-                    self.status = e;
-                    input::GestureKind::Blocked
-                }
-            }
+        } else if modifiers.ctrl && modifiers.shift && !modifiers.alt && l.tool.transforms_items() {
+            self.copy_drag_press(&l, press, screen_rule)
         } else {
             self.live_handle_press(&l, press, continues, screen_rule)
+        }
+    }
+
+    /// IT-PHY-04 / HM-06: Ctrl+Shift with a transform tool copies the
+    /// selection and drags the copy, leaving the original. On a handle the
+    /// copy follows that handle; anywhere else it follows the plain drag in
+    /// empty space (DT-08, drag-tool parity v0.1, measured: Move in Polygon
+    /// mode copies the faces and moves the copy 1:1 with the pointer).
+    /// Duplicate Mode (#184) picks plain copies or Mesh Instances in Item
+    /// mode; in Vertex/Edge/Polygon mode the whole selected polygons are
+    /// copied into the same mesh.
+    fn copy_drag_press(
+        &mut self,
+        l: &operandi_core::Live,
+        press: Press,
+        screen_rule: bool,
+    ) -> input::GestureKind {
+        let axis = self.handle_hit(press.pos, press.r);
+        let tool = l.tool;
+        let mode = l.params.transform_duplicate;
+        let component = self.editor.scene.selection.mode != Mode::Item;
+        self.run(Command::Drop);
+        let copied = if component {
+            self.run_ok(Command::DuplicateSelectedPolygons)
+        } else {
+            self.run_ok(Command::DuplicateForDrag(mode))
+        };
+        let status = self.status.clone();
+        self.activate(tool);
+        if !copied {
+            // Nothing to copy: the tool comes back and the refusal stays
+            // on the status line.
+            self.status = status;
+            return input::GestureKind::Blocked;
+        }
+        let Some(axis) = axis else {
+            // Off the handles: the plain drag's own rule (the Action
+            // Center's press, then a free drag in the view plane).
+            let Some(live) = self.editor.session.live.clone() else {
+                return input::GestureKind::Blocked;
+            };
+            let plain = Press {
+                modifiers: egui::Modifiers::NONE,
+                ..press
+            };
+            return self.live_transform_press(&live, plain, false, screen_rule);
+        };
+        match i2_route::capture(&mut self.editor, axis, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(axis, params, tool)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
         }
     }
 

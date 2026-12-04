@@ -18,7 +18,8 @@ use super::*;
 const BEVEL_SHIFT_HANDLE: usize = 0;
 
 /// The status line when a middle press finds no step to repeat (MR-06,
-/// provisional MR-Q3: nothing happens rather than an empty step).
+/// provisional MR-Q3: a click does nothing rather than make an empty
+/// step; a drag acts as a left drag, DT-06).
 pub(crate) const NOTHING_TO_REPEAT: &str = "Nothing to repeat yet: drag or type a value first";
 
 /// The status line when the last step left nothing selected. A repeat on
@@ -67,8 +68,23 @@ impl Operandi {
             self.repeat_trial(&live).err()
         };
         if let Some(reason) = refusal {
+            let fresh = reason == NOTHING_TO_REPEAT;
             self.status = reason;
-            return self.middle_row_drag(pos, r);
+            if self
+                .haul_tool(operandi_core::haul::Button::Middle)
+                .is_some()
+            {
+                return self.middle_row_drag(pos, r);
+            }
+            // DT-06 (drag-tool parity v0.1, measured): with no step made
+            // yet, a middle drag acts as a left drag away from the
+            // handles. A click without moving still changes nothing
+            // (MR-06): the drag only acts once the pointer moves.
+            return if fresh {
+                self.left_drag_off_handles(live.tool)
+            } else {
+                input::GestureKind::Blocked
+            };
         }
         // Continue starts the new step with its amounts at zero (Edge
         // Extend's keeps them and shows the new step itself); the repeat
@@ -91,6 +107,44 @@ impl Operandi {
             trial.dispatch(Command::Preview(live.params.clone()))?;
         }
         Ok(())
+    }
+
+    /// The drag a plain left press away from the handles starts for
+    /// `tool` (`live_handle_press`): Extrude and Vertex Bevel move their
+    /// free handle; the others drive their drag anywhere (DRAG-Q01). The
+    /// status line keeps what the press said.
+    fn left_drag_off_handles(&mut self, tool: Tool) -> input::GestureKind {
+        let handle = match tool {
+            Tool::Extrude => EXTRUDE_FREE_HANDLE,
+            Tool::VertexBevel => VERTEX_BEVEL_FREE_HANDLE,
+            _ => OFF_HANDLE,
+        };
+        let status = self.status.clone();
+        self.capture_drag(handle, tool, Some(status))
+    }
+
+    /// Captures `handle` for a drag of `tool`; `keep_status` puts that
+    /// text back on the status line after a successful capture.
+    fn capture_drag(
+        &mut self,
+        handle: usize,
+        tool: Tool,
+        keep_status: Option<String>,
+    ) -> input::GestureKind {
+        match i2_route::capture(&mut self.editor, handle, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                if let Some(status) = keep_status {
+                    self.status = status;
+                }
+                input::GestureKind::Handle(handle, params, tool)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
     }
 
     /// The middle drag-layer row's drag on the current step, for a press
@@ -133,16 +187,6 @@ impl Operandi {
             Tool::VertexBevel => VERTEX_BEVEL_FREE_HANDLE,
             _ => OFF_HANDLE,
         };
-        match i2_route::capture(&mut self.editor, handle, false) {
-            Ok((params, ticket)) => {
-                self.i2_gesture_ticket = ticket;
-                self.clear_fields();
-                input::GestureKind::Handle(handle, params, tool)
-            }
-            Err(e) => {
-                self.status = e;
-                input::GestureKind::Blocked
-            }
-        }
+        self.capture_drag(handle, tool, None)
     }
 }

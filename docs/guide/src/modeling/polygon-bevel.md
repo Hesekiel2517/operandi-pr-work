@@ -19,7 +19,9 @@ Vertex mode it starts **Vertex Bevel**, which have pages of their own.)
    on every polygon of the mesh.
 3. Press **B**, or click **Bevel** on the **Polygon** tool tab.
 4. Drag up or down in the **3D view** to change **Shift**.
-5. Drag left or right to change **Inset**.
+5. Drag right to change **Inset** (right shrinks the cap; left grows it
+   outward). Each drag changes only the value of the direction it starts
+   in: start up or down for **Shift**, sideways for **Inset**.
 6. Release the mouse button. The bevel is made.
 7. Press **Q** to drop the tool when you are done.
 
@@ -37,9 +39,9 @@ type a value or click **Apply**.
 |---|---|
 | Blue arrow, along the polygons' normal | Change **Shift**: how far the cap moves out. |
 | Red handle, sideways | Change **Inset**: how far the cap's edges move in. |
-| Left drag away from the handles | Up and down changes **Shift**; left and right changes **Inset**. |
-| Right drag away from the handles, sideways | Change **Segments** by one every few pixels. |
-| Middle click or drag, after a bevel | Keep the bevel and make another on its cap with the same **Shift** and **Inset**; a drag then changes the new bevel's **Shift**. |
+| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). The direction the drag starts in picks the one value it changes. |
+| Right drag away from the handles, sideways | Change **Segments** by one every 20 pixels. |
+| Middle click or drag, after a bevel | Keep the bevel and make another on its cap with the same **Shift** and **Inset**; a drag then changes the new bevel's **Shift**. Before the first bevel, a middle drag works like a left drag and a middle click does nothing. |
 
 Rest the pointer on a handle to see what it does.
 
