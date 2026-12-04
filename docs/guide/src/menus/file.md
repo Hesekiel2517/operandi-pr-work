@@ -18,7 +18,7 @@ The entries of the **File** menu, in order. A **▸** opens a submenu. Keys in b
 - **Save Image As…** · `operandi.image.saveAs`
 - **Save All Images** · `operandi.image.saveAll`
 - **Scene Save Also Saves Changed Images** · `operandi.paint.alsoSaveImages`
-- **Import…** · `scene.importReference`
+- **Import…** · `scene.importReference`: adds a file's items to this scene. They arrive shown but not selected, and your selection stays as it was.
 - **Reference…** · `reference.add`
 - **Import MaterialX…** · `operandi.materialx.import`
 - **Export ▸**

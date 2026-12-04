@@ -576,7 +576,9 @@ impl Editor {
             Command::ShaderTree(_) => {
                 unreachable!("Shader tree edits are handled before task routing")
             }
-            Command::LoadPreset { .. } | Command::InsertMaterialPreset { .. } => {
+            Command::LoadPreset { .. }
+            | Command::ImportScene { .. }
+            | Command::InsertMaterialPreset { .. } => {
                 unreachable!("Preset loads are handled before task routing")
             }
             Command::SetEnvironmentImage { .. } | Command::ApplyEnvironmentPreset { .. } => {
