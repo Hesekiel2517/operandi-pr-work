@@ -891,6 +891,9 @@ mod schematic_pages;
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]
 mod sculpt_brush_engine;
+#[cfg(operandi_specs)]
+#[path = "sculpt_feel_cases.rs"]
+mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
 #[path = "select_ops_keep_tool.rs"]

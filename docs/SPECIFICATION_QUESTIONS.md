@@ -10851,3 +10851,37 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
 - **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
 - **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*
+
+## Sculpt feel (spec sculpt-feel-2026-12-04 SF-01..31, branch sculpt-feel)
+
+Built: the Fat tip is the measured bell (SF-01), dabs every 0.1 R (SF-05),
+no dab on a click (SF-03/04), R × Amount / 6 per dab (SF-06), Attenuated as
+a soft limit (SF-11), one push direction per dab from the press surface
+(SF-14), Smooth once per pointer sample (SF-15..19), Fold digs (SF-20),
+Scar pulls in (SF-21), Flatten works on one dab (SF-22), Smudge (SF-29),
+Emboss press (SF-25). 75 of the 146 reference cases match
+(`tests/sculpt_feel_cases.rs`; the misses are below).
+
+- **SF-Q1..Q5** as in the spec. Built: two full averaging steps per Smooth
+  sample; per-dab strength × √(step / 5 %) (matches the 20 % and 100 %
+  lines); pen pressure unchanged; pinch 0.17 and spin 0.062 rad per sample
+  at 100 % (fitted to the 25 % dabs only; the 10 % and 100 % cases are off by
+  up to 40 %). *Provisional.*
+- **SF-Q6** Fold's and Smooth's own profiles (SF-18, SF-20) were measured
+  with the default tip only. Built: with any other tip shape or Bias, both
+  follow the tip's curve. *Provisional.*
+- **SF-Q7** Scar: the sideways pull follows SF-18's wide profile (fits the
+  one-dab cases), at most half the way to the crease line per dab (so
+  points don't land on each other), and the dip never goes deeper than one
+  dab. The 9-sample sparse line case (no sideways pull, 0.075 m dip) doesn't
+  fit that and is unexplained. *Provisional.*
+- **SF-Q8** Additive lines come out about 8 % higher than measured (0.124 vs
+  0.115 m) while single dabs match within 0.1 %; the attenuated soft limit
+  (0.92 R) was fitted on our own additive sum, so the default lines match.
+  The sparse attenuated line is 5 % high. Unexplained.
+- **SF-Q9** Not matched, left as is: the reference's Smooth "dab" cases
+  (their pass count is lower than section 8's 13 samples gives), Flatten
+  and Clay lines (the reference's dense lines move less than its sparse
+  ones), Emboss at R 0.125, Move held still (moves 0.035 m in the
+  reference) and Uniform smoothing on a checker.
+
