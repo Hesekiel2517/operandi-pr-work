@@ -172,6 +172,36 @@ fn orbit_split(b: &Bench, a: &mut Operandi, label: &str, frames: usize) {
     );
 }
 
+/// The app's first frames after an import: items build for a time budget
+/// a frame and the rest wait as boxes (gpu_memory.rs `Fill`), so each
+/// frame's time, the boxes left and the share filled show where the wait
+/// before the first picture goes.
+fn fill_in_as_the_app_does(b: &Bench, a: &mut Operandi, name: &str) {
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+    let t = Instant::now();
+    let mut frames = 0;
+    loop {
+        let builds = a.resident_cache.builds();
+        let ms = b.frame(a, vec![]);
+        frames += 1;
+        println!(
+            "PERF {name}/fill frame={frames} ms={ms:.0} at_s={:.1} built={} waiting={} filled={:?}",
+            t.elapsed().as_secs_f64(),
+            a.resident_cache.builds() - builds,
+            a.gpu_memory.fill.waiting,
+            a.gpu_memory.fill.filled()
+        );
+        if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs() > 600 {
+            break;
+        }
+    }
+    println!(
+        "PERF {name}/fill_done seconds={:.1} frames={frames}",
+        t.elapsed().as_secs_f64()
+    );
+    a.gpu_memory.fill.time = None;
+}
+
 /// Instancing statistics for fix 2b: meshes shared between items, by the
 /// address of the open mesh they show (instances and copies sharing a mesh
 /// share one allocation; content stamps differ per item, so they can't
@@ -209,6 +239,22 @@ fn instancing_stats(a: &Operandi, name: &str) {
         groups.len()
     );
     println!("PERF {name}/instancing largest_groups (instances, polygons)={largest:?}");
+    // Meshes and their polygons by size: what builds on one thread
+    // (under `PARALLEL_BUILD`) and what on every core.
+    let mut buckets = [(0usize, 0usize); 6];
+    for i in &a.editor.scene.items {
+        let n = i.mesh.faces.len();
+        let b = [1_000, 16_384, 100_000, 1_000_000, 4_000_000]
+            .iter()
+            .position(|&limit| n < limit)
+            .unwrap_or(5);
+        buckets[b].0 += 1;
+        buckets[b].1 += n;
+    }
+    println!(
+        "PERF {name}/sizes (meshes, polygons) <1k {:?} <16k {:?} <100k {:?} <1M {:?} <4M {:?} 4M+ {:?}",
+        buckets[0], buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]
+    );
 }
 
 #[test]
@@ -283,6 +329,27 @@ fn perf_big_scene() {
             crate::free_memory::free_bytes()
         );
         return;
+    }
+    // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
+    // user hides all but one part to look at it.
+    if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {
+        let smallest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| !i.mesh.faces.is_empty())
+            .min_by_key(|i| i.mesh.faces.len())
+            .map(|i| i.id);
+        for item in &mut a.editor.scene.items {
+            item.visible = Some(item.id) == smallest || item.mesh.faces.is_empty();
+        }
+        println!("PERF {name}/hide all but {smallest:?}");
+    }
+    // OPERANDI_PERF_FILL: fill in over frames as the app does (a time
+    // budget a frame, the rest as boxes), each frame's time printed.
+    if std::env::var_os("OPERANDI_PERF_FILL").is_some() {
+        fill_in_as_the_app_does(&b, &mut a, &name);
     }
     let first = b.frame(&mut a, vec![]);
     println!("PERF {name}/first_frame_ms {first:.0}");
@@ -399,6 +466,17 @@ fn perf_big_scene() {
     b.frame(&mut a, vec![]);
     let orbit_frames = if only == "orbit" { 100_000 } else { 120 };
     orbit_split(&b, &mut a, &format!("{name}/orbit_item_mode"), orbit_frames);
+    // OPERANDI_PERF_ZOOM=<factor>: orbit again zoomed in that many times
+    // (a close look at part of the model).
+    if let Some(zoom) = std::env::var("OPERANDI_PERF_ZOOM")
+        .ok()
+        .and_then(|z| z.parse::<f64>().ok())
+    {
+        let distance = a.camera.distance;
+        a.camera.distance = distance / zoom;
+        orbit_split(&b, &mut a, &format!("{name}/orbit_zoomed_{zoom}"), 120);
+        a.camera.distance = distance;
+    }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
     // OPERANDI_PERF_SETTLE: let the memory watch give stand-ins back until
     // their count holds still (5 s, at most 3 minutes), then orbit again.

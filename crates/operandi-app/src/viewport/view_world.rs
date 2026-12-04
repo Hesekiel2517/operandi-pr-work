@@ -325,10 +325,14 @@ impl WorldFrame<'_> {
         // time are made on worker threads before the items are
         // walked (subdivision_view.rs `prepare`; they are over
         // half the work of opening a film set).
+        let ahead = self.gpu_memory.fill.ahead();
+        if ahead.is_some() {
+            self.prebuild_waiting(&active_ids, remembered);
+        }
         if self.viewport_gpu.is_some()
             && crate::subd_gpu::on()
             && !draw.needs_stored_fill(crate::gpu::LookGroup::Inactive)
-            && let Some((count, until)) = self.gpu_memory.fill.ahead()
+            && let Some((count, until)) = ahead
         {
             self.subdivision_cache.prepare(
                 display_scene
@@ -352,6 +356,45 @@ impl WorldFrame<'_> {
             remembered,
             item_picked: self.editor.scene.selected_items().into_iter().collect(),
         }
+    }
+
+    /// The next small plain items not built yet, built ahead on every core
+    /// (gpu_scene.rs `prebuild`), up to `PREBUILD_POLYGONS`: the item walk
+    /// then takes them instead of building them one at a time.
+    fn prebuild_waiting(
+        &mut self,
+        active_ids: &std::collections::HashSet<u64>,
+        remembered: Option<u64>,
+    ) {
+        let display_scene = self.display_scene;
+        let selection = &display_scene.selection;
+        let selected: std::collections::HashSet<u64> =
+            display_scene.selected_items().into_iter().collect();
+        let mut polygons = 0;
+        let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = display_scene
+            .items
+            .iter()
+            .filter(|i| {
+                self.resident.contains(&i.id)
+                    && !self.boxed.contains(&i.id)
+                    && !self.muscle_wire.contains_key(&i.id)
+                    && !active_ids.contains(&i.id)
+                    && remembered != Some(i.id)
+                    && !selected.contains(&i.id)
+                    && selection.faces_of(i.id).is_empty()
+                    && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
+                    && !self.resident_cache.holds(i.id)
+                    && i.mesh.faces.len() < crate::gpu_scene::PARALLEL_BUILD
+                    && !operandi_core::subdivision::has_smooth(&i.mesh)
+            })
+            .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
+            .take_while(|(i, _)| {
+                polygons += i.mesh.faces.len();
+                polygons <= crate::gpu_scene::PREBUILD_POLYGONS
+            })
+            .collect();
+        self.resident_cache
+            .prebuild(&waiting, &display_scene.smoothing);
     }
 
     /// Every resident item's geometry, selection tint and rollover.
