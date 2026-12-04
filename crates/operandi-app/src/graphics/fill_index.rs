@@ -134,8 +134,13 @@ impl FillIndexer {
 /// A fill corner's position, hashed for the index's table.
 fn corner_hash(v: &WorldVertex) -> u32 {
     let [x, y, z] = v.position.map(f32::to_bits);
-    (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
-        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7)
+    let h = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
+        ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
+    // Mixed down into the low bits, which pick the slot: without this a
+    // small table's slot came almost from x alone, so a grid's corners
+    // one row apart pushed one another out and half were stored twice.
+    let h = (h ^ (h >> 16)).wrapping_mul(0x85EB_CA6B);
+    h ^ (h >> 13)
 }
 
 #[cfg(test)]

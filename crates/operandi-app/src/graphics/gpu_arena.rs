@@ -10,6 +10,11 @@
 //! (`Runs`) joins neighbouring blocks drawn the same way into one call.
 //! Bigger items keep buffers of their own (`Store::Own`); they cost one call
 //! each anyway.
+//!
+//! A small item's fill stored by corner numbers (`Store::SharedIndexed`)
+//! shares the same way: its distinct corners in one shared buffer and its
+//! numbers in another (`Arena::with_numbers`), the numbers counted from
+//! the corner buffer's start, so neighbours still join into one call.
 use crate::gpu_chunks::VertexChunks;
 use egui_wgpu::wgpu;
 use std::ops::Range;
@@ -35,7 +40,14 @@ pub struct Arena {
     free: Vec<Slot>,
     /// How far each chunk has been handed out.
     used: Vec<u32>,
+    usage: wgpu::BufferUsages,
+    /// Shared buffers of corner numbers (`u32`), for fills stored that
+    /// way (`Store::SharedIndexed`).
+    numbers: Option<Box<Arena>>,
 }
+
+/// Bytes a corner number takes.
+const NUMBER_BYTES: u64 = std::mem::size_of::<u32>() as u64;
 
 impl Arena {
     pub fn new(label: &'static str, stride: u64) -> Self {
@@ -45,6 +57,18 @@ impl Arena {
             chunks: Vec::new(),
             free: Vec::new(),
             used: Vec::new(),
+            usage: wgpu::BufferUsages::VERTEX,
+            numbers: None,
+        }
+    }
+    /// Shared buffers that also take fills stored by corner numbers.
+    pub fn with_numbers(label: &'static str, numbers: &'static str, stride: u64) -> Self {
+        Self {
+            numbers: Some(Box::new(Self {
+                usage: wgpu::BufferUsages::INDEX,
+                ..Self::new(numbers, NUMBER_BYTES)
+            })),
+            ..Self::new(label, stride)
         }
     }
     /// Vertices a shared buffer holds: whole triangles and strokes.
@@ -85,7 +109,7 @@ impl Arena {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(self.label),
                 size: u64::from(capacity) * self.stride,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: self.usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             self.chunks.push((buffer, capacity));
@@ -121,6 +145,14 @@ impl Arena {
 pub enum Store {
     Shared(Slot),
     Own(VertexChunks),
+    /// A small mesh's fill stored by corner numbers, in shared buffers:
+    /// its distinct corners in block `corners` and its numbers in block
+    /// `numbers` of the arena's number buffers. The numbers on the card
+    /// count from the corner buffer's start. Never patched.
+    SharedIndexed {
+        corners: Slot,
+        numbers: Slot,
+    },
     /// A big mesh's fill stored by corner numbers (gpu_scene.rs
     /// `ItemGeometry::indices`), in pieces: each piece's distinct corners
     /// in one buffer and its triangles' corner numbers in another. Drawn
@@ -169,8 +201,40 @@ impl Store {
                 Some(())
             }
             Store::Own(chunks) => chunks.views(queue, first, count, out),
-            Store::Indexed(_) => None,
+            Store::SharedIndexed { .. } | Store::Indexed(_) => None,
         }
+    }
+    /// A small fill stored by corner numbers, in the shared buffers:
+    /// `corners` (a vertex list's bytes) and `numbers` into them. `None`
+    /// when the arena has no room for it to share (too big, or it keeps
+    /// no numbers): `indexed` stores it instead.
+    pub fn shared_indexed(
+        arena: &mut Arena,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        corners: &[u8],
+        numbers: &[u32],
+    ) -> Option<Self> {
+        let count = (corners.len() as u64 / arena.stride) as u32;
+        let slot = arena.alloc(device, count)?;
+        let shared = arena.numbers.as_deref_mut();
+        let Some(at) = shared.and_then(|n| {
+            let at = n.alloc(device, numbers.len() as u32)?;
+            let bytes: Vec<u8> = numbers
+                .iter()
+                .flat_map(|i| (slot.first + i).to_le_bytes())
+                .collect();
+            n.write(queue, at, 0, &bytes);
+            Some(at)
+        }) else {
+            arena.release(slot);
+            return None;
+        };
+        arena.write(queue, slot, 0, corners);
+        Some(Store::SharedIndexed {
+            corners: slot,
+            numbers: at,
+        })
     }
     /// A fill stored by corner numbers, given piece by piece: each
     /// piece's corners (a vertex list's bytes) and its numbers (u32 corner
@@ -232,13 +296,22 @@ impl Store {
         match self {
             Store::Shared(slot) => arena.write(queue, *slot, first, bytes),
             Store::Own(chunks) => chunks.write(queue, first, bytes),
-            Store::Indexed(_) => debug_assert!(false, "an indexed fill is never patched"),
+            Store::SharedIndexed { .. } | Store::Indexed(_) => {
+                debug_assert!(false, "an indexed fill is never patched")
+            }
         }
     }
     /// Give a shared block back (the item was rebuilt or left the view).
     pub fn release(self, arena: &mut Arena) {
-        if let Store::Shared(slot) = self {
-            arena.release(slot);
+        match self {
+            Store::Shared(slot) => arena.release(slot),
+            Store::SharedIndexed { corners, numbers } => {
+                arena.release(corners);
+                if let Some(shared) = arena.numbers.as_deref_mut() {
+                    shared.release(numbers);
+                }
+            }
+            Store::Own(_) | Store::Indexed(_) => {}
         }
     }
 }
@@ -249,6 +322,9 @@ enum Source<'a> {
     /// Vertices of shared buffer `.0`.
     Shared(u32, &'a wgpu::Buffer),
     Own(&'a VertexChunks),
+    /// Corner numbers in shared number buffer `.2`, naming corners of
+    /// shared buffer `.0`.
+    SharedIndexed(u32, &'a wgpu::Buffer, u32, &'a wgpu::Buffer),
     /// The pieces of a fill stored by corner numbers.
     Indexed(&'a [IndexedPiece]),
 }
@@ -293,11 +369,29 @@ impl<'a> Runs<'a> {
                 )
             }
             Store::Own(chunks) => (Source::Own(chunks), range),
+            Store::SharedIndexed { corners, numbers } => {
+                let shared = arena.numbers.as_deref();
+                let Some(((corner_buffer, _), (number_buffer, _))) = arena
+                    .chunks
+                    .get(corners.chunk as usize)
+                    .zip(shared.and_then(|n| n.chunks.get(numbers.chunk as usize)))
+                else {
+                    return;
+                };
+                (
+                    Source::SharedIndexed(
+                        corners.chunk,
+                        corner_buffer,
+                        numbers.chunk,
+                        number_buffer,
+                    ),
+                    numbers.first + range.start..numbers.first + range.end.min(numbers.count),
+                )
+            }
             Store::Indexed(pieces) => (Source::Indexed(pieces), range),
         };
         if let Some(last) = self.runs.last_mut()
-            && let (Source::Shared(a, _), Source::Shared(b, _)) = (last.source, source)
-            && a == b
+            && same_buffers(last.source, source)
             && last.range.end == range.start
             && same(last.look, look)
             && std::ptr::eq(last.placement, placement)
@@ -320,6 +414,7 @@ impl<'a> Runs<'a> {
     /// Make the draw calls, with the pipeline and the other groups set.
     pub fn draw(self, pass: &mut wgpu::RenderPass<'_>, look_slot: u32, placement_slot: u32) {
         let mut bound: Option<u32> = None;
+        let mut numbers_bound: Option<u32> = None;
         let mut look_bound: Option<&wgpu::BindGroup> = None;
         let mut placement_bound: Option<&wgpu::BindGroup> = None;
         for run in self.runs {
@@ -345,9 +440,20 @@ impl<'a> Runs<'a> {
                     chunks.draw(pass, run.range);
                     bound = None;
                 }
+                Source::SharedIndexed(chunk, corners, at, numbers) => {
+                    if bound != Some(chunk) {
+                        pass.set_vertex_buffer(0, corners.slice(..));
+                        bound = Some(chunk);
+                    }
+                    if numbers_bound != Some(at) {
+                        pass.set_index_buffer(numbers.slice(..), wgpu::IndexFormat::Uint32);
+                        numbers_bound = Some(at);
+                    }
+                    pass.draw_indexed(run.range, 0, 0..1);
+                }
                 Source::Indexed(pieces) => {
                     draw_indexed(pass, pieces, run.range);
-                    bound = None;
+                    (bound, numbers_bound) = (None, None);
                 }
             }
         }
@@ -367,6 +473,18 @@ fn draw_indexed(pass: &mut wgpu::RenderPass<'_>, pieces: &[IndexedPiece], range:
         pass.set_index_buffer(piece.indices.slice(..), wgpu::IndexFormat::Uint32);
         let first = piece.numbers.start;
         pass.draw_indexed(from - first..to - first, 0, 0..1);
+    }
+}
+
+/// Whether two draws read the same shared buffers (so one call can make
+/// both when their ranges touch).
+fn same_buffers(a: Source<'_>, b: Source<'_>) -> bool {
+    match (a, b) {
+        (Source::Shared(a, _), Source::Shared(b, _)) => a == b,
+        (Source::SharedIndexed(a, _, an, _), Source::SharedIndexed(b, _, bn, _)) => {
+            (a, an) == (b, bn)
+        }
+        _ => false,
     }
 }
 
@@ -427,5 +545,65 @@ mod tests {
         runs.push(&arena, &big, 0..6, None, &p);
         runs.push(&arena, &again, 0..30, None, &q);
         assert_eq!(runs.calls(), 3);
+    }
+
+    #[test]
+    fn small_indexed_fills_share_buffers_and_draw_together() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            println!("no graphics device");
+            return;
+        };
+        let (device, queue) = (&state.device, &state.queue);
+        let mut arena = Arena::with_numbers("test", "test numbers", 44);
+        let corners = |n: usize| vec![1u8; n * 44];
+        let numbers = |n: u32| (0..n).collect::<Vec<u32>>();
+        let mut store = |c: usize, n: u32| {
+            Store::shared_indexed(&mut arena, device, queue, &corners(c), &numbers(n))
+                .expect("a small fill shares")
+        };
+        let (a, b) = (store(8, 12), store(20, 30));
+        let (
+            Store::SharedIndexed {
+                corners: ac,
+                numbers: an,
+            },
+            Store::SharedIndexed {
+                corners: bc,
+                numbers: bn,
+            },
+        ) = (&a, &b)
+        else {
+            panic!("small indexed fills share buffers");
+        };
+        assert_eq!((ac.first, bc.first, an.first, bn.first), (0, 8, 0, 12));
+        let plain = Store::upload(&mut arena, device, queue, "plain", &corners(30));
+        let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        let p = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &group_layout,
+            entries: &[],
+        });
+        // Neighbours by numbers: one call; plain triangles: another.
+        let mut runs = Runs::default();
+        runs.push(&arena, &a, 0..12, None, &p);
+        runs.push(&arena, &b, 0..30, None, &p);
+        assert_eq!(runs.calls(), 1);
+        runs.push(&arena, &plain, 0..30, None, &p);
+        assert_eq!(runs.calls(), 2);
+        // Both blocks come back when the fill goes.
+        let (ac, an) = (*ac, *an);
+        a.release(&mut arena);
+        let again = Store::shared_indexed(&mut arena, device, queue, &corners(8), &numbers(12));
+        assert!(matches!(
+            again,
+            Some(Store::SharedIndexed { corners, numbers }) if (corners, numbers) == (ac, an)
+        ));
+        // An arena that keeps no numbers shares none.
+        let mut bare = Arena::new("bare", 44);
+        let none = Store::shared_indexed(&mut bare, device, queue, &corners(8), &numbers(12));
+        assert!(none.is_none() && bare.free.len() == 1);
     }
 }

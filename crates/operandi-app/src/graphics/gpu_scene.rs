@@ -358,6 +358,8 @@ pub const INDEXED_PIECE: usize = 2_000_000;
 /// Slots in the table `index_fill` matches corners through (a power of
 /// two, twice a piece's corners, so a piece's corners rarely share one).
 const INDEX_SLOTS: usize = (2 * INDEXED_PIECE).next_power_of_two();
+/// Slots a corner in a fill smaller than that (`index_fill`).
+const SLOTS_PER_CORNER: usize = 4;
 
 impl ItemGeometry {
     /// Corners the fill draws: three a triangle.
@@ -405,7 +407,10 @@ impl ItemGeometry {
         if corners == 0 || !self.indices.is_empty() {
             return;
         }
-        let slots = INDEX_SLOTS.min(corners.next_power_of_two());
+        // Room to spare in a small mesh's table: with a slot a corner, a
+        // 12-by-12 grid's corners pushed one another out and twice as many
+        // as its points were kept.
+        let slots = INDEX_SLOTS.min((corners * SLOTS_PER_CORNER).next_power_of_two());
         let mut index = FillIndexer::new(corners, slots, indexed_piece());
         index.push(&self.fill);
         if let Ok(indexed) = index.finish() {
@@ -3057,6 +3062,8 @@ impl Resident {
         // 47-million-triangle scene took 2 GB more of a 12 GB card than
         // built in turn, 2026-12-04.)
         let patchable = self.indexing.is_none();
+        // (Read here: tests keep the reference drawing per thread.)
+        let index = !patchable && !reference_drawing();
         let todo: Vec<(&Item, DMat4, Key, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
@@ -3088,7 +3095,7 @@ impl Resident {
                     smoothing,
                     &key.materials,
                     strokes,
-                    false,
+                    index,
                 );
                 (item.id, (key, matrix, geometry))
             })
@@ -3153,15 +3160,14 @@ impl Resident {
         } else {
             key
         };
-        // A big mesh nobody is editing: its fill by corner numbers. One
-        // being edited (or just edited: `edited` builds it to be patched)
-        // keeps plain triangles.
+        // A mesh nobody is editing: its fill by corner numbers (a small
+        // one's in the shared buffers, gpu_arena.rs `Store::SharedIndexed`).
+        // One being edited (or just edited: `edited` builds it to be
+        // patched) keeps plain triangles.
         let patchable = match self.indexing {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
-        // (Smaller meshes share buffers and draw calls, which take plain
-        // triangles.)
         let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
         // Built ahead on every core (`prebuild`) for this key and place.
         if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
@@ -3182,7 +3188,7 @@ impl Resident {
             inputs.smoothing,
             &key.materials,
             per_stroke(item.mesh.faces.len(), patchable),
-            big && !patchable && !reference_drawing(),
+            !patchable && !reference_drawing(),
         );
         geometry.shared = pooled;
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
