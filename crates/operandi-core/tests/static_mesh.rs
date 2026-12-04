@@ -1,0 +1,173 @@
+//! Static Mesh items (huge-scene-memory spec, HS-11..HS-16): OBJ import
+//! as static meshes, the rule that no command edits one, Change Type and
+//! save/reopen.
+use operandi_core::camera_props::TransformReset;
+use operandi_core::interchange::{self, IoOptions};
+use operandi_core::item_common::ItemCommonEdit;
+use operandi_core::*;
+
+/// `text` as an OBJ file of its own for this test.
+fn obj(name: &str, text: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("operandi-static-mesh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// Two objects: a quad and a triangle with a material, then a pentagon.
+const TWO_OBJECTS: &str = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0.5 1.5 0\n\
+    o Body\nusemtl red\nf 1 2 3 4\nf 1 2 3\no Lid\nusemtl blue\nf 1 2 3 5 4\n";
+
+/// `text` imported with Import as Static Mesh on, in an editor.
+fn imported(name: &str, text: &str) -> Editor {
+    interchange::set_io_options(IoOptions {
+        obj_static_mesh: true,
+        // HS-15: ignored with Static Mesh on.
+        obj_groups_as_meshes: true,
+        ..Default::default()
+    });
+    let scene = interchange::import(&obj(name, text)).unwrap().scene;
+    interchange::set_io_options(IoOptions::default());
+    Editor {
+        next_item_id: scene.next_id,
+        scene,
+        ..Default::default()
+    }
+}
+
+fn static_item(e: &Editor) -> u64 {
+    e.scene
+        .items
+        .iter()
+        .find(|i| i.is_static_mesh())
+        .unwrap()
+        .id
+}
+
+fn set_type(e: &mut Editor, items: Vec<u64>, on: bool) -> Result<()> {
+    e.dispatch(Command::EditItemCommon {
+        items,
+        edit: ItemCommonEdit::StaticMesh(on),
+    })
+}
+
+#[test]
+fn hs_15_import_gives_one_empty_mesh_and_triangulated_static_items() {
+    let e = imported("two.obj", TWO_OBJECTS);
+    let items: Vec<(&str, bool, usize)> = e
+        .scene
+        .items
+        .iter()
+        .map(|i| (i.name.as_str(), i.is_static_mesh(), i.mesh.faces.len()))
+        .collect();
+    // One empty editable mesh, then both small objects in one static
+    // item named after the first: 2 + 1 + 3 triangles.
+    assert_eq!(items.len(), 2);
+    assert!(!items[0].1 && items[0].2 == 0);
+    assert_eq!(items[1], ("Body", true, 6));
+    let body = &e.scene.items[1].mesh;
+    assert!(body.faces.iter().all(|f| f.vertices.len() == 3));
+    // HS-12: polygon materials are kept.
+    assert_eq!(body.faces.iter().filter(|f| f.material == "red").count(), 3);
+    assert_eq!(
+        statistics::ItemType::of(&e.scene.items[1]).label(),
+        "Static Mesh"
+    );
+    e.scene.validate().unwrap();
+}
+
+#[test]
+fn hs_13_no_command_edits_a_static_mesh_and_item_level_work_still_does() {
+    let mut e = imported("edit.obj", TWO_OBJECTS);
+    let id = static_item(&e);
+    e.dispatch(Command::SelectItem(Some(id))).unwrap();
+    // Item level: place it.
+    let mut placed = e.scene.item(id).unwrap().transform.clone();
+    placed.translation = glam::DVec3::new(1., 2., 3.);
+    e.dispatch(Command::ItemTransform {
+        item: id,
+        transform: placed.clone(),
+    })
+    .unwrap();
+    assert_eq!(e.scene.item(id).unwrap().transform, placed);
+    // Freeze would bake that into its points: refused, nothing changed.
+    let before = e.scene.clone();
+    let error = e
+        .dispatch(Command::FreezeTransform {
+            items: vec![id],
+            part: TransformReset::All,
+        })
+        .unwrap_err();
+    assert!(error.contains("Static Mesh"), "{error}");
+    assert!(e.scene == before);
+    // Its polygons can't be selected.
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    let _ = e.dispatch(Command::Select {
+        item: id,
+        hit: Component::Polygon(0),
+        replace: true,
+        remove: false,
+    });
+    assert!(e.scene.selection.faces.is_empty());
+}
+
+#[test]
+fn hs_14_change_type_both_ways_with_undo() {
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let id = e.scene.items[0].id;
+    e.scene.items[0].mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 1)
+        .unwrap()
+        .into();
+    e.next_item_id = e.scene.next_id;
+    let quads = e.scene.items[0].mesh.clone();
+    let steps = e.history.undo.len();
+    set_type(&mut e, vec![id], true).unwrap();
+    assert_eq!(e.history.undo.len(), steps + 1);
+    let item = e.scene.item(id).unwrap();
+    assert!(item.is_static_mesh());
+    assert_eq!(item.mesh.faces.len(), 12);
+    assert!(item.mesh.faces.iter().all(|f| f.vertices.len() == 3));
+    // Back: an editable triangle mesh; the quads don't return.
+    set_type(&mut e, vec![id], false).unwrap();
+    let item = e.scene.item(id).unwrap();
+    assert!(!item.is_static_mesh() && item.mesh.faces.len() == 12);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(id).unwrap().is_static_mesh());
+    e.dispatch(Command::Undo).unwrap();
+    let item = e.scene.item(id).unwrap();
+    assert!(!item.is_static_mesh() && *item.mesh == *quads);
+    e.dispatch(Command::Redo).unwrap();
+    assert!(e.scene.item(id).unwrap().is_static_mesh());
+}
+
+#[test]
+fn change_type_refuses_what_isnt_a_plain_mesh() {
+    let mut e = Editor::default();
+    e.dispatch(Command::AddItem(item_list::AddItemKind::Camera))
+        .unwrap();
+    let camera = e.scene.items.last().unwrap().id;
+    let before = e.scene.clone();
+    assert!(set_type(&mut e, vec![camera], true).is_err());
+    assert!(set_type(&mut e, vec![], true).is_err());
+    assert!(e.scene == before);
+}
+
+#[test]
+fn a_static_mesh_survives_save_and_reopen() {
+    let e = imported("save.obj", TWO_OBJECTS);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    assert!(back == e.scene);
+    assert!(back.items.iter().any(|i| i.is_static_mesh()));
+    // A scene without one keeps an older version number.
+    let mut plain = e.scene.clone();
+    for item in &mut plain.items {
+        item.common.static_mesh = false;
+    }
+    let text =
+        |scene: &Scene| String::from_utf8_lossy(&persistence::encode(scene).unwrap()).into_owned();
+    assert!(text(&e.scene).contains("static_mesh"));
+    assert!(!text(&plain).contains("static_mesh"));
+}

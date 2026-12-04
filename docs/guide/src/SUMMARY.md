@@ -226,6 +226,7 @@
     - [LWO files](reference/lwo-files.md)
     - [LWS scene files](reference/lws-files.md)
     - [OBJ files](reference/obj-files.md)
+    - [Static meshes](reference/static-meshes.md)
     - [Opening LXO scenes](reference/lxo-scenes.md)
     - [Reference items](reference/reference-items.md)
     - [SVG files](reference/svg-files.md)

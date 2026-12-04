@@ -19,7 +19,14 @@ const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = LOCATOR_SHAPE_VERSION;
+const CURRENT_VERSION: u32 = STATIC_MESH_VERSION;
+/// Version 91: Static Mesh items (`ItemCommon::static_mesh`,
+/// static_mesh.rs, HS-14). A v90 build would refuse the unknown field; a
+/// scene with none keeps its older number.
+const STATIC_MESH_VERSION: u32 = 91;
+fn has_v91_static_mesh(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| i.is_static_mesh())
+}
 /// Version 90: plain Locators (`LocatorKind::Plain`) and locator Display
 /// Size / Shape settings (`ItemCommon::locator_shape`, locator_shape.rs,
 /// LS-08). A v89 build would refuse both; a scene with neither keeps its
@@ -864,7 +871,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v90_locator_shapes(scene) {
+    if has_v91_static_mesh(scene) {
+        STATIC_MESH_VERSION
+    } else if has_v90_locator_shapes(scene) {
         LOCATOR_SHAPE_VERSION
     } else if has_v89_kit_material(scene) {
         KIT_MATERIAL_VERSION
@@ -1405,6 +1414,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < STATIC_MESH_VERSION && has_v91_static_mesh(&doc.scene) {
+        return Err("Static Mesh items require native version 91".into());
     }
     if doc.version < LOCATOR_SHAPE_VERSION && has_v90_locator_shapes(&doc.scene) {
         return Err("Locators and locator shapes require native version 90".into());

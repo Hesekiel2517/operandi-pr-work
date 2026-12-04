@@ -35,11 +35,55 @@ const PIECE_BYTES: usize = 4 << 20;
 pub(super) fn read_watched(
     bytes: &[u8],
     stem: &str,
-    groups_as_meshes: bool,
+    items: ObjItems,
     notes: &mut Vec<String>,
     steps: Steps,
 ) -> Result<Vec<RawMesh>> {
-    read_in_pieces(bytes, stem, groups_as_meshes, notes, PIECE_BYTES, steps)
+    read_in_pieces(bytes, stem, items, notes, PIECE_BYTES, steps)
+}
+
+/// What the file's objects and groups become.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ObjItems {
+    /// A mesh per `o` object; with `groups`, per `g` group too (OI-10).
+    Meshes { groups: bool },
+    /// Import as Static Mesh (HS-15): static items of whole objects,
+    /// packed in file order (`pack_static`). Groups never split.
+    Static,
+}
+
+/// HS-15: an object joins the current static item until that item holds
+/// more than this many triangles; the next object then starts a new one.
+/// Provisional: the spec says "about 10,000" and gives two cases, objects
+/// of 10,001 + 10,001 triangles (one item) and 10,050 + 10,050 (two); this
+/// is between them (docs/SPECIFICATION_QUESTIONS.md).
+const STATIC_ITEM_TRIANGLES: usize = 10_025;
+
+/// HS-15: the objects packed into static items, in file order. An object
+/// is never split, however big; each item takes its first object's name.
+/// (The points are still the file's, so joining is joining polygons.)
+fn pack_static(objects: Vec<RawMesh>) -> Vec<RawMesh> {
+    let mut items: Vec<RawMesh> = Vec::new();
+    let mut triangles = 0;
+    for mut object in objects {
+        let more: usize = object
+            .faces
+            .iter()
+            .map(|f| f.vertices.len().saturating_sub(2))
+            .sum();
+        match items.last_mut() {
+            Some(item) if triangles <= STATIC_ITEM_TRIANGLES => {
+                item.faces.append(&mut object.faces);
+                triangles += more;
+            }
+            _ => {
+                object.static_mesh = true;
+                items.push(object);
+                triangles = more;
+            }
+        }
+    }
+    items
 }
 
 /// Where each pass starts within the "reading points and polygons" step
@@ -56,7 +100,7 @@ const PASS_SPLIT: f32 = 0.61;
 pub(super) fn read_in_pieces(
     bytes: &[u8],
     stem: &str,
-    groups_as_meshes: bool,
+    items: ObjItems,
     notes: &mut Vec<String>,
     piece_bytes: usize,
     steps: Steps,
@@ -74,7 +118,7 @@ pub(super) fn read_in_pieces(
     let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
     // OI-10: only Import Groups as Separate Meshes splits on `g`; with it
     // off a file of groups and no objects is one mesh.
-    let split_on_groups = groups_as_meshes;
+    let split_on_groups = items == ObjItems::Meshes { groups: true };
     let starts = piece_starts(&counts);
     pass(PASS_POINTS, "Reading points")?;
     let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
@@ -100,7 +144,10 @@ pub(super) fn read_in_pieces(
         faces.append(&mut piece);
     }
     pass(PASS_SPLIT, "Sorting polygons into meshes")?;
-    let meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
+    let mut meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
+    if items == ObjItems::Static {
+        meshes = pack_static(meshes);
+    }
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));

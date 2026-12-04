@@ -1,0 +1,146 @@
+//! Static Mesh items (huge-scene-memory spec, HS-11..HS-16): a frozen mesh
+//! for very dense data (CAD, scans). It is geometry only, all triangles,
+//! and can be placed, hidden, parented and rendered like a mesh, but never
+//! edited: no command may change its points or polygons, and none of them
+//! can be selected (HS-13).
+//!
+//! A static mesh is an ordinary mesh item with `ItemCommon::static_mesh`
+//! set, so everything that draws, renders, saves or exports a mesh item
+//! does the same for it. What makes it static is one rule for every
+//! command (`Editor::refuse_static_edits`, called with the geometry-lock
+//! rule after each command) rather than a check in each tool.
+//!
+//! Change Type (HS-14) is `ItemCommonEdit::StaticMesh`: to a static mesh
+//! it triangulates; back, the item is an editable triangle mesh (its old
+//! polygons don't come back).
+use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
+
+/// What the user is told when a command would change a static mesh.
+pub const REFUSED: &str =
+    "Static Mesh items can't be edited. Use Change Type > Mesh in the Items list first";
+
+impl Item {
+    /// A Static Mesh item (HS-14).
+    pub fn is_static_mesh(&self) -> bool {
+        self.common.static_mesh
+    }
+}
+
+/// `mesh` as a static mesh holds it (HS-12): every surface polygon a
+/// triangle, in polygon order, with its materials, UVs and other maps;
+/// morph maps are dropped. A polygon that can't be triangulated (one
+/// recorded as degenerate) is kept as it is.
+pub fn triangulated(mesh: &Mesh) -> Result<Mesh> {
+    if mesh.attributes.representations.iter().any(|r| {
+        matches!(
+            r,
+            PolygonRepresentation::Subdivs | PolygonRepresentation::CatmullClark
+        )
+    }) {
+        // HS-12 freezes subdivision at its current level. Provisional:
+        // the user freezes it first (docs/SPECIFICATION_QUESTIONS.md).
+        return Err(
+            "A Static Mesh can't hold subdivision polygons. Freeze the mesh first (Polygon > Freeze)"
+                .into(),
+        );
+    }
+    let split: Vec<u32> = (0..mesh.faces.len())
+        .filter(|&f| {
+            mesh.faces[f].vertices.len() > 3
+                && !mesh.is_polyline(f)
+                && !mesh.attributes.degenerate_faces.contains(&(f as u32))
+        })
+        .map(|f| f as u32)
+        .collect();
+    let mut out = if split.is_empty() {
+        mesh.clone()
+    } else {
+        match crate::polygon_triple::triple_faces(mesh, &split)? {
+            Some(tripled) => tripled.mesh,
+            None => mesh.clone(),
+        }
+    };
+    if !out.attributes.relative_morphs.is_empty() {
+        out.attributes.relative_morphs.clear();
+    }
+    Ok(out)
+}
+
+/// `item.setType` on mesh item `id` (HS-14): `type` "staticMesh" or
+/// "mesh" as the Change Type command. `None` for any other item (a
+/// light's types are its own: "Mesh" there is a Mesh Light).
+pub(crate) fn set_type(e: &Editor, id: u64, name: &str) -> Option<crate::Command> {
+    let item = e.scene.item(id)?;
+    if !item.is_mesh() {
+        return None;
+    }
+    let on = TYPE_WORDS
+        .iter()
+        .find(|(word, _)| word.eq_ignore_ascii_case(name))?
+        .1;
+    Some(crate::Command::EditItemCommon {
+        items: vec![id],
+        edit: crate::item_common::ItemCommonEdit::StaticMesh(on),
+    })
+}
+
+/// `item.setType`'s type words for a mesh item, with whether each is the
+/// static type. Provisional names (docs/SPECIFICATION_QUESTIONS.md).
+const TYPE_WORDS: [(&str, bool); 3] =
+    [("mesh", false), ("staticMesh", true), ("Static Mesh", true)];
+
+impl Scene {
+    /// Change Type (HS-14): the meshes `ids` get when they become static
+    /// meshes (`on`) or editable meshes again, by item index. Errors name
+    /// the first item that can't change; nothing has changed then.
+    pub(crate) fn retyped_static(
+        &self,
+        ids: &[u64],
+        on: bool,
+    ) -> Result<Vec<(usize, Option<Mesh>)>> {
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let index = self.item_index(*id).ok_or("Missing item")?;
+            let item = &self.items[index];
+            if !item.is_mesh() || item.instance_of.is_some() || item.reference.is_some() {
+                return Err(format!("{} isn't a mesh item", item.name));
+            }
+            if item.is_static_mesh() == on {
+                out.push((index, None));
+                continue;
+            }
+            if on && (item.mesh_stack.is_some() || item.multires.is_some()) {
+                return Err(format!(
+                    "{} has a Mesh Stack or sculpt levels. Freeze them before changing it to a Static Mesh",
+                    item.name
+                ));
+            }
+            let mesh = on
+                .then(|| triangulated(&item.mesh).map_err(|e| format!("{}: {e}", item.name)))
+                .transpose()?;
+            out.push((index, mesh));
+        }
+        Ok(out)
+    }
+}
+
+impl Editor {
+    /// HS-13, one rule for every command: a static mesh's points, polygons
+    /// and maps are as they were before the command (`initial`), or the
+    /// command is refused and nothing changes. Change Type itself turns
+    /// the flag on or off in the same command, so it passes.
+    pub(crate) fn refuse_static_edits(&self, initial: &Scene) -> Result<()> {
+        for item in self.scene.items.iter().filter(|i| i.is_static_mesh()) {
+            let Some(old) = initial.item(item.id) else {
+                continue;
+            };
+            if old.is_static_mesh()
+                && !crate::Shared::same(old.mesh.shared(), item.mesh.shared())
+                && *old.mesh != *item.mesh
+            {
+                return Err(REFUSED.into());
+            }
+        }
+        Ok(())
+    }
+}

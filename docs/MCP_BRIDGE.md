@@ -1688,8 +1688,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): translation, rotation, scale, shear or all; default all.
 - **`transform.freeze`** — Bake part of every selected mesh item's transform into its points, then set that part to identity, so nothing moves on screen. Children are compensated; mirrored scale reverses polygons; locked items and non-mesh items are skipped. One undo step, none when nothing changes.
   - `type` (string): translation, rotation, scale, shear or all; default all.
-- **`item.setType`** — Change a light's type, keeping what both types share (Light Properties > Type).
-  - `type` (string, required): Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal.
+- **`item.setType`** — Change a light's type, keeping what both types share (Light Properties > Type), or a mesh item's type (Items list > Change Type).
+  - `type` (string, required): Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal. On a mesh item: staticMesh (triangles that can be placed but not edited) or mesh (editable again).
   - `mask` (string): Not supported yet (the map's mask); leave it out.
   - `item` (integer): Item id; default the active item.
 - **`light.temperature`** — Set a light's colour from a colour temperature (Light Material > Set Temperature).

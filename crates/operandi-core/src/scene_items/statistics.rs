@@ -283,6 +283,8 @@ impl MapKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ItemType {
     Mesh,
+    /// A Static Mesh (static_mesh.rs, HS-14), listed like a mesh.
+    StaticMesh,
     Instance,
     Camera,
     Light,
@@ -294,8 +296,9 @@ pub enum ItemType {
     Kit,
 }
 impl ItemType {
-    pub const ALL: [ItemType; 10] = [
+    pub const ALL: [ItemType; 11] = [
         ItemType::Mesh,
+        ItemType::StaticMesh,
         ItemType::Instance,
         ItemType::Camera,
         ItemType::Light,
@@ -325,6 +328,8 @@ impl ItemType {
             ItemType::Kit
         } else if item.instance_of.is_some() {
             ItemType::Instance
+        } else if item.is_static_mesh() {
+            ItemType::StaticMesh
         } else {
             ItemType::Mesh
         }
@@ -332,6 +337,7 @@ impl ItemType {
     pub fn label(self) -> &'static str {
         match self {
             ItemType::Mesh => "Mesh",
+            ItemType::StaticMesh => "Static Mesh",
             ItemType::Instance => "Mesh Instance",
             ItemType::Camera => "Camera",
             ItemType::Light => "Light",
@@ -346,6 +352,7 @@ impl ItemType {
     fn word(self) -> &'static str {
         match self {
             ItemType::Mesh => "mesh",
+            ItemType::StaticMesh => "staticmesh",
             ItemType::Instance => "instance",
             ItemType::Camera => "camera",
             ItemType::Light => "light",

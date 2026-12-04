@@ -130,8 +130,8 @@ pub use scene_items::{
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
-    scene_time, splat_bake_sequence, splat_item, statistics, statistics_edit, usd_origin, volume,
-    volume_bricks, volume_sequence,
+    scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
+    usd_origin, volume, volume_bricks, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

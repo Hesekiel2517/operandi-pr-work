@@ -418,6 +418,15 @@ impl Scene {
         let Some(item) = self.active() else {
             return;
         };
+        // A Static Mesh's points, edges and polygons can't be selected
+        // (static_mesh.rs, HS-13).
+        if item.is_static_mesh() {
+            let s = &mut self.selection;
+            s.vertices.clear();
+            s.edges.clear();
+            s.faces.clear();
+            return;
+        }
         if item.elements.is_empty() {
             return;
         }
@@ -569,6 +578,8 @@ impl crate::Editor {
     /// protected elements out of the selection. Folds its own changes into
     /// the step the command just recorded, so Redo replays them.
     pub(crate) fn protect_elements(&mut self, initial: &Scene) -> Result<()> {
+        // A Static Mesh is never edited (static_mesh.rs, HS-13).
+        self.refuse_static_edits(initial)?;
         let mut changed = false;
         let mut unprotected = None;
         let mut restored = Vec::new();
@@ -607,7 +618,7 @@ impl crate::Editor {
             self.scene.share_mesh_of(id);
         }
         if let Some(active) = self.scene.active()
-            && !active.elements.is_empty()
+            && (!active.elements.is_empty() || active.is_static_mesh())
         {
             let before = self.scene.selection.clone();
             self.scene.drop_protected_from_selection();

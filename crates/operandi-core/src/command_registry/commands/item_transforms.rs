@@ -59,15 +59,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             )],
         )
         .example("transform.freeze scale"),
-    script("item.setType", Items, "Changes a light's type, keeping what both types share.")
+    script("item.setType", Items, "Changes a light's type, keeping what both types share; or a mesh item's, to a Static Mesh and back.")
         .undo()
         .headless(
-            "Change a light's type, keeping what both types share (Light Properties > Type).",
+            "Change a light's type, keeping what both types share (Light Properties > Type), or a mesh item's type (Items list > Change Type).",
             &[
             jreq(
                 "type",
                 "string",
-                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal.",
+                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal. On a mesh item: staticMesh (triangles that can be placed but not edited) or mesh (editable again).",
             ),
             jopt(
                 "mask",
