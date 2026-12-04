@@ -22,6 +22,7 @@
 //! current, what is per scene, keeping a tool live in its scene,
 //! Open filling an untouched new scene, switching to an already-open file,
 //! one save prompt per unsaved scene on quit, per-scene backups.
+use crate::files::background_drop;
 use crate::files::recovery_owner;
 use crate::unavailable::Gate;
 use crate::*;
@@ -57,6 +58,9 @@ pub(crate) struct OpenScenes {
     /// Which running copy of the app this is, for the journal names
     /// (`recovery_owner.rs`); claimed when the journals are read at launch.
     pub owner: crate::files::recovery_owner::RecoveryOwner,
+    /// Lets quit call off the app's running recovery journal write
+    /// (`journal_job`) while it is still encoding (journal_gate.rs).
+    pub journal_gate: crate::files::journal_gate::JournalGate,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -95,6 +99,7 @@ impl Default for OpenScenes {
             drop_rects: Vec::new(),
             pending: None,
             owner: Default::default(),
+            journal_gate: Default::default(),
         }
     }
 }
@@ -350,20 +355,38 @@ impl Operandi {
         }
     }
 
+    /// Empty the view caches and memos, freeing what they held off the UI
+    /// thread (background_drop.rs). They hold the meshes they were built
+    /// from (shared, so a closed scene's polygons are freed by whichever
+    /// holder lets go last) as well as millions of blocks of their own:
+    /// the picking surface, subdivided meshes, the GPU scene's keys and
+    /// built lists (its card buffers are freed by the graphics driver
+    /// from any thread), edges and drag memos.
+    fn free_scene_caches(&mut self) {
+        use std::mem::take;
+        background_drop::drop_in_background((
+            (
+                take(&mut self.surface_cache),
+                take(&mut self.subdivision_cache),
+                take(&mut self.resident_cache),
+                take(&mut self.edge_cache),
+                take(&mut self.tweak_hover_cache),
+            ),
+            (
+                take(&mut self.edge_slide_frame_memo),
+                take(&mut self.vertex_frame_memo),
+                take(&mut self.edge_frame_memo),
+                take(&mut self.selection_normal_memo),
+                take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.whole_mesh_basis_memo),
+            ),
+        ));
+    }
+
     /// Housekeeping after a different scene became the edited one.
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
-        self.surface_cache = Default::default();
-        self.subdivision_cache = Default::default();
-        self.resident_cache = Default::default();
-        self.edge_cache = Default::default();
-        self.tweak_hover_cache = Default::default();
-        self.edge_slide_frame_memo = Default::default();
-        self.vertex_frame_memo = Default::default();
-        self.edge_frame_memo = Default::default();
-        self.selection_normal_memo = Default::default();
-        self.twist_bevel_frame_memo = Default::default();
-        self.whole_mesh_basis_memo = Default::default();
+        self.free_scene_caches();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
@@ -426,9 +449,13 @@ impl Operandi {
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
         self.drop_journal_of_closed_scene();
-        self.journaled = None;
+        background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
             free_in_background(&mut self.editor);
+            // The caches still hold the closed scene's meshes; left to the
+            // next frame's eviction, the last of them would be freed on
+            // the UI thread (a minute for 47M polygons on Windows).
+            self.free_scene_caches();
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
@@ -448,11 +475,26 @@ impl Operandi {
             .expect("an inactive tab holds its scene");
         self.exchange(&mut incoming);
         free_in_background(&mut incoming.editor);
-        drop(incoming);
+        // The rest (saved copy, recovery copy, tool state) too.
+        background_drop::drop_in_background(incoming);
         self.scenes.tabs.remove(closing);
         self.scenes.active = if next > closing { next - 1 } else { next };
         self.after_scene_change();
         self.status = format!("Scene closed; now {}", self.scene_label());
+    }
+
+    /// On quit, after everything is saved: leave every open scene, its
+    /// history and saved copies to the operating system instead of freeing
+    /// them (background_drop.rs). App-level helpers (render kits, the
+    /// bridge) are untouched and still shut down normally.
+    pub(crate) fn forget_scenes_on_quit(&mut self) {
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.scene));
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.history));
+        background_drop::forget_on_quit(std::mem::take(&mut self.saved));
+        background_drop::forget_on_quit(self.journaled.take());
+        for tab in &mut self.scenes.tabs {
+            background_drop::forget_on_quit(tab.parked.take());
+        }
     }
 
     /// Quit, one scene at a time: after the edited scene was saved or
@@ -474,7 +516,12 @@ impl Operandi {
             return;
         }
         // Nothing left unsaved: no journal should offer recovery next time.
-        if let Some(job) = self.journal_job.take() {
+        // A write still encoding is called off, not waited for (minutes for
+        // a huge scene); only one already writing its file is finished, so
+        // the file can be deleted below (journal_gate.rs).
+        if let Some(job) = self.journal_job.take()
+            && self.scenes.journal_gate.abandon()
+        {
             let _ = job.join();
         }
         // Unless the journals on disk belong to an earlier session the

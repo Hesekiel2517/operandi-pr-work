@@ -1686,11 +1686,25 @@ fn relative_preset_images(path: &Path, preset: &crate::preset::Preset) -> Option
 /// Files inside the project enclosing `path` are written project-relative
 /// (`project_paths`); the scene in memory is left as it is.
 pub fn save(path: &Path, scene: &Scene) -> Result<()> {
+    save_unless_called_off(path, scene, || true).map(|_| ())
+}
+/// `save`, asking `go_ahead` between encoding (the long part for a big
+/// scene) and writing; returns false, with nothing written, if it says no.
+/// For background writes a quit may call off (the app's recovery journal).
+pub fn save_unless_called_off(
+    path: &Path,
+    scene: &Scene,
+    go_ahead: impl FnOnce() -> bool,
+) -> Result<bool> {
     guard_destination(path, scene)?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
     let data = encode(relative.as_ref().unwrap_or(scene))?;
-    write_atomic(path, &data)
+    if !go_ahead() {
+        return Ok(false);
+    }
+    write_atomic(path, &data)?;
+    Ok(true)
 }
 /// Tests: the next save on this thread fails before writing anything
 /// (`operandi_files::refuse_next_write_on_this_thread`).
