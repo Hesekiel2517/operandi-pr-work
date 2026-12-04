@@ -10845,3 +10845,13 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
 - **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
 - **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
+
+## Drag-tool parity v0.1 (spec drag-tool-parity-2026-12-04 DT-01..10, branch drag-tool-parity)
+
+- Built: DT-01 (Polygon Bevel only), DT-02, DT-04, DT-05, DT-06, DT-08. Waiting for v0.2: DT-03, DT-07, DT-09, DT-10.
+- **DT-Q6** DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
+- **DT-Q7** DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
+- **DT-Q8** DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
+- **DT-Q9** DT-06: a middle *click* with nothing made yet still does nothing (MR-06, Jason's deviation); only a drag acts as a left drag. DT-08: Ctrl+Shift off a handle copies with Rotate, Scale and Transform too (measured with Move only). *Provisional.*
+- **DT-Q10** DT-03 says a left drag on Polygon Extrude follows the pointer in both apps. On a fresh Extrude here, the first left press makes the extrusion at zero and that drag moves nothing (the next drag does); the DT-06 middle drag moves it at once, 1:1. Should the first left drag move it too?
+- **DT-Q11** DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*

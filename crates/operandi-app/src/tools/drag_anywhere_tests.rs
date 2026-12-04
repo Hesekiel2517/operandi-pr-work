@@ -98,7 +98,8 @@ fn bevel_up_shifts_and_right_grows_the_cap() {
     rig.drag(corner, vec2(40., 0.));
     let right = rig.params();
     assert_eq!(right.shift, up.shift);
-    assert!(right.inset < up.inset, "out enlarges the cap");
+    // DT-02 (measured): right grows the Inset, inward.
+    assert!(right.inset > up.inset, "right insets");
     // Each drag is one step; the tool stays.
     rig.a.run(Command::Undo);
     assert_eq!(rig.params().inset, up.inset);
@@ -106,6 +107,67 @@ fn bevel_up_shifts_and_right_grows_the_cap() {
         rig.a.editor.session.live.as_ref().map(|l| l.tool),
         Some(Tool::Bevel)
     );
+}
+
+/// Press at `from`, move through each offset, release at the last.
+fn drag_path(rig: &mut Rig, from: Pos2, path: &[Vec2]) {
+    rig.frame(vec![Event::PointerMoved(from)]);
+    rig.frame(vec![pointer(from, true, Modifiers::NONE)]);
+    for &by in path {
+        rig.frame(vec![Event::PointerMoved(from + by)]);
+    }
+    let end = from + *path.last().unwrap();
+    rig.frame(vec![pointer(end, false, Modifiers::NONE)]);
+}
+
+/// DT-01 (measured): 100 px right and 30 px up in one straight line
+/// changes only the Inset.
+#[test]
+fn dt01_bevel_slanted_drag_changes_only_the_first_direction() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    let path: Vec<Vec2> = (1..=10).map(|s| vec2(10., -3.) * s as f32).collect();
+    drag_path(&mut rig, corner, &path);
+    let p = rig.params();
+    assert!(p.inset > 0., "{}", rig.a.status);
+    assert_eq!(p.shift, 0.);
+}
+
+/// DT-01 (measured): 20 px up first, then 100 px right: Shift from the
+/// 20 px only, the Inset stays 0.
+#[test]
+fn dt01_bevel_drag_keeps_the_direction_it_started_in() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    let mut path: Vec<Vec2> = (1..=4).map(|s| vec2(0., -5. * s as f32)).collect();
+    path.extend((1..=10).map(|s| vec2(10. * s as f32, -20.)));
+    drag_path(&mut rig, corner, &path);
+    let p = rig.params();
+    assert_eq!(p.inset, 0., "{}", rig.a.status);
+    let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
+    assert!(
+        (p.shift - 20. * scale).abs() < 1e-9,
+        "{} {}",
+        p.shift,
+        20. * scale
+    );
+}
+
+/// DT-02 (measured): a left drag to the right insets (positive Inset);
+/// to the left it goes outward (negative).
+#[test]
+fn dt02_bevel_right_insets_and_left_goes_outward() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner() + vec2(200., 0.);
+    rig.drag(corner, vec2(50., 0.));
+    assert!(rig.params().inset > 0., "{}", rig.a.status);
+    rig.a.run(Command::Undo);
+    rig.frame(vec![]);
+    rig.drag(corner, vec2(-50., 0.));
+    assert!(rig.params().inset < 0., "{}", rig.a.status);
 }
 
 #[test]

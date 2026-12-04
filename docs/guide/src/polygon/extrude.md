@@ -13,7 +13,9 @@
 4. **Shift**-click in the view away from the handles to extrude again from
    the new caps (**Continue on Caps**).
 5. Middle-click to extrude again from the new caps by the same amount;
-   a middle drag then moves the new extrusion.
+   a middle drag then moves the new extrusion. Before anything is
+   extruded, a middle drag works like a left drag and a middle click does
+   nothing.
 6. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
 ## Properties
