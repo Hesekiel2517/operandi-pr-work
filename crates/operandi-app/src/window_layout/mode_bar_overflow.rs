@@ -152,7 +152,8 @@ impl Operandi {
     }
 
     /// The "»" button at the bar's end; its menu holds the parts that
-    /// didn't fit, one per line, working as they do in the bar. It stays
+    /// didn't fit, every button on a line of its own, working as they do
+    /// in the bar. It stays
     /// open while its own buttons are clicked (Snapping and other
     /// switches), so their drop-downs can open from it; a click outside
     /// it, or a choice in one of those drop-downs, closes it.
@@ -168,11 +169,23 @@ impl Operandi {
         Popup::menu(&response)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
+                #[cfg(test)]
+                self.layouts.mode_bar_menu_parts.clear();
                 for (k, &part) in hidden.iter().enumerate() {
                     if k > 0 && part.starts_group() {
                         ui.separator();
                     }
-                    ui.horizontal(|ui| self.mode_bar_part(ui, part));
+                    // UIC-323: one column. A part with several buttons
+                    // (Render and Preview, the selection modes) stacks
+                    // them too, instead of putting them side by side on
+                    // its line (#445).
+                    let drawn = ui.vertical(|ui| self.mode_bar_part(ui, part));
+                    #[cfg(test)]
+                    self.layouts
+                        .mode_bar_menu_parts
+                        .push((part, drawn.response.rect));
+                    #[cfg(not(test))]
+                    let _ = drawn;
                 }
             });
     }

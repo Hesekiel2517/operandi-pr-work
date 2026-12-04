@@ -3237,3 +3237,36 @@ fn a_panel_docked_beside_another_can_be_moved_again() {
         a.status
     );
 }
+
+/// #445: once a side panel is docked somewhere else, the window's room
+/// is shared out by the panel tree. A narrower window then takes the room
+/// from the view, on the very first frame at the new size, and a panel at
+/// its minimum width keeps it.
+#[test]
+fn a_redocked_side_panel_keeps_its_minimum_width_as_the_window_narrows() {
+    let (mut a, ctx) = one_view();
+    let to = a.compass_point(Dot::View(0), Zone::Edge(Side::Left));
+    drag_dot(
+        &mut a,
+        &ctx,
+        Dot::Side(Panel::Properties),
+        to,
+        Modifiers::NONE,
+    );
+    assert!(a.layouts.mixed_dock, "{}", a.status);
+    idle(&mut a, &ctx);
+    let narrow = vec2(900., 700.);
+    for frame in 0..3 {
+        crate::tests::draw(&mut a, &ctx, narrow, vec![]);
+        for pane in [Pane::Properties, Pane::Items, Pane::Toolbox] {
+            let width = dock_leaf(&a, pane).width();
+            let [min, _] = pane.dock_min_size();
+            assert!(
+                width >= min - 0.5,
+                "frame {frame}: {pane:?} is {width} wide, under its {min}"
+            );
+        }
+        let view = dock_leaf(&a, Pane::Viewport(0)).width();
+        assert!(view >= Pane::Viewport(0).min_size()[0], "view {view}");
+    }
+}

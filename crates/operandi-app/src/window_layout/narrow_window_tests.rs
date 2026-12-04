@@ -69,6 +69,31 @@ fn a_narrow_window_moves_the_mode_bars_last_parts_into_its_menu() {
     );
     draw(&mut a, &ctx, NARROW, vec![]);
     assert!(egui::Popup::is_any_open(&ctx), "the » menu didn't open");
+    // UIC-323: one column. Render and Preview share a part; in the menu
+    // each has its own line, so the part is two buttons tall and no part
+    // sits beside another.
+    let parts = a.layouts.mode_bar_menu_parts.clone();
+    assert_eq!(
+        parts.iter().map(|(part, _)| *part).collect::<Vec<_>>(),
+        hidden
+    );
+    let line = ctx.style().spacing.interact_size.y;
+    let (_, render) = parts
+        .iter()
+        .find(|(part, _)| *part == ModeBarPart::Render)
+        .expect("Render is in the menu");
+    assert!(
+        render.height() >= 2. * line,
+        "Render and Preview side by side: {render:?}"
+    );
+    for pair in parts.windows(2) {
+        assert!(
+            pair[1].1.top() >= pair[0].1.bottom() - 0.5,
+            "{:?} beside {:?}",
+            pair[1],
+            pair[0]
+        );
+    }
     // Wide again, every part is back in the bar.
     settle(&mut a, &ctx, WIDE);
     assert!(
@@ -150,4 +175,69 @@ fn a_label_too_long_for_a_narrow_panel_goes_above_its_field() {
         (stacked.right() - beside.right()).abs() < 0.5,
         "{stacked:?} {beside:?}"
     );
+}
+
+/// Every panel's place in the main window's tree.
+fn panel_places(a: &Operandi) -> Vec<(operandi_layout::Pane, Rect)> {
+    let tiles = &a.views.main.tiles;
+    let mut out: Vec<_> = tiles
+        .iter()
+        .filter_map(|(id, tile)| match tile {
+            egui_tiles::Tile::Pane(pane) => tiles.rect(*id).map(|rect| (*pane, rect)),
+            _ => None,
+        })
+        .collect();
+    out.sort_by_key(|(pane, _)| *pane);
+    out
+}
+
+/// #445: while a window edge is dragged, every frame is drawn for a new
+/// window size. Each must be laid out for that size at once: a panel
+/// that takes a frame or two to find its place (because its size was
+/// worked out from where it sat last frame) shows as jitter.
+#[test]
+fn the_first_frame_at_a_new_window_size_is_already_laid_out_for_it() {
+    use crate::layouts_tests::{data_root, launch};
+    use crate::toolbar_mode::ToolbarMode;
+    let root = data_root();
+    for mode in [ToolbarMode::Open, ToolbarMode::Compact] {
+        let ctx = Context::default();
+        let mut a = launch(&root, &ctx);
+        assert!(a.layouts.mixed_dock);
+        a.set_toolbar_mode(mode);
+        first_frames_are_settled(&mut a, &ctx, mode);
+    }
+}
+
+fn first_frames_are_settled(
+    a: &mut Operandi,
+    ctx: &Context,
+    mode: crate::toolbar_mode::ToolbarMode,
+) {
+    settle(a, ctx, WIDE);
+    // Shrinking, growing, and a jump after a reversal, as in the report.
+    let sizes = [
+        vec2(1380., 900.),
+        vec2(1300., 860.),
+        vec2(1100., 700.),
+        vec2(1180., 760.),
+        vec2(1440., 900.),
+        vec2(900., 600.),
+        vec2(700., 520.),
+        vec2(1000., 800.),
+    ];
+    for size in sizes {
+        draw(a, ctx, size, vec![]);
+        let first = panel_places(a);
+        settle(a, ctx, size);
+        let settled = panel_places(a);
+        for ((pane, now), (_, then)) in first.iter().zip(&settled) {
+            let off = (now.min - then.min).abs().max((now.max - then.max).abs());
+            assert!(
+                off.x <= 0.5 && off.y <= 0.5,
+                "{mode:?} {size:?}: {pane:?} drew at {now:?} first, then settled at {then:?}"
+            );
+        }
+        assert_eq!(first.len(), settled.len(), "{size:?}");
+    }
 }

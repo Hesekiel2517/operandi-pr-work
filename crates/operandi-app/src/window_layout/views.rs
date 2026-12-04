@@ -1001,7 +1001,7 @@ impl Operandi {
         });
         let mut hid = Vec::new();
         if let Some(bar) = &bar {
-            self.lay_bar(tree, bar);
+            self.lay_bar(tree, bar, ui.available_size());
             // Tool Properties, and any panel docked into the bar's column
             // (#398), hide while the bar is narrow.
             if self.bar_props_away() {
@@ -1148,6 +1148,12 @@ impl Operandi {
             .tool_tabs_horizontal
             .filter(|_| window.is_none())
             .and_then(|_| FixedToolTabs::size_row(tree, ui.available_size()));
+        // #445: a window that got narrower takes the room from the views;
+        // a panel at its minimum size keeps it. For this frame only: the
+        // splits get their own sizes back below, so a window made small
+        // and then big again has its panels as wide as they were.
+        let least = self.least_widths(tree, ui.available_size());
+        let held = operandi_layout::hold_minimums(tree, ui.available_size().into(), &least);
         let before = tree.clone();
         if dock_tabs && tree.dragged_id(ui.ctx()).is_some() {
             ui.ctx().stop_dragging();
@@ -1172,8 +1178,9 @@ impl Operandi {
         if self.layout_blocked(ui.ctx()) {
             operandi_layout::restore_dividers(&before, tree);
         } else {
-            operandi_layout::clamp_dividers(&before, tree);
+            operandi_layout::clamp_dividers(&before, tree, &least);
         }
+        operandi_layout::release_minimums(tree, held);
         if let Some(fixed) = fixed {
             fixed.restore_shares(&before, tree);
         }
