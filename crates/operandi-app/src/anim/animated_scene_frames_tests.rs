@@ -240,7 +240,21 @@ fn moving_items_reuse_their_geometry_then_settle_at_their_places() {
             "item {} settled at its place",
             item.id
         );
-        assert!(cached.edges == fresh.edges);
+        // Nobody is editing them either, so the view keeps their wire one
+        // record per stroke (gpu_scene.rs `LIGHT_WIRE_POLYGONS`) where
+        // `fresh`, built ready to edit, has six corners: the same strokes.
+        if cached.strokes.is_empty() {
+            assert!(cached.edges == fresh.edges);
+        } else {
+            let corners = crate::gpu_scene::STROKE_CORNERS;
+            assert!(cached.edges.is_empty());
+            assert!(
+                cached
+                    .strokes
+                    .iter()
+                    .eq(fresh.edges.iter().step_by(corners))
+            );
+        }
     }
 }
 
