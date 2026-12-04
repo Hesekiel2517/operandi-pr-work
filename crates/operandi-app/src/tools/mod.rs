@@ -15,6 +15,8 @@ pub(crate) mod creation_repeat_tests;
 pub(crate) mod ctrl_constrain_tests;
 #[cfg(test)]
 pub(crate) mod drag_anywhere_tests;
+#[cfg(test)]
+pub(crate) mod drag_parity_tests;
 pub(crate) mod drag_readout;
 #[cfg(test)]
 pub(crate) mod drag_undo_guard_tests;

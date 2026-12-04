@@ -28,9 +28,12 @@ The setting is the same for all four tools and is remembered until you quit.
 
 ## Tips
 
-- In **Vertex**, **Edge** or **Polygon** mode, **Control**+**Shift**+drag
-  copies the selected polygons into the same mesh instead, so **Duplicate
-  Mode** is greyed out there.
+- In **Polygon** mode, **Control**+**Shift**+drag copies the selected
+  polygons into the same mesh instead, so **Duplicate Mode** is greyed out
+  there.
+- In **Edge** mode, **Control**+**Shift**+drag with **Move** extrudes the
+  selected edges into new polygons and moves the new edges with the
+  pointer (as **Edge Extend** does); **Move** comes back when you let go.
 - Each copy keeps its original's parent and is named *Name (2)*,
   *Name (3)* and so on.
 

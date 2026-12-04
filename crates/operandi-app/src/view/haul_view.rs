@@ -23,6 +23,9 @@ pub(crate) enum HaulClick {
     LoopSliceRing(Modifiers),
     /// Smooth Shift: a middle click clones the shift, as before hauls.
     CloneSmoothShift,
+    /// Edge Bevel and Edge Chamfer: a middle click repeats the step
+    /// (MR-01); a middle drag changes Depth on this step (DT-05).
+    Repeat,
 }
 
 /// The value a haul has locked onto.
@@ -514,6 +517,10 @@ impl Operandi {
             }
             HaulClick::CloneSmoothShift => {
                 self.run(Command::CloneSmoothShift);
+                self.clear_fields();
+            }
+            HaulClick::Repeat => {
+                self.creation_repeat_click();
                 self.clear_fields();
             }
         }

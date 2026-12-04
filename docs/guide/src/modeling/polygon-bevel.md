@@ -39,9 +39,11 @@ type a value or click **Apply**.
 |---|---|
 | Blue arrow, along the polygons' normal | Change **Shift**: how far the cap moves out. |
 | Red handle, sideways | Change **Inset**: how far the cap's edges move in. |
-| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). The direction the drag starts in picks the one value it changes. |
+| Left drag away from the handles | Up and down changes **Shift**; right insets, left grows the cap (**Inset**). The direction the drag starts in picks the one value it changes. The value moves at about a quarter of the pointer's distance. |
+| **Control**+drag away from the handles | The same, ten times finer. |
+| **Shift**+drag away from the handles | Keep the bevel and start another on its cap; the drag shapes the new one ten times faster than a plain drag. |
 | Right drag away from the handles, sideways | Change **Segments** by one every 20 pixels. |
-| Middle click or drag, after a bevel | Keep the bevel and make another on its cap with the same **Shift** and **Inset**; a drag then changes the new bevel's **Shift**. Before the first bevel, a middle drag works like a left drag and a middle click does nothing. |
+| Middle click or drag, after a bevel | Keep the bevel and make another on its cap with the same **Shift** and **Inset**; a drag then adds to the new bevel's **Shift** (up or down) or **Inset** (sideways), whichever way it starts. Before the first bevel, a middle drag works like a left drag and a middle click does nothing. |
 
 Rest the pointer on a handle to see what it does.
 

@@ -260,6 +260,9 @@ impl Operandi {
     ) -> input::GestureKind {
         let axis = self.handle_hit(press.pos, press.r);
         let tool = l.tool;
+        if tool == Tool::Move && self.editor.scene.selection.mode == Mode::Edge {
+            return self.edge_extend_drag_press(axis);
+        }
         let mode = l.params.transform_duplicate;
         let component = self.editor.scene.selection.mode != Mode::Item;
         self.run(Command::Drop);
@@ -298,6 +301,49 @@ impl Operandi {
                 self.status = e;
                 input::GestureKind::Blocked
             }
+        }
+    }
+
+    /// DT-11 (measured): Ctrl+Shift drag with Move in Edge mode extrudes the
+    /// selected edges: a copy of each moves with the drag (along the handle
+    /// pressed, or freely in the view plane off the handles), joined to the
+    /// original by a new quad. Built on Edge Extend's own drag; the release
+    /// brings Move back (`finish_edge_extend_drag`).
+    fn edge_extend_drag_press(&mut self, axis: Option<usize>) -> input::GestureKind {
+        self.run(Command::Drop);
+        self.activate(Tool::EdgeExtend);
+        let handle = axis.unwrap_or(OFF_HANDLE);
+        let captured =
+            if self.editor.session.live.as_ref().map(|l| l.tool) == Some(Tool::EdgeExtend) {
+                i2_route::capture(&mut self.editor, handle, false)
+            } else {
+                Err(self.status.clone())
+            };
+        match captured {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(handle, params, Tool::EdgeExtend)
+            }
+            Err(e) => {
+                self.activate(Tool::Move);
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// The release of a DT-11 edge-extend drag (an Edge Extend handle drag
+    /// pressed with Ctrl+Shift, which only `edge_extend_drag_press`
+    /// starts): keep the extension and bring Move back, with the new edges
+    /// selected.
+    pub(super) fn finish_edge_extend_drag(&mut self, g: &input::Navigation) {
+        let input::GestureKind::Handle(_, _, Tool::EdgeExtend) = g.kind else {
+            return;
+        };
+        if g.button == PointerButton::Primary && g.modifiers.ctrl && g.modifiers.shift {
+            self.run(Command::Drop);
+            self.activate(Tool::Move);
         }
     }
 
@@ -398,12 +444,19 @@ impl Operandi {
             // reset) on the current polygon selection; a drag
             // then shapes it like a plain drag anywhere. The
             // selection stays as it is (provisional, TA-Q02).
+            // DT-10 (measured, one case): Polygon Bevel's new step
+            // starts from zero and hauls ten times faster.
             self.run(Command::Continue);
-            match i2_route::capture(&mut self.editor, OFF_HANDLE, false) {
+            let kind = if l.tool == Tool::Bevel {
+                OFF_HANDLE_NEW_STEP
+            } else {
+                OFF_HANDLE
+            };
+            match i2_route::capture(&mut self.editor, kind, false) {
                 Ok((params, ticket)) => {
                     self.i2_gesture_ticket = ticket;
                     self.clear_fields();
-                    input::GestureKind::Handle(OFF_HANDLE, params, l.tool)
+                    input::GestureKind::Handle(kind, params, l.tool)
                 }
                 Err(e) => {
                     self.status = e;
@@ -492,7 +545,9 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
-        } else if (modifiers.is_none() || (screen_rule && modifiers.shift_only()))
+        } else if (modifiers.is_none()
+            || (screen_rule && modifiers.shift_only())
+            || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))
             && off_handle_drag(l.tool)
         {
             // Element Push (FO-45): with an Element falloff a
@@ -529,4 +584,19 @@ impl Operandi {
             input::GestureKind::Blocked
         }
     }
+}
+
+/// Ctrl alone, no other modifier.
+fn ctrl_only(m: egui::Modifiers) -> bool {
+    m.ctrl && !m.shift && !m.alt && !m.mac_cmd
+}
+
+/// DT-09 (measured on Polygon Bevel): Ctrl + drag off the handles hauls
+/// the tool's values ten times finer (`off_handle_speed`). Not for the
+/// drags that move elements freely or along rails, which aren't hauls.
+pub(super) fn ctrl_hauls_off_handle(tool: Tool) -> bool {
+    !matches!(
+        tool,
+        Tool::EdgeSlide | Tool::VertexSlide | Tool::EdgeExtend | Tool::VertexTear
+    )
 }

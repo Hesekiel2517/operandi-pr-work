@@ -172,6 +172,7 @@ impl Operandi {
         }
         // Each transform drag is its own undo step; the tool
         // stays active (Jason, 2026-11-03).
+        self.finish_edge_extend_drag(&g);
         if let input::GestureKind::Handle(_, _, tool) = g.kind
             && tool.is_transform()
         {

@@ -8,7 +8,7 @@ use crate::*;
 
 impl Rig {
     /// A plain middle-button drag (a click when `by` is zero).
-    fn middle_drag(&mut self, from: Pos2, by: Vec2) {
+    pub(crate) fn middle_drag(&mut self, from: Pos2, by: Vec2) {
         let middle = |pos, pressed| Event::PointerButton {
             pos,
             pressed,
@@ -73,18 +73,13 @@ fn bevel_middle_click_repeats_the_bevel() {
     assert!(rig.a.navigation.is_none(), "the release ended the gesture");
 }
 
-/// A middle drag changes only the new step's Shift, along the normal.
+/// DT-07: a middle drag up adds only to the new step's Shift.
 #[test]
 fn bevel_middle_drag_changes_the_repeat_shift() {
     let mut rig = Rig::new(Mode::Polygon);
-    // The Front view looks straight down the grid's normal; Perspective
-    // shows the Shift arrow side-on enough to drag along it.
-    rig.a.camera.view = View::Perspective;
-    rig.frame(vec![]);
     let first = rig.pulled_bevel();
-    let (_, dir) = bevel_handle(&rig, 0);
     let corner = rig.corner();
-    rig.middle_drag(corner, dir * 40.);
+    rig.middle_drag(corner, vec2(0., -40.));
     assert_eq!(counts(&rig), TWO, "{}", rig.a.status);
     let second = rig.params();
     assert!(
@@ -346,19 +341,21 @@ fn edge_bevel_repeats_on_the_whole_strip() {
     }
 }
 
-/// MR-04: after a repeat, Edge Bevel's middle drag drives its middle row
-/// (Depth) on the new bevel; the Width carries over. (Depth needs more
-/// than one row, so with this one-row bevel the field says so.)
+/// DT-05 (measured): after a step, Edge Bevel's middle drag changes
+/// Depth on that step (no repeat, the Width kept); a middle click on the
+/// same bevel repeats it (MR-03a).
 #[test]
-fn edge_bevel_middle_drag_drives_the_repeat_s_depth() {
+fn edge_bevel_middle_drag_drives_this_step_s_depth() {
     let mut rig = Rig::new(Mode::Edge);
     box_with_top_edge(&mut rig);
     let first = rig.stepped(Tool::EdgeBevel, |p| p.chamfer.offset = 0.1);
     let corner = rig.corner();
     rig.middle_drag(corner, vec2(-60., 0.));
-    assert_eq!(counts(&rig), (14, 11), "{}", rig.a.status);
+    assert_eq!(counts(&rig), (10, 7), "{}", rig.a.status);
     assert_eq!(rig.params().chamfer.offset, first.chamfer.offset);
-    assert!(rig.a.status.starts_with("Depth"), "{}", rig.a.status);
+    assert!(rig.params().chamfer.depth < 100., "{}", rig.a.status);
+    rig.middle_click();
+    assert_eq!(counts(&rig), (14, 11), "{}", rig.a.status);
 }
 
 /// On the flat grid's middle edge a one-row Edge Bevel's strip can't be
