@@ -622,6 +622,13 @@ impl MemoryWatch {
         })
     }
 
+    /// Whether a later reading may change what is drawn with nothing else
+    /// happening: stand-ins that may come back, or a high reading being
+    /// watched (`settling`).
+    pub fn waiting(&self) -> bool {
+        !self.stand_ins.is_empty() || self.strained_at.is_some()
+    }
+
     /// Near the budget (the Bounding Box Threshold then boxes items while
     /// the view is navigated).
     pub fn pressed(&self) -> bool {
@@ -846,6 +853,16 @@ impl Operandi {
         crate::gpu_scene::set_compact_wire(self.gpu_memory.compact);
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
             crate::log_ring::log_line!("{line}");
+        }
+    }
+
+    /// While items are boxes, or the watch is waiting to see whether a
+    /// high reading stays, ask for another frame at the next reading.
+    /// Frames otherwise come only with input, so with the pointer still
+    /// the boxes waited: they came back only while the mouse moved.
+    pub(crate) fn wake_for_gpu_memory(&self, ctx: &eframe::egui::Context) {
+        if self.gpu_memory.waiting() {
+            ctx.request_repaint_after(EVERY);
         }
     }
 

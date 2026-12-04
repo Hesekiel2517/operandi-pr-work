@@ -165,6 +165,27 @@ fn label(path: Option<&Path>, untitled: u32) -> String {
     }
 }
 
+/// Take a closed scene and its undo history out of `editor` and free them
+/// on a thread of their own. A scene of tens of millions of polygons is
+/// as many small blocks of memory, and giving them back one by one held
+/// the window for minutes on Windows (tester report, 2026-12-04). If the
+/// thread can't start, they are freed here as before.
+fn free_in_background(editor: &mut Editor) {
+    let closed = (
+        std::mem::take(&mut editor.scene),
+        std::mem::take(&mut editor.history),
+    );
+    let closed = std::sync::Mutex::new(Some(closed));
+    let closed = std::sync::Arc::new(closed);
+    let theirs = closed.clone();
+    let started = std::thread::Builder::new()
+        .name("free a closed scene".into())
+        .spawn(move || drop(theirs.lock().ok().and_then(|mut c| c.take())));
+    if started.is_err() {
+        drop(closed.lock().ok().and_then(|mut c| c.take()));
+    }
+}
+
 impl Operandi {
     /// Swap the per-scene state between the app and `s`.
     fn exchange(&mut self, s: &mut SceneState) {
@@ -369,19 +390,45 @@ impl Operandi {
         self.scene_rows.clear();
     }
 
+    /// The closed scene's recovery journal goes. A write of it still
+    /// running is not waited for here: writing a scene of tens of millions
+    /// of polygons takes minutes, and Close Scene held the window for all
+    /// of them (five minutes, tester report 2026-12-04). The write finishes
+    /// in the background and its file is deleted then; until it has, no
+    /// other journal write starts (`journal_when_due`), so the file deleted
+    /// is never a newer scene's.
+    fn drop_journal_of_closed_scene(&mut self) {
+        // A blocked session keeps the earlier session's journals on disk
+        // (Recover Scene, Cancel); closing must not delete them (P7-001).
+        let path = (!self.journal_blocked).then(|| self.journal_path());
+        let remove = move || {
+            if let Some(path) = &path {
+                let _ = std::fs::remove_file(path);
+            }
+        };
+        match self.journal_job.take() {
+            Some(job) if !job.is_finished() => {
+                self.journal_job = Some(std::thread::spawn(move || {
+                    let _ = job.join();
+                    remove();
+                    Ok(None)
+                }));
+            }
+            Some(job) => {
+                let _ = job.join();
+                remove();
+            }
+            None => remove(),
+        }
+    }
+
     /// Close the scene being edited without asking (the prompt, if any,
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
-        if let Some(job) = self.journal_job.take() {
-            let _ = job.join();
-        }
-        // A blocked session keeps the earlier session's journals on disk
-        // (Recover Scene, Cancel); closing must not delete them (P7-001).
-        if !self.journal_blocked {
-            let _ = std::fs::remove_file(self.journal_path());
-        }
+        self.drop_journal_of_closed_scene();
         self.journaled = None;
         if self.scenes.tabs.len() == 1 {
+            free_in_background(&mut self.editor);
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
@@ -400,6 +447,7 @@ impl Operandi {
             .take()
             .expect("an inactive tab holds its scene");
         self.exchange(&mut incoming);
+        free_in_background(&mut incoming.editor);
         drop(incoming);
         self.scenes.tabs.remove(closing);
         self.scenes.active = if next > closing { next - 1 } else { next };
