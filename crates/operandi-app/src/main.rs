@@ -593,7 +593,6 @@ struct Operandi {
     /// Free Cursor: the current drag's put-backs.
     cursor_wrap: cursor_wrap::Wrap,
     i2_gesture_ticket: Option<operandi_core::ExtrudeStageTicket>,
-    bindings_draft: BTreeMap<String, String>,
     rename_item: Option<u64>,
     mesh_cleanup: Option<mesh_cleanup_dialog::CleanupDialog>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
@@ -1083,8 +1082,6 @@ struct Operandi {
     global_bindings: BTreeMap<String, String>,
     /// The layout keys `bindings` was last built with.
     layout_keys_applied: BTreeMap<String, String>,
-    /// The Input Map's draft of the current layout's keys.
-    layout_keys_draft: BTreeMap<String, String>,
     show_bindings: bool,
     input_map_ui: input_map_editor::State,
     lasso_style: lasso::Style,
@@ -1582,7 +1579,6 @@ impl Operandi {
             navigation: None,
             cursor_wrap: Default::default(),
             i2_gesture_ticket: None,
-            bindings_draft: BTreeMap::new(),
             rename_item: None,
             mesh_cleanup: None,
             cleanup_options: Default::default(),
@@ -1852,7 +1848,6 @@ impl Operandi {
             bindings: input::default_bindings(),
             global_bindings: input::default_bindings(),
             layout_keys_applied: BTreeMap::new(),
-            layout_keys_draft: BTreeMap::new(),
             show_bindings: false,
             input_map_ui: Default::default(),
             lasso_style: lasso::Style::default(),

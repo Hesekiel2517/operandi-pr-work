@@ -238,7 +238,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     assert!(a.status.contains("instead of Scale"), "{}", a.status);
     assert_eq!(a.input_map_shown()["Scale"], "");
     assert_eq!(
-        a.bindings_draft["Move"], "W",
+        a.input_map_ui.bindings_draft["Move"], "W",
         "the global draft is untouched"
     );
     // Two layout keys on one chord in one context do clash; Undo puts the
@@ -247,7 +247,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     let clash = a.input_map_ui.clash.clone().expect("a clash");
     assert_eq!(clash.others, ["Move"]);
     assert_eq!(clash.previous, None);
-    a.layout_keys_draft.remove("Rotate");
+    a.input_map_ui.layout_keys_draft.remove("Rotate");
     a.input_map_ui.clash = None;
     // The editor draws with the scope choice and the markers.
     for _ in 0..2 {
@@ -260,7 +260,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     assert_eq!(a.global_bindings["Move"], "W");
     // The global scope changes the global map for every layout.
     a.open_input_map();
-    assert_eq!(a.layout_keys_draft, keys(&[("Move", "R")]));
+    assert_eq!(a.input_map_ui.layout_keys_draft, keys(&[("Move", "R")]));
     a.input_map_ui.scope = Scope::Global;
     a.assign("Rotate", "Ctrl+Alt+R".into());
     a.save_input_map();
@@ -276,7 +276,7 @@ fn input_map_layout_scope_sets_marks_and_clears_this_layouts_keys() {
     // Clear this layout's keys.
     a.execute("layout.restore Model");
     a.open_input_map();
-    a.layout_keys_draft.clear();
+    a.input_map_ui.layout_keys_draft.clear();
     a.save_input_map();
     assert_eq!(a.bindings["Move"], "W");
     assert_eq!(a.bindings["Scale"], "R");
