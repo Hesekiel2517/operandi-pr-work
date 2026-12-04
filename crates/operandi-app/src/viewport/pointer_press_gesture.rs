@@ -206,14 +206,7 @@ impl Operandi {
             }
             input::GestureKind::Blocked
         } else if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
-            // First click creates the extrusion in place
-            // (zero distance); the gizmo appears afterwards.
-            if self.editor.i2_begin_source_supported() {
-                self.run(Command::BeginExtrude);
-            } else {
-                self.run(Command::StartExtrude);
-            }
-            input::GestureKind::Blocked
+            self.fresh_extrude_press()
         } else if l.tool.is_smooth_shift() && !l.applied {
             self.run(Command::Preview(l.params));
             input::GestureKind::Blocked
@@ -221,6 +214,33 @@ impl Operandi {
             self.copy_drag_press(&l, press, screen_rule)
         } else {
             self.live_handle_press(&l, press, continues, screen_rule)
+        }
+    }
+
+    /// A left press on an Extrude that has made nothing yet: the press
+    /// makes the extrusion in place (zero distance) and the gizmo appears;
+    /// a drag then moves it freely in the view plane, 1:1 with the pointer,
+    /// like any later drag off the gizmo (DT-Q10, measured: the first drag
+    /// extrudes). A click without moving leaves the zero extrusion.
+    fn fresh_extrude_press(&mut self) -> input::GestureKind {
+        let started = if self.editor.i2_begin_source_supported() {
+            self.run_ok(Command::BeginExtrude)
+        } else {
+            self.run_ok(Command::StartExtrude)
+        };
+        if !started {
+            return input::GestureKind::Blocked;
+        }
+        match i2_route::capture(&mut self.editor, EXTRUDE_FREE_HANDLE, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(EXTRUDE_FREE_HANDLE, params, Tool::Extrude)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
         }
     }
 

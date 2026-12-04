@@ -623,3 +623,25 @@ fn every_press_moves_the_move_widget_to_the_press() {
     rig.drag(on_face, vec2(0., -40.));
     assert!(face_4_center(&rig).y > moved.y + 0.01);
 }
+
+/// DT-Q10 (measured): a fresh Extrude's first left drag, away from the
+/// handles, makes the extrusion and moves it 1:1 with the pointer in the
+/// view plane; a click alone still makes it at zero distance.
+#[test]
+fn fresh_extrude_first_left_drag_moves_the_extrusion() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Extrude);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(100., 0.));
+    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    let r = rig.a.viewport_rect;
+    let per_px = rig.a.camera.distance / (r.height() as f64 * 0.9);
+    let x = rig.params().extent.x;
+    assert!((x - 100. * per_px).abs() < 1e-6, "{x} vs {}", 100. * per_px);
+
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Extrude);
+    rig.drag(corner, vec2(0., 0.));
+    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    assert_eq!(rig.params().extent, DVec3::ZERO);
+}
