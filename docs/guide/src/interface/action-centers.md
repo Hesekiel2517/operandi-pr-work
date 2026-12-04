@@ -154,7 +154,7 @@ A press in the view works as it does on a mesh. Under **(none)** and **Automatic
 
 ### (none) in Items mode
 
-With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions. Several selected items each turn and scale about their own pivot and move together.
+With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions, and its handle's arrows point that way too. Several selected items each turn and scale about their own pivot and move together.
 
 ### When a scale leans an item
 
