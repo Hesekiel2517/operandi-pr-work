@@ -585,9 +585,9 @@ impl WorldFrame<'_> {
         } = pass;
         if boxed.contains(&item.id) {
             box_strokes(
-                &item.mesh,
+                item.mesh.shared().bounds(),
                 matrix,
-                box_wire[&item.id],
+                box_colour(box_wire[&item.id]),
                 &mut draw.overlay.edges,
             );
             return true;
@@ -608,7 +608,12 @@ impl WorldFrame<'_> {
         // How far the view has filled in (its loading bar).
         self.gpu_memory.fill.count(item.mesh.faces.len(), waits);
         if waits {
-            box_strokes(&item.mesh, matrix, waiting_wire, &mut draw.overlay.edges);
+            box_strokes(
+                item.mesh.shared().bounds(),
+                matrix,
+                box_colour(waiting_wire),
+                &mut draw.overlay.edges,
+            );
         }
         waits
     }

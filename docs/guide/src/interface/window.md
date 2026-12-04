@@ -248,6 +248,12 @@ graphics memory is free on macOS, and through Vulkan on Windows and Linux
 (with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
 slows the view to a crawl instead).
 
+The boxes draw in the view's Wireframe colour whatever its style or
+wireframe setting, so a scene shown as boxes never looks empty. On macOS,
+where graphics memory is the computer's memory, a scene may always use up
+to an eighth of the computer's memory for drawing, even while another
+program has filled the rest.
+
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh
 doesn't turn solid with lines. Its sharp edges and open borders stay, and

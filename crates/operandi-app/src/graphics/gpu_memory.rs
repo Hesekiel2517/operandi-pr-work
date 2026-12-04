@@ -644,15 +644,37 @@ fn shared_with_the_computer(sample: Sample, resident: u64) -> Sample {
     // budget still showed room). An eighth of the computer's memory stays
     // free, or half of what the geometry holds where that is less, so a
     // small scene on a full computer isn't boxed for it.
-    let reserve = (half_the_memory() / 4).min(used / 2);
-    let free = crate::free_memory::free_bytes().saturating_sub(reserve);
     Sample {
         used,
-        budget: sample
-            .budget
-            .min(half_the_memory())
-            .min(used.saturating_add(free)),
+        budget: shared_budget(
+            sample.budget,
+            half_the_memory(),
+            used,
+            crate::free_memory::free_bytes(),
+        ),
     }
+}
+
+/// The share of half the computer's memory the geometry may always hold
+/// where the card's memory is the computer's, however little is free: a
+/// quarter of the half, an eighth of the whole. Without it the budget was
+/// only what the geometry held plus what was free, so another program
+/// filling the computer's memory left a budget of nothing, and a scene
+/// that took a tenth of the memory was drawn as boxes, every item of it
+/// (a 47-million-triangle scene on a 64 GB computer while a test filled
+/// the rest, 2026-12-04).
+const ALWAYS: u64 = 4;
+
+/// The budget where the card's memory is the computer's
+/// (`shared_with_the_computer`): the `card`'s own, `half` the computer's
+/// memory, and what the geometry holds (`used`) plus what is `free`,
+/// whichever is least, but never under `half / ALWAYS`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shared_budget(card: u64, half: u64, used: u64, free: u64) -> u64 {
+    let reserve = (half / 4).min(used / 2);
+    let free = free.saturating_sub(reserve);
+    card.min(half)
+        .min(used.saturating_add(free).max(half / ALWAYS))
 }
 
 /// Elsewhere the driver's reading is the card's own memory, which the
@@ -1248,6 +1270,24 @@ mod tests {
             assert!(watch.compact);
             assert!(!watch.stand_ins.is_empty());
         }
+    }
+
+    /// A 64 GB computer whose card would allow 48 GB.
+    #[test]
+    fn a_full_computer_still_leaves_the_geometry_an_eighth_of_its_memory() {
+        let (card, half) = (48 * GB, 32 * GB);
+        // Room to spare: half the computer's memory.
+        assert_eq!(shared_budget(card, half, 4 * GB, 50 * GB), half);
+        // Getting full: what the geometry holds and what is free, less the
+        // reserve (half of what it holds here).
+        assert_eq!(shared_budget(card, half, 10 * GB, 7 * GB), 12 * GB);
+        // Another program took everything: an eighth of the memory still,
+        // so a 4 GB scene is nowhere near the mark that makes boxes.
+        let full = shared_budget(card, half, 4 * GB, 0);
+        assert_eq!(full, 8 * GB);
+        assert!((4 * GB) as f64 <= LOW * full as f64);
+        // A small card's own budget still stands.
+        assert_eq!(shared_budget(2 * GB, half, 4 * GB, 0), 2 * GB);
     }
 
     #[test]
