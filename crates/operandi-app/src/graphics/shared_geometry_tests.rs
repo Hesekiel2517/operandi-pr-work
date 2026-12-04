@@ -655,12 +655,18 @@ fn a_tiny_unselected_item_is_not_drawn_and_the_picture_is_the_same() {
             }
             // Selected items are always drawn, however small.
             a.editor.scene.select_item(Some(made[1]));
+            // (A frame may take more than one pass, so items left out are
+            // counted only as some or none.)
             let before = crate::viewport::out_of_view::left_out();
             picture(&mut a, &ctx);
             let small = picture(&mut a, &ctx);
-            let left_out = crate::viewport::out_of_view::left_out() - before;
+            let left_small = crate::viewport::out_of_view::left_out() - before;
+            // Only the selected one is tiny now: nothing is left out.
             a.editor.scene.item_mut(made[0]).unwrap().transform.scale = DVec3::ONE;
-            (small, picture(&mut a, &ctx), left_out)
+            let before = crate::viewport::out_of_view::left_out();
+            let grown = picture(&mut a, &ctx);
+            let left_grown = crate::viewport::out_of_view::left_out() - before;
+            (small, grown, (left_small, left_grown))
         });
         crate::gpu_scene::set_reference_drawing(false);
         made
@@ -669,7 +675,9 @@ fn a_tiny_unselected_item_is_not_drawn_and_the_picture_is_the_same() {
         println!("no graphics device");
         return;
     };
-    assert_eq!((culled.2, all.2), (2, 0), "one unselected item, two frames");
+    assert!(culled.2.0 > 0, "the tiny unselected item is left out");
+    assert_eq!(culled.2.1, 0, "a tiny selected item is drawn");
+    assert_eq!(all.2, (0, 0), "the reference drawing draws everything");
     let pixels = culled.0.len() / 4;
     for (ours, theirs) in [(&culled.0, &all.0), (&culled.1, &all.1)] {
         assert!(
