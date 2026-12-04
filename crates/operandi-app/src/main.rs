@@ -3114,6 +3114,8 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        #[cfg(feature = "painting")]
+        self.drop_paint_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -4103,6 +4105,8 @@ impl eframe::App for Operandi {
         }
         self.keep_utility_exclusive();
         self.keep_sculpt_exclusive();
+        #[cfg(feature = "painting")]
+        self.keep_paint_exclusive();
         self.keep_draw_valid();
         self.sync_symmetry_notice();
         // What the last Reset or Freeze skipped (locked items, animated
