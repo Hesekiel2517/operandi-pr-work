@@ -241,7 +241,9 @@ If the line says **Graphics memory full: N items drawn as boxes** instead,
 the scene is larger than your graphics memory: the heaviest items stay
 boxes, and come back when there is room (hide or delete something big).
 They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes. Operandi reads how much
+flicker between boxes and meshes. Before it comes to boxes, the meshes you
+aren't editing keep their wireframe in a lighter form on the card, which
+draws the same and often makes the whole scene fit. Operandi reads how much
 graphics memory is free on macOS, and through Vulkan on Windows and Linux
 (with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
 slows the view to a crawl instead).
@@ -250,6 +252,11 @@ With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh
 doesn't turn solid with lines. Its sharp edges and open borders stay, and
 a smooth mesh too small on screen to show its wireframe draws none at all.
+
+**Wireframe Opacity** (Viewport Properties, the **Active Meshes** and
+**Inactive Meshes** tabs) sets how strongly the wire shows over the
+surface, in every selection mode, **Item** mode included. In Item mode
+the wire draws only while **Show Wireframe in Item Mode** is on.
 
 ### Get help on anything
 

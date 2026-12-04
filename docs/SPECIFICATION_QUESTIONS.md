@@ -10904,3 +10904,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q15** DT-11 is built for Move in Edge mode only; Vertex mode waits for DT-Q3. Rotate, Scale and Transform keep the plain copy.
 - **DT-Q16** DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
+
+## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
+
+- **VS-Q10** (Jason, 2026-12-04) The viewport-display spec says Show Wireframe in Item Mode draws every mesh's wire "Uniform, full opacity", so the Wireframe Opacity slider did nothing in Item mode (a tester took it for broken). Jason's call: Item mode keeps the group's Wireframe Opacity, like component modes. Built that way; the box still decides whether the wire draws at all, and a None overlay still turns on as Colored. Spec side: update VS-6's "full opacity" wording.

@@ -178,7 +178,15 @@ fn wire_kept_per_stroke_makes_the_same_pictures() {
             crate::gpu_scene::set_per_stroke_from(Some(0));
             setup(a);
         };
+        // The wire from its point table (wire_pull.rs), then in pieces of
+        // a few strokes, then as instances.
         let strokes = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_part(Some(1000));
+        let pieces = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_part(None);
+        crate::graphics::wire_pull::set_instanced(true);
+        let instanced = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_instanced(false);
         crate::gpu_scene::set_per_stroke_from(None);
         let (Some(strokes), Some(corners)) =
             (strokes, picture_of(*n, setup.as_ref(), false, *fade))
@@ -186,6 +194,8 @@ fn wire_kept_per_stroke_makes_the_same_pictures() {
             println!("no graphics device");
             return;
         };
+        assert!(pieces.as_ref() == Some(&corners), "{name}: in pieces");
+        assert!(instanced.as_ref() == Some(&corners), "{name}: instanced");
         assert_eq!(strokes.len(), corners.len(), "{name}");
         let changed = strokes
             .chunks(4)
