@@ -119,6 +119,13 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
 pub struct Tints {
     pub weights: Option<String>,
     pub distortion: bool,
+    /// Some view shows the Checker: corners no material program draws
+    /// carry the selected map's UVs for it. Off, they carry none, so
+    /// corners of a mesh whose every polygon has UVs of its own (a CAD
+    /// export) are still the same corner and are stored once
+    /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
+    /// plain fills differed only there (2026-12-04).
+    pub checker: bool,
 }
 
 /// One corner of an edge stroke: the edge's two ends, which end this corner
@@ -3063,7 +3070,7 @@ impl Resident {
         // built in turn, 2026-12-04.)
         let patchable = self.indexing.is_none();
         // (Read here: tests keep the reference drawing per thread.)
-        let index = !patchable && !reference_drawing();
+        let index = !patchable && indexes_fills();
         let todo: Vec<(&Item, DMat4, Key, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
@@ -3188,7 +3195,7 @@ impl Resident {
             inputs.smoothing,
             &key.materials,
             per_stroke(item.mesh.faces.len(), patchable),
-            !patchable && !reference_drawing(),
+            !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
@@ -4328,6 +4335,9 @@ struct Source<'a> {
     /// The mesh's selected UV map (UVE-1 section 1): polygons without a
     /// material program carry its UVs for the Checker (UVT-114).
     checker_map: Option<String>,
+    /// Some view shows the Checker (`Tints::checker`): corners carry the
+    /// selected map's UVs for it.
+    checker: bool,
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
@@ -4462,6 +4472,24 @@ thread_local! {
 pub fn set_reference_drawing(on: bool) {
     REFERENCE_DRAWING.with(|c| c.set(on));
 }
+#[cfg(test)]
+thread_local! {
+    /// Tests: keep every fill as plain triangles (`indexes_fills`).
+    static PLAIN_FILLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+pub fn set_plain_fills(on: bool) {
+    PLAIN_FILLS.with(|c| c.set(on));
+}
+/// Whether a mesh nobody is editing stores its fill by corner numbers
+/// (always, in the app).
+fn indexes_fills() -> bool {
+    #[cfg(test)]
+    if PLAIN_FILLS.with(std::cell::Cell::get) {
+        return false;
+    }
+    !reference_drawing()
+}
 /// Whether tests asked for the reference drawing (always false in the app).
 pub fn reference_drawing() -> bool {
     #[cfg(test)]
@@ -4531,6 +4559,7 @@ impl<'a> Source<'a> {
     fn checker_uv(&self, m: &Mesh, f: usize, c: usize) -> [f32; 2] {
         self.checker_map
             .as_deref()
+            .filter(|_| self.checker)
             .and_then(|name| m.uv_maps.get(name))
             .and_then(|rows| rows.get(f))
             .and_then(|r| r.get(c).copied().flatten())
@@ -4625,10 +4654,12 @@ impl<'a> Source<'a> {
             },
             show_locked: show_locked(),
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
+            checker: false,
             weights: None,
             distortion: None,
         };
         let shown = tints();
+        source.checker = shown.checker;
         source.weights = shown
             .weights
             .as_ref()

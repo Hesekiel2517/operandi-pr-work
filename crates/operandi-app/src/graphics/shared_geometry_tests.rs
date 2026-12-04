@@ -975,14 +975,14 @@ fn small_parts(count: usize) -> Option<(Operandi, Context)> {
 /// (2026-12-04).
 #[test]
 fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
-    let draw = |reference: bool| {
-        crate::gpu_scene::set_reference_drawing(reference);
+    let draw = |plain: bool| {
+        crate::gpu_scene::set_plain_fills(plain);
         let made = small_parts(5).map(|(mut a, ctx)| {
             let made = picture(&mut a, &ctx);
             let [(_, fill), (_, numbers), ..] = a.viewport_gpu.as_ref().unwrap().sent_lists();
             (made, fill, numbers)
         });
-        crate::gpu_scene::set_reference_drawing(false);
+        crate::gpu_scene::set_plain_fills(false);
         made
     };
     let (Some((indexed, fill, numbers)), Some((plain, all, none))) = (draw(false), draw(true))
@@ -1179,4 +1179,38 @@ fn items_built_ahead_take_the_lighter_wire_when_memory_is_short() {
     assert!(roomy.strokes.is_empty() && !roomy.edges.is_empty());
     assert!(short.edges.is_empty());
     assert_eq!(short.strokes.len() * 6, roomy.edges.len());
+}
+
+/// A mesh whose every polygon has UVs of its own (a CAD export: no two
+/// polygons share a UV corner) still stores each corner once while no view
+/// shows the Checker, the only reader of those UVs on a mesh no material
+/// program draws. With the Checker on they are different corners.
+#[test]
+fn uvs_nobody_reads_dont_keep_corners_apart() {
+    let mut mesh = wavy_grid(60);
+    let rows = (0..mesh.faces.len())
+        .map(|f| {
+            let at = |c: usize| Some(glam::DVec2::new(f as f64 * 1e-4, c as f64 * 0.1));
+            (0..4).map(at).collect()
+        })
+        .collect();
+    mesh.uv_maps.insert("Texture".into(), rows);
+    let (_, mut item, _) = source_and_instance();
+    item.mesh = mesh.into();
+    let s = SmoothingSettings::default();
+    let corners = |checker: bool| {
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            checker,
+            ..Default::default()
+        });
+        let mut resident = Resident::default();
+        resident.begin_items(std::iter::empty(), std::iter::empty(), false);
+        let (g, ..) = resident.item_placed(&item, DMat4::IDENTITY, None, None, &s, false);
+        crate::gpu_scene::set_tints(Default::default());
+        (g.fill.len(), g.fill_corners())
+    };
+    let (kept, all) = corners(false);
+    assert!(kept < all / 5, "{kept} of {all} corners");
+    let (kept, all) = corners(true);
+    assert!(kept > all / 2, "{kept} of {all} corners");
 }
