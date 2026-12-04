@@ -70,9 +70,7 @@ pub struct KeymapFile {
 /// Whether the user's key `mine` (row `action`) would take `chord` from
 /// the factory row `other`: same chord, and they clash.
 fn takes(mine: &str, theirs: &str, other: &str, chord: &str) -> bool {
-    !theirs.is_empty()
-        && crate::input_map_editor::same_chord(theirs, chord)
-        && input::keys_clash(mine, other)
+    !theirs.is_empty() && input::same_chord(theirs, chord) && input::keys_clash(mine, other)
 }
 
 /// What `keys` changes from the factory keys.

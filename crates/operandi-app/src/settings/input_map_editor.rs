@@ -185,15 +185,9 @@ pub fn capture(events: &[Event], numbers: &[crate::native::NumberKey]) -> Option
     })
 }
 
-/// Same chord, including the keypad/main-row distinction.
-pub(crate) fn same_chord(a: &str, b: &str) -> bool {
-    match (input::chord(a), input::chord(b)) {
-        (Some(x), Some(y)) => {
-            format!("{x:?}") == format!("{y:?}") && a.contains("Numpad") == b.contains("Numpad")
-        }
-        _ => false,
-    }
-}
+/// Same chord, including the keypad/main-row distinction (it lives with
+/// the input map, which needs it too).
+pub(crate) use crate::input_devices::input::same_chord;
 
 /// Other actions bound to `chord` that can apply at the same time as
 /// `action`, as specifically (rows only).
