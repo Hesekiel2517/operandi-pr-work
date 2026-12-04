@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Keys: each key now carries where it works (a panel, selection modes, a
+  tool), and where two could apply the more specific one wins. The Input
+  Map file now saves only your changes, so keys added in an update
+  arrive without overwriting yours.
 - Panel keys: with the pointer over the Items list, L adds a Locator in
   any selection mode. Over the 3D view L keeps its job (Loop in Vertex,
   Edge and Polygon mode). It's its own Input Map entry, Items List: Add
