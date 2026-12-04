@@ -35,11 +35,17 @@ pub struct Slot {
 pub struct Arena {
     label: &'static str,
     stride: u64,
-    chunks: Vec<(wgpu::Buffer, u32)>,
+    /// The shared buffers, each with the vertices it holds; `None` for one
+    /// given back to the graphics card once its last block was released
+    /// (`release`). A block names its buffer by its place here, so a place
+    /// is never removed, only filled again.
+    chunks: Vec<Option<(wgpu::Buffer, u32)>>,
     /// Free stretches: (chunk, first, count).
     free: Vec<Slot>,
     /// How far each chunk has been handed out.
     used: Vec<u32>,
+    /// How many blocks of each chunk are in use.
+    live: Vec<u32>,
     usage: wgpu::BufferUsages,
     /// Shared buffers of corner numbers (`u32`), for fills stored that
     /// way (`Store::SharedIndexed`).
@@ -57,6 +63,7 @@ impl Arena {
             chunks: Vec::new(),
             free: Vec::new(),
             used: Vec::new(),
+            live: Vec::new(),
             usage: wgpu::BufferUsages::VERTEX,
             numbers: None,
         }
@@ -103,31 +110,86 @@ impl Arena {
                     count: s.count - count,
                 };
             }
+            self.live[s.chunk as usize] += 1;
             return Some(Slot { count, ..s });
         }
-        if self.used.last().is_none_or(|&u| capacity - u < count) {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(self.label),
-                size: u64::from(capacity) * self.stride,
-                usage: self.usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.chunks.push((buffer, capacity));
-            self.used.push(0);
-        }
-        let chunk = self.chunks.len() - 1;
+        // The end of the last buffer made, while it has room; otherwise a
+        // new buffer.
+        let last = self
+            .chunks
+            .len()
+            .checked_sub(1)
+            .filter(|&i| self.chunks[i].is_some() && capacity - self.used[i] >= count);
+        let chunk = match last {
+            Some(i) => i,
+            None => self.new_chunk(device, capacity),
+        };
         let first = self.used[chunk];
         self.used[chunk] += count;
+        self.live[chunk] += 1;
         Some(Slot {
             chunk: chunk as u32,
             first,
             count,
         })
     }
+    /// A new shared buffer of `capacity` vertices, and its place.
+    fn new_chunk(&mut self, device: &wgpu::Device, capacity: u32) -> usize {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(self.label),
+            size: u64::from(capacity) * self.stride,
+            usage: self.usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.chunks.push(Some((buffer, capacity)));
+        self.used.push(0);
+        self.live.push(0);
+        self.chunks.len() - 1
+    }
+    /// Give a block back. A buffer whose last block this was goes back to
+    /// the graphics card: kept, the buffers of a scene's heavy form stayed
+    /// on the card after every item had left it (8.5 GB of a 12 GB card
+    /// held with nothing drawn but boxes, so the boxes never had room to
+    /// come back; tester report 2026-12-04).
     fn release(&mut self, slot: Slot) {
-        if slot.count > 0 {
-            self.free.push(slot);
+        if slot.count == 0 {
+            return;
         }
+        let chunk = slot.chunk as usize;
+        let Some(live) = self.live.get_mut(chunk) else {
+            return;
+        };
+        *live = live.saturating_sub(1);
+        if *live > 0 {
+            self.free.push(slot);
+            return;
+        }
+        self.free.retain(|s| s.chunk != slot.chunk);
+        if chunk + 1 == self.chunks.len() {
+            // The last place goes with its buffer, and any emptied places
+            // before it, so the list doesn't grow for ever.
+            while self
+                .chunks
+                .last()
+                .is_some_and(|c| c.is_none() || self.live.last() == Some(&0))
+            {
+                self.chunks.pop();
+                self.used.pop();
+                self.live.pop();
+            }
+        } else {
+            self.chunks[chunk] = None;
+            self.used[chunk] = 0;
+        }
+    }
+    /// Shared buffer `chunk`, while the card holds it.
+    fn chunk(&self, chunk: u32) -> Option<&(wgpu::Buffer, u32)> {
+        self.chunks.get(chunk as usize)?.as_ref()
+    }
+    /// How many shared buffers the card holds for this arena (tests).
+    #[cfg(test)]
+    fn buffers(&self) -> usize {
+        self.chunks.iter().flatten().count()
     }
     fn write(&self, queue: &wgpu::Queue, slot: Slot, first: u32, bytes: &[u8]) {
         let count = (bytes.len() as u64 / self.stride) as u32;
@@ -135,7 +197,7 @@ impl Arena {
             first + count <= slot.count,
             "a write outside the item's block"
         );
-        if let Some((buffer, _)) = self.chunks.get(slot.chunk as usize) {
+        if let Some((buffer, _)) = self.chunk(slot.chunk) {
             queue.write_buffer(buffer, u64::from(slot.first + first) * self.stride, bytes);
         }
     }
@@ -190,7 +252,7 @@ impl Store {
                     first + count <= slot.count,
                     "a write outside the item's block"
                 );
-                let (buffer, _) = arena.chunks.get(slot.chunk as usize)?;
+                let (buffer, _) = arena.chunk(slot.chunk)?;
                 let size = wgpu::BufferSize::new(u64::from(count) * arena.stride)?;
                 let view = queue.write_buffer_with(
                     buffer,
@@ -360,7 +422,7 @@ impl<'a> Runs<'a> {
         }
         let (source, range) = match store {
             Store::Shared(slot) => {
-                let Some((buffer, _)) = arena.chunks.get(slot.chunk as usize) else {
+                let Some((buffer, _)) = arena.chunk(slot.chunk) else {
                     return;
                 };
                 (
@@ -372,9 +434,8 @@ impl<'a> Runs<'a> {
             Store::SharedIndexed { corners, numbers } => {
                 let shared = arena.numbers.as_deref();
                 let Some(((corner_buffer, _), (number_buffer, _))) = arena
-                    .chunks
-                    .get(corners.chunk as usize)
-                    .zip(shared.and_then(|n| n.chunks.get(numbers.chunk as usize)))
+                    .chunk(corners.chunk)
+                    .zip(shared.and_then(|n| n.chunk(numbers.chunk)))
                 else {
                     return;
                 };
@@ -547,6 +608,44 @@ mod tests {
         assert_eq!(runs.calls(), 3);
     }
 
+    /// A shared buffer goes back to the card with its last block, and its
+    /// place is used again; one with a block left stays.
+    #[test]
+    fn an_emptied_buffer_goes_back_to_the_card() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            println!("no graphics device");
+            return;
+        };
+        let (device, queue) = (&state.device, &state.queue);
+        let mut arena = Arena::new("test", 44);
+        // Blocks of a fifth of a buffer: five fit, the sixth starts the
+        // next buffer.
+        let count = arena.capacity(device) as usize / 5;
+        let bytes = vec![1u8; count * 44];
+        let upload = |arena: &mut Arena| Store::upload(arena, device, queue, "block", &bytes);
+        let mut blocks: Vec<Store> = (0..11).map(|_| upload(&mut arena)).collect();
+        assert!(blocks.iter().all(|b| matches!(b, Store::Shared(_))));
+        assert_eq!(arena.buffers(), 3);
+        // The first buffer's five blocks go: so does the buffer.
+        for block in blocks.drain(..4) {
+            block.release(&mut arena);
+        }
+        assert_eq!(arena.buffers(), 3, "one block left in it");
+        blocks.remove(0).release(&mut arena);
+        assert_eq!(arena.buffers(), 2);
+        assert!(arena.free.iter().all(|s| s.chunk != 0));
+        // The rest go: nothing is held.
+        for block in blocks.drain(..) {
+            block.release(&mut arena);
+        }
+        assert_eq!(arena.buffers(), 0);
+        assert!(arena.free.is_empty());
+        // And the arena works on.
+        let again = upload(&mut arena);
+        assert!(matches!(again, Store::Shared(s) if s.first == 0));
+        assert_eq!(arena.buffers(), 1);
+    }
+
     #[test]
     fn small_indexed_fills_share_buffers_and_draw_together() {
         let Some(state) = crate::performance_tests::headless_gpu() else {
@@ -604,6 +703,6 @@ mod tests {
         // An arena that keeps no numbers shares none.
         let mut bare = Arena::new("bare", 44);
         let none = Store::shared_indexed(&mut bare, device, queue, &corners(8), &numbers(12));
-        assert!(none.is_none() && bare.free.len() == 1);
+        assert!(none.is_none() && bare.buffers() == 0);
     }
 }

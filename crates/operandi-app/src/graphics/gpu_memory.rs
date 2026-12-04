@@ -58,6 +58,15 @@ const PRIOR_PER_TRIANGLE: f64 = 460.;
 /// scene of 1,856 items (2026-12-04; 488 with six corners), rounded up.
 const COMPACT_PER_TRIANGLE: f64 = 180.;
 
+/// Fewer built triangles than this don't say what a triangle costs: the
+/// card also holds things no item pays for (what is left of shared
+/// buffers, pictures, the views), and shared among a few hundred triangles
+/// they made each look worth megabytes. A scene whose only built mesh was
+/// one small selected part priced every boxed item out of the card for
+/// good (tester report, 2026-12-04). Under it, a stand-in coming back is
+/// priced at `PRIOR_PER_TRIANGLE` at most, and nothing is learned.
+const TRUSTED_TRIANGLES: u64 = 500_000;
+
 /// A pretend budget in megabytes, for trying the watch on a machine with
 /// room to spare (the lighter wire, then boxes): the reading's budget is
 /// never more than this. Only where the card gives a reading at all.
@@ -271,6 +280,14 @@ pub struct MemoryWatch {
     /// the card has read that high.
     pub settle: Duration,
     strained_at: Option<Instant>,
+    /// The stand-ins the last return brought back (`returned`): once they
+    /// are built and still here, what they added is the price now.
+    back: BTreeSet<u64>,
+    /// The last reading made stand-ins of built items: the card lets go of
+    /// them over the next frame or two, so the next reading, still as
+    /// high, makes no more. (Without the wait a slow frame boxed the next
+    /// heaviest at every reading until nothing was left.)
+    letting_go: bool,
 }
 impl Default for MemoryWatch {
     fn default() -> Self {
@@ -288,6 +305,8 @@ impl Default for MemoryWatch {
             returned: None,
             settle: if cfg!(test) { Duration::ZERO } else { SETTLE },
             strained_at: None,
+            back: BTreeSet::new(),
+            letting_go: false,
         }
     }
 }
@@ -344,6 +363,8 @@ impl MemoryWatch {
         if held == 0 && self.stand_ins.is_empty() {
             self.idle = used;
         }
+        // Whether the built triangles are enough to price one by.
+        let trusted = held >= TRUSTED_TRIANGLES;
         let per = if held > 0 {
             (used - self.idle.min(used)) / held as f64
         } else if pending > 0 {
@@ -385,6 +406,10 @@ impl MemoryWatch {
         }
         if !over {
             self.strained_at = None;
+            self.letting_go = false;
+        }
+        if over && std::mem::take(&mut self.letting_go) {
+            return;
         }
         if over {
             let mut heaviest: Vec<(u64, u64, bool)> = items
@@ -408,13 +433,18 @@ impl MemoryWatch {
                     self.cost = self.cost.max((read - before) / triangles as f64);
                 }
             }
+            self.returned = None;
+            self.back.clear();
             self.boxed_at = Some(now);
-            self.cost = self.cost.max(per);
+            if trusted {
+                self.cost = self.cost.max(per);
+            }
             let mut estimate = used;
             for (id, triangles, built) in heaviest {
                 if estimate <= LOW * budget {
                     break;
                 }
+                self.letting_go |= built;
                 self.stand_ins.insert(id);
                 estimate -= triangles as f64 * if built { per } else { unbuilt };
             }
@@ -430,8 +460,8 @@ impl MemoryWatch {
             // one item a reading, as it was, left a film set's thousands
             // of stand-ins waiting many minutes after memory was freed
             // (big-scene-perf, 2026-11-29).
-            let per = per.max(self.cost);
-            let per = if per > 0. { per } else { f64::INFINITY };
+            self.learn_from_the_return(read, items);
+            let per = self.return_price(per, trusted);
             let room = RETURN * budget - used;
             let mut waiting: Vec<(u64, u64)> = items
                 .iter()
@@ -451,10 +481,54 @@ impl MemoryWatch {
                     break;
                 }
                 self.stand_ins.remove(&id);
+                if k == 0 {
+                    self.back.clear();
+                }
+                self.back.insert(id);
                 self.returned_at = Some(now);
                 let back = self.returned.filter(|_| k > 0).map_or(0, |(_, t)| t);
                 self.returned = Some((read, back + triangles));
             }
+        }
+    }
+
+    /// What a stand-in coming back is expected to cost a triangle: what
+    /// the built ones cost (`per`) where there are enough of them to say
+    /// (`trusted`), the plain price at most otherwise, and no less than
+    /// what the last return turned out to cost (`cost`). Never nothing: a
+    /// scene all boxes, with no price learned, comes back at the plain
+    /// price (it used to wait for ever).
+    fn return_price(&self, per: f64, trusted: bool) -> f64 {
+        let per = if trusted {
+            per
+        } else {
+            per.min(PRIOR_PER_TRIANGLE)
+        };
+        let price = per.max(self.cost);
+        if price > 0. {
+            price
+        } else {
+            PRIOR_PER_TRIANGLE
+        }
+    }
+
+    /// The stand-ins the last return brought back are built and still
+    /// here: what the card gained for them is the price now, in place of
+    /// one learned when memory ran short. That one may be of another
+    /// time: items built in the heavy form an edit needs cost three times
+    /// what the same items cost when they come back, and at the old price
+    /// a scene that fits kept its heaviest mesh a box.
+    fn learn_from_the_return(&mut self, read: f64, items: &[(u64, u64, bool)]) {
+        let Some((before, triangles)) = self.returned else {
+            return;
+        };
+        let built = items
+            .iter()
+            .all(|&(id, _, built)| built || !self.back.contains(&id));
+        if triangles > 0 && built && read > before {
+            self.cost = (read - before) / triangles as f64;
+            self.returned = None;
+            self.back.clear();
         }
     }
 
@@ -837,16 +911,16 @@ mod tests {
             w.note().as_deref(),
             Some("Graphics memory full: 1 item drawn as box")
         );
-        // Still high (the card hasn't freed it yet would read the same):
-        // the next heaviest goes too.
-        w.update(
-            Sample {
-                used: 9 * GB,
-                budget: 10 * GB,
-            },
-            &items,
-            &none(),
-        );
+        // Still high at the next reading: the card hasn't let go of it
+        // yet, so nothing more goes.
+        let high = Sample {
+            used: 9 * GB,
+            budget: 10 * GB,
+        };
+        w.update(high, &items, &none());
+        assert_eq!(w.stand_ins, BTreeSet::from([2]));
+        // Still high after that: the next heaviest goes too.
+        w.update(high, &items, &none());
         assert_eq!(w.stand_ins, BTreeSet::from([2, 3]));
     }
 
@@ -1288,6 +1362,70 @@ mod tests {
         assert!((4 * GB) as f64 <= LOW * full as f64);
         // A small card's own budget still stands.
         assert_eq!(shared_budget(2 * GB, half, 4 * GB, 0), 2 * GB);
+    }
+
+    /// The tester's scene (2026-12-04): everything a box but one small
+    /// selected part, the card still holding a few hundred megabytes of
+    /// other things. The boxes come back, at the plain price.
+    #[test]
+    fn boxes_come_back_when_only_a_small_mesh_is_built() {
+        let budget = 12 * GB;
+        let mut items = motorbike();
+        items[5] = (5, 632, true);
+        let keep = BTreeSet::from([5]);
+        let mut w = MemoryWatch {
+            stand_ins: (0..1856).filter(|id| *id != 5).collect(),
+            ..Default::default()
+        };
+        let low = Sample {
+            used: GB / 2,
+            budget,
+        };
+        w.plan(low, &items, &keep);
+        let back = 1855 - w.stand_ins.len();
+        assert!(back > 100, "{back} came back at the first reading");
+        // And with nothing built at all, and no price learned.
+        let mut w = MemoryWatch {
+            stand_ins: (0..1856).collect(),
+            ..Default::default()
+        };
+        w.plan(low, &motorbike(), &none());
+        assert!(w.stand_ins.len() < 1856);
+    }
+
+    /// Items boxed in a heavy form come back lighter: the price follows
+    /// what they turn out to cost, so the heaviest mesh comes back too.
+    #[test]
+    fn the_price_follows_what_returned_items_turn_out_to_cost() {
+        let budget = 12 * GB;
+        let mut items: Vec<(u64, u64, bool)> = (1..=34).map(|id| (id, 1_000_000, true)).collect();
+        items.push((100, 13_000_000, true));
+        let mut w = MemoryWatch::default();
+        let t0 = Instant::now();
+        let mut s = 0;
+        let mut read = |w: &mut MemoryWatch, used: u64| {
+            s += 5;
+            let now = t0 + Duration::from_secs(s);
+            w.plan_at(Sample { used, budget }, &items, &none(), now);
+        };
+        // 550 bytes a triangle, far past the card: boxes, and that price.
+        read(&mut w, 47_000_000 * 550);
+        read(&mut w, 47_000_000 * 550);
+        assert!(!w.stand_ins.is_empty());
+        // From here the card holds 100 bytes for each triangle shown.
+        let light = |w: &MemoryWatch| -> u64 {
+            let shown: u64 = items
+                .iter()
+                .filter(|(id, _, _)| !w.stand_ins.contains(id))
+                .map(|&(_, t, _)| t)
+                .sum();
+            shown * 100
+        };
+        for _ in 0..40 {
+            let used = light(&w);
+            read(&mut w, used);
+        }
+        assert!(w.stand_ins.is_empty(), "{:?}", w.stand_ins);
     }
 
     #[test]
