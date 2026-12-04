@@ -24,6 +24,7 @@
 | **Position X**, **Y**, **Z** | The current point's position. | where you clicked |
 | **Flip Polygon** | Reverses the new polygons so they face the other way. | Off |
 | **Close** | Joins the last point back to the first (for **Polyline** and walls). | Off |
+| **Merge** | A click on an existing point of the mesh, or within 5 pixels of it, reuses that point: the new polygon shares it instead of adding a copy. | Off |
 | **Make Quads** | Click a starting edge, then each click adds a quad. **Control**-click ends the strip with a triangle; **Shift**-click starts a new strip. | Off |
 | **Wall Mode** | Turns the clicked path into a wall strip: **Off**, **Both Sides**, **Inner** or **Outer**. Right-drag sets **Offset**. | Off |
 | **Offset**, **Inset**, **Segments** | The wall's distance, inset and rows. Greyed until you choose a **Wall Mode**. | 0 m, 0 m, 10 |
@@ -33,7 +34,7 @@
 | **Project To** | **Backdrop**: the Backdrop picture under the points in the view you draw in; with no picture, flat in X and Y. **Action Axis**: flat in X and Y, scaled so the drawn line's longer side is 1. **U/V Direction**: on a wall, U runs along the drawn line from 0 to 1 and V across the wall; other shapes are flat. Greyed until **Make UVs** is on. | Backdrop |
 
 **Distance**, **Straight Line Snap**, **World Axis Snap** and **Right Angle Snap** are greyed: they only act on clicked points, which aren't measured yet.
-**Merge**, **Show Angles**, **Show Handles** and **Show Numbers** are greyed: not available yet.
+**Show Angles**, **Show Handles** and **Show Numbers** are greyed: not available yet.
 
 ## Related
 

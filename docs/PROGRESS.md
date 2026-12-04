@@ -5325,3 +5325,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-04 — Drag-tool parity v0.1 (branch drag-tool-parity)
 
 - Spec drag-tool-parity-2026-12-04: Polygon Bevel's drag anywhere locks to its first clear direction (DT-01) and right now insets (DT-02); right-drag counts step every 20 px (DT-04); Edge Bevel's middle drag changes Depth at any Segments, 32 % per 100 px (DT-05); a middle drag before any step acts as a left drag (DT-06); Ctrl+Shift drag off the handles copies (DT-08). Open: DT-Q6..Q9. DT-03/07/09/10 wait for v0.2.
+## 2026-12-04 — Drag-tool parity v0.2 (branch drag-tool-parity-v02)
+
+- Bevel drags at 0.28 of the pointer, Ctrl 1/10, Shift new step 10×, middle drag after a step (DT-03/07/09/10); Edge Bevel up/down = Mitering, middle drag = Depth now (DT-05/12); Edge-mode Ctrl+Shift Move extrudes (DT-11); Cube right drag sets all counts off the shape (DT-13); Pen Merge (DT-15). Open: DT-Q12..Q17.

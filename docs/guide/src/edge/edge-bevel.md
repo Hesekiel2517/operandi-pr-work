@@ -11,8 +11,8 @@
 2. Press **B** (Edge Bevel), or click **Edge Bevel** or **Edge Chamfer**. The handles show at once on the selection.
 3. Drag the arrow, drag in the view, or type the **Inset**.
 4. Middle-click to bevel again, with the same values, on the edges the
-   bevel selected (its whole strip, ends included); a middle drag then
-   changes the new bevel's **Depth**. When the same bevel can't be made on
+   bevel selected (its whole strip, ends included). A middle drag changes
+   **Depth** of the bevel you just made instead. When the same bevel can't be made on
    those edges, the status line says why and nothing changes. Edge Chamfer
    selects nothing after a chamfer, so its middle-click chamfers every edge
    of the mesh.
@@ -24,7 +24,8 @@
 
 - **Inset** (Edge Bevel): the arrow along the selection's average normal. Drag it to widen the bevel.
 - **Mitering Offset** (Edge Bevel): the second arrow, across the strip. Drag it to add an edge beside the bevel on each side.
-- A right-drag anywhere in the view changes **Segments** by one every 20 pixels: right or up for more, left or down for fewer. A middle drag changes **Depth** (of the new bevel, after a repeat), 32 % per 100 pixels. With **Edge Shape** Round it does so at any **Segments**, even 1, where **Depth** stays greyed and takes effect once **Segments** goes up.
+- A left drag away from the handles changes **Inset** sideways and (Edge Bevel) **Mitering Offset** up or down, at about a quarter of the pointer's distance; the direction it starts in picks the value. **Control**+drag is ten times finer.
+- A right-drag anywhere in the view changes **Segments** by one every 20 pixels, sideways only: right for more, left for fewer. A middle drag changes **Depth** of the current bevel, 32 % per 100 pixels. With **Edge Shape** Round it does so at any **Segments**, even 1, where **Depth** stays greyed and takes effect once **Segments** goes up.
 
 ## Properties
 

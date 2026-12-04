@@ -422,7 +422,7 @@ impl Operandi {
                         && self.haul_tool(operandi_core::haul::Button::Right).is_none()
         {
             self.navigation = Some(input::Navigation {
-                kind: self.begin_primitive_alternate(live.clone(), self.actual_plane()),
+                kind: self.begin_primitive_alternate(live.clone(), pos, r),
                 start: pos,
                 last: pos,
                 modifiers,

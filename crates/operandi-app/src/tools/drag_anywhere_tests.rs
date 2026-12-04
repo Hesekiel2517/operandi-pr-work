@@ -147,12 +147,8 @@ fn dt01_bevel_drag_keeps_the_direction_it_started_in() {
     let p = rig.params();
     assert_eq!(p.inset, 0., "{}", rig.a.status);
     let scale = rig.a.camera.distance / (rig.a.viewport_rect.height() as f64 * 0.9);
-    assert!(
-        (p.shift - 20. * scale).abs() < 1e-9,
-        "{} {}",
-        p.shift,
-        20. * scale
-    );
+    let want = crate::viewport::BEVEL_HAUL_RATE * 20. * scale;
+    assert!((p.shift - want).abs() < 1e-9, "{} {want}", p.shift);
 }
 
 /// DT-02 (measured): a left drag to the right insets (positive Inset);
@@ -168,22 +164,6 @@ fn dt02_bevel_right_insets_and_left_goes_outward() {
     rig.frame(vec![]);
     rig.drag(corner, vec2(-50., 0.));
     assert!(rig.params().inset < 0., "{}", rig.a.status);
-}
-
-#[test]
-fn modified_drags_off_the_handles_stay_blocked() {
-    let mut rig = Rig::new(Mode::Polygon);
-    rig.activate(Tool::Bevel);
-    let corner = rig.corner();
-    let base = rig.params();
-    rig.frame(vec![pointer(corner, true, Modifiers::CTRL)]);
-    rig.frame(vec![Event::PointerMoved(corner + vec2(0., -60.))]);
-    rig.frame(vec![pointer(
-        corner + vec2(0., -60.),
-        false,
-        Modifiers::CTRL,
-    )]);
-    assert_eq!(rig.params().shift, base.shift);
 }
 
 #[test]

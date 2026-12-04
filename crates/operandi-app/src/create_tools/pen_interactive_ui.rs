@@ -252,12 +252,16 @@ fn shape_fields(p: &PenP, f: &mut ToolForm<PenP>) {
         )
         .tip("Join the last point back to the first (Polyline and walls)"),
     )
-    // Spec: PEN-R02 (only the numeric route was measured; no mouse
-    // merge distance)
-    .unbuilt(
-        "Merge",
-        "off",
-        "Off: merging clicked points into existing ones isn't measured yet",
+    // DT-15 (measured, drag-tool parity v0.2): a click on an existing
+    // mesh point, or within `PEN_MERGE_PX` of it, reuses that point.
+    .field(
+        tf::check(
+            "pen_merge",
+            "Merge",
+            |p: &PenP| p.options.merge,
+            |p, on| p.options.merge = on,
+        )
+        .tip("A click on an existing point of the mesh, or a few pixels from it, reuses that point"),
     )
     // SPEC-PEN-MAKE-QUADS: clicks build a strip of quads. UIC-92: greyed
     // in place, with the reason in the tooltip (UIC-04), when it can't

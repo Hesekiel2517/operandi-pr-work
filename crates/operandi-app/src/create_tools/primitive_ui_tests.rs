@@ -162,9 +162,11 @@ fn m15_cube_owns_right_drag_and_detents_replace_current_preview() {
         vec2(1440., 900.),
         vec![event(p, true), Event::PointerMoved(p + vec2(24., -12.))],
     );
+    // DT-13 (drag-tool parity v0.2): off the drawn shape every count
+    // steps together, one per 20 px sideways; the 12 px up does nothing.
     assert_eq!(
         a.editor.session.live.as_ref().unwrap().params.segments,
-        [3, 1, 2]
+        [2, 2, 2]
     );
     assert!(a.editor.selection_start.is_none());
     draw(
