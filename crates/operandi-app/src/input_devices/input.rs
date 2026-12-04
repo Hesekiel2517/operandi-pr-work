@@ -1315,29 +1315,22 @@ pub fn unavailable_reason(action: &str, mode: operandi_core::Mode, live: bool) -
     })
 }
 
-/// Whether two actions can both be available in some selection mode and tool
-/// state. Actions that never overlap (for example Edge Extrude and polygon
-/// Extrude) may share a chord, as context shortcuts do.
+/// Whether some key press could reach keys for both actions: their
+/// default scopes overlap (a selection mode, tool state and panel in
+/// both). A saved map's key is kept from a newcomer that would shadow it
+/// there (`load_bindings`, `parity_keys`).
 pub fn contexts_overlap(a: &str, b: &str) -> bool {
-    use operandi_core::Mode;
-    // Render window keys never apply in the main window, and back.
-    let viewer = crate::image_viewer_ui::is_viewer_action;
-    if viewer(a) != viewer(b) {
-        return false;
-    }
-    // An Items list key beats an app-wide one over the list, so the two
-    // never fight (IM-22).
-    let list = |action| items_list_command(action).is_some();
-    if list(a) != list(b) {
-        return false;
-    }
-    [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item]
-        .into_iter()
-        .any(|mode| {
-            [false, true]
-                .into_iter()
-                .any(|live| available(a, mode, live) && available(b, mode, live))
-        })
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).overlaps(&Scope::of_action(b))
+}
+
+/// Whether keys for two actions clash: they overlap and neither is more
+/// specific (a more specific key simply wins where both apply, IM-22).
+/// Actions that never clash (Edge Extrude and polygon Extrude, a view key
+/// and a global one) may share a chord.
+pub fn keys_clash(a: &str, b: &str) -> bool {
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).clashes(&Scope::of_action(b))
 }
 
 /// The start of a key bound to the Items list (#504 follow-up, Jason
@@ -1355,7 +1348,7 @@ pub fn items_list_command(action: &str) -> Option<&str> {
 }
 
 /// Input-map validity: every chord parses, and actions sharing a chord never
-/// overlap in context.
+/// clash ([`keys_clash`]).
 pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
     let mut by_chord: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
     for (action, binding) in bindings.iter().filter(|(_, b)| !b.is_empty()) {
@@ -1374,7 +1367,7 @@ pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> 
         actions
             .iter()
             .enumerate()
-            .all(|(i, a)| actions[i + 1..].iter().all(|b| !contexts_overlap(a, b)))
+            .all(|(i, a)| actions[i + 1..].iter().all(|b| !keys_clash(a, b)))
     })
 }
 
@@ -1504,7 +1497,7 @@ mod platform_tests {
         for (i, (a, x)) in parsed.iter().enumerate() {
             for (b, y) in &parsed[i + 1..] {
                 assert!(
-                    format!("{x:?}") != format!("{y:?}") || !contexts_overlap(a, b),
+                    format!("{x:?}") != format!("{y:?}") || !keys_clash(a, b),
                     "{a} and {b} share a chord off macOS"
                 );
             }

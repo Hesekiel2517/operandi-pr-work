@@ -99,8 +99,13 @@ fn chord_taken(stored: &BTreeMap<String, String>, action: &str, default: &str) -
         return false;
     };
     let keypad = default.contains("Numpad");
+    let factory = crate::input_devices::input::default_bindings();
     stored.iter().any(|(other, binding)| {
         other != action
+            // A key left at its factory chord shares it with the newcomer
+            // the way the factory map does (a panel key beside a global
+            // one, IM-22), so it isn't the owner's own use of the chord.
+            && factory.get(other) != Some(binding)
             && contexts_overlap(other, action)
             && binding.contains("Numpad") == keypad
             && matches_chord(binding, key, mods)

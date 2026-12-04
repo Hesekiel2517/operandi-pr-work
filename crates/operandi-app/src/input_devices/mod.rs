@@ -14,6 +14,9 @@ pub(crate) mod key_dispatch;
 pub(crate) mod key_toggles;
 #[cfg(test)]
 pub(crate) mod key_toggles_tests;
+pub(crate) mod keymap;
+#[cfg(test)]
+pub(crate) mod keymap_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;

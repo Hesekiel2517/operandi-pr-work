@@ -96,7 +96,7 @@ fn the_panel_key_never_clashes_with_app_wide_keys() {
     assert_eq!(input::items_list_command(ITEMS_LIST_L), Some("Add Locator"));
     assert_eq!(input::items_list_command("Add Locator"), None);
     for other in ["Loop", "Add Locator"] {
-        assert!(!input::contexts_overlap(ITEMS_LIST_L, other), "{other}");
+        assert!(!input::keys_clash(ITEMS_LIST_L, other), "{other}");
     }
     assert!(input::bindings_valid(&input::default_bindings()));
     // The Input Map says where it works.
