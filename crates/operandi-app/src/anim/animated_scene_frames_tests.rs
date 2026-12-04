@@ -232,8 +232,11 @@ fn moving_items_reuse_their_geometry_then_settle_at_their_places() {
             );
             continue;
         }
+        // The view stores a fill nobody is editing each corner once
+        // (gpu_scene.rs `indexes_fills`); `fresh` is plain triangles. What
+        // they draw is the same.
         assert!(
-            cached.fill == fresh.fill,
+            cached.drawn_fill() == fresh.drawn_fill(),
             "item {} settled at its place",
             item.id
         );
