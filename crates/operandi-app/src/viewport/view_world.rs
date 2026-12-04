@@ -88,6 +88,9 @@ struct ItemPass {
     live: bool,
     /// Every shown active mesh (multi_active.rs).
     active_ids: std::collections::HashSet<u64>,
+    /// Those kept ready to edit (`Scene::ready_to_edit_meshes`): all of
+    /// them unless a great deal is selected.
+    ready_ids: std::collections::HashSet<u64>,
     /// The last selected mesh, active while nothing is (VP-05).
     remembered: Option<u64>,
     /// Every selected item (N09).
@@ -289,6 +292,12 @@ impl WorldFrame<'_> {
             .shown_active_meshes()
             .into_iter()
             .collect();
+        let ready_ids: std::collections::HashSet<u64> = self
+            .editor
+            .scene
+            .ready_to_edit_meshes()
+            .into_iter()
+            .collect();
         let remembered = self.editor.scene.remembered_mesh();
         // A big mesh several items show is built and uploaded once
         // (gpu_scene.rs `OWN_SPACE_POLYGONS`): which mesh each item
@@ -305,7 +314,7 @@ impl WorldFrame<'_> {
                     let source = display_scene.instance_source(i.id).unwrap_or(i.id);
                     (i.id, i.mesh.shared().addr(), source)
                 }),
-            active_ids.iter().copied().chain(remembered),
+            ready_ids.iter().copied().chain(remembered),
             display_scene.selection.mode != Mode::Item,
         );
         // A big scene draws every smooth mesh that can as patches
@@ -327,7 +336,7 @@ impl WorldFrame<'_> {
         // half the work of opening a film set).
         let ahead = self.gpu_memory.fill.ahead();
         if ahead.is_some() {
-            self.prebuild_waiting(&active_ids, remembered);
+            self.prebuild_waiting(&ready_ids, remembered);
         }
         if self.viewport_gpu.is_some()
             && crate::subd_gpu::on()
@@ -353,6 +362,7 @@ impl WorldFrame<'_> {
         ItemPass {
             live,
             active_ids,
+            ready_ids,
             remembered,
             item_picked: self.editor.scene.selected_items().into_iter().collect(),
         }
@@ -411,9 +421,9 @@ impl WorldFrame<'_> {
         let item_outline = self.item_outline;
         let &ItemPass {
             live,
-            ref active_ids,
             remembered,
             ref item_picked,
+            ..
         } = pass;
         // How many of `draw.items` the graphics card already has
         // (a big scene uploads as it builds, below).
@@ -517,7 +527,7 @@ impl WorldFrame<'_> {
             };
             draw.items
                 .push((item.id, generation, geometry, patch, drawn, placement));
-            sent = self.upload_built(draw, sent, active_ids);
+            sent = self.upload_built(draw, sent, &pass.ready_ids);
             if self.display.settings.drawing.uv_seams && group != crate::gpu::LookGroup::Hidden {
                 let (seams, generation, placement) = self.resident_cache.seams(item, matrix, live);
                 draw.seams.push((item.id, generation, seams, placement));
@@ -578,11 +588,7 @@ impl WorldFrame<'_> {
         let box_wire = self.box_wire;
         let waiting_wire = self.waiting_wire;
         let muscle_wire = self.muscle_wire;
-        let &ItemPass {
-            ref active_ids,
-            remembered,
-            ..
-        } = pass;
+        let &ItemPass { remembered, .. } = pass;
         if boxed.contains(&item.id) {
             box_strokes(
                 &item.mesh,
@@ -601,7 +607,7 @@ impl WorldFrame<'_> {
         // An item not built yet waits as a box once this
         // frame has built for long enough (gpu_memory.rs
         // `Fill`); the meshes being edited never wait.
-        let waits = !active_ids.contains(&item.id)
+        let waits = !pass.ready_ids.contains(&item.id)
             && remembered != Some(item.id)
             && !self.resident_cache.holds(item.id)
             && !self.gpu_memory.fill.admit();

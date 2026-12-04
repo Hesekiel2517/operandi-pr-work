@@ -743,7 +743,7 @@ impl Operandi {
         let keep = self
             .editor
             .scene
-            .shown_active_meshes()
+            .ready_to_edit_meshes()
             .into_iter()
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
