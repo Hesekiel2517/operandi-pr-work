@@ -253,6 +253,11 @@ wireframe edges only a few points long on screen fade out, so a dense mesh
 doesn't turn solid with lines. Its sharp edges and open borders stay, and
 a smooth mesh too small on screen to show its wireframe draws none at all.
 
+**Wireframe Opacity** (Viewport Properties, the **Active Meshes** and
+**Inactive Meshes** tabs) sets how strongly the wire shows over the
+surface, in every selection mode, **Item** mode included. In Item mode
+the wire draws only while **Show Wireframe in Item Mode** is on.
+
 ### Get help on anything
 
 1. Press **F1**, or choose **Help > What's This?**. The pointer turns into
