@@ -144,6 +144,12 @@ impl Operandi {
             let (_, right, up, _) = self.camera.basis();
             let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let d = p - start;
+            if d == Vec2::ZERO {
+                // Nothing moved (a click, or its release): republishing the
+                // press's values would take back the in-place extrusion a
+                // fresh Extrude's press just made (DT-Q10).
+                return None;
+            }
             let mut params = base;
             params.extent += (right * d.x as f64 - up * d.y as f64) * scale;
             self.publish_handle_params(tool, params);
