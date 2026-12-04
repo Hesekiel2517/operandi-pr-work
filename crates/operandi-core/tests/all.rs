@@ -986,6 +986,8 @@ mod stab01_history_policy;
 mod stab02_ownership;
 #[path = "stab02c_activation.rs"]
 mod stab02c_activation;
+#[path = "static_mesh.rs"]
+mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
 #[path = "straight_skeleton.rs"]

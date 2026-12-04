@@ -8,7 +8,7 @@
 | Option | What it does | Default |
 |---|---|---|
 | **Ignore Ambient Color** | Not available yet: it needs .mtl material reading, which Operandi doesn't do yet. The row stays greyed. | Off |
-| **Import as Static Mesh** | Not available yet: Operandi doesn't build static meshes yet. The row stays greyed. | Off |
+| **Import as Static Mesh** | On: the file comes in as [static meshes](static-meshes.md), which you can place but not edit, plus one empty mesh. Use it for very dense models. **Import Groups as Separate Meshes** is then ignored. | Off |
 | **Import Groups as Separate Meshes** | On: every `o` object and every `g` group in the file becomes its own mesh item, named after it. Off: one mesh item per `o` object, and `g` groups stay inside it. A file with no `o` objects comes in as one mesh. | Off |
 | **Import Units** | The unit the file's numbers are in: **Meters**, **Centimeters**, **Millimeters** or **Inches**. Points are scaled to meters as they're read; the items stay at the origin. | Meters |
 
@@ -16,9 +16,9 @@ The options come back as you last set them with **OK**. They don't change your p
 
 ## Importing without the question
 
-Turn on **Suppress Import Options Dialog** under **Wavefront OBJ** in the **File I/O** preferences to skip the question. Imports then use the preferences' **Import Groups as Separate Meshes** and **Import Units**.
+Turn on **Suppress Import Options Dialog** under **Wavefront OBJ** in the **File I/O** preferences to skip the question. Imports then use the preferences' **Import as Static Mesh**, **Import Groups as Separate Meshes** and **Import Units**.
 
-Scripts and the test bridge never ask either. `operandi.obj.import filename:<file.obj> units:cm groups:true` imports with the options you give, and the preferences' for the ones you leave out; add `into:current` to add the file to the open scene instead of opening it as a new one.
+Scripts and the test bridge never ask either. `operandi.obj.import filename:<file.obj> units:cm groups:true static:false` imports with the options you give, and the preferences' for the ones you leave out; add `into:current` to add the file to the open scene instead of opening it as a new one.
 
 ## What comes in
 
@@ -36,5 +36,6 @@ Lines and points (`l`, `p`) are left out, and the import report says how many. N
 
 ## Related
 
+- [Static meshes](static-meshes.md)
 - [File menu](../menus/file.md)
 - [Preferences](../panels/preferences.md)

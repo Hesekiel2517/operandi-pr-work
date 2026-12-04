@@ -463,7 +463,13 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
             obj_read::read_watched(
                 &bytes,
                 &stem,
-                options.obj_groups_as_meshes,
+                match options.obj_static_mesh {
+                    // HS-15: the groups option is ignored.
+                    true => obj_read::ObjItems::Static,
+                    false => obj_read::ObjItems::Meshes {
+                        groups: options.obj_groups_as_meshes,
+                    },
+                },
                 &mut notes,
                 steps,
             )?,
@@ -625,6 +631,9 @@ pub struct IoOptions {
     pub obj_import_units: FileUnit,
     /// Split `g` groups into meshes even when the file has `o` objects.
     pub obj_groups_as_meshes: bool,
+    /// Import as Static Mesh (HS-15): static items instead of editable
+    /// meshes; the groups option is then ignored.
+    pub obj_static_mesh: bool,
     pub obj_export_units: FileUnit,
     /// Write `g` instead of `o` per mesh.
     pub obj_save_groups: bool,
@@ -683,6 +692,7 @@ impl Default for IoOptions {
         Self {
             obj_import_units: FileUnit::Meters,
             obj_groups_as_meshes: false,
+            obj_static_mesh: false,
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,
             obj_save_mtl: true,
@@ -1020,6 +1030,9 @@ pub(crate) struct RawMesh {
     pub faces: Vec<RawFace>,
     /// Material settings the file carried, by tag name (glTF).
     pub materials: BTreeMap<String, crate::Material>,
+    /// Becomes a Static Mesh item (static_mesh.rs; OBJ's Import as Static
+    /// Mesh), triangulated.
+    pub static_mesh: bool,
 }
 
 /// Build the new scene. Each non-empty raw mesh becomes one item; each
@@ -1030,22 +1043,32 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     let mut built = 0;
     let mut scene = Scene::default();
     let mut first = None;
+    // HS-15: static items come with one empty, editable mesh.
+    if meshes.iter().any(|m| m.static_mesh) {
+        scene.new_mesh()?;
+        first = scene.items.last().map(|i| i.id);
+    }
     for mut raw in meshes {
+        let static_mesh = raw.static_mesh;
         built += raw.faces.len();
         if steps.canceled() {
             return Err(CANCELED.into());
         }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
-        let Some(mesh) = build_mesh(raw, notes)? else {
+        let Some(mut mesh) = build_mesh(raw, notes)? else {
             continue;
         };
+        if static_mesh {
+            mesh = crate::static_mesh::triangulated(&mesh)?;
+        }
         scene.new_mesh()?;
         let item = scene.items.last_mut().expect("new_mesh added an item");
         if !name.trim().is_empty() {
             item.name = name;
         }
         item.mesh = mesh.into();
+        item.common.static_mesh = static_mesh;
         first.get_or_insert(item.id);
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;

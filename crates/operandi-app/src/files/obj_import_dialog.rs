@@ -32,7 +32,7 @@ pub(crate) const TITLE: &str = "Import OBJ";
 /// The command the dialog's OK runs (a placeholder name, like
 /// `operandi.usd.import`).
 pub(crate) const COMMAND: &str = "operandi.obj.import";
-const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [into:new|current] imports an OBJ file with those options and never asks; units and groups left out follow Preferences > File I/O > Wavefront OBJ. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
+const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [static:true|false] [into:new|current] imports an OBJ file with those options and never asks; units, groups and static left out follow Preferences > File I/O > Wavefront OBJ. static:true makes Static Mesh items (groups then don't split). into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
 /// `units:` values, in `FileUnit::ALL` order (the dialog's choice order).
 const UNIT_ARGS: [&str; 4] = ["m", "cm", "mm", "in"];
 const INTO_ARGS: [&str; 2] = ["new", "current"];
@@ -55,13 +55,16 @@ pub(crate) fn rows() -> Vec<form::Row> {
                 "Not available yet: needs .mtl material reading. On, a material's \
                  ambient (Ka) color is skipped instead of becoming its luminous color",
             ),
-        // OI-06: greyed until static meshes are built.
-        Row::check("staticMesh", "Import as Static Mesh", false)
-            .when(When::Never)
-            .tip("Not available yet: Operandi doesn't build static meshes yet"),
+        // OI-06, HS-15.
+        Row::check("staticMesh", "Import as Static Mesh", false).tip(
+            "The file comes in as Static Mesh items: triangles that can be placed \
+             but not edited, for very dense models, plus one empty mesh. \
+             Groups then don't split",
+        ),
         Row::check("groups", "Import Groups as Separate Meshes", false).tip(
             "On: every o object and every g group becomes its own mesh item. \
-             Off: one mesh item per o object; g groups stay in it",
+             Off: one mesh item per o object; g groups stay in it. \
+             Ignored with Import as Static Mesh on",
         ),
         Row::choice("units", "Import Units", &units, 0).tip(
             "The unit the file's numbers are in; points are scaled to meters \
@@ -70,9 +73,15 @@ pub(crate) fn rows() -> Vec<form::Row> {
     ]
 }
 
-/// The command line for importing `path` `to` a scene with `units` and
-/// `groups` (`None`: the preference's, OI-12).
-fn line(path: &Path, to: Destination, units: Option<FileUnit>, groups: Option<bool>) -> String {
+/// The command line for importing `path` `to` a scene with `units`,
+/// `groups` and `static_mesh` (`None`: the preference's, OI-12).
+fn line(
+    path: &Path,
+    to: Destination,
+    units: Option<FileUnit>,
+    groups: Option<bool>,
+    static_mesh: Option<bool>,
+) -> String {
     let mut line = format!(
         "{COMMAND} filename:{}",
         operandi_core::command_record::quote(&path.to_string_lossy())
@@ -83,6 +92,9 @@ fn line(path: &Path, to: Destination, units: Option<FileUnit>, groups: Option<bo
     }
     if let Some(groups) = groups {
         line.push_str(&format!(" groups:{groups}"));
+    }
+    if let Some(static_mesh) = static_mesh {
+        line.push_str(&format!(" static:{static_mesh}"));
     }
     if matches!(to, Destination::Current { .. }) {
         line.push_str(" into:current");
@@ -97,7 +109,13 @@ pub(crate) fn command_line(path: &Path, to: Destination, values: &form::Values) 
         .get(values.choice("units"))
         .copied()
         .unwrap_or_default();
-    line(path, to, Some(unit), Some(values.bool("groups")))
+    line(
+        path,
+        to,
+        Some(unit),
+        Some(values.bool("groups")),
+        Some(values.bool("staticMesh")),
+    )
 }
 
 /// What a bound argument picks from `names` (`None` when left out).
@@ -119,7 +137,7 @@ impl Operandi {
     /// have already passed unsaved-work protection (Open/Import).
     pub(crate) fn ask_obj_import(&mut self, path: PathBuf, to: Destination) {
         if self.file_io_preferences.obj_suppress_dialog {
-            self.execute(&line(&path, to, None, None));
+            self.execute(&line(&path, to, None, None, None));
             return;
         }
         if self.has_modal() {
@@ -137,7 +155,7 @@ impl Operandi {
     /// with the preferences, anything else as File > Open does.
     pub(crate) fn open_without_asking(&mut self, path: PathBuf) {
         if is_obj(&path) {
-            self.execute(&line(&path, Destination::NewScene, None, None));
+            self.execute(&line(&path, Destination::NewScene, None, None, None));
         } else {
             self.open(path);
         }
@@ -187,7 +205,7 @@ impl Operandi {
         let bound = operandi_core::command_args::bind(
             COMMAND,
             args,
-            &["filename", "units", "groups", "into"],
+            &["filename", "units", "groups", "into", "static"],
         )?;
         let current = pick(bound[3], &INTO_ARGS)? == Some(1);
         let Some(path) = bound[0].map(PathBuf::from) else {
@@ -204,6 +222,10 @@ impl Operandi {
         let groups = match bound[2] {
             Some(v) => operandi_core::command_args::boolean("groups", v)?,
             None => prefs.obj_groups_as_meshes,
+        };
+        let static_mesh = match bound[4] {
+            Some(v) => operandi_core::command_args::boolean("static", v)?,
+            None => prefs.obj_static_mesh,
         };
         if !is_obj(&path) {
             return Err(format!("{COMMAND} reads .obj files"));
@@ -222,6 +244,7 @@ impl Operandi {
         let io = IoOptions {
             obj_import_units: units,
             obj_groups_as_meshes: groups,
+            obj_static_mesh: static_mesh,
             ..prefs
         };
         self.import_obj(path, to, io);
@@ -300,8 +323,8 @@ mod tests {
             .collect()
     }
 
-    /// OI-02, OI-06, OI-07: four rows in order, the two that aren't built
-    /// greyed with their reason, every row with a tooltip.
+    /// OI-02, OI-06, OI-07: four rows in order, the one that isn't built
+    /// greyed with its reason, every row with a tooltip.
     #[test]
     fn oi_02_rows_in_order_with_unbuilt_ones_greyed() {
         let rows = rows();
@@ -317,8 +340,8 @@ mod tests {
         );
         assert_eq!(rows[0].when, form::When::Never);
         assert!(rows[0].tooltip.contains("needs .mtl material reading"));
-        assert_eq!(rows[1].when, form::When::Never);
-        assert!(rows[1].tooltip.contains("static meshes"));
+        assert_eq!(rows[1].when, form::When::Always);
+        assert!(rows[1].tooltip.contains("Static Mesh items"));
         assert!(rows.iter().all(|r| !r.tooltip.is_empty()));
         // OI-05: first use is off / off / off / Meters.
         let values = form::Dialog::with_defaults(TITLE, rows).values;
@@ -343,6 +366,58 @@ mod tests {
         assert!(a.obj_import.is_none());
         assert!(a.status.starts_with("Imported groups.obj"), "{}", a.status);
         assert_eq!(meshes(&a), [("groups".to_string(), 2)]);
+    }
+
+    /// OI-06, HS-15: Import as Static Mesh on gives one empty mesh and a
+    /// static item of triangles; the groups choice is ignored. The command
+    /// and the preference do the same without asking, and `item.setType`
+    /// changes a static item back.
+    #[test]
+    fn hs_15_static_mesh_from_the_dialog_the_command_and_the_preference() {
+        let statics = |a: &Operandi| -> Vec<(String, bool, usize)> {
+            let items = a.editor.scene.items.iter().filter(|i| i.is_mesh());
+            items
+                .map(|i| (i.name.clone(), i.is_static_mesh(), i.mesh.faces.len()))
+                .collect()
+        };
+        let expected = |a: &Operandi| {
+            let items = statics(a);
+            assert_eq!(items.len(), 2, "{items:?}");
+            assert!(!items[0].1 && items[0].2 == 0, "one empty mesh: {items:?}");
+            assert_eq!(items[1], ("static".to_string(), true, 2));
+        };
+        let path = file("static.obj", GROUPS);
+        let mut a = app();
+        a.open(path.clone());
+        let dialog = a.obj_import.as_mut().unwrap();
+        dialog
+            .form
+            .values
+            .set("staticMesh", form::Value::Bool(true));
+        dialog.form.values.set("groups", form::Value::Bool(true));
+        press(&mut a, Key::Enter);
+        expected(&a);
+        // The command, never asking.
+        let mut a = app();
+        let quoted = operandi_core::command_record::quote(&path.to_string_lossy());
+        a.execute(&format!("{COMMAND} filename:{quoted} static:true"));
+        assert!(a.obj_import.is_none());
+        expected(&a);
+        // The preference, with the dialog suppressed (OI-11, OI-12).
+        let mut a = app();
+        a.file_io_preferences.obj_static_mesh = true;
+        a.file_io_preferences.obj_suppress_dialog = true;
+        a.file_io_preferences.apply();
+        a.open(path);
+        expected(&a);
+        interchange::set_io_options(IoOptions::default());
+        // item.setType: back to an editable mesh, and to static again.
+        let id = a.editor.scene.items[1].id;
+        a.run(Command::SelectItem(Some(id)));
+        a.execute("item.setType mesh");
+        assert!(!a.editor.scene.items[1].is_static_mesh(), "{}", a.status);
+        a.execute("item.setType staticMesh");
+        assert!(a.editor.scene.items[1].is_static_mesh(), "{}", a.status);
     }
 
     /// OI-04: Cancel imports nothing and isn't an error.

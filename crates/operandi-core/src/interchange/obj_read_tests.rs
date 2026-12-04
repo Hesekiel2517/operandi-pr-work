@@ -3,7 +3,7 @@
 //! reference): the same meshes, notes and first error, whatever the
 //! piece size.
 use super::import_steps::Steps;
-use super::obj_read::read_in_pieces;
+use super::obj_read::{ObjItems, read_in_pieces};
 use super::{RawFace, RawMesh};
 use crate::Result;
 use glam::{DVec2, DVec3};
@@ -24,7 +24,7 @@ fn same_as_line_by_line(text: &str) {
             let new = read_in_pieces(
                 text.as_bytes(),
                 "stem",
-                groups,
+                ObjItems::Meshes { groups },
                 &mut notes,
                 size,
                 Steps::none(),
@@ -48,7 +48,14 @@ fn obj_pieces_read_broken_utf8_the_same() {
         let old = format!("{:?}", old.map(|m| format!("{m:?}")));
         for size in PIECE_SIZES {
             let mut notes = Vec::new();
-            let new = read_in_pieces(text, "stem", groups, &mut notes, size, Steps::none());
+            let new = read_in_pieces(
+                text,
+                "stem",
+                ObjItems::Meshes { groups },
+                &mut notes,
+                size,
+                Steps::none(),
+            );
             let new = format!("{:?}", new.map(|m| format!("{m:?}")));
             assert_eq!(new, old, "groups={groups} piece={size}");
             assert_eq!(notes, old_notes, "notes, groups={groups} piece={size}");
@@ -66,7 +73,7 @@ fn oi_10_groups_split_only_with_the_option_on() {
         read_in_pieces(
             text.as_bytes(),
             "file",
-            groups,
+            ObjItems::Meshes { groups },
             &mut Vec::new(),
             1 << 20,
             Steps::none(),
@@ -105,7 +112,7 @@ fn oi_10_groups_split_only_with_the_option_on() {
     let meshes = read_in_pieces(
         format!("{TRI}{material}").as_bytes(),
         "file",
-        true,
+        ObjItems::Meshes { groups: true },
         &mut Vec::new(),
         1 << 20,
         Steps::none(),
@@ -396,4 +403,75 @@ fn resolve(word: Option<&str>, count: usize) -> std::result::Result<usize, Strin
         return Err(format!("index {i} is out of range"));
     }
     Ok(resolved as usize)
+}
+
+/// HS-15: with Import as Static Mesh on, whole objects are packed into
+/// static items in file order: an object joins the current item until
+/// that item holds more than about 10,000 triangles. The spec's cases.
+#[test]
+fn hs_15_objects_pack_into_static_items() {
+    // An object of `triangles` triangles, as quads plus one triangle when
+    // the count is odd, all on the file's first four points.
+    let object = |name: &str, triangles: usize| {
+        let mut text = format!("o {name}\n");
+        text.push_str(&"f 1 2 3 4\n".repeat(triangles / 2));
+        text.push_str(&"f 1 2 3\n".repeat(triangles % 2));
+        text
+    };
+    let items = |objects: &[(&str, usize)]| -> Vec<(String, usize, bool)> {
+        let mut text = String::from("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n");
+        for (name, triangles) in objects {
+            text.push_str(&object(name, *triangles));
+        }
+        read_in_pieces(
+            text.as_bytes(),
+            "file",
+            ObjItems::Static,
+            &mut Vec::new(),
+            1 << 12,
+            Steps::none(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|m| {
+            let triangles = m.faces.iter().map(|f| f.vertices.len() - 2).sum();
+            (m.name, triangles, m.static_mesh)
+        })
+        .collect()
+    };
+    let named = |list: &[(&str, usize)]| -> Vec<(String, usize, bool)> {
+        list.iter()
+            .map(|(n, t)| (n.to_string(), *t, true))
+            .collect()
+    };
+    assert_eq!(
+        items(&[("A", 10_001), ("B", 10_001)]),
+        named(&[("A", 20_002)])
+    );
+    assert_eq!(
+        items(&[("A", 10_050), ("B", 10_050)]),
+        named(&[("A", 10_050), ("B", 10_050)])
+    );
+    assert_eq!(
+        items(&[("A", 5_000), ("B", 16_000)]),
+        named(&[("A", 21_000)])
+    );
+    // An object is never split, and small ones after a big one start anew.
+    assert_eq!(
+        items(&[("Big", 40_000), ("s1", 10), ("s2", 10)]),
+        named(&[("Big", 40_000), ("s1", 20)])
+    );
+    // Groups never split a static import, with or without objects.
+    let grouped = "v 0 0 0\nv 1 0 0\nv 0 1 0\ng A\nf 1 2 3\ng B\nf 1 2 3\n";
+    let read = read_in_pieces(
+        grouped.as_bytes(),
+        "file",
+        ObjItems::Static,
+        &mut Vec::new(),
+        1 << 12,
+        Steps::none(),
+    )
+    .unwrap();
+    assert_eq!(read.len(), 1);
+    assert!(read[0].static_mesh && read[0].faces.len() == 2 && read[0].name == "file");
 }

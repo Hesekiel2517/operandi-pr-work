@@ -1144,6 +1144,10 @@ impl Operandi {
             let items = self.menu_targets(item.id);
             self.set_item_editor_color(items, color);
         }
+        // HS-14.
+        if self.editor.session.live.is_none() {
+            self.change_type_menu(ui, &item);
+        }
         ui.separator();
         // LCK-01: every selected item when the clicked one is selected,
         // else just the clicked one; one undo step.

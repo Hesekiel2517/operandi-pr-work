@@ -10923,3 +10923,13 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 ## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
 
 - **VS-Q10** (Jason, 2026-12-04) The viewport-display spec says Show Wireframe in Item Mode draws every mesh's wire "Uniform, full opacity", so the Wireframe Opacity slider did nothing in Item mode (a tester took it for broken). Jason's call: Item mode keeps the group's Wireframe Opacity, like component modes. Built that way; the box still decides whether the wire draws at all, and a None overlay still turns on as Colored. Spec side: update VS-6's "full opacity" wording.
+
+## Static Mesh import (spec huge-scene-memory-2026-12-04 HS-11..16, branch static-mesh-import)
+
+- Built: HS-11 (as an ordinary mesh item with a flag, so it draws, renders and saves as a mesh does), HS-12 (triangulated, materials kept, morph maps dropped), HS-13 (item-level work only: one rule refuses any command that would change its geometry, and its points, edges and polygons can't be selected), HS-14 (own type in Statistics; Items list > Change Type both ways), HS-15 (OBJ import), HS-16 (same view styles).
+- **HS-Q4** HS-15 says a static item is full at "more than about 10,000 triangles", with the cases 10,001 + 10,001 (one item) and 10,050 + 10,050 (two). Built with 10,025, between the two. What is the exact number, or what else does it count? *Provisional.*
+- **HS-Q5** HS-12 freezes subdivision at its current level. Change Type refuses a mesh with subdivision polygons, a Mesh Stack or sculpt levels and asks for a freeze first. *Provisional.*
+- **HS-Q6** HS-13's "not a deformer target, replicator point source or dynamics body" isn't enforced yet; nothing stops a deformer being pointed at a static mesh. Its stored geometry still never changes.
+- **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
+- **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
+- **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?

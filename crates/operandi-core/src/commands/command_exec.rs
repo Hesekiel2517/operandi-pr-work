@@ -1069,6 +1069,9 @@ fn built_in_vertices(
                 None => active(e)?,
             };
             let name = req_str(a, "type")?;
+            if let Some(retype) = crate::static_mesh::set_type(e, id, name) {
+                return Ok(Some(retype));
+            }
             let kind = crate::camera_light::LightKind::ALL
                 .iter()
                 .copied()

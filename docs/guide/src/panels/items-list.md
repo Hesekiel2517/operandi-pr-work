@@ -50,7 +50,8 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Right-click** a row for that item's menu. When the row is one of
   several selected items, the menu's choices work on all of them:
   **Delete Item**, **Duplicate**, **Parent To**, **Unparent**, **Lock**,
-  **Editor Color** and the rest. **Rename…** gives the row you edit the
+  **Editor Color** and the rest. **Change Type** turns a mesh into a
+  [static mesh](../reference/static-meshes.md) and back. **Rename…** gives the row you edit the
   name you type and the other selected items numbered copies of it
   ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
   to work on just that item.
