@@ -827,6 +827,7 @@ fn build() -> Commands {
     }
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
+    crate::input_devices::key_commands::register(&mut r);
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);

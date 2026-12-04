@@ -396,6 +396,30 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.inputMap", Preferences, "Opens the Input Map: every action and its key.")
         .operandi()
         .ui(),
+    // Scoped input map part D (IM-38, UIC-160): keys from scripts and the
+    // test bridge. They change the global map and save it, like the
+    // Input Map's Save.
+    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live. A clash with another key warns and keeps both (IM-35). Saves the input map.")
+        .operandi()
+        .args(&[
+            arg("key", TEXT, N),
+            arg("command", TEXT, N),
+            opt("panel", ArgType::Choice(&["anywhere", "view", "itemsList"]), N, Some("anywhere")),
+            opt("modes", TEXT, N, None),
+            opt("tool", ArgType::Choice(&["any", "idle", "live"]), N, Some("any")),
+        ])
+        .example("operandi.key.bind key:Ctrl+Alt+K command:{Add Locator} panel:itemsList")
+        .ui().side_effect(),
+    script("operandi.key.unbind", Preferences, "Takes key: away: from command: only when given, otherwise from everything it runs (extra keys and Input Map rows). Saves the input map.")
+        .operandi()
+        .args(&[arg("key", TEXT, N), opt("command", TEXT, N, None)])
+        .example("operandi.key.unbind key:Ctrl+Alt+K")
+        .ui().side_effect(),
+    script("operandi.key.query", Preferences, "Reports what key: runs and where (every Input Map row and extra key with that key).")
+        .operandi()
+        .args(&[arg("key", TEXT, N)])
+        .example("operandi.key.query key:L")
+        .ui().quiet(),
     script("operandi.select.polygonTagType", Selection, "Sets the polygon tag type Materials mode selects by: material, part, smoothingGroup or selectionSet.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["material", "part", "smoothingGroup", "selectionSet"]), N)])

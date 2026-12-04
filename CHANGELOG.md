@@ -18,6 +18,10 @@ Notable changes, newest first. The day-to-day build log is
   state; the **+** on a row adds one and says what the key already does
   there. Clashing keys now warn and stay instead of blocking Save; your
   own key wins over a factory one. New guide page: The Input Map.
+- Map Command to Key: right-click a line in the Command History (History,
+  Results or Commands) to give it a key, with any arguments it has.
+  Scripts get operandi.key.bind, operandi.key.unbind and
+  operandi.key.query.
 - UV views stay responsive on big meshes: the UV map is worked out once
   per edit and drawn by the graphics card, so a 486k-quad map redraws in
   a few milliseconds instead of seconds, and the Overlap overlay on

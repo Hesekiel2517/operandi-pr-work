@@ -1,4 +1,4 @@
-<!-- help-ids: ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query ; template: concept ; since: 0.1.0 -->
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
@@ -44,6 +44,25 @@ over that panel it wins, everywhere else the app-wide key runs.
 
 The extra key shows under the action's row with where it works. Click
 **Remove** to take it away.
+
+## Give any command line a key
+
+A key can run any command line, not only the actions listed in the Input
+Map: a command with its arguments filled in, say.
+
+1. Run the line once, or find it under **Commands** in the **Command
+   History**.
+2. Right-click its row in the **History**, **Results** or **Commands** tab
+   and choose **Map Command to Key…**. The Input Map opens with the Add Key
+   form waiting for a key.
+3. Press the key, pick where it works, then click **Add Key** and **Save
+   Input Map**.
+
+Lines with keys of their own show at the end of the Input Map's list.
+
+Scripts can do the same with **operandi.key.bind**, take a key away with
+**operandi.key.unbind**, and ask what a key does with
+**operandi.key.query**. These save the Input Map straight away.
 
 ## When two keys clash
 
