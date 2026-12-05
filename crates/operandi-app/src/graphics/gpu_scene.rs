@@ -1007,11 +1007,27 @@ impl From<Shared<Mesh>> for MeshRef {
     }
 }
 
+/// Selected polygons built into an item's geometry: whole item, polygons,
+/// their symmetry half. The sets are shared, so a frame that changed
+/// neither hands over the same ones and the key compares them by pointer
+/// (a Select All on a 13M-polygon mesh is otherwise 13M comparisons a
+/// frame; `Arc`'s `==` tries the pointer first).
+pub(crate) type Picked = (bool, PickedSet, PickedSet);
+pub(crate) type PickedSet = Arc<BTreeSet<u32>>;
+
+/// One item's selected polygons as last handed to `picked_set`: the list
+/// they were built from, the set, and the frame that last asked.
+struct PickedMemo {
+    from: Vec<u32>,
+    set: PickedSet,
+    pass: Option<u64>,
+}
+
 /// What an item's geometry depends on; equal keys reuse the geometry.
 #[derive(Clone, PartialEq)]
 struct Key {
     mesh: MeshRef,
-    selected: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selected: Option<Picked>,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
     /// The default material's smoothing (SS-01): corner normals depend on it.
     smoothing: SmoothingSettings,
@@ -2484,6 +2500,8 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Each item's selected polygons as a shared set (`picked_set`).
+    picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
     /// because the budget ran out (the viewport asks for another frame).
     deferred: bool,
@@ -2988,7 +3006,7 @@ impl Resident {
         self.item_patched(
             item,
             matrix,
-            selection,
+            selection.map(|(whole, faces, mirror)| (whole, Arc::new(faces), Arc::new(mirror))),
             smooth,
             None,
             smoothing,
@@ -3008,7 +3026,7 @@ impl Resident {
         &mut self,
         item: &Item,
         matrix: DMat4,
-        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: Option<Picked>,
         smooth: Option<&crate::subdivision_view::Evaluated>,
         patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
         smoothing: &SmoothingSettings,
@@ -3058,7 +3076,7 @@ impl Resident {
     fn key(
         &self,
         item: &Item,
-        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: Option<Picked>,
         subdivided: bool,
         patched: bool,
         smoothing: &SmoothingSettings,
@@ -3603,9 +3621,37 @@ impl Resident {
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
         if self.settle_pass != Some(pass) {
+            // Sets nobody asked for last frame (the selection went away).
+            let last = self.settle_pass;
+            self.picked_sets.retain(|_, m| m.pass == last);
             self.settle_pass = Some(pass);
             self.settle_budget = SETTLE_POLYGONS;
             self.deferred = false;
+        }
+    }
+    /// `faces` (item `id`'s selected polygons, in the selection's order) as
+    /// a set: the one handed out last frame while the list is unchanged,
+    /// so an unchanged selection costs one pass over the list instead of
+    /// building a tree of it every frame.
+    pub fn picked_set(&mut self, id: u64, faces: &[u32]) -> PickedSet {
+        let pass = self.settle_pass;
+        match self.picked_sets.get_mut(&id) {
+            Some(memo) if memo.from == faces => {
+                memo.pass = pass;
+                memo.set.clone()
+            }
+            _ => {
+                let set: PickedSet = Arc::new(faces.iter().copied().collect());
+                self.picked_sets.insert(
+                    id,
+                    PickedMemo {
+                        from: faces.to_vec(),
+                        set: set.clone(),
+                        pass,
+                    },
+                );
+                set
+            }
         }
     }
     /// Whether an item still waits to be rebuilt at its new place (draw
@@ -3980,13 +4026,7 @@ impl Resident {
     /// (tests compare it with a fresh build).
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
-    pub fn cached(
-        &self,
-        id: u64,
-    ) -> Option<(
-        Arc<ItemGeometry>,
-        Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    )> {
+    pub fn cached(&self, id: u64) -> Option<(Arc<ItemGeometry>, Option<Picked>)> {
         self.items
             .get(&id)
             .map(|e| (e.geometry.clone(), e.key.selected.clone()))
@@ -4392,7 +4432,7 @@ struct Source<'a> {
     /// A patch's cage polygon normals, each computed once (a smooth-shaded
     /// corner reads every polygon around its point).
     face_memo: std::cell::RefCell<operandi_core::fxhash::FxHashMap<usize, DVec3>>,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     /// Subdivision polygons drawn as patches: they write no fill or plain
     /// wire, only their look (`patch_looks`) and, as a highlight, their
@@ -4686,7 +4726,7 @@ impl<'a> Source<'a> {
     fn patched(
         item: &'a Item,
         matrix: DMat4,
-        selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: &'a Option<Picked>,
         smooth: Option<&'a crate::subdivision_view::Evaluated>,
         patches: Option<&'a operandi_core::subdivision::patches::PatchNet>,
         smoothing: &'a SmoothingSettings,
@@ -5426,11 +5466,11 @@ impl<'a> Source<'a> {
 /// keys (see `Resident::item`). `None` when it can't be told cheaply (the
 /// whole item's selection toggled); the caller rebuilds instead.
 fn selection_changes(
-    old: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    new: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    old: &Option<Picked>,
+    new: &Option<Picked>,
     faces: usize,
 ) -> Option<Vec<usize>> {
-    let empty = (false, BTreeSet::new(), BTreeSet::new());
+    let empty: Picked = Default::default();
     let (a, b) = (
         old.as_ref().unwrap_or(&empty),
         new.as_ref().unwrap_or(&empty),
@@ -5439,9 +5479,7 @@ fn selection_changes(
         return (a == b).then(Vec::new);
     }
     // A polygon's color depends on whether it is selected and mirrored.
-    let state = |s: &(bool, BTreeSet<u32>, BTreeSet<u32>), f: u32| {
-        (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f))
-    };
+    let state = |s: &Picked, f: u32| (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f));
     let mut changed: Vec<usize> =
         a.1.symmetric_difference(&b.1)
             .chain(a.2.symmetric_difference(&b.2))
@@ -5593,7 +5631,7 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
 fn build(
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
@@ -5736,7 +5774,7 @@ fn build_in_parallel(
     out: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
@@ -5914,7 +5952,7 @@ fn patch(
     geometry: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
@@ -6051,7 +6089,7 @@ const PARALLEL_PATCH: usize = 8192;
 struct PatchInputs<'a> {
     item: &'a Item,
     matrix: DMat4,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     smoothing: &'a SmoothingSettings,
     materials: &'a MaterialLooks,
@@ -7008,6 +7046,28 @@ mod tests {
         let mut out = ItemGeometry::default();
         rollover(&scene.items[0], DMat4::IDENTITY, 0, None, &mut out);
         assert!(!out.fill.is_empty() && out.fill.iter().all(|v| v.map.a() == 0));
+    }
+
+    /// An unchanged polygon selection hands the viewport the same set each
+    /// frame (so the geometry key compares by pointer); a changed one gets
+    /// a new set, and a selection nobody draws any more is forgotten.
+    #[test]
+    fn an_unchanged_polygon_selection_shares_its_set() {
+        let mut resident = Resident::default();
+        resident.begin_frame(1);
+        let first = resident.picked_set(7, &[3, 1, 2]);
+        assert_eq!(*first, BTreeSet::from([1, 2, 3]));
+        resident.begin_frame(2);
+        let again = resident.picked_set(7, &[3, 1, 2]);
+        assert!(Arc::ptr_eq(&first, &again));
+        resident.begin_frame(3);
+        let grown = resident.picked_set(7, &[3, 1, 2, 5]);
+        assert!(!Arc::ptr_eq(&first, &grown));
+        assert_eq!(grown.len(), 4);
+        // Two frames without a request: gone.
+        resident.begin_frame(4);
+        resident.begin_frame(5);
+        assert!(resident.picked_sets.is_empty());
     }
 
     /// Selection Fill Opacity mixes the selection fill with the polygon's
