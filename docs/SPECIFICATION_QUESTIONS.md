@@ -8409,10 +8409,27 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Start / End / Curve Slide (EC-21), Align to Normal, the op's observed
+  Align to Normal, the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
+- **EC-Q6 Start / End / Slide (EC-21), provisional (2026-12-05)** — built
+  on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
+  `slide`; older scenes read 0, 1, 0), read as Curve Slice does
+  (MOQ-64): fractions of the path's length, the stretch runs from
+  Start + Slide to End + Slide, each held to 0..1 (sliding past an end
+  shortens it, no wrap round, closed paths included); a stretch of a
+  closed path is an open run. Steps fill the stretch (by parameter, or
+  by length with By Length; Automatic keeps its steps inside plus both
+  ends). Pen paths: a section where the stretch starts and ends plus each
+  point inside. Start at Source moves the stretch's start onto the
+  polygons. No stretch left (End at or before Start) is an error on the
+  step's row. Unclear: whether the reference measures by length or by
+  curve parameter, and whether Slide wraps round a closed curve. Not on
+  the direct tool's panel (the spec lists them for the live op only).
+- **EC-Q7 Align to Normal** — not built: the spec reads stored curve
+  normals (e.g. from Edges to Curves), and Operandi's curves store none.
+  Needs a call on what it does without them.
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -10813,7 +10830,8 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
 - **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
 - **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
-- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle fields (TX-07) are not added.
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle X/Y/Z (TX-07) are stored and greyed too (branch transform-parity-leftovers), starting at 0, 0, 0: the spec gives no starting values. *Provisional.*
+- **TX-Q6 Handles of a switched-off part.** Built (branch transform-parity-leftovers, replaces TX-Q2's "its handles still show"): Transform hides the handles of a part that's off (Translate: arrows, plane circles and the free square; Rotate: rings; Scale: scale boxes), and with Translate off a drag away from the handles moves nothing. The spec only says the fields are refused. Does the reference hide the handles, and what does a drag off them do with Translate off (Haul)? *Provisional.*
 
 ## Primitive options (spec transform-parity-2026-12-03 PR-01..06, branch primitive-parity-options)
 
@@ -10946,3 +10964,17 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **KF-Q7** Regions other than `.anywhere` are skipped and reported: Operandi's panels don't name spots under the pointer yet (`Here.region` is always empty).
 - **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
 - **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
+
+## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
+
+- Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).
+- TPN-Q1 (answered, TPN-07): a picked Cube, Sphere or Cylinder starts from the size and position that tool finished with last time (each its own), so Apply before a drag makes the same one in the same spot. Before its first use and after Reset Tool Attributes it starts at 1 m at the origin (Sphere radius 0.5, Cylinder radius 0.5 and half height 0.75). Built. TPN-07's Lock isn't built: Operandi has no tool Lock yet.
+- TPN-Q2 (answered, TPN-08..10; branch tool-apply-stays-ready): the Duplicate-tab tools that wait for a first click (Mirror, Clone, Array, Radial Array, Scatter Clone, Radial Sweep, and the Transform copier's presets) already had Apply (DS-31), but it started the tool. Now Apply makes the copies once, one undo step, and the tool stays un-started; Apply again makes a second set, and live editing starts only with a click in the view. This replaces DS-31. Curve Clone, Curve Extrude and Symmetrize have no Apply. Polygon Slice: Apply before the first drag cuts once along Start→End with the plane containing Axis, and a session starts from the last cut made.
+- **TPN-Q5** Polygon Slice's Start, End and Axis before its first ever use: built with the existing starting line (−1..1 m on X, Axis Y, STARTING-VALUES 1A). *Provisional.*
+- **TPN-Q6** The other slices (Axis, Edge, Loop, Curve, Pen) have no Apply per TPN-08; Primitive Slice is unknown and has none here.
+
+## Edge Bevel strip end under a sloped cap (spec edge-bevel-sloped-cap-2026-12-02, EBS-07..12, branch edge-bevel-cap-keeps-corner)
+
+- Built: EBS-07 (the sliding end of EBS-01..06 only for Round at one segment in Inset mode), EBS-08 (Round with more segments keeps the old point; one flat polygon at the rim closes the end), EBS-09 (Width mode the same), EBS-10 (Square and Sharp keep the point, their rows end on it, no end polygon). EBS-11's stray point and EBS-12's open seam are not copied (the clean-rule principle): no loose point, and Square is welded at every segment count.
+- **EBS-Q1** Width mode at one Round segment wasn't measured (EBS-09 is Level 1). Built as "Width keeps the point": a flat triangle at the rim closes the end. Does the reference slide the end there as Inset mode does? *Provisional.*
+- **EBS-Q2** A library profile in place of Round/Square/Sharp follows the segment rule (one segment in Inset mode slides, otherwise the point is kept). Unmeasured. *Provisional.*

@@ -29,6 +29,8 @@ pub(crate) mod pen_ui_tests;
 #[cfg(test)]
 pub(crate) mod plane_teapot_tests;
 #[cfg(test)]
+pub(crate) mod primitive_apply_tests;
+#[cfg(test)]
 pub(crate) mod primitive_depth_drag_tests;
 #[cfg(test)]
 pub(crate) mod primitive_falloff_tests;

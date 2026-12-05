@@ -14,7 +14,8 @@
 //! **Stored options.** Morph (TX-02), the item options Pivot, Position
 //! Only and Compensation, Absolute Handle and Size, Haul, Transform Normal
 //! Maps (TX-05), Jitter Lock Stacked and Quantize Step U/V (TX-06) could
-//! not be measured by script. They keep the reference's defaults and show
+//! not be measured by script, and Radial Align's Center and Radial Handle
+//! (TX-07) only steer its on-screen handles. They keep the reference's defaults and show
 //! greyed until the hands-on pass.
 use crate::{Parameters, Result, Tool};
 use glam::{DVec2, DVec3};
@@ -112,6 +113,13 @@ pub struct HandsOnOptions {
     pub jitter_lock_stacked: bool,
     /// Quantize in the UV editor: the U and V steps.
     pub quantize_step_uv: DVec2,
+    /// Radial Align (TX-07): where its centre handle sits. Typing it
+    /// changed nothing in the reference's result; it only steers the
+    /// on-screen handle (*provisional*: starts at the origin).
+    pub radial_center: DVec3,
+    /// Radial Align (TX-07): where its radius handle sits; stored only, as
+    /// Center (*provisional*: starts at the origin).
+    pub radial_handle: DVec3,
 }
 impl Default for HandsOnOptions {
     fn default() -> Self {
@@ -126,6 +134,8 @@ impl Default for HandsOnOptions {
             normal_maps: NormalMaps::None,
             jitter_lock_stacked: false,
             quantize_step_uv: DVec2::ZERO,
+            radial_center: DVec3::ZERO,
+            radial_handle: DVec3::ZERO,
         }
     }
 }
