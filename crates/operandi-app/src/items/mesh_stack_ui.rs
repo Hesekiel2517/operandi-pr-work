@@ -489,6 +489,7 @@ fn rule_kind_rows(
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
+        SelKind::GrowShrink { .. } | SelKind::BoundaryEdges {} => reshape_rows(ui, kind),
         _ => measure_rule_rows(ui, kind),
     }
 }
@@ -642,6 +643,35 @@ fn measure_rule_rows(ui: &mut Ui, kind: &mut SelKind) {
         _ => {}
     }
 }
+
+/// The kinds that reshape the selection below (#494, MSS-112..116).
+fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
+    use crate::form::{Unit, rows};
+    match kind {
+        SelKind::GrowShrink { steps } => {
+            rows::number_d(
+                ui,
+                "Steps",
+                steps,
+                0,
+                Unit::Count,
+                -GROW_STEPS_LIMIT..=GROW_STEPS_LIMIT,
+                "Rings to grow the selection below by (negative shrinks it; 0 passes it on). \
+                 Polygons grow through shared points, points and edges along edges",
+            );
+        }
+        SelKind::BoundaryEdges {} => {
+            rows::note(
+                ui,
+                "The outline of the polygons selected below: edges with one selected polygon.",
+            );
+        }
+        _ => {}
+    }
+}
+/// The most rings Grow / Shrink's Steps field offers either way (a
+/// field limit only; more rings than a mesh has change nothing).
+const GROW_STEPS_LIMIT: i32 = 1000;
 
 /// The other rule kinds: random picks, maps, tags and growing rules.
 fn other_rule_rows(

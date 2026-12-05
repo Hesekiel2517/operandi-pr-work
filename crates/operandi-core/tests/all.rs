@@ -605,6 +605,8 @@ mod meshop_falloff_groups;
 mod meshop_falloff_stack;
 #[path = "meshop_group_rows.rs"]
 mod meshop_group_rows;
+#[path = "meshop_grow_shrink.rs"]
+mod meshop_grow_shrink;
 #[path = "meshop_hard_edge.rs"]
 mod meshop_hard_edge;
 #[path = "meshop_lace.rs"]

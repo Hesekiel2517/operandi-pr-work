@@ -192,3 +192,22 @@ Stack tab in front.
     nothing happens.
 19. Repeat 16-18 with two falloffs on a Push step (right-click > Group,
     Ungroup, drags in and out).
+
+## Grow / Shrink and Boundary Edges (GitHub #494, 2026-12-05)
+
+Start: a new mesh with a Plane step (5 x 5 segments), then a Polygon
+Bevel step, the Mesh Stack tab in front.
+
+1. Add Selection > New lists **Grow / Shrink** and **Boundary Edges**
+   after Select Conditional Loop. Their rows start on Override.
+2. Add a Select by Index of the centre polygon, then Grow / Shrink above
+   it with Steps 1: the bevel takes the 3 x 3 block; Steps 2: the whole
+   plane. Steps -1 over a 3 x 3 Select by Index: only the centre.
+3. Set Grow / Shrink's Blend Mode to Subtract: nothing is bevelled.
+4. On an Edge Bevel step: Select by Index with Convert From Polygons
+   over a 2 x 2 block, then Boundary Edges above it: the block's outline
+   (8 edges) bevels. Set Boundary Edges to Subtract: only the 4 inner
+   edges.
+5. Save, reopen: both rows and their values are kept. Ctrl+Z undoes a
+   Steps change in one step.
+
