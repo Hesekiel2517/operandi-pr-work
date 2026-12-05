@@ -103,6 +103,28 @@ fn a_static_mesh_stays_packed_while_the_views_draw_it() {
         read_opens() <= opens + 1,
         "picked from a surface built once"
     );
+    // A Move drag of the item: placed through a matrix while it lasts.
+    a.run(Command::SelectItem(Some(id)));
+    a.activate(Tool::Move);
+    let _ = draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let start = (0..60)
+        .flat_map(|y| (0..90).map(move |x| (x, y)))
+        .map(|(x, y)| r.left_top() + vec2(x as f32 * 10. + 5., y as f32 * 10. + 5.))
+        .find(|&p| a.handle_hit(p, r).is_some())
+        .expect("a Move handle");
+    let pressed = vec![
+        Event::PointerMoved(start),
+        crate::tests::pointer(start, true, Modifiers::NONE),
+    ];
+    let _ = draw(&mut a, &ctx, size, pressed);
+    let opens = read_opens();
+    for step in 1..=6 {
+        let at = start + vec2(4. * step as f32, -3. * step as f32);
+        let _ = draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+    }
+    assert_eq!(read_opens(), opens, "the drag's frames opened nothing");
+    assert!(packed(&a, id));
     let item = a.editor.scene.item(id).unwrap();
     assert_eq!(
         a.resident_cache.drawn_triangles(item),
