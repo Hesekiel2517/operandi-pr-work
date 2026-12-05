@@ -79,6 +79,8 @@ pub struct State {
     pub extra_keys_draft: Vec<Binding>,
     /// The Add Key form, while open.
     pub adding: Option<crate::settings::input_map_extra_keys::NewKey>,
+    /// The last key map import's report (KF-42), until the editor closes.
+    pub import_report: Option<String>,
 }
 
 impl State {
@@ -87,6 +89,7 @@ impl State {
         self.recording = None;
         self.clash = None;
         self.adding = None;
+        self.import_report = None;
     }
 }
 

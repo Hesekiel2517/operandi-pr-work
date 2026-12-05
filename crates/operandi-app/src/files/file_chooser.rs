@@ -104,6 +104,13 @@ pub(crate) enum Choose {
         filter: &'static str,
         extension: &'static str,
     },
+    /// A key map file (input_map_files.rs, G9): where to export one,
+    /// `name` suggested, or with no name one to import (Operandi's `.json`
+    /// or the reference app's `.cfg` / `.xml`).
+    KeyMapFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// A folder (new ones can be made in the panel), starting in `folder`.
     Folder {
         folder: PathBuf,
@@ -455,6 +462,17 @@ fn asset_panel(request: Choose) -> Answer {
                 .set_title(title)
                 .set_directory(folder)
                 .add_filter(filter, &[extension]);
+            save_or_pick(d, name)
+        }
+        Choose::KeyMapFile { folder, name } => {
+            let d = D::new().set_directory(folder);
+            let d = if name.is_some() {
+                d.set_title("Export Key Map")
+                    .add_filter("Key maps", &["json"])
+            } else {
+                d.set_title("Import Key Map")
+                    .add_filter("Key maps", &["json", "cfg", "xml", "CFG", "XML"])
+            };
             save_or_pick(d, name)
         }
         Choose::Script { folder } => save_or_pick(

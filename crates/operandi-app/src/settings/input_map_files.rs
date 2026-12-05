@@ -11,10 +11,15 @@ use crate::Operandi;
 use crate::file_chooser::{Choose, Purpose};
 use crate::input_devices::key_map_files::{self, EXTENSION};
 use crate::input_devices::keymap_file::Keys;
+use crate::input_devices::reference_keymap;
 use crate::unavailable::Gate;
 use eframe::egui;
 use operandi_core::{command_args, command_line};
 use std::path::{Path, PathBuf};
+
+/// How tall the import report's list may grow before it scrolls (logical
+/// px): about ten lines.
+const REPORT_HEIGHT: f32 = 160.;
 
 /// The name Export Key Map suggests.
 const SUGGESTED_NAME: &str = "My Keys";
@@ -75,8 +80,9 @@ impl Operandi {
             if ui
                 .gated(why, egui::Button::new("Import Key Map…"))
                 .on_hover_text(
-                    "Lays a key map file's keys over these; where one clashes with yours, the \
-                     file's wins. Nothing is saved until Save Input Map.",
+                    "Lays a key map file's keys over these (an Operandi key map, or one from \
+                     the app whose command names Operandi follows); where one clashes with \
+                     yours, the file's wins. Nothing is saved until Save Input Map.",
                 )
                 .clicked()
             {
@@ -92,22 +98,16 @@ impl Operandi {
                 self.open_key_maps_folder();
             }
         });
+        self.input_map_import_report(ui);
     }
 
     /// Shows the file panel for an export (`save`) or an import.
     fn ask_key_map_file(&mut self, save: bool) {
         let folder = self.key_maps_folder();
         let _ = std::fs::create_dir_all(&folder);
-        let request = Choose::RigFile {
+        let request = Choose::KeyMapFile {
             folder,
-            title: if save {
-                "Export Key Map"
-            } else {
-                "Import Key Map"
-            },
             name: save.then(|| format!("{SUGGESTED_NAME}.{EXTENSION}")),
-            filter: "Key maps",
-            extension: EXTENSION,
         };
         if !self.choose(request, Purpose::KeyMapFile(save)) {
             self.status = format!(
@@ -141,8 +141,13 @@ impl Operandi {
         Ok(())
     }
 
-    /// Lays the key map at `path` over the keys being used or edited.
+    /// Lays the key map at `path` over the keys being used or edited: an
+    /// Operandi key map, or the reference app's (`reference_keymap.rs`).
     pub(crate) fn import_key_map(&mut self, path: &Path) -> Result<(), String> {
+        let bytes = key_map_files::read_bytes(path)?;
+        if reference_keymap::looks_like(&bytes) {
+            return self.import_reference_key_map(path, &bytes);
+        }
         let file = key_map_files::read_file(path)?;
         let count = key_map_files::change_count(&file);
         let keys = key_map_files::import(self.key_map_working_keys(), &file);
@@ -164,6 +169,51 @@ impl Operandi {
             );
         }
         Ok(())
+    }
+
+    /// The reference app's key map at `path` (`bytes`), laid over the
+    /// keys being edited in the Input Map, which opens if need be: nothing
+    /// is saved until Save Input Map (KF-43). The report shows there.
+    fn import_reference_key_map(&mut self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let text = std::str::from_utf8(bytes).map_err(|_| "it isn't a key map file")?;
+        let entries = reference_keymap::entries(text)?;
+        let working = self.key_map_working_keys();
+        let (keys, report) =
+            reference_keymap::import(working, &entries, &Operandi::tool_label_for_id);
+        if !self.show_bindings {
+            self.open_input_map();
+            self.input_map_ui.scope = crate::settings::input_map_editor::Scope::Global;
+        }
+        self.input_map_ui.bindings_draft = keys.actions;
+        self.input_map_ui.extra_keys_draft = keys.extras;
+        self.input_map_ui.clash = None;
+        self.input_map_ui.adding = None;
+        self.input_map_ui.import_report = Some(report.text());
+        self.status = format!(
+            "Imported {}: {} (not saved yet; Cancel throws it away)",
+            file_name(path),
+            report.summary()
+        );
+        Ok(())
+    }
+
+    /// The last import's report, folded, with a button that copies it.
+    fn input_map_import_report(&mut self, ui: &mut egui::Ui) {
+        let Some(report) = self.input_map_ui.import_report.clone() else {
+            return;
+        };
+        let summary = report.lines().next().unwrap_or_default().to_owned();
+        egui::CollapsingHeader::new(format!("Import report: {summary}"))
+            .id_salt("input-map-import-report")
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(REPORT_HEIGHT)
+                    .show(ui, |ui| ui.label(egui::RichText::new(&report).small()));
+                if ui.button("Copy Report").clicked() {
+                    ui.ctx().copy_text(report.clone());
+                    self.status = "Import report copied".into();
+                }
+            });
     }
 
     /// Opens the Key Maps folder in the system's file browser, making it
