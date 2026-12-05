@@ -843,8 +843,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`item.drop`** — Run a Drop Action, as when dragging items onto another in the Items list.
   - `action` (string, required): Drop action key; see the `actions` list in command_help item.drop.
-  - `destination` (integer, required): The item dropped onto.
-  - `sources` (array of integers): Items dropped; default the item selection in order.
+  - `destination` (integer): The item dropped onto; default the last selected item, with the items selected before it as the sources (the Setup toolset's Match buttons).
+  - `sources` (array of integers): Items dropped; default the item selection in order (without destination, all but the last).
   - `ray_origin` ([x, y, z]): Place / Place and Align only: world-space ray start, metres.
   - `ray_direction` ([x, y, z]): Place / Place and Align only: world-space ray direction.
 - **`item.transform`** — Set an item's transform (one undo step). Values are absolute; channels not given keep their value.

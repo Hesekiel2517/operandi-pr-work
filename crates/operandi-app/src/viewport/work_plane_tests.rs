@@ -44,3 +44,27 @@ fn the_align_line_is_a_registered_ui_command() {
         operandi_core::CommandClass::Ui
     );
 }
+
+/// The Setup toolset's Work Plane row: `operandi.workPlane.reset` puts a
+/// fixed work plane back to automatic, as Reset / Automatic in the
+/// settings, and is a UI command (no undo step).
+#[test]
+fn the_reset_line_puts_the_work_plane_back_to_automatic() {
+    let mut a = Operandi::empty();
+    a.run(Command::Workplane(operandi_core::Workplane {
+        fixed: true,
+        plane: 2,
+        center: DVec3::new(1., 2., 3.),
+    }));
+    a.execute("operandi.workPlane.reset");
+    assert_eq!(
+        a.editor.scene.workplane,
+        operandi_core::Workplane::default(),
+        "{}",
+        a.status
+    );
+    assert_eq!(
+        operandi_core::command_record::class_of_line("operandi.workPlane.reset"),
+        operandi_core::CommandClass::Ui
+    );
+}

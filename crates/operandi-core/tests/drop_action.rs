@@ -514,3 +514,34 @@ fn keys_round_trip_in_menu_order() {
     }
     assert_eq!(DropAction::default(), DropAction::None);
 }
+
+/// The Setup toolset's Match buttons (DA-Q-MATCH-BUTTON, provisional):
+/// `item.drop` without a destination matches the last selected item; the
+/// items selected before it change, one undo step. One item selected is
+/// refused and changes nothing.
+#[test]
+fn match_button_matches_the_last_selected_item() {
+    use operandi_core::command_line::run_line;
+    let mut r = rig();
+    r.e.scene.selection.item = Some(r.s);
+    r.e.scene.selection.also = vec![r.d];
+    run_line(&mut r.e, "item.drop action:match_position")
+        .expect("headless")
+        .unwrap();
+    close(
+        r.e.scene.world_point(r.s, DVec3::ZERO),
+        r.e.scene.world_point(r.d, DVec3::ZERO),
+    );
+    assert_eq!(undo_label(&r.e).as_deref(), Some("Match Position"));
+
+    let mut r = rig();
+    let before = r.e.scene.clone();
+    r.e.scene.selection.item = Some(r.s);
+    r.e.scene.selection.also.clear();
+    let err = run_line(&mut r.e, "item.drop action:match")
+        .expect("headless")
+        .unwrap_err();
+    assert!(err.to_string().contains("match last"), "{err}");
+    r.e.scene.selection = before.selection.clone();
+    assert_eq!(r.e.scene, before);
+}
