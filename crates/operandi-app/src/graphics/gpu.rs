@@ -988,7 +988,12 @@ fn fill_store(
     Store::indexed(
         device,
         LABEL,
-        geometry.index_pieces.iter().map(|piece| {
+        geometry.index_pieces.iter().enumerate().map(|(k, piece)| {
+            // The pieces before this one are on their way: their staging
+            // copies go before this one's are made (`let_staging_go`).
+            if k > 0 {
+                let_staging_go(queue, u64::MAX);
+            }
             let corners = fill_bytes_in(slim, &geometry.fill[at(&piece.corners)]);
             let numbers = geometry.indices[at(&piece.indices)]
                 .iter()
@@ -997,6 +1002,23 @@ fn fill_store(
             (corners, numbers)
         }),
     )
+}
+/// Bytes of one list past which its staging copies are let go at once
+/// (`let_staging_go`): two of the largest pieces a list is sent in
+/// (gpu_chunks.rs, 128 MB each).
+const STAGING_MOST: u64 = 256 << 20;
+/// Lets the queue's staging copies go after `sent` bytes of a list, when
+/// that is `STAGING_MOST` or more. A buffer made with its contents is
+/// filled through a staging copy of the same size, which the queue keeps
+/// until its next submission, so a giant mesh was briefly held twice over
+/// on its way to the card: 2.65 GB more for a frame on a
+/// 13-million-polygon part, enough to box it on arrival (GPU memory
+/// review B11 / O6, 2026-12-04). An empty submission sends what is
+/// waiting and frees the copies.
+fn let_staging_go(queue: &wgpu::Queue, sent: u64) {
+    if sent >= STAGING_MOST {
+        queue.submit(std::iter::empty());
+    }
 }
 /// Gives a block back to its arena once no item draws from it.
 fn release_store(store: std::sync::Arc<Store>, arena: &mut Arena) {
@@ -1771,6 +1793,7 @@ impl ViewportGpu {
             &geometry.highlight_strokes,
         );
         let sent = sent + highlight_strokes.as_ref().map_or(0, |h| h.bytes);
+        let_staging_go(queue, sent);
         // An indexed fill is packed piece by piece below instead (one
         // copy of a giant mesh's fill at a time, not all of it).
         let slim = slim_fill(geometry);
@@ -1806,6 +1829,7 @@ impl ViewportGpu {
             );
             (store, geometry.edges.len() as u32, edges.len() as u64)
         };
+        let_staging_go(queue, edges_sent);
         // The wire's clusters, when it is in buffers of its own.
         let wire = geometry
             .wire
