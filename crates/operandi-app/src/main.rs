@@ -4137,6 +4137,18 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
     raw.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
+/// The app's memory allocator on Windows. The system's own slows to a
+/// crawl once a scene holds tens of millions of small blocks (a huge
+/// mesh keeps one or more per polygon): a tester's 47-million-triangle
+/// OBJ took ten minutes to become usable (2026-12-05). Measured on
+/// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
+/// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
+/// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
+/// such cliff there).
+#[cfg(target_os = "windows")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
