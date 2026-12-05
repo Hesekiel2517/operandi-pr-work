@@ -60,7 +60,9 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   piece's numbers counted from its own first corner.
 - **A mesh nobody edits keeps its wire one record per stroke.** From
   `LIGHT_WIRE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
-  polygons (gpu_scene.rs `per_stroke`), `ItemGeometry::strokes` holds one
+  polygons (gpu_scene.rs `per_stroke`; less on a small card, where an
+  edited mesh keeps six corners only under a quarter of the budget,
+  `heavy_wire_limit`), `ItemGeometry::strokes` holds one
   `EdgeVertex` per stroke instead of six in `edges`. On the card it is a
   table of its distinct stroke ends (after a small table of its styles,
   colour and width) plus a 12-byte record per stroke naming two of them,
