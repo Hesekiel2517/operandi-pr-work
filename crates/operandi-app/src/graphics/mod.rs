@@ -4,6 +4,8 @@
 
 pub(crate) mod backdrop_gpu;
 #[cfg(test)]
+pub(crate) mod close_zoom_shading_tests;
+#[cfg(test)]
 pub(crate) mod drag_patch_tests;
 #[cfg(test)]
 pub(crate) mod draw_depth_tests;

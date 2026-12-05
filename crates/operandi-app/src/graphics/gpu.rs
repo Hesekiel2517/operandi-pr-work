@@ -4372,6 +4372,12 @@ struct FillOut {
   // HT-5/HT-6 tints (gpu_scene.rs `Tint`): weight, UV distortion.
   @location(7) tint_w: vec4<f32>,
   @location(8) tint_d: vec4<f32>,
+  // The point less the eye (`eye_relative`). Slopes and the eye direction
+  // come from this, not `world`: zoomed right in, one pixel spans less
+  // than a float step of a world position, so `world`'s slopes were noise
+  // and the shading speckled (Knut, 12-05). Near the eye this is small,
+  // so its float steps are fine.
+  @location(9) rel: vec3<f32>,
 };
 // Where an edge running behind the near clip is cut, as a multiple of the
 // near distance (camera.rs NEAR_KEEP).
@@ -4394,6 +4400,24 @@ fn pulled(clip: vec4<f32>, share: f32, max_pull: f32) -> vec4<f32> {
 }
 const EDGE_PULL: f32 = 1e-6;
 const DOT_PULL: f32 = 2e-6;
+// A point less the eye, worked out per corner (each corner's rounding is
+// then a fixed tiny offset, smooth across the polygon, not per-pixel
+// noise).
+fn eye_relative(p: vec3<f32>) -> vec3<f32> {
+  return p - cam.eye.xyz;
+}
+// The polygon's own normal from its slope across the pixel, facing the
+// eye (see FillOut.rel), and the direction toward the eye.
+fn to_eye_of(rel: vec3<f32>) -> vec3<f32> {
+  if (cam.params.z > 0.5 && length(rel) > 0.0) { return normalize(-rel); }
+  return -cam.forward.xyz;
+}
+fn flat_normal(dx: vec3<f32>, dy: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
+  var n = cross(dx, dy);
+  if (length(n) > 0.0) { n = normalize(n); } else { n = to_eye; }
+  if (dot(n, to_eye) < 0.0) { n = -n; }
+  return n;
+}
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
@@ -4450,7 +4474,7 @@ fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: 
 fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
   let p = displaced(p0, n, c, uv, program);
   let w = placed(p);
-  var out: FillOut; out.position = project(w); out.color = c; out.world = w;
+  var out: FillOut; out.position = project(w); out.color = c; out.world = w; out.rel = eye_relative(w);
   out.normal = (place.n * vec4<f32>(n, 0.0)).xyz; out.map = m;
   out.local = (place.local * vec4<f32>(p, 1.0)).xyz; out.uv = uv; out.program = program;
   // A whole selected item: every polygon in the selection fill, marked as
@@ -4486,8 +4510,7 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
   }
   let ln = (place.ln * vec4<f32>(sn, 0.0)).xyz;
   // Incidence (degrees): 0 facing the eye, 90 edge-on, as the renderer.
-  var to_eye = -cam.forward.xyz;
-  if (cam.params.z > 0.5) { to_eye = normalize(cam.eye.xyz - in.world); }
+  let to_eye = to_eye_of(in.rel);
   let inc = degrees(acos(clamp(dot(sn, to_eye), 0.0, 1.0)));
   return array<OpSp, 3>(
     OpSp(in.local, in.uv, ln, in.color.rgb, inc),
@@ -4504,17 +4527,14 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
 // instead of going black at Diffuse Amount 0 (provisional, VT-Q04).
 fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
   // Derivatives first, while control flow is uniform.
-  let dwx = dpdx(in.world); let dwy = dpdy(in.world);
+  let dwx = dpdx(in.rel); let dwy = dpdy(in.rel);
   let dlx = dpdx(in.local); let dly = dpdy(in.local);
   let dux = dpdx(in.uv); let duy = dpdy(in.uv);
   let dsx = dpdx(in.color.rgb); let dsy = dpdy(in.color.rgb);
-  var to_eye = -cam.forward.xyz;
-  if (cam.params.z > 0.5) { to_eye = normalize(cam.eye.xyz - in.world); }
+  let to_eye = to_eye_of(in.rel);
   // The polygon's own normal from the surface's slope, facing the eye
   // (back faces are culled).
-  var n = cross(dwx, dwy);
-  if (length(n) > 0.0) { n = normalize(n); } else { n = to_eye; }
-  if (dot(n, to_eye) < 0.0) { n = -n; }
+  var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   if (in.program != 0u) { base = material_base(in, n, dlx, dly, dux, duy, dsx, dsy); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -4571,11 +4591,8 @@ fn fill_rgb(in: FillOut, solid: bool) -> vec3<f32> {
 // it reflects a little, toward its silhouette much more, so clear glass
 // keeps its shape (VT-01's visible edges) without refraction.
 fn glass_terms(in: FillOut) -> vec2<f32> {
-  var to_eye = -cam.forward.xyz;
-  if (cam.params.z > 0.5) { to_eye = normalize(cam.eye.xyz - in.world); }
-  var n = cross(dpdx(in.world), dpdy(in.world));
-  if (length(n) > 0.0) { n = normalize(n); } else { n = to_eye; }
-  if (dot(n, to_eye) < 0.0) { n = -n; }
+  let to_eye = to_eye_of(in.rel);
+  var n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
   if (look.mode.y > 0.5 && length(in.normal) > 0.0) {
     var s = normalize(in.normal);
     if (dot(s, n) < 0.0) { s = -s; }
@@ -4611,11 +4628,8 @@ fn glass_terms(in: FillOut) -> vec2<f32> {
 // part to take away (render targets clamp negative colours).
 fn glass_refracted(in: FillOut) -> vec3<f32> {
   let c = op_clear[in.program];
-  var to_eye = -cam.forward.xyz;
-  if (cam.params.z > 0.5) { to_eye = normalize(cam.eye.xyz - in.world); }
-  var n = cross(dpdx(in.world), dpdy(in.world));
-  if (length(n) > 0.0) { n = normalize(n); } else { n = to_eye; }
-  if (dot(n, to_eye) < 0.0) { n = -n; }
+  let to_eye = to_eye_of(in.rel);
+  var n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
   if (look.mode.y > 0.5 && length(in.normal) > 0.0) {
     var s = normalize(in.normal);
     if (dot(s, n) < 0.0) { s = -s; }
@@ -4651,11 +4665,8 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
   if (c.a <= 0.0) { discard; }
   var rgb = c.rgb;
   if (look.t_mode.y < 0.5) {
-    var to_eye = -cam.forward.xyz;
-    if (cam.params.z > 0.5) { to_eye = normalize(cam.eye.xyz - in.world); }
-    var n = cross(dpdx(in.world), dpdy(in.world));
-    if (length(n) > 0.0) { n = normalize(n); } else { n = to_eye; }
-    if (dot(n, to_eye) < 0.0) { n = -n; }
+    let to_eye = to_eye_of(in.rel);
+    let n = flat_normal(dpdx(in.rel), dpdy(in.rel), to_eye);
     rgb = shade(i32(look.mode.x + 0.5), c.rgb, in.map.rgb, n, to_eye, sh.key.xyz, 1.0);
   }
   return vec4<f32>(rgb, c.a);
