@@ -1406,3 +1406,21 @@ fn uvs_nobody_reads_dont_keep_corners_apart() {
     let (kept, all) = corners(true);
     assert!(kept > all / 2, "{kept} of {all} corners");
 }
+
+/// Runs of a fill close together go in one draw call, and a mesh's fill
+/// never takes more than a few dozen calls however its clusters alternate
+/// (a 47-million-triangle scene's fill was 34,000 calls a frame).
+#[test]
+fn fill_runs_close_together_are_joined() {
+    let mut near = vec![0..4, 10..12, 200..210];
+    crate::gpu_scene::join_fill_runs(&mut near);
+    assert_eq!(near, vec![0..12, 200..210]);
+    // Every other cluster of 100,000, far apart: still a bounded count,
+    // in order, covering every run given.
+    let mut many: Vec<std::ops::Range<usize>> = (0..1000).map(|k| k * 100..k * 100 + 1).collect();
+    crate::gpu_scene::join_fill_runs(&mut many);
+    assert!(many.len() <= 64, "{} runs", many.len());
+    assert_eq!(many.first().map(|r| r.start), Some(0));
+    assert_eq!(many.last().map(|r| r.end), Some(99_901));
+    assert!(many.windows(2).all(|w| w[0].end < w[1].start));
+}
