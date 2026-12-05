@@ -17,7 +17,7 @@
 //! The editor only arms when `auto_activate_flags` is on (the app turns it
 //! on) and only for top-level commands, so staged one-shots and scripts
 //! that never set it behave as before.
-use crate::editor::{Command, Editor, Tool};
+use crate::editor::{Command, Editor, Parameters, Tool};
 use crate::{CenterMode, Result};
 use glam::DVec3;
 
@@ -144,7 +144,44 @@ impl Editor {
     /// CS-21: Apply on an armed tool runs it once with the panel's values
     /// as one undo step and leaves it armed on the result, values kept.
     fn apply_armed(&mut self) -> Result<()> {
-        self.apply_once_and_stay_ready()
+        self.apply_once_and_stay_ready(None)
+    }
+
+    /// Whether the live tool is a Duplicate-tab tool that makes copies on
+    /// its first click and hasn't had it yet (DS-30). The path tools and
+    /// Symmetrize have no such wait (and no Apply, TPN-08).
+    pub fn duplicate_not_placed(&self) -> bool {
+        self.session.live.as_ref().is_some_and(|l| {
+            l.tool.is_duplicate()
+                && !l.params.duplicate.placed
+                && !matches!(
+                    l.tool,
+                    Tool::CurveExtrude | Tool::CurveClone | Tool::Symmetrize
+                )
+        })
+    }
+
+    /// TPN-09: Apply on a Duplicate tool before its first click makes the
+    /// copies once from the panel's values, as one undo step, and leaves
+    /// the tool un-started: no handles, nothing live, Apply again makes a
+    /// second set. (Until 2026-12-05 it started the tool, DS-31.)
+    pub(crate) fn apply_unplaced_duplicate(&mut self) -> Result<()> {
+        let live = self.session.live.as_ref().ok_or("No active tool")?;
+        let mut run = live.params.clone();
+        run.duplicate.placed = true;
+        let before = self.scene.clone();
+        let mut staged = self.clone();
+        staged.apply_once_and_stay_ready(Some(run))?;
+        if staged.scene == before {
+            let error = staged
+                .session
+                .live
+                .as_ref()
+                .and_then(|l| l.preview_error.clone());
+            return Err(error.unwrap_or_else(|| "Nothing to apply with these values".into()));
+        }
+        *self = staged;
+        Ok(())
     }
 
     /// Whether the live tool is a primitive that's picked but has drawn
@@ -162,7 +199,7 @@ impl Editor {
     pub(crate) fn apply_unstarted_primitive(&mut self) -> Result<()> {
         let before = self.scene.clone();
         let mut staged = self.clone();
-        staged.apply_once_and_stay_ready()?;
+        staged.apply_once_and_stay_ready(None)?;
         if staged.scene == before {
             return Err("Nothing to apply yet; give it a size first".into());
         }
@@ -174,12 +211,44 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether the live tool is Polygon Slice with no cut made yet.
+    pub fn polygon_slice_not_started(&self) -> bool {
+        self.session.live.as_ref().is_some_and(|l| {
+            l.tool == Tool::PolygonSlice && l.params.slice.polygon_slice.cuts.is_empty()
+        })
+    }
+
+    /// TPN-10: Apply on Polygon Slice before the first drag cuts once
+    /// along the panel's Start→End line (the last session's cut, or the
+    /// starting line), its plane containing Axis, as one undo step; the
+    /// tool stays un-started.
+    pub(crate) fn apply_unstarted_polygon_slice(&mut self) -> Result<()> {
+        let live = self.session.live.as_ref().ok_or("No active tool")?;
+        let mut run = live.params.clone();
+        let o = &mut run.slice.polygon_slice;
+        o.cuts.push(crate::PlaneCut {
+            start: o.start,
+            end: o.end,
+            up: o.axis_direction(),
+        });
+        let before = self.scene.clone();
+        let mut staged = self.clone();
+        staged.apply_once_and_stay_ready(Some(run))?;
+        if staged.scene == before {
+            return Err("The Start to End line cuts nothing here".into());
+        }
+        *self = staged;
+        Ok(())
+    }
+
     /// Runs the live tool once with its current values as one undo step,
     /// then leaves it as it was (armed, or picked and not started) with the
-    /// result as its new start.
-    fn apply_once_and_stay_ready(&mut self) -> Result<()> {
+    /// result as its new start. `run` is what to run when that isn't the
+    /// values themselves (a Duplicate tool runs as if clicked).
+    fn apply_once_and_stay_ready(&mut self, run: Option<Parameters>) -> Result<()> {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         let (tool, params) = (live.tool, live.params.clone());
+        let run = run.unwrap_or_else(|| params.clone());
         let armed = self.session.armed;
         let mut staged = self.clone();
         staged.session.armed = None;
@@ -187,7 +256,7 @@ impl Editor {
         let before = staged.scene.clone();
         // A Cube whose shape didn't change only stores its values unless
         // the preview is an Apply (`preview_one`).
-        staged.preview(params.clone(), tool.is_primitive())?;
+        staged.preview(run, tool.is_primitive())?;
         let live = staged.session.live.as_ref().ok_or("No active tool")?;
         if staged.scene != before {
             staged.identities.record_before = live.identity_base.clone();
@@ -200,6 +269,9 @@ impl Editor {
                 .to_string();
             staged.record(label, before);
         }
+        // The result is the tool's new start, so its identities must be
+        // the result's own: a Cancel later restores both together.
+        staged.synchronize_identities()?;
         let base = staged.scene.clone();
         let current = staged.identities.current.clone();
         let live = staged.session.live.as_mut().ok_or("No active tool")?;

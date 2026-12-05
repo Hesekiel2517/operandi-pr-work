@@ -30,7 +30,12 @@ on the left. Every tool page in this guide lists its rows.
   The Cube, Sphere and Cylinder each start from the size and position
   they finished with last time, so **Apply** makes the same one in the
   same spot; **Reset Tool Attributes** puts back the starting size at the
-  origin. Once you have started the tool, **Apply** turns grey.
+  origin. The copy tools (Mirror, Clone, Array, Radial Array, Scatter
+  Clone, Radial Sweep) make their copies once and stay ready, so
+  **Apply** again makes a second set; click in the view when you want to
+  adjust the copies live. Polygon Slice cuts once along its **Start** to
+  **End** line, which starts as the last cut you made. Once you have
+  started the tool, **Apply** turns grey.
 - Notes under the rows on how to use the tool.
 
 Rows in grey aren't available right now; rest the pointer on one to see
