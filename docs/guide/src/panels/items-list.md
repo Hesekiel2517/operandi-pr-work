@@ -65,11 +65,14 @@ locators, groups) as a tree, with children under their parents. It is the
   leave the view and its row is no longer marked. Selecting one of the
   step's falloffs keeps it.
 - **Stack Helpers**: when a mesh's steps use
-  [selections](mesh-stack-selections.md), a **Stack Helpers** row follows
+  [selections](mesh-stack-selections.md) or
+  [falloffs](mesh-stack-falloffs.md), a **Stack Helpers** row follows
   its steps, closed at first. Open it to see each selection those steps
   use, listed once. Click one to select the mesh and bring up that
   selection's tab in **Properties**. A selection that steps on other
-  meshes use too says **shared**.
+  meshes use too says **shared**. Falloffs that only this mesh's steps
+  use are listed there too, after the selections, instead of at the top
+  of the list; click one to select it and see its tab.
 
 Pressing **5** switches to Items mode, where clicks in the 3D view select
 whole items.

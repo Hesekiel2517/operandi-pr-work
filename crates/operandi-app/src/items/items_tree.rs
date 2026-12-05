@@ -34,6 +34,9 @@ pub(crate) enum ItemKey {
     /// One selection item under Stack Helpers, by scene, mesh and
     /// selection item id.
     Helper(u64, u64, u64),
+    /// A falloff item only this mesh's stack uses, under its Stack
+    /// Helpers row (MSS-51), by scene, mesh and falloff item id.
+    HelperFalloff(u64, u64, u64),
 }
 
 /// Column indexes.
@@ -658,7 +661,7 @@ impl Operandi {
                 self.rig_row = Some(key);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 if !self.confirm_fields() {
                     return None;
                 }
@@ -858,7 +861,8 @@ impl Operandi {
             | ItemKey::Rig(..)
             | ItemKey::Influence(..)
             | ItemKey::MeshOp(..)
-            | ItemKey::Helper(..) => {}
+            | ItemKey::Helper(..)
+            | ItemKey::HelperFalloff(..) => {}
         }
     }
 
@@ -1030,7 +1034,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::Before(
                 ItemKey::Rig(..)
@@ -1038,7 +1043,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::After(
                 ItemKey::Rig(..)
@@ -1046,7 +1052,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             ) => {
                 return None;
             }
@@ -1312,7 +1319,7 @@ fn listed_ops(item: &operandi_core::Item) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
-fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
+pub(crate) fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
     if item.backdrop.is_some() {
         icons::Icon::Polygon
     } else if item.is_falloff() {
@@ -1439,8 +1446,8 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
             ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
-                ui.label("Pick a selection to see its values in Properties");
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
+                ui.label("Pick a selection or falloff to see its values in Properties");
             }
             ItemKey::NewScene => {}
         }

@@ -13,8 +13,10 @@
 //!
 //! Groups (MSS-80) are listed too, each followed by the items it holds.
 //!
-//! Provisional (MSS-Q09): falloff items stay ordinary items in the list,
-//! even when only one mesh's stack uses them.
+//! Falloff items only this mesh's stack uses (directly or through
+//! falloff groups) are listed after the selections and leave the top of
+//! the list (MSS-51, `Scene::stack_owned_falloffs`); a click selects the
+//! falloff item itself, so its tab shows. Shared ones stay top-level.
 use crate::items_tree::ItemKey;
 use crate::tree_list::{Selected, TreeRow};
 use crate::*;
@@ -61,6 +63,23 @@ pub(crate) fn mesh_helpers(
     out
 }
 
+/// The falloff items listed under mesh `item`'s Stack Helpers row; skips
+/// the scene-wide count when no op of the mesh has a falloff.
+pub(crate) fn helper_falloffs(
+    scene: &operandi_core::Scene,
+    item: &operandi_core::Item,
+) -> Vec<u64> {
+    let uses_falloffs = item
+        .mesh_stack
+        .as_ref()
+        .is_some_and(|s| s.ops.iter().any(|o| !o.falloffs.is_empty()));
+    if uses_falloffs {
+        scene.stack_helper_falloffs(item.id)
+    } else {
+        Vec::new()
+    }
+}
+
 /// Adds `id` (first used at `at`) and, for a group, its rows.
 fn walk(
     scene: &operandi_core::Scene,
@@ -96,7 +115,8 @@ impl Operandi {
         rows: &mut Vec<TreeRow<ItemKey>>,
     ) {
         let helpers = mesh_helpers(&self.editor.scene, item);
-        if helpers.is_empty() {
+        let falloffs = helper_falloffs(&self.editor.scene, item);
+        if helpers.is_empty() && falloffs.is_empty() {
             return;
         }
         let key = ItemKey::Helpers(scene, item.id);
@@ -107,8 +127,9 @@ impl Operandi {
         row.style.dimmed = true;
         row.fixed = true;
         row.tip = Some(format!(
-            "The selections this mesh's operations use ({})",
-            helpers.len()
+            "The selections ({}) and falloffs ({}) this mesh's operations use",
+            helpers.len(),
+            falloffs.len()
         ));
         rows.push(row);
         if !open {
@@ -156,6 +177,35 @@ impl Operandi {
             });
             rows.push(row);
         }
+        self.helper_falloff_rows(scene, item.id, depth + 1, &falloffs, rows);
+    }
+
+    /// The falloff rows under an open Stack Helpers row (MSS-51).
+    fn helper_falloff_rows(
+        &self,
+        scene: u64,
+        mesh: u64,
+        depth: usize,
+        falloffs: &[u64],
+        rows: &mut Vec<TreeRow<ItemKey>>,
+    ) {
+        let scene_data = &self.editor.scene;
+        for &id in falloffs {
+            let Some(falloff) = scene_data.item(id) else {
+                continue;
+            };
+            let key = ItemKey::HelperFalloff(scene, mesh, id);
+            let mut row = TreeRow::new(key, depth, falloff.name.clone(), 3);
+            row.icon = tree_list::RowIcon::Icon(crate::items_tree::item_type_icon(falloff));
+            row.selected = if scene_data.selection.item == Some(id) {
+                Selected::Primary
+            } else {
+                Selected::No
+            };
+            row.fixed = true;
+            row.tip = Some("A falloff only this mesh uses: its values show in Properties".into());
+            rows.push(row);
+        }
     }
 
     /// Opens or closes mesh `mesh`'s Stack Helpers row.
@@ -172,6 +222,12 @@ impl Operandi {
         let (mesh, helper) = match key {
             ItemKey::Helpers(_, mesh) => (mesh, None),
             ItemKey::Helper(_, mesh, id) => (mesh, Some(id)),
+            // MSS-51: selects the falloff item, so its tab shows.
+            ItemKey::HelperFalloff(_, _, id) => {
+                self.run(Command::SelectItem(Some(id)));
+                self.rig_row = Some(key);
+                return;
+            }
             _ => return,
         };
         self.run(Command::SelectItem(Some(mesh)));
