@@ -330,7 +330,7 @@ fn pen_click(rig: &mut Rig, at: Pos2) -> Vec<DVec3> {
     draft.points().to_vec()
 }
 
-/// DT-15 (measured): with Merge on, a click within 5 px of a mesh point
+/// DT-15 / DT-25 (measured): with Merge on, a click within about 25 px of a mesh point
 /// lands exactly on it; off, or farther away, the click lands where it is.
 #[test]
 fn dt15_pen_merge_puts_a_near_click_on_the_mesh_point() {

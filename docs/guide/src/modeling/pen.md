@@ -24,7 +24,7 @@
 | **Position X**, **Y**, **Z** | The current point's position. | where you clicked |
 | **Flip Polygon** | Reverses the new polygons so they face the other way. | Off |
 | **Close** | Joins the last point back to the first (for **Polyline** and walls). | Off |
-| **Merge** | A click on an existing point of the mesh, or within 5 pixels of it, reuses that point: the new polygon shares it instead of adding a copy. | Off |
+| **Merge** | A click on an existing point of the mesh, or within about 25 pixels of it, reuses that point: the new polygon shares it instead of adding a copy. | Off |
 | **Make Quads** | Click a starting edge, then each click adds a quad. **Control**-click ends the strip with a triangle; **Shift**-click starts a new strip. | Off |
 | **Wall Mode** | Turns the clicked path into a wall strip: **Off**, **Both Sides**, **Inner** or **Outer**. Right-drag sets **Offset**. | Off |
 | **Offset**, **Inset**, **Segments** | The wall's distance, inset and rows. Greyed until you choose a **Wall Mode**. | 0 m, 0 m, 10 |
