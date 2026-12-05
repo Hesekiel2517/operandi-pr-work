@@ -25,6 +25,7 @@ const LINES: &[&str] = &[
     "Convert to Vertices",
     "Boundary",
     "Select Between",
+    SYMMETRICAL,
     "Convert to Edges",
     "Convert to Polygons",
     "Lock Selected",
@@ -39,9 +40,14 @@ const LINES: &[&str] = &[
     "vert.center y",
 ];
 
-/// The box in Polygon mode, its top selected, Move on and dragged.
-fn dragged() -> (Operandi, operandi_core::Scene) {
+/// Needs Symmetry on to be lit at all.
+const SYMMETRICAL: &str = "Select Symmetrical";
+
+/// The box in Polygon mode, its top selected, Move on and dragged; with
+/// X Symmetry on when asked.
+fn dragged(symmetry: bool) -> (Operandi, operandi_core::Scene) {
     let mut a = crate::tests::box_app();
+    a.editor.symmetry.axis = symmetry.then_some(0);
     a.run(Command::Mode(Mode::Polygon));
     let mesh = a.editor.scene.active().unwrap().mesh.clone();
     let top = (0..mesh.faces.len())
@@ -60,7 +66,7 @@ fn dragged() -> (Operandi, operandi_core::Scene) {
 #[test]
 fn selection_lines_run_with_a_dragged_tool_and_undo_cleanly() {
     for line in LINES {
-        let (mut a, start) = dragged();
+        let (mut a, start) = dragged(*line == SYMMETRICAL);
         let state = a
             .line_state(line)
             .unwrap_or_else(|| panic!("{line} isn't a command"));

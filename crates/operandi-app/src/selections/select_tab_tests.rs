@@ -394,8 +394,8 @@ fn next_and_previous_loop_rows_step_a_band() {
 }
 
 /// UIC-223: the rows grey from their commands' answers, not UI logic.
-/// UIC-307: a live tool greys none of them but Select Symmetrical, which
-/// also needs Symmetry.
+/// UIC-307: a live tool greys none of them. Select Symmetrical needs
+/// Symmetry on.
 #[test]
 fn rows_grey_from_their_commands() {
     let mut a = box_app();
@@ -412,8 +412,7 @@ fn rows_grey_from_their_commands() {
     // UIC-307 (replaces Jason 2026-11-21, when Lock and Hide waited for
     // Drop and tools other than the transforms greyed every row): with any
     // tool on, the selection operations, Lock and Hide stay lit; the tool
-    // settles and comes back around the ones it can't follow. Only Select
-    // Symmetrical still waits for Drop.
+    // settles and comes back around the ones it can't follow.
     a.editor.scene.selection.mode = operandi_core::Mode::Polygon;
     a.editor.scene.selection.faces = vec![0];
     for tool in [Tool::Move, Tool::Bevel] {
@@ -426,18 +425,11 @@ fn rows_grey_from_their_commands() {
             "Select Less",
             "Hide Selected",
             "Lock Selected",
+            "Select Symmetrical",
         ] {
             let state = a.line_state(line).unwrap();
             assert_eq!(state.unavailable, None, "{line} with {tool:?}");
         }
-        assert_eq!(
-            a.line_state("Select Symmetrical")
-                .unwrap()
-                .unavailable
-                .as_deref(),
-            Some(crate::unavailable::TOOL_ACTIVE),
-            "{tool:?}"
-        );
         a.run(Command::Drop);
     }
 }
