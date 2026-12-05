@@ -813,22 +813,33 @@ pub fn same_chord(a: &str, b: &str) -> bool {
 
 /// Every key saved at `path`: the rows' chords (as `load_bindings`) and
 /// the extra keys. A version 1 file had no extra keys: the factory's.
+/// A version 2 file is a diff on the factory keys plus the key maps in
+/// the Key Maps folder beside it (G9, key_map_files.rs).
 pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
-    use crate::input_devices::keymap_file;
-    let bytes = std::fs::read(path).ok();
-    if let Some(keys) = bytes.as_deref().and_then(keymap_file::parse) {
-        return keys;
+    use crate::input_devices::{key_map_files, keymap_file};
+    let Some(bytes) = std::fs::read(path).ok() else {
+        // No map of the user's own yet: the factory and Key Maps folder.
+        return key_map_files::base_beside(path);
+    };
+    if let Some(file) = keymap_file::read(&bytes) {
+        return keymap_file::apply_onto(key_map_files::base_beside(path), &file);
     }
+    let bytes = Some(bytes);
     keymap_file::Keys {
         actions: migrate_version_1(bytes),
         extras: crate::input_devices::keymap::default_extra_keys(),
     }
 }
 
-/// `keys` as input-map.json's bytes: only what differs from the factory
-/// keys (keymap_file.rs). Other areas save maps through this.
-pub fn keymap_json(keys: &crate::input_devices::keymap_file::Keys) -> Result<Vec<u8>, String> {
-    crate::input_devices::keymap_file::to_json(keys)
+/// `keys` as the bytes of the input map file at `path`: only what differs
+/// from the factory keys and the Key Maps folder beside it
+/// (keymap_file.rs, key_map_files.rs). Other areas save maps through this.
+pub fn keymap_json(
+    path: &std::path::Path,
+    keys: &crate::input_devices::keymap_file::Keys,
+) -> Result<Vec<u8>, String> {
+    use crate::input_devices::{key_map_files, keymap_file};
+    keymap_file::to_json_from(&key_map_files::base_beside(path), keys)
 }
 
 /// A version 1 file's whole map (`bytes`, if any), with the keys added

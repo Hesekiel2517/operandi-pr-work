@@ -14,6 +14,9 @@ pub(crate) mod input_map_editor;
 pub(crate) mod input_map_extra_keys;
 #[cfg(test)]
 pub(crate) mod input_map_extra_keys_tests;
+pub(crate) mod input_map_files;
+#[cfg(test)]
+pub(crate) mod input_map_files_tests;
 pub(crate) mod key_commands;
 #[cfg(test)]
 pub(crate) mod key_commands_tests;

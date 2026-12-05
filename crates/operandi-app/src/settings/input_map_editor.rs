@@ -475,6 +475,7 @@ impl Operandi {
                         );
                     });
                 });
+            self.input_map_file_buttons(ui);
             close |=
                 self.input_map_buttons(ui, &defaults, &problems, other_problems, was_recording);
             ui.label(&self.status);
@@ -591,11 +592,15 @@ impl Operandi {
                     || self.input_map_ui.extra_keys_draft != default_extras;
                 if ui
                     .gated(crate::unavailable::unless(changed, "Every shortcut is already the default"), egui::Button::new("Reset All to Defaults"))
-                    .on_hover_text("Puts every global shortcut and extra key back to the factory map. Layouts' own keys stay. Nothing is saved until Save Input Map.")
+                    .on_hover_text("Puts every global shortcut and extra key back to the factory map, plus the key maps in the Key Maps folder. Layouts' own keys stay. Nothing is saved until Save Input Map.")
                     .clicked()
                 {
-                    self.input_map_ui.bindings_draft = defaults.clone();
-                    self.input_map_ui.extra_keys_draft = default_extras;
+                    // G9: the factory keys plus the Key Maps folder.
+                    let base = crate::input_devices::key_map_files::base_beside(
+                        &self.environment.paths().input_map(),
+                    );
+                    self.input_map_ui.bindings_draft = base.actions;
+                    self.input_map_ui.extra_keys_draft = base.extras;
                     self.input_map_ui.clash = None;
                     self.input_map_ui.adding = None;
                     self.status = "All shortcuts reset to defaults (not saved yet)".into();

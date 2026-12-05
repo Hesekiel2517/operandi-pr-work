@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap ; template: concept ; since: 0.1.0 -->
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
@@ -84,6 +84,34 @@ of yours: then yours keeps it and the new one starts without a key.
 
 A layout can have keys of its own, which work only in that layout. Pick
 **This layout** under **Keys for**. Extra keys are always global.
+
+## Share your keys
+
+**Export Key Map…** saves the keys you changed, added or took away to a
+file. Give it to a friend, or keep it for a new computer.
+
+**Import Key Map…** lays a key map file over your keys. Where one of its
+keys clashes with one of yours, the file's key wins and yours starts
+without a key. The status line says how many keys changed. Nothing is
+kept until you click **Save Input Map**; **Cancel** throws the import
+away.
+
+Key map files hold the global keys only. A layout's own keys travel with
+the layout.
+
+### Key maps that load at every start
+
+Click **Key Maps Folder** to open the folder. Every key map file you put
+there loads each time Operandi starts, in name order, on top of the
+factory keys. Your own changes in the Input Map sit on top of those. Take
+a file out of the folder and its keys go at the next start.
+
+**Reset All to Defaults** goes back to the factory keys plus the files in
+that folder.
+
+Scripts can export and import with **operandi.key.exportMap** and
+**operandi.key.importMap**. With the Input Map closed, an import is saved
+straight away.
 
 ## Related
 

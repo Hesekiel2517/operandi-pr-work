@@ -11,6 +11,9 @@ pub(crate) mod input_focus_tests;
 #[cfg(test)]
 pub(crate) mod items_list_keys_tests;
 pub(crate) mod key_dispatch;
+pub(crate) mod key_map_files;
+#[cfg(test)]
+pub(crate) mod key_map_files_tests;
 pub(crate) mod key_toggles;
 #[cfg(test)]
 pub(crate) mod key_toggles_tests;
