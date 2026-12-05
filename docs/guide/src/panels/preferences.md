@@ -83,7 +83,10 @@ selection looks in the views:
   how much of the selected points, edges and polygon outlines shows where
   a surface hides them, so you can see what is selected without turning
   the view. It starts at 50%; 0% hides them, 100% draws them as strongly
-  as in front. It doesn't make the meshes themselves see-through.
+  as in front. It doesn't make the meshes themselves see-through. A very
+  large selection on one mesh (over four million edges of selected
+  polygons) shows only where it is in sight: hidden, that many lines
+  would be a flat tint, and drawing them slows the view a great deal.
 
 Each view can also turn the fill off on its own with **Show Selected
 Filling** in Viewport Properties.
