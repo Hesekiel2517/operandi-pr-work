@@ -169,3 +169,16 @@ fn radial_align_handle_positions_are_stored_and_greyed() {
     let a = live(Tool::Jitter, Mode::Vertex);
     assert_eq!(row(&a, "radial_center0"), None);
 }
+
+#[test]
+fn negative_scale_greys_with_scale_off() {
+    // Jason 2026-12-05: a switched-off part's rows grey (UIC-117), as the
+    // reference hides them.
+    let mut a = live(Tool::Transform, Mode::Vertex);
+    assert_eq!(row(&a, "negative_scale"), Some(None));
+    toggle(&mut a, "transform_scale");
+    assert_eq!(
+        row(&a, "negative_scale"),
+        Some(Some("Turn on Scale first".into()))
+    );
+}
