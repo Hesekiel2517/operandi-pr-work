@@ -9052,9 +9052,11 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   selection ops) has islands touching only at a corner, a whole closed
   part, or a pinched outline used to fail and pass its input through.
   It now bevels each edge-connected region as a group, and a region it
-  still can't group polygon by polygon [provisional]. Unmeasured: what
-  the reference does with corner-touching islands (one shared new point,
-  as Extrude's PE-N-03, or one each).
+  still can't group polygon by polygon [provisional]. Corner-touching
+  islands are answered (PB-CT-01..06, 2026-12-05): never grouped, never
+  refused; each bevels on its own, the shared corner point stays and
+  each cap gets its own corner. The Polygon Bevel tool now does the same
+  (it used to refuse them with Group Polygons on).
 - **MOQ-32 Bridge op with no Selection, provisional.** TYPE-IDS "Bridge".
   A Bridge op whose Selection picks nothing in particular bridges the
   mesh's border edges, so two loose open pieces join. Unclear: what the
