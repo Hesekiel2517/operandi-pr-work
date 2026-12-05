@@ -231,3 +231,35 @@ fn properties_panel_edits_run_with_a_dragged_tool_on() {
         assert!(e.scene.item(mesh).unwrap().transform != moved, "{name}");
     }
 }
+
+#[test]
+fn zz_probe() {
+    let (base, [camera, light, _backdrop, environment], start) = panel_fixture();
+    let mesh = base.scene.selection.item.unwrap();
+    let mut smoothing = base.scene.smoothing.clone();
+    smoothing.amount += 10.;
+    let mut sub = base.scene.item(mesh).unwrap().subdivision.clone().unwrap_or_default();
+    sub.subdivision_level += 1;
+    let mut t = base.scene.item(camera).unwrap().transform.clone();
+    t.translation.x += 1.;
+    let mut tm = base.scene.item(mesh).unwrap().transform.clone();
+    tm.translation.y += 5.;
+    let commands = [
+        ("reset", Command::ResetTransform { items: vec![mesh], part: camera_props::TransformReset::Position }),
+        ("freeze transform", Command::FreezeTransform { items: vec![mesh], part: camera_props::TransformReset::All }),
+        ("freeze", Command::Freeze(Default::default())),
+        ("common", Command::Visibility(mesh)),
+        ("render camera 2", Command::SetRenderCamera(camera)),
+    ];
+    for (name, command) in commands {
+        let mut e = base.clone();
+        let r = e.dispatch(command);
+        eprintln!(
+            "PROBE {name}: {:?} tool {:?} delta {:?} undo +{}",
+            r.err(),
+            tool(&e),
+            e.session.live.as_ref().map(|l| l.params.delta),
+            e.history.undo.len() as i64 - start as i64
+        );
+    }
+}

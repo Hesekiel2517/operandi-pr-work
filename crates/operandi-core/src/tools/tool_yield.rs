@@ -8,7 +8,7 @@
 //! scene and history as they were and reports the command's own refusal.
 use crate::{ActiveTask, Command, Editor, Result};
 
-/// The refusals `require_idle` gives. Only these turn into a settle-and-run;
+/// The refusals `require_idle` and the surface commands' own guard give. Only these turn into a settle-and-run;
 /// a command's other refusals (no selection, wrong mode) stand.
 pub(crate) fn idle_refusal(message: &str) -> bool {
     matches!(
@@ -16,8 +16,13 @@ pub(crate) fn idle_refusal(message: &str) -> bool {
         "Drop or Cancel the active tool first"
             | "Drop or Cancel Bridge first"
             | "Drop or Cancel Polygon Reduction first"
-    )
+    ) || message.starts_with(TASK_REFUSAL)
 }
+
+/// How the refusals of the subdivision, smoothing, Freeze and Flip
+/// commands start (`Editor::subdivision_ready`, flip.rs, flip_it.rs): they
+/// name what was asked for after it.
+const TASK_REFUSAL: &str = "Drop or Cancel the active task before ";
 
 impl Editor {
     /// What starts the open task again after an outside command, or `None`
