@@ -32,7 +32,15 @@ Last comes **(Add Selection)**.
   row's own) makes the selection pick in another kind, **Polygons**,
   **Edges** or **Points**, and hands the result over in the step's kind,
   by the rules below: say, a **Select by Index** of edges that feeds a
-  polygon step. **Remove Selection** takes the row out. Below, **Selection** holds the selection's own values.
+  polygon step. **Tight Conversion** (the row's own too, off at first)
+  changes how picked polygons become edges or points, whether through
+  **Convert From** or because the selection picks polygons for an edge
+  or point step (as **Select by Previous Operation** does). With it on,
+  only what lies inside the picked polygons counts: the edges two picked
+  polygons share, and the points whose edges are all such edges, never
+  the outline or the mesh's open border. Say, the side polygons of a
+  Polygon Bevel feeding a Loop Slice: with it on, only the edges running
+  across the sides are sliced, not the rims. **Remove Selection** takes the row out. Below, **Selection** holds the selection's own values.
 - The step's own tab lists its selections; click one to bring its tab
   up, or use **Add Selection…**.
 
@@ -125,10 +133,11 @@ Positions and sizes are in the mesh's own space.
 | **Select by Falloff** | Elements where the step's own falloff is at least **Threshold**, measured at each element's centre (a polygon's middle, an edge's midpoint, a point itself). The step copies the active falloff from the **Falloff** menu when you add it; **Use Active Falloff** and **Clear Falloff** change it. With no falloff it picks nothing. | 50% |
 | **Select Conditional Loop** | Grows each edge selected by the steps before it into an edge loop, both ways (or one way with **Loop Both Directions** off; **Start Direction** picks which). **Loop Method** **Middle** goes straight through points with four edges only; **Angle** and **Dot Product** take the straightest edge anywhere. The loop stops at a border, back where it started, after **Max Loop Count** edges each way (0 is no limit), or at a stop rule: where **Selection Count** selected edges meet (**Stop At Selection**), before a turn of 90° or more (**Sharp Angles**), before an edge of the same polygon (**Shared Polygon**), or where edges of a selection set (**Set Name**) or a UV seam map (**Cut Map Name**) meet. With nothing selected before it, it picks nothing. | Angle, both ways |
 
-A rule picks in its own kind and hands it over in the step's kind. An
-edge is picked when one of its polygons is, a polygon when one of its
-edges is, and a point when it lies on a picked polygon or edge. Picked
-points hand over the edges and polygons whose points are all picked.
+A rule picks in its own kind and hands it over in the step's kind.
+Going down, every edge and point of a picked polygon counts, and both
+ends of a picked edge. Going up, only whole things count: an edge whose
+two points are picked, and a polygon whose points, or edges, are all
+picked.
 **Select by Previous Operation** and **Select by Selection Set** work the
 same way. When a stack has more than one step of a kind, the stack and
 the **Source Item** list number them from the bottom (**Polygon Bevel**,

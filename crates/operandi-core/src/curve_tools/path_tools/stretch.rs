@@ -1,27 +1,28 @@
-//! Start, End and Slide for the path tools (EC-21): only a stretch of the
-//! path is used. Start and End are fractions of the path's **length**
-//! (0 = its first point, 1 = its last) and Slide moves both along it.
+//! Start, End and Slide for the path tools (EC-21, spec v1.1): only a
+//! piece of the path is used, measured along its length (0 = its first
+//! point, 1 = its last).
 //!
-//! Provisional reading (docs/SPECIFICATION_QUESTIONS.md, EC-Q6), matching
-//! Curve Slice's Start / End / Slide (MOQ-64): the stretch runs from
-//! Start + Slide to End + Slide, each held to 0..1, so sliding past an end
-//! shortens it rather than wrapping round, closed paths included. A
-//! stretch of a closed path is an open run: it doesn't join back to its
-//! start. The Steps fill the stretch as they would fill the whole path.
-//! The full stretch (0, 1, 0) gives exactly the path as before.
+//! - Start and End are held to 0..1 when used (the fields keep whatever
+//!   was typed) and Start past End acts as if they were swapped.
+//! - The piece is Start + Slide .. End + Slide. On an open path whatever
+//!   goes past an end is cut off, so the piece gets shorter and the steps
+//!   squeeze into what is left; Slide 100 % puts every section on the end
+//!   point. On a closed path Slide wraps round the loop and the piece may
+//!   cross the seam.
+//! - Steps are spaced evenly by length inside a piece. A piece of a closed
+//!   path is an open run (both ends on, EC-23); the whole loop stays a
+//!   loop.
+//!
+//! The whole path with no Slide gives exactly the path as before.
 use super::{Section, by_length, unit_or};
 use crate::Result;
 use crate::curves::CurveKind;
 use glam::DVec3;
 
-/// Below this (as a fraction of the path's length) the stretch has no
-/// length to follow: well under one of 10 000 steps.
-const NO_STRETCH: f64 = 1e-9;
-
 /// The stretch of the path the tool follows (EC-21).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PathStretch {
-    /// Fraction of the path's length where the stretch starts.
+    /// Fraction of the path's length where the piece starts.
     pub start: f64,
     /// Fraction of the path's length where it ends.
     pub end: f64,
@@ -38,93 +39,149 @@ impl Default for PathStretch {
         }
     }
 }
-impl PathStretch {
-    /// The stretch as (from, to) length fractions, or `None` for the
-    /// whole path. An error when the values aren't numbers or leave
-    /// nothing of the path.
-    pub fn limits(&self) -> Result<Option<(f64, f64)>> {
-        if !(self.start.is_finite() && self.end.is_finite() && self.slide.is_finite()) {
-            return Err("Start, End and Slide must be numbers".into());
+
+/// The part of the path a [`PathStretch`] uses, as length fractions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Piece {
+    /// The whole path, as before.
+    Whole,
+    /// An open run from `from` to `to` (`from <= to`). On a closed path
+    /// `to` may pass 1: the run carries on across the seam.
+    Part { from: f64, to: f64 },
+    /// The whole of a closed path, starting `from` round it (0 < from < 1).
+    Loop { from: f64 },
+}
+impl Piece {
+    /// The run's two ends; the whole path counts as 0..1.
+    pub fn ends(self) -> (f64, f64) {
+        match self {
+            Piece::Whole => (0., 1.),
+            Piece::Part { from, to } => (from, to),
+            Piece::Loop { from } => (from, from + 1.),
         }
-        let a = (self.start + self.slide).clamp(0., 1.);
-        let b = (self.end + self.slide).clamp(0., 1.);
-        if b - a < NO_STRETCH {
-            return Err(
-                "Start, End and Slide leave none of the path: End must be past Start".into(),
-            );
-        }
-        Ok((a > 0. || b < 1.).then_some((a, b)))
     }
 }
 
-/// The curve parameters of a smooth path's sections in the stretch
-/// (`a`, `b`): `fractions` (0..1) spread over it evenly by length with
-/// By Length, else evenly by parameter between its ends.
+impl PathStretch {
+    /// The piece of an open or `closed` path these values use. An error
+    /// only when a value isn't a number.
+    pub fn piece(&self, closed: bool) -> Result<Piece> {
+        if !(self.start.is_finite() && self.end.is_finite() && self.slide.is_finite()) {
+            return Err("Start, End and Slide must be numbers".into());
+        }
+        let (s, e) = (self.start.clamp(0., 1.), self.end.clamp(0., 1.));
+        let (s, e) = (s.min(e), s.max(e));
+        if closed {
+            let from = (s + self.slide).rem_euclid(1.);
+            return Ok(if e - s < 1. {
+                Piece::Part {
+                    from,
+                    to: from + (e - s),
+                }
+            } else if from == 0. {
+                Piece::Whole
+            } else {
+                Piece::Loop { from }
+            });
+        }
+        let from = (s + self.slide).clamp(0., 1.);
+        let to = (e + self.slide).clamp(0., 1.);
+        Ok(if from == 0. && to == 1. {
+            Piece::Whole
+        } else {
+            Piece::Part { from, to }
+        })
+    }
+}
+
+/// Curve parameters for length fractions `fractions`; on a closed path a
+/// fraction past 1 goes on round the loop (its parameter passes the last
+/// span, which the sections wrap).
+fn length_params(
+    points: &[DVec3],
+    kind: CurveKind,
+    closed: bool,
+    spans: usize,
+    fractions: &[f64],
+) -> Vec<f64> {
+    let laps: Vec<f64> = fractions
+        .iter()
+        .map(|&f| if closed && f > 1. { f.floor() } else { 0. })
+        .collect();
+    let inside: Vec<f64> = fractions.iter().zip(&laps).map(|(f, l)| f - l).collect();
+    by_length(points, kind, closed, spans, &inside)
+        .into_iter()
+        .zip(laps)
+        .map(|(u, l)| u + l * spans as f64)
+        .collect()
+}
+
+/// The curve parameters of a smooth path's sections in the run `from` ..
+/// `to`: `fractions` (0..1) spread over it evenly by length.
 pub(super) fn params(
     points: &[DVec3],
     kind: CurveKind,
     closed: bool,
     spans: usize,
-    even_length: bool,
-    (a, b): (f64, f64),
+    (from, to): (f64, f64),
     fractions: &[f64],
 ) -> Vec<f64> {
-    if even_length {
-        let wanted: Vec<f64> = fractions.iter().map(|f| a + f * (b - a)).collect();
-        return by_length(points, kind, closed, spans, &wanted);
-    }
-    let (ua, ub) = ends(points, kind, closed, spans, (a, b));
-    fractions.iter().map(|f| ua + f * (ub - ua)).collect()
+    let wanted: Vec<f64> = fractions.iter().map(|f| from + f * (to - from)).collect();
+    length_params(points, kind, closed, spans, &wanted)
 }
 
-/// Automatic Steps in the stretch: the stretch's ends plus every
-/// automatic step strictly between them.
+/// Automatic Steps in the run `from` .. `to`: its ends plus every
+/// automatic step (`steps`, curve parameters over one lap) strictly
+/// between them.
 pub(super) fn automatic(
     points: &[DVec3],
     kind: CurveKind,
     closed: bool,
     spans: usize,
-    stretch: (f64, f64),
+    (from, to): (f64, f64),
     steps: &[f64],
 ) -> Vec<f64> {
-    let (ua, ub) = ends(points, kind, closed, spans, stretch);
+    let ends = length_params(points, kind, closed, spans, &[from, to]);
+    let (ua, ub) = (ends[0], ends[1]);
+    let lap = spans as f64;
     let mut out = vec![ua];
-    out.extend(steps.iter().copied().filter(|&u| u > ua && u < ub));
+    // A closed path's run may cross the seam into a second lap.
+    out.extend(
+        steps
+            .iter()
+            .copied()
+            .chain(steps.iter().map(|u| u + lap))
+            .filter(|&u| u > ua && u < ub),
+    );
+    out.dedup();
     out.push(ub);
     out
 }
 
-/// The curve parameters at the stretch's two ends.
-fn ends(
-    points: &[DVec3],
-    kind: CurveKind,
-    closed: bool,
-    spans: usize,
-    (a, b): (f64, f64),
-) -> (f64, f64) {
-    let u = by_length(points, kind, closed, spans, &[a, b]);
-    (u[0], u[1])
-}
-
-/// Pen sections in the stretch: one where it starts, one on each point
-/// strictly inside it and one where it ends. The ends face along their
-/// segment; a point inside faces the average of its two (CX-22).
+/// Pen sections in the run `from` .. `to`: one where it starts, one on
+/// each point strictly inside it and one where it ends. The ends face
+/// along their segment; a point inside faces the average of its two
+/// (CX-22). A closed path's run may go on across the seam.
 pub(super) fn pen_sections(
     points: &[DVec3],
     closed: bool,
-    (a, b): (f64, f64),
+    (from, to): (f64, f64),
 ) -> Result<Vec<Section>> {
-    // The polyline's corners in order, the first again at the end when
-    // closed, and the length run up to each.
+    // The polyline's corners in order: twice round a closed path (a run
+    // may cross the seam), and the length run up to each.
     let mut run: Vec<DVec3> = points.to_vec();
-    if closed && let Some(&first) = points.first() {
-        run.push(first);
+    if closed {
+        run.extend_from_slice(points);
+        if let Some(&first) = points.first() {
+            run.push(first);
+        }
     }
     let mut lengths = vec![0.];
     for w in run.windows(2) {
         lengths.push(lengths.last().copied().unwrap_or(0.) + w[0].distance(w[1]));
     }
-    let total = lengths.last().copied().unwrap_or(0.);
+    let laps = if closed { 2. } else { 1. };
+    let total = lengths.last().copied().unwrap_or(0.) / laps;
     if run.len() < 2 || !total.is_finite() || total <= 0. {
         return Err("The path has no length".into());
     }
@@ -147,8 +204,8 @@ pub(super) fn pen_sections(
             tangent: seg(i),
         }
     };
-    let (la, lb) = (a * total, b * total);
-    let gap = NO_STRETCH * total;
+    let (la, lb) = (from * total, to * total);
+    let gap = SAME_PLACE * total;
     let mut out = vec![at(la)];
     for i in 1..segments {
         if lengths[i] > la + gap && lengths[i] < lb - gap {
@@ -161,3 +218,8 @@ pub(super) fn pen_sections(
     out.push(at(lb));
     Ok(out)
 }
+
+/// A point this close to a piece's end (as a fraction of the path's
+/// length) is the end itself, not a point inside: well under one of
+/// 10 000 steps.
+const SAME_PLACE: f64 = 1e-9;
