@@ -260,7 +260,6 @@ fn pct(
 pub(crate) enum Row {
     SculptMode,
     MoveMode,
-    MoveBackFaces,
     InvertedFlatten,
     OffsetMode,
     OffsetDistance,
@@ -310,14 +309,7 @@ pub(crate) fn toolbox_rows(brush: SculptBrush) -> (Vec<Row>, Vec<Row>) {
         // SPM-25..30: no offset-mode, smoothing-mode, density or stroke
         // rows (Move doesn't lay dabs).
         SculptBrush::Move => (
-            vec![
-                SculptMode,
-                MoveMode,
-                MoveBackFaces,
-                OffsetAmount,
-                SmoothAmount,
-                RigidUvs,
-            ],
+            vec![SculptMode, MoveMode, OffsetAmount, SmoothAmount, RigidUvs],
             vec![],
         ),
         SculptBrush::Fold => (
@@ -504,13 +496,6 @@ fn row_field(
             |p, m| p.move_mode = m,
         )
         .tip("Normal: points follow the pointer. Slide: they keep to the surface"),
-        Row::MoveBackFaces => tf::check(
-            "sculpt_move_back_faces",
-            "Move Back Faces",
-            |p: &BrushSettings| p.move_back_faces,
-            |p, on| p.move_back_faces = on,
-        )
-        .tip("Also grab the points facing away inside the brush, so the far side moves too"),
         Row::InvertedFlatten => tf::check(
             "sculpt_inverted_flatten",
             "Inverted Flatten",

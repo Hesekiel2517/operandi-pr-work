@@ -524,10 +524,6 @@ pub struct BrushSettings {
     pub inverted_flatten: bool,
     /// Move's Move Mode (SCT-49).
     pub move_mode: MoveMode,
-    /// Move Back Faces (#38, Jason 2026-11-26): Move also grabs the points
-    /// facing away inside the tip, so the far side comes along. Off by
-    /// default (today's behaviour) until the reference is checked (SCQ-11).
-    pub move_back_faces: bool,
     pub sculpt_mode: SculptMode,
     pub curve_constraint: CurveConstraint,
     /// Vertex Map Tools' Normalize Weights (VMT-11).
@@ -543,7 +539,6 @@ impl Default for BrushSettings {
             level: 0.1,
             inverted_flatten: false,
             move_mode: MoveMode::Normal,
-            move_back_faces: false,
             offset_mode: OffsetMode::Adaptive,
             offset_distance: 0.1,
             offset_amount: 0.3,
@@ -1079,8 +1074,21 @@ struct Touch {
     /// push along the original surface, so points don't slide sideways
     /// as a bulge grows).
     base_normal: DVec3,
-    /// Distance from the centre across the view, 0..1 of the radius.
+    /// Distance from the centre (as the dab's `Reach` measures it), 0..1
+    /// of the radius.
     t: f64,
+}
+
+/// Which points a dab reaches and how their distance from the centre is
+/// measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// Points facing the viewer, by their distance across the view (screen
+    /// space at the centre's depth): every dab brush (SC-30, SC-32).
+    FacingAcrossView,
+    /// Every point in the tip, front or back, by its 3-D distance from the
+    /// centre (SMB-01, SMB-02): Move's grab.
+    AllBySpace,
 }
 
 /// The points of one mesh a finished stroke moved, in the mesh's own
@@ -1499,15 +1507,13 @@ impl Target {
     }
 
     /// The points a dab reaches (SC-30, SC-32): within the world radius of
-    /// the centre, not frozen, and (with `front_only`) facing the viewer;
-    /// weighted by their distance from the centre across the view (screen
-    /// space at the centre's depth) and the falloff. Move with Move Back
-    /// Faces on grabs the hidden side too (#38, SCQ-11).
+    /// the centre, not frozen, and weighted by the falloff and their
+    /// distance from the centre as `reach` says.
     fn touches(
         &mut self,
         dab: &Dab,
         tip: &dyn Fn(f64) -> f64,
-        front_only: bool,
+        reach: Reach,
         scratch: &mut Vec<u32>,
     ) -> Vec<Touch> {
         scratch.clear();
@@ -1527,8 +1533,10 @@ impl Target {
             if d.length_squared() > r * r {
                 continue;
             }
-            let across = d - dab.view * d.dot(dab.view);
-            let t = across.length() / r;
+            let t = match reach {
+                Reach::FacingAcrossView => (d - dab.view * d.dot(dab.view)).length() / r,
+                Reach::AllBySpace => d.length() / r,
+            };
             let mut weight = tip(t);
             if weight <= 0. {
                 continue;
@@ -1545,7 +1553,7 @@ impl Target {
                 self.partner_scratch = found;
             }
             let normal = self.frame_normal(v);
-            if front_only && normal.dot(dab.view) <= 0. {
+            if reach == Reach::FacingAcrossView && normal.dot(dab.view) <= 0. {
                 continue;
             }
             out.push(Touch {
@@ -2158,7 +2166,8 @@ impl Stroke {
         // dab (acting differs from the stroke's brush) keeps the old pass.
         let smooth_sample = acting == SculptBrush::Smooth && self.acting == SculptBrush::Smooth;
         let weight = |t: f64| brush_weight(acting, smooth_sample, &tip, t);
-        let touches = self.targets[i].touches(dab, &weight, true, &mut self.scratch);
+        let touches =
+            self.targets[i].touches(dab, &weight, Reach::FacingAcrossView, &mut self.scratch);
         let touches = self.painted(i, dab, touches, acting.is_vertex_map());
         if touches.is_empty() {
             return;
@@ -2659,11 +2668,18 @@ impl Stroke {
         self.grab_started = true;
         let tip = self.dab_tip(self.setup.settings.tip);
         let symmetry = self.setup.symmetry;
-        let front_only = !(self.acting == SculptBrush::Move && self.setup.settings.move_back_faces);
+        // SMB-01..04 (#38): Move grabs every point in the tip, facing the
+        // viewer or not, weighted by 3-D distance; the reference has no
+        // switch for it. Emboss keeps to the side facing the viewer.
+        let reach = if self.acting == SculptBrush::Move {
+            Reach::AllBySpace
+        } else {
+            Reach::FacingAcrossView
+        };
         for i in 0..self.targets.len() {
             let mut scratch = std::mem::take(&mut self.scratch);
             let weight = |t: f64| tip.weight(t);
-            let touches = self.targets[i].touches(dab, &weight, front_only, &mut scratch);
+            let touches = self.targets[i].touches(dab, &weight, reach, &mut scratch);
             let touches = self.painted(i, dab, touches, false);
             let t = &mut self.targets[i];
             let mut weights: FxHashMap<u32, (f64, f64)> = FxHashMap::default();
@@ -2677,7 +2693,7 @@ impl Stroke {
                     normal: t.mirror_dir(symmetry, dab.normal),
                     ..*dab
                 };
-                for touch in t.touches(&mirrored, &weight, front_only, &mut scratch) {
+                for touch in t.touches(&mirrored, &weight, reach, &mut scratch) {
                     weights.entry(touch.v).or_default().1 = touch.weight;
                 }
             }
@@ -3244,10 +3260,9 @@ mod tests {
     }
 
     #[test]
-    fn move_back_faces_grabs_the_hidden_side_too() {
-        // #38: with Move Back Faces on, a Move tip drags the far side with
-        // the near side; seen from below, the grid faces away and moves.
-        // Off (the default), it stays put as before.
+    fn move_grabs_the_hidden_side_too() {
+        // SMB-01 (#38): a Move tip drags the far side with the near side;
+        // seen from below, the grid faces away and still moves.
         let (e, id) = editor_with_grid(20);
         let mid = 10 * 21 + 10;
         let mut scene = e.scene.clone();
@@ -3260,19 +3275,33 @@ mod tests {
         });
         s.grab_to(DVec3::new(0.1, 0., 0.));
         s.flush(&mut scene);
-        assert_eq!(scene.item(id).unwrap().mesh.vertices[mid].x, 0.);
-        let mut scene = e.scene.clone();
-        let mut on = setup(SculptBrush::Move);
-        on.settings.move_back_faces = true;
-        let mut s = Stroke::begin(&scene, &[id], on).unwrap().unwrap();
-        s.dab(Dab {
-            view: -DVec3::Z,
-            ..dab_at(0., 0.)
-        });
-        s.grab_to(DVec3::new(0.1, 0., 0.));
-        s.flush(&mut scene);
         let x = scene.item(id).unwrap().mesh.vertices[mid].x;
         assert!((x - 0.1).abs() < 1e-9, "{x}");
+    }
+
+    #[test]
+    fn move_weighs_points_by_their_3d_distance() {
+        // SMB-02: a point straight behind the brush centre moves less than
+        // one under it, by its 3-D distance, not its distance across the
+        // view.
+        let (e, id) = editor_with_grid(20);
+        let mid = 10 * 21 + 10;
+        let move_mid = |depth: f64| {
+            let mut scene = e.scene.clone();
+            let mut s = Stroke::begin(&scene, &[id], setup(SculptBrush::Move))
+                .unwrap()
+                .unwrap();
+            s.dab(Dab {
+                center: DVec3::new(0., 0., depth),
+                ..dab_at(0., 0.)
+            });
+            s.grab_to(DVec3::new(0.1, 0., depth));
+            s.flush(&mut scene);
+            scene.item(id).unwrap().mesh.vertices[mid].x
+        };
+        let (under, behind) = (move_mid(0.), move_mid(0.1));
+        assert!((under - 0.1).abs() < 1e-9, "{under}");
+        assert!(behind > 0. && behind < under - 1e-3, "{behind} vs {under}");
     }
 
     #[test]
