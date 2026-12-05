@@ -115,6 +115,10 @@ impl Editor {
             );
         } else if self.primitive_not_started() {
             self.apply_unstarted_primitive()?;
+        } else if self.duplicate_not_placed() {
+            self.apply_unplaced_duplicate()?;
+        } else if self.polygon_slice_not_started() {
+            self.apply_unstarted_polygon_slice()?;
         } else if let Some(live) = self.session.live.as_ref() {
             // Legacy internal callers remain idempotent. The GUI disables
             // Apply while interactive, as the approved presentation policy.

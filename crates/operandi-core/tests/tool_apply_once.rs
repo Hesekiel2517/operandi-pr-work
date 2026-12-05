@@ -71,6 +71,12 @@ fn dropping_after_apply_keeps_the_result_and_adds_nothing() {
         e.scene.active().unwrap().mesh,
         applied.active().unwrap().mesh
     );
+    // Cancel keeps it too: there was nothing live to take back.
+    e.dispatch(Command::Activate(Tool::Box)).unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    let twice = polygons(&e);
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(polygons(&e), twice);
 }
 
 #[test]
@@ -179,4 +185,123 @@ fn cancel_keeps_the_place_of_the_last_finished_one() {
     e.dispatch(Command::Activate(Tool::Box)).unwrap();
     let p = &e.session.live.as_ref().unwrap().params;
     assert_eq!((p.position, p.size), (spot, size));
+}
+
+fn cube_editor() -> Editor {
+    let mut e = editor();
+    e.scene.active_mut().unwrap().mesh = // Off the origin, so a Mirror across X makes a second cube.
+        Mesh::box_mesh(DVec3::new(2., 0., 0.), DVec3::ONE, 0).unwrap().into();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    e
+}
+
+/// TPN-09: Apply on a Duplicate-tab tool before its first click makes the
+/// copies once, one undo step, and leaves the tool un-started: nothing is
+/// live, and Apply again makes a second set.
+#[test]
+fn apply_makes_the_copies_once_and_the_tool_stays_unstarted() {
+    for tool in [
+        Tool::Clone,
+        Tool::Array,
+        Tool::RadialArray,
+        Tool::ScatterClone,
+        Tool::Mirror,
+    ] {
+        let mut e = cube_editor();
+        let start = polygons(&e);
+        e.dispatch(Command::Activate(tool)).unwrap();
+        assert!(e.duplicate_not_placed(), "{tool:?}");
+        assert_eq!(polygons(&e), start, "{tool:?}: picked, nothing yet");
+        let steps = e.history.undo.len();
+        e.dispatch(Command::Apply).unwrap();
+        let once = polygons(&e);
+        assert!(once > start, "{tool:?} made nothing");
+        assert_eq!(e.history.undo.len(), steps + 1, "{tool:?}: one step");
+        // Un-started: not placed, and a changed value changes nothing.
+        let live = e.session.live.as_ref().unwrap();
+        assert!(!live.params.duplicate.placed, "{tool:?}");
+        assert!(e.duplicate_not_placed(), "{tool:?}");
+        let applied = e.scene.clone();
+        let mut p = live.params.clone();
+        p.duplicate.clone.count += 3;
+        p.duplicate.array.count[0] += 1;
+        e.dispatch(Command::Preview(p)).unwrap();
+        assert_eq!(e.scene, applied, "{tool:?}: values don't edit the result");
+        // Cancel of the never-clicked tool keeps what Apply made; Undo
+        // then takes that one set back.
+        e.dispatch(Command::Cancel).unwrap();
+        assert_eq!(polygons(&e), once, "{tool:?}");
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(polygons(&e), start, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_second_apply_makes_a_second_set_of_copies() {
+    let mut e = cube_editor();
+    e.dispatch(Command::Activate(Tool::Clone)).unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    let once = polygons(&e);
+    e.dispatch(Command::Apply).unwrap();
+    assert!(polygons(&e) > once);
+    assert_eq!(e.history.undo.len(), 3, "new mesh, then one step per Apply");
+    // Drop of the never-clicked tool keeps both and adds nothing.
+    let applied = e.scene.active().unwrap().mesh.clone();
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(e.scene.active().unwrap().mesh, applied);
+}
+
+/// TPN-08: the path tools and Symmetrize aren't waiting for a first click.
+#[test]
+fn path_tools_have_no_first_click_apply() {
+    for tool in [Tool::CurveClone, Tool::CurveExtrude, Tool::Symmetrize] {
+        let mut e = cube_editor();
+        if e.dispatch(Command::Activate(tool)).is_ok() {
+            assert!(!e.duplicate_not_placed(), "{tool:?}");
+        }
+    }
+}
+
+/// TPN-10: Polygon Slice's Apply before the first drag cuts once along
+/// the panel's line and the tool stays un-started; the next session
+/// starts from the last cut made, so Apply repeats it.
+#[test]
+fn polygon_slice_apply_cuts_once_and_repeats_the_last_line() {
+    let mut e = editor();
+    e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    let start = polygons(&e);
+    e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
+    assert!(e.polygon_slice_not_started());
+    let steps = e.history.undo.len();
+    e.dispatch(Command::Apply).unwrap();
+    let cut = polygons(&e);
+    assert!(cut > start, "the starting line cuts the cube");
+    assert_eq!(e.history.undo.len(), steps + 1);
+    assert!(e.polygon_slice_not_started(), "still un-started");
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(polygons(&e), cut, "Drop adds nothing");
+
+    // A cut drawn somewhere else is where the next session starts.
+    let line = PlaneCut {
+        start: DVec3::new(-1., 0., 0.25),
+        end: DVec3::new(1., 0., 0.25),
+        up: DVec3::Y,
+    };
+    e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.slice.polygon_slice.cuts.push(line);
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
+    let o = &e.session.live.as_ref().unwrap().params.slice.polygon_slice;
+    assert_eq!(
+        (o.start, o.end, o.axis),
+        (line.start, line.end, PlaneSliceAxis::Y)
+    );
+    assert!(o.cuts.is_empty());
+    // The same plane again cuts nothing new: Apply says so, scene kept.
+    let before = e.scene.clone();
+    assert!(e.dispatch(Command::Apply).is_err());
+    assert_eq!(e.scene, before);
 }

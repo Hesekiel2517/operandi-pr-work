@@ -66,3 +66,21 @@ fn a_picked_primitive_applies_once_then_greys_apply_when_drawn() {
         assert_eq!(polygons(&a), 2 * made, "{tool:?}");
     }
 }
+
+/// TPN-09: a copy tool's Apply makes the copies once and stays on, the
+/// tool un-started, so it can be pressed again.
+#[test]
+fn a_copy_tool_applies_once_and_its_apply_stays_on() {
+    let mut a = crate::tests::box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    let start = polygons(&a);
+    a.activate(Tool::Clone);
+    a.run(Command::Apply);
+    let once = polygons(&a);
+    assert!(once > start, "{}", a.status);
+    let live = a.editor.session.live.as_ref().expect("Clone stays picked");
+    assert!(!live.params.duplicate.placed, "un-started");
+    assert!(a.editor.duplicate_not_placed());
+    a.run(Command::Apply);
+    assert!(polygons(&a) > once, "a second set");
+}
