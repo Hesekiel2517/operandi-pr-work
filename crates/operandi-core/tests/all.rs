@@ -730,6 +730,8 @@ mod path_from_curve;
 mod path_slice_cases;
 #[path = "path_slice_tools.rs"]
 mod path_slice_tools;
+#[path = "path_stretch.rs"]
+mod path_stretch;
 #[path = "path_tools.rs"]
 mod path_tools;
 #[path = "pen_clean_spec.rs"]
@@ -1021,6 +1023,8 @@ mod teapot_spec;
 #[cfg(operandi_specs)]
 #[path = "tool_activation_live.rs"]
 mod tool_activation_live;
+#[path = "tool_apply_once.rs"]
+mod tool_apply_once;
 #[path = "tool_card.rs"]
 mod tool_card;
 #[path = "tool_list.rs"]

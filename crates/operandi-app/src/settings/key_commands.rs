@@ -198,7 +198,7 @@ impl Operandi {
         }
         let path = self.environment.paths().input_map();
         let temp = path.with_extension("json.tmp");
-        keymap_file::to_json(&keys).and_then(|bytes| {
+        input::keymap_json(&path, &keys).and_then(|bytes| {
             std::fs::write(&temp, bytes)
                 .and_then(|()| std::fs::rename(&temp, &path))
                 .map_err(|e| e.to_string())

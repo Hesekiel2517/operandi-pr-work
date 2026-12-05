@@ -2572,8 +2572,15 @@ fn extra_edge_crossings(facts: &Strips, build: &mut Build) -> Result<()> {
             .map(|&s| crossing(p(v), p(s), &line).map(|(seg, u, t)| (s, seg, u, t)))
             .collect();
         let Some(mut hits) = hits else {
-            if folds_under(facts, out, on_edge, v, &run) {
+            if slides_under_cap(facts) && folds_under(facts, out, on_edge, v, &run) {
                 slide_under_cap(facts, out, defs, on_edge, v, edges)?;
+            } else if let Some(through) = row_through_point(out, &run, p(v)) {
+                // EBS-10: Square and Sharp rows run through the original
+                // edge, so the end's middle point is the old point itself.
+                // The extra edges end on it and nothing is left to close.
+                for &s in edges {
+                    on_edge.entry((v, s)).or_insert(through);
+                }
             } else {
                 kept.insert(v);
             }
@@ -2643,6 +2650,33 @@ fn folds_under(
     let q = |id: u32| out.vertices[id as usize];
     let fill = (q(a) - facts.p(v)).cross(q(b) - facts.p(v));
     fill.dot(cap) < 0.
+}
+
+/// The point of an end profile's inner rows that sits on `at` (the old
+/// point), if one does: Square's and Sharp's middle row.
+fn row_through_point(out: &Mesh, run: &[u32], at: DVec3) -> Option<u32> {
+    let inner = run.get(1..run.len().saturating_sub(1))?;
+    inner
+        .iter()
+        .copied()
+        .find(|&id| out.vertices[id as usize].distance(at) <= ON_POINT)
+}
+
+/// How near a row point must be to the old point to count as on it (m);
+/// row points through the original edge are computed from it, so only
+/// rounding separates them.
+const ON_POINT: f64 = 1e-9;
+
+/// EBS-07: only a Round strip of one segment in Inset mode slides its end
+/// up under a cap (EBS-01..06). More segments and Width mode keep the old
+/// point and close the end with one flat polygon at the rim (EBS-08/09);
+/// Square and Sharp keep it and need no end polygon, their rows already
+/// meeting on it (EBS-10).
+fn slides_under_cap(facts: &Strips) -> bool {
+    let settings = facts.settings;
+    settings.rows == 1
+        && settings.options.shape == EdgeBevelShape::Round
+        && settings.options.mode == EdgeBevelMode::Inset
 }
 
 /// EBS-02: under a cap, each extra edge into the strip's end gets a point

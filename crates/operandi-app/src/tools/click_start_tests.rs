@@ -114,6 +114,37 @@ fn apply_runs_once_and_drop_changes_nothing() {
     assert!(a.editor.is_armed());
 }
 
+/// TPN-04 (GitHub #545): once a click has started an armed tool, its Apply
+/// stays in the panel, greyed with the reason (UIC-117).
+#[test]
+fn apply_is_greyed_once_a_click_started_the_tool() {
+    use crate::tool_form::{Item, ToolForm};
+    fn apply(a: &Operandi) -> Option<(bool, String)> {
+        let mut form = ToolForm::<Parameters>::new();
+        crate::live_fields::live_footer(a, &mut form);
+        form.items.iter().find_map(|item| match item {
+            Item::Buttons(row) => row
+                .iter()
+                .find(|b| b.label == "Apply")
+                .map(|b| (b.enabled, b.why.clone())),
+            _ => None,
+        })
+    }
+    let ctx = Context::default();
+    let mut a = app(&ctx, Mode::Vertex);
+    a.execute("bend");
+    assert!(a.editor.is_armed());
+    assert_eq!(apply(&a).map(|b| b.0), Some(true));
+    a.run(Command::ToolClick {
+        point: DVec3::ZERO,
+        plane: 0,
+    });
+    assert!(a.editor.started_from_armed(), "{}", a.status);
+    let (enabled, why) = apply(&a).expect("Apply stays in its place");
+    assert!(!enabled);
+    assert!(why.contains("before the tool starts"), "{why}");
+}
+
 /// Edge Bevel and Vertex Bevel start at once too (2026-11-23): picked on a
 /// selection, each shows its gizmo with no click and leaves the mesh as it
 /// was until a drag.

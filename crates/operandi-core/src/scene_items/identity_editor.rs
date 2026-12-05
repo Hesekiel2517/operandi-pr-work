@@ -114,6 +114,17 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        let result = self.dispatch_transaction_yielding(cmd, report);
+        // #542: a command that took the selection off a mesh lets go of
+        // its picked Mesh Stack op (meshop_row_leave.rs).
+        self.leave_op_row_of_deselected_mesh();
+        result
+    }
+    fn dispatch_transaction_yielding(
+        &mut self,
+        cmd: Command,
+        report: &mut Option<crate::history_completion::HistoryReport>,
+    ) -> Result<()> {
         // UIC-307: a top-level command an open tool would refuse settles
         // the tool, runs, and starts the tool again (tool_yield.rs).
         if self.session.dispatch_depth == 0

@@ -474,6 +474,16 @@ impl SliceParameters {
         p.loop_slice.current = 0;
         p.edge_slice.points.clear();
         p.edge_slice.closed = false;
+        // TPN-10: the last cut's line and plane are where the next
+        // session starts, so Apply before a drag repeats that cut.
+        if let Some(last) = p.polygon_slice.cuts.last().copied() {
+            p.polygon_slice.start = last.start;
+            p.polygon_slice.end = last.end;
+            p.polygon_slice.axis = PlaneSliceAxis::of(last.up);
+            if p.polygon_slice.axis == PlaneSliceAxis::Custom {
+                p.polygon_slice.vector = last.up;
+            }
+        }
         p.polygon_slice.cuts.clear();
         p.polygon_slice.held = false;
         p.pen_slice.points.clear();
