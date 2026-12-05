@@ -50,6 +50,10 @@ find a free one.
 3. Choose where it works: **Anywhere**, **Over a 3D or UV view** or
    **Over the Items list**; which selection modes; and whether a tool must
    or mustn't be active. The modes the action can't work in are greyed.
+   With **While a tool is active**, a second list picks **Any tool** or one
+   tool: the key then works only while that tool is on, and wins there
+   over the same key's other jobs. One key can do something different in
+   each tool.
 4. Read the lines under the pickers. They say what the key already does
    there, and which key wins.
 5. Click **Add Key**, then **Save Input Map**.
@@ -75,7 +79,8 @@ Map: a command with its arguments filled in, say.
 
 Lines with keys of their own show at the end of the Input Map's list.
 
-Scripts can do the same with **operandi.key.bind**, take a key away with
+Scripts can do the same with **operandi.key.bind** (add
+`activeTool:Bevel` for a key that works only in that tool), take a key away with
 **operandi.key.unbind**, and ask what a key does with
 **operandi.key.query**. These save the Input Map straight away.
 

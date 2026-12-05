@@ -399,7 +399,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Scoped input map part D (IM-38, UIC-160): keys from scripts and the
     // test bridge. They change the global map and save it, like the
     // Input Map's Save.
-    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live. A clash with another key warns and keeps both (IM-35). Saves the input map.")
+    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live; activeTool: a tool's name (e.g. Bevel) makes it work only while that tool is active, and win there (IM-04). A clash with another key warns and keeps both (IM-35). Saves the input map.")
         .operandi()
         .args(&[
             arg("key", TEXT, N),
@@ -407,6 +407,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("panel", ArgType::Choice(&["anywhere", "view", "itemsList"]), N, Some("anywhere")),
             opt("modes", TEXT, N, None),
             opt("tool", ArgType::Choice(&["any", "idle", "live"]), N, Some("any")),
+            opt("activeTool", TEXT, N, None),
         ])
         .example("operandi.key.bind key:Ctrl+Alt+K command:{Add Locator} panel:itemsList")
         .ui().side_effect(),

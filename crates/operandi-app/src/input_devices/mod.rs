@@ -40,3 +40,5 @@ pub(crate) mod shifted_key_tests;
 pub(crate) mod space_mouse;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod tablet;
+#[cfg(test)]
+pub(crate) mod tool_keys_tests;
