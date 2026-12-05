@@ -12,6 +12,7 @@ pub(crate) mod mesh_stack_builtin;
 pub mod mesh_stack_deform;
 pub mod mesh_stack_editor;
 pub mod mesh_stack_items;
+pub(crate) mod mesh_stack_row_scripts;
 pub mod mesh_stack_selection;
 pub mod mesh_stack_tools;
 pub(crate) mod meshop_arc;
