@@ -778,6 +778,9 @@ struct ResidentBuffers {
     cut: bool,
     highlight: Option<std::sync::Arc<VertexChunks>>,
     highlight_count: u32,
+    /// The highlight one record per stroke instead (a mesh whose wire is
+    /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
+    highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
     /// The fill's bounds as built (grown, never shrunk, by drag patches);
     /// `placement` moves them.
     bounds: Option<([f32; 3], [f32; 3])>,
@@ -825,6 +828,9 @@ struct Lists {
     cut: bool,
     highlight: Option<std::sync::Arc<VertexChunks>>,
     highlight_count: u32,
+    /// The highlight one record per stroke instead (a mesh whose wire is
+    /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
+    highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
     bounds: Option<([f32; 3], [f32; 3])>,
     built: glam::DMat4,
     shared: bool,
@@ -859,6 +865,7 @@ impl ResidentBuffers {
             cut: self.cut,
             highlight: self.highlight.clone(),
             highlight_count: self.highlight_count,
+            highlight_strokes: self.highlight_strokes.clone(),
             bounds: self.bounds,
             built: self.built,
             shared: self.shared,
@@ -1633,6 +1640,13 @@ impl ViewportGpu {
             uploaded += sent;
             b.highlight = highlight.map(std::sync::Arc::new);
             b.highlight_count = geometry.highlight.len() as u32;
+            let strokes = HighlightStrokes::upload(
+                device,
+                self.pull_pipelines.as_ref(),
+                &geometry.highlight_strokes,
+            );
+            uploaded += strokes.as_ref().map_or(0, |h| h.bytes);
+            b.highlight_strokes = strokes.map(std::sync::Arc::new);
         } else if let Some(buffer) = &b.highlight {
             // Only the moved selected polygons' sides.
             for range in merged(&patch.highlight_ranges) {
@@ -1717,6 +1731,7 @@ impl ViewportGpu {
                 cut: lists.cut,
                 highlight: lists.highlight,
                 highlight_count: lists.highlight_count,
+                highlight_strokes: lists.highlight_strokes,
                 bounds: lists.bounds,
                 shared: lists.shared,
                 wire: lists.wire,
@@ -1737,6 +1752,12 @@ impl ViewportGpu {
         let device = &self.state.device;
         let queue = &self.state.queue;
         let (highlight, sent) = highlight_chunks(device, geometry);
+        let highlight_strokes = HighlightStrokes::upload(
+            device,
+            self.pull_pipelines.as_ref(),
+            &geometry.highlight_strokes,
+        );
+        let sent = sent + highlight_strokes.as_ref().map_or(0, |h| h.bytes);
         // An indexed fill is packed piece by piece below instead (one
         // copy of a giant mesh's fill at a time, not all of it).
         let slim = slim_fill(geometry);
@@ -1807,6 +1828,7 @@ impl ViewportGpu {
             cut: geometry.cut,
             highlight: highlight.map(std::sync::Arc::new),
             highlight_count: geometry.highlight.len() as u32,
+            highlight_strokes: highlight_strokes.map(std::sync::Arc::new),
             bounds: bounds_of(&geometry.fill),
             built: geometry.built,
             shared: geometry.shared,
@@ -2979,6 +3001,11 @@ impl ViewportGpu {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 buffer.draw(pass, 0..b.highlight_count);
             }
+            if let Some(strokes) = &b.highlight_strokes {
+                std::mem::take(&mut runs).draw(pass, 1, 3);
+                pass.set_bind_group(3, self.wire_placement(b), &[]);
+                self.draw_highlight_strokes(pass, strokes, WireKind::Plain, &self.world_edges);
+            }
             if b.whole {
                 let faded = world.looks[0]
                     .fades_small_wire()
@@ -3048,6 +3075,39 @@ impl ViewportGpu {
             });
             b.buffer.draw(pass, 0..b.count);
         }
+    }
+    /// Draws a per-stroke highlight (`HighlightStrokes`) with the stroke
+    /// pipelines, then sets `back` (and the scene's group 2) for what the
+    /// caller draws next. The caller has set the placement (group 3).
+    fn draw_highlight_strokes(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        strokes: &HighlightStrokes,
+        kind: WireKind,
+        back: &wgpu::RenderPipeline,
+    ) {
+        match (&strokes.list, &self.pull_pipelines) {
+            (HighlightList::Pulled(pulled), Some(pull)) => {
+                pass.set_pipeline(match kind {
+                    WireKind::Plain => &pull.plain,
+                    WireKind::Xray => &pull.xray,
+                    WireKind::Topology => &pull.topology,
+                });
+                pulled.draw(pass, 0..strokes.count);
+                pass.set_bind_group(2, &self.scene_group, &[]);
+            }
+            (HighlightList::Records(chunks), _) => {
+                pass.set_pipeline(match kind {
+                    WireKind::Plain => &self.stroke_pipelines.plain,
+                    WireKind::Xray => &self.stroke_pipelines.xray,
+                    WireKind::Topology => &self.stroke_pipelines.topology,
+                });
+                let corners = crate::gpu_scene::STROKE_CORNERS as u32;
+                chunks.draw_instances(pass, corners, 0..strokes.count);
+            }
+            (HighlightList::Pulled(_), None) => {}
+        }
+        pass.set_pipeline(back);
     }
     /// Mesh `b`'s wire, or the part `faded` leaves, with bind groups 1 and
     /// 3 set: through `kind`'s pipeline when it is kept one record per
@@ -3161,6 +3221,10 @@ impl ViewportGpu {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 pass.set_pipeline(&self.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
+            }
+            if let Some(strokes) = &b.highlight_strokes {
+                pass.set_bind_group(3, self.wire_placement(b), &[]);
+                self.draw_highlight_strokes(pass, strokes, WireKind::Xray, &self.xray_edges);
             }
             if b.whole && b.per_stroke {
                 pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
@@ -3762,6 +3826,59 @@ fn shadow_clear_pipeline(
         cache: None,
     });
     (table_layout, pipeline)
+}
+/// A highlight kept one record per stroke on the card: drawn from a point
+/// table where the device can (wire_pull.rs, 12 bytes a stroke), else as
+/// six-corner instances of the records themselves.
+struct HighlightStrokes {
+    list: HighlightList,
+    count: u32,
+    /// Bytes sent.
+    bytes: u64,
+}
+enum HighlightList {
+    Pulled(crate::graphics::wire_pull::PullWire),
+    Records(VertexChunks),
+}
+impl HighlightStrokes {
+    /// `strokes` sent to the card; none when there are none.
+    fn upload(
+        device: &wgpu::Device,
+        pull: Option<&crate::graphics::wire_pull::Pipelines>,
+        strokes: &[crate::gpu_scene::EdgeVertex],
+    ) -> Option<Self> {
+        if strokes.is_empty() {
+            return None;
+        }
+        let count = strokes.len() as u32;
+        let pulled = pull
+            .filter(|_| crate::graphics::wire_pull::wanted())
+            .and_then(|pipelines| {
+                crate::graphics::wire_pull::PullWire::upload(device, pipelines, strokes, &[])
+            });
+        Some(match pulled {
+            Some(pulled) => Self {
+                bytes: pulled.bytes,
+                list: HighlightList::Pulled(pulled),
+                count,
+            },
+            None => {
+                let bytes = edge_bytes(strokes);
+                let chunks = VertexChunks::new(
+                    device,
+                    "Operandi resident highlight strokes",
+                    &bytes,
+                    EDGE_STRIDE,
+                    wgpu::BufferUsages::VERTEX,
+                );
+                Self {
+                    bytes: bytes.len() as u64,
+                    list: HighlightList::Records(chunks),
+                    count,
+                }
+            }
+        })
+    }
 }
 /// An item's selection highlight as a buffer of its own (`None` when
 /// nothing is highlighted), and the bytes packed for it.

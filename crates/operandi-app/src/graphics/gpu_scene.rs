@@ -265,6 +265,12 @@ pub struct ItemGeometry {
     pub strokes: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
     pub highlight: Vec<EdgeVertex>,
+    /// The highlight of a mesh whose wire is kept per stroke (`strokes`):
+    /// one record per stroke too, and `highlight` and its ranges empty.
+    /// Six corners a stroke took 4.7 GB for a 13.1-million-polygon part
+    /// with every polygon selected, more than its fill and wire together
+    /// (a tester's scene on a 12 GB card, 2026-12-05).
+    pub highlight_strokes: Vec<EdgeVertex>,
     /// Per cage polygon, its block in `highlight` (empty when it isn't
     /// selected), so a drag rewrites only the moved polygons' sides.
     pub highlight_ranges: Vec<std::ops::Range<usize>>,
@@ -327,7 +333,10 @@ impl ItemGeometry {
             + self.highlight_ranges.capacity();
         (self.fill.capacity() * size_of::<WorldVertex>()
             + self.indices.capacity() * size_of::<u32>()
-            + (self.edges.capacity() + self.strokes.capacity() + self.highlight.capacity())
+            + (self.edges.capacity()
+                + self.strokes.capacity()
+                + self.highlight.capacity()
+                + self.highlight_strokes.capacity())
                 * size_of::<EdgeVertex>()
             + ranges * size_of::<std::ops::Range<usize>>()) as u64
     }
@@ -342,6 +351,7 @@ impl ItemGeometry {
         self.edges.shrink_to_fit();
         self.strokes.shrink_to_fit();
         self.highlight.shrink_to_fit();
+        self.highlight_strokes.shrink_to_fit();
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
         self.highlight_ranges.shrink_to_fit();
@@ -3903,7 +3913,11 @@ impl Resident {
                     (g.edges.len() + g.strokes.len()) * s,
                     (g.edges.capacity() + g.strokes.capacity()) * s,
                 ),
-                (2, g.highlight.len() * s, g.highlight.capacity() * s),
+                (
+                    2,
+                    (g.highlight.len() + g.highlight_strokes.len()) * s,
+                    (g.highlight.capacity() + g.highlight_strokes.capacity()) * s,
+                ),
                 (
                     3,
                     (g.fill_ranges.len() + g.edge_ranges.len() + g.highlight_ranges.len()) * r,
@@ -5758,6 +5772,10 @@ fn build(
         out.strokes = one_record_per_stroke(&std::mem::take(&mut out.edges));
     }
     if per_stroke {
+        out.highlight_strokes = one_record_per_stroke(&std::mem::take(&mut out.highlight));
+        out.highlight_ranges = Vec::new();
+    }
+    if per_stroke {
         out.edge_ranges = Vec::new();
     }
     // A smaller mesh kept one record per stroke (`LIGHT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
@@ -6093,6 +6111,13 @@ fn patch(
     if highlight {
         (geometry.highlight, geometry.highlight_ranges) = source.highlight();
         highlight_ranges.clear();
+        // (A mesh kept per stroke is built again instead of patched;
+        // should one get here, its highlight keeps its form.)
+        if !geometry.strokes.is_empty() {
+            geometry.highlight_strokes =
+                one_record_per_stroke(&std::mem::take(&mut geometry.highlight));
+            geometry.highlight_ranges = Vec::new();
+        }
     }
     // Patch polygons: the updated net and their new looks (a dirty one now
     // hidden draws nothing).
@@ -6549,6 +6574,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A mesh whose wire is kept one record per stroke keeps its selected
+    /// polygons' highlight that way too: the same strokes, a sixth of the
+    /// records, and nothing left in the six-corner list.
+    #[test]
+    fn a_per_stroke_mesh_keeps_its_highlight_per_stroke() {
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+        let item = scene.items[0].clone();
+        let selected = || Some((false, BTreeSet::from([0, 1]), BTreeSet::new()));
+        let build = || {
+            Resident::default()
+                .item(
+                    &item,
+                    DMat4::IDENTITY,
+                    selected(),
+                    None,
+                    &SmoothingSettings::default(),
+                )
+                .0
+        };
+        let corners = build();
+        set_per_stroke_from(Some(0));
+        let strokes = build();
+        set_per_stroke_from(None);
+        assert!(!corners.highlight.is_empty() && corners.highlight_strokes.is_empty());
+        assert!(strokes.highlight.is_empty() && strokes.highlight_ranges.is_empty());
+        assert_eq!(
+            strokes.highlight_strokes,
+            one_record_per_stroke(&corners.highlight)
+        );
+        assert_eq!(
+            strokes.highlight_strokes.len() * STROKE_CORNERS,
+            corners.highlight.len()
+        );
+        assert!(strokes.highlight_strokes.iter().all(|e| e.width == 2.));
     }
 
     #[test]
