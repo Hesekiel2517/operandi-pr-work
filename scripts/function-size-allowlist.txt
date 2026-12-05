@@ -11,7 +11,6 @@
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
-232 crates/operandi-app/src/commands/command_handlers.rs answers
 196 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 205 crates/operandi-app/src/commands/mcp.rs mcp_begin
