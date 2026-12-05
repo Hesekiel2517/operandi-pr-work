@@ -5,14 +5,24 @@
 //! as six-corner instances, which cost about 20 ms a frame on an Apple GPU
 //! with thousands of meshes in view (2026-12-03). Here the mesh's distinct
 //! stroke ends go up once as a table of points (12 bytes each; a point is
-//! an end of about six strokes), and a stroke is a 20-byte record naming
+//! an end of about six strokes), and a stroke is a 12-byte record naming
 //! its two ends in that table. Nothing is stepped per instance: the draw is
 //! six plain vertices a stroke, and the vertex stage finds its stroke from
 //! the vertex number and reads the record and the two points itself
 //! (`vs_pull*` in gpu.rs' world shader).
 //!
-//! The picture is the instanced wire's: the record holds the same colour,
-//! width, uses and side normals, to the same precision.
+//! The picture is the instanced wire's. A record was 20 bytes until
+//! 2026-12-04, with its colour and both side normals in it; it is now 12
+//! (GPU memory review O3, 0.64 GB less on a 47-million-triangle scene):
+//! - colour and width are a style, one of a small table at the head of
+//!   the point table (at most `STYLES_MOST`; a mesh's wire is mostly one
+//!   colour);
+//! - whether Fade Wireframe on Small Polygons keeps the stroke (never
+//!   fades, an open border, or sharper than the fade's angle) is worked
+//!   out here once, from the normals the six-corner wire sends, since
+//!   none of it depends on the view (gpu.rs `kept`);
+//! - the side normals stay only for Topology Mode's facing test, coarse
+//!   (`NORMAL_STEPS` octahedral steps each way, a few degrees).
 //!
 //! Needs storage buffers in the vertex stage and the whole point table in
 //! one binding (`supported`, `PullWire::upload`); a device or a mesh that
@@ -29,16 +39,29 @@ pub const POINTS_BINDING: u32 = crate::gpu::BEHIND_BINDING + 1;
 pub const STROKES_BINDING: u32 = POINTS_BINDING + 1;
 
 /// Bytes a stroke's record takes: its two ends' numbers in the point
-/// table, its colour (RGBA8), then each side's normal as three signed
-/// bytes with a fourth byte: `FLAG_*` after the first normal, the width
-/// (gpu.rs `STROKE_WIDTH_STEPS`) after the second.
-pub const RECORD_BYTES: usize = 20;
+/// table, then one word: its style (bits 0-5, a place in the styles
+/// table), `KEPT` and `TWICE`, and each side's normal (`side_bits`, 12
+/// bits each from `SIDE_SHIFT`).
+pub const RECORD_BYTES: usize = 12;
 /// Bytes a point takes in the table: three floats.
 const POINT_BYTES: usize = 12;
-/// The record's flags byte: the stroke never fades (`EdgeVertex::always`),
-/// and it stands for two polygons' strokes (`EdgeVertex::uses`).
-const FLAG_ALWAYS: u8 = 1;
-const FLAG_TWICE: u8 = 2;
+/// The most styles (colour and width) one wire may have: a style is six
+/// bits of the record. A wire with more keeps the instanced form.
+pub const STYLES_MOST: usize = 64;
+/// Words the table of points starts with: the style count, then two words
+/// a style, its colour (RGBA8) and its width (gpu.rs `STROKE_WIDTH_STEPS`).
+const STYLE_WORDS: usize = 2;
+/// The record's flags: Fade Wireframe on Small Polygons keeps the stroke
+/// however short (`kept`), and it stands for two polygons' strokes
+/// (`EdgeVertex::uses`).
+const KEPT: u32 = 1 << 6;
+const TWICE: u32 = 1 << 7;
+/// Where the first side's 12 bits start; the second's follow.
+const SIDE_SHIFT: u32 = 8;
+const SIDE_BITS: u32 = 12;
+/// Octahedral steps a side normal's two numbers take (6 bits each): within
+/// about four degrees, plenty for telling which way a polygon faces.
+const NORMAL_STEPS: u32 = 64;
 /// Corners drawn per stroke.
 const CORNERS: u32 = crate::gpu_scene::STROKE_CORNERS as u32;
 /// Strokes whose ends are told apart together, on one core. Ends shared
@@ -87,12 +110,80 @@ pub fn wanted() -> bool {
 pub fn snorm8(x: f32) -> u8 {
     ((x.clamp(-1., 1.) * 127.).round() as i8) as u8
 }
+/// `snorm8` read back as the card reads it (WGSL `unpack4x8snorm`).
+fn unsnorm8(x: f32) -> f32 {
+    (f32::from(snorm8(x) as i8) / 127.).max(-1.)
+}
 
-/// A wire's point table and stroke records, as bytes for the card.
+/// Whether Fade Wireframe on Small Polygons keeps stroke `v` however short:
+/// the world shader's `kept`, on the normals the six-corner wire sends
+/// (bytes), so both forms keep the same strokes. Worked out without the
+/// item's placement: a placement that stretches unevenly turns the
+/// polygons' angle a little, as `WireCull::features` already allows for.
+fn kept(v: &EdgeVertex) -> bool {
+    let [n1, n2] = v.sides.map(|n| n.map(unsnorm8));
+    let length2 = |n: [f32; 3]| n.iter().map(|x| x * x).sum::<f32>();
+    /// A side shorter than this (squared) has no polygon (the shader's 0.25).
+    const PRESENT: f32 = 0.25;
+    if v.always || length2(n1) < PRESENT || length2(n2) < PRESENT {
+        return true;
+    }
+    let dot = n1.iter().zip(&n2).map(|(a, b)| a * b).sum::<f32>();
+    dot / (length2(n1) * length2(n2)).sqrt() < crate::gpu::WIRE_FADE_SHARP.to_radians().cos()
+}
+
+/// A side normal in `SIDE_BITS`: its octahedral numbers (6 bits each), 0
+/// where there is no polygon on that side. (Every corner of the octahedral
+/// square is straight down, so straight down takes the far corner and
+/// leaves 0 free.) The shader's `pull_side` reads it back.
+fn side_bits(n: [f32; 3]) -> u32 {
+    let sum = n[0].abs() + n[1].abs() + n[2].abs();
+    if sum < 1e-6 {
+        return 0;
+    }
+    let (mut x, mut y) = (n[0] / sum, n[1] / sum);
+    if n[2] < 0. {
+        let sign = |v: f32| if v >= 0. { 1. } else { -1. };
+        (x, y) = ((1. - y.abs()) * sign(x), (1. - x.abs()) * sign(y));
+    }
+    let top = (NORMAL_STEPS - 1) as f32;
+    let step = |v: f32| ((v * 0.5 + 0.5) * top).round().clamp(0., top) as u32;
+    match step(x) | step(y) << 6 {
+        0 => (1 << SIDE_BITS) - 1,
+        bits => bits,
+    }
+}
+
+/// A wire's point table (its styles first) and stroke records, as bytes
+/// for the card.
 #[derive(Default, Debug, PartialEq)]
 pub struct Packed {
     pub points: Vec<u8>,
     pub records: Vec<u8>,
+}
+
+/// A stroke's style: its colour and its width in `STROKE_WIDTH_STEPS`.
+type Style = ([u8; 4], u8);
+fn style(v: &EdgeVertex) -> Style {
+    let width = (v.width * crate::gpu::STROKE_WIDTH_STEPS)
+        .round()
+        .clamp(0., 255.) as u8;
+    (v.color.to_array(), width)
+}
+/// The styles of `strokes` in first-seen order; `None` past `STYLES_MOST`.
+fn styles(strokes: &[EdgeVertex]) -> Option<Vec<Style>> {
+    let mut seen: Vec<Style> = Vec::new();
+    for v in strokes {
+        let s = style(v);
+        // Strokes come in long runs of one style: check the last first.
+        if seen.last() != Some(&s) && !seen.contains(&s) {
+            if seen.len() == STYLES_MOST {
+                return None;
+            }
+            seen.push(s);
+        }
+    }
+    Some(seen)
 }
 
 /// One run's distinct ends and its strokes' ends among them.
@@ -113,25 +204,27 @@ fn run_ends(strokes: &[EdgeVertex]) -> RunEnds {
     (points, ends)
 }
 
-/// Stroke `v`'s record, its ends being points `ends` of the table.
-fn record(v: &EdgeVertex, ends: [u32; 2], out: &mut [u8; RECORD_BYTES]) {
-    let [n1, n2] = v.sides.map(|n| n.map(snorm8));
-    let flags = if v.always { FLAG_ALWAYS } else { 0 } | if v.uses > 1.5 { FLAG_TWICE } else { 0 };
-    let width = (v.width * crate::gpu::STROKE_WIDTH_STEPS)
-        .round()
-        .clamp(0., 255.) as u8;
+/// Stroke `v`'s record, its ends being points `ends` of the table and its
+/// style `style` of the styles table.
+fn record(v: &EdgeVertex, ends: [u32; 2], style: u8, out: &mut [u8; RECORD_BYTES]) {
+    let [s1, s2] = v.sides.map(side_bits);
+    let word = u32::from(style)
+        | if kept(v) { KEPT } else { 0 }
+        | if v.uses > 1.5 { TWICE } else { 0 }
+        | s1 << SIDE_SHIFT
+        | s2 << (SIDE_SHIFT + SIDE_BITS);
     out[0..4].copy_from_slice(&ends[0].to_le_bytes());
     out[4..8].copy_from_slice(&ends[1].to_le_bytes());
-    out[8..12].copy_from_slice(&v.color.to_array());
-    out[12..16].copy_from_slice(&[n1[0], n1[1], n1[2], flags]);
-    out[16..20].copy_from_slice(&[n2[0], n2[1], n2[2], width]);
+    out[8..12].copy_from_slice(&word.to_le_bytes());
 }
 
 /// `strokes` (one record each) as a point table and records. The ends are
 /// told apart run by run on every core, and the runs' points follow each
 /// other in the table, so the result doesn't depend on the core count.
-pub fn pack(strokes: &[EdgeVertex]) -> Packed {
+/// `None` when the strokes have more than `STYLES_MOST` styles.
+pub fn pack(strokes: &[EdgeVertex]) -> Option<Packed> {
     use rayon::prelude::*;
+    let styles = styles(strokes)?;
     let runs: Vec<RunEnds> = strokes.par_chunks(RUN).map(run_ends).collect();
     let mut first = 0u32;
     let firsts: Vec<u32> = runs
@@ -142,7 +235,18 @@ pub fn pack(strokes: &[EdgeVertex]) -> Packed {
             at
         })
         .collect();
-    let mut points = Vec::with_capacity(first as usize * POINT_BYTES);
+    let head = 1 + styles.len() * STYLE_WORDS;
+    let mut points = Vec::with_capacity(head * 4 + first as usize * POINT_BYTES);
+    points.extend((styles.len() as u32).to_le_bytes());
+    for (colour, width) in &styles {
+        points.extend(colour);
+        points.extend(u32::from(*width).to_le_bytes());
+    }
+    // Points start on a whole point after the styles, so a point's number
+    // finds its three floats (the shader's `pull_point`).
+    let base = (head * 4).div_ceil(POINT_BYTES);
+    points.resize(base * POINT_BYTES, 0);
+    let base = base as u32;
     for (run, _) in &runs {
         for p in run {
             points.extend(p.iter().flat_map(|f| f.to_le_bytes()));
@@ -161,10 +265,11 @@ pub fn pack(strokes: &[EdgeVertex]) -> Packed {
                 .zip(strokes)
                 .zip(ends)
             {
-                record(v, e.map(|k| k + first), out);
+                let at = styles.iter().position(|s| *s == style(v)).unwrap_or(0);
+                record(v, e.map(|k| k + first + base), at as u8, out);
             }
         });
-    Packed { points, records }
+    Some(Packed { points, records })
 }
 
 /// The pipelines that draw a wire from its point table, as gpu.rs
@@ -306,7 +411,7 @@ impl PullWire {
         if strokes.is_empty() {
             return None;
         }
-        let packed = pack(strokes);
+        let packed = pack(strokes)?;
         if packed.points.len() as u64 > most {
             return None;
         }
@@ -364,14 +469,32 @@ mod tests {
     fn point(packed: &Packed, k: u32) -> [f32; 3] {
         [0, 4, 8].map(|o| f32::from_bits(u32_at(&packed.points, k as usize * POINT_BYTES + o)))
     }
+    fn word(packed: &Packed, i: usize) -> u32 {
+        u32_at(&packed.records, i * RECORD_BYTES + 8)
+    }
+    /// The shader's `pull_side`.
+    fn read_side(bits: u32) -> [f32; 3] {
+        if bits == 0 {
+            return [0.; 3];
+        }
+        let o = [bits & 63, (bits >> 6) & 63].map(|v| v as f32 / 63. * 2. - 1.);
+        let mut n = [o[0], o[1], 1. - o[0].abs() - o[1].abs()];
+        if n[2] < 0. {
+            let s = |v: f32| if v >= 0. { 1. } else { -1. };
+            (n[0], n[1]) = ((1. - o[1].abs()) * s(o[0]), (1. - o[0].abs()) * s(o[1]));
+        }
+        let l = n.iter().map(|x| x * x).sum::<f32>().sqrt();
+        n.map(|x| x / l)
+    }
 
     #[test]
     fn shared_ends_go_into_the_table_once() {
         // A square's four sides: four points, not eight.
         let p = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
         let strokes: Vec<_> = (0..4).map(|i| stroke(p[i], p[(i + 1) % 4])).collect();
-        let packed = pack(&strokes);
-        assert_eq!(packed.points.len(), 4 * POINT_BYTES);
+        let packed = pack(&strokes).unwrap();
+        // One style (three words) ahead of the points: one point's room.
+        assert_eq!(packed.points.len(), 5 * POINT_BYTES);
         assert_eq!(packed.records.len(), 4 * RECORD_BYTES);
         for (i, s) in strokes.iter().enumerate() {
             let r = &packed.records[i * RECORD_BYTES..][..RECORD_BYTES];
@@ -384,17 +507,81 @@ mod tests {
     fn a_record_keeps_what_the_wire_shader_reads() {
         let mut s = stroke([0., 0., 0.], [1., 0., 0.]);
         (s.width, s.uses, s.always) = (2., 2., true);
-        let packed = pack(&[s]);
-        let r = &packed.records;
-        assert_eq!(&r[8..12], &[10, 20, 30, 255]);
-        assert_eq!(&r[12..16], &[0, 0, 127, FLAG_ALWAYS | FLAG_TWICE]);
-        let width = (2. * crate::gpu::STROKE_WIDTH_STEPS) as u8;
-        assert_eq!(&r[16..20], &[0, 127, 0, width]);
-        // A plain stroke sets no flag; a normal's negative side survives.
-        let mut plain = stroke([0., 0., 0.], [1., 0., 0.]);
-        plain.sides[0] = [0., 0., -1.];
-        let r = pack(&[plain]).records;
-        assert_eq!(&r[12..16], &[0, 0, 129, 0]);
+        let plain = stroke([0., 0., 0.], [0., 1., 0.]);
+        let packed = pack(&[plain, s]).unwrap();
+        // Two styles: the plain one first seen, then the wide one.
+        let t = &packed.points;
+        assert_eq!(u32_at(t, 0), 2);
+        assert_eq!(&t[4..8], &[10, 20, 30, 255]);
+        assert_eq!(u32_at(t, 8), 0);
+        let width = (2. * crate::gpu::STROKE_WIDTH_STEPS) as u32;
+        assert_eq!(u32_at(t, 16), width);
+        let w = word(&packed, 1);
+        assert_eq!(w & 63, 1);
+        assert_eq!(w & (KEPT | TWICE), KEPT | TWICE);
+        // The plain stroke: style 0, no flags (its sides turn 90 degrees:
+        // sharp, so kept).
+        let w = word(&packed, 0);
+        assert_eq!(w & 63, 0);
+        assert_eq!(w & TWICE, 0);
+        assert_eq!(w & KEPT, KEPT);
+    }
+
+    #[test]
+    fn only_strokes_the_fade_keeps_are_marked_kept() {
+        let tilted = |degrees: f32| {
+            let mut s = stroke([0., 0., 0.], [1., 0., 0.]);
+            let r = degrees.to_radians();
+            s.sides = [[0., 0., 1.], [0., r.sin(), r.cos()]];
+            s
+        };
+        let border = {
+            let mut s = tilted(0.);
+            s.sides[1] = [0.; 3];
+            s
+        };
+        let angle = crate::gpu::WIRE_FADE_SHARP;
+        let strokes = [tilted(5.), tilted(angle + 5.), border, tilted(angle - 5.)];
+        let packed = pack(&strokes).unwrap();
+        let kept: Vec<bool> = (0..4).map(|i| word(&packed, i) & KEPT != 0).collect();
+        assert_eq!(kept, [false, true, true, false]);
+    }
+
+    #[test]
+    fn side_normals_come_back_within_a_few_degrees() {
+        let mut worst: f32 = 1.;
+        for k in 0..500 {
+            // Points all over the sphere, both halves.
+            let (t, z) = (k as f32 * 2.399, 1. - 2. * (k as f32 + 0.5) / 500.);
+            let r = (1. - z * z).sqrt();
+            let n = [r * t.cos(), r * t.sin(), z];
+            let back = read_side(side_bits(n));
+            worst = worst.min(n.iter().zip(&back).map(|(a, b)| a * b).sum());
+        }
+        assert!(
+            worst > 4f32.to_radians().cos(),
+            "{}",
+            worst.acos().to_degrees()
+        );
+        assert_eq!(read_side(side_bits([0.; 3])), [0.; 3]);
+        // Straight down is a side, not none.
+        assert_eq!(read_side(side_bits([0., 0., -1.])), [0., 0., -1.]);
+    }
+
+    #[test]
+    fn a_wire_of_too_many_styles_is_not_packed() {
+        let mut strokes: Vec<_> = (0..STYLES_MOST)
+            .map(|i| {
+                let mut s = stroke([0., 0., 0.], [1., 0., 0.]);
+                s.color = Color32::from_rgb(i as u8, 0, 0);
+                s
+            })
+            .collect();
+        assert!(pack(&strokes).is_some());
+        let mut wide = strokes[0];
+        wide.width = 3.;
+        strokes.push(wide);
+        assert!(pack(&strokes).is_none());
     }
 
     #[test]
@@ -405,8 +592,8 @@ mod tests {
         let strokes: Vec<_> = (0..n)
             .map(|i| stroke([i as f32, 0., 0.], [i as f32 + 1., 0., 0.]))
             .collect();
-        let packed = pack(&strokes);
-        assert_eq!(packed.points.len(), (n + 1 + 2) * POINT_BYTES);
+        let packed = pack(&strokes).unwrap();
+        assert_eq!(packed.points.len(), (1 + n + 1 + 2) * POINT_BYTES);
         for i in [0, RUN - 1, RUN, 2 * RUN, n - 1] {
             let r = &packed.records[i * RECORD_BYTES..][..RECORD_BYTES];
             assert_eq!(point(&packed, u32_at(r, 0)), strokes[i].a);

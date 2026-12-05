@@ -4428,33 +4428,52 @@ fn stroke_q(q: vec4<u32>, i: u32) -> vec4<u32> {
 }
 // A big mesh's wire drawn from a table of its points (wire_pull.rs): six
 // plain vertices a stroke, the stroke found from the vertex number. Its
-// record is five words: its two ends' numbers in the table, its colour,
-// then each side's normal in three signed bytes with a fourth byte, the
-// flags (1 never fades, 2 stands for two polygons' strokes) after the
-// first and the width after the second.
+// record is three words: its two ends' numbers in the table, then its
+// style (bits 0-5: two words of the styles at the table's head, colour and
+// width), 64 Fade Wireframe on Small Polygons keeps it however short, 128
+// it stands for two polygons' strokes, and from bit 8 each side's normal
+// in 12 bits (`pull_side`).
 @group(2) @binding({pull_points}) var<storage, read> w_points: array<f32>;
 @group(2) @binding({pull_strokes}) var<storage, read> w_strokes: array<u32>;
-struct PullStroke { a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c: vec4<f32>, s1: vec4<f32>, s2: vec4<f32> };
+struct PullStroke { a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, kept: bool };
 fn pull_point(k: u32) -> vec3<f32> {
   return vec3<f32>(w_points[k * 3u], w_points[k * 3u + 1u], w_points[k * 3u + 2u]);
 }
+// A side's normal (wire_pull.rs `side_bits`): two octahedral numbers of 6
+// bits; all zero where there is no polygon.
+fn pull_side(bits: u32) -> vec3<f32> {
+  if (bits == 0u) { return vec3<f32>(0.0); }
+  let o = vec2<f32>(f32(bits & 63u), f32((bits >> 6u) & 63u)) / 63.0 * 2.0 - 1.0;
+  var n = vec3<f32>(o, 1.0 - abs(o.x) - abs(o.y));
+  if (n.z < 0.0) {
+    let s = select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+    n = vec3<f32>((1.0 - abs(n.yx)) * s, n.z);
+  }
+  return normalize(n);
+}
 fn pull_stroke(i: u32) -> PullStroke {
-  let r = (i / 6u) * 5u;
-  let n1 = w_strokes[r + 3u];
-  let n2 = w_strokes[r + 4u];
-  let flags = n1 >> 24u;
+  let r = (i / 6u) * 3u;
+  let w = w_strokes[r + 2u];
+  let style = 1u + (w & 63u) * 2u;
   var p: PullStroke;
   p.a = pull_point(w_strokes[r]);
   p.b = pull_point(w_strokes[r + 1u]);
-  p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((flags >> 1u) & 1u), n2 >> 24u), i % 6u);
-  p.c = unpack4x8unorm(w_strokes[r + 2u]);
-  p.s1 = vec4<f32>(unpack4x8snorm(n1).xyz, f32(flags & 1u));
-  p.s2 = vec4<f32>(unpack4x8snorm(n2).xyz, 0.0);
+  p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((w >> 7u) & 1u), bitcast<u32>(w_points[style + 1u])), i % 6u);
+  p.c = unpack4x8unorm(bitcast<u32>(w_points[style]));
+  p.kept = ((w >> 6u) & 1u) == 1u;
+  p.s1 = vec4<f32>(pull_side((w >> 8u) & 4095u), 0.0);
+  p.s2 = vec4<f32>(pull_side(w >> 20u), 0.0);
   return p;
 }
-@vertex fn vs_pull(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
+// What `kept` reads, for a stroke whose record already says: marked never
+// to fade when kept, else two equal sides (nothing sharp).
+fn pull_fade_sides(p: PullStroke) -> array<vec4<f32>, 2> {
+  if (p.kept) { return array<vec4<f32>, 2>(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(0.0)); }
+  return array<vec4<f32>, 2>(vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.0, 0.0, 1.0, 0.0));
+}
+@vertex fn vs_pull(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); let f = pull_fade_sides(p); return edge_main(p.a, p.b, p.q, p.c, f[0], f[1]); }
 @vertex fn vs_pull_topo(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_topo_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
-@vertex fn vs_pull_xray(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_xray_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
+@vertex fn vs_pull_xray(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); let f = pull_fade_sides(p); return edge_xray_main(p.a, p.b, p.q, p.c, f[0], f[1]); }
 fn highlight_k(k: vec3<f32>) -> vec3<f32> {
   if (place.sel.y > 0.5) { return vec3<f32>(k.x, k.y, 2.0); }
   return k;
