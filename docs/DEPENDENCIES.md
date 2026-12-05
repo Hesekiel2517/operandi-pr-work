@@ -1475,8 +1475,8 @@ feature after the feature freeze.
   embedded-io 0.4.0 and 0.6.1, heapless 0.8.0, hash32 0.3.1 (MIT OR
   Apache-2.0).
 
-**aisPhysics 0.23.9** (a Modo kit in Python; Copyright (c) 2026 the
-aisPhysics authors; MIT, text in `LICENSES/MIT-aisPhysics.txt`, named in
+**aisPhysics 0.23.9** (a Modo kit in Python; Copyright (c) 2026
+Leonard Billeke; MIT, text in `LICENSES/MIT-aisPhysics.txt`, named in
 `NOTICE` and at the top of each ported file). Ported: the frame stepper with
 checkpoints and the stop that leaves a resume point (`live.py`, FrameStepper
 and LiveSession.stop) into `simulation.rs`, the result cache with

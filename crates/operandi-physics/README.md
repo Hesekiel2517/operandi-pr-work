@@ -94,6 +94,11 @@ internal; Rapier (`src/rapier_solver.rs`) is the only solver in stage 0.
 cargo run --release -p operandi-physics --bin operandi-physics-run -- crates/operandi-physics/setups/falling_shapes.json /tmp/sim
 ```
 
+`setups/showcase.json` is the bigger test scene: a ball knocking over a
+pyramid of cubes, dominoes pushed by an animated (kinematic) paddle,
+balls falling into a decomposed cup, tumbling capsules and hull wedges,
+180 frames.
+
 Reads a `SimSetup` as JSON, simulates the whole range and writes
 `<name>.opsim` and `<name>.usda` (an Xform per body with translate and
 orient time samples; colliders as Mesh prims, since Operandi's USD import

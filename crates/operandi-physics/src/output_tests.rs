@@ -149,10 +149,15 @@ fn the_runner_writes_a_cache_and_a_usd_layer() {
 }
 
 #[test]
-fn the_example_setup_is_valid() {
-    let text = include_str!("../setups/falling_shapes.json");
-    let setup: SimSetup = serde_json::from_str(text).unwrap();
-    setup.validate().unwrap();
+fn the_example_setups_are_valid() {
+    let texts = [
+        include_str!("../setups/falling_shapes.json"),
+        include_str!("../setups/showcase.json"),
+    ];
+    for text in texts {
+        let setup: SimSetup = serde_json::from_str(text).unwrap();
+        setup.validate().unwrap();
+    }
 }
 
 /// Every collider mesh is closed and its polygons face outwards.
