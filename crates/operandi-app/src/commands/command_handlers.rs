@@ -857,6 +857,9 @@ fn key_commands(r: &mut Commands) {
         &["operandi.key.exportMap", "operandi.key.importMap"],
         |a, c| a.key_map_file_command(c.entry.name, c.rest),
     );
+    on_words(r, &["operandi.key.conditional"], |a, c| {
+        a.conditional_command(c.entry.name, c.rest)
+    });
 }
 
 /// Get Arnold Kit… (`operandi.kit.get`, kit_get_ui.rs) and the renderer

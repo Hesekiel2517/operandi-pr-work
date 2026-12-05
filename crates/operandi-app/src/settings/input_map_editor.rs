@@ -87,6 +87,9 @@ pub struct State {
     pub chips: crate::settings::input_map_views::Chips,
     /// By Key: also list the keys that run nothing.
     pub show_unmapped: bool,
+    /// The conditional commands being edited (G12); loaded when the
+    /// section first shows, saved by Save Input Map.
+    pub conditionals_draft: Option<Vec<crate::settings::conditional_commands::Conditional>>,
 }
 
 impl State {
@@ -96,6 +99,7 @@ impl State {
         self.clash = None;
         self.adding = None;
         self.import_report = None;
+        self.conditionals_draft = None;
     }
 }
 
@@ -493,6 +497,7 @@ impl Operandi {
                         );
                     });
                 });
+            self.input_map_conditionals(ui);
             self.input_map_file_buttons(ui);
             close |=
                 self.input_map_buttons(ui, &defaults, &problems, other_problems, was_recording);
@@ -1142,6 +1147,11 @@ impl Operandi {
             actions: self.input_map_ui.bindings_draft.clone(),
             extras: self.input_map_ui.extra_keys_draft.clone(),
         };
+        // G12: conditional commands are checked before anything is written.
+        if let Err(e) = self.save_conditional_commands() {
+            self.status = format!("Conditional command {e}");
+            return;
+        }
         if let Err(e) = self.save_global_keys(keys) {
             self.status = e;
             return;
