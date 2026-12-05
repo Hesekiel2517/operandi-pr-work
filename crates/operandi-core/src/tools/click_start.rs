@@ -62,6 +62,32 @@ impl Editor {
         Some(armed_status(self.live_tool_label().unwrap_or("the tool")))
     }
 
+    /// Whether picking `tool` (through the preset row in use, if it is
+    /// that tool's) only arms it (CS-01): its flag is off and it doesn't
+    /// wait by its own press code.
+    fn arms_when_picked(&self, tool: Tool) -> bool {
+        let preset = self
+            .session
+            .preset
+            .as_ref()
+            .filter(|p| p.tool == tool)
+            .map(|p| p.id.as_str());
+        self.auto_activate_flags
+            && !waits_on_its_own(tool)
+            && !crate::tool_preset::auto_activate(tool, preset)
+    }
+
+    /// The live tool was armed when picked and a click has since started
+    /// it (TPN-04: its Apply shows greyed from then on).
+    pub fn started_from_armed(&self) -> bool {
+        !self.is_armed()
+            && self
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| self.arms_when_picked(l.tool))
+    }
+
     /// After a tool was picked: arm it when its flag says so (CS-01). The
     /// scene goes back to the tool's start, so nothing the start showed
     /// (a remembered Angle, a fitted preview) stays on the mesh.
@@ -75,15 +101,12 @@ impl Editor {
             return;
         };
         let tool = live.tool;
-        let preset = self
-            .session
-            .preset
-            .as_ref()
-            .filter(|p| p.tool == tool)
-            .map(|p| p.id.clone());
-        if waits_on_its_own(tool) || crate::tool_preset::auto_activate(tool, preset.as_deref()) {
+        if !self.arms_when_picked(tool) {
             return;
         }
+        let Some(live) = self.session.live.as_mut() else {
+            return;
+        };
         self.scene = live.base.clone();
         live.applied = false;
         live.identity_preview = None;
@@ -121,13 +144,44 @@ impl Editor {
     /// CS-21: Apply on an armed tool runs it once with the panel's values
     /// as one undo step and leaves it armed on the result, values kept.
     fn apply_armed(&mut self) -> Result<()> {
+        self.apply_once_and_stay_ready()
+    }
+
+    /// Whether the live tool is a primitive that's picked but has drawn
+    /// nothing yet (TPN-03: the only time its Apply works).
+    pub fn primitive_not_started(&self) -> bool {
+        self.session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool.is_primitive() && l.base == self.scene)
+    }
+
+    /// TPN-03: Apply on a primitive nobody has dragged yet makes it once
+    /// from the panel's values, as one undo step, and leaves the tool
+    /// picked and not started, as an armed tool's Apply does (CS-21).
+    pub(crate) fn apply_unstarted_primitive(&mut self) -> Result<()> {
+        let before = self.scene.clone();
+        self.apply_once_and_stay_ready()?;
+        if self.scene == before {
+            return Err("Nothing to apply yet; give it a size first".into());
+        }
+        Ok(())
+    }
+
+    /// Runs the live tool once with its current values as one undo step,
+    /// then leaves it as it was (armed, or picked and not started) with the
+    /// result as its new start.
+    fn apply_once_and_stay_ready(&mut self) -> Result<()> {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         let (tool, params) = (live.tool, live.params.clone());
+        let armed = self.session.armed;
         let mut staged = self.clone();
         staged.session.armed = None;
         staged.session.dispatch_depth += 1;
         let before = staged.scene.clone();
-        staged.preview(params.clone(), false)?;
+        // A Cube whose shape didn't change only stores its values unless
+        // the preview is an Apply (`preview_one`).
+        staged.preview(params.clone(), tool.is_primitive())?;
         let live = staged.session.live.as_ref().ok_or("No active tool")?;
         if staged.scene != before {
             staged.identities.record_before = live.identity_base.clone();
@@ -148,7 +202,7 @@ impl Editor {
         live.identity_preview = None;
         live.applied = false;
         live.params = params;
-        staged.session.armed = Some(tool);
+        staged.session.armed = armed;
         staged.session.dispatch_depth -= 1;
         *self = staged;
         Ok(())

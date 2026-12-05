@@ -23,12 +23,15 @@ on the left. Every tool page in this guide lists its rows.
   default, eases from the centre).
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
-  where the tool has one, **Reset**.
+  where the tool has one, **Reset**. On a tool that waits for a click or a
+  drag (the Cube, Sphere and Cylinder, Bend, Twist), **Apply** works while
+  the tool is picked and not started yet: it runs the tool once with the
+  values shown, as one undo step, and the tool stays ready for another.
+  Once you have started the tool, **Apply** turns grey.
 - Notes under the rows on how to use the tool.
 
 Rows in grey aren't available right now; rest the pointer on one to see
-why. With no tool active, the panel says so, and **Apply Last ...** runs
-the last tool again with its last values.
+why. With no tool active, the panel says so and shows nothing else.
 
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values.

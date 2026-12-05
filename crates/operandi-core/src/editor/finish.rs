@@ -113,19 +113,17 @@ impl Editor {
                 "Apply is unavailable during a live polygon preview; Drop or Continue this stage"
                     .into(),
             );
+        } else if self.primitive_not_started() {
+            self.apply_unstarted_primitive()?;
         } else if let Some(live) = self.session.live.as_ref() {
             // Legacy internal callers remain idempotent. The GUI disables
             // Apply while interactive, as the approved presentation policy.
             let p = live.params.clone();
             self.preview(p, true)?;
         } else {
-            let mut staged = self.clone();
-            staged.dispatch(Command::Activate(Tool::Box))?;
-            staged.dispatch(Command::Preview(
-                self.presets.get::<crate::CubePreset>().clone(),
-            ))?;
-            staged.dispatch(Command::Drop)?;
-            *self = staged;
+            // TPN-01: with no tool there is nothing to apply. (Until
+            // 2026-12-05 this made a Cube from its last values, GitHub #545.)
+            return Err("Pick a tool before Apply".into());
         }
         Ok(AfterCommand::BumpRevision)
     }
