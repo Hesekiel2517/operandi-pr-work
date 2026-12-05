@@ -1,4 +1,4 @@
-<!-- help-ids: selop.create, selop.edit, selop.selection, Select Edges by Angle, Select Border, Select Triangles, Select Quads, Select N-gons, Select Polygons by Vertex Count, Select Polygons by Area, Select Edges by Length, Select Edges by UV Seam, Select Vertices by Edge Count, Select by Normal, Select by Plane, Select by Distance, Select N Randomly, Select Random Parts, Select Symmetric, Select Connected, Select by Polygon Tag, Select Coplanar Polygons, Select by Hard Edges, Select Vertex Map Value, Select by Falloff, Select Conditional Loop, pmodel.falloffSelOp, selop.loopConditional.item ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: selop.create, selop.edit, selop.group, selop.ungroup, selop.selection, Select Edges by Angle, Select Border, Select Triangles, Select Quads, Select N-gons, Select Polygons by Vertex Count, Select Polygons by Area, Select Edges by Length, Select Edges by UV Seam, Select Vertices by Edge Count, Select by Normal, Select by Plane, Select by Distance, Select N Randomly, Select Random Parts, Select Symmetric, Select Connected, Select by Polygon Tag, Select Coplanar Polygons, Select by Hard Edges, Select Vertex Map Value, Select by Falloff, Select Conditional Loop, pmodel.falloffSelOp, selop.loopConditional.item ; template: concept ; since: 0.1.2 -->
 # Mesh Stack selections
 
 A step in a mesh's **Mesh Stack** can work on part of the mesh instead of
@@ -229,6 +229,18 @@ the group was. The group row's own settings are dropped.
 To move rows into a group, drag them onto the group's row: they go in on
 top. To move rows out, drag them onto a row of the step (or onto its
 **Selection** row, for the top). A group can't be dragged into itself.
+
+### Groups from scripts
+
+- `selop.create type:operandi.group.selop` adds a new, empty group to
+  the selected step.
+- Add `group:<id>` (the group's item id) to `selop.create` or
+  `selop.edit` to work on that group's rows instead of the step's own.
+- `selop.group rows:0,1` groups rows in place and
+  `selop.ungroup index:<n>` puts a group row's rows back; both take
+  `group:<id>` for rows inside a group.
+- `selop.edit index:<n> values:{convertfrom:edge, tightconvert:true}`
+  turns on **Convert From** and **Tight Conversion**.
 
 ## In the Items list
 
