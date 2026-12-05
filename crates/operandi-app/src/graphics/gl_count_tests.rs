@@ -100,10 +100,12 @@ fn gpu_geometry_count_matches_and_follows_changes() {
         gl_line(&a),
         format!("GL: {}", thousands((240 * 4 + 48 * 3) * 2))
     );
-    // Hidden: the views drop it, and so does the count.
+    // Hidden: the views stop drawing it and the count drops it; its
+    // geometry stays built for when it is shown again (`Resident::park`).
     a.editor.scene.active_mut().unwrap().visible = false;
     draw(&mut a, &ctx, size, vec![]);
-    assert_eq!(resident(&a), None);
+    let id = a.editor.scene.active().unwrap().id;
+    assert!(a.resident_cache.parked(id));
     assert_eq!(gl_line(&a), "GL: 0");
 }
 
