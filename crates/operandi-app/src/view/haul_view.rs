@@ -15,6 +15,12 @@ use crate::tool_form::{Bind, ToolFields};
 use crate::*;
 use operandi_core::haul::{self, Button, Rate, Tracker, feel};
 
+/// DT-22 (measured): Ctrl slows a right drag to a tenth, the same
+/// factor as Ctrl on a left drag off the handles (DT-09, the viewport's
+/// `FINE_HAUL_SPEED`); kept here so the view area needn't reach into the
+/// viewport.
+const CTRL_RIGHT_HAUL_SPEED: f32 = 0.1;
+
 /// What a press that never moved does instead of hauling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum HaulClick {
@@ -353,7 +359,7 @@ impl Operandi {
         // DT-22 (measured): Ctrl slows a right drag to a tenth, as it does
         // the left drag off the handles (DT-09); a middle drag ignores it.
         let speed = if button == Button::Right && self.handle_constrain {
-            crate::viewport::FINE_HAUL_SPEED
+            CTRL_RIGHT_HAUL_SPEED
         } else {
             1.
         };
