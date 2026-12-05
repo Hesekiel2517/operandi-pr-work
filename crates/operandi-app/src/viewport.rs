@@ -3,6 +3,7 @@ use theme::viewport as palette;
 mod base_memo;
 mod center_drag;
 pub(crate) mod creation_repeat;
+mod ctrl_shift_drags;
 mod dense_box;
 mod extend_handles;
 mod falloff_drag;

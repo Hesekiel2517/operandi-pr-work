@@ -279,3 +279,74 @@ fn dt15_pen_merge_puts_a_near_click_on_the_mesh_point() {
         );
     }
 }
+
+/// DT-20 (measured): Ctrl+Shift drag off the handles with Rotate, Scale or
+/// Transform in Edge mode extrudes the edge too, and the tool is back
+/// afterwards.
+#[test]
+fn dt20_ctrl_shift_rotate_scale_transform_extrude_in_edge_mode() {
+    for tool in [Tool::Rotate, Tool::Scale, Tool::Transform] {
+        let mut rig = Rig::new(Mode::Edge);
+        // Two edges, so the turn's centre is off each of them (turning one
+        // edge about its own middle makes a self-crossing quad, which
+        // Edge Extend refuses).
+        rig.a.editor.scene.selection.edges = vec![(5, 6), (9, 10)];
+        rig.frame(vec![]);
+        rig.activate(tool);
+        let (points, faces) = counts(&rig);
+        let corner = rig.corner();
+        // Rotate turns them about the axis across the view and Transform
+        // moves them down (an up/down drag), so each new edge leaves its
+        // old line.
+        let by = if tool != Tool::Scale {
+            vec2(0., 100.)
+        } else {
+            vec2(100., 0.)
+        };
+        drag_with(&mut rig, corner, by, Modifiers::CTRL | Modifiers::SHIFT);
+        assert_eq!(
+            counts(&rig),
+            (points + 4, faces + 2),
+            "{tool:?}: {}",
+            rig.a.status
+        );
+        assert_eq!(rig.tool(), Some(tool));
+        assert_eq!(rig.a.editor.session.extend_drag_return, None);
+        // The new edge was transformed: it isn't where the old one is.
+        let m = &rig.a.editor.scene.active().unwrap().mesh;
+        let old = [5, 6, 9, 10].map(|v| m.vertices[v]);
+        let moved = m.vertices[points..]
+            .iter()
+            .all(|v| old.iter().all(|o| v.distance(*o) > 1e-6));
+        assert!(moved, "{tool:?}");
+    }
+}
+
+/// DT-23 (measured): Ctrl+Shift drag with Move in Vertex mode copies
+/// nothing; the point moves along its edge closest to the drag on screen,
+/// by the whole drag length.
+#[test]
+fn dt23_ctrl_shift_move_in_vertex_mode_slides_along_an_edge() {
+    for (by, along) in [
+        (vec2(100., 0.), DVec3::X),
+        (vec2(0., -100.), DVec3::Y),
+        (vec2(100., -50.), DVec3::X),
+        (vec2(-100., 30.), -DVec3::X),
+    ] {
+        let mut rig = Rig::new(Mode::Vertex);
+        rig.activate(Tool::Move);
+        let before = counts(&rig);
+        let start = rig.a.editor.scene.active().unwrap().mesh.vertices[5];
+        let corner = rig.corner();
+        drag_with(&mut rig, corner, by, Modifiers::CTRL | Modifiers::SHIFT);
+        assert_eq!(counts(&rig), before, "{by:?}: nothing copied");
+        assert_eq!(rig.tool(), Some(Tool::Move));
+        let at = rig.a.editor.scene.active().unwrap().mesh.vertices[5];
+        let want = start + along * by.length() as f64 * per_px(&rig);
+        assert!(
+            at.distance(want) < 1e-6,
+            "{by:?}: {at} vs {want}: {}",
+            rig.a.status
+        );
+    }
+}

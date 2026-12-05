@@ -260,8 +260,17 @@ impl Operandi {
     ) -> input::GestureKind {
         let axis = self.handle_hit(press.pos, press.r);
         let tool = l.tool;
-        if tool == Tool::Move && self.editor.scene.selection.mode == Mode::Edge {
-            return self.edge_extend_drag_press(axis);
+        let selection_mode = self.editor.scene.selection.mode;
+        if selection_mode == Mode::Edge
+            && matches!(
+                tool,
+                Tool::Move | Tool::Rotate | Tool::Scale | Tool::Transform
+            )
+        {
+            return self.edge_extend_drag_press(tool, axis);
+        }
+        if selection_mode == Mode::Vertex && tool == Tool::Move {
+            return self.vertex_edge_move_press();
         }
         let mode = l.params.transform_duplicate;
         let component = self.editor.scene.selection.mode != Mode::Item;
@@ -304,15 +313,17 @@ impl Operandi {
         }
     }
 
-    /// DT-11 (measured): Ctrl+Shift drag with Move in Edge mode extrudes the
-    /// selected edges: a copy of each moves with the drag (along the handle
-    /// pressed, or freely in the view plane off the handles), joined to the
-    /// original by a new quad. Built on Edge Extend's own drag; the release
-    /// brings Move back (`finish_edge_extend_drag`).
-    fn edge_extend_drag_press(&mut self, axis: Option<usize>) -> input::GestureKind {
+    /// DT-11 / DT-20 (measured): Ctrl+Shift drag with Move, Rotate, Scale
+    /// or Transform in Edge mode extrudes the selected edges: a copy of
+    /// each follows the tool's drag (along the handle pressed, or the
+    /// tool's free drag off the handles), joined to the original by a new
+    /// quad. Built on Edge Extend's own drag; the release brings the tool
+    /// back (`finish_edge_extend_drag`).
+    fn edge_extend_drag_press(&mut self, tool: Tool, axis: Option<usize>) -> input::GestureKind {
         self.run(Command::Drop);
         self.activate(Tool::EdgeExtend);
-        let handle = axis.unwrap_or(OFF_HANDLE);
+        self.editor.session.extend_drag_return = Some(tool);
+        let handle = ctrl_shift_drags::extend_handle_for(tool, axis);
         let captured =
             if self.editor.session.live.as_ref().map(|l| l.tool) == Some(Tool::EdgeExtend) {
                 i2_route::capture(&mut self.editor, handle, false)
@@ -326,7 +337,25 @@ impl Operandi {
                 input::GestureKind::Handle(handle, params, Tool::EdgeExtend)
             }
             Err(e) => {
-                self.activate(Tool::Move);
+                self.editor.session.extend_drag_return = None;
+                self.activate(tool);
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// DT-23 (measured): Ctrl+Shift drag with Move in Vertex mode copies
+    /// nothing; the points slide along an edge (`update_vertex_edge_move`).
+    fn vertex_edge_move_press(&mut self) -> input::GestureKind {
+        let axis = ctrl_shift_drags::VERTEX_EDGE_MOVE;
+        match i2_route::capture(&mut self.editor, axis, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(axis, params, Tool::Move)
+            }
+            Err(e) => {
                 self.status = e;
                 input::GestureKind::Blocked
             }
@@ -335,15 +364,21 @@ impl Operandi {
 
     /// The release of a DT-11 edge-extend drag (an Edge Extend handle drag
     /// pressed with Ctrl+Shift, which only `edge_extend_drag_press`
-    /// starts): keep the extension and bring Move back, with the new edges
-    /// selected.
+    /// starts): keep the extension and bring the transform tool back, with
+    /// the new edges selected.
     pub(super) fn finish_edge_extend_drag(&mut self, g: &input::Navigation) {
         let input::GestureKind::Handle(_, _, Tool::EdgeExtend) = g.kind else {
             return;
         };
         if g.button == PointerButton::Primary && g.modifiers.ctrl && g.modifiers.shift {
+            let tool = self
+                .editor
+                .session
+                .extend_drag_return
+                .take()
+                .unwrap_or(Tool::Move);
             self.run(Command::Drop);
-            self.activate(Tool::Move);
+            self.activate(tool);
         }
     }
 
