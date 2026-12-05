@@ -328,13 +328,18 @@ fn a_gone_path_item_passes_the_mesh_through_with_a_note() {
 }
 
 #[test]
-fn a_curve_index_past_the_last_curve_is_an_error() {
+fn ec26_curve_index_has_no_effect_and_a_curves_list_with_no_curve_passes_through() {
     let (e, id, _) = live(json!({ "curveIndex": 3 }));
-    assert!(
-        !matches!(statuses(&e, id)[0], OpStatus::Ok | OpStatus::Noted(_)),
-        "{:?}",
-        statuses(&e, id)
-    );
+    assert_eq!(statuses(&e, id), vec![OpStatus::Ok]);
+    for list in ["5", "0 1", "all"] {
+        let (e, id, _) = live(json!({ "curves": list }));
+        assert_eq!(shown(&e, id).faces.len(), 1, "{list}: the source as it was");
+        assert!(
+            matches!(&statuses(&e, id)[0], OpStatus::Noted(n) if n[0].problem),
+            "{list}: {:?}",
+            statuses(&e, id)
+        );
+    }
 }
 
 #[test]
@@ -356,5 +361,7 @@ fn curve_clone_op_follows_a_path_item_too() {
         "curve.clone.item",
         json!({ "curveItem": c, "number": 3, "auto": false }),
     );
-    assert_eq!(shown(&e, id).faces.len(), 3, "the source plus 2 copies");
+    // Start at Source off (the op's value): the original stays and all 3
+    // copies sit on the curve (EC-20, EC-23).
+    assert_eq!(shown(&e, id).faces.len(), 4, "the source plus 3 copies");
 }
