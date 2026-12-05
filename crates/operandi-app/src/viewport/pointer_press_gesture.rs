@@ -360,6 +360,9 @@ impl Operandi {
         let r = press.r;
         let modifiers = press.modifiers;
         if let Some(axis) = self.handle_hit(pos, r) {
+            if super::vertex_slide_drag::is_vertex_slide_edge_handle(axis) {
+                self.vertex_slide_press(l);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag

@@ -65,7 +65,19 @@ impl Operandi {
         Some([1, 0, 2][self.actual_plane().min(2) as usize])
     }
     pub(crate) fn handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
-        let all = self.all_handles(r);
+        let mut all = self.all_handles(r);
+        // #586 (VS-EDGE-11): Vertex Slide shows an arrow per edge of its
+        // point in place of its one rail arrow.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::VertexSlide)
+        {
+            all.retain(|h| h.0 != 0);
+            all.extend(self.vertex_slide_edge_handles(r));
+        }
         let all = match self.axis_rotate_axis() {
             Some(axis) => all.into_iter().filter(|h| h.0 == axis).collect(),
             None => all,

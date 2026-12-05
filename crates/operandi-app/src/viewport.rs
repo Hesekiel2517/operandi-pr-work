@@ -67,6 +67,9 @@ pub(crate) mod ring_depth;
 pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+pub(crate) mod vertex_slide_drag;
+#[cfg(test)]
+pub(crate) mod vertex_slide_drag_tests;
 #[cfg(test)]
 pub(crate) mod work_plane_tests;
 
@@ -240,7 +243,9 @@ pub(crate) const FALLOFF_CLICK_PIXELS: f32 = 4.;
 /// of their own (transforms, primitives, Extrude, Vertex Bevel, Tweak, Poly
 /// Haul, Sketch Extrude) or place points by clicking (Create).
 pub(super) fn off_handle_drag(tool: Tool) -> bool {
-    tool.card().handles.drag_anywhere
+    // #586 (VS-EDGE-17): Vertex Slide slides only from its edge arrows; a
+    // press off them doesn't slide.
+    tool.card().handles.drag_anywhere && tool != Tool::VertexSlide
 }
 
 fn selected_vertex_mask(count: usize, selected: &[u32]) -> Vec<bool> {

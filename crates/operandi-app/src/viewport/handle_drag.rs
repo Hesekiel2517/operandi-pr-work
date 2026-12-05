@@ -120,6 +120,11 @@ impl Operandi {
             && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
         {
             self.update_extend_local_handle(axis, base, start, p, r);
+        } else if tool == Tool::VertexSlide
+            && super::vertex_slide_drag::is_vertex_slide_edge_handle(axis)
+        {
+            // #586: the pressed arrow's edge (vertex_slide_drag.rs).
+            self.update_vertex_slide_drag(axis, base, start, p, r);
         } else {
             return Some(base);
         }
@@ -235,7 +240,7 @@ impl Operandi {
                 }
             }
             Tool::VertexTear => params.delta[axis] += amount,
-            Tool::VertexSlide | Tool::EdgeSlide => self.slide_axis_drag(tool, amount, params),
+            Tool::EdgeSlide => self.slide_axis_drag(amount, params),
             Tool::Bevel => {
                 if axis == 0 {
                     params.shift += amount;
@@ -263,27 +268,9 @@ impl Operandi {
         }
     }
 
-    /// Vertex Slide's and Edge Slide's rail handle.
-    fn slide_axis_drag(&self, tool: Tool, amount: f64, params: &mut Parameters) {
-        if tool == Tool::VertexSlide {
-            // World drag along the rail: a share of its length (Percent,
-            // ±100 %), or the distance itself in Distance mode.
-            if params.edge_slide_distance {
-                params.shift += amount;
-            } else {
-                let rail = self.vertex_frame().map_or(1., |f| f.3.max(1e-9));
-                params.shift += amount / rail;
-                // Loop Slide keeps the point on its edge; Stop Negative
-                // Slide keeps the share at 0..100 %.
-                if params.slide_extras.loop_slide {
-                    params.shift = params.shift.clamp(-1., 1.);
-                }
-            }
-            if params.slide_extras.stop_negative {
-                params.shift = params.shift.max(0.);
-            }
-            return;
-        }
+    /// Edge Slide's rail handle (Vertex Slide's drag is
+    /// `update_vertex_slide_drag`).
+    fn slide_axis_drag(&self, amount: f64, params: &mut Parameters) {
         // World drag along the rail: a fraction of the rail length, or
         // the distance itself in Distance mode. Not clamped (ES-05).
         if params.edge_slide_distance {
@@ -791,7 +778,7 @@ impl Operandi {
                 let span = (self.camera.distance * 0.25).max(1e-9);
                 params.shift = (params.shift + horizontal / span).clamp(-1., 1.);
             }
-            Tool::EdgeSlide | Tool::VertexSlide => {
+            Tool::EdgeSlide => {
                 self.update_handle(0, params, start, p, tool, r);
                 return;
             }

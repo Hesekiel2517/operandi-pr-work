@@ -2146,6 +2146,46 @@ pub fn assign_material(mesh: &mut Mesh, faces: std::ops::Range<usize>, name: &st
     }
 }
 
+/// GitHub #586: Vertex Slide's edge choice. The point its handle sits on,
+/// in world space, and each of that point's edges as a world unit
+/// direction (from the point to its neighbour) and world length. The
+/// viewport draws an arrow along each and a drag slides along the one
+/// it heads toward (VS-EDGE-02; arrows and drag pick provisional, VS-Q1/Q2).
+pub fn vertex_slide_handle_edges(
+    base: &crate::Scene,
+    symmetry: crate::Symmetry,
+    pick: crate::HandlePick,
+) -> Option<(DVec3, Vec<(DVec3, f64)>)> {
+    let item = base.active()?;
+    let v = crate::handle_vertex(base, symmetry, pick)?;
+    let world = base.world_matrix(item.id).ok()?;
+    let mesh = &item.mesh;
+    let at = world.transform_point3(*mesh.vertices.get(v as usize)?);
+    // The point's neighbours along its polygons' sides, from the shared
+    // per-topology memo (Fast drags: no scan of every edge per frame).
+    let mut neighbours = BTreeSet::new();
+    for &f in mesh.point_faces().of(v) {
+        let ring = &mesh.faces[f as usize].vertices;
+        let n = ring.len();
+        for (i, &w) in ring.iter().enumerate() {
+            if w == v && n > 1 {
+                neighbours.insert(ring[(i + 1) % n]);
+                neighbours.insert(ring[(i + n - 1) % n]);
+            }
+        }
+    }
+    let edges = neighbours
+        .into_iter()
+        .filter(|&w| w != v)
+        .filter_map(|w| {
+            let along = world.transform_point3(*mesh.vertices.get(w as usize)?) - at;
+            let length = along.length();
+            (length > f64::EPSILON).then(|| (along / length, length))
+        })
+        .collect();
+    Some((at, edges))
+}
+
 /// Slide rail direction for the first selected point: toward its first
 /// neighbour in edge order. Used for the default handle direction.
 pub fn vertex_slide_direction(mesh: &Mesh, selected: &[u32]) -> Option<DVec3> {

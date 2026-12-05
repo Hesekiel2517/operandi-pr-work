@@ -82,7 +82,14 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| scale_look_handle(l.tool, axis));
-            let color = self.handle_color(axis, hovered || dragging, uniform || scale_look);
+            // #586 (VS-EDGE-11/13): Vertex Slide's edge arrows are blue
+            // arrows, highlighted under the pointer like the others.
+            let edge_arrow = super::vertex_slide_drag::is_vertex_slide_edge_handle(axis);
+            let color = self.handle_color(
+                axis,
+                hovered || dragging,
+                uniform || scale_look || edge_arrow,
+            );
             let color = color.gamma_multiply(fade);
             if self.editor.session.live.as_ref().is_some_and(|l| {
                 let kind = l.tool.card().handles.kind;
@@ -102,7 +109,7 @@ impl Operandi {
                         palette::handles()[2]
                     };
                     self.draw_scale_center(painter, end, rim, fade);
-                } else if axis >= 3
+                } else if (axis >= 3 && !edge_arrow)
                     || scale_look
                     || self.editor.session.live.as_ref().is_some_and(|l| {
                         l.tool == Tool::Scale
