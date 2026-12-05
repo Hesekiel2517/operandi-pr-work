@@ -88,19 +88,16 @@ struct ItemPass {
     live: bool,
     /// Every shown active mesh (multi_active.rs).
     active_ids: std::collections::HashSet<u64>,
+    /// Those kept ready to edit (`Scene::ready_to_edit_meshes`): all of
+    /// them unless a great deal is selected.
+    ready_ids: std::collections::HashSet<u64>,
     /// The last selected mesh, active while nothing is (VP-05).
     remembered: Option<u64>,
     /// Every selected item (N09).
     item_picked: std::collections::HashSet<u64>,
 }
 
-/// Selected polygons built into an item's geometry: whole item, polygons,
-/// their symmetry half.
-type PickedFill = (
-    bool,
-    std::collections::BTreeSet<u32>,
-    std::collections::BTreeSet<u32>,
-);
+use gpu_scene::Picked as PickedFill;
 
 impl WorldFrame<'_> {
     /// Builds the frame: looks and lights, then each resident item's
@@ -123,6 +120,7 @@ impl WorldFrame<'_> {
             }
             None => &display_scene.selection,
         };
+        self.park_unshown();
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
         self.add_items(&mut draw, selection, &pass);
@@ -248,6 +246,20 @@ impl WorldFrame<'_> {
         draw
     }
 
+    /// Items this view doesn't show keep their built geometry while the
+    /// graphics memory has room (gpu_scene.rs `Resident::park`): none
+    /// while anything is a stand-in or the card is near its budget
+    /// (`MemoryWatch::pressed`), so memory goes to what is shown first.
+    fn park_unshown(&mut self) {
+        let room = self.gpu_memory.stand_ins.is_empty() && !self.gpu_memory.pressed();
+        let parked = self
+            .resident_cache
+            .park(self.display_scene.items.iter(), self.resident, room);
+        if let Some(gpu) = self.viewport_gpu.as_mut() {
+            gpu.park(parked);
+        }
+    }
+
     /// Readies the caches for this frame's item walk: materials, which
     /// meshes keep evaluated surfaces, and the patches built ahead on
     /// worker threads.
@@ -289,6 +301,12 @@ impl WorldFrame<'_> {
             .shown_active_meshes()
             .into_iter()
             .collect();
+        let ready_ids: std::collections::HashSet<u64> = self
+            .editor
+            .scene
+            .ready_to_edit_meshes()
+            .into_iter()
+            .collect();
         let remembered = self.editor.scene.remembered_mesh();
         // A big mesh several items show is built and uploaded once
         // (gpu_scene.rs `OWN_SPACE_POLYGONS`): which mesh each item
@@ -305,7 +323,7 @@ impl WorldFrame<'_> {
                     let source = display_scene.instance_source(i.id).unwrap_or(i.id);
                     (i.id, i.mesh.shared().addr(), source)
                 }),
-            active_ids.iter().copied().chain(remembered),
+            ready_ids.iter().copied().chain(remembered),
             display_scene.selection.mode != Mode::Item,
         );
         // A big scene draws every smooth mesh that can as patches
@@ -327,7 +345,7 @@ impl WorldFrame<'_> {
         // half the work of opening a film set).
         let ahead = self.gpu_memory.fill.ahead();
         if ahead.is_some() {
-            self.prebuild_waiting(&active_ids, remembered);
+            self.prebuild_waiting(&ready_ids, remembered);
         }
         if self.viewport_gpu.is_some()
             && crate::subd_gpu::on()
@@ -353,6 +371,7 @@ impl WorldFrame<'_> {
         ItemPass {
             live,
             active_ids,
+            ready_ids,
             remembered,
             item_picked: self.editor.scene.selected_items().into_iter().collect(),
         }
@@ -411,9 +430,9 @@ impl WorldFrame<'_> {
         let item_outline = self.item_outline;
         let &ItemPass {
             live,
-            ref active_ids,
             remembered,
             ref item_picked,
+            ..
         } = pass;
         // How many of `draw.items` the graphics card already has
         // (a big scene uploads as it builds, below).
@@ -510,14 +529,16 @@ impl WorldFrame<'_> {
             self.mark_dense_mesh(draw, group, item, matrix);
             // Kept on the card and up to date, but not drawn in a view it
             // is wholly outside of.
-            let drawn = if self.out_of_view(draw, group, item, matrix) {
+            let drawn = if self.out_of_view(draw, group, item, matrix)
+                || self.too_small(draw, group, item, matrix)
+            {
                 crate::gpu::LookGroup::Hidden
             } else {
                 group
             };
             draw.items
                 .push((item.id, generation, geometry, patch, drawn, placement));
-            sent = self.upload_built(draw, sent, active_ids);
+            sent = self.upload_built(draw, sent, &pass.ready_ids);
             if self.display.settings.drawing.uv_seams && group != crate::gpu::LookGroup::Hidden {
                 let (seams, generation, placement) = self.resident_cache.seams(item, matrix, live);
                 draw.seams.push((item.id, generation, seams, placement));
@@ -565,6 +586,33 @@ impl WorldFrame<'_> {
         out
     }
 
+    /// Whether `item`, unselected (VP-04/05: a selected or remembered
+    /// item is in the Active group), covers under `TINY_POINTS` across
+    /// in this view (out_of_view.rs `too_small`), so is left undrawn
+    /// (O9). Never while the view draws shadows (a sliver can cast a long
+    /// one) or in the Advanced style (displacement leaves the box).
+    fn too_small(
+        &self,
+        draw: &crate::gpu::WorldDraw,
+        group: crate::gpu::LookGroup,
+        item: &operandi_core::Item,
+        matrix: glam::DMat4,
+    ) -> bool {
+        let tiny = group == crate::gpu::LookGroup::Inactive
+            && !draw.shadows
+            && draw.looks[1].style != crate::view_display::Style::Advanced
+            && !crate::gpu_scene::reference_drawing()
+            && item
+                .mesh
+                .shared()
+                .bounds()
+                .is_some_and(|(lo, hi)| out_of_view::too_small(&draw.camera, lo, hi, matrix));
+        if tiny {
+            out_of_view::count_tiny_left_out();
+        }
+        tiny
+    }
+
     /// Items that draw as wire instead of being built: boxed ones,
     /// muscles, and ones waiting their turn. True when `item` was one.
     fn draws_stand_in(
@@ -578,16 +626,12 @@ impl WorldFrame<'_> {
         let box_wire = self.box_wire;
         let waiting_wire = self.waiting_wire;
         let muscle_wire = self.muscle_wire;
-        let &ItemPass {
-            ref active_ids,
-            remembered,
-            ..
-        } = pass;
+        let &ItemPass { remembered, .. } = pass;
         if boxed.contains(&item.id) {
             box_strokes(
-                &item.mesh,
+                item.mesh.shared().bounds(),
                 matrix,
-                box_wire[&item.id],
+                box_colour(box_wire[&item.id]),
                 &mut draw.overlay.edges,
             );
             return true;
@@ -601,14 +645,19 @@ impl WorldFrame<'_> {
         // An item not built yet waits as a box once this
         // frame has built for long enough (gpu_memory.rs
         // `Fill`); the meshes being edited never wait.
-        let waits = !active_ids.contains(&item.id)
+        let waits = !pass.ready_ids.contains(&item.id)
             && remembered != Some(item.id)
             && !self.resident_cache.holds(item.id)
             && !self.gpu_memory.fill.admit();
         // How far the view has filled in (its loading bar).
         self.gpu_memory.fill.count(item.mesh.faces.len(), waits);
         if waits {
-            box_strokes(&item.mesh, matrix, waiting_wire, &mut draw.overlay.edges);
+            box_strokes(
+                item.mesh.shared().bounds(),
+                matrix,
+                box_colour(waiting_wire),
+                &mut draw.overlay.edges,
+            );
         }
         waits
     }
@@ -616,7 +665,7 @@ impl WorldFrame<'_> {
     /// The selected polygons that tint `item`'s geometry: (whole item,
     /// polygons, their symmetry half), or none when nothing fills.
     fn picked_fill(
-        &self,
+        &mut self,
         item: &operandi_core::Item,
         selection: &operandi_core::Selection,
         item_picked: &std::collections::HashSet<u64>,
@@ -633,21 +682,18 @@ impl WorldFrame<'_> {
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
             let faces = if selection.mode == Mode::Polygon {
-                selection.faces_of(item.id).iter().copied().collect()
+                self.resident_cache
+                    .picked_set(item.id, selection.faces_of(item.id))
             } else {
                 Default::default()
             };
             // Symmetry pairs belong to the primary.
             let mirror = if selection.item == Some(item.id) {
-                mirror_faces.iter().copied().collect()
+                std::sync::Arc::new(mirror_faces.clone())
             } else {
                 Default::default()
             };
-            let picked: (
-                bool,
-                std::collections::BTreeSet<u32>,
-                std::collections::BTreeSet<u32>,
-            ) = (selection.mode == Mode::Item, faces, mirror);
+            let picked: PickedFill = (selection.mode == Mode::Item, faces, mirror);
             picked
         })
     }
@@ -786,6 +832,20 @@ impl WorldFrame<'_> {
                     &mut draw.overlay,
                 );
             }
+        }
+        // MSS-90: a picked selection row's edges and points.
+        if self.strips.item == Some(item.id)
+            && !(self.strips.edges.is_empty() && self.strips.points.is_empty())
+        {
+            draw.overlay_look = group;
+            crate::gpu_scene::selection_op_marks(
+                item,
+                matrix,
+                &self.strips.edges,
+                &self.strips.points,
+                self.strips.line_colour,
+                &mut draw.overlay,
+            );
         }
         // PB-110: the material group a dragged material would
         // land on, highlighted as a whole.

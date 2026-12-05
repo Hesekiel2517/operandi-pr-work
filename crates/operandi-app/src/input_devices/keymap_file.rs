@@ -16,8 +16,18 @@
 //! Extra keys (a command's second key, a panel key; IM-32) are saved the
 //! same way, under `extras` and `extras_removed`.
 //!
+//! Custom modifier keys (G13) are saved as one list, `modifiers`, when
+//! they differ from the base's.
+//!
 //! Version 1 files (the whole map, action -> chord) still load through
 //! `input::load_bindings`'s migrations; the next save writes version 2.
+//!
+//! Key map files (G9, IM-42): the same format is what Export Key Map
+//! writes and Import Key Map reads, and files in the Key Maps folder load
+//! at every start on top of the factory keys (`key_map_files.rs`). So
+//! `diff_from` / `apply_onto` take the keys a file is measured against:
+//! the factory keys for a shared file, the factory keys plus the Key Maps
+//! folder for the user's own input-map.json.
 use crate::input_devices::input;
 use crate::input_devices::keymap::{self, Binding};
 use serde::{Deserialize, Serialize};
@@ -34,6 +44,8 @@ pub type Actions = BTreeMap<String, String>;
 pub struct Keys {
     pub actions: Actions,
     pub extras: Vec<Binding>,
+    /// Keys the user made into modifiers (G13, IM-06), by name.
+    pub modifiers: Vec<String>,
 }
 
 impl Keys {
@@ -42,6 +54,7 @@ impl Keys {
         Self {
             actions: input::default_bindings(),
             extras: keymap::default_extra_keys(),
+            modifiers: vec![],
         }
     }
 }
@@ -65,6 +78,10 @@ pub struct KeymapFile {
     /// Factory extra keys the user took away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras_removed: Vec<Binding>,
+    /// The custom modifier keys (G13), when they differ from the base's.
+    /// The whole list: there are only ever a few.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifiers: Option<Vec<String>>,
 }
 
 /// Whether the user's key `mine` (row `action`) would take `chord` from
@@ -74,19 +91,20 @@ fn takes(mine: &str, theirs: &str, other: &str, chord: &str) -> bool {
 }
 
 /// What `keys` changes from the factory keys.
+#[cfg(test)]
 pub fn diff(keys: &Keys) -> KeymapFile {
-    let factory = Keys::factory();
+    diff_from(&Keys::factory(), keys)
+}
+
+/// What `keys` changes from `base`.
+pub fn diff_from(base: &Keys, keys: &Keys) -> KeymapFile {
     let mut file = KeymapFile {
         version: VERSION,
         ..Default::default()
     };
     let mut changed = vec![];
     for (action, chord) in &keys.actions {
-        let default = factory
-            .actions
-            .get(action)
-            .map(String::as_str)
-            .unwrap_or("");
+        let default = base.actions.get(action).map(String::as_str).unwrap_or("");
         if chord == default {
             continue;
         }
@@ -101,7 +119,7 @@ pub fn diff(keys: &Keys) -> KeymapFile {
     // An unchanged factory key that clashes with a changed one was kept
     // on purpose (the editor warned).
     for (action, chord) in &keys.actions {
-        let unchanged = factory.actions.get(action) == Some(chord) && !chord.is_empty();
+        let unchanged = base.actions.get(action) == Some(chord) && !chord.is_empty();
         if unchanged
             && changed
                 .iter()
@@ -113,15 +131,16 @@ pub fn diff(keys: &Keys) -> KeymapFile {
     file.extras = keys
         .extras
         .iter()
-        .filter(|b| !factory.extras.contains(b))
+        .filter(|b| !base.extras.contains(b))
         .cloned()
         .collect();
-    file.extras_removed = factory
+    file.extras_removed = base
         .extras
         .iter()
         .filter(|b| !keys.extras.contains(b))
         .cloned()
         .collect();
+    file.modifiers = (keys.modifiers != base.modifiers).then(|| keys.modifiers.clone());
     // A factory action missing from the map (never the case for a map the
     // app made) keeps its factory key.
     file
@@ -129,8 +148,13 @@ pub fn diff(keys: &Keys) -> KeymapFile {
 
 /// The keys `file` makes from today's factory keys.
 pub fn apply(file: &KeymapFile) -> Keys {
-    let factory = Keys::factory();
-    let mut actions = factory.actions.clone();
+    apply_onto(Keys::factory(), file)
+}
+
+/// The keys `file` makes from `base`: its changes win, and a key of
+/// `base` that would clash with one of them starts unassigned.
+pub fn apply_onto(base: Keys, file: &KeymapFile) -> Keys {
+    let mut actions = base.actions.clone();
     let mut changed = std::collections::BTreeSet::new();
     for gone in &file.removed {
         let action = gone.command.clone();
@@ -149,7 +173,7 @@ pub fn apply(file: &KeymapFile) -> Keys {
     // it. One that is more or less specific than the user's key doesn't
     // clash: both stay, and the more specific wins where both apply
     // (IM-22).
-    for (action, chord) in factory.actions.iter().filter(|(_, c)| !c.is_empty()) {
+    for (action, chord) in base.actions.iter().filter(|(_, c)| !c.is_empty()) {
         if changed.contains(action) || file.kept.contains(&Binding::row(action, chord)) {
             continue;
         }
@@ -160,7 +184,7 @@ pub fn apply(file: &KeymapFile) -> Keys {
             actions.insert(action.clone(), String::new());
         }
     }
-    let mut extras: Vec<Binding> = factory
+    let mut extras: Vec<Binding> = base
         .extras
         .into_iter()
         .filter(|b| !file.extras_removed.contains(b))
@@ -170,17 +194,26 @@ pub fn apply(file: &KeymapFile) -> Keys {
             extras.push(added.clone());
         }
     }
-    Keys { actions, extras }
+    let modifiers = file.modifiers.clone().unwrap_or(base.modifiers);
+    Keys {
+        actions,
+        extras,
+        modifiers,
+    }
 }
 
-/// A version 2 file's keys, or `None` for anything else (a version 1
-/// map, a damaged file).
-pub fn parse(bytes: &[u8]) -> Option<Keys> {
+/// A version 2 file, or `None` for anything else.
+pub fn read(bytes: &[u8]) -> Option<KeymapFile> {
     let file: KeymapFile = serde_json::from_slice(bytes).ok()?;
-    (file.version >= VERSION).then(|| apply(&file))
+    (file.version >= VERSION).then_some(file)
 }
 
 /// `keys` as the file's bytes.
 pub fn to_json(keys: &Keys) -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(&diff(keys)).map_err(|e| e.to_string())
+    to_json_from(&Keys::factory(), keys)
+}
+
+/// `keys` as the file's bytes, measured against `base`.
+pub fn to_json_from(base: &Keys, keys: &Keys) -> Result<Vec<u8>, String> {
+    serde_json::to_vec_pretty(&diff_from(base, keys)).map_err(|e| e.to_string())
 }

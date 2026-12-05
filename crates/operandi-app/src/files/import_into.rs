@@ -6,7 +6,6 @@
 //! default) leave out what's switched off. Opening a file in its own scene
 //! tab is `scene.open`'s job.
 use crate::*;
-use operandi_core::preset::{Preset, PresetHeader, PresetKind};
 use std::path::Path;
 
 /// What `scene.importReference` brings in.
@@ -126,8 +125,9 @@ pub(crate) fn read_scene_file_with(
 }
 
 impl Operandi {
-    /// PG-07: add `path`'s items to the current scene, selected, as one
-    /// undo step. Returns whether anything was added.
+    /// PG-07: add `path`'s items to the current scene as one undo step,
+    /// shown but not selected (Jason, 2026-12-04; PG-07 had them
+    /// selected). Returns whether anything was added.
     /// `rest_at` (PG-06's Shift-drop) puts the bottom middle of what
     /// arrives on that world point.
     pub(crate) fn import_into_current(
@@ -162,7 +162,7 @@ impl Operandi {
     }
 
     /// The second half of an import: `scene`'s items join the current
-    /// scene, selected, one undo step (also the end of a kit import that
+    /// scene, not selected, one undo step (also the end of a kit import that
     /// ran in the background, kit_import_ui.rs).
     pub(crate) fn add_imported_scene(
         &mut self,
@@ -183,16 +183,8 @@ impl Operandi {
         if !self.confirm_fields() {
             return false;
         }
-        let ok = self.run_ok(Command::LoadPreset {
-            preset: Box::new(Preset {
-                header: PresetHeader {
-                    kind: PresetKind::Assembly,
-                    thumbnail: None,
-                    source: None,
-                },
-                scene,
-            }),
-            group: None,
+        let ok = self.run_ok(Command::ImportScene {
+            scene: Box::new(scene),
         });
         if ok {
             self.status = std::iter::once(format!("Imported {name} into this scene"))
@@ -214,8 +206,8 @@ mod tests {
         dir.join(name)
     }
 
-    /// PG-07: a scene's items join the current scene, selected, in one
-    /// undo step; the kind filters leave things out.
+    /// PG-07: a scene's items join the current scene in one undo step,
+    /// the selection left as it was; the kind filters leave things out.
     #[test]
     fn pg_07_a_scene_imports_into_the_current_one_in_one_step() {
         let mut a = crate::tests::box_app();
@@ -236,8 +228,8 @@ mod tests {
             "{}",
             a.status
         );
-        let selected = a.editor.scene.selection.item.unwrap();
-        assert!(before.items.iter().all(|i| i.id != selected));
+        assert_eq!(a.editor.scene.selection, before.selection);
+        assert_eq!(a.editor.history.undo.last().unwrap().label, "Import");
         a.run(Command::Undo);
         assert_eq!(a.editor.scene.items.len(), count);
         // Only meshes.

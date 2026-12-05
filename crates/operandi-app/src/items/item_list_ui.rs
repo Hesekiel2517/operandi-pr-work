@@ -176,6 +176,8 @@ pub struct ItemListUi {
     /// #447: the items the row menu's Rename… renames together (the
     /// clicked row was part of a multi-selection); empty otherwise.
     pub rename_many: Vec<u64>,
+    /// The list's rows, built again only when they change (O10).
+    pub(crate) rows: crate::items::items_rows_cache::RowsCache,
 }
 
 fn popover() -> MenuConfig {

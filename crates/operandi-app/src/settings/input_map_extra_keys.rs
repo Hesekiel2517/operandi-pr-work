@@ -21,10 +21,11 @@ const MODE_NAMES: [&str; 4] = ["Vertices", "Edges", "Polygons", "Items"];
 
 /// The panels a key can be scoped to from the editor (the Render
 /// window's keys live in that window's own rows).
-const PANELS: [(Panel, &str); 3] = [
+const PANELS: [(Panel, &str); 4] = [
     (Panel::Any, "Anywhere"),
     (Panel::View, "Over a 3D or UV view"),
     (Panel::ItemsList, "Over the Items list"),
+    (Panel::MeshStack, "Over the Mesh Stack"),
 ];
 
 /// Whether a tool may, must not or must be active.
@@ -53,6 +54,9 @@ pub struct NewKey {
     /// Which selection modes, in [`MODES`] order.
     pub modes: [bool; 4],
     pub tool: ToolState,
+    /// With `ToolState::Live`: the one tool that must be active (G11,
+    /// IM-04), by label. None: any tool.
+    pub active_tool: Option<String>,
 }
 
 impl NewKey {
@@ -65,6 +69,7 @@ impl NewKey {
             panel: Panel::Any,
             modes: MODES.map(|m| works.has(m, false) || works.has(m, true)),
             tool: ToolState::Any,
+            active_tool: None,
         }
     }
 
@@ -77,12 +82,18 @@ impl NewKey {
             ToolState::Live => (false, true),
         };
         let when = When::from_parts(self.modes, idle, live).0 & When::of_action(&self.command).0;
+        // G11 / IM-04: a key for one tool works only while it is active.
+        let tools = match (&self.active_tool, self.tool) {
+            (Some(tool), ToolState::Live) => vec![tool.clone()],
+            _ => vec![],
+        };
         Binding {
             chord: self.chord.clone(),
             command: self.command.clone(),
             scope: KeyScope {
                 panel: self.panel,
                 when: When(when),
+                tools,
                 ..KeyScope::default()
             },
         }
@@ -97,6 +108,7 @@ pub fn scope_words(scope: &KeyScope) -> String {
         Panel::View => "Over a view",
         Panel::ItemsList => "Over the Items list",
         Panel::RenderWindow => "In the Render window",
+        Panel::MeshStack => "Over the Mesh Stack",
     };
     let modes: Vec<&str> = MODES
         .iter()
@@ -211,14 +223,26 @@ impl Operandi {
                         others.join(", ")
                     ));
             }
-            if ui
-                .small_button("Remove")
-                .on_hover_text("Remove this extra key (nothing is saved until Save Input Map)")
-                .clicked()
-            {
-                self.input_map_ui.extra_keys_draft.remove(index);
-                self.status = format!("{command}: {chord} removed (not saved yet)");
-            }
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button("Remove")
+                    .on_hover_text("Remove this extra key (nothing is saved until Save Input Map)")
+                    .clicked()
+                {
+                    self.input_map_ui.extra_keys_draft.remove(index);
+                    self.status = format!("{command}: {chord} removed (not saved yet)");
+                } else if key.scope.panel != Panel::Any
+                    && ui
+                        .small_button("Reassign as Global")
+                        .on_hover_text(
+                            "Make this key work anywhere, replacing an app-wide key it would \
+                             clash with (G10, IM-36). Nothing is saved until Save Input Map.",
+                        )
+                        .clicked()
+                {
+                    self.input_map_reassign_global(index);
+                }
+            });
             ui.end_row();
         }
     }
@@ -350,7 +374,29 @@ fn new_key_scope_row(ui: &mut egui::Ui, form: &mut NewKey) {
                     ui.selectable_value(&mut form.tool, value, name);
                 }
             });
+        if form.tool == ToolState::Live {
+            active_tool_picker(ui, form);
+        }
     });
+}
+
+/// Which tool must be active (G11, IM-04): any, or one by name.
+fn active_tool_picker(ui: &mut egui::Ui, form: &mut NewKey) {
+    let mut labels: Vec<&str> = operandi_core::Tool::ALL.iter().map(|t| t.label()).collect();
+    labels.sort_unstable();
+    labels.dedup();
+    egui::ComboBox::from_id_salt("input-map-new-key-active-tool")
+        .selected_text(form.active_tool.as_deref().unwrap_or("Any tool"))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut form.active_tool, None, "Any tool");
+            for label in labels {
+                ui.selectable_value(&mut form.active_tool, Some(label.to_owned()), label);
+            }
+        })
+        .response
+        .on_hover_text(
+            "The key works only while this tool is active, and wins there over other keys",
+        );
 }
 
 impl Operandi {

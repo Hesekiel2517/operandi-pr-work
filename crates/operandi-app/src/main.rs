@@ -8,7 +8,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1157,8 +1157,10 @@ struct Operandi {
     /// above.
     scenes: scenes::OpenScenes,
     journaled: Option<Scene>,
-    /// A recovery journal write running in the background.
-    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Scene>>>,
+    /// A recovery journal write running in the background: the scene it
+    /// wrote, or `None` for the write of a scene closed meanwhile
+    /// (scenes.rs `close_active_scene`), whose file is gone again.
+    journal_job: Option<std::thread::JoinHandle<operandi_core::Result<Option<Scene>>>>,
     /// When the recovery journal last wrote (see `journal_when_due`).
     journal_written: Option<std::time::Instant>,
     /// A failed recovery copy or auto-save showed its dialog; later
@@ -1214,8 +1216,10 @@ impl Operandi {
             // snapshot shares its meshes, so taking it is cheap.
             let scene = self.editor.scene.clone();
             let path = self.journal_path();
+            let gate = files::journal_gate::JournalGate::default();
+            self.scenes.journal_gate = gate.clone();
             self.journal_job = Some(std::thread::spawn(move || {
-                persistence::save(&path, &scene).map(|()| scene)
+                write_journal(&path, scene, &gate)
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -1231,7 +1235,11 @@ impl Operandi {
             let result = job
                 .join()
                 .unwrap_or_else(|_| Err("the write stopped unexpectedly".into()));
-            let result = result.map(|scene| self.journaled = Some(scene));
+            let result = result.map(|scene| {
+                if let Some(scene) = scene {
+                    self.journaled = Some(scene);
+                }
+            });
             self.journal_result(result);
         }
     }
@@ -2566,12 +2574,16 @@ impl Operandi {
             selected_uv_map: None,
             ..current.clone()
         };
-        self.editor = Editor {
+        let fresh = Editor {
             bevel_states: self.editor.bevel_states.clone(),
             bevel_state: self.editor.bevel_state.clone(),
             bevel_profile: self.editor.bevel_profile.clone(),
             ..Default::default()
         };
+        let old = std::mem::replace(&mut self.editor, fresh);
+        // What the scene this replaces left (Close Scene on the last
+        // scene) is freed off the UI thread (background_drop.rs).
+        files::background_drop::drop_in_background(old);
         self.editor
             .presets
             .set::<operandi_core::ConePreset>(cone_preset);
@@ -2615,7 +2627,8 @@ impl Operandi {
         }
         self.editor.next_item_id = self.editor.scene.next_id;
         self.apply_tool_defaults();
-        self.saved = self.editor.scene.clone();
+        let old_saved = std::mem::replace(&mut self.saved, self.editor.scene.clone());
+        files::background_drop::drop_in_background(old_saved);
         self.path = None;
         self.name = self
             .editor
@@ -3108,6 +3121,14 @@ impl Operandi {
         self.cancel_dot_drag(ctx);
         // Keys and hints follow the current layout's key context (LAY-20).
         self.sync_layout_keys();
+        // G13: follow the custom modifier keys held down.
+        // The Input Map records with its draft's modifiers.
+        crate::input_devices::custom_modifiers::set_designated(if self.show_bindings {
+            &self.input_map_ui.modifiers_draft
+        } else {
+            &self.global_keys.modifiers
+        });
+        ctx.input(|i| crate::input_devices::custom_modifiers::note_events(&i.events));
         // UIC-51: a Tab taken from a numeric field moves focus before
         // anything draws, so the old field accepts and the new one opens.
         numeric_tab::begin_pass(ctx);
@@ -3801,6 +3822,7 @@ impl Operandi {
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
         self.watch_gpu_memory();
+        self.wake_for_gpu_memory(ctx);
         self.layout_cursor(ctx);
         self.pie_window(ctx);
         self.workbench_frame_end(ctx);
@@ -3846,6 +3868,9 @@ impl eframe::App for Operandi {
         // for the drag to end).
         self.persist_layout_on_exit();
         self.autosave_quit();
+        // Last, with everything saved: the scenes need not be freed one
+        // polygon at a time (background_drop.rs, review B5).
+        self.forget_scenes_on_quit();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4236,3 +4261,15 @@ mod bevel_gizmo_tests;
 mod handle_arrow_tests;
 #[cfg(test)]
 mod tests;
+
+/// The recovery journal write's thread (`journal_when_due`): encode, then
+/// write unless quit abandoned it meanwhile (journal_gate.rs), which
+/// returns `None` like the write of a closed scene.
+fn write_journal(
+    path: &std::path::Path,
+    scene: Scene,
+    gate: &files::journal_gate::JournalGate,
+) -> operandi_core::Result<Option<Scene>> {
+    let written = persistence::save_unless_called_off(path, &scene, || gate.start_writing())?;
+    Ok(written.then_some(scene))
+}

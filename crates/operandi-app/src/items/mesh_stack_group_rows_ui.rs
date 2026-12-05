@@ -19,6 +19,9 @@ use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_tool_chain::FalloffEdit;
 
+/// What Ctrl+G over the Mesh Stack says with no row picked.
+const NOTHING_TO_GROUP: &str = "Pick selection or falloff rows in the Mesh Stack first";
+
 /// A row of one of an op's lists: `list` is `None` for the op's own rows,
 /// else the group whose rows it is in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,6 +154,23 @@ impl Operandi {
             state.rows_anchor = None;
             return false;
         };
+        // MSS-94: Ctrl+click on a selection row of the picked op picks
+        // both.
+        if let (ClickHow::Toggle, ListRow::Sel { op, list: None, n }) = (how, row)
+            && state.rows_picked.len() < 2
+            && self.editor.meshop_row
+                == Some(operandi_core::mesh_stack_editor::OpRow {
+                    item: op.item,
+                    op: Some(op.op),
+                })
+        {
+            let state = &mut self.mesh_stack_toggled;
+            state.rows_picked = vec![key];
+            state.rows_anchor = Some(key);
+            self.pick_op_selection_with(op, n, true);
+            return true;
+        }
+        let state = &mut self.mesh_stack_toggled;
         let anchor = state.rows_anchor.and_then(ListRow::of);
         let same = anchor.is_some_and(|a| a.same_list(&row))
             && state
@@ -245,6 +265,32 @@ impl Operandi {
             .filter_map(|&k| ListRow::of(k))
             .filter(|r| r.same_list(&row))
             .collect()
+    }
+
+    /// The key that groups rows over the Mesh Stack panel, as menus show
+    /// it, from the input map (UIC: shortcuts come from the map).
+    pub(crate) fn group_rows_key(&self) -> Option<String> {
+        use crate::input_devices::keymap::{GROUP_STACK_ROWS, Panel};
+        self.global_keys
+            .extras
+            .iter()
+            .find(|b| b.command == GROUP_STACK_ROWS && b.scope.panel == Panel::MeshStack)
+            .map(|b| crate::input_devices::menu_chord_text::chord_text(&b.chord))
+    }
+
+    /// Ctrl+G over the Mesh Stack panel (MSS-Q11, provisional): the
+    /// picked rows of one list become a group, as the row menu's Group.
+    pub(crate) fn group_picked_stack_rows(&mut self) {
+        let first = self
+            .mesh_stack_toggled
+            .rows_picked
+            .iter()
+            .copied()
+            .find(|&k| ListRow::of(k).is_some());
+        match first {
+            Some(key) => self.group_list_rows(key),
+            None => self.status = NOTHING_TO_GROUP.into(),
+        }
     }
 
     /// Group (row menu): the rows of `key`'s list picked with it become a
@@ -442,11 +488,20 @@ impl Operandi {
 
 /// The Group / Ungroup items of a list row's right-click menu; returns
 /// what was picked.
-pub(crate) fn group_menu(ui: &mut egui::Ui, key: OpKey, groups: &[OpKey]) -> Option<GroupPick> {
+pub(crate) fn group_menu(
+    ui: &mut egui::Ui,
+    key: OpKey,
+    groups: &[OpKey],
+    shortcut: Option<&str>,
+) -> Option<GroupPick> {
     ui.separator();
     let mut picked = None;
+    let group = match shortcut {
+        Some(keys) => egui::Button::new("Group").shortcut_text(keys),
+        None => egui::Button::new("Group"),
+    };
     if ui
-        .button("Group")
+        .add(group)
         .on_hover_text(
             "Put this row, and the rows picked with it (Ctrl+click), into a new group in \
              their place",

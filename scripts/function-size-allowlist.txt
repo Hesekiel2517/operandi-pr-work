@@ -11,7 +11,6 @@
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
-232 crates/operandi-app/src/commands/command_handlers.rs answers
 196 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 205 crates/operandi-app/src/commands/mcp.rs mcp_begin
@@ -21,7 +20,6 @@
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
 154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
-330 crates/operandi-app/src/files/file_chooser.rs start
 157 crates/operandi-app/src/files/image_viewer_ui.rs viewer_header
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
@@ -75,11 +73,7 @@
 168 crates/operandi-app/src/presets/preset_browser_ui.rs thumbnail_grid
 204 crates/operandi-app/src/presets/preset_ui.rs preset_canonical
 231 crates/operandi-app/src/render/camera_light_ui.rs light_rows
-163 crates/operandi-app/src/render/camera_props_ui.rs camera_effects_tab
-183 crates/operandi-app/src/render/camera_props_ui.rs camera_overlay_tab
-157 crates/operandi-app/src/render/environment_ui.rs environment_layer_rows
 197 crates/operandi-app/src/render/environment_ui.rs environment_locator_rows
-168 crates/operandi-app/src/render/environment_ui.rs environment_material_rows
 195 crates/operandi-app/src/render/light_tier2_ui.rs physical_sun_rows
 222 crates/operandi-app/src/render/pass_group_tree_ui.rs pass_group_menu
 159 crates/operandi-app/src/render/render_passes_ui.rs combinations_view
@@ -156,7 +150,6 @@
 587 crates/operandi-core/src/lxo/convert.rs layer
 232 crates/operandi-core/src/lxo/export.rs write
 179 crates/operandi-core/src/lxo/lxe.rs geometry
-213 crates/operandi-core/src/lxo/phase1.rs gather
 192 crates/operandi-core/src/lxo/phase1.rs geometry
 266 crates/operandi-core/src/lxo/phase1.rs scene
 205 crates/operandi-core/src/lxo/q001.rs validate
@@ -179,11 +172,9 @@
 172 crates/operandi-core/src/meshops/generator_ops.rs transfer_vertex_map
 203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
 182 crates/operandi-core/src/meshops/mesh_stack_builtin.rs builtin
-270 crates/operandi-core/src/meshops/mesh_stack_editor.rs script_command
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
-166 crates/operandi-core/src/meshops/meshop_selection.rs menu
 166 crates/operandi-core/src/meshops/procedural.rs packed
 186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head
@@ -263,8 +254,7 @@
 7217 crates/operandi-icon-studio/src/studio.rs sample_mesh
 587 crates/operandi-icon-studio/src/studio.rs slug
 179 crates/operandi-mcp/src/bridge.rs call
-375 crates/operandi-mcp/src/bridge.rs tool_definitions
-209 crates/operandi-mcp/src/bridge.rs tool_run_with
+316 crates/operandi-mcp/src/bridge.rs tool_definitions
 187 crates/operandi-mcp/src/primitives.rs primitive_add
 235 crates/operandi-python/src/embed.rs item_put_of
 168 crates/operandi-usd/src/curves.rs curves_prims

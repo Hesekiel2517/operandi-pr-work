@@ -22,12 +22,14 @@
 //! solid; the source counts as the first Clone copy; a closed sweep path
 //! returns to its start with its caps as set.
 pub mod from_curve;
+pub mod stretch;
 
 use crate::curves::{self, CurveKind};
 use crate::duplicate::{Copies, WeldAt, copy_faces, reverse_corners, source_faces};
 use crate::{Mesh, Mode, Result, Scene};
 use glam::{DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
+pub use stretch::{PathStretch, Piece};
 
 /// More sections than this stops the preview (an allocation guard).
 pub const MAX_SECTIONS: u32 = 10_000;
@@ -78,6 +80,9 @@ pub struct PathSteps {
     pub align_to_path: bool,
     /// The path is moved so its first point sits on the selection (CX-12).
     pub start_at_source: bool,
+    /// The source is turned to face along the path before following it
+    /// (EC-24); only with Align to Path.
+    pub align_to_normal: bool,
 }
 impl Default for PathSteps {
     fn default() -> Self {
@@ -87,6 +92,7 @@ impl Default for PathSteps {
             smoothing_angle: 5.,
             align_to_path: true,
             start_at_source: false,
+            align_to_normal: false,
         }
     }
 }
@@ -111,6 +117,8 @@ pub struct PathCurve {
     pub bank: f64,
     /// Degrees of roll spread from the first section (0) to the last.
     pub twist: f64,
+    /// Start, End and Slide: the stretch of the path used (EC-21).
+    pub stretch: PathStretch,
 }
 impl PathCurve {
     /// The curve kind `curves` draws this path with.
@@ -176,6 +184,10 @@ pub struct CloneEffector {
     /// Scale of the last copy, 1 = 100%.
     pub size: f64,
     pub pivot: ScalePivot,
+    /// With Start at Source off, every copy sits on the path and the
+    /// original stays where it is (the live ops, EC-20); off, the original
+    /// counts as the first copy as with the buttons (CC-Q3).
+    pub all_on_path: bool,
 }
 impl Default for CloneEffector {
     fn default() -> Self {
@@ -183,6 +195,7 @@ impl Default for CloneEffector {
             copies: Copies::default(),
             size: 1.,
             pivot: ScalePivot::Bottom,
+            all_on_path: false,
         }
     }
 }
@@ -273,7 +286,7 @@ pub struct Section {
     pub tangent: DVec3,
 }
 
-fn unit_or(v: DVec3, fallback: DVec3) -> DVec3 {
+pub(crate) fn unit_or(v: DVec3, fallback: DVec3) -> DVec3 {
     v.try_normalize().unwrap_or(fallback)
 }
 
@@ -291,7 +304,16 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
             c.minimum_points()
         ));
     }
+    let piece = c.stretch.piece(c.closed)?;
     if c.kind == PathKind::Pen {
+        if piece != Piece::Whole {
+            let mut out = stretch::pen_sections(&c.points, c.closed, piece.ends())?;
+            // Round the whole loop a clone doesn't double the seam copy.
+            if matches!(piece, Piece::Loop { .. }) && !sweep {
+                out.pop();
+            }
+            return Ok(out);
+        }
         let mut out = pen_sections(&c.points, c.closed);
         // A closed sweep path returns to its start (the provisional reading
         // above): the last span runs from the last point back to the first,
@@ -321,7 +343,11 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
             let n = n.max(1);
             u.extend((1..=n).map(|k| i as f64 + k as f64 / n as f64));
         }
-        if !sweep && c.closed {
+        if piece != Piece::Whole {
+            u = stretch::automatic(&c.points, kind, c.closed, spans, piece.ends(), &u);
+        }
+        let round = matches!(piece, Piece::Whole | Piece::Loop { .. });
+        if !sweep && c.closed && round {
             u.pop();
         }
         u
@@ -332,8 +358,9 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
         let n = s.number as usize;
         // A sweep's sections split the curve into Number steps; a clone's
         // copies split it into Number − 1 (both ends on), or Number round
-        // a closed path.
-        let intervals = if sweep || c.closed {
+        // a closed path (a piece of one is an open run, EC-23).
+        let round = c.closed && matches!(piece, Piece::Whole | Piece::Loop { .. });
+        let intervals = if sweep || round {
             n
         } else {
             n.saturating_sub(1)
@@ -348,7 +375,9 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
                 }
             })
             .collect();
-        if c.by_length {
+        if piece != Piece::Whole {
+            stretch::params(&c.points, kind, c.closed, spans, piece.ends(), &fractions)
+        } else if c.by_length {
             by_length(&c.points, kind, c.closed, spans, &fractions)
         } else {
             fractions.iter().map(|f| f * spans as f64).collect()
@@ -380,7 +409,7 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
 }
 
 /// Parameters for even length fractions along the curve (By Length).
-fn by_length(
+pub(crate) fn by_length(
     points: &[DVec3],
     kind: CurveKind,
     closed: bool,
@@ -442,7 +471,17 @@ fn pen_sections(points: &[DVec3], closed: bool) -> Vec<Section> {
 fn turns(tool: &PathTool, sections: &[Section], start: DVec3) -> Vec<DQuat> {
     let aligned = tool.aligned();
     let last = sections.len().saturating_sub(1).max(1) as f64;
-    let mut carried = DQuat::IDENTITY;
+    // EC-24 Align to Normal: the source is first turned, by the smallest
+    // turn, so that its facing (`start`, already pointed along the path)
+    // lies along the path's start direction; the turns below then carry
+    // it on (on flat curves every turn stays in the curve's plane; the
+    // roll on curves that leave a plane is open, EC-Q8, provisional).
+    let mut carried = match sections.first() {
+        Some(s) if aligned && tool.steps.align_to_normal => {
+            DQuat::from_rotation_arc(start, s.tangent)
+        }
+        _ => DQuat::IDENTITY,
+    };
     // CX-Q8 (answered 2026-11-20): the frame is carried from the source
     // polygon as it is, each step turned by the smallest rotation from the
     // previous section's tangent to this one's; the polygon isn't first
@@ -563,135 +602,29 @@ pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<
     if path.len() < 2 {
         return Err("The path needs at least two sections".into());
     }
-    let mut out = mesh.clone();
-    let mut new_faces: Vec<u32> = Vec::new();
-    let mut end_caps: Vec<u32> = Vec::new();
-    let groups = regions(mesh, &picked);
-    let all_centre = centre_of(mesh, &picked);
-    let mut reversed: Vec<usize> = Vec::new();
-    let mut removed: BTreeSet<usize> = BTreeSet::new();
-    for group in &groups {
-        let c0 = centre_of(mesh, group);
-        let normal = group
-            .iter()
-            .map(|&f| mesh.normal(f as usize))
-            .sum::<DVec3>()
-            .try_normalize()
-            .unwrap_or(path[0].tangent);
-        // The path's start sits on this group (Start at Source), or the
-        // path keeps its place and each group keeps its offset from the
-        // selection's centre.
-        let offset = if tool.steps.start_at_source {
-            c0 - path[0].position
-        } else {
-            c0 - all_centre
-        };
-        // The polygons' facing, pointing along the path (the side the
-        // sweep leaves from); the turns carry it unchanged from the start.
-        let start = if normal.dot(path[0].tangent) < 0. {
-            -normal
-        } else {
-            normal
-        };
-        let turns = turns(tool, &path, start);
-        // Boundary edges, in each polygon's winding.
-        let mut uses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
-        for &f in group {
-            let v = &mesh.faces[f as usize].vertices;
-            for i in 0..v.len() {
-                let (a, b) = (v[i], v[(i + 1) % v.len()]);
-                *uses.entry((a.min(b), a.max(b))).or_default() += 1;
-            }
-        }
-        let mut boundary: Vec<(u32, u32, u32)> = Vec::new();
-        for &f in group {
-            let v = &mesh.faces[f as usize].vertices;
-            for i in 0..v.len() {
-                let (a, b) = (v[i], v[(i + 1) % v.len()]);
-                if uses[&(a.min(b), a.max(b))] == 1 {
-                    boundary.push((a, b, f));
-                }
-            }
-        }
-        let mut points: Vec<u32> = group
-            .iter()
-            .flat_map(|&f| mesh.faces[f as usize].vertices.iter().copied())
-            .collect();
-        points.sort_unstable();
-        points.dedup();
-        let on_boundary: BTreeSet<u32> = boundary.iter().flat_map(|&(a, b, _)| [a, b]).collect();
-        let last = path.len() - 1;
-        // ring[k][point] for k = 1..=last.
-        let mut rings: Vec<BTreeMap<u32, u32>> = vec![BTreeMap::new(); path.len()];
-        rings[0] = points.iter().map(|&v| (v, v)).collect();
-        for k in 1..=last {
-            let widen = corner_widening(tool, &path, k);
-            let place = |q: DVec3| {
-                let r = turns[k] * ((q - c0) * scale_at(size, k, path.len()));
-                let r = widen.map_or(r, |(w, f)| r + w * (r.dot(w) * (f - 1.)));
-                path[k].position + offset + r
-            };
-            for &v in &points {
-                // Inner points are only needed for the end cap.
-                if k < last && !on_boundary.contains(&v) {
-                    continue;
-                }
-                let id = u32::try_from(out.vertices.len()).map_err(|_| "Too many points")?;
-                out.vertices.push(place(mesh.vertices[v as usize]));
-                rings[k].insert(v, id);
-            }
-        }
-        let first_new = out.faces.len();
-        for k in 1..=last {
-            for &(a, b, f) in &boundary {
-                let quad = vec![
-                    rings[k - 1][&a],
-                    rings[k - 1][&b],
-                    rings[k][&b],
-                    rings[k][&a],
-                ];
-                crate::vertex_commands::append_face(&mut out, quad, Some(f as usize));
-                new_faces.push((out.faces.len() - 1) as u32);
-            }
-        }
-        if tool.sweep.cap_end {
-            for &f in group {
-                let cap = mesh.faces[f as usize]
-                    .vertices
-                    .iter()
-                    .map(|v| rings[last][v])
-                    .collect();
-                crate::vertex_commands::append_face(&mut out, cap, Some(f as usize));
-                end_caps.push((out.faces.len() - 1) as u32);
-                new_faces.push((out.faces.len() - 1) as u32);
-            }
-        }
-        // A group joined to other polygons keeps the mesh's winding and
-        // has no start cap: its walls start from the hole it leaves.
-        let counts = mesh.edge_counts();
-        let attached = boundary
-            .iter()
-            .any(|&(a, b, _)| counts.get(&(a.min(b), a.max(b))).is_some_and(|&n| n > 1));
-        // The walls and end cap follow the polygons' winding. Invert on
-        // (the presets) keeps that; off reverses a free-standing group
-        // (CX-Q5).
-        let flip = !tool.sweep.invert && !attached;
-        if flip {
-            reversed.extend(first_new..out.faces.len());
-        }
-        // Cap Start keeps the original polygon, turned to face back along
-        // the walls.
-        if tool.sweep.cap_start && !attached {
-            if !flip {
-                reversed.extend(group.iter().map(|&f| f as usize));
-            }
-            // Every cap made is selected afterwards (2026-11-20): the
-            // start cap with the end cap (CX-15).
-            end_caps.extend(group.iter().copied());
-        } else {
-            removed.extend(group.iter().map(|&f| f as usize));
-        }
+    let mut b = SweepBuild {
+        out: mesh.clone(),
+        end_caps: Vec::new(),
+        reversed: Vec::new(),
+        removed: BTreeSet::new(),
+        all_centre: centre_of(mesh, &picked),
+        // EC-27: the whole of a closed path closes into a ring, no caps.
+        ring: tool.curve.closed
+            && matches!(
+                tool.curve.stretch.piece(true)?,
+                Piece::Whole | Piece::Loop { .. }
+            ),
+    };
+    for group in &regions(mesh, &picked) {
+        sweep_group(mesh, group, &path, tool, &mut b)?;
     }
+    let SweepBuild {
+        mut out,
+        mut end_caps,
+        reversed,
+        removed,
+        ..
+    } = b;
     for &f in &reversed {
         reverse_corners(&mut out, f);
     }
@@ -708,6 +641,173 @@ pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<
         mesh: out,
         end_caps,
     })
+}
+
+/// A sweep under way: the mesh so far and what to do to it at the end.
+struct SweepBuild {
+    out: Mesh,
+    end_caps: Vec<u32>,
+    reversed: Vec<usize>,
+    removed: BTreeSet<usize>,
+    /// The centre of all the swept polygons.
+    all_centre: DVec3,
+    /// The last section joins back onto the first (EC-27).
+    ring: bool,
+}
+
+/// The polygons' boundary edges (used by one of them), in each polygon's
+/// winding: (from, to, polygon).
+fn boundary_of(mesh: &Mesh, group: &[u32]) -> Vec<(u32, u32, u32)> {
+    let mut uses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for &f in group {
+        let v = &mesh.faces[f as usize].vertices;
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[(i + 1) % v.len()]);
+            *uses.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let mut boundary = Vec::new();
+    for &f in group {
+        let v = &mesh.faces[f as usize].vertices;
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[(i + 1) % v.len()]);
+            if uses[&(a.min(b), a.max(b))] == 1 {
+                boundary.push((a, b, f));
+            }
+        }
+    }
+    boundary
+}
+
+/// Sweep one group of joined polygons along `path` into `b`.
+fn sweep_group(
+    mesh: &Mesh,
+    group: &[u32],
+    path: &[Section],
+    tool: &PathTool,
+    b: &mut SweepBuild,
+) -> Result<()> {
+    let size = tool.sweep.size;
+    let c0 = centre_of(mesh, group);
+    let normal = group
+        .iter()
+        .map(|&f| mesh.normal(f as usize))
+        .sum::<DVec3>()
+        .try_normalize()
+        .unwrap_or(path[0].tangent);
+    // The path's start sits on this group (Start at Source), or the path
+    // keeps its place and each group keeps its offset from the
+    // selection's centre.
+    let offset = if tool.steps.start_at_source {
+        c0 - path[0].position
+    } else {
+        c0 - b.all_centre
+    };
+    // The polygons' facing, pointing along the path (the side the sweep
+    // leaves from); the turns carry it from the start.
+    let start = if normal.dot(path[0].tangent) < 0. {
+        -normal
+    } else {
+        normal
+    };
+    let turns = turns(tool, path, start);
+    let boundary = boundary_of(mesh, group);
+    // A group joined to other polygons keeps the mesh's winding and has
+    // no start cap: its walls start from the hole it leaves.
+    let counts = mesh.edge_counts();
+    let attached = boundary
+        .iter()
+        .any(|&(a, b, _)| counts.get(&(a.min(b), a.max(b))).is_some_and(|&n| n > 1));
+    let mut points: Vec<u32> = group
+        .iter()
+        .flat_map(|&f| mesh.faces[f as usize].vertices.iter().copied())
+        .collect();
+    points.sort_unstable();
+    points.dedup();
+    let on_boundary: BTreeSet<u32> = boundary.iter().flat_map(|&(a, b, _)| [a, b]).collect();
+    let last = path.len() - 1;
+    let place = |k: usize, q: DVec3| {
+        let widen = corner_widening(tool, path, k);
+        let r = turns[k] * ((q - c0) * scale_at(size, k, path.len()));
+        let r = widen.map_or(r, |(w, f)| r + w * (r.dot(w) * (f - 1.)));
+        path[k].position + offset + r
+    };
+    // EC-20: Start at Source off moves the polygons onto the first
+    // section (nothing is left behind or bridged); Align to Normal turns
+    // them there (EC-24). A group joined to other polygons stays put.
+    let moves = !attached && (!tool.steps.start_at_source || aligns_to_normal(tool));
+    if moves {
+        for &v in &points {
+            b.out.vertices[v as usize] = place(0, mesh.vertices[v as usize]);
+        }
+    }
+    // ring[k][point] for k = 1..=last; a ring's last joins its first.
+    let mut rings: Vec<BTreeMap<u32, u32>> = vec![BTreeMap::new(); path.len()];
+    rings[0] = points.iter().map(|&v| (v, v)).collect();
+    for k in 1..=last {
+        if b.ring && k == last {
+            rings[k] = rings[0].clone();
+            continue;
+        }
+        for &v in &points {
+            // Inner points are only needed for the end cap.
+            if k < last && !on_boundary.contains(&v) {
+                continue;
+            }
+            let id = u32::try_from(b.out.vertices.len()).map_err(|_| "Too many points")?;
+            b.out.vertices.push(place(k, mesh.vertices[v as usize]));
+            rings[k].insert(v, id);
+        }
+    }
+    let first_new = b.out.faces.len();
+    for k in 1..=last {
+        for &(a, c, f) in &boundary {
+            let quad = vec![
+                rings[k - 1][&a],
+                rings[k - 1][&c],
+                rings[k][&c],
+                rings[k][&a],
+            ];
+            crate::vertex_commands::append_face(&mut b.out, quad, Some(f as usize));
+        }
+    }
+    let cap_end = tool.sweep.cap_end && !b.ring;
+    if cap_end {
+        for &f in group {
+            let cap = mesh.faces[f as usize]
+                .vertices
+                .iter()
+                .map(|v| rings[last][v])
+                .collect();
+            crate::vertex_commands::append_face(&mut b.out, cap, Some(f as usize));
+            b.end_caps.push((b.out.faces.len() - 1) as u32);
+        }
+    }
+    // The walls and end cap follow the polygons' winding. Invert on (the
+    // presets) keeps that; off reverses a free-standing group (CX-Q5).
+    let flip = !tool.sweep.invert && !attached;
+    if flip {
+        b.reversed.extend(first_new..b.out.faces.len());
+    }
+    // Cap Start keeps the original polygon, turned to face back along the
+    // walls.
+    if tool.sweep.cap_start && !attached && !b.ring {
+        if !flip {
+            b.reversed.extend(group.iter().map(|&f| f as usize));
+        }
+        // Every cap made is selected afterwards (2026-11-20): the start cap
+        // with the end cap (CX-15).
+        b.end_caps.extend(group.iter().copied());
+    } else {
+        b.removed.extend(group.iter().map(|&f| f as usize));
+    }
+    Ok(())
+}
+
+/// Whether Align to Normal turns the source to face along the path
+/// (EC-24): only while Align to Path is on.
+fn aligns_to_normal(tool: &PathTool) -> bool {
+    tool.aligned() && tool.steps.align_to_normal
 }
 
 /// The centre of the bounding box of `faces`' points.
@@ -771,8 +871,28 @@ pub fn clone_transforms(mesh: &Mesh, source: &[usize], tool: &PathTool) -> Resul
     } else {
         DVec3::ZERO
     };
-    let turns = turns(tool, &path, path[0].tangent);
-    let first = usize::from(!tool.clone.copies.replace_source);
+    // Align to Normal turns the source's facing (its polygons' normal)
+    // onto the path, pointing the way the path starts unless that is more
+    // than 90° off (EC-24).
+    let facing = faces
+        .iter()
+        .map(|&f| mesh.normal(f as usize))
+        .sum::<DVec3>()
+        .try_normalize()
+        .map(|n| if n.dot(path[0].tangent) < 0. { -n } else { n })
+        .unwrap_or(path[0].tangent);
+    let start = if aligns_to_normal(tool) {
+        facing
+    } else {
+        path[0].tangent
+    };
+    let turns = turns(tool, &path, start);
+    // The source counts as the first copy (CC-Q3), except in the live ops
+    // with Start at Source off: the original stays where it is and the
+    // copies all sit on the path (EC-20).
+    let on_path =
+        tool.clone.all_on_path && tool.curve.kind.uses_steps() && !tool.steps.start_at_source;
+    let first = usize::from(!tool.clone.copies.replace_source && !on_path);
     Ok((first..path.len())
         .map(|k| {
             let s = scale_at(size, k, path.len());

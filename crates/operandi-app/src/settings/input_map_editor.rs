@@ -16,6 +16,7 @@
 //! the current layout's own keys (`layout_keys_draft`). A layout key works
 //! only in that layout; rows it sets or hides carry a marker whose tooltip
 //! names the layout. Save writes both (layout_keys.rs).
+use crate::input_devices::custom_modifiers;
 use crate::input_devices::keymap::{Binding, KeyMap};
 use crate::layout_keys::{self, Mark};
 use crate::unavailable::Gate;
@@ -35,6 +36,8 @@ pub enum Recording {
     Search,
     /// The key of the Add Key form.
     NewKey,
+    /// A key to make a modifier (G13).
+    Modifier,
 }
 
 /// Shown after an assignment that clashes with other actions (a warning:
@@ -79,6 +82,23 @@ pub struct State {
     pub extra_keys_draft: Vec<Binding>,
     /// The Add Key form, while open.
     pub adding: Option<crate::settings::input_map_extra_keys::NewKey>,
+    /// The last key map import's report (KF-42), until the editor closes.
+    pub import_report: Option<String>,
+    /// By Action or By Key (G10, IM-31).
+    pub view: crate::settings::input_map_views::View,
+    /// The modifier chips (IM-31).
+    pub chips: crate::settings::input_map_views::Chips,
+    /// By Key: also list the keys that run nothing.
+    pub show_unmapped: bool,
+    /// The conditional commands being edited (G12); loaded when the
+    /// section first shows, saved by Save Input Map.
+    pub conditionals_draft: Option<Vec<crate::settings::conditional_commands::Conditional>>,
+    /// The custom modifier keys being edited (G13).
+    pub modifiers_draft: Vec<String>,
+    /// Waiting for a key to make a modifier.
+    pub designating: bool,
+    /// The modifier whose removal waits for "Remove Anyway" (IM-06).
+    pub removing: Option<String>,
 }
 
 impl State {
@@ -87,6 +107,10 @@ impl State {
         self.recording = None;
         self.clash = None;
         self.adding = None;
+        self.import_report = None;
+        self.conditionals_draft = None;
+        self.designating = false;
+        self.removing = None;
     }
 }
 
@@ -161,6 +185,10 @@ pub fn capture(events: &[Event], numbers: &[crate::native::NumberKey]) -> Option
             if *key == Key::Escape && modifiers.is_none() {
                 return Some(Captured::Cancel);
             }
+            // G13: a custom modifier key is held, not recorded.
+            if custom_modifiers::is_designated(input::unshifted(*key)) {
+                return None;
+            }
             // Shift+] arrives as "}": record the key under it, as the
             // factory bindings spell it ("Shift+]").
             let key = &if modifiers.shift {
@@ -174,7 +202,11 @@ pub fn capture(events: &[Event], numbers: &[crate::native::NumberKey]) -> Option
                     .iter()
                     .any(|n| n.digit == digit && n.pressed && n.keypad)
             });
-            Some(Captured::Chord(chord_text(*modifiers, *key, keypad)))
+            Some(Captured::Chord(format!(
+                "{}{}",
+                custom_modifiers::held_prefix(),
+                chord_text(*modifiers, *key, keypad)
+            )))
         }
         // The window turns Cmd+X/C/V into clipboard events, sometimes
         // instead of the key.
@@ -339,6 +371,10 @@ pub fn visible(state: &State, action: &str, binding: &str) -> bool {
     if state.only_assigned && binding.is_empty() {
         return false;
     }
+    // G10: the modifier chips.
+    if !state.chips.pass(binding) {
+        return false;
+    }
     if let Some(mode) = state.mode
         && !(input::available(action, mode, false) || input::available(action, mode, true))
     {
@@ -405,6 +441,7 @@ impl Operandi {
                                 adding.chord = chord;
                             }
                         }
+                        Recording::Modifier => self.designate_modifier(&chord),
                     }
                 }
                 None => {}
@@ -437,6 +474,7 @@ impl Operandi {
             ui.set_width(700.);
             ui.heading("Input Map");
             self.input_map_filters(ui);
+            self.input_map_view_filters(ui);
             ui.add_space(4.);
             // A fixed-height slot for the clash banner or the hint, so the
             // window doesn't resize (and move its buttons) when one appears.
@@ -461,7 +499,11 @@ impl Operandi {
                     ui.label(RichText::new(hint).color(theme::weak_text()));
                 }
             });
-            self.input_map_rows(ui, &shown, &defaults, &problems, &warnings);
+            if self.input_map_ui.view == crate::settings::input_map_views::View::ByKey {
+                self.input_map_key_rows(ui);
+            } else {
+                self.input_map_rows(ui, &shown, &defaults, &problems, &warnings);
+            }
             ui.separator();
             egui::CollapsingHeader::new("Advanced")
                 .id_salt("input-map-advanced")
@@ -475,6 +517,9 @@ impl Operandi {
                         );
                     });
                 });
+            self.input_map_modifier_keys(ui);
+            self.input_map_conditionals(ui);
+            self.input_map_file_buttons(ui);
             close |=
                 self.input_map_buttons(ui, &defaults, &problems, other_problems, was_recording);
             ui.label(&self.status);
@@ -591,11 +636,15 @@ impl Operandi {
                     || self.input_map_ui.extra_keys_draft != default_extras;
                 if ui
                     .gated(crate::unavailable::unless(changed, "Every shortcut is already the default"), egui::Button::new("Reset All to Defaults"))
-                    .on_hover_text("Puts every global shortcut and extra key back to the factory map. Layouts' own keys stay. Nothing is saved until Save Input Map.")
+                    .on_hover_text("Puts every global shortcut and extra key back to the factory map, plus the key maps in the Key Maps folder. Layouts' own keys stay. Nothing is saved until Save Input Map.")
                     .clicked()
                 {
-                    self.input_map_ui.bindings_draft = defaults.clone();
-                    self.input_map_ui.extra_keys_draft = default_extras;
+                    // G9: the factory keys plus the Key Maps folder.
+                    let base = crate::input_devices::key_map_files::base_beside(
+                        &self.environment.paths().input_map(),
+                    );
+                    self.input_map_ui.bindings_draft = base.actions;
+                    self.input_map_ui.extra_keys_draft = base.extras;
                     self.input_map_ui.clash = None;
                     self.input_map_ui.adding = None;
                     self.status = "All shortcuts reset to defaults (not saved yet)".into();
@@ -1003,6 +1052,7 @@ impl Operandi {
         self.input_map_ui.bindings_draft = self.global_keys.actions.clone();
         self.input_map_ui.layout_keys_draft = self.current_layout_keys();
         self.input_map_ui.extra_keys_draft = self.global_keys.extras.clone();
+        self.input_map_ui.modifiers_draft = self.global_keys.modifiers.clone();
         self.show_bindings = true;
     }
 
@@ -1118,7 +1168,13 @@ impl Operandi {
         let keys = crate::input_devices::keymap_file::Keys {
             actions: self.input_map_ui.bindings_draft.clone(),
             extras: self.input_map_ui.extra_keys_draft.clone(),
+            modifiers: self.input_map_ui.modifiers_draft.clone(),
         };
+        // G12: conditional commands are checked before anything is written.
+        if let Err(e) = self.save_conditional_commands() {
+            self.status = format!("Conditional command {e}");
+            return;
+        }
         if let Err(e) = self.save_global_keys(keys) {
             self.status = e;
             return;

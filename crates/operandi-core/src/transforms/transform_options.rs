@@ -14,7 +14,8 @@
 //! **Stored options.** Morph (TX-02), the item options Pivot, Position
 //! Only and Compensation, Absolute Handle and Size, Haul, Transform Normal
 //! Maps (TX-05), Jitter Lock Stacked and Quantize Step U/V (TX-06) could
-//! not be measured by script. They keep the reference's defaults and show
+//! not be measured by script, and Radial Align's Center and Radial Handle
+//! (TX-07) only steer its on-screen handles. They keep the reference's defaults and show
 //! greyed until the hands-on pass.
 use crate::{Parameters, Result, Tool};
 use glam::{DVec2, DVec3};
@@ -42,14 +43,25 @@ pub const TURN_ON_ROTATE: &str = "Turn on Rotate first";
 pub const TURN_ON_SCALE: &str = "Turn on Scale first";
 
 impl TransformParts {
-    /// Refuses a Transform-tool value in a part that is switched off
-    /// (TX-03): the part must stay at "no change".
+    /// Refuses a typed or scripted Transform-tool value in a part that is
+    /// switched off (TX-03): the part must stay at "no change". Entry
+    /// points that take values (the panel greys the rows, `tool.attr`
+    /// refuses greyed rows, the MCP bridge calls this) use it.
     pub fn check(&self, tool: Tool, p: &Parameters) -> Result<()> {
+        if tool == Tool::Transform && !self.translate && p.delta != DVec3::ZERO {
+            return Err(TURN_ON_TRANSLATE.into());
+        }
+        self.check_preview(tool, p)
+    }
+
+    /// What the live preview refuses (TX-03, TX-Q6): a value in a switched
+    /// off Rotate or Scale. A move with Translate off is let through: a
+    /// drag away from the handles still moves the selection, as Haul is
+    /// Translate (measured, research 9791660). Haul Rotate / Scale with
+    /// their part off isn't measured (*provisional*).
+    pub fn check_preview(&self, tool: Tool, p: &Parameters) -> Result<()> {
         if tool != Tool::Transform {
             return Ok(());
-        }
-        if !self.translate && p.delta != DVec3::ZERO {
-            return Err(TURN_ON_TRANSLATE.into());
         }
         if !self.rotate && p.rotation_delta != DVec3::ZERO {
             return Err(TURN_ON_ROTATE.into());
@@ -112,6 +124,13 @@ pub struct HandsOnOptions {
     pub jitter_lock_stacked: bool,
     /// Quantize in the UV editor: the U and V steps.
     pub quantize_step_uv: DVec2,
+    /// Radial Align (TX-07): where its centre handle sits. Typing it
+    /// changed nothing in the reference's result; it only steers the
+    /// on-screen handle (*provisional*: starts at the origin).
+    pub radial_center: DVec3,
+    /// Radial Align (TX-07): where its radius handle sits; stored only, as
+    /// Center (*provisional*: starts at the origin).
+    pub radial_handle: DVec3,
 }
 impl Default for HandsOnOptions {
     fn default() -> Self {
@@ -126,6 +145,8 @@ impl Default for HandsOnOptions {
             normal_maps: NormalMaps::None,
             jitter_lock_stacked: false,
             quantize_step_uv: DVec2::ZERO,
+            radial_center: DVec3::ZERO,
+            radial_handle: DVec3::ZERO,
         }
     }
 }

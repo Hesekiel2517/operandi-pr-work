@@ -180,7 +180,9 @@ impl Operandi {
     /// Properties shows that op (MO-10, MO-19).
     pub(crate) fn mesh_op_tab(&self) -> bool {
         let Some((item, op)) = self.selected_mesh_op() else {
-            return false;
+            // MSS-95: a selection row picked on its own shows its tab.
+            return self.picked_row_alone().is_some()
+                && self.front_panel(panel_registry::PanelKind::MeshStack);
         };
         // #162: an op picked in the Item List shows its values too.
         self.front_panel(panel_registry::PanelKind::MeshStack)
@@ -1059,13 +1061,8 @@ impl Operandi {
             // IT-PHY-01: changing the order keeps the angles as typed.
             let mut order = item.transform.rotation_order();
             // CP-A02: a locked item's transform fields are greyed.
-            let not_editable = crate::unavailable::first([
-                crate::unavailable::unless(
-                    self.editor.session.live.is_none(),
-                    crate::unavailable::TOOL_ACTIVE,
-                ),
-                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
-            ]);
+            let not_editable =
+                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED);
             let driven_rotation = self.editor.scene.rotation_driven(item.id);
             // #132: Rotation Order sits with the rotation angles, between
             // the Rotation and Scale Factor rows.
@@ -1220,7 +1217,7 @@ impl Operandi {
             let current = self.editor.scene.smoothing.clone();
             let mut next = current.clone();
             let mut continuing = false;
-            ui.gated_ui(crate::unavailable::unless(self.editor.session.live.is_none(), crate::unavailable::TOOL_ACTIVE), |ui| {
+            ui.scope(|ui| {
                     ui.weak("Default material: applies to every mesh");
                     ui.horizontal(|ui| {
                         crate::option_row::label(ui, "Smoothing");
@@ -1282,12 +1279,7 @@ impl Operandi {
         crate::form::rows::section(ui, "Subdivision", true, |ui| {
             let current = item.subdivision.clone().unwrap_or_default();
             let mut next = current.clone();
-            ui.gated_ui(
-                crate::unavailable::unless(
-                    self.editor.session.live.is_none(),
-                    crate::unavailable::TOOL_ACTIVE,
-                ),
-                |ui| {
+            ui.scope(|ui| {
                     for (label, level, hint) in [
                         (
                             "Subdivision Level",
@@ -1536,7 +1528,6 @@ impl Operandi {
     /// when the clicked one is selected (as Lock and Editor Color do),
     /// else just the clicked one; one undo step.
     pub(crate) fn parent_menu(&mut self, ui: &mut Ui, item: u64) {
-        let idle = self.editor.session.live.is_none();
         let targets = self.menu_targets(item);
         let others: Vec<(u64, String)> = self
             .editor
@@ -1555,13 +1546,10 @@ impl Operandi {
         });
         for (title, keep_position) in [("Parent To", false), ("Parent To, Keep Position", true)] {
             ui.gated_ui(
-                crate::unavailable::first([
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    crate::unavailable::unless(
-                        !others.is_empty(),
-                        "The scene has no other item to parent to",
-                    ),
-                ]),
+                crate::unavailable::unless(
+                    !others.is_empty(),
+                    "The scene has no other item to parent to",
+                ),
                 |ui| {
                     ui.menu_button(title, |ui| {
                         for (id, name) in &others {
@@ -1581,10 +1569,7 @@ impl Operandi {
         for (title, keep_position) in [("Unparent", false), ("Unparent, Keep Position", true)] {
             if ui
                 .gated(
-                    crate::unavailable::first([
-                        crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                        crate::unavailable::unless(any_parented, "The item has no parent"),
-                    ]),
+                    crate::unavailable::unless(any_parented, "The item has no parent"),
                     Button::new(title),
                 )
                 .clicked()
@@ -1611,10 +1596,7 @@ impl Operandi {
         }
         // GL-04: the selection (this row joins it if it isn't in it).
         if ui
-            .gated(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                Button::new(PARENT_TO_GROUP_LOCATOR),
-            )
+            .button(PARENT_TO_GROUP_LOCATOR)
             .on_hover_text("Put the selected items under a new Group Locator")
             .clicked()
         {

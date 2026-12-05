@@ -5,15 +5,17 @@
 //!
 //! Provisional for v1: the list shows only the selected mesh (Single item
 //! view, MO-28); Add Operator is a menu, not the preset browser (MO-15); no
-//! Ghosted/Hide/Filter header buttons yet (MO-25), no Defer/Pause (MO-29).
+//! Filter header button yet (MO-25), no Defer/Pause (MO-29). Ghosted view
+//! and Hide: MSS-102 (stack_ghost.rs draws the ghost).
 use crate::meshblend_ui::sections as blend_sections;
 use crate::tree_list::{
-    Cell, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
+    Cell, ClickHow, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
+    TreeSpec,
 };
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack::{OpKind, OpStatus, op_defs};
-use operandi_core::mesh_stack_editor::{IndexEdit, OpRef, OpRow};
+use operandi_core::mesh_stack_editor::{OpRef, OpRow};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
 
@@ -49,10 +51,26 @@ pub(crate) enum OpKey {
     AddGroupFalloff(u64, u64, u64),
 }
 
-/// The ghost of the full result in Edit Base Mesh (MO-26/27). Provisional
-/// fixed tint; the spec makes it a preference.
-pub(crate) fn ghost_color() -> Color32 {
-    Color32::from_rgba_unmultiplied(110, 190, 255, 110)
+/// The ghost of the stack's full result (MSS-103/104): the theme's
+/// Ghosted Mesh colour at `opacity` percent.
+pub(crate) fn ghost_color(opacity: u8) -> Color32 {
+    let [r, g, b, _] = crate::theme::viewport::ghost_mesh().to_array();
+    let alpha = (f32::from(opacity.min(100)) / 100. * 255.).round() as u8;
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
+
+/// The Mesh Operations list's **Ghosted view** and **Hide** header
+/// buttons (MSS-102), as (Ghosted view, Hide) clicks: the new state of the
+/// one clicked.
+fn ghost_buttons(ui: &mut Ui, ghosted: bool, hidden: bool) -> (Option<bool>, Option<bool>) {
+    let hide = tree_list::toggle_button(ui, "Hide", hidden)
+        .on_hover_text("Hides the final mesh instead of ghosting it");
+    let ghost = tree_list::toggle_button(ui, "Ghosted", ghosted)
+        .on_hover_text("Ghosts the final mesh, so you can work on the selected op");
+    (
+        ghost.clicked().then_some(!ghosted),
+        hide.clicked().then_some(!hidden),
+    )
 }
 
 fn spec() -> TreeSpec {
@@ -489,6 +507,7 @@ fn rule_kind_rows(
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
+        SelKind::GrowShrink { .. } | SelKind::BoundaryEdges {} => reshape_rows(ui, kind),
         _ => measure_rule_rows(ui, kind),
     }
 }
@@ -642,6 +661,35 @@ fn measure_rule_rows(ui: &mut Ui, kind: &mut SelKind) {
         _ => {}
     }
 }
+
+/// The kinds that reshape the selection below (#494, MSS-112..116).
+fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
+    use crate::form::{Unit, rows};
+    match kind {
+        SelKind::GrowShrink { steps } => {
+            rows::number_d(
+                ui,
+                "Steps",
+                steps,
+                0,
+                Unit::Count,
+                -GROW_STEPS_LIMIT..=GROW_STEPS_LIMIT,
+                "Rings to grow the selection below by (negative shrinks it; 0 passes it on). \
+                 Polygons grow through shared points, points and edges along edges",
+            );
+        }
+        SelKind::BoundaryEdges {} => {
+            rows::note(
+                ui,
+                "The outline of the polygons selected below: edges with one selected polygon.",
+            );
+        }
+        _ => {}
+    }
+}
+/// The most rings Grow / Shrink's Steps field offers either way (a
+/// field limit only; more rings than a mesh has change nothing).
+const GROW_STEPS_LIMIT: i32 = 1000;
 
 /// The other rule kinds: random picks, maps, tags and growing rules.
 fn other_rule_rows(
@@ -980,6 +1028,8 @@ struct Hooks {
     picked: Option<MenuPick>,
     /// The list rows that are groups (for Ungroup).
     groups: Vec<OpKey>,
+    /// Group's key over the panel, from the input map (MSS-Q11).
+    group_key: Option<String>,
 }
 #[derive(Clone, Copy)]
 enum MenuPick {
@@ -1005,8 +1055,12 @@ impl TreeHooks<OpKey> for Hooks {
     fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
         self.list_row_menu(ui, key);
         if crate::items::mesh_stack_group_rows_ui::ListRow::of(key).is_some()
-            && let Some(p) =
-                crate::items::mesh_stack_group_rows_ui::group_menu(ui, key, &self.groups)
+            && let Some(p) = crate::items::mesh_stack_group_rows_ui::group_menu(
+                ui,
+                key,
+                &self.groups,
+                self.group_key.as_deref(),
+            )
         {
             self.picked = Some(MenuPick::Rows(p));
         }
@@ -1091,7 +1145,7 @@ impl Hooks {
             OpKey::Base(item) => {
                 if ui
                     .button("Edit Base Mesh")
-                    .on_hover_text("Direct tools edit the Base Mesh; the result shows as a ghost")
+                    .on_hover_text("Direct tools edit the Base Mesh; the result shows as a ghost unless Hide is on")
                     .clicked()
                 {
                     self.picked = Some(MenuPick::EditBase(item, true));
@@ -1116,11 +1170,16 @@ impl Operandi {
             crate::form::rows::note(ui, "Select a mesh item to see its Mesh Stack.");
             return;
         };
+        crate::input_devices::key_dispatch::note_mesh_stack_rect(ui.ctx(), ui.clip_rect());
         let mut state = std::mem::take(&mut self.mesh_stack_tree);
         let mut add: Option<String> = None;
         let mut add_open: Option<egui::Rect> = None;
         let editing_base = self.editor.base_edit == Some(item.id);
         let mut base_toggle = None;
+        let ghosted = self.editor.ghosted_view(item.id);
+        let hidden =
+            self.viewport_preferences.ghost_style == crate::viewport_preferences::GhostStyle::Hide;
+        let mut ghost_toggles = (None, None);
         tree_list::tool_row(ui, &mut state, false, |ui, side| match side {
             tree_list::Side::Left => {
                 ui.gated_ui(
@@ -1143,12 +1202,13 @@ impl Operandi {
                             "Stop editing the Base Mesh"
                         } else {
                             "Edit Base Mesh: direct tools edit the Base Mesh, with the result \
-                             drawn as a ghost"
+                             drawn as a ghost unless Hide is on"
                         },
                     );
                     if r.clicked() {
                         base_toggle = Some(!editing_base);
                     }
+                    ghost_toggles = ghost_buttons(ui, ghosted, hidden);
                 }
             }
         });
@@ -1159,6 +1219,7 @@ impl Operandi {
         let mut hooks = Hooks {
             picked: None,
             groups: self.group_row_keys(&rows),
+            group_key: self.group_rows_key(),
         };
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(ui, &spec(), &mut state, &rows, &mut hooks, &mut editors);
@@ -1189,6 +1250,7 @@ impl Operandi {
         if let Some(on) = base_toggle {
             self.run(Command::MeshOpEditBase { item: item.id, on });
         }
+        self.apply_ghost_toggles(item.id, ghost_toggles);
         self.run_mesh_stack_menu(hooks.picked);
         self.add_falloff_browser(ui.ctx());
         for event in events {
@@ -1326,6 +1388,19 @@ impl Operandi {
             return;
         }
         match event {
+            // MSS-94: Ctrl+click on the op of the picked selection row
+            // picks both.
+            TreeEvent::Click {
+                key: OpKey::Op(item, op),
+                how: ClickHow::Toggle,
+            } if self
+                .editor
+                .picked_sel_row()
+                .is_some_and(|(r, _)| r == OpRef { item, op }) =>
+            {
+                let (r, n) = self.editor.picked_sel_row().expect("checked");
+                self.pick_op_selection_with(r, n, true);
+            }
             TreeEvent::Click { key, how: _ } | TreeEvent::DoubleClick(key) => {
                 self.mesh_stack_click(ui, key);
             }
@@ -1416,7 +1491,20 @@ impl Operandi {
                 );
                 return;
             }
-            OpKey::Base(item) => OpRow { item, op: None },
+            OpKey::Base(item) => {
+                // MSS-107: the Base Mesh row of a stack is Edit Base Mesh.
+                if self.editor.base_edit != Some(item)
+                    && self
+                        .editor
+                        .scene
+                        .item(item)
+                        .is_some_and(|i| i.mesh_stack.is_some())
+                {
+                    self.run(Command::MeshOpEditBase { item, on: true });
+                    return;
+                }
+                OpRow { item, op: None }
+            }
             OpKey::Falloff(item, op, falloff) => {
                 self.pick_op_falloff(OpRef { item, op }, falloff);
                 return;
@@ -1550,6 +1638,11 @@ impl Operandi {
     /// one of its falloffs' tabs (MSF-04).
     pub(crate) fn mesh_op_properties_panel(&mut self, ui: &mut Ui, tab: &str) {
         let Some((item, op)) = self.selected_mesh_op() else {
+            // MSS-95: a selection row picked on its own.
+            if let Some((r, n)) = self.picked_row_alone() {
+                self.selection_row_tab(ui, r, n);
+                self.add_selection_browser(ui.ctx());
+            }
             return;
         };
         let r = OpRef { item: item.id, op };
@@ -1568,6 +1661,39 @@ impl Operandi {
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.
+    /// MSS-102/104: Ghosted view is the stack's own switch; Hide is the
+    /// Ghosted Mesh Drawing preference's style (on = Hide, off = Shade).
+    pub(crate) fn apply_ghost_toggles(
+        &mut self,
+        item: u64,
+        (ghost, hide): (Option<bool>, Option<bool>),
+    ) {
+        use crate::viewport_preferences::GhostStyle;
+        if let Some(on) = ghost {
+            self.editor.set_ghosted_view(item, on);
+        }
+        if let Some(on) = hide {
+            let style = if on {
+                GhostStyle::Hide
+            } else {
+                GhostStyle::Shade
+            };
+            self.set_ghost_style(style);
+        }
+    }
+
+    /// Sets Ghosted Mesh Drawing's Drawing Style and saves it.
+    pub(crate) fn set_ghost_style(&mut self, style: crate::viewport_preferences::GhostStyle) {
+        use crate::prefs_file::PrefsFile;
+        self.viewport_preferences.ghost_style = style;
+        if let Err(error) = self
+            .viewport_preferences
+            .save(&self.environment.paths().viewport_display())
+        {
+            self.status = format!("Preference changed; could not save it: {error}");
+        }
+    }
+
     fn mesh_op_properties(
         &mut self,
         ui: &mut Ui,
@@ -1583,7 +1709,7 @@ impl Operandi {
                 rows::note(
                     ui,
                     "Editing the Base Mesh: direct tools change it and the stack re-runs on top. \
-                     The full result is drawn as a ghost.",
+                     The full result is drawn as a ghost unless Hide is on.",
                 );
             }
             return;
@@ -1641,7 +1767,6 @@ impl Operandi {
         let lists = self.field_lists(item, &*def);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
-        let mut index_edit = None;
         let mut picked_row = None;
         let mut selop_open: Option<egui::Rect> = None;
         let mut dragged = false;
@@ -1693,7 +1818,7 @@ impl Operandi {
             (blend_commands, blend_dragged) = (commands, blend_drag);
             dragged |= python_drag;
             if op.kind.takes_selection() {
-                (index_edit, picked_row, selop_open) = self.op_selection_section(ui, op);
+                (picked_row, selop_open) = self.op_selection_section(ui, op);
             }
         });
         let op_label = operandi_core::mesh_stack::op_labels(&stack.ops)[index].clone();
@@ -1704,7 +1829,6 @@ impl Operandi {
             OpEdits {
                 changes,
                 dragged,
-                index_edit,
                 picked_row,
                 selop_open,
                 open_editor,
@@ -1824,65 +1948,22 @@ impl Operandi {
         (blend_commands, blend_dragged, dragged)
     }
 
-    /// The op's Selection section: its Select by Index buttons and its
-    /// selection rows. Returns the edits made and where Add Selection was
-    /// clicked.
+    /// The op's Selection section: its selection rows (MSS-03). Select
+    /// by Index's buttons are on that row's own tab (MSS-96, #494).
+    /// Returns the row picked and where Add Selection was clicked.
     fn op_selection_section(
         &self,
         ui: &mut Ui,
         op: &operandi_core::mesh_stack::MeshOp,
-    ) -> (Option<IndexEdit>, Option<usize>, Option<egui::Rect>) {
+    ) -> (Option<usize>, Option<egui::Rect>) {
         use crate::form::rows;
-        let mut index_edit = None;
         let mut picked_row = None;
         let mut selop_open = None;
         rows::section(ui, "Selection", false, |ui| {
-            let sel_rows = op.selection_rows(&self.editor.scene.selection_items);
-            // Its bottom-most Select by Index row, which the
-            // buttons below edit (MSS-43).
-            let text = sel_rows
-                .iter()
-                .flatten()
-                .find_map(|r| match &r.kind {
-                    SelKind::Index { index, .. } if !index.is_empty() => Some(index.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| "Whole mesh".to_string());
-            rows::value(ui, "Select by Index", &text);
-            for (label, edit, tip) in [
-                (
-                    "Set",
-                    IndexEdit::Set,
-                    "Use the polygons selected at this operation's input (the row \
-                     below it), or in Edit Base Mesh",
-                ),
-                (
-                    "Add",
-                    IndexEdit::Add,
-                    "Add the polygons selected at this operation's input (the row \
-                     below it), or in Edit Base Mesh",
-                ),
-                (
-                    "Remove",
-                    IndexEdit::Remove,
-                    "Take the selected polygons out",
-                ),
-                ("Clear", IndexEdit::Clear, "Work on the whole mesh"),
-            ] {
-                if rows::button(ui, label).on_hover_text(tip).clicked() {
-                    index_edit = Some(edit);
-                }
-            }
-            rows::note(
-                ui,
-                "Polygon numbers can point at other polygons once an op below changes \
-                 the topology. To set them, select the row below this operation, pick \
-                 polygons in the viewport, then select this operation again.",
-            );
             // MSS-03: each row's settings are on its own tab.
             (picked_row, selop_open) = self.op_selection_list(ui, op);
         });
-        (index_edit, picked_row, selop_open)
+        (picked_row, selop_open)
     }
 
     /// Runs what the op's Properties changed this frame. A drag is one
@@ -1891,7 +1972,6 @@ impl Operandi {
         let OpEdits {
             changes,
             dragged,
-            index_edit,
             picked_row,
             selop_open,
             open_editor,
@@ -1916,12 +1996,10 @@ impl Operandi {
             let title = format!("{} · {label}", op_label);
             self.open_text_editor(r, &key, title);
         }
-        if let Some(edit) = index_edit {
-            self.run(Command::MeshOpIndex { op: r, edit });
-        }
         // MSS-03, MSS-20: a row's tab, or the Add Selection browser.
+        // MSS-95: from the op's tab, the row is picked with its op.
         if let Some(n) = picked_row {
-            self.pick_op_selection(r, n);
+            self.pick_op_selection_with(r, n, true);
         }
         if let Some(rect) = selop_open {
             self.open_add_selection(r, rect);
@@ -2189,7 +2267,6 @@ fn linked_field_row(
 struct OpEdits {
     changes: serde_json::Map<String, serde_json::Value>,
     dragged: bool,
-    index_edit: Option<IndexEdit>,
     picked_row: Option<usize>,
     selop_open: Option<egui::Rect>,
     open_editor: Option<(String, String)>,

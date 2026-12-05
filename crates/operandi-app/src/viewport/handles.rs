@@ -1,6 +1,7 @@
 //! The live tool's handles: which ones it shows, where they sit and point
 //! (their frames), and which one the pointer is over.
 use super::*;
+use operandi_core::editor::transform_options::TransformParts;
 
 /// Segments in a rotation ring (closed: the last point is the first).
 const RING_POINTS: usize = 48;
@@ -38,6 +39,21 @@ impl RingFrame {
     }
 }
 
+/// Whether Transform handle `id` shows with these switches (TX-03,
+/// TX-Q6 measured in research 9791660): the move arrows and plane circles
+/// belong to Translate, the rings (3..6) to Rotate and the scale boxes
+/// (6..9) to Scale. The centre stays with Translate off, drawn as a pale
+/// disc: a drag there, like one in empty space, still moves (Haul).
+pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
+    match id {
+        0..3 => parts.translate,
+        3..6 => parts.rotate,
+        6..9 => parts.scale,
+        _ if is_plane_handle(id) => parts.translate,
+        _ => true,
+    }
+}
+
 impl Operandi {
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
     /// (plane 0 is XZ, 1 YZ, 2 XY).
@@ -50,10 +66,28 @@ impl Operandi {
     }
     pub(crate) fn handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
         let all = self.all_handles(r);
-        match self.axis_rotate_axis() {
+        let all = match self.axis_rotate_axis() {
             Some(axis) => all.into_iter().filter(|h| h.0 == axis).collect(),
             None => all,
+        };
+        // TX-03: the Transform tool hides the handles of a part that's
+        // switched off. Drawing and every press test read this list, so a
+        // hidden handle can't be grabbed either.
+        match self.transform_parts_shown() {
+            Some(parts) => all
+                .into_iter()
+                .filter(|h| transform_handle_shown(parts, h.0))
+                .collect(),
+            None => all,
         }
+    }
+    /// The Transform tool's Translate / Rotate / Scale switches while it's
+    /// live in a 3D view, when any is off (TX-03).
+    pub(crate) fn transform_parts_shown(&self) -> Option<TransformParts> {
+        let l = self.editor.session.live.as_ref()?;
+        let parts = l.params.transform_parts;
+        let all_on = parts.translate && parts.rotate && parts.scale;
+        (l.tool == Tool::Transform && !all_on).then_some(parts)
     }
     pub(super) fn all_handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
         self.handle_origin.set(None);

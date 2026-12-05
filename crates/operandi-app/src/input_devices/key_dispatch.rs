@@ -17,11 +17,23 @@ use eframe::egui::{Context, Id, Key, Modifiers, Rect};
 
 /// Where the Items list was drawn, and in which pass.
 const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
+/// Where the Mesh Stack panel was drawn, and in which pass.
+const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
 
 /// Notes that the Items list (docked or a popover copy) covers `rect` this
 /// pass.
 pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
-    let id = Id::new(ITEMS_LIST_RECTS);
+    note_rect(ctx, ITEMS_LIST_RECTS, rect);
+}
+
+/// Notes that the Mesh Stack panel covers `rect` this pass (its Ctrl+G
+/// groups the picked rows, MSS-Q11).
+pub(crate) fn note_mesh_stack_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, MESH_STACK_RECTS, rect);
+}
+
+fn note_rect(ctx: &Context, which: &str, rect: Rect) {
+    let id = Id::new(which);
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| {
         let (drawn, rects) = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(id);
@@ -33,15 +45,15 @@ pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
     });
 }
 
-/// Whether the pointer is over the Items list as drawn this pass or the
-/// one before (keys may be read before the panels are drawn).
-fn pointer_over_items_list(ctx: &Context) -> bool {
+/// Whether the pointer is over the panel noted as `which` as drawn this
+/// pass or the one before (keys may be read before the panels are drawn).
+fn pointer_over(ctx: &Context, which: &str) -> bool {
     let Some(pointer) = ctx.pointer_hover_pos() else {
         return false;
     };
     let pass = ctx.cumulative_pass_nr();
     let (drawn, rects) = ctx
-        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::new(ITEMS_LIST_RECTS)))
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::new(which)))
         .unwrap_or_default();
     drawn + 1 >= pass && rects.iter().any(|r| r.contains(pointer))
 }
@@ -61,6 +73,8 @@ pub(crate) struct KeyScope {
     /// The Items list's own keys apply: the pointer is over it, or it has
     /// the focus and the pointer is off the views (KM-10).
     pub(crate) items_list: bool,
+    /// The pointer is over the Mesh Stack panel.
+    pub(crate) mesh_stack: bool,
     /// SS-U03: Escape's default Drop Cube fallback for Smooth Shift.
     pub(crate) smooth_shift_default_drop: Option<&'static (&'static str, &'static str)>,
     pub(crate) escape_drops_tool: bool,
@@ -138,7 +152,8 @@ impl Operandi {
             pointer_over_view,
             over_panel: hovered_panel.is_some(),
             hovered_view,
-            items_list: pointer_over_items_list(ctx)
+            mesh_stack: !pointer_over_view && pointer_over(ctx, MESH_STACK_RECTS),
+            items_list: pointer_over(ctx, ITEMS_LIST_RECTS)
                 || (scene_focused
                     && !pointer_over_view
                     && self.scene_focus_tab == Some(crate::panel_registry::PanelKind::Items)),
@@ -165,6 +180,8 @@ impl Operandi {
         Here {
             panel: if scope.pointer_over_view {
                 Panel::View
+            } else if scope.mesh_stack {
+                Panel::MeshStack
             } else if scope.items_list {
                 Panel::ItemsList
             } else {

@@ -18,7 +18,8 @@ each and look alike, so it is easier than it looks.
   turns saved JSON into the struct and refuses unknown names in one place.
 - `mesh_stack.rs`: the stack itself (rows, enable, order, running it).
 - `mesh_stack_editor.rs`: Mesh Stack commands on the editor (add, delete,
-  move, set values, Freeze).
+  move, set values, Freeze); `mesh_stack_row_scripts.rs` turns the
+  `selop.*` and `meshop.falloff*` script commands into commands.
 - `mesh_stack_builtin.rs`, `mesh_stack_tools.rs`, `mesh_stack_deform.rs`,
   `mesh_stack_items.rs`: groups of built-in ops (direct tools as ops,
   Deform tools, Boolean and Merge Meshes).

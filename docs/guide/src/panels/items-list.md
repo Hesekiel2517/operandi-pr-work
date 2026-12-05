@@ -24,7 +24,8 @@ locators, groups) as a tree, with children under their parents. It is the
   **Control**-click (or **Cmd**-click on a Mac) adds or removes one item.
 - **Rename**: double-click the name and type.
 - **Parent an item**: drag it onto another item; drag it to the top level
-  to unparent it.
+  to unparent it. Hold the pointer near the top or bottom of the list
+  while dragging and the list scrolls, faster the nearer the edge.
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
@@ -60,12 +61,18 @@ locators, groups) as a tree, with children under their parents. It is the
   last one on top. Click a step to see its values in **Properties**,
   click its eye to turn it off or on, and press **Delete** to remove
   that step (the mesh stays). Right-click it for the same choices.
+  Selecting another item, or nothing, lets go of the step: its handles
+  leave the view and its row is no longer marked. Selecting one of the
+  step's falloffs keeps it.
 - **Stack Helpers**: when a mesh's steps use
-  [selections](mesh-stack-selections.md), a **Stack Helpers** row follows
+  [selections](mesh-stack-selections.md) or
+  [falloffs](mesh-stack-falloffs.md), a **Stack Helpers** row follows
   its steps, closed at first. Open it to see each selection those steps
   use, listed once. Click one to select the mesh and bring up that
   selection's tab in **Properties**. A selection that steps on other
-  meshes use too says **shared**.
+  meshes use too says **shared**. Falloffs that only this mesh's steps
+  use are listed there too, after the selections, instead of at the top
+  of the list; click one to select it and see its tab.
 
 Pressing **5** switches to Items mode, where clicks in the 3D view select
 whole items.

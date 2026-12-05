@@ -157,4 +157,11 @@ if [ "${OPERANDI_NIGHTLY_TEST_BUILD:-}" = 1 ]; then
         printf '# Test build %s: skipped, the tests failed\n' "$STAMP" >"$OUT/latest-test-build.md"
     fi
 fi
+# The wiring sweep (about 10 minutes): presses every control and Tool
+# Properties setting and writes latest-wiring-sweep.md, comparing with the
+# night before. Report only; it never fails the night.
+# OPERANDI_NIGHTLY_WIRING=0 leaves it out.
+if [ "${OPERANDI_NIGHTLY_WIRING:-1}" = 1 ]; then
+    OPERANDI_NIGHTLY_OUT="$OUT" sh scripts/nightly-wiring-sweep.sh || true
+fi
 [ "$FAILED" = 0 ]

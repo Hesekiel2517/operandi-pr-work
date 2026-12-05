@@ -293,7 +293,7 @@ pub(crate) enum Cell {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TreeRow<K> {
     pub key: K,
     pub depth: usize,
@@ -1074,6 +1074,7 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
                 .auto_shrink([false, false])
                 .max_height(body_height)
                 .show(ui, |ui| {
+                    scroll_while_dragging(ui, state.drag.is_some());
                     body(
                         ui,
                         spec,
@@ -1088,6 +1089,52 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
                 });
         });
     events
+}
+
+/// How close to the list's top or bottom edge a row drag starts the list
+/// scrolling: two rows (GitHub #535).
+const DRAG_SCROLL_BAND: f32 = 2. * ROW;
+/// The fastest a row drag scrolls the list, in points a second, with the
+/// pointer on (or past) the edge; it eases in across the band.
+const DRAG_SCROLL_SPEED: f32 = 600.;
+
+/// GitHub #535: while rows are dragged, a pointer near the top or bottom of
+/// the visible rows scrolls the list that way, so a row can be dropped
+/// anywhere in a list longer than the panel.
+fn scroll_while_dragging(ui: &mut Ui, dragging: bool) {
+    if !dragging {
+        return;
+    }
+    let Some(p) = ui.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let speed = drag_scroll_speed(p.y, ui.clip_rect().y_range());
+    if speed == 0. {
+        return;
+    }
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    // Positive moves the content down, showing rows above.
+    ui.scroll_with_delta_animation(vec2(0., speed * dt), egui::style::ScrollAnimation::none());
+    ui.ctx().request_repaint();
+}
+
+/// The drag scroll at pointer height `y` over a list showing `visible`:
+/// points a second, positive to show rows above, negative below, 0 away
+/// from the edges.
+pub(crate) fn drag_scroll_speed(y: f32, visible: Rangef) -> f32 {
+    let band = DRAG_SCROLL_BAND.min(visible.span() / 3.);
+    if band <= 0. {
+        return 0.;
+    }
+    let near_top = (visible.min + band - y) / band;
+    let near_bottom = (y - (visible.max - band)) / band;
+    if near_top > 0. {
+        DRAG_SCROLL_SPEED * near_top.min(1.)
+    } else if near_bottom > 0. {
+        -DRAG_SCROLL_SPEED * near_bottom.min(1.)
+    } else {
+        0.
+    }
 }
 
 fn header_row<K>(
@@ -1867,6 +1914,27 @@ mod tests {
             r.draggable = true;
         }
         rows
+    }
+
+    #[test]
+    fn a_row_drag_scrolls_near_the_edges_only() {
+        // GitHub #535: 300 points of rows showing.
+        let visible = Rangef::new(100., 400.);
+        assert_eq!(drag_scroll_speed(250., visible), 0., "the middle");
+        assert!(
+            drag_scroll_speed(105., visible) > 0.,
+            "the top shows rows above"
+        );
+        assert!(
+            drag_scroll_speed(395., visible) < 0.,
+            "the bottom shows rows below"
+        );
+        // Faster the nearer the edge, never past the top speed.
+        assert!(drag_scroll_speed(102., visible) > drag_scroll_speed(115., visible));
+        assert_eq!(drag_scroll_speed(50., visible), DRAG_SCROLL_SPEED);
+        assert_eq!(drag_scroll_speed(450., visible), -DRAG_SCROLL_SPEED);
+        // A list with no height doesn't scroll.
+        assert_eq!(drag_scroll_speed(100., Rangef::new(100., 100.)), 0.);
     }
 
     #[test]

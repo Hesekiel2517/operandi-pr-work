@@ -122,7 +122,7 @@ fn picked_polygons(selection: &operandi_core::Selection, item: &operandi_core::I
     picked
 }
 
-/// MO-27: the Edit Base Mesh ghost draws at most this many edges.
+/// MSS-103: the Mesh Stack ghost draws at most this many edges.
 const GHOST_EDGE_BUDGET: usize = 200_000;
 /// The sides of a flat Ellipsoid's or Cylinder's preview disc.
 const FLAT_RADIAL_SIDES: usize = 64;
@@ -835,43 +835,49 @@ impl Operandi {
         }
     }
 
-    /// MO-27: in Edit Base Mesh, the stack's full result drawn as a
-    /// see-through wire over the Base Mesh.
+    /// MSS-103/108 with Drawing Style Wireframe (MSS-104): while the
+    /// active mesh shows a level below its Mesh Stack's full result (a
+    /// lower row picked, or Edit Base Mesh), the full result's edges
+    /// drawn as a ghost over it. Shade draws in `draw_stack_ghost`.
     fn base_mesh_ghost(
         &self,
         display_scene: &operandi_core::Scene,
         r: Rect,
         outlines: &mut outline::Outlines,
     ) {
-        // MO-27 ghost: in Edit Base Mesh, the stack's full result drawn
-        // as a see-through wire over the Base Mesh (provisional style).
-        if let Some(base) = self.editor.base_edit
-            && let Some(item) = self.editor.scene.item(base)
-            && display_scene.shows(item)
-            && let Some(result) = self.editor.stack_result(item.id)
+        use crate::viewport_preferences::GhostStyle;
+        if self.viewport_preferences.ghost_style != GhostStyle::Wireframe {
+            return;
+        }
+        let Some((base, result)) = self.stack_ghost_mesh() else {
+            return;
+        };
+        if !display_scene
+            .item(base)
+            .is_some_and(|i| display_scene.shows(i))
         {
-            let ghost = u64::MAX - base;
-            let color = crate::mesh_stack_ui::ghost_color();
-            let edges = result.mesh.edges();
-            for &(a, b) in edges.iter().take(GHOST_EDGE_BUDGET) {
-                let world =
-                    |v: u32| display_scene.world_point(base, result.mesh.vertices[v as usize]);
-                if let (Some(qa), Some(qb)) = (
-                    self.camera.project(world(a), r),
-                    self.camera.project(world(b), r),
-                ) {
-                    outlines.insert(
-                        ghost,
-                        a,
-                        b,
-                        outline::Edge {
-                            ends: [qa, qb],
-                            gradient: Vec2::ZERO,
-                            color,
-                            priority: 0,
-                        },
-                    );
-                }
+            return;
+        }
+        let ghost = u64::MAX - base;
+        let color = crate::mesh_stack_ui::ghost_color(self.viewport_preferences.ghost_opacity);
+        let edges = result.edges();
+        for &(a, b) in edges.iter().take(GHOST_EDGE_BUDGET) {
+            let world = |v: u32| display_scene.world_point(base, result.vertices[v as usize]);
+            if let (Some(qa), Some(qb)) = (
+                self.camera.project(world(a), r),
+                self.camera.project(world(b), r),
+            ) {
+                outlines.insert(
+                    ghost,
+                    a,
+                    b,
+                    outline::Edge {
+                        ends: [qa, qb],
+                        gradient: Vec2::ZERO,
+                        color,
+                        priority: 0,
+                    },
+                );
             }
         }
     }

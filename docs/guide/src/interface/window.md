@@ -19,6 +19,14 @@ numbers match the list below.
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
    stays as it is.
+   The **Setup** set's first tab also has **Locator** (adds a Locator,
+   **L**; the **Animation** set has it too), the **Match** buttons and a
+   **Work Plane** row. For **Match**, **Position**, **Rotation** and
+   **Scale**, select the items to change, then the item to match last:
+   the others take its world position, rotation and scale (or just the
+   one you clicked), in one undo step. **Align to Selection** and
+   **Reset** in the **Work Plane** row do what the same buttons in the
+   work plane settings do.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,
@@ -83,7 +91,8 @@ numbers match the list below.
     slanted selection; it takes the nearest of the three. Right-click
     **Work Plane** for its settings (**Align to Selection** and
     **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`. The work plane shows only while
+    the same action is `operandi.workPlane.alignToSelection`, and
+    `operandi.workPlane.reset` goes back to automatic. The work plane shows only while
     **Show Work Plane** is on (in those settings, or **Preferences >
     Display**), which is off in a new install.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
@@ -142,7 +151,11 @@ A tool stays on while you use the rest of the window. Change a value in
 **Properties**, click a button in the **Items** list or the **Mesh
 Stack**, or press **N** for a new mesh: if the tool has already changed
 something, that change is kept as its own undo step, the new command runs,
-and the tool starts again on what is selected now. Clicks in the 3D view
+and the tool starts again on what is selected now. The Render,
+environment, camera, light and backdrop settings work this way too, and so
+do an item's transform fields, parenting, **Tab**, and the Smoothing and
+Subdivision settings, the UV tab's buttons and the UV map lists. Clicks
+in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
@@ -241,12 +254,20 @@ If the line says **Graphics memory full: N items drawn as boxes** instead,
 the scene is larger than your graphics memory: the heaviest items stay
 boxes, and come back when there is room (hide or delete something big).
 They come back a few at a time and with a pause, so the view doesn't
-flicker between boxes and meshes. Before it comes to boxes, the meshes you
+flicker between boxes and meshes. Operandi checks four times a second, so
+when room appears (you deselected, hid or deleted something) the boxes turn
+back into meshes on their own. Before it comes to boxes, the meshes you
 aren't editing keep their wireframe in a lighter form on the card, which
 draws the same and often makes the whole scene fit. Operandi reads how much
 graphics memory is free on macOS, and through Vulkan on Windows and Linux
 (with DirectX 12 or OpenGL it can't yet, and a scene larger than the card
 slows the view to a crawl instead).
+
+The boxes draw in the view's Wireframe colour whatever its style or
+wireframe setting, so a scene shown as boxes never looks empty. On macOS,
+where graphics memory is the computer's memory, a scene may always use up
+to an eighth of the computer's memory for drawing, even while another
+program has filled the rest.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh

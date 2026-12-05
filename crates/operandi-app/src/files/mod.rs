@@ -4,6 +4,7 @@
 
 pub(crate) mod about;
 pub(crate) mod app_environment;
+pub(crate) mod background_drop;
 pub(crate) mod background_import;
 #[cfg(test)]
 pub(crate) mod bridge_recovery_save_tests;
@@ -25,6 +26,7 @@ pub(crate) mod image_viewer_ui;
 pub(crate) mod import;
 pub(crate) mod import_into;
 pub(crate) mod interchange_ui;
+pub(crate) mod journal_gate;
 #[cfg(test)]
 pub(crate) mod journal_tests;
 pub(crate) mod kit_import_ui;
@@ -43,6 +45,7 @@ pub(crate) mod resource_write;
 pub(crate) mod scenes;
 #[cfg(test)]
 pub(crate) mod scenes_tests;
+pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
 pub(crate) mod usd_import_dialog;

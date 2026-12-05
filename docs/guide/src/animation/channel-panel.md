@@ -29,4 +29,5 @@ The panel appears over the 3D view with one row per channel. The set is saved wi
 ## Tips
 
 - An imported rig's sliders are on the **User Channels** tab of the item that holds them. Pick their labels there to put them in a set.
+- Opening an `.lxo` scene brings its channel sets in too, with the same set current.
 - Every action is a command (`operandi.channelSet.create`, `.add`, `.remove`, `.move`, `.rename`, `.delete`, `.current`), so scripts can build panels too.

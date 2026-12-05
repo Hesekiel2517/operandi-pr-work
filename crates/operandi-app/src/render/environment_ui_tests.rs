@@ -464,3 +464,51 @@ fn environment_rows_select_like_the_shader_tree() {
     a.upper_frame.show_page(0);
     assert_eq!(a.property_tabs(), vec![ENVIRONMENT_TAB]);
 }
+
+#[test]
+fn properties_rows_arent_greyed_while_a_tool_is_on() {
+    // UIC-307: the Environment, Camera and Render rows draw the same with
+    // Move on as with no tool (greyed rows draw in other colours).
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Color32)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((
+                t.galley.job.text.clone(),
+                t.override_text_color.unwrap_or(t.fallback_color),
+            )),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let (mut a, ctx) = app();
+    a.create_environment();
+    let id = env_ids(&a)[0];
+    a.run(Command::NewCamera);
+    let camera = a.editor.scene.items.last().unwrap().id;
+    a.run(Command::SelectItem(Some(camera)));
+    let frames = |a: &mut Operandi| {
+        let mut drawn = Vec::new();
+        for panel in 0..4 {
+            let mut out = None;
+            // The second frame is the settled one.
+            for _ in 0..2 {
+                out = Some(ctx.run(Default::default(), |ctx| {
+                    CentralPanel::default().show(ctx, |ui| match panel {
+                        0 => a.environment_item_rows(ui, id),
+                        1 => a.environment_material_rows(ui, id),
+                        2 => a.camera_effects_tab(ui),
+                        _ => a.render_item_rows(ui, crate::render_item_ui::SETTINGS_TAB),
+                    });
+                }));
+            }
+            for clipped in &out.unwrap().shapes {
+                walk(&clipped.shape, &mut drawn);
+            }
+        }
+        drawn
+    };
+    let idle = frames(&mut a);
+    assert!(idle.len() > 20, "the panels drew {} texts", idle.len());
+    a.run(Command::Activate(operandi_core::Tool::Move));
+    assert!(a.editor.session.live.is_some());
+    assert_eq!(frames(&mut a), idle);
+}

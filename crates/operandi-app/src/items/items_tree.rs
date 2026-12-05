@@ -34,6 +34,9 @@ pub(crate) enum ItemKey {
     /// One selection item under Stack Helpers, by scene, mesh and
     /// selection item id.
     Helper(u64, u64, u64),
+    /// A falloff item only this mesh's stack uses, under its Stack
+    /// Helpers row (MSS-51), by scene, mesh and falloff item id.
+    HelperFalloff(u64, u64, u64),
 }
 
 /// Column indexes.
@@ -107,7 +110,8 @@ impl Operandi {
             self.items_tree.search.text.clear();
         }
         let spec = spec(self.editor.scene.selection.mode);
-        let rows = self.item_rows();
+        // O10: rebuilt only when something the rows show changed.
+        let (rows, fresh) = self.cached_item_rows();
         // #447: a cancelled or finished rename forgets its targets.
         if self.rename_item.is_none() && self.items_tree.rename.is_none() {
             self.item_list.rename_many.clear();
@@ -180,7 +184,9 @@ impl Operandi {
         if copy {
             std::mem::swap(&mut self.items_tree, &mut self.items_tree_copy);
         }
-        self.items_drawn_rows = rows.clone();
+        if fresh {
+            self.items_drawn_rows = rows.to_vec();
+        }
         let order: Vec<u64> = rows
             .iter()
             .filter_map(|r| match r.key {
@@ -655,7 +661,7 @@ impl Operandi {
                 self.rig_row = Some(key);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 if !self.confirm_fields() {
                     return None;
                 }
@@ -855,7 +861,8 @@ impl Operandi {
             | ItemKey::Rig(..)
             | ItemKey::Influence(..)
             | ItemKey::MeshOp(..)
-            | ItemKey::Helper(..) => {}
+            | ItemKey::Helper(..)
+            | ItemKey::HelperFalloff(..) => {}
         }
     }
 
@@ -1027,7 +1034,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::Before(
                 ItemKey::Rig(..)
@@ -1035,7 +1043,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::After(
                 ItemKey::Rig(..)
@@ -1043,7 +1052,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             ) => {
                 return None;
             }
@@ -1102,17 +1112,8 @@ impl Operandi {
                     "An instance of the mesh: it shares the original's geometry",
                 ),
             ] {
-                if ui
-                    .gated(
-                        crate::unavailable::unless(
-                            self.editor.session.live.is_none(),
-                            crate::unavailable::TOOL_ACTIVE,
-                        ),
-                        Button::new(title),
-                    )
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                // UIC-307: with a tool on, its work settles first.
+                if ui.button(title).on_hover_text(tip).clicked() {
                     if !self.editor.scene.selected_items().contains(&id) {
                         self.run(Command::SelectItem(Some(id)));
                     }
@@ -1192,6 +1193,7 @@ impl Operandi {
             self.rename_item = Some(item.id);
             ui.close();
         }
+        self.edit_base_mesh_entry(ui, &item);
         // RP-5: an Instancer row, or the group that holds one, freezes it.
         let instancer = if item.replicator.is_some() {
             Some(item.id)
@@ -1317,7 +1319,7 @@ fn listed_ops(item: &operandi_core::Item) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
-fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
+pub(crate) fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
     if item.backdrop.is_some() {
         icons::Icon::Polygon
     } else if item.is_falloff() {
@@ -1444,8 +1446,8 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
             ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
-                ui.label("Pick a selection to see its values in Properties");
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
+                ui.label("Pick a selection or falloff to see its values in Properties");
             }
             ItemKey::NewScene => {}
         }
@@ -1549,6 +1551,31 @@ impl Operandi {
         }
         if let Some(l) = line {
             self.execute(&l);
+            ui.close();
+        }
+    }
+
+    /// MSS-107: a mesh with a Mesh Stack has Edit Base Mesh in its
+    /// row's menu (Stop Editing Base Mesh while it is on).
+    fn edit_base_mesh_entry(&mut self, ui: &mut Ui, item: &operandi_core::scene::Item) {
+        if item.mesh_stack.is_none() || self.editor.session.live.is_some() {
+            return;
+        }
+        let on = self.editor.base_edit == Some(item.id);
+        let label = if on {
+            "Stop Editing Base Mesh"
+        } else {
+            "Edit Base Mesh"
+        };
+        if ui
+            .button(label)
+            .on_hover_text("Direct tools edit the Base Mesh; the stack re-runs on top")
+            .clicked()
+        {
+            self.run(Command::MeshOpEditBase {
+                item: item.id,
+                on: !on,
+            });
             ui.close();
         }
     }

@@ -1,4 +1,4 @@
-<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, meshop.falloffGroup, meshop.falloffUngroup, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
 # Falloffs in the Mesh Stack
 
 A falloff fades a Mesh Stack step in and out across the mesh: full
@@ -14,9 +14,11 @@ steps it's plugged into.
 3. Under **New**, pick **Linear**, **Radial**, **Cylinder** or **Noise**.
 
 The new falloff is fitted to the step's shape: a Linear falloff runs along
-a primitive's axis, from full at its top to nothing at its base. It also
-shows in the **Items** list as an item of its own, named after its type
-(**Linear Falloff**).
+a primitive's axis, from full at its top to nothing at its base. It is
+an item of its own, named after its type (**Linear Falloff**). While only
+this mesh's steps use it, the **Items** list shows it under the mesh's
+**Stack Helpers** row; once steps on another mesh use it too, it is
+listed at the top level like any other item.
 
 ## Stack several falloffs on one step
 
@@ -157,6 +159,12 @@ turned on, not inverted, and blending as it did, so they look the same.
   bottom.
 - `meshop.falloffUnlink falloff:<id>` takes it out.
 - `meshop.falloffSet falloff:<id> layers:<json>` sets its values.
+- `meshop.falloffAdd type:group` adds a new, empty falloff group.
+  Add `group:<id>` (the group's item id) to `meshop.falloffAdd`,
+  `meshop.falloffLink`, `meshop.falloffLinkSet`, `meshop.falloffMove` or
+  `meshop.falloffUnlink` to work on that group's rows.
+- `meshop.falloffGroup falloffs:<id>,<id>` groups rows in place and
+  `meshop.falloffUngroup falloff:<group id>` puts a group's rows back.
 
 ## Related
 

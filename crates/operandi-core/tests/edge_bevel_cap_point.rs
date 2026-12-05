@@ -5,6 +5,11 @@
 //! closed the gap under the cap (a dark notch). Now the strip ends flat at
 //! the rim, a new point sits the Inset up the slope corner edge, the old
 //! point goes, and one triangle closes the gap.
+//!
+//! That end is only Round's at one segment in Inset mode (EBS-07). More
+//! segments and Width mode keep the old point and close the end with one
+//! flat polygon at the rim (EBS-08/09); Square and Sharp keep it and add
+//! no end polygon (EBS-10).
 use glam::DVec3;
 use operandi_core::*;
 
@@ -188,24 +193,123 @@ fn the_slope_point_is_the_inset_up_the_slope_edge() {
     }
 }
 
-/// Jason's own scene (the top bevelled twice), more segments, and Square
-/// and Sharp (which the panel used to refuse there, so Edge Shape snapped
-/// back to Round): all close the solid with no fold.
+/// Jason's own scene (the top bevelled twice) at one Round segment: the
+/// same sliding end, closed with no fold.
 #[test]
-fn other_caps_segments_and_shapes_stay_closed() {
-    for before in [
-        capped_box(&[(0.2, 0.2)]),
-        capped_box(&[(0.1, 0.2), (0.1, 0.1)]),
-    ] {
-        for rows in [1, 2, 3] {
-            let m = bevel(&before, 0.1, rows);
-            assert_eq!(has(&m, R), None, "rows {rows}");
-        }
-        for shape in [EdgeBevelShape::Square, EdgeBevelShape::Sharp] {
-            let r = edge_bevel_with(&before, &[EDGE], &settings(0.1, 1, shape), None)
-                .unwrap_or_else(|e| panic!("{shape:?}: {e}"));
-            r.mesh.validate().unwrap();
-            assert_closed(&r.mesh);
+fn a_twice_bevelled_cap_slides_too() {
+    let before = capped_box(&[(0.1, 0.2), (0.1, 0.1)]);
+    let m = bevel(&before, 0.1, 1);
+    assert_eq!(has(&m, R), None);
+    assert_eq!(m.faces.len(), before.faces.len() + 2);
+}
+
+fn bevel_with(m: &Mesh, settings: &EdgeBevelSettings) -> Mesh {
+    let r = edge_bevel_with(m, &[EDGE], settings, None).unwrap();
+    r.mesh.validate().unwrap();
+    assert_closed(&r.mesh);
+    r.mesh
+}
+
+/// The polygons that use point `v`, by size.
+fn sizes_at(m: &Mesh, v: u32) -> Vec<usize> {
+    let mut sizes: Vec<usize> = m
+        .faces
+        .iter()
+        .filter(|f| f.vertices.contains(&v))
+        .map(|f| f.vertices.len())
+        .collect();
+    sizes.sort_unstable();
+    sizes
+}
+
+/// EBS-08: Round with more segments keeps R. The rows end on the rim and
+/// one flat polygon at rim height (the rows' ends plus R, Segments + 2
+/// sides) closes the end; the two slope faces keep R and gain the strip's
+/// end point. No point sits on the slope edge (the reference's stray one,
+/// EBS-11, is left out on purpose).
+#[test]
+fn more_round_segments_keep_the_corner_under_one_flat_end() {
+    let before = capped_box(&[(0.2, 0.2)]);
+    // Segments 2, 4, 6 are the reference's Levels 1, 2, 3: its counts less
+    // the stray point.
+    for (rows, points, polygons) in [(2, 17, 13), (4, 21, 15), (6, 25, 17)] {
+        let m = bevel(&before, 0.1, rows);
+        assert_eq!(
+            (m.vertices.len(), m.faces.len()),
+            (points, polygons),
+            "rows {rows}"
+        );
+        let r = has(&m, R).expect("R is kept");
+        let end: Vec<&Face> = m
+            .faces
+            .iter()
+            .filter(|f| {
+                polygon_points(&m, f)
+                    .iter()
+                    .all(|q| (q.y - 0.5).abs() < 1e-9)
+            })
+            .collect();
+        assert_eq!(end.len(), 1, "rows {rows}: one flat end polygon");
+        assert_eq!(end[0].vertices.len(), rows as usize + 2, "rows {rows}");
+        assert!(end[0].vertices.contains(&r));
+        // R: the end polygon and the two 5-sided slope faces.
+        let mut around = vec![5, 5, rows as usize + 2];
+        around.sort_unstable();
+        assert_eq!(sizes_at(&m, r), around, "rows {rows}");
+        assert!(m.faces.iter().all(|f| f.vertices.len() != 3), "no triangle");
+        let slope = slope_point(DVec3::new(0.3, 0.7, 0.3), 0.1);
+        assert_eq!(has(&m, slope), None, "no point on the slope edge");
+    }
+    // The middle row of two segments lies on the circle about (0.4, 0.4).
+    let m = bevel(&before, 0.1, 2);
+    assert!(has(&m, DVec3::new(0.470711, 0.5, 0.470711)).is_some());
+    // The twice-bevelled cap closes the same way.
+    let twice = capped_box(&[(0.1, 0.2), (0.1, 0.1)]);
+    assert!(has(&bevel(&twice, 0.1, 3), R).is_some());
+}
+
+/// EBS-09: Width mode ends as EBS-08 does. Width 0.1 on a square corner
+/// moves each side 0.1 x sqrt 2.
+#[test]
+fn width_mode_keeps_the_corner() {
+    let before = capped_box(&[(0.2, 0.2)]);
+    let mut s = settings(0.1, 2, EdgeBevelShape::Round);
+    s.options.mode = EdgeBevelMode::Width;
+    let m = bevel_with(&before, &s);
+    assert_eq!((m.vertices.len(), m.faces.len()), (17, 13));
+    let r = has(&m, R).expect("R is kept");
+    assert_eq!(sizes_at(&m, r), [4, 5, 5]);
+    let side = 0.1 * std::f64::consts::SQRT_2;
+    assert!(has(&m, DVec3::new(0.5, 0.5, 0.5 - side)).is_some());
+    assert!(has(&m, DVec3::new(0.5 - side, 0.5, 0.5)).is_some());
+    assert!(has(&m, DVec3::new(0.458579, 0.5, 0.458579)).is_some());
+}
+
+/// EBS-10: Square and Sharp keep R and add no end polygon. The strip is
+/// two quads meeting along the original edge, ending on R, and the two
+/// slope faces become 5-sided. Welded at every segment count (EBS-12: the
+/// reference's open seam at Level 2 is not copied).
+#[test]
+fn square_and_sharp_end_on_the_corner_with_no_end_polygon() {
+    let before = capped_box(&[(0.2, 0.2)]);
+    for shape in [EdgeBevelShape::Square, EdgeBevelShape::Sharp] {
+        for rows in [1, 2, 4] {
+            let m = bevel_with(&before, &settings(0.1, rows, shape));
+            assert_eq!(
+                (m.vertices.len(), m.faces.len()),
+                (16, 12),
+                "{shape:?} rows {rows}"
+            );
+            let r = has(&m, R).expect("R is kept");
+            // Two strip quads and the two slope faces; nothing else.
+            assert_eq!(sizes_at(&m, r), [4, 4, 5, 5], "{shape:?} rows {rows}");
+            // One point at R: the strip and the slopes share it.
+            let at_r = m.vertices.iter().filter(|p| p.distance(R) < 1e-9).count();
+            assert_eq!(at_r, 1, "{shape:?} rows {rows}");
+            // The original edge is still there, between the strip quads;
+            // at its foot the bottom polygon takes all three end points.
+            let foot = has(&m, DVec3::new(0.5, -0.5, 0.5)).expect("the edge's foot");
+            assert_eq!(sizes_at(&m, foot), [4, 4, 6], "{shape:?} rows {rows}");
         }
     }
 }

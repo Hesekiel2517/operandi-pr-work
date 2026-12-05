@@ -123,6 +123,11 @@
       }
     },
     {
+      "command": "Add Locator",
+      "label": "Locator",
+      "tooltip": "Locator{binding} · add a Locator after the selected item"
+    },
+    {
       "divider": "Tools",
       "id": "anim-tools"
     },

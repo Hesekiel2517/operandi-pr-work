@@ -54,6 +54,7 @@ fn bind_args(args: &[Option<String>]) -> Result<Binding, String> {
     form.panel = match args[2].as_deref().unwrap_or("anywhere") {
         "view" => Panel::View,
         "itemsList" => Panel::ItemsList,
+        "meshStack" => Panel::MeshStack,
         _ => Panel::Any,
     };
     if let Some(modes) = args[3].as_deref() {
@@ -64,6 +65,17 @@ fn bind_args(args: &[Option<String>]) -> Result<Binding, String> {
         "live" => ToolState::Live,
         _ => ToolState::Any,
     };
+    // G11 / IM-04: a key for one tool (it implies tool:live).
+    if let Some(name) = args[5].as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        let Some(tool) = operandi_core::Tool::ALL
+            .iter()
+            .find(|t| t.label().eq_ignore_ascii_case(name))
+        else {
+            return Err(format!("{name} isn't a tool"));
+        };
+        form.tool = ToolState::Live;
+        form.active_tool = Some(tool.label().to_owned());
+    }
     let key = form.binding();
     if key.scope.when.0 == 0 {
         return Err(format!("{command} doesn't work in those modes"));
@@ -105,7 +117,7 @@ impl Operandi {
                 };
                 match name {
                     "operandi.key.bind" => {
-                        let b = bind(&["key", "command", "panel", "modes", "tool"])?;
+                        let b = bind(&["key", "command", "panel", "modes", "tool", "activeTool"])?;
                         self.bind_key(bind_args(&b)?)
                     }
                     "operandi.key.unbind" => {
@@ -198,7 +210,7 @@ impl Operandi {
         }
         let path = self.environment.paths().input_map();
         let temp = path.with_extension("json.tmp");
-        keymap_file::to_json(&keys).and_then(|bytes| {
+        input::keymap_json(&path, &keys).and_then(|bytes| {
             std::fs::write(&temp, bytes)
                 .and_then(|()| std::fs::rename(&temp, &path))
                 .map_err(|e| e.to_string())
@@ -209,6 +221,7 @@ impl Operandi {
         if self.show_bindings {
             self.input_map_ui.bindings_draft = self.global_keys.actions.clone();
             self.input_map_ui.extra_keys_draft = self.global_keys.extras.clone();
+            self.input_map_ui.modifiers_draft = self.global_keys.modifiers.clone();
         }
         Ok(())
     }

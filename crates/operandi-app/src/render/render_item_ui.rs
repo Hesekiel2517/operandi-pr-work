@@ -46,7 +46,6 @@ impl Operandi {
 
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let idle = self.editor.session.live.is_none();
         let before = self.editor.scene.render.clone();
         let mut s = before.clone();
         let defaults = RenderSettings::new_scene();
@@ -69,27 +68,24 @@ impl Operandi {
                 crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
             },
         );
-        ui.gated_ui(
-            crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-            |ui| {
-                // Renderer kits: with a kit's renderer the Cycles-only rows
-                // stay where they are, kept, greyed (UIC-92).
-                let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
-                if tab == SETTINGS_TAB {
-                    renderer_row(ui, &mut s, &mut note);
-                    renderer_settings_rows(ui, &mut s, &mut note);
-                    settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
-                } else if tab == GI_TAB {
-                    ui.gated_ui(cycles_only, |ui| {
-                        global_illumination_tab(ui, &mut s, &defaults, &mut note)
-                    });
-                } else if tab == PREVIEW_TAB {
-                    preview_tab(ui, &mut s, &defaults, &mut note);
-                } else {
-                    camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
-                }
-            },
-        );
+        ui.scope(|ui| {
+            // Renderer kits: with a kit's renderer the Cycles-only rows
+            // stay where they are, kept, greyed (UIC-92).
+            let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
+            if tab == SETTINGS_TAB {
+                renderer_row(ui, &mut s, &mut note);
+                renderer_settings_rows(ui, &mut s, &mut note);
+                settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
+            } else if tab == GI_TAB {
+                ui.gated_ui(cycles_only, |ui| {
+                    global_illumination_tab(ui, &mut s, &defaults, &mut note)
+                });
+            } else if tab == PREVIEW_TAB {
+                preview_tab(ui, &mut s, &defaults, &mut note);
+            } else {
+                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
+            }
+        });
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }

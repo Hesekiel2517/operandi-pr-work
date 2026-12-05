@@ -198,3 +198,52 @@ fn falloff_rows_group_and_ungroup() {
     a.ungroup_list_row(k(g));
     assert_eq!(chain(&a), ids);
 }
+
+/// Presses Ctrl+G with the pointer at `at`.
+fn ctrl_g_at(a: &mut Operandi, ctx: &Context, at: Pos2) {
+    let press = |pressed| Event::Key {
+        key: Key::G,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::CTRL,
+    };
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at), press(true)]);
+    draw(a, ctx, SIZE, vec![press(false)]);
+}
+
+/// MSS-Q11: Ctrl+G over the Mesh Stack panel groups the picked rows in
+/// place, one undo step; over the view it stays Parent to Group Locator.
+/// The row menu's Group shows the key from the input map.
+#[test]
+fn ctrl_g_over_the_mesh_stack_groups_the_picked_rows() {
+    let (mut a, ctx, op) = three_rows();
+    let before = links(&a, op);
+    let k = |n| OpKey::Sel(op.item, op.op, n);
+    click(&mut a, k(0), ClickHow::Only);
+    click(&mut a, k(1), ClickHow::Toggle);
+    let (_, rects) = ctx
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::new("mesh-stack-key-rects")))
+        .expect("the Mesh Stack panel was drawn");
+    let over = rects[0].center();
+    let items = a.editor.scene.items.len();
+    ctrl_g_at(&mut a, &ctx, over);
+    let now = links(&a, op);
+    assert_eq!(now.len(), 2, "{}", a.status);
+    assert_eq!(group_items(&a, now[0]), before[..2]);
+    assert_eq!(a.editor.scene.items.len(), items, "no Group Locator");
+    a.execute("app.undo");
+    assert_eq!(links(&a, op), before);
+    let shown = crate::input_devices::menu_chord_text::chord_text("Ctrl+G");
+    assert_eq!(a.group_rows_key(), Some(shown));
+    // Nothing picked: a note, nothing changes.
+    a.mesh_stack_toggled.rows_picked.clear();
+    ctrl_g_at(&mut a, &ctx, over);
+    assert_eq!(links(&a, op), before);
+    // Over the view, Ctrl+G is Parent to Group Locator (N11).
+    a.run(Command::Mode(Mode::Item));
+    let view = a.viewport_rect.center();
+    ctrl_g_at(&mut a, &ctx, view);
+    assert_eq!(a.editor.scene.items.len(), items + 1, "{}", a.status);
+}

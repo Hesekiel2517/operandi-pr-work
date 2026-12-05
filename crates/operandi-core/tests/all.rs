@@ -535,6 +535,8 @@ mod mesh_paint_spec;
 mod mesh_size_limit;
 #[path = "mesh_stack_boolean_merge.rs"]
 mod mesh_stack_boolean_merge;
+#[path = "mesh_stack_group_scripts.rs"]
+mod mesh_stack_group_scripts;
 #[path = "mesh_stack_links.rs"]
 mod mesh_stack_links;
 #[path = "mesh_stack_selops.rs"]
@@ -601,10 +603,16 @@ mod meshop_element_selection;
 mod meshop_falloff_batch7;
 #[path = "meshop_falloff_groups.rs"]
 mod meshop_falloff_groups;
+#[path = "meshop_falloff_helpers.rs"]
+mod meshop_falloff_helpers;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_ghost_view.rs"]
+mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
 mod meshop_group_rows;
+#[path = "meshop_grow_shrink.rs"]
+mod meshop_grow_shrink;
 #[path = "meshop_hard_edge.rs"]
 mod meshop_hard_edge;
 #[path = "meshop_lace.rs"]
@@ -621,6 +629,8 @@ mod meshop_polygon_type;
 mod meshop_python;
 #[path = "meshop_radial_sweep.rs"]
 mod meshop_radial_sweep;
+#[path = "meshop_row_picks.rs"]
+mod meshop_row_picks;
 #[path = "meshop_screw.rs"]
 mod meshop_screw;
 #[path = "meshop_select_on_stack.rs"]
@@ -641,6 +651,8 @@ mod meshop_text;
 mod meshop_thicken;
 #[path = "meshop_tidy_selops.rs"]
 mod meshop_tidy_selops;
+#[path = "meshop_tight_convert.rs"]
+mod meshop_tight_convert;
 #[path = "meshop_tool_pipe_batch6.rs"]
 mod meshop_tool_pipe_batch6;
 #[path = "meshop_uv_batch4.rs"]
@@ -690,6 +702,8 @@ mod nits_batch_5;
 mod no_keyholes;
 #[path = "numeric_session_guard.rs"]
 mod numeric_session_guard;
+#[path = "obj_normals.rs"]
+mod obj_normals;
 #[cfg(operandi_specs)]
 #[path = "offset_flatten_clean_spec.rs"]
 mod offset_flatten_clean_spec;
@@ -728,6 +742,8 @@ mod path_from_curve;
 mod path_slice_cases;
 #[path = "path_slice_tools.rs"]
 mod path_slice_tools;
+#[path = "path_stretch.rs"]
+mod path_stretch;
 #[path = "path_tools.rs"]
 mod path_tools;
 #[path = "pen_clean_spec.rs"]
@@ -843,6 +859,8 @@ mod project_paths;
 #[cfg(operandi_specs)]
 #[path = "quadruple_clean_spec.rs"]
 mod quadruple_clean_spec;
+#[path = "ready_to_edit.rs"]
+mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
 #[path = "render_item.rs"]
@@ -1017,6 +1035,8 @@ mod teapot_spec;
 #[cfg(operandi_specs)]
 #[path = "tool_activation_live.rs"]
 mod tool_activation_live;
+#[path = "tool_apply_once.rs"]
+mod tool_apply_once;
 #[path = "tool_card.rs"]
 mod tool_card;
 #[path = "tool_list.rs"]

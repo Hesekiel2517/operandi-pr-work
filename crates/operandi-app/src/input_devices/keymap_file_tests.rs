@@ -11,6 +11,7 @@ fn keys(actions: keymap_file::Actions) -> Keys {
     Keys {
         actions,
         extras: default_extra_keys(),
+        modifiers: vec![],
     }
 }
 

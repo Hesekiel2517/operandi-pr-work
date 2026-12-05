@@ -41,6 +41,9 @@ pub(super) enum Value {
 #[derive(Default)]
 pub(super) struct RawItem {
     pub(super) id: u32,
+    /// Its place among the file's ITEM chunks (channel sets keep file
+    /// order, LCS-02).
+    pub(super) order: usize,
     pub(super) kind: String,
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
@@ -83,6 +86,9 @@ pub(super) struct ChannelLink {
     pub(super) from_channel: String,
     pub(super) to: u32,
     pub(super) to_channel: String,
+    /// The first order index when the record has one: a channel set
+    /// member's position in its set (LCS-05).
+    pub(super) order: Option<u32>,
 }
 
 /// Everything besides geometry that the animation and rig import read.
@@ -189,6 +195,104 @@ pub(super) fn keyed_curves(
 
 type Gathered = (Vec<Layer>, BTreeMap<u32, RawItem>, Extras, Report);
 
+/// One `ITEM` chunk, header (type, name, reference ID) and sub-chunks,
+/// as a [`RawItem`]; channel links go to `extras.clinks`.
+/// Split out of [`gather`] with no change in behaviour (split when
+/// touched, 2026-12-05).
+fn read_item(
+    r: &mut Reader<'_>,
+    names: &[String],
+    extras: &mut Extras,
+    skipped_records: &mut BTreeMap<String, usize>,
+    c: &mut Control<'_>,
+) -> Result<RawItem> {
+    let kind = r.string(c)?;
+    let name = r.string(c)?;
+    let id = r.u32()?;
+    let mut item = RawItem {
+        id,
+        kind,
+        name,
+        ..Default::default()
+    };
+    for sub in r.chunks(true, c)? {
+        let mut s = Reader::new(sub.data, sub.offset);
+        match &sub.id {
+            b"VNAM" => item.visible_name = Some(s.string(c)?),
+            b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
+            b"GRAD" => {
+                let (name, _) = s.text(c)?;
+                let env = s.vx()?;
+                item.grads.insert(name, env);
+            }
+            b"ITAG" => {
+                let tag = s.id()?;
+                let (value, odd) = s.text(c)?;
+                extras.not_utf8 += usize::from(odd);
+                item.tags
+                    .insert(String::from_utf8_lossy(&tag).into_owned(), value);
+            }
+            b"LINK" => {
+                let graph = s.string(c)?;
+                let target = s.u32()?;
+                let ordinal = s.u32()?;
+                item.links.push((graph, target, ordinal));
+            }
+            b"CLNK" => {
+                let (graph, a) = s.text(c)?;
+                let (from_channel, b) = s.text(c)?;
+                let to = s.u32()?;
+                let (to_channel, d) = s.text(c)?;
+                let order = if s.done() { None } else { s.u32().ok() };
+                extras.not_utf8 += usize::from(a || b || d);
+                extras.clinks.push(ChannelLink {
+                    graph,
+                    from: id,
+                    from_channel,
+                    to,
+                    to_channel,
+                    order,
+                });
+            }
+            b"CHAN" => {
+                let index = s.vx()? as usize;
+                let kind = s.u16()?;
+                if let (Some(name), Some(v)) = (names.get(index), value(&mut s, kind, c)?) {
+                    item.channels.insert(name.clone(), v);
+                }
+            }
+            // A string channel (an expression, a weight
+            // map's name): its name, then its text.
+            b"CHNS" => {
+                let (name, a) = s.text(c)?;
+                let (text, b) = s.text(c)?;
+                extras.not_utf8 += usize::from(a || b);
+                item.channels.insert(name, Value::Text(text));
+            }
+            b"CHNV" => {
+                let base = s.string(c)?;
+                let kind = s.u16()?;
+                let n = s.u16()?;
+                for _ in 0..n {
+                    let component = s.string(c)?;
+                    let Some(v) = value(&mut s, kind, c)? else {
+                        break;
+                    };
+                    item.channels.insert(format!("{base}.{component}"), v);
+                }
+            }
+            // Display, rig and package records don't change
+            // geometry or placement.
+            other => {
+                *skipped_records
+                    .entry(format!("ITEM.{}", String::from_utf8_lossy(other)))
+                    .or_default() += 1;
+            }
+        }
+    }
+    Ok(item)
+}
+
 /// Reads the chunks into layers, items and the animation and rig records.
 fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
     let mut report = Report::default();
@@ -280,90 +384,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 if items.len() >= 4 * crate::MAX_SCENE_ITEMS {
                     return Err(r.error("resource_limit", "Item count"));
                 }
-                let kind = r.string(c)?;
-                let name = r.string(c)?;
-                let id = r.u32()?;
-                let mut item = RawItem {
-                    id,
-                    kind,
-                    name,
-                    ..Default::default()
-                };
-                for sub in r.chunks(true, c)? {
-                    let mut s = Reader::new(sub.data, sub.offset);
-                    match &sub.id {
-                        b"VNAM" => item.visible_name = Some(s.string(c)?),
-                        b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
-                        b"GRAD" => {
-                            let (name, _) = s.text(c)?;
-                            let env = s.vx()?;
-                            item.grads.insert(name, env);
-                        }
-                        b"ITAG" => {
-                            let tag = s.id()?;
-                            let (value, odd) = s.text(c)?;
-                            extras.not_utf8 += usize::from(odd);
-                            item.tags
-                                .insert(String::from_utf8_lossy(&tag).into_owned(), value);
-                        }
-                        b"LINK" => {
-                            let graph = s.string(c)?;
-                            let target = s.u32()?;
-                            let ordinal = s.u32()?;
-                            item.links.push((graph, target, ordinal));
-                        }
-                        b"CLNK" => {
-                            let (graph, a) = s.text(c)?;
-                            let (from_channel, b) = s.text(c)?;
-                            let to = s.u32()?;
-                            let (to_channel, d) = s.text(c)?;
-                            extras.not_utf8 += usize::from(a || b || d);
-                            extras.clinks.push(ChannelLink {
-                                graph,
-                                from: id,
-                                from_channel,
-                                to,
-                                to_channel,
-                            });
-                        }
-                        b"CHAN" => {
-                            let index = s.vx()? as usize;
-                            let kind = s.u16()?;
-                            if let (Some(name), Some(v)) =
-                                (names.get(index), value(&mut s, kind, c)?)
-                            {
-                                item.channels.insert(name.clone(), v);
-                            }
-                        }
-                        // A string channel (an expression, a weight
-                        // map's name): its name, then its text.
-                        b"CHNS" => {
-                            let (name, a) = s.text(c)?;
-                            let (text, b) = s.text(c)?;
-                            extras.not_utf8 += usize::from(a || b);
-                            item.channels.insert(name, Value::Text(text));
-                        }
-                        b"CHNV" => {
-                            let base = s.string(c)?;
-                            let kind = s.u16()?;
-                            let n = s.u16()?;
-                            for _ in 0..n {
-                                let component = s.string(c)?;
-                                let Some(v) = value(&mut s, kind, c)? else {
-                                    break;
-                                };
-                                item.channels.insert(format!("{base}.{component}"), v);
-                            }
-                        }
-                        // Display, rig and package records don't change
-                        // geometry or placement.
-                        other => {
-                            *skipped_records
-                                .entry(format!("ITEM.{}", String::from_utf8_lossy(other)))
-                                .or_default() += 1;
-                        }
-                    }
-                }
+                let mut item = read_item(&mut r, &names, &mut extras, &mut skipped_records, c)?;
+                item.order = items.len();
+                let id = item.id;
                 if items.insert(id, item).is_some() {
                     return Err(
                         r.error("duplicate_item_reference", "Two ITEMs share a reference ID")

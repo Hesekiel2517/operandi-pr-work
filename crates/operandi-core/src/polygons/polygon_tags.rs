@@ -118,12 +118,46 @@ impl Scene {
     /// SP-11/SP-19/SP-Q07: every distinct tag name of `kind` on any mesh in
     /// the scene (hidden meshes included), sorted A to Z, each once.
     pub fn polygon_tag_names(&self, kind: PolygonTagKind) -> Vec<String> {
-        let names: BTreeSet<&str> = self
-            .items
+        let mut names = BTreeSet::new();
+        for item in &self.items {
+            names.extend(mesh_tag_names(&item.mesh, kind));
+        }
+        names.into_iter().collect()
+    }
+}
+
+/// Every tag name of `kind` some polygon of `mesh` carries
+/// (`polygon_tags` of each polygon, joined), without a pass over the
+/// polygons where the mesh remembers the answer: panels ask this every
+/// frame, and reading each of 47 million polygons twice a frame held the
+/// window for seconds whenever a Shader Tree layer's properties showed
+/// (tester report, 2026-12-04).
+fn mesh_tag_names(mesh: &Mesh, kind: PolygonTagKind) -> Vec<String> {
+    let polygons = mesh.faces.len();
+    match kind {
+        PolygonTagKind::Material => mesh
+            .face_summary()
+            .materials
             .iter()
-            .flat_map(|i| (0..i.mesh.faces.len()).flat_map(move |f| polygon_tags(&i.mesh, f, kind)))
-            .collect();
-        names.into_iter().map(str::to_owned).collect()
+            .filter(|name| !name.trim().is_empty() && name.as_str() != "Default")
+            .cloned()
+            .collect(),
+        PolygonTagKind::Part => mesh.face_summary().parts.clone(),
+        PolygonTagKind::SmoothingGroup => mesh
+            .attributes
+            .smoothing_labels
+            .iter()
+            .take(polygons)
+            .flatten()
+            .cloned()
+            .collect(),
+        PolygonTagKind::SelectionSet => mesh
+            .attributes
+            .polygon_sets
+            .iter()
+            .filter(|(_, faces)| faces.first().is_some_and(|&f| (f as usize) < polygons))
+            .map(|(name, _)| name.clone())
+            .collect(),
     }
 }
 
@@ -174,6 +208,38 @@ mod tests {
         let m = quads();
         assert_eq!(tag_target_faces(&m, &[1]), [1]);
         assert_eq!(tag_target_faces(&m, &[]), [0, 1]);
+    }
+
+    /// The name lists come from what the mesh remembers, and must equal a
+    /// read of every polygon's tags.
+    #[test]
+    fn name_lists_match_a_read_of_every_polygon() {
+        let mut m = quads();
+        m.faces[0].part = Some("Lid".into());
+        m.faces[0].material = "Red".into();
+        m.faces[1].material = "Default".into();
+        // A label and set members past the last polygon name nothing.
+        m.attributes.smoothing_labels = vec![None, Some("A".into()), Some("Gone".into())];
+        m.attributes
+            .polygon_sets
+            .insert("Top".into(), BTreeSet::from([1, 7]));
+        m.attributes
+            .polygon_sets
+            .insert("Stale".into(), BTreeSet::from([5]));
+        let mut s = Scene::default();
+        s.new_mesh().unwrap();
+        s.items[0].mesh = m.into();
+        for kind in PolygonTagKind::ALL {
+            let mesh = &s.items[0].mesh;
+            let read: BTreeSet<String> = (0..mesh.faces.len())
+                .flat_map(|f| polygon_tags(mesh, f, kind))
+                .map(str::to_owned)
+                .collect();
+            let read: Vec<String> = read.into_iter().collect();
+            assert_eq!(s.polygon_tag_names(kind), read, "{kind:?}");
+        }
+        assert_eq!(s.polygon_tag_names(PolygonTagKind::SelectionSet), ["Top"]);
+        assert_eq!(s.polygon_tag_names(PolygonTagKind::SmoothingGroup), ["A"]);
     }
 
     #[test]

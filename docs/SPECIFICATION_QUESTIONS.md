@@ -6097,6 +6097,10 @@ Spec: preset-browser-gaps-2026-11-12/GAPS.md. *Provisional* readings:
   alone in the default grey material; files over 256 MB keep the 3D glyph.
 - **PG-Q07 (PG-08)** A mesh dropped on a mesh is always a new item; nothing
   merges (as before).
+- **PG-Q08 (PG-07)** (decided, Jason 2026-12-04) Imported items arrive
+  shown but not selected, and the selection stays as it was. PG-07 had
+  them selected; a model of thousands of parts then arrived with every
+  part selected. Loading an Assembly preset still selects what it adds.
 
 ## Modo content folder — 2026-11-12 (branch claude/project-thread-ssvwc2)
 
@@ -8405,10 +8409,29 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Start / End / Curve Slide (EC-21), Align to Normal, the op's observed
+  the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
+- **EC-xx spec v1.1 (2026-12-05), built:** EC-21 Start / End / Slide
+  on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
+  `slide`): by length; Start/End held to 0..1, swapped when crossed;
+  piece = Start+Slide .. End+Slide, cut at an open path's ends (Slide
+  100 % puts every section on the end), wrapping round a closed one
+  (a piece may cross the seam; the whole loop slid stays a loop). EC-20
+  Start at Source off moves the polygons onto the piece start (a group
+  joined to other polygons stays put and its walls start from its hole,
+  provisional); the live ops' clones then all sit on the piece and the
+  original stays (the buttons keep CC-Q3). EC-24 Align to Normal
+  (`alignNormal`, new ops on, older scenes off): the source is turned by
+  the smallest turn onto the path's start direction (backwards when more
+  than 90° off), then carried as with it off. EC-27 the whole closed path
+  sweeps a ring with no caps (the buttons' Closed too). EC-26 every curve
+  of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
+  none or unreadable = pass through with a note); Curve Index kept,
+  hidden, no effect; each further curve sweeps its own copy of the
+  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
+  on curves that leave a plane; provisional: carried like Align off).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -9029,9 +9052,11 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   selection ops) has islands touching only at a corner, a whole closed
   part, or a pinched outline used to fail and pass its input through.
   It now bevels each edge-connected region as a group, and a region it
-  still can't group polygon by polygon [provisional]. Unmeasured: what
-  the reference does with corner-touching islands (one shared new point,
-  as Extrude's PE-N-03, or one each).
+  still can't group polygon by polygon [provisional]. Corner-touching
+  islands are answered (PB-CT-01..06, 2026-12-05): never grouped, never
+  refused; each bevels on its own, the shared corner point stays and
+  each cap gets its own corner. The Polygon Bevel tool now does the same
+  (it used to refuse them with Group Polygons on).
 - **MOQ-32 Bridge op with no Selection, provisional.** TYPE-IDS "Bridge".
   A Bridge op whose Selection picks nothing in particular bridges the
   mesh's border edges, so two loose open pieces join. Unclear: what the
@@ -10727,13 +10752,18 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 
 ## Mesh Stack selections, step 6: select on the stack's result (BEHAVIOR-MESHOP-SELECTIONS v1.1 MSS-30..33, 2026-11-30, branch meshop-select-on-stack, provisional)
 
-- **MSS-Q05 The Base Mesh row's level.** MSS-31 names an op row and "otherwise the full result". Built as written: the Base Mesh row selected (outside Edit Base Mesh) selects on the full result, like no row, so leaving Edit Base Mesh (which leaves that row selected) shows the result again. Picking for an op at the very bottom stays in Edit Base Mesh, as before (MOQ-01). *Provisional.*
+- **MSS-Q05 The Base Mesh row's level.** MSS-31 names an op row and "otherwise the full result". Built as written: the Base Mesh row selected (outside Edit Base Mesh) selects on the full result, like no row, so leaving Edit Base Mesh (which leaves that row selected) shows the result again. Picking for an op at the very bottom stays in Edit Base Mesh, as before (MOQ-01). *Provisional.* (v1.2: clicking the row now turns on Edit Base Mesh, MSS-Q16.)
 - **MSS-Q06 Another row.** A selection made at one row is kept when another row is selected, but hidden there (it numbers other geometry); a pick at the new row starts fresh. Only a deleted row or a changed count clears it (MSS-32). This lets Set (MSS-43) read the selection made on the row below the op while the op's own row is selected. *Provisional.*
 - **MSS-Q07 Showing the level.** "The viewport shows that level while selecting" is read as: in Vertex, Edge or Polygon mode the active mesh draws its geometry at the selected row (the ops above are hidden); Item mode always shows the full result. Other meshes and the Storm view show their full results. *Provisional.*
 - **MSS-Q08 Not saved.** The selection on a stack isn't written to the scene file; a reopened scene starts without one. Undo and Redo carry it like any selection. *Provisional.*
-- **MSS-Q09 Stack Helpers (partial).** Built: a closed **Stack Helpers** row after a mesh's op rows, listing each selection item its ops use once, in first-use order (bottom op, bottom row first), "shared" when other meshes use it; a click selects the mesh and the first row that uses it, so the item's values show on that row's tab. Not yet: MSS-51's falloff items used only by this mesh still show top-level too (moving them out of the main list touches the core list filter and tool falloffs; to do with step 5), and groups join the list when step 5 adds them. Unclear: the row's place (after the ops is a guess).
-- **MSS-Q10 Selection groups (provisional).** Built for selections (MSS-80..82): New > Selection Group, rows inside fold bottom first, the group row blends with its own settings, nesting, sharing, loops refused, cleanup and copies with the mesh. A group row is open by default. Rows picked inside a group show in a **Group Row** section on the tab of the op's row that holds the group (there is no tab per inner row). Falloff groups (a falloff item whose rows are its `group`) work the same way; a row inside one shows Enable / Invert / Blend in a **Group Row** section and its shape on its own falloff item. Dragging rows into and out of groups was added with MSS-Q11. Not yet: `selop.create`/`selop.edit` for group rows from scripts. "Shared by N" counts only ops that link the item directly, not through a group.
-- **MSS-Q11 Grouping rows in place (provisional, asked for by Steve Hill's tester).** Ctrl/Shift+click picks several selection or falloff rows in one list; the row menu's **Group** puts them in a new group where the lowest one was (they keep their order and settings), and the group row starts with a new row's settings (selections: Add; falloffs: the F-6 rule), never copying a grouped row's Blend (MrUzu via Jason, 2026-12-02). **Ungroup** puts a group's rows back in its place and drops the group row's own settings (the group item stays, as after Remove, MSS-22). Dropping rows on a group row puts them in on top (UIC-143); dropping them on a row or slot row of another list moves them there. Ungroup dropping the group row's settings confirmed by MrUzu (2026-12-02). No Ctrl+G key yet.
+- **MSS-Q09 Stack Helpers (partial).** Built: a closed **Stack Helpers** row after a mesh's op rows, listing each selection item its ops use once, in first-use order (bottom op, bottom row first), "shared" when other meshes use it; a click selects the mesh and the first row that uses it, so the item's values show on that row's tab. Falloffs (2026-12-05): a falloff item that only this mesh's ops reach (directly or through falloff groups) lists after the selections, group then its rows, and leaves the top level (`Scene::stack_owned_falloffs`); a click selects the falloff item. Provisional: one with items parented under it stays top-level (so its children stay reachable), and a hidden falloff can't be found by the list's search. Groups are listed too. Unclear: the row's place (after the ops is a guess).
+- **MSS-Q10 Selection groups (provisional).** Built for selections (MSS-80..82): New > Selection Group, rows inside fold bottom first, the group row blends with its own settings, nesting, sharing, loops refused, cleanup and copies with the mesh. A group row is open by default. Rows picked inside a group show in a **Group Row** section on the tab of the op's row that holds the group (there is no tab per inner row). Falloff groups (a falloff item whose rows are its `group`) work the same way; a row inside one shows Enable / Invert / Blend in a **Group Row** section and its shape on its own falloff item. Dragging rows into and out of groups was added with MSS-Q11. Scripts (2026-12-05): `selop.create`/`selop.edit` take `group:<id>`, `selop.create type:operandi.group.selop` makes a group, `selop.group`/`selop.ungroup` and `meshop.falloffGroup`/`meshop.falloffUngroup` group in place, `meshop.falloffAdd type:group` and `group:<id>` on the falloff row commands (names Operandi's own). "Shared by N" counts only ops that link the item directly, not through a group.
+- **MSS-Q11 Grouping rows in place (provisional, asked for by Steve Hill's tester).** Ctrl/Shift+click picks several selection or falloff rows in one list; the row menu's **Group** puts them in a new group where the lowest one was (they keep their order and settings), and the group row starts with a new row's settings (selections: Add; falloffs: the F-6 rule), never copying a grouped row's Blend (MrUzu via Jason, 2026-12-02). **Ungroup** puts a group's rows back in its place and drops the group row's own settings (the group item stays, as after Remove, MSS-22). Dropping rows on a group row puts them in on top (UIC-143); dropping them on a row or slot row of another list moves them there. Ungroup dropping the group row's settings confirmed by MrUzu (2026-12-02). Ctrl+G (2026-12-05, provisional, Operandi's own): over the Mesh Stack panel it groups the picked rows (action Group Stack Rows, a panel key scoped "Over the Mesh Stack", which wins there over Ctrl+G Parent to Group Locator); with nothing picked it only says so.
+- **MSS-Q16 Ghosted view, Hide and the Base Mesh row (spec v1.2 MSS-102..109, GitHub #494; provisional parts).** Built: header buttons Ghosted (per mesh, on by default; list state, not saved or undone: `Editor::ghost_off`) and Hide (= Preferences > Display > Ghosted Mesh Drawing > Drawing Style, Hide by default; off sets Shade, MSS-104). Opacity 14%, colour = theme Ghosted Mesh (0.39, 0.58, 0.93). The ghost shows while the active mesh is shown below its full result: a lower op row, a selection row (its op's input) or Edit Base Mesh. Shade is a see-through fill of the polygons facing the eye drawn over the view (like Topology Mode's overlay, so not hidden by nearer geometry); Wireframe draws the result's edges with the view's edges. Neither is pickable (MSS-105). Guesses: (1) what Ghosted view **off** does isn't in the spec; built as "lower rows don't isolate their level": the view shows and selects on the full result. (2) The preferences sit under Display, not a Procedural Modeling defaults page (Operandi has none). (3) The Base Mesh row click is Edit Base Mesh (MSS-107, replaces MSS-Q05's "full result"); picking any op or selection row of that mesh leaves it; Edit Base Mesh switches Items mode to Polygons. Edit Base Mesh's ghost now follows Hide, so by default it no longer draws (it always drew a wire before).
+- **MSS-Q15 Green highlight of a picked selection row (spec v1.2 MSS-90..93, GitHub #494; provisional parts).** Built: while a selection row is picked, the viewport draws its op's rows combined from the bottom up to and including it (`Editor::sel_row_result`), numbered on the op's input, in the theme colour Selection Operations (`viewport.selection_ops`, default green): polygons as the rollover-style fill, edges as wide strokes, points as small crosses sized 1% of the mesh's bounding-box diagonal (Operandi's own size). A result that is the whole mesh shows nothing (MSS-12/13 make an empty result mean everything). Nothing is drawn when only the op is picked, or in Item mode. The exact shade and the point mark's shape weren't measured.
+- **MSS-Q14 Picking selection rows apart from their op (spec v1.2 MSS-94..99, GitHub #494; provisional parts).** Built: a click on a selection row picks only that row (`Editor::sel_row`, list state, not undone; `Editor::meshop_select_row`); picking an op lets go of it. Both together: Ctrl+click the op of the picked row, Ctrl+click a selection row of the picked op, or click a row in the op tab's list (the reference's click modifiers weren't observed; Ctrl+click among selection rows still picks several for Group, MSS-Q11). A picked row selects on its op's input, the Base Mesh for the bottom op (a new `StackLevel::Base`; direct tools there are still refused, MSS-33/109). Select by Index's buttons moved from the op's tab to the row's tab (Set, Clear, Add, Remove) and edit that row; scripts (`selop.selection`) with no row picked still edit the op's bottom-most Select by Index (MSS-Q04). Not yet: the green highlight (MSS-90..93) and the Base Mesh / ghost view rules (MSS-102..109).
+- **MSS-Q13 Grow / Shrink and Boundary Edges (spec v1.2 MSS-112..116, GitHub #494; provisional parts).** Type ids `operandi.growShrink.selop` (value `steps`) and `operandi.boundaryEdges.selop` are Operandi's own. Both start on **Override** like Symmetric (MSS-Q03): with Add, Shrink and Boundary Edges would keep everything below. Steps field limited to ±1000 (a field limit only). Edges grow to every edge sharing an end point as MSS-115 says; its one measured case (a border edge giving 4 edges) was presumably a corner edge, since a mid-border edge reaches 5 this way (an edge-through-polygons reading would give 4 there; unclear). Boundary Edges on an edge or point op reads the polygons the selection below fully covers; on a polygon op it hands over the polygons whose edges are all on the outline (a lone polygon is its own outline).
+- **MSS-Q12 Convert rules corrected and Tight Conversion (spec v1.2 MSS-110/111, GitHub #502).** Convert now follows MSS-110: down ("any part") polygons to edges/points and edges to points; up ("all parts") points to edges/polygons and, changed from v1.1, edges to polygons (a polygon needs all its edges; it used to need one). Older scenes with an edge-picking row on a polygon op can pick fewer polygons. **Tight Conversion** is Operandi's own (Jason 2026-12-05, Modo has none): a per-row on/off next to Convert From (saved as `tightconvert`, native version 92), off by default. On, picked polygons give only edges with two or more picked polygons (the same as Convert then Boundary Edges Subtract, MSS-111) and only points whose edges all count that way (*provisional*: the reference has no tight points). It covers Convert From and polygon picks read on an edge or point op (Select by Previous Operation, a polygon Selection Set, tags). Scripts can't set either through `selop.edit` while it is off (the values check accepts only keys the row already writes); that needs `script_command` split first.
 
 ## Item shear, step 1 (2026-11-28, branch claude/project-thread-jkt44w, provisional)
 
@@ -10809,7 +10839,8 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
 - **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
 - **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
-- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle fields (TX-07) are not added.
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle X/Y/Z (TX-07) are stored and greyed too (branch transform-parity-leftovers), starting at 0, 0, 0: the spec gives no starting values. *Provisional.*
+- **TX-Q6 Handles of a switched-off part.** ANSWERED (research 9791660, measured): a part that's off has its handles hidden and not pressable (built); with Translate off a drag away from the handles still moves (Haul stays Translate; built, branch transform-haul-parts), and the centre mark becomes a pale disc (built). Typed or scripted values in an off part stay refused. Still open: (a) Haul Rotate / Scale with that part off (not measured, *provisional*: Haul isn't built, drags always move); (b) with Translate or Scale off the reference shows three faint plane circles between the axes, which it doesn't draw with all parts on (ours draw them with all on, PH-32): what does a drag on one do in each case? Not built; (c) the reference hides a part's panel rows (Haul unless all on; Absolute Handle and Negative Scale with Scale off). Decided (Jason, 2026-12-05): grey them, don't hide (UIC-117); Negative Scale now greys with Scale off.
 
 ## Primitive options (spec transform-parity-2026-12-03 PR-01..06, branch primitive-parity-options)
 
@@ -10866,6 +10897,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
 - **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
 - **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*
+- **OI-Q4** (OI-14..20) Does Import as Static Mesh keep the file's normals? Research couldn't check it by script. Built: the normals go through to the static item as for a mesh (not checked after its triangulation). *Provisional.*
 
 ## Sculpt feel (spec sculpt-feel-2026-12-04 SF-01..31, branch sculpt-feel)
 
@@ -10933,3 +10965,48 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+
+## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
+
+- Built: KF-01/02 (any XML file; only `InputRemapping` sections), KF-10..16 mapping, KF-30..33 (command checked against the registry; `tool.set` checked against our tool ids), KF-40..44 (diff over the keys being edited, imported key wins an equal clash, report grouped by reason, lands in the Input Map's draft so Cancel undoes it).
+- **KF-Q5** KF-14 says the reference's `ctrl` becomes `Ctrl`. In Operandi `Ctrl` is the real Control key on a Mac and `Cmd` is Command (Ctrl elsewhere), so `ctrl` becomes `Cmd`, which is the same physical key the reference used on each platform. *Provisional.*
+- **KF-Q6** Layout contexts (`layout_<Name>`) are skipped and reported: Operandi's layout keys hold Input Map actions only, not command lines. *Provisional.*
+- **KF-Q7** Regions other than `.anywhere` are skipped and reported: Operandi's panels don't name spots under the pointer yet (`Here.region` is always empty).
+- **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
+- **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
+
+## Custom modifier keys (input-map spec G13, IM-06, branch keymap-modifier-keys)
+
+- Built: Designate Modifier in the Input Map's Modifier Keys section; chords name the held keys first ("D+Shift+W"); matching is exact (plain W doesn't fire while D is held); removing one that keys use warns with the count and waits for Remove Anyway.
+- **IM-Q4** IM-06 doesn't say what a designated key does on its own. Built: nothing (its own keys stop working while it's a modifier, and the status line says how many); keys that name a removed modifier stay but never fire. Escape can't be designated. *Provisional.*
+
+## Mouse actions in the 3D views (input-map spec G8 rest, IM-11, branch view-mouse-actions)
+
+- Built: Preferences > Input > Mouse Actions remaps the 3D views' selection actions (Select, Add, Remove; Lasso, Lasso Add/Remove; Lasso Through, Through Add/Remove) and a live tool's three buttons (Tool: Main / Alternate / Middle). Defaults are today's chords, so nothing changes until a user edits them. A moved press is translated at the view into the factory chord, so every tool follows the map.
+- **IM-Q5** IM-11 names per-panel and per-tool action tables but not how they're picked or how modifiers combine. Built: two tables (no tool live = Selection, exact modifiers; tool live = Tool, the action's modifiers plus any others, which pass through to the tool); navigation chords match first; an action's factory chord does nothing once the action moves (IM-23) unless another action takes it; Cmd presses on a Mac (modelling menu) are never translated; no per-tool tables, no click-vs-drag trigger kinds (IM-13). The UV view, Schematic, Graph Editor and panel controls keep fixed buttons. *Provisional.*
+
+## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
+
+- Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).
+- TPN-Q1 (answered, TPN-07): a picked Cube, Sphere or Cylinder starts from the size and position that tool finished with last time (each its own), so Apply before a drag makes the same one in the same spot. Before its first use and after Reset Tool Attributes it starts at 1 m at the origin (Sphere radius 0.5, Cylinder radius 0.5 and half height 0.75). Built. TPN-07's Lock isn't built: Operandi has no tool Lock yet.
+- TPN-Q2 (answered, TPN-08..10; branch tool-apply-stays-ready): the Duplicate-tab tools that wait for a first click (Mirror, Clone, Array, Radial Array, Scatter Clone, Radial Sweep, and the Transform copier's presets) already had Apply (DS-31), but it started the tool. Now Apply makes the copies once, one undo step, and the tool stays un-started; Apply again makes a second set, and live editing starts only with a click in the view. This replaces DS-31. Curve Clone, Curve Extrude and Symmetrize have no Apply. Polygon Slice: Apply before the first drag cuts once along Start→End with the plane containing Axis, and a session starts from the last cut made.
+- **TPN-Q5** Polygon Slice's Start, End and Axis before its first ever use: built with the existing starting line (−1..1 m on X, Axis Y, STARTING-VALUES 1A). *Provisional.*
+- **TPN-Q6** The other slices (Axis, Edge, Loop, Curve, Pen) have no Apply per TPN-08; Primitive Slice is unknown and has none here.
+
+## Edge Bevel strip end under a sloped cap (spec edge-bevel-sloped-cap-2026-12-02, EBS-07..12, branch edge-bevel-cap-keeps-corner)
+
+- Built: EBS-07 (the sliding end of EBS-01..06 only for Round at one segment in Inset mode), EBS-08 (Round with more segments keeps the old point; one flat polygon at the rim closes the end), EBS-09 (Width mode the same), EBS-10 (Square and Sharp keep the point, their rows end on it, no end polygon). EBS-11's stray point and EBS-12's open seam are not copied (the clean-rule principle): no loose point, and Square is welded at every segment count.
+- **EBS-Q1** Width mode at one Round segment wasn't measured (EBS-09 is Level 1). Built as "Width keeps the point": a flat triangle at the rim closes the end. Does the reference slide the end there as Inset mode does? *Provisional.*
+- **EBS-Q2** A library profile in place of Round/Square/Sharp follows the segment rule (one segment in Inset mode slides, otherwise the point is kept). Unmeasured. *Provisional.*
+
+## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
+
+- Built: the Setup set's **Locator** button (Add Locator, also in the Animation set), a **Match** row (Match, Position, Rotation, Scale: `item.drop action:match…` with no destination) and a **Work Plane** row (Align to Selection, and the new `operandi.workPlane.reset`). Text buttons until the icon studio renders icons for them.
+- **DA-Q-MATCH-BUTTON** The Match buttons are a toolbox form of Drop Action's DA-14..17. With no destination given, the last selected item is the one matched and the items selected before it change; fewer than two selected items is refused with a hint. Which item the reference's own Match commands treat as the target (first or last selected) isn't in a spec. *Provisional.*
+- **WP-RESET-Q1** `operandi.workPlane.reset` has no reference-map name and no default key yet. The key defaults list Home (fit to geometry), Shift+Home (fit to selection) and End (reset) for the work plane; left unbound here because Home/End may already mean something in Operandi's views. *Provisional.*
+
+## LXO channel-set import (spec lxo-channel-sets-2026-12-05, LCS-01..16, branch lxo-channel-sets)
+
+- Built: LCS-01..12 (channel-set groups in file order, header name, CLNK members sorted by position, transform channels onto their owner, repeats, unresolved and unknown channels dropped, empty sets kept, current set from `currentGroups`). Whole-item members (LCS-11) are skipped and counted in the import report (LCS-Q03). Checked against all four Modo-saved fixtures.
+- **LCS-I1** A mesh's `visible` channel (fixture B) has no Operandi channel, so that member is dropped (LCS-07's rule). *Provisional* until item visibility is a channel.
+- Export (LCS-06, LCS-13, LCS-14) isn't built: the LXE export profile doesn't write groups yet.

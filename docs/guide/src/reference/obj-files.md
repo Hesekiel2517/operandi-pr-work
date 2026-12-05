@@ -3,6 +3,8 @@
 
 **File > Open…**, **File > Import…** and dropping a `.obj` file on the window read Wavefront OBJ files. Before the file comes in, the **Import OBJ** options ask how to read it. **OK** imports it; **Cancel** leaves everything as it was.
 
+With **File > Import…** (and a file dropped on the window) the file's items are added to the scene you have open. They arrive shown but not selected, and your selection stays as it was. This is the same for every file type Import reads.
+
 ## The options
 
 | Option | What it does | Default |
@@ -26,8 +28,9 @@ Scripts and the test bridge never ask either. `operandi.obj.import filename:<fil
 - Each item gets only the points its polygons use.
 - `usemtl` names become the polygons' materials, and a material carries on across a new object or group.
 - Texture coordinates (`vt`) become the **Texture** UV map, and `s` smoothing groups become smooth shading.
+- Normals (`vn`) always come in, as a vertex normal map named **Surface Normal**, which the views and renders shade with, so hard edges and smooth areas look as they were exported. Each corner keeps the normal the file gives it, exactly as written; corners without one are shaded from the shape. A file with no normals (or none its polygons use) gets no normal map.
 
-Lines and points (`l`, `p`) are left out, and the import report says how many. Normals are worked out from the shape rather than read.
+Lines and points (`l`, `p`) are left out, and the import report says how many.
 
 ## Tips
 

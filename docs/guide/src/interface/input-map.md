@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap, operandi.key.conditional ; template: concept ; since: 0.1.0 -->
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
@@ -31,19 +31,38 @@ over that panel it wins, everywhere else the app-wide key runs.
 
 **Clear** takes the key away; **Reset** puts the factory key back.
 
+## Look at it by key
+
+Under the search, **View** switches between **By Action** (a row per
+action) and **By Key** (a row per key, with everything it runs and where).
+In **By Key**, click a command's name to jump to its row.
+
+The **Modifiers** chips (**Ctrl**, **Alt**, **Shift**, and **Cmd** on a
+Mac) show only keys with exactly those modifiers: turn on **Ctrl** and
+**Alt** to see every Ctrl+Alt key. In **By Key**, **Show Unmapped Keys**
+also lists the keys that run nothing with those modifiers, so you can
+find a free one.
+
 ## Add another key
 
 1. Click **+** at the end of the action's row.
 2. Press the key you want.
-3. Choose where it works: **Anywhere**, **Over a 3D or UV view** or
-   **Over the Items list**; which selection modes; and whether a tool must
+3. Choose where it works: **Anywhere**, **Over a 3D or UV view**,
+   **Over the Items list** or **Over the Mesh Stack**; which selection modes; and whether a tool must
    or mustn't be active. The modes the action can't work in are greyed.
+   With **While a tool is active**, a second list picks **Any tool** or one
+   tool: the key then works only while that tool is on, and wins there
+   over the same key's other jobs. One key can do something different in
+   each tool.
 4. Read the lines under the pickers. They say what the key already does
    there, and which key wins.
 5. Click **Add Key**, then **Save Input Map**.
 
 The extra key shows under the action's row with where it works. Click
-**Remove** to take it away.
+**Remove** to take it away. A key that works over one panel also has
+**Reassign as Global**: it then works anywhere, and an app-wide key it
+would clash with loses that key. As with every change here, nothing is
+kept until **Save Input Map**.
 
 ## Give any command line a key
 
@@ -60,9 +79,55 @@ Map: a command with its arguments filled in, say.
 
 Lines with keys of their own show at the end of the Input Map's list.
 
-Scripts can do the same with **operandi.key.bind**, take a key away with
+Scripts can do the same with **operandi.key.bind** (add
+`activeTool:Bevel` for a key that works only in that tool), take a key away with
 **operandi.key.unbind**, and ask what a key does with
 **operandi.key.query**. These save the Input Map straight away.
+
+## One key, a command by selection
+
+A **conditional command** runs a different command line depending on the
+selection mode and how many things are selected: **Flip** with polygons
+selected and **Frame Selection** otherwise, say.
+
+1. Open **Conditional Commands** near the bottom of the Input Map and click
+   **Add Conditional Command**.
+2. Give it a name, then write its cases, one per line. Each is
+   `modes count => command`, and the first that fits runs:
+
+   ```
+   polygon 1+ => Flip
+   any => Frame Selection
+   ```
+
+   Modes are `vertex`, `edge`, `polygon`, `item` (several with commas), or
+   `any`. The count is `0`, `3`, `1+` or `2-5`; leave it out for any
+   count. It counts selected vertices, edges or polygons in those modes,
+   and selected items in Items mode. A case Operandi can't read shows in
+   red, and **Save Input Map** waits until it's fixed.
+3. Click **Key…** and press its key, then **Add Key** and **Save Input
+   Map**.
+
+The key runs **operandi.key.conditional** with the command's name, so you
+can also bind that line yourself. Key map files don't carry conditional
+commands yet.
+
+## Make any key a modifier
+
+Any key can work like Shift or Alt. Hold it and press another key, and
+Operandi runs the key that names both: **D+W**, say, or **Space+Shift+E**.
+
+1. Open **Modifier Keys** near the bottom of the Input Map and click
+   **Designate Modifier**.
+2. Press the key, on its own (Escape can't be one).
+3. Give actions keys that use it: hold it while you record, and it goes
+   into the key's name first. Then **Save Input Map**.
+
+A modifier key runs nothing on its own, so any keys it had stop working
+while it's a modifier. Click it in the list to make it an ordinary key
+again. If keys still use it, Operandi says how many and waits for
+**Remove Anyway**; those keys stay but do nothing until it's a modifier
+again.
 
 ## When two keys clash
 
@@ -84,6 +149,46 @@ of yours: then yours keeps it and the new one starts without a key.
 
 A layout can have keys of its own, which work only in that layout. Pick
 **This layout** under **Keys for**. Extra keys are always global.
+
+## Share your keys
+
+**Export Key Map…** saves the keys you changed, added or took away to a
+file. Give it to a friend, or keep it for a new computer.
+
+**Import Key Map…** lays a key map file over your keys. Where one of its
+keys clashes with one of yours, the file's key wins and yours starts
+without a key. The status line says how many keys changed. Nothing is
+kept until you click **Save Input Map**; **Cancel** throws the import
+away.
+
+Key map files hold the global keys only. A layout's own keys travel with
+the layout.
+
+### Bring your keys from another app
+
+**Import Key Map…** also reads the key maps of the app whose command names
+Operandi follows: your own key map file from its preferences folder, or a
+`.cfg` file exported from it. The Input Map opens with the keys laid over
+yours and an **Import report** above the buttons. It lists how many keys
+came across, which keys of yours they replaced, and every entry left out,
+grouped by why: a panel Operandi doesn't have yet, a mouse button, a
+command or tool Operandi doesn't have, a script or form, a key for one
+layout or one spot in a panel. **Copy Report** puts it on the clipboard.
+Click **Save Input Map** to keep the keys, or **Cancel**.
+
+### Key maps that load at every start
+
+Click **Key Maps Folder** to open the folder. Every key map file you put
+there loads each time Operandi starts, in name order, on top of the
+factory keys. Your own changes in the Input Map sit on top of those. Take
+a file out of the folder and its keys go at the next start.
+
+**Reset All to Defaults** goes back to the factory keys plus the files in
+that folder.
+
+Scripts can export and import with **operandi.key.exportMap** and
+**operandi.key.importMap**. With the Input Map closed, an import is saved
+straight away.
 
 ## Related
 

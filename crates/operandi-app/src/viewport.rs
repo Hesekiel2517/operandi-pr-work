@@ -24,6 +24,7 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 mod select_click;
 mod sketch_pen;
+mod stack_ghost;
 mod view_components;
 mod view_grids;
 mod view_overlays;
@@ -37,8 +38,8 @@ mod work_plane;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
 use dense_box::{
-    DENSE_BOX_POLYGONS, box_corner_strokes, box_strokes, muscle_wire_color, too_dense_for_wire,
-    wire_strokes,
+    DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
+    too_dense_for_wire, wire_strokes,
 };
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
@@ -62,6 +63,8 @@ pub(crate) mod meshop_handles_tests;
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
+#[cfg(test)]
+pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
 #[cfg(test)]

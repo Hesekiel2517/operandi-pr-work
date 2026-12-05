@@ -128,6 +128,47 @@ fn import(a: &mut Operandi, path: &std::path::Path) {
     }
 }
 
+/// OPERANDI_PERF_RESHOW: hide the largest mesh, then show it again, each
+/// frame timed, with the build counter (a re-show that still holds its
+/// geometry on the card builds nothing).
+fn hide_then_show_largest(b: &Bench, a: &mut Operandi, name: &str) {
+    let Some(largest) = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.visible)
+        .max_by_key(|i| i.mesh.faces.len())
+        .map(|i| i.id)
+    else {
+        return;
+    };
+    let set = |a: &mut Operandi, visible: bool| {
+        for item in &mut a.editor.scene.items {
+            if item.id == largest {
+                item.visible = visible;
+            }
+        }
+    };
+    let builds = a.resident_cache.builds();
+    set(a, false);
+    let hide = b.frame(a, vec![]);
+    let after_hide = b.frame(a, vec![]);
+    println!(
+        "PERF {name}/reshow hide_ms {hide:.0} next_ms {after_hide:.0} parked={} footprint_mb={:.0}",
+        a.resident_cache.any_parked(),
+        footprint_mb()
+    );
+    set(a, true);
+    let show = b.frame(a, vec![]);
+    let after_show = b.frame(a, vec![]);
+    println!(
+        "PERF {name}/reshow show_ms {show:.0} next_ms {after_show:.0} builds +{} stand_ins={}",
+        a.resident_cache.builds() - builds,
+        a.gpu_memory.stand_ins.len()
+    );
+}
+
 /// Orbit frames split by whether the frame built geometry, with the
 /// stand-in count and build counter at the start and end.
 fn orbit_split(b: &Bench, a: &mut Operandi, label: &str, frames: usize) {
@@ -334,6 +375,31 @@ fn perf_big_scene() {
         );
         return;
     }
+    // OPERANDI_PERF_SELECT_ALL=polygon (or item): every mesh selected, in
+    // that selection mode, as after a load that selects what it brought
+    // in. Use with OPERANDI_PERF_SKIP_COMMAND, which keeps the mode.
+    if let Ok(mode) = std::env::var("OPERANDI_PERF_SELECT_ALL") {
+        let meshes: Vec<u64> = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.is_mesh())
+            .map(|i| i.id)
+            .collect();
+        let scene = &mut a.editor.scene;
+        scene.select_item(meshes.first().copied());
+        scene.selection.also = meshes.iter().skip(1).copied().collect();
+        scene.selection.mode = if mode == "polygon" {
+            Mode::Polygon
+        } else {
+            Mode::Item
+        };
+        println!(
+            "PERF {name}/select_all {} meshes, {mode} mode",
+            meshes.len()
+        );
+    }
     // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
     // user hides all but one part to look at it.
     if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {
@@ -523,6 +589,9 @@ fn perf_big_scene() {
             footprint_mb()
         );
         orbit_split(&b, &mut a, &format!("{name}/orbit_after_settle"), 120);
+    }
+    if std::env::var_os("OPERANDI_PERF_RESHOW").is_some() {
+        hide_then_show_largest(&b, &mut a, &name);
     }
     if only == "orbit" {
         return;
