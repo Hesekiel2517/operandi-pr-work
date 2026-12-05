@@ -97,13 +97,7 @@ struct ItemPass {
     item_picked: std::collections::HashSet<u64>,
 }
 
-/// Selected polygons built into an item's geometry: whole item, polygons,
-/// their symmetry half.
-type PickedFill = (
-    bool,
-    std::collections::BTreeSet<u32>,
-    std::collections::BTreeSet<u32>,
-);
+use gpu_scene::Picked as PickedFill;
 
 impl WorldFrame<'_> {
     /// Builds the frame: looks and lights, then each resident item's
@@ -671,7 +665,7 @@ impl WorldFrame<'_> {
     /// The selected polygons that tint `item`'s geometry: (whole item,
     /// polygons, their symmetry half), or none when nothing fills.
     fn picked_fill(
-        &self,
+        &mut self,
         item: &operandi_core::Item,
         selection: &operandi_core::Selection,
         item_picked: &std::collections::HashSet<u64>,
@@ -688,21 +682,18 @@ impl WorldFrame<'_> {
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
             let faces = if selection.mode == Mode::Polygon {
-                selection.faces_of(item.id).iter().copied().collect()
+                self.resident_cache
+                    .picked_set(item.id, selection.faces_of(item.id))
             } else {
                 Default::default()
             };
             // Symmetry pairs belong to the primary.
             let mirror = if selection.item == Some(item.id) {
-                mirror_faces.iter().copied().collect()
+                std::sync::Arc::new(mirror_faces.clone())
             } else {
                 Default::default()
             };
-            let picked: (
-                bool,
-                std::collections::BTreeSet<u32>,
-                std::collections::BTreeSet<u32>,
-            ) = (selection.mode == Mode::Item, faces, mirror);
+            let picked: PickedFill = (selection.mode == Mode::Item, faces, mirror);
             picked
         })
     }
