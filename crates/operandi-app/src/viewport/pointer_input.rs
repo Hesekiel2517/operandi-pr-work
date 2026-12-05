@@ -33,6 +33,15 @@ impl Operandi {
             return;
         }
         let mut events = self.view_events(ui, r);
+        // G8: presses the user moved become the factory chords the press
+        // handling below is written for (mouse_actions.rs).
+        self.input_preferences.mouse_actions.apply(
+            self.input_preferences.navigation,
+            self.editor.session.live.is_some() || self.editor.session.pen_draft.is_some(),
+            ui.ctx().cumulative_pass_nr(),
+            |pos| r.contains(pos),
+            &mut events,
+        );
         // Screen Axis searches along the view the tool is used in: note it
         // on each press here (Constrain to Background).
         if self.editor.background_constraint.is_some()
