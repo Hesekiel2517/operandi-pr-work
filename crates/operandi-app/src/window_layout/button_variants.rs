@@ -366,19 +366,17 @@ impl Operandi {
     }
     /// Why a button action is greyed now (`None` = it can run).
     pub(crate) fn action_unavailable(&self, action: ButtonAction) -> Option<&'static str> {
-        use crate::unavailable::{TOOL_ACTIVE, first, unless};
-        let idle = unless(self.editor.session.live.is_none(), TOOL_ACTIVE);
+        use crate::unavailable::unless;
+        // UIC-307: a live tool greys none of these; the selection command
+        // settles the tool's work and starts it again.
         match action {
             ButtonAction::Selection(
                 SelectionOperation::Boundary | SelectionOperation::BoundaryAdd,
-            ) => first([
-                idle,
-                unless(
-                    self.editor.scene.selection.mode == Mode::Polygon,
-                    "Switch to Polygons mode first",
-                ),
-            ]),
-            ButtonAction::Selection(_) => idle,
+            ) => unless(
+                self.editor.scene.selection.mode == Mode::Polygon,
+                "Switch to Polygons mode first",
+            ),
+            ButtonAction::Selection(_) => None,
             ButtonAction::Mode(_) => None,
         }
     }

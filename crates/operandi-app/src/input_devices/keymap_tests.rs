@@ -35,7 +35,12 @@ fn default_scopes_come_from_where_the_command_works() {
     assert_eq!(loop_.panel, Panel::Any);
     for mode in MODES {
         assert_eq!(loop_.when.has(mode, false), mode != Mode::Item, "{mode:?}");
-        assert!(!loop_.when.has(mode, true), "{mode:?} with a tool");
+        // UIC-307: with a tool on too.
+        assert_eq!(
+            loop_.when.has(mode, true),
+            mode != Mode::Item,
+            "{mode:?} with a tool"
+        );
     }
     assert_eq!(Scope::of_action("Snapping Toggle").when, When::ALL);
     // View keys need a view under the pointer; the Render window's keys

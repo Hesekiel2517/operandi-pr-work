@@ -99,3 +99,26 @@ fn selection_lines_run_with_a_dragged_tool_and_undo_cleanly() {
         assert_eq!(now.items.len(), start.items.len(), "{line}");
     }
 }
+
+#[test]
+fn a_selection_key_works_with_a_dragged_tool() {
+    // UIC-307 (the maintainer, 2026-12-05): keys match the menus. `]`
+    // (Connected) pressed with Move dragged selects the whole box, keeps
+    // the drag as a step and leaves Move on.
+    use egui::{Context, Key, vec2};
+    let (mut a, _) = dragged(false);
+    assert!(crate::input::available("Connected", Mode::Polygon, true));
+    let ctx = Context::default();
+    let size = vec2(1200., 800.);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![crate::tests::key(Key::CloseBracket)],
+    );
+    let faces = a.editor.scene.active().unwrap().mesh.faces.len();
+    assert_eq!(a.editor.scene.selection.faces.len(), faces, "{}", a.status);
+    let live = a.editor.session.live.as_ref().map(|l| l.tool);
+    assert_eq!(live, Some(Tool::Move), "{}", a.status);
+}
