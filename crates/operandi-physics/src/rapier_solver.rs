@@ -9,7 +9,7 @@
 use rapier3d::math::{Pose as RPose, Rotation, Vector};
 use rapier3d::prelude::{
     Collider, ColliderBuilder, Group, InteractionGroups, InteractionTestMode, PairContacts,
-    PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
+    PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
 };
 
 use crate::error::{PhysicsError, Result};
@@ -18,6 +18,7 @@ use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
     SimSetup, Vec3, Velocity,
 };
+use crate::shape_cache::ShapeCache;
 use crate::solver::{SolvedFrame, Solver};
 
 /// One body as the solver keeps it.
@@ -36,7 +37,9 @@ pub struct RapierSolver {
 }
 
 impl RapierSolver {
-    pub fn new(setup: &SimSetup) -> Result<RapierSolver> {
+    /// Mesh shapes come from `shapes` when an earlier start built them;
+    /// afterwards it holds exactly this setup's mesh shapes.
+    pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<RapierSolver> {
         setup.validate()?;
         let setup = setup.clone().normalized();
         let s = &setup.settings;
@@ -53,7 +56,7 @@ impl RapierSolver {
             let handle = world.insert_body(body_builder(desc));
             let mut own = Vec::new();
             while let Some(c) = colliders.next_if(|c| c.body == desc.id) {
-                own.push(build_collider(c)?);
+                own.push(build_collider(c, shapes)?);
             }
             set_masses(&mut own, desc.mass);
             for collider in own {
@@ -70,6 +73,7 @@ impl RapierSolver {
                 track,
             });
         }
+        shapes.retain_only(setup.colliders.iter().map(|c| &c.shape));
         Ok(RapierSolver {
             world,
             bodies,
@@ -222,14 +226,17 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
 const MIN_VOLUME: f32 = 1.0e-9;
 
 /// One collider with its shape and material; its mass comes after.
-fn build_collider(desc: &ColliderDesc) -> Result<Collider> {
+fn build_collider(desc: &ColliderDesc, shapes: &mut ShapeCache) -> Result<Collider> {
     let no_volume = || {
         PhysicsError::InvalidSetup(format!(
             "a collider of body {} has no volume (its points lie in a plane or a line)",
             desc.body.0
         ))
     };
-    let builder = shape_builder(&desc.shape).ok_or_else(no_volume)?;
+    let shape = shapes
+        .get_or_build(&desc.shape, || shared_shape(&desc.shape))
+        .ok_or_else(no_volume)?;
+    let builder = ColliderBuilder::new(shape);
     let groups = InteractionGroups::new(
         Group::from_bits_retain(desc.group.member),
         Group::from_bits_retain(desc.group.filter),
@@ -251,21 +258,21 @@ fn build_collider(desc: &ColliderDesc) -> Result<Collider> {
 }
 
 /// `None` when a hull or mesh can't be built from the points.
-fn shape_builder(shape: &ColliderShape) -> Option<ColliderBuilder> {
+fn shared_shape(shape: &ColliderShape) -> Option<SharedShape> {
     let vectors = |points: &[Vec3]| points.iter().map(|&p| vector(p)).collect::<Vec<_>>();
     match shape {
-        ColliderShape::Box { half_extents: h } => Some(ColliderBuilder::cuboid(h[0], h[1], h[2])),
-        ColliderShape::Sphere { radius } => Some(ColliderBuilder::ball(*radius)),
+        ColliderShape::Box { half_extents: h } => Some(SharedShape::cuboid(h[0], h[1], h[2])),
+        ColliderShape::Sphere { radius } => Some(SharedShape::ball(*radius)),
         ColliderShape::Capsule {
             half_height,
             radius,
-        } => Some(ColliderBuilder::capsule_y(*half_height, *radius)),
-        ColliderShape::ConvexHull { points } => ColliderBuilder::convex_hull(&vectors(points)),
+        } => Some(SharedShape::capsule_y(*half_height, *radius)),
+        ColliderShape::ConvexHull { points } => SharedShape::convex_hull(&vectors(points)),
         ColliderShape::TriMesh { points, triangles } => {
-            ColliderBuilder::trimesh(vectors(points), triangles.clone()).ok()
+            SharedShape::trimesh(vectors(points), triangles.clone()).ok()
         }
         ColliderShape::ConvexDecomposition { points, triangles } => Some(
-            ColliderBuilder::convex_decomposition(&vectors(points), triangles),
+            SharedShape::convex_decomposition(&vectors(points), triangles),
         ),
     }
 }

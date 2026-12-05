@@ -6,6 +6,7 @@
 use crate::error::Result;
 use crate::results::{Contact, FrameState};
 use crate::setup::SimSetup;
+use crate::shape_cache::ShapeCache;
 
 /// What a solver knows at the end of a frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,5 +36,15 @@ pub trait Solver: Send {
 
 /// The solver for a setup at its start frame. One choice in stage 0.
 pub fn new_solver(setup: &SimSetup) -> Result<Box<dyn Solver>> {
-    Ok(Box::new(crate::rapier_solver::RapierSolver::new(setup)?))
+    new_solver_reusing(setup, &mut ShapeCache::default())
+}
+
+/// [`new_solver`], taking built mesh shapes from `shapes` and leaving this
+/// setup's there for the next start.
+pub(crate) fn new_solver_reusing(
+    setup: &SimSetup,
+    shapes: &mut ShapeCache,
+) -> Result<Box<dyn Solver>> {
+    let solver = crate::rapier_solver::RapierSolver::new(setup, shapes)?;
+    Ok(Box::new(solver))
 }

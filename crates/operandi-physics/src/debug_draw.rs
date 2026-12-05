@@ -1,6 +1,7 @@
 //! Debug drawing: what physics wants shown over the viewport for one frame
 //! (collider outlines, contacts, velocities, sleeping bodies). Physics says
-//! what; core decides how it looks.
+//! what; core decides how it looks. Outlines are worked out once per setup
+//! and only placed per frame.
 
 use std::f32::consts::{PI, TAU};
 
@@ -8,7 +9,7 @@ use crate::collider_mesh::{shape_mesh, unique_edges};
 use crate::results::{
     BodyState, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine, DebugPoint,
 };
-use crate::setup::{BodyKind, ColliderDesc, ColliderShape, Pose, Quat, Vec3};
+use crate::setup::{BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, Pose, Quat, Vec3};
 use crate::simulation::Simulation;
 
 /// Straight pieces per full circle of a sphere or capsule outline.
@@ -26,16 +27,18 @@ impl Simulation {
     pub fn debug_draw(&self, frame: i32, options: DebugDrawOptions) -> Option<DebugDraw> {
         let view = self.frame(frame)?;
         let mut draw = DebugDraw::default();
+        let outlines = self
+            .outlines
+            .get_or_init(|| self.setup.colliders.iter().map(outline).collect());
         for body in &view.state.bodies {
-            let kind = self
-                .setup
-                .bodies
-                .iter()
-                .find(|b| b.id == body.id)
-                .map(|b| b.kind);
+            let kind = self.body_desc(body.id).map(|b| b.kind);
             if options.colliders {
-                for collider in self.setup.colliders.iter().filter(|c| c.body == body.id) {
-                    collider_lines(&mut draw, body, collider);
+                let range = self.collider_range(body.id);
+                for (collider, local) in self.setup.colliders[range.clone()]
+                    .iter()
+                    .zip(&outlines[range])
+                {
+                    collider_lines(&mut draw, body, collider, local);
                 }
             }
             if options.velocities && kind == Some(BodyKind::Dynamic) {
@@ -55,6 +58,21 @@ impl Simulation {
             }
         }
         Some(draw)
+    }
+
+    fn body_desc(&self, id: BodyId) -> Option<&BodyDesc> {
+        let bodies = &self.setup.bodies;
+        bodies
+            .binary_search_by_key(&id, |b| b.id)
+            .ok()
+            .map(|i| &bodies[i])
+    }
+
+    /// The colliders of `body`: the setup is normalised, so they sit
+    /// together, sorted by body.
+    fn collider_range(&self, body: BodyId) -> std::ops::Range<usize> {
+        let colliders = &self.setup.colliders;
+        colliders.partition_point(|c| c.body < body)..colliders.partition_point(|c| c.body <= body)
     }
 }
 
@@ -87,9 +105,9 @@ fn contact_marks(draw: &mut DebugDraw, contact: &Contact) {
     });
 }
 
-/// The outline of one collider, in world space.
-fn collider_lines(draw: &mut DebugDraw, body: &BodyState, collider: &ColliderDesc) {
-    let pose = compose(body.pose, collider.offset);
+/// The outline of one collider in its own space. Computed once per setup:
+/// a hull's edges cost a hull build.
+pub(crate) fn outline(collider: &ColliderDesc) -> Vec<Segment> {
     let mut local = Vec::new();
     match &collider.shape {
         ColliderShape::Box { half_extents } => box_edges(&mut local, *half_extents),
@@ -114,7 +132,18 @@ fn collider_lines(draw: &mut DebugDraw, body: &BodyState, collider: &ColliderDes
             );
         }
     }
-    draw.lines.extend(local.into_iter().map(|(a, b)| DebugLine {
+    local
+}
+
+/// One collider's outline placed in world space.
+fn collider_lines(
+    draw: &mut DebugDraw,
+    body: &BodyState,
+    collider: &ColliderDesc,
+    local: &[Segment],
+) {
+    let pose = compose(body.pose, collider.offset);
+    draw.lines.extend(local.iter().map(|&(a, b)| DebugLine {
         from: transform(pose, a),
         to: transform(pose, b),
         kind: DebugKind::Collider,
@@ -126,7 +155,7 @@ const X: Vec3 = [1.0, 0.0, 0.0];
 const Y: Vec3 = [0.0, 1.0, 0.0];
 const Z: Vec3 = [0.0, 0.0, 1.0];
 
-type Segment = (Vec3, Vec3);
+pub(crate) type Segment = (Vec3, Vec3);
 
 fn box_edges(out: &mut Vec<Segment>, h: Vec3) {
     let corner = |i: usize| -> Vec3 {

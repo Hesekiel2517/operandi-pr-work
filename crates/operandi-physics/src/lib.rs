@@ -18,6 +18,7 @@ mod rapier_solver;
 mod results;
 pub mod runner;
 mod setup;
+mod shape_cache;
 mod simulation;
 pub mod solver;
 mod usd_samples;

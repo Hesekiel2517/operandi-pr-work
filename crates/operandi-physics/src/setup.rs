@@ -350,7 +350,7 @@ impl SimSetup {
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-fn hash_json<T: Serialize>(value: &T) -> u64 {
+pub(crate) fn hash_json<T: Serialize>(value: &T) -> u64 {
     // Serialising plain structs of numbers and vectors can't fail.
     let bytes = serde_json::to_vec(value).unwrap_or_default();
     bytes.iter().fold(FNV_OFFSET, |hash, &byte| {

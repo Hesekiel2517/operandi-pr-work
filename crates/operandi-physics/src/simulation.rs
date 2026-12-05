@@ -7,13 +7,16 @@
 //! notice is in LICENSES/MIT-aisPhysics.txt. Unlike the original it
 //! never calls back into the scene: kinematic poses come in the setup.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cache::SimCache;
+use crate::debug_draw::Segment;
 use crate::error::{PhysicsError, Result};
 use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
 use crate::setup::SimSetup;
-use crate::solver::{Solver, new_solver};
+use crate::shape_cache::ShapeCache;
+use crate::solver::{Solver, new_solver_reusing};
 
 /// A cached frame as core sees it.
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +33,11 @@ pub struct Simulation {
     pub(crate) hash: u64,
     pub(crate) cache: SimCache,
     solver: Box<dyn Solver>,
+    /// Built hulls and decompositions, kept for the next solver start.
+    shapes: ShapeCache,
+    /// Each collider's debug outline in its own space, in collider order;
+    /// filled on the first debug drawing after a setup change.
+    pub(crate) outlines: OnceLock<Vec<Vec<Segment>>>,
     /// The frame the solver's state belongs to; `None` when it must be
     /// restored from a checkpoint before it can step.
     solver_at: Option<i32>,
@@ -41,8 +49,11 @@ impl Simulation {
     pub fn new(setup: SimSetup) -> Result<Simulation> {
         setup.validate()?;
         let setup = setup.normalized();
-        let solver = new_solver(&setup)?;
+        let mut shapes = ShapeCache::default();
+        let solver = new_solver_reusing(&setup, &mut shapes)?;
         let mut sim = Simulation {
+            shapes,
+            outlines: OnceLock::new(),
             hash: setup.setup_hash(),
             setup,
             cache: SimCache::default(),
@@ -51,6 +62,12 @@ impl Simulation {
         };
         sim.cache_start_frame()?;
         Ok(sim)
+    }
+
+    /// How many built mesh shapes are kept for the next solver start.
+    #[cfg(test)]
+    pub(crate) fn kept_shapes(&self) -> usize {
+        self.shapes.len()
     }
 
     pub fn setup(&self) -> &SimSetup {
@@ -192,9 +209,10 @@ impl Simulation {
             return Ok(());
         }
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
-        self.solver = new_solver(&new)?;
+        self.solver = new_solver_reusing(&new, &mut self.shapes)?;
         self.setup = new;
         self.hash = new_hash;
+        self.outlines = OnceLock::new();
         self.cache.keep_range(self.start(), self.end());
         if only_tracks_or_end {
             // The start frame never depends on a track.

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use crate::bake::{bake_keys, thin_keys};
+use crate::bake::{bake_keys, thin_keys, unwrap_euler, unwrap_quaternions};
 use crate::fit::{DEFAULT_FIT_TOLERANCE, auto_shape, fit_primitive};
 use crate::test_scenes::*;
 use crate::*;
@@ -306,4 +306,171 @@ fn channels_that_dont_fit_keep_every_frame() {
     let frames = [1, 2, 3, 4];
     let kept = thin_keys(&frames, &[vec![0.0; 4], vec![0.0; 3]], &[1.0, 1.0]);
     assert_eq!(kept, vec![0, 1, 2, 3]);
+}
+
+/// An open box (a cup) 2 m wide and 1 m tall around its origin: walls and
+/// floor 0.2 m thick, the pit open at the top. Concave, so its hull would
+/// fill the pit.
+fn cup() -> ColliderShape {
+    let ring = |half: f32, y: f32| -> Vec<Vec3> {
+        vec![
+            [-half, y, -half],
+            [half, y, -half],
+            [half, y, half],
+            [-half, y, half],
+        ]
+    };
+    let points: Vec<Vec3> = [
+        ring(1.0, -0.5),
+        ring(1.0, 0.5),
+        ring(0.8, 0.5),
+        ring(0.8, -0.3),
+    ]
+    .concat();
+    let up = |_: usize| [0.0, 1.0, 0.0];
+    let side = |i: usize| {
+        let (a, b) = (points[i], points[(i + 1) % 4]);
+        [a[0] + b[0], 0.0, a[2] + b[2]]
+    };
+    let inward = |i: usize| side(i).map(|v| -v);
+    let mut quads: Vec<([u32; 4], Vec3)> = vec![([0, 1, 2, 3], [0.0, -1.0, 0.0])];
+    let next = |i: usize| ((i + 1) % 4) as u32;
+    for i in 0..4 {
+        let k = i as u32;
+        quads.push(([k, next(i), 4 + next(i), 4 + k], side(i)));
+        quads.push(([4 + k, 4 + next(i), 8 + next(i), 8 + k], up(i)));
+        quads.push(([8 + k, 8 + next(i), 12 + next(i), 12 + k], inward(i)));
+    }
+    quads.push(([12, 13, 14, 15], [0.0, 1.0, 0.0]));
+    let triangles = quads
+        .iter()
+        .flat_map(|(q, out)| {
+            [[q[0], q[1], q[2]], [q[0], q[2], q[3]]].map(|t| facing(&points, t, *out))
+        })
+        .collect();
+    ColliderShape::ConvexDecomposition { points, triangles }
+}
+
+/// The triangle wound so its normal points along `out`.
+fn facing(points: &[Vec3], t: [u32; 3], out: Vec3) -> [u32; 3] {
+    let [a, b, c] = t.map(|i| points[i as usize]);
+    let (u, v) = (sub(b, a), sub(c, a));
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let along = n[0] * out[0] + n[1] * out[1] + n[2] * out[2];
+    if along < 0.0 { [t[0], t[2], t[1]] } else { t }
+}
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// A cup (id 100) standing on the ground and a ball (id 101) dropped above
+/// its pit.
+fn ball_into_cup(frame_end: i32) -> SimSetup {
+    let mut setup = falling_cubes(1, frame_end);
+    setup.bodies[1].start_pose.position = [0.0, 0.5, 0.0];
+    setup.colliders[1].shape = cup();
+    setup
+        .bodies
+        .push(body(101, BodyKind::Dynamic, [0.0, 2.0, 0.0]));
+    let ball = ColliderShape::Sphere { radius: 0.2 };
+    setup.colliders.push(collider(BodyId(101), ball));
+    setup
+}
+
+#[test]
+fn a_ball_falls_into_a_decomposed_cup() {
+    let sim = run(ball_into_cup(96), 96);
+    let cup_y = y_of(&sim, 96, 100);
+    assert!(
+        (cup_y - 0.5).abs() < DECOMPOSITION_TOLERANCE,
+        "cup at {cup_y}"
+    );
+    // In the pit the ball rests on the floor (y = 0.2) at about 0.4; on a
+    // hull it would rest on the rim's plane at 1.2.
+    let ball_y = y_of(&sim, 96, 101);
+    assert!(ball_y < 0.6, "ball rests at {ball_y}, not in the pit");
+}
+
+#[test]
+fn built_mesh_shapes_are_kept_for_the_next_start() {
+    let mut sim = Simulation::new(ball_into_cup(20)).unwrap();
+    assert_eq!(sim.kept_shapes(), 1, "the cup; primitives aren't kept");
+    // Moving the ball restarts the solver; the cup is reused, not rebuilt.
+    let mut moved = ball_into_cup(20);
+    moved.bodies[2].start_pose.position[0] = 0.1;
+    sim.update_setup(moved.clone(), 1).unwrap();
+    assert_eq!(sim.kept_shapes(), 1);
+    // A cup that is now a box is forgotten.
+    moved.colliders[1].shape = ColliderShape::Box {
+        half_extents: [1.0, 0.5, 1.0],
+    };
+    sim.update_setup(moved, 1).unwrap();
+    assert_eq!(sim.kept_shapes(), 0);
+}
+
+#[test]
+fn a_turn_past_half_a_turn_runs_on() {
+    // Z angles as a per-frame conversion gives them while turning 0..360°.
+    let mut angles: Vec<Vec3> = (0..=36)
+        .map(|i| {
+            let deg = (i * 10) as f32;
+            let wrapped = if deg > 180.0 { deg - 360.0 } else { deg };
+            [0.0, 0.0, wrapped.to_radians()]
+        })
+        .collect();
+    unwrap_euler(&mut angles, 1);
+    for (i, a) in angles.iter().enumerate() {
+        let want = ((i * 10) as f32).to_radians();
+        assert!((a[2] - want).abs() < 1e-4, "frame {i}: {}", a[2]);
+    }
+}
+
+#[test]
+fn an_euler_flip_is_undone() {
+    // The same rotation twice, the second time as its twin solution.
+    let a: Vec3 = [0.3, 1.4, -0.2];
+    let twin: Vec3 = [
+        a[0] + std::f32::consts::PI - std::f32::consts::TAU,
+        std::f32::consts::PI - a[1],
+        a[2] + std::f32::consts::PI,
+    ];
+    let mut angles = vec![a, twin];
+    unwrap_euler(&mut angles, 1);
+    for k in 0..3 {
+        assert!((angles[1][k] - a[k]).abs() < 1e-5, "{:?}", angles[1]);
+    }
+}
+
+#[test]
+fn quaternions_stay_on_one_side() {
+    let mut q = vec![
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, -0.1, 0.0, -0.995],
+        [0.0, 0.2, 0.0, 0.98],
+    ];
+    unwrap_quaternions(&mut q);
+    assert!(q.iter().all(|q| q[3] > 0.0), "{q:?}");
+}
+
+#[test]
+fn outlines_follow_a_setup_change() {
+    let mut sim = Simulation::new(ball_into_cup(5)).unwrap();
+    let lines_of = |sim: &Simulation, id: u64| {
+        let draw = sim.debug_draw(1, DebugDrawOptions::ALL).unwrap();
+        draw.lines.iter().filter(|l| l.body == BodyId(id)).count()
+    };
+    let cup_lines = lines_of(&sim, 100);
+    assert!(cup_lines > 12, "the cup's mesh edges: {cup_lines}");
+    let mut boxed = ball_into_cup(5);
+    boxed.colliders[1].shape = ColliderShape::Box {
+        half_extents: [1.0, 0.5, 1.0],
+    };
+    sim.update_setup(boxed, 1).unwrap();
+    assert_eq!(lines_of(&sim, 100), 12, "a box now");
+    assert_eq!(lines_of(&sim, 101), 3 * 24, "the ball keeps its circles");
 }

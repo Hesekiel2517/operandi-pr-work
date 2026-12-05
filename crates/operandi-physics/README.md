@@ -77,7 +77,13 @@ Stage 1 helpers for core:
 - `sim.body_track(id)` gives a body's poses per frame; core turns them
   into its channels and `bake::bake_keys(id, frames, channels, tolerances)`
   thins them to the keys that matter (linear slopes; every channel keyed
-  on the same frames).
+  on the same frames). Turn rotations into core's angles first and pass
+  them through `bake::unwrap_euler(angles, middle_axis)` (no 360° jumps or
+  Euler flips between frames), or keep quaternions and use
+  `bake::unwrap_quaternions`; rotation tolerances are in radians.
+- Hulls and decompositions are built once and kept while the setup uses
+  them, so a setup change or a load doesn't run the decomposition again.
+  Debug outlines are worked out once per setup.
 
 The `Solver` trait (`src/solver.rs`: step a frame, snapshot, restore) is
 internal; Rapier (`src/rapier_solver.rs`) is the only solver in stage 0.
@@ -90,7 +96,8 @@ cargo run --release -p operandi-physics --bin operandi-physics-run -- crates/ope
 
 Reads a `SimSetup` as JSON, simulates the whole range and writes
 `<name>.opsim` and `<name>.usda` (an Xform per body with translate and
-orient time samples, colliders as Cube / Sphere / Capsule). Import the
+orient time samples; colliders as Mesh prims, since Operandi's USD import
+reads meshes). Import the
 `.usda` into Operandi to watch it.
 
 ## Tests
