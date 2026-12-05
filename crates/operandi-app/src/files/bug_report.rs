@@ -56,6 +56,23 @@ const MAX_NATIVE_READ: u64 = 512 * 1024;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Short commit hash from build.rs, "+dirty" with local changes.
 pub const COMMIT: &str = env!("OPERANDI_GIT_COMMIT");
+/// What build.rs stamps when the build had no git checkout to read.
+const NO_COMMIT: &str = "unknown";
+
+/// The build as the main window's title shows it, "0.1.0 (5dc7e773)", so
+/// a tester can read which build they are running on every platform (the
+/// maintainer, 2026-12-05). Only the version when the commit isn't known.
+pub fn build_label() -> String {
+    label_of(VERSION, COMMIT)
+}
+
+fn label_of(version: &str, commit: &str) -> String {
+    if commit == NO_COMMIT {
+        version.to_owned()
+    } else {
+        format!("{version} ({commit})")
+    }
+}
 
 // ---------------------------------------------------------------- environment
 
@@ -1007,6 +1024,17 @@ impl CrashPrompt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_build_label_has_the_commit_when_it_is_known() {
+        assert_eq!(label_of("0.3.0", "5dc7e773"), "0.3.0 (5dc7e773)");
+        assert_eq!(
+            label_of("0.3.0", "5dc7e773+dirty"),
+            "0.3.0 (5dc7e773+dirty)"
+        );
+        assert_eq!(label_of("0.3.0", NO_COMMIT), "0.3.0");
+        assert!(build_label().starts_with(VERSION));
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

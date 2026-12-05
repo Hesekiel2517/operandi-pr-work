@@ -3839,8 +3839,9 @@ impl Operandi {
     /// tester's Mac delayed every click (2026-11-12).
     fn sync_window_title(&mut self, ctx: &Context) {
         let title = format!(
-            "{}{} — {}{}{}",
+            "{} {}{} — {}{}{}",
             self.environment.title(),
+            bug_report::build_label(),
             self.project
                 .as_ref()
                 .map(|p| format!(" — {}", p.name()))
