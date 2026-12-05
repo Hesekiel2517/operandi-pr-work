@@ -485,7 +485,7 @@ fn properties_rows_arent_greyed_while_a_tool_is_on() {
     a.run(Command::NewCamera);
     let camera = a.editor.scene.items.last().unwrap().id;
     a.run(Command::SelectItem(Some(camera)));
-    let mut frames = |a: &mut Operandi| {
+    let frames = |a: &mut Operandi| {
         let mut drawn = Vec::new();
         for panel in 0..4 {
             let mut out = None;
