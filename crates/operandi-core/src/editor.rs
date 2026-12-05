@@ -194,6 +194,12 @@ pub struct Editor {
     /// Make UVs turned off at the last Drop of Cube, Sphere, Cylinder (in
     /// that order). Stored as "off" so the default is on.
     pub primitive_uvs_off: [bool; 3],
+    /// Where and how big the Cube, Sphere and Cylinder (in that order)
+    /// last finished (TPN-07): the next pick starts from it, so Apply
+    /// before a drag makes the same one in the same spot. `None` until
+    /// the tool is used, and again after Reset Tool Attributes. Not scene
+    /// data.
+    pub primitive_place: [Option<PrimitivePlace>; 3],
     /// Cut/Copy's app-wide clipboard (clipboard.rs); not scene data and
     /// not undone.
     pub clipboard: Option<Box<crate::Clipboard>>,
@@ -307,6 +313,32 @@ pub(crate) fn extrude_caps_on_drop(l: &Live, faces: &[u32]) -> Option<Vec<u32>> 
 }
 
 /// Index of a primitive tool in per-primitive settings (Cube, Sphere, Cylinder).
+/// The size and position a primitive finished with (`Editor::primitive_place`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrimitivePlace {
+    pub position: DVec3,
+    pub size: DVec3,
+    /// The Sphere's and Cylinder's radius per axis.
+    pub radius: Option<DVec3>,
+}
+
+impl PrimitivePlace {
+    fn of(p: &Parameters) -> Self {
+        Self {
+            position: p.position,
+            size: p.size,
+            radius: p.radial.map(|r| r.radius),
+        }
+    }
+    fn put(self, p: &mut Parameters) {
+        p.position = self.position;
+        p.size = self.size;
+        if let (Some(radial), Some(radius)) = (p.radial.as_mut(), self.radius) {
+            radial.radius = radius;
+        }
+    }
+}
+
 fn primitive_slot(tool: Tool) -> usize {
     match tool {
         Tool::Sphere => 1,

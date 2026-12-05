@@ -273,8 +273,10 @@ fn close_loop_selects_smaller_separated_region_and_refuses_ties() {
             .all(|&f| original.center(f as usize).y < 0.)
     );
 }
+/// TPN-01 (GitHub #545): with no tool, Apply has nothing to apply. (It
+/// used to make a Cube from the last one's values, BOX-A07.)
 #[test]
-fn inactive_apply_uses_retained_cube_once_without_arming() {
+fn apply_with_no_tool_is_refused_after_a_cube() {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     e.dispatch(Command::Activate(Tool::Box)).unwrap();
@@ -285,11 +287,9 @@ fn inactive_apply_uses_retained_cube_once_without_arming() {
     e.dispatch(Command::Preview(params)).unwrap();
     e.dispatch(Command::Drop).unwrap();
     let checkpoint = e.history.undo.len();
-    e.dispatch(Command::Apply).unwrap();
+    assert!(e.dispatch(Command::Apply).is_err());
     assert!(e.session.live.is_none());
-    assert_eq!(e.history.undo.len(), checkpoint + 1);
-    assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 12);
-    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.history.undo.len(), checkpoint);
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 6);
 }
 /// The loop through two polygons splits the mesh into two equal halves:

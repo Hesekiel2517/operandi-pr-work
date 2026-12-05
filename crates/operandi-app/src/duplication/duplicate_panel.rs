@@ -99,13 +99,17 @@ impl Operandi {
             let rows = crate::duplicate_item_rows::item_rows(get, get_mut, instancing, item_mode);
             f.section("Item", false, rows);
         }
-        // DS-31: Apply makes the copies without a click in the view.
+        // TPN-09 (was DS-31): Apply makes the copies once without a click
+        // in the view and the tool stays ready; a click starts it, and
+        // from then on Apply is greyed (TPN-04, UIC-117).
         f.buttons(vec![
-            tf::Button::change("Apply", |p: &mut Parameters| p.duplicate.placed = true)
-                .tip("Make the copies with these values (or click in the view)")
+            tf::Button::command("Apply", Command::Apply)
+                .tip(
+                    "Make the copies once with these values; click in the view to adjust them live",
+                )
                 .enabled_if(
                     !d.placed,
-                    "The copies are made; values now update them live",
+                    "Apply works before the first click; values now update these copies live",
                 ),
         ]);
         let live = self.editor.session.live.as_ref();

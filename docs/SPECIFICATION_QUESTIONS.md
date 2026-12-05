@@ -8409,10 +8409,29 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Start / End / Curve Slide (EC-21), Align to Normal, the op's observed
+  the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
+- **EC-xx spec v1.1 (2026-12-05), built:** EC-21 Start / End / Slide
+  on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
+  `slide`): by length; Start/End held to 0..1, swapped when crossed;
+  piece = Start+Slide .. End+Slide, cut at an open path's ends (Slide
+  100 % puts every section on the end), wrapping round a closed one
+  (a piece may cross the seam; the whole loop slid stays a loop). EC-20
+  Start at Source off moves the polygons onto the piece start (a group
+  joined to other polygons stays put and its walls start from its hole,
+  provisional); the live ops' clones then all sit on the piece and the
+  original stays (the buttons keep CC-Q3). EC-24 Align to Normal
+  (`alignNormal`, new ops on, older scenes off): the source is turned by
+  the smallest turn onto the path's start direction (backwards when more
+  than 90° off), then carried as with it off. EC-27 the whole closed path
+  sweeps a ring with no caps (the buttons' Closed too). EC-26 every curve
+  of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
+  none or unreadable = pass through with a note); Curve Index kept,
+  hidden, no effect; each further curve sweeps its own copy of the
+  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
+  on curves that leave a plane; provisional: carried like Align off).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -10742,6 +10761,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **MSS-Q15 Green highlight of a picked selection row (spec v1.2 MSS-90..93, GitHub #494; provisional parts).** Built: while a selection row is picked, the viewport draws its op's rows combined from the bottom up to and including it (`Editor::sel_row_result`), numbered on the op's input, in the theme colour Selection Operations (`viewport.selection_ops`, default green): polygons as the rollover-style fill, edges as wide strokes, points as small crosses sized 1% of the mesh's bounding-box diagonal (Operandi's own size). A result that is the whole mesh shows nothing (MSS-12/13 make an empty result mean everything). Nothing is drawn when only the op is picked, or in Item mode. The exact shade and the point mark's shape weren't measured.
 - **MSS-Q14 Picking selection rows apart from their op (spec v1.2 MSS-94..99, GitHub #494; provisional parts).** Built: a click on a selection row picks only that row (`Editor::sel_row`, list state, not undone; `Editor::meshop_select_row`); picking an op lets go of it. Both together: Ctrl+click the op of the picked row, Ctrl+click a selection row of the picked op, or click a row in the op tab's list (the reference's click modifiers weren't observed; Ctrl+click among selection rows still picks several for Group, MSS-Q11). A picked row selects on its op's input, the Base Mesh for the bottom op (a new `StackLevel::Base`; direct tools there are still refused, MSS-33/109). Select by Index's buttons moved from the op's tab to the row's tab (Set, Clear, Add, Remove) and edit that row; scripts (`selop.selection`) with no row picked still edit the op's bottom-most Select by Index (MSS-Q04). Not yet: the green highlight (MSS-90..93) and the Base Mesh / ghost view rules (MSS-102..109).
 - **MSS-Q13 Grow / Shrink and Boundary Edges (spec v1.2 MSS-112..116, GitHub #494; provisional parts).** Type ids `operandi.growShrink.selop` (value `steps`) and `operandi.boundaryEdges.selop` are Operandi's own. Both start on **Override** like Symmetric (MSS-Q03): with Add, Shrink and Boundary Edges would keep everything below. Steps field limited to ±1000 (a field limit only). Edges grow to every edge sharing an end point as MSS-115 says; its one measured case (a border edge giving 4 edges) was presumably a corner edge, since a mid-border edge reaches 5 this way (an edge-through-polygons reading would give 4 there; unclear). Boundary Edges on an edge or point op reads the polygons the selection below fully covers; on a polygon op it hands over the polygons whose edges are all on the outline (a lone polygon is its own outline).
+- **MSS-Q12 Convert rules corrected and Tight Conversion (spec v1.2 MSS-110/111, GitHub #502).** Convert now follows MSS-110: down ("any part") polygons to edges/points and edges to points; up ("all parts") points to edges/polygons and, changed from v1.1, edges to polygons (a polygon needs all its edges; it used to need one). Older scenes with an edge-picking row on a polygon op can pick fewer polygons. **Tight Conversion** is Operandi's own (Jason 2026-12-05, Modo has none): a per-row on/off next to Convert From (saved as `tightconvert`, native version 92), off by default. On, picked polygons give only edges with two or more picked polygons (the same as Convert then Boundary Edges Subtract, MSS-111) and only points whose edges all count that way (*provisional*: the reference has no tight points). It covers Convert From and polygon picks read on an edge or point op (Select by Previous Operation, a polygon Selection Set, tags). Scripts can't set either through `selop.edit` while it is off (the values check accepts only keys the row already writes); that needs `script_command` split first.
 
 ## Item shear, step 1 (2026-11-28, branch claude/project-thread-jkt44w, provisional)
 
@@ -10817,7 +10837,8 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
 - **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
 - **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
-- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle fields (TX-07) are not added.
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle X/Y/Z (TX-07) are stored and greyed too (branch transform-parity-leftovers), starting at 0, 0, 0: the spec gives no starting values. *Provisional.*
+- **TX-Q6 Handles of a switched-off part.** Built (branch transform-parity-leftovers, replaces TX-Q2's "its handles still show"): Transform hides the handles of a part that's off (Translate: arrows, plane circles and the free square; Rotate: rings; Scale: scale boxes), and with Translate off a drag away from the handles moves nothing. The spec only says the fields are refused. Does the reference hide the handles, and what does a drag off them do with Translate off (Haul)? *Provisional.*
 
 ## Primitive options (spec transform-parity-2026-12-03 PR-01..06, branch primitive-parity-options)
 
@@ -10941,3 +10962,26 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+
+## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
+
+- Built: KF-01/02 (any XML file; only `InputRemapping` sections), KF-10..16 mapping, KF-30..33 (command checked against the registry; `tool.set` checked against our tool ids), KF-40..44 (diff over the keys being edited, imported key wins an equal clash, report grouped by reason, lands in the Input Map's draft so Cancel undoes it).
+- **KF-Q5** KF-14 says the reference's `ctrl` becomes `Ctrl`. In Operandi `Ctrl` is the real Control key on a Mac and `Cmd` is Command (Ctrl elsewhere), so `ctrl` becomes `Cmd`, which is the same physical key the reference used on each platform. *Provisional.*
+- **KF-Q6** Layout contexts (`layout_<Name>`) are skipped and reported: Operandi's layout keys hold Input Map actions only, not command lines. *Provisional.*
+- **KF-Q7** Regions other than `.anywhere` are skipped and reported: Operandi's panels don't name spots under the pointer yet (`Here.region` is always empty).
+- **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
+- **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
+
+## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
+
+- Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).
+- TPN-Q1 (answered, TPN-07): a picked Cube, Sphere or Cylinder starts from the size and position that tool finished with last time (each its own), so Apply before a drag makes the same one in the same spot. Before its first use and after Reset Tool Attributes it starts at 1 m at the origin (Sphere radius 0.5, Cylinder radius 0.5 and half height 0.75). Built. TPN-07's Lock isn't built: Operandi has no tool Lock yet.
+- TPN-Q2 (answered, TPN-08..10; branch tool-apply-stays-ready): the Duplicate-tab tools that wait for a first click (Mirror, Clone, Array, Radial Array, Scatter Clone, Radial Sweep, and the Transform copier's presets) already had Apply (DS-31), but it started the tool. Now Apply makes the copies once, one undo step, and the tool stays un-started; Apply again makes a second set, and live editing starts only with a click in the view. This replaces DS-31. Curve Clone, Curve Extrude and Symmetrize have no Apply. Polygon Slice: Apply before the first drag cuts once along Start→End with the plane containing Axis, and a session starts from the last cut made.
+- **TPN-Q5** Polygon Slice's Start, End and Axis before its first ever use: built with the existing starting line (−1..1 m on X, Axis Y, STARTING-VALUES 1A). *Provisional.*
+- **TPN-Q6** The other slices (Axis, Edge, Loop, Curve, Pen) have no Apply per TPN-08; Primitive Slice is unknown and has none here.
+
+## Edge Bevel strip end under a sloped cap (spec edge-bevel-sloped-cap-2026-12-02, EBS-07..12, branch edge-bevel-cap-keeps-corner)
+
+- Built: EBS-07 (the sliding end of EBS-01..06 only for Round at one segment in Inset mode), EBS-08 (Round with more segments keeps the old point; one flat polygon at the rim closes the end), EBS-09 (Width mode the same), EBS-10 (Square and Sharp keep the point, their rows end on it, no end polygon). EBS-11's stray point and EBS-12's open seam are not copied (the clean-rule principle): no loose point, and Square is welded at every segment count.
+- **EBS-Q1** Width mode at one Round segment wasn't measured (EBS-09 is Level 1). Built as "Width keeps the point": a flat triangle at the rim closes the end. Does the reference slide the end there as Inset mode does? *Provisional.*
+- **EBS-Q2** A library profile in place of Round/Square/Sharp follows the segment rule (one segment in Inset mode slides, otherwise the point is kept). Unmeasured. *Provisional.*

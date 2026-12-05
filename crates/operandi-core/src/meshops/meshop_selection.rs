@@ -14,9 +14,10 @@
 //! Each op says what its Selection input picks ([`SelElement`], GitHub
 //! #19): polygons, edges (numbered as `Mesh::edges`) or points. Index,
 //! Range, Pattern and Random count in that kind; groups, sets and the rule
-//! ops pick in their own kind and convert (an edge is picked when one of
-//! its polygons is, a polygon when one of its edges is, a point when it
-//! is on a picked polygon or edge).
+//! ops pick in their own kind and convert (MSS-110, spec v1.2: going
+//! down is "any part", an edge or point of any picked polygon, a point
+//! of any picked edge; going up is "all parts", an edge whose two points
+//! are picked, a polygon whose corners or edges are all picked).
 //!
 //! Provisional (MOQ-21..24, SEL-Q01..Q06): Range and Pattern channel
 //! names, Select by Selection Set's type id and the rule ops' ids are
@@ -568,8 +569,15 @@ pub struct SelOp {
         skip_serializing_if = "Option::is_none"
     )]
     pub convert: Option<SelElement>,
+    /// Tight Conversion (GitHub #502): when this row's picks change kind,
+    /// keep only what the picks fully enclose (see [`Elements::tight`]).
+    #[serde(default, rename = "tightconvert", skip_serializing_if = "is_false")]
+    pub tight: bool,
     #[serde(flatten)]
     pub kind: SelKind,
+}
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 /// A selection group's name in the Add browser and on new items.
 pub const GROUP_LABEL: &str = "Selection Group";
@@ -583,6 +591,7 @@ impl SelOp {
             invert: false,
             blend: kind.default_blend(),
             convert: None,
+            tight: false,
             kind,
         }
     }
@@ -598,11 +607,18 @@ fn truthy(word: &str) -> Option<bool> {
 
 /// A mesh's elements as one kind sees them: the edge list and which edge
 /// numbers each polygon uses, worked out once per resolve.
+#[derive(Clone)]
 struct Elements<'a> {
     mesh: &'a Mesh,
     element: SelElement,
-    edges: Vec<(u32, u32)>,
-    edge_at: std::collections::HashMap<(u32, u32), u32>,
+    edges: std::rc::Rc<Vec<(u32, u32)>>,
+    edge_at: std::rc::Rc<std::collections::HashMap<(u32, u32), u32>>,
+    /// Tight Conversion (GitHub #502, MSS-111, Operandi's own, Jason
+    /// 2026-12-05): picked polygons give only the edges two picked
+    /// polygons share (the same as Convert then Boundary Edges Subtract)
+    /// and the points all of whose edges are such edges. Every other
+    /// conversion is already "all parts" or has no outline to drop.
+    tight: bool,
 }
 impl<'a> Elements<'a> {
     fn new(mesh: &'a Mesh, element: SelElement) -> Self {
@@ -615,8 +631,17 @@ impl<'a> Elements<'a> {
         Self {
             mesh,
             element,
-            edges,
-            edge_at,
+            edges: std::rc::Rc::new(edges),
+            edge_at: std::rc::Rc::new(edge_at),
+            tight: false,
+        }
+    }
+    /// The same elements, converting tightly or not (shares the edge
+    /// tables).
+    fn with_tight(&self, tight: bool) -> Self {
+        Self {
+            tight,
+            ..self.clone()
         }
     }
     fn count(&self) -> usize {
@@ -633,6 +658,9 @@ impl<'a> Elements<'a> {
     }
     /// Picked polygons as this kind.
     fn of_polygons(&self, faces: &[bool]) -> Vec<bool> {
+        if self.tight && self.element != SelElement::Polygon {
+            return self.inside_polygons(faces);
+        }
         let mut out = vec![false; self.count()];
         for (f, _) in faces.iter().enumerate().filter(|(_, p)| **p) {
             match self.element {
@@ -646,6 +674,36 @@ impl<'a> Elements<'a> {
             }
         }
         out
+    }
+    /// Tight polygons to edges or points (#502, MSS-111): an edge counts
+    /// when two or more picked polygons share it, so the region's outline
+    /// (edges with one picked polygon, MSS-112) and the mesh's border drop
+    /// out; a point counts when every edge from it counts.
+    fn inside_polygons(&self, faces: &[bool]) -> Vec<bool> {
+        let mut picked_on = vec![0u32; self.edges.len()];
+        for (f, _) in faces.iter().enumerate().filter(|(_, p)| **p) {
+            for e in self.face_edges(f) {
+                picked_on[e as usize] += 1;
+            }
+        }
+        let inside: Vec<bool> = picked_on.iter().map(|&n| n >= 2).collect();
+        if self.element == SelElement::Edge {
+            return inside;
+        }
+        // A point is inside when it has edges and every one is inside.
+        let mut has_edge = vec![false; self.mesh.vertices.len()];
+        let mut all_inside = vec![true; self.mesh.vertices.len()];
+        for (e, &(a, b)) in self.edges.iter().enumerate() {
+            for v in [a as usize, b as usize] {
+                has_edge[v] = true;
+                all_inside[v] &= inside[e];
+            }
+        }
+        has_edge
+            .iter()
+            .zip(all_inside)
+            .map(|(&h, i)| h && i)
+            .collect()
     }
     /// `picked`, elements of `from`'s kind, as this kind (MSS-70), by the
     /// rules selection ops already use.
@@ -669,8 +727,12 @@ impl<'a> Elements<'a> {
                 }
                 out
             }
+            // MSS-110: a polygon whose edges are all picked.
             SelElement::Polygon => (0..self.mesh.faces.len())
-                .map(|f| self.face_edges(f).any(|e| picked[e as usize]))
+                .map(|f| {
+                    let mut edges = self.face_edges(f).peekable();
+                    edges.peek().is_some() && edges.all(|e| picked[e as usize])
+                })
                 .collect(),
         }
     }
@@ -1166,7 +1228,7 @@ impl SelOp {
         match &self.kind {
             SelKind::VertexEdges { min, max } => {
                 let mut degree = vec![0u32; mesh.vertices.len()];
-                for &(a, b) in &el.edges {
+                for &(a, b) in el.edges.iter() {
                     degree[a as usize] += 1;
                     degree[b as usize] += 1;
                 }
@@ -1486,10 +1548,13 @@ fn fold(rows: &[SelOp], el: &Elements) -> Result<Vec<bool>> {
     for s in rows.iter().filter(|s| s.counts()) {
         // MSS-44: numbers past the end are skipped, not an error (the
         // row says so, mesh_stack.rs).
+        // #502: this row's own conversions (its picks' kind to the op's)
+        // can be tight; handing the selection so far over never is.
+        let row_el = el.with_tight(s.tight);
         let mut mine = match s.convert.filter(|&from| from != el.element) {
             None => {
                 let within = within_count(s, el.count());
-                within.as_ref().unwrap_or(s).picks(el, &sel)?
+                within.as_ref().unwrap_or(s).picks(&row_el, &sel)?
             }
             // MSS-70: picks in its own kind (the selection so far handed
             // over to it), then handed back in the op's kind.
@@ -1497,8 +1562,11 @@ fn fold(rows: &[SelOp], el: &Elements) -> Result<Vec<bool>> {
                 let src = Elements::new(el.mesh, from);
                 let below = src.converted(el, &sel);
                 let within = within_count(s, src.count());
-                let picked = within.as_ref().unwrap_or(s).picks(&src, &below)?;
-                el.converted(&src, &picked)
+                let picked = within
+                    .as_ref()
+                    .unwrap_or(s)
+                    .picks(&src.with_tight(s.tight), &below)?;
+                row_el.converted(&src, &picked)
             }
         };
         if s.invert {

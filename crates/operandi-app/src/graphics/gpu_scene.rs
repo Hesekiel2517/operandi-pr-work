@@ -463,19 +463,48 @@ const PER_STROKE_RUN: usize = 65_536;
 /// more than the little their wire takes.
 pub const LIGHT_WIRE_POLYGONS: usize = 1_024;
 
+/// What six corners a stroke take on the card for each polygon of a mesh
+/// being edited: about one and a half strokes a triangle at 240 bytes a
+/// stroke (GPU memory review 2026-12-04, B7: 19.7 million strokes for a
+/// 13.1-million-triangle part).
+const SIX_CORNER_WIRE_BYTES_A_POLYGON: u64 = 360;
+/// The share of the card one edited mesh's six-corner wire may take. Past
+/// it the mesh keeps the light wire and an edit builds it again, as
+/// `PER_STROKE_ALWAYS_POLYGONS` does on any card: the 13.1-million-polygon
+/// part of a tester's scene, selected in Polygons mode, took 4.7 GB of a
+/// 12 GB card for its wire alone and could not be boxed, so everything
+/// else was (review B7).
+const SIX_CORNER_WIRE_SHARE: u64 = 4;
+/// How far the card's budget must move the limit before it is taken (a
+/// quarter): the budget shifts a little from reading to reading where the
+/// card shares the computer's memory, and a mesh on the line would be
+/// built again each time.
+const WIRE_LIMIT_STEP: usize = 4;
+
+/// The polygons from which an edited mesh keeps the light wire on a card
+/// of `budget` bytes (`SIX_CORNER_WIRE_SHARE`), never past
+/// `PER_STROKE_ALWAYS_POLYGONS`.
+fn heavy_wire_limit(budget: u64) -> usize {
+    let fits = budget / SIX_CORNER_WIRE_SHARE / SIX_CORNER_WIRE_BYTES_A_POLYGON;
+    usize::try_from(fits)
+        .unwrap_or(usize::MAX)
+        .clamp(LIGHT_WIRE_POLYGONS, PER_STROKE_ALWAYS_POLYGONS)
+}
+
 /// Does a mesh of `polygons` keep its wire one record per stroke
-/// (`LIGHT_WIRE_POLYGONS`)? `patchable`: it is being edited.
-fn per_stroke(polygons: usize, patchable: bool) -> bool {
+/// (`LIGHT_WIRE_POLYGONS`)? `patchable`: it is being edited; `always`:
+/// the size from which even that doesn't keep six corners.
+fn per_stroke(polygons: usize, patchable: bool, always: usize) -> bool {
     if let Some(from) = PER_STROKE_FROM.with(std::cell::Cell::get) {
         return polygons >= from;
     }
-    !reference_drawing() && per_stroke_when(polygons, patchable)
+    !reference_drawing() && per_stroke_when(polygons, patchable, always)
 }
 
 /// `per_stroke`'s rule: a mesh being edited keeps six corners (an edit
 /// patches them in place) until it is too heavy for that either way.
-fn per_stroke_when(polygons: usize, patchable: bool) -> bool {
-    polygons >= PER_STROKE_ALWAYS_POLYGONS || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
+fn per_stroke_when(polygons: usize, patchable: bool, always: usize) -> bool {
+    polygons >= always || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
 }
 
 /// One record per stroke: the first of each stroke's six corners.
@@ -1007,11 +1036,27 @@ impl From<Shared<Mesh>> for MeshRef {
     }
 }
 
+/// Selected polygons built into an item's geometry: whole item, polygons,
+/// their symmetry half. The sets are shared, so a frame that changed
+/// neither hands over the same ones and the key compares them by pointer
+/// (a Select All on a 13M-polygon mesh is otherwise 13M comparisons a
+/// frame; `Arc`'s `==` tries the pointer first).
+pub(crate) type Picked = (bool, PickedSet, PickedSet);
+pub(crate) type PickedSet = Arc<BTreeSet<u32>>;
+
+/// One item's selected polygons as last handed to `picked_set`: the list
+/// they were built from, the set, and the frame that last asked.
+struct PickedMemo {
+    from: Vec<u32>,
+    set: PickedSet,
+    pass: Option<u64>,
+}
+
 /// What an item's geometry depends on; equal keys reuse the geometry.
 #[derive(Clone, PartialEq)]
 struct Key {
     mesh: MeshRef,
-    selected: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selected: Option<Picked>,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
     /// The default material's smoothing (SS-01): corner normals depend on it.
     smoothing: SmoothingSettings,
@@ -2484,6 +2529,8 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Each item's selected polygons as a shared set (`picked_set`).
+    picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
     /// because the budget ran out (the viewport asks for another frame).
     deferred: bool,
@@ -2516,6 +2563,8 @@ pub struct Resident {
     by_mesh: operandi_core::fxhash::FxHashMap<usize, u64>,
     /// How many items draw each pool's lists (`Entry::pool`).
     pool_users: operandi_core::fxhash::FxHashMap<u64, u32>,
+    /// Items no view draws now whose geometry stays built (`park`).
+    parked: BTreeSet<u64>,
     /// The big mesh each shown item shows this frame, by address, with
     /// the item its Mesh Instance chain starts at (itself for others), and
     /// the items being edited (`begin_items`).
@@ -2526,6 +2575,9 @@ pub struct Resident {
     /// being edited (`begin_items`; `Some(true)` in a component mode,
     /// where the active items keep plain triangles).
     indexing: Option<bool>,
+    /// From how many polygons an edited mesh keeps the light wire on this
+    /// card (`set_card_budget`); none until a reading says.
+    heavy_wire_limit: Option<usize>,
     /// Stands in for lists taken out of an entry while they are patched.
     vacant: Arc<ItemGeometry>,
     /// Times an item took another's lists instead of building, and times
@@ -2986,7 +3038,7 @@ impl Resident {
         self.item_patched(
             item,
             matrix,
-            selection,
+            selection.map(|(whole, faces, mirror)| (whole, Arc::new(faces), Arc::new(mirror))),
             smooth,
             None,
             smoothing,
@@ -3006,7 +3058,7 @@ impl Resident {
         &mut self,
         item: &Item,
         matrix: DMat4,
-        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: Option<Picked>,
         smooth: Option<&crate::subdivision_view::Evaluated>,
         patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
         smoothing: &SmoothingSettings,
@@ -3056,7 +3108,7 @@ impl Resident {
     fn key(
         &self,
         item: &Item,
-        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: Option<Picked>,
         subdivided: bool,
         patched: bool,
         smoothing: &SmoothingSettings,
@@ -3102,7 +3154,7 @@ impl Resident {
             })
             .map(|&(item, matrix)| {
                 let key = self.key(item, None, false, false, smoothing);
-                let strokes = per_stroke(item.mesh.faces.len(), patchable);
+                let strokes = per_stroke(item.mesh.faces.len(), patchable, self.wire_limit());
                 (item, matrix, key, strokes)
             })
             .collect();
@@ -3135,6 +3187,23 @@ impl Resident {
     #[cfg(test)]
     pub fn prebuilt_waiting(&self) -> usize {
         self.prebuilt.len()
+    }
+
+    /// The card's budget in bytes, as the memory watch reads it: sets how
+    /// big an edited mesh may be and still keep its six-corner wire
+    /// (`heavy_wire_limit`). A small move of the budget changes nothing
+    /// (`WIRE_LIMIT_STEP`).
+    pub fn set_card_budget(&mut self, budget: u64) {
+        let limit = heavy_wire_limit(budget);
+        let moved = self
+            .heavy_wire_limit
+            .is_none_or(|old| limit.abs_diff(old) > old / WIRE_LIMIT_STEP);
+        if moved {
+            self.heavy_wire_limit = Some(limit);
+        }
+    }
+    fn wire_limit(&self) -> usize {
+        self.heavy_wire_limit.unwrap_or(PER_STROKE_ALWAYS_POLYGONS)
     }
 
     /// Before a frame's items are drawn: the big mesh (`OWN_SPACE_POLYGONS`
@@ -3215,7 +3284,7 @@ impl Resident {
             inputs.patches,
             inputs.smoothing,
             &key.materials,
-            per_stroke(item.mesh.faces.len(), patchable),
+            per_stroke(item.mesh.faces.len(), patchable, self.wire_limit()),
             !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
@@ -3601,9 +3670,37 @@ impl Resident {
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
         if self.settle_pass != Some(pass) {
+            // Sets nobody asked for last frame (the selection went away).
+            let last = self.settle_pass;
+            self.picked_sets.retain(|_, m| m.pass == last);
             self.settle_pass = Some(pass);
             self.settle_budget = SETTLE_POLYGONS;
             self.deferred = false;
+        }
+    }
+    /// `faces` (item `id`'s selected polygons, in the selection's order) as
+    /// a set: the one handed out last frame while the list is unchanged,
+    /// so an unchanged selection costs one pass over the list instead of
+    /// building a tree of it every frame.
+    pub fn picked_set(&mut self, id: u64, faces: &[u32]) -> PickedSet {
+        let pass = self.settle_pass;
+        match self.picked_sets.get_mut(&id) {
+            Some(memo) if memo.from == faces => {
+                memo.pass = pass;
+                memo.set.clone()
+            }
+            _ => {
+                let set: PickedSet = Arc::new(faces.iter().copied().collect());
+                self.picked_sets.insert(
+                    id,
+                    PickedMemo {
+                        from: faces.to_vec(),
+                        set: set.clone(),
+                        pass,
+                    },
+                );
+                set
+            }
         }
     }
     /// Whether an item still waits to be rebuilt at its new place (draw
@@ -3978,13 +4075,7 @@ impl Resident {
     /// (tests compare it with a fresh build).
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
-    pub fn cached(
-        &self,
-        id: u64,
-    ) -> Option<(
-        Arc<ItemGeometry>,
-        Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    )> {
+    pub fn cached(&self, id: u64) -> Option<(Arc<ItemGeometry>, Option<Picked>)> {
         self.items
             .get(&id)
             .map(|e| (e.geometry.clone(), e.key.selected.clone()))
@@ -3997,8 +4088,67 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
-    /// Forget items no longer drawn.
+    /// The scene's items the drawing view doesn't show (an eye turned
+    /// off, Show Meshes off in this view) whose geometry here is still
+    /// theirs (`drawn_triangles`), none while `room` is false: `retain`
+    /// keeps them, and the graphics card their buffers
+    /// (gpu.rs `park`), so showing one again draws at once. Building a
+    /// mesh of tens of millions of triangles again took half a minute
+    /// (a tester's scene, 2026-12-04), and two views of which one hid
+    /// the meshes built every item again each frame.
+    pub fn park<'a>(
+        &mut self,
+        items: impl Iterator<Item = &'a Item>,
+        shown: &BTreeSet<u64>,
+        room: bool,
+    ) -> &BTreeSet<u64> {
+        let mut parked = std::mem::take(&mut self.parked);
+        parked.clear();
+        if room {
+            parked.extend(
+                items
+                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .map(|i| i.id),
+            );
+        }
+        self.parked = parked;
+        &self.parked
+    }
+
+    /// Whether anything is parked (`park`).
+    pub fn any_parked(&self) -> bool {
+        !self.parked.is_empty()
+    }
+
+    /// The parked items (`park`).
+    pub fn parked_items(&self) -> impl Iterator<Item = u64> + '_ {
+        self.parked.iter().copied()
+    }
+
+    /// Whether `item` is kept built though no view draws it (`park`).
+    pub fn parked(&self, item: u64) -> bool {
+        self.parked.contains(&item)
+    }
+
+    /// Forget items no longer drawn, but for the parked ones (`park`).
     pub fn retain(&mut self, live: &BTreeSet<u64>) {
+        if !self.parked.is_empty() {
+            let parked = std::mem::take(&mut self.parked);
+            let users = &mut self.pool_users;
+            self.items.retain(|id, e| {
+                let kept = live.contains(id) || parked.contains(id);
+                if !kept {
+                    leave(users, e.pool);
+                }
+                kept
+            });
+            self.listed
+                .retain(|id| live.contains(id) || parked.contains(id));
+            self.dots.retain(|id, _| live.contains(id));
+            self.seams.retain(|id, _| live.contains(id));
+            self.parked = parked;
+            return;
+        }
         // Nothing to forget (every frame of a steady scene): no tree lookups.
         let kept = |len: usize| len <= live.len();
         if kept(self.items.len())
@@ -4331,7 +4481,7 @@ struct Source<'a> {
     /// A patch's cage polygon normals, each computed once (a smooth-shaded
     /// corner reads every polygon around its point).
     face_memo: std::cell::RefCell<operandi_core::fxhash::FxHashMap<usize, DVec3>>,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     /// Subdivision polygons drawn as patches: they write no fill or plain
     /// wire, only their look (`patch_looks`) and, as a highlight, their
@@ -4625,7 +4775,7 @@ impl<'a> Source<'a> {
     fn patched(
         item: &'a Item,
         matrix: DMat4,
-        selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: &'a Option<Picked>,
         smooth: Option<&'a crate::subdivision_view::Evaluated>,
         patches: Option<&'a operandi_core::subdivision::patches::PatchNet>,
         smoothing: &'a SmoothingSettings,
@@ -5365,11 +5515,11 @@ impl<'a> Source<'a> {
 /// keys (see `Resident::item`). `None` when it can't be told cheaply (the
 /// whole item's selection toggled); the caller rebuilds instead.
 fn selection_changes(
-    old: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    new: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    old: &Option<Picked>,
+    new: &Option<Picked>,
     faces: usize,
 ) -> Option<Vec<usize>> {
-    let empty = (false, BTreeSet::new(), BTreeSet::new());
+    let empty: Picked = Default::default();
     let (a, b) = (
         old.as_ref().unwrap_or(&empty),
         new.as_ref().unwrap_or(&empty),
@@ -5378,9 +5528,7 @@ fn selection_changes(
         return (a == b).then(Vec::new);
     }
     // A polygon's color depends on whether it is selected and mirrored.
-    let state = |s: &(bool, BTreeSet<u32>, BTreeSet<u32>), f: u32| {
-        (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f))
-    };
+    let state = |s: &Picked, f: u32| (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f));
     let mut changed: Vec<usize> =
         a.1.symmetric_difference(&b.1)
             .chain(a.2.symmetric_difference(&b.2))
@@ -5532,7 +5680,7 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
 fn build(
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
@@ -5675,7 +5823,7 @@ fn build_in_parallel(
     out: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
@@ -5853,7 +6001,7 @@ fn patch(
     geometry: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
@@ -5990,7 +6138,7 @@ const PARALLEL_PATCH: usize = 8192;
 struct PatchInputs<'a> {
     item: &'a Item,
     matrix: DMat4,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     smoothing: &'a SmoothingSettings,
     materials: &'a MaterialLooks,
@@ -6342,13 +6490,37 @@ mod tests {
     fn every_mesh_nobody_edits_takes_the_light_wire() {
         // Every mesh big enough for a buffer of its own, however roomy
         // the card...
-        assert!(per_stroke_when(50_000, false));
-        assert!(per_stroke_when(LIGHT_WIRE_POLYGONS, false));
-        assert!(!per_stroke_when(LIGHT_WIRE_POLYGONS - 1, false));
+        let always = PER_STROKE_ALWAYS_POLYGONS;
+        assert!(per_stroke_when(50_000, false, always));
+        assert!(per_stroke_when(LIGHT_WIRE_POLYGONS, false, always));
+        assert!(!per_stroke_when(LIGHT_WIRE_POLYGONS - 1, false, always));
         // ...but never one being edited, whose edits patch six corners,
-        assert!(!per_stroke_when(50_000, true));
+        assert!(!per_stroke_when(50_000, true, always));
         // until it is too heavy for those either way.
-        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true));
+        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, always));
+    }
+
+    /// Review B7: on a 12 GB card a 13.1-million-polygon mesh being edited
+    /// keeps the light wire (six corners would be 4.7 GB of it); a roomy
+    /// card changes nothing, and a budget that wobbles moves nothing.
+    #[test]
+    fn an_edited_mesh_too_big_for_the_card_takes_the_light_wire() {
+        const GB: u64 = 1 << 30;
+        let bike_part = 13_100_000;
+        let mut resident = Resident::default();
+        assert_eq!(resident.wire_limit(), PER_STROKE_ALWAYS_POLYGONS);
+        assert!(!per_stroke_when(bike_part, true, resident.wire_limit()));
+        resident.set_card_budget(12 * GB);
+        let on_12 = resident.wire_limit();
+        assert!(per_stroke_when(bike_part, true, on_12));
+        assert!(!per_stroke_when(5_000_000, true, on_12));
+        // A tenth less budget: the limit stays where it was.
+        resident.set_card_budget(11 * GB);
+        assert_eq!(resident.wire_limit(), on_12);
+        resident.set_card_budget(6 * GB);
+        assert!(resident.wire_limit() < on_12);
+        resident.set_card_budget(48 * GB);
+        assert_eq!(resident.wire_limit(), PER_STROKE_ALWAYS_POLYGONS);
     }
     use eframe::egui::{pos2, vec2};
 
@@ -6635,6 +6807,35 @@ mod tests {
         resident.release(|_, _| true, &active, u64::MAX);
         assert_eq!(resident.releases(), 3);
         assert!(!resident.lists_held());
+    }
+
+    /// An item no view shows keeps its geometry while there is room, so
+    /// showing it again builds nothing; with no room it goes as before.
+    #[test]
+    fn a_hidden_item_stays_built_while_there_is_room() {
+        let item = box_and_moved().0;
+        let scene = [item.clone()];
+        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let mut resident = Resident::default();
+        drawn(&mut resident, &item);
+        // Shown: nothing is parked.
+        assert!(resident.park(scene.iter(), &shown, true).is_empty());
+        // Its eye goes off: parked, and `retain` keeps it.
+        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        resident.retain(&nobody);
+        assert!(resident.holds(item.id) && resident.parked(item.id));
+        // Shown again: the same geometry, nothing built.
+        resident.park(scene.iter(), &shown, true);
+        resident.retain(&shown);
+        drawn(&mut resident, &item);
+        assert_eq!(resident.builds(), 1);
+        // Its mesh changed while hidden: not its geometry any more.
+        let moved = box_and_moved().1;
+        assert!(resident.park([moved].iter(), &nobody, true).is_empty());
+        // No room: it goes.
+        assert!(resident.park(scene.iter(), &nobody, false).is_empty());
+        resident.retain(&nobody);
+        assert!(!resident.holds(item.id));
     }
 
     #[test]
@@ -6949,6 +7150,28 @@ mod tests {
         let mut out = ItemGeometry::default();
         rollover(&scene.items[0], DMat4::IDENTITY, 0, None, &mut out);
         assert!(!out.fill.is_empty() && out.fill.iter().all(|v| v.map.a() == 0));
+    }
+
+    /// An unchanged polygon selection hands the viewport the same set each
+    /// frame (so the geometry key compares by pointer); a changed one gets
+    /// a new set, and a selection nobody draws any more is forgotten.
+    #[test]
+    fn an_unchanged_polygon_selection_shares_its_set() {
+        let mut resident = Resident::default();
+        resident.begin_frame(1);
+        let first = resident.picked_set(7, &[3, 1, 2]);
+        assert_eq!(*first, BTreeSet::from([1, 2, 3]));
+        resident.begin_frame(2);
+        let again = resident.picked_set(7, &[3, 1, 2]);
+        assert!(Arc::ptr_eq(&first, &again));
+        resident.begin_frame(3);
+        let grown = resident.picked_set(7, &[3, 1, 2, 5]);
+        assert!(!Arc::ptr_eq(&first, &grown));
+        assert_eq!(grown.len(), 4);
+        // Two frames without a request: gone.
+        resident.begin_frame(4);
+        resident.begin_frame(5);
+        assert!(resident.picked_sets.is_empty());
     }
 
     /// Selection Fill Opacity mixes the selection fill with the polygon's

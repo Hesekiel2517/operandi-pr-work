@@ -19,7 +19,30 @@ const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = STATIC_MESH_VERSION;
+const CURRENT_VERSION: u32 = TIGHT_CONVERT_VERSION;
+/// Version 92: Tight Conversion on Mesh Stack selection rows
+/// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
+/// field; a scene with no tight row keeps its older number.
+const TIGHT_CONVERT_VERSION: u32 = 92;
+fn has_v92_tight_convert(scene: &Scene) -> bool {
+    use crate::meshop_selection::SelKind;
+    let op_rows = scene
+        .items
+        .iter()
+        .flat_map(|i| &i.mesh_stack)
+        .flat_map(|s| &s.ops)
+        .flat_map(|o| &o.selection);
+    let group_rows = scene
+        .selection_items
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten();
+    op_rows.chain(group_rows).any(|l| l.tight)
+}
 /// Version 91: Static Mesh items (`ItemCommon::static_mesh`,
 /// static_mesh.rs, HS-14). A v90 build would refuse the unknown field; a
 /// scene with none keeps its older number.
@@ -871,7 +894,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v91_static_mesh(scene) {
+    if has_v92_tight_convert(scene) {
+        TIGHT_CONVERT_VERSION
+    } else if has_v91_static_mesh(scene) {
         STATIC_MESH_VERSION
     } else if has_v90_locator_shapes(scene) {
         LOCATOR_SHAPE_VERSION
@@ -1414,6 +1439,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < TIGHT_CONVERT_VERSION && has_v92_tight_convert(&doc.scene) {
+        return Err("Tight Conversion on selection rows requires native version 92".into());
     }
     if doc.version < STATIC_MESH_VERSION && has_v91_static_mesh(&doc.scene) {
         return Err("Static Mesh items require native version 91".into());

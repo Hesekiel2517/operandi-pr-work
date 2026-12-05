@@ -139,6 +139,9 @@ fn row_summary(link: &SelLink) -> String {
     if let Some(from) = link.convert {
         out.push_str(&format!(", from {}", from.plural()));
     }
+    if link.tight {
+        out.push_str(", tight");
+    }
     out
 }
 
@@ -659,10 +662,19 @@ pub(crate) fn row_settings(ui: &mut egui::Ui, s: &mut SelOp) {
             &mut s.convert,
             &None,
             &kinds,
-            "Pick in another kind, then convert to this operation's: an edge counts when one \
-             of its polygons is picked, a polygon when one of its edges is, a point when it is \
-             on a picked polygon or edge. Points convert to the edges and polygons they fully \
-             cover",
+            "Pick in another kind, then convert to this operation's (MSS-110): going down, \
+             every edge or point of a picked polygon and both ends of a picked edge count; \
+             going up, only edges and polygons whose points or edges are all picked",
+        );
+        // GitHub #502 (MSS-111, Operandi's own, Jason 2026-12-05).
+        rows::check_d(
+            ui,
+            "Tight Conversion",
+            &mut s.tight,
+            false,
+            "When this row's polygons become edges or points, keep only what is inside them: \
+             edges two picked polygons share and points with such edges all round, not the \
+             outline",
         );
     });
 }

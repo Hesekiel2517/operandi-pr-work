@@ -647,6 +647,8 @@ mod meshop_text;
 mod meshop_thicken;
 #[path = "meshop_tidy_selops.rs"]
 mod meshop_tidy_selops;
+#[path = "meshop_tight_convert.rs"]
+mod meshop_tight_convert;
 #[path = "meshop_tool_pipe_batch6.rs"]
 mod meshop_tool_pipe_batch6;
 #[path = "meshop_uv_batch4.rs"]
@@ -734,6 +736,8 @@ mod path_from_curve;
 mod path_slice_cases;
 #[path = "path_slice_tools.rs"]
 mod path_slice_tools;
+#[path = "path_stretch.rs"]
+mod path_stretch;
 #[path = "path_tools.rs"]
 mod path_tools;
 #[path = "pen_clean_spec.rs"]
@@ -1025,6 +1029,8 @@ mod teapot_spec;
 #[cfg(operandi_specs)]
 #[path = "tool_activation_live.rs"]
 mod tool_activation_live;
+#[path = "tool_apply_once.rs"]
+mod tool_apply_once;
 #[path = "tool_card.rs"]
 mod tool_card;
 #[path = "tool_list.rs"]

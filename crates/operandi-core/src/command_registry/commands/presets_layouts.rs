@@ -399,7 +399,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Scoped input map part D (IM-38, UIC-160): keys from scripts and the
     // test bridge. They change the global map and save it, like the
     // Input Map's Save.
-    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live. A clash with another key warns and keeps both (IM-35). Saves the input map.")
+    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live; activeTool: a tool's name (e.g. Bevel) makes it work only while that tool is active, and win there (IM-04). A clash with another key warns and keeps both (IM-35). Saves the input map.")
         .operandi()
         .args(&[
             arg("key", TEXT, N),
@@ -407,6 +407,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("panel", ArgType::Choice(&["anywhere", "view", "itemsList"]), N, Some("anywhere")),
             opt("modes", TEXT, N, None),
             opt("tool", ArgType::Choice(&["any", "idle", "live"]), N, Some("any")),
+            opt("activeTool", TEXT, N, None),
         ])
         .example("operandi.key.bind key:Ctrl+Alt+K command:{Add Locator} panel:itemsList")
         .ui().side_effect(),
@@ -420,6 +421,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("key", TEXT, N)])
         .example("operandi.key.query key:L")
         .ui().quiet(),
+    // G12 / IM-10: one key, a command by mode and selection count
+    // (conditional_commands.rs).
+    script("operandi.key.conditional", Preferences, "Runs the conditional command name:: the first of its cases whose selection modes and selected count match runs its command line. Conditional commands are made in the Input Map (Conditional Commands); bind a key to this line.")
+        .operandi()
+        .args(&[arg("name", TEXT, N)])
+        .example("operandi.key.conditional name:{Flip or Frame}")
+        .ui(),
+    // G9 / IM-42: key map files (input_map_files.rs).
+    script("operandi.key.exportMap", Preferences, "Writes the keys you changed from the factory map to filename: (a key map file to share or keep). With the Input Map open, writes what it is editing. Without filename:, asks where.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.exportMap {~/My Keys.json}")
+        .ui().side_effect(),
+    script("operandi.key.importMap", Preferences, "Lays the key map file filename: over your keys: its keys win where they clash with yours. With the Input Map open, changes what it is editing (Save Input Map keeps it); otherwise saves at once. Without filename:, asks for the file.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.importMap {~/My Keys.json}")
+        .ui().side_effect(),
     script("operandi.select.polygonTagType", Selection, "Sets the polygon tag type Materials mode selects by: material, part, smoothingGroup or selectionSet.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["material", "part", "smoothingGroup", "selectionSet"]), N)])

@@ -601,9 +601,13 @@ impl MemoryWatch {
     /// Near the budget (the Bounding Box Threshold then boxes items while
     /// the view is navigated).
     pub fn pressed(&self) -> bool {
-        self.last
-            .is_some_and(|s| s.budget > 0 && s.used as f64 > LOW * s.budget as f64)
+        self.last.is_some_and(over_low)
     }
+}
+
+/// Whether a reading is past the low mark of its budget.
+fn over_low(s: Sample) -> bool {
+    s.budget > 0 && s.used as f64 > LOW * s.budget as f64
 }
 
 /// The card's memory use and budget, where the platform says.
@@ -811,12 +815,22 @@ impl Operandi {
                 .map_or(sample.budget, |most| sample.budget.min(most)),
             ..sample
         };
+        self.resident_cache.set_card_budget(sample.budget);
+        // Geometry kept for items no view shows (gpu_scene.rs `park`) is
+        // the first to go: near the budget the views let it go with their
+        // next frame (`pressed`), and nothing is planned on a reading that
+        // still counts it.
+        if self.resident_cache.any_parked() && over_low(sample) {
+            self.gpu_memory.last = Some(sample);
+            return;
+        }
         let items = self.item_triangles();
         let keep = self
             .editor
             .scene
             .ready_to_edit_meshes()
             .into_iter()
+            .chain(self.resident_cache.parked_items())
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
@@ -850,10 +864,9 @@ impl Operandi {
         let scene = shown.as_ref().unwrap_or(&self.editor.scene);
         let hidden = scene.display_hidden();
         let shown = || {
-            scene
-                .items
-                .iter()
-                .filter(|i| i.visible && !hidden.contains(&i.id))
+            scene.items.iter().filter(|i| {
+                (i.visible && !hidden.contains(&i.id)) || self.resident_cache.parked(i.id)
+            })
         };
         // This view's meshes not being edited draw see-through, from stored
         // surfaces (gpu.rs `needs_stored_fill`): the cache knows it only

@@ -597,6 +597,17 @@ fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         )
         .tip("On: the plane cuts everything it meets. Off: only polygons along the drawn line"),
     )
+    // TPN-10: before the first drag, Apply cuts once along Start→End (the
+    // last cut's line) and the tool stays ready; greyed once a cut is
+    // being edited (TPN-04, UIC-117).
+    .buttons(vec![
+        tf::Button::command("Apply", Command::Apply)
+            .tip("Cut once along the Start to End line; the tool stays ready")
+            .enabled_if(
+                o.cuts.is_empty(),
+                "Apply works before the first cut; values now move this cut live",
+            ),
+    ])
     .note("Drag a line to cut. Drag its ends or the line to move it; Shift+drag starts another cut; middle-click repeats it there.");
 }
 
