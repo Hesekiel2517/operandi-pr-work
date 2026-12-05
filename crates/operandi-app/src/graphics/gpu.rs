@@ -3313,11 +3313,14 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
             }
-            if let Some(strokes) = &b.highlight_strokes {
+            if let Some(strokes) = b.highlight_strokes.as_ref().filter(|s| xray_shows(s.count)) {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 self.draw_highlight_strokes(pass, strokes, WireKind::Xray, &self.xray_edges);
             }
             if b.whole && b.per_stroke {
+                if !xray_shows(b.edge_count) {
+                    continue;
+                }
                 pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
                 self.draw_wire_of(pass, b, None, WireKind::Xray, &self.xray_edges);
             } else if b.whole {
@@ -3917,6 +3920,19 @@ fn shadow_clear_pipeline(
         cache: None,
     });
     (table_layout, pipeline)
+}
+/// The most strokes a selection kept one record per stroke shows through
+/// surfaces (selection x-ray). Past it the hidden strokes are several to
+/// a pixel, a flat tint and no longer lines, and blending every one of
+/// them where a surface hides it is most of the frame: 28.8 million took
+/// 320 ms of a 494 ms frame on an M1 Max (a tester's 13.1-million-polygon
+/// part with every polygon selected, 2026-12-05). The selection still
+/// draws where it is in sight.
+const XRAY_STROKES_MOST: u32 = 4_000_000;
+/// Whether a selection of `strokes` strokes shows through surfaces
+/// (`XRAY_STROKES_MOST`).
+fn xray_shows(strokes: u32) -> bool {
+    strokes <= XRAY_STROKES_MOST
 }
 /// A highlight kept one record per stroke on the card: drawn from a point
 /// table where the device can (wire_pull.rs, 12 bytes a stroke), else as
@@ -5844,6 +5860,14 @@ struct SlimPipelines {
 
 #[cfg(test)]
 mod tests {
+    /// A huge selection's hidden strokes aren't drawn through surfaces
+    /// (`XRAY_STROKES_MOST`); an ordinary one's are.
+    #[test]
+    fn a_huge_selection_draws_no_xray_strokes() {
+        assert!(super::xray_shows(0) && super::xray_shows(super::XRAY_STROKES_MOST));
+        assert!(!super::xray_shows(super::XRAY_STROKES_MOST + 1));
+    }
+
     /// A whole selected item's fill strength (Selection Fill Opacity)
     /// reaches the shader as `place.sel.w`.
     #[test]
