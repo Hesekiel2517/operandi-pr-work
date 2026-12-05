@@ -59,6 +59,8 @@ pub(crate) mod splat_cache;
 #[cfg(test)]
 pub(crate) mod splat_draw_tests;
 pub(crate) mod splat_gpu;
+#[cfg(test)]
+pub(crate) mod static_mesh_view_tests;
 pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]

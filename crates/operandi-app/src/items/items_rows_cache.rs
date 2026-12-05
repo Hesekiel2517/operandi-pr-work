@@ -124,7 +124,7 @@ fn item_fingerprint(scene: &operandi_core::Scene, item: &operandi_core::Item, h:
     (
         item.is_locked(),
         item.is_mesh(),
-        item.mesh.vertices.is_empty(),
+        item.mesh.point_count() == 0,
     )
         .hash(h);
     // Kinds: the icon, glyph, "empty" style and the filter's type ticks.

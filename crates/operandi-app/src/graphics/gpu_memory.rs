@@ -899,13 +899,13 @@ impl Operandi {
         // and a big mesh's lists (gpu_scene.rs `OWN_SPACE_POLYGONS`).
         let mut sharers: operandi_core::fxhash::FxHashMap<usize, u64> = Default::default();
         for i in shown() {
-            if lean || i.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
-                *sharers.entry(i.mesh.shared().addr()).or_default() += 1;
+            if lean || i.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
+                *sharers.entry(i.mesh.cache_id()).or_default() += 1;
             }
         }
         shown()
             .map(|i| {
-                let sharers = sharers.get(&i.mesh.shared().addr()).copied().unwrap_or(1);
+                let sharers = sharers.get(&i.mesh.cache_id()).copied().unwrap_or(1);
                 let edited = self.subdivision_cache.edited(i.id);
                 let (triangles, built) = self.resident_cache.weight(i, lean, edited, sharers);
                 (i.id, triangles, built)

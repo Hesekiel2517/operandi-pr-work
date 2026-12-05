@@ -330,6 +330,14 @@ fn perf_big_scene() {
     a.camera.view = crate::camera::View::Perspective;
     b.frame(&mut a, vec![]);
     println!("PERF {name}/rss_before_mb {:.0}", rss_mb());
+    // OPERANDI_PERF_STATIC: an OBJ imports as Static Mesh items, kept
+    // packed (static_mesh.rs, HS-11).
+    if std::env::var_os("OPERANDI_PERF_STATIC").is_some() {
+        operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
+            obj_static_mesh: true,
+            ..operandi_core::interchange::io_options()
+        });
+    }
 
     let t = Instant::now();
     import(&mut a, &path);
@@ -450,6 +458,13 @@ fn perf_big_scene() {
     let second = b.frame(&mut a, vec![]);
     println!("PERF {name}/second_frame_ms {second:.0}");
     println!("PERF {name}/rss_after_first_frame_mb {:.0}", rss_mb());
+    let items = &a.editor.scene.items;
+    println!(
+        "PERF {name}/after_first_frame footprint_mb={:.0} static_items={} packed={}",
+        footprint_mb(),
+        items.iter().filter(|i| i.is_static_mesh()).count(),
+        items.iter().filter(|i| i.mesh.is_packed()).count(),
+    );
     println!(
         "PERF {name}/memory_watch stand_ins={} last={:?}",
         a.gpu_memory.stand_ins.len(),

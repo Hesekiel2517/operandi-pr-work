@@ -530,7 +530,7 @@ impl crate::Operandi {
             let mut kinds = std::collections::BTreeSet::new();
             for i in scene.items.iter().filter(|i| scene.shows(i)) {
                 let summary = i.mesh.face_summary();
-                if summary.smooth < i.mesh.faces.len() {
+                if summary.smooth < i.mesh.polygon_count() {
                     kinds.insert(false);
                 }
                 if summary.smooth > 0 {

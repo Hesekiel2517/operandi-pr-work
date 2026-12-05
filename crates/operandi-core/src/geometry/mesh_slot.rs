@@ -23,7 +23,7 @@
 //! form is packed too (`Clone`), so an undo checkpoint never keeps an open
 //! copy of one alive. The idle packer for editable meshes is stage 3.
 use crate::packed_mesh::{MeshRead, PackedMesh, worth_packing};
-use crate::{Mesh, Result, Shared};
+use crate::{FaceSummary, Mesh, Result, Shared};
 use glam::DVec3;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -79,6 +79,7 @@ struct Facts {
     valid: Result<()>,
     reach: f64,
     bounds: Option<(DVec3, DVec3)>,
+    summary: Arc<FaceSummary>,
 }
 
 impl Facts {
@@ -87,6 +88,7 @@ impl Facts {
             valid: mesh.validate(),
             reach: mesh.reach(),
             bounds: mesh.bounds(),
+            summary: mesh.face_summary(),
         })
     }
 }
@@ -239,6 +241,39 @@ impl MeshSlot {
         match self.facts() {
             Some(facts) => facts.bounds,
             None => self.shared().bounds(),
+        }
+    }
+
+    /// `Mesh::face_summary`, without opening a packed slot.
+    pub fn face_summary(&self) -> Arc<FaceSummary> {
+        match self.facts() {
+            Some(facts) => facts.summary.clone(),
+            None => self.shared().face_summary(),
+        }
+    }
+
+    /// The number of points, without opening a packed slot.
+    pub fn point_count(&self) -> usize {
+        self.read().as_read().point_count()
+    }
+
+    /// The number of polygons, without opening a packed slot.
+    pub fn polygon_count(&self) -> usize {
+        self.read().as_read().polygon_count()
+    }
+
+    /// What caches that share work between items showing the same mesh
+    /// key it by, without opening a packed slot: the open allocation's
+    /// address (`Shared::addr`) for a slot with no packed form, and for
+    /// one with a packed form a number made from its stamp, which every
+    /// copy of the slot keeps and any change replaces. The two kinds never
+    /// meet: stamps count up from 1, and the stamp-made numbers count down
+    /// from the top of the address range, where no allocation lives.
+    pub fn cache_id(&self) -> usize {
+        if self.packed.is_some() {
+            usize::MAX - self.stamp as usize
+        } else {
+            self.shared().addr()
         }
     }
 
