@@ -98,6 +98,10 @@ pub(super) fn too_small(camera: &[f32; 24], lo: DVec3, hi: DVec3, matrix: glam::
 thread_local! {
     /// Items left undrawn for being out of view, on this thread (tests).
     static LEFT_OUT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Items left undrawn for being too small (O9), on this thread
+    /// (tests). Kept apart from `LEFT_OUT`: an item can be both, and a
+    /// test of one must not count the other.
+    static TINY_LEFT_OUT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 /// Counts an item left undrawn for being out of view (tests read it).
 pub(super) fn count_left_out() {
@@ -109,6 +113,17 @@ pub(super) fn count_left_out() {
 #[cfg(test)]
 pub(crate) fn left_out() -> u64 {
     LEFT_OUT.with(std::cell::Cell::get)
+}
+/// Counts an item left undrawn for being too small (tests read it).
+pub(super) fn count_tiny_left_out() {
+    #[cfg(test)]
+    TINY_LEFT_OUT.with(|n| n.set(n.get() + 1));
+}
+/// How many times this thread's frames left an item undrawn for being
+/// too small (`too_small`).
+#[cfg(test)]
+pub(crate) fn tiny_left_out() -> u64 {
+    TINY_LEFT_OUT.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]

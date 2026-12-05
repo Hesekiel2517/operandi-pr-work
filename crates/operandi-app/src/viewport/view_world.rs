@@ -599,7 +599,7 @@ impl WorldFrame<'_> {
                 .bounds()
                 .is_some_and(|(lo, hi)| out_of_view::too_small(&draw.camera, lo, hi, matrix));
         if tiny {
-            out_of_view::count_left_out();
+            out_of_view::count_tiny_left_out();
         }
         tiny
     }
