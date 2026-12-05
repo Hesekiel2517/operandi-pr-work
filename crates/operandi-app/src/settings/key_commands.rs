@@ -64,6 +64,17 @@ fn bind_args(args: &[Option<String>]) -> Result<Binding, String> {
         "live" => ToolState::Live,
         _ => ToolState::Any,
     };
+    // G11 / IM-04: a key for one tool (it implies tool:live).
+    if let Some(name) = args[5].as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        let Some(tool) = operandi_core::Tool::ALL
+            .iter()
+            .find(|t| t.label().eq_ignore_ascii_case(name))
+        else {
+            return Err(format!("{name} isn't a tool"));
+        };
+        form.tool = ToolState::Live;
+        form.active_tool = Some(tool.label().to_owned());
+    }
     let key = form.binding();
     if key.scope.when.0 == 0 {
         return Err(format!("{command} doesn't work in those modes"));
@@ -105,7 +116,7 @@ impl Operandi {
                 };
                 match name {
                     "operandi.key.bind" => {
-                        let b = bind(&["key", "command", "panel", "modes", "tool"])?;
+                        let b = bind(&["key", "command", "panel", "modes", "tool", "activeTool"])?;
                         self.bind_key(bind_args(&b)?)
                     }
                     "operandi.key.unbind" => {
