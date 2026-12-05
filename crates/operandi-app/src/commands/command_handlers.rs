@@ -232,6 +232,15 @@ fn answers(r: &mut Commands) {
             .unwrap_or_else(|e| panic!("{e}"));
         }
     }
+    selection_answers(r);
+    deform_answers(r);
+    toggle_answers(r);
+    polygon_answers(r);
+    uv_answers(r);
+}
+
+/// The selection commands' and Selection Sets rows' answers.
+fn selection_answers(r: &mut Commands) {
     // The Select tab's selection commands wait for the active tool to
     // drop, like the old tab's rows (layouts stage 3 batch 2).
     // The Select menu's operations, the Edit menu's Lock and the View
@@ -277,6 +286,10 @@ fn answers(r: &mut Commands) {
     for (name, state) in sets {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The Deform tab's presets and the Align tools' answers.
+fn deform_answers(r: &mut Commands) {
     // The Deform tab's tool presets light while they are the open preset
     // (layouts stage 3 batch 3; the old rows read the preset themselves).
     for id in DEFORM_PRESETS {
@@ -327,6 +340,10 @@ fn answers(r: &mut Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The answers of toggles and modes that light while they are on.
+fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
     let toggles: [(&str, StateHandler); 6] = [
@@ -393,6 +410,11 @@ fn answers(r: &mut Commands) {
         CommandState::lit(a.editor.rig_compensation)
     })
     .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The Polygon and Vertex tabs' sessions and dialogs, the other tabs'
+/// answers and the placeholders.
+fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
     let lit: [(&str, StateHandler); 9] = [
@@ -457,6 +479,10 @@ fn answers(r: &mut Commands) {
         title: None,
     })
     .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The UV island buttons' and UV operations' answers.
+fn uv_answers(r: &mut Commands) {
     // The UV island buttons wait for the active tool to drop.
     r.answer("operandi.uv.preset", |a, _| {
         CommandState::unless(crate::unavailable::unless(
