@@ -63,6 +63,75 @@ fn dt12_edge_bevel_up_drives_mitering() {
     assert!(close(p.edge_bevel.support, want), "up/down kept");
 }
 
+/// DT-17 (measured): Smooth Shift and Thicken drive one value, Shift,
+/// sideways at the bevel rate; up/down drives nothing, and a drag that
+/// starts upward stays locked to it.
+#[test]
+fn dt17_smooth_shift_and_thicken_drive_shift_sideways_only() {
+    for tool in [Tool::SmoothShift, Tool::Thicken] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.activate(tool);
+        let corner = rig.corner();
+        drag_with(&mut rig, corner, vec2(100., -30.), Modifiers::NONE);
+        let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+        let got = rig.params().smooth_shift.offset;
+        assert!(
+            close(got, want),
+            "{tool:?}: {got} vs {want}: {}",
+            rig.a.status
+        );
+
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.activate(tool);
+        let before = rig.params().smooth_shift;
+        let corner = rig.corner();
+        drag_with(&mut rig, corner, vec2(20., -100.), Modifiers::NONE);
+        assert_eq!(rig.params().smooth_shift, before, "{tool:?}: upward first");
+    }
+}
+
+/// DT-17 (measured): Edge and Vertex Extrude lock to the drag's first
+/// direction (sideways Inset, up Shift) at the bevel rate.
+#[test]
+fn dt17_edge_and_vertex_extrude_lock_to_the_first_direction() {
+    for (mode, tool) in [
+        (Mode::Edge, Tool::EdgeExtrude),
+        (Mode::Vertex, Tool::VertexExtrude),
+    ] {
+        let mut rig = Rig::new(mode);
+        rig.activate(tool);
+        let corner = rig.corner();
+        drag_with(&mut rig, corner, vec2(100., -30.), Modifiers::NONE);
+        let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+        let p = rig.params();
+        assert!(close(p.inset, want), "{tool:?}: {} vs {want}", p.inset);
+        assert_eq!(p.shift, 0., "{tool:?}");
+
+        let mut rig = Rig::new(mode);
+        rig.activate(tool);
+        let corner = rig.corner();
+        drag_with(&mut rig, corner, vec2(30., -100.), Modifiers::NONE);
+        let p = rig.params();
+        assert!(close(p.shift, want), "{tool:?}: {} vs {want}", p.shift);
+        assert_eq!(p.inset, 0., "{tool:?}");
+    }
+}
+
+/// DT-18 (measured): the Inset tool's drag right insets more, left goes
+/// negative, at the bevel rate.
+#[test]
+fn dt18_inset_drag_right_insets_more() {
+    for dx in [100., -100.] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.activate(Tool::Inset);
+        let corner = rig.corner();
+        rig.drag(corner, vec2(dx, 0.));
+        let want = BEVEL_HAUL_RATE * dx as f64 * per_px(&rig);
+        let got = rig.params().inset;
+        assert!(close(got, want), "{dx}: {got} vs {want}: {}", rig.a.status);
+    }
+}
+
 /// DT-09 (measured): Ctrl + drag off the handles is ten times finer, and
 /// the first direction still wins.
 #[test]
@@ -214,12 +283,11 @@ fn dt13_cube_right_drag_off_the_shape_sets_every_count() {
     assert_eq!(rig.params().segments, after, "vertical does nothing");
 }
 
-/// DT-13 (provisional): starting on the shape, or with nothing drawn,
-/// only X changes, one step per 100 px.
+/// DT-13 / DT-24: starting on the shape, or with nothing drawn, only X
+/// changes, one step per 66.7 px (200 px = 3 steps).
 #[test]
 fn dt13_cube_right_drag_on_the_shape_or_undrawn_is_slow_x_only() {
-    use crate::primitive_input::SLOW_SEGMENT_STEP_PX;
-    let steps = (200. / SLOW_SEGMENT_STEP_PX) as u32;
+    let steps = 3;
     let mut rig = Rig::new(Mode::Polygon);
     drawn_cube(&mut rig);
     let base = rig.params().segments;
@@ -233,6 +301,20 @@ fn dt13_cube_right_drag_on_the_shape_or_undrawn_is_slow_x_only() {
     let corner = rig.corner();
     right_drag(&mut rig, corner, vec2(200., 0.));
     assert_eq!(rig.params().segments, [base[0] + steps, base[1], base[2]]);
+}
+
+/// DT-24 (measured): with nothing drawn, 100 px adds one X segment,
+/// 200 px three and 300 px four (X = 1 + floor(px / 66.7) from 1).
+#[test]
+fn dt24_cube_slow_steps_follow_the_measured_samples() {
+    for (px, added) in [(100., 1), (200., 3), (300., 4)] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.activate(Tool::Box);
+        let base = rig.params().segments;
+        let corner = rig.corner();
+        right_drag(&mut rig, corner, vec2(px, 0.));
+        assert_eq!(rig.params().segments[0], base[0] + added, "{px} px");
+    }
 }
 
 /// The Pen's draft points after a click at `at`.

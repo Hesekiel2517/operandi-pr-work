@@ -225,12 +225,6 @@ pub fn edge_bevel_geometry_weighted(
     edge_bevel_with(mesh, edges, &settings, weights).map(|r| (r.mesh, r.strip_edges))
 }
 
-/// The deepest Depth an Edge Bevel takes, in percent. DT-05 (drag-tool
-/// parity v0.1, measured): the middle drag takes Depth past 100 % (132 %
-/// after 100 px), so a profile can bulge beyond the full round; the top
-/// matches Chamfer's (`chamfer.rs`). Provisional (DT-Q8).
-pub const MAX_DEPTH_PERCENT: f64 = 1000.;
-
 /// Edge Bevel / Edge Chamfer with every option.
 pub fn edge_bevel_with(
     mesh: &Mesh,
@@ -250,10 +244,12 @@ pub fn edge_bevel_with(
     if !width.is_finite()
         || width < 0.
         || !(1..=64).contains(&rows)
-        || !(0. ..=MAX_DEPTH_PERCENT).contains(&depth)
+        // DT-21 (measured): Depth has no limit either way; the bulge grows
+        // in a straight line with it, and a negative one bends inward.
+        || !depth.is_finite()
     {
         return Err(format!(
-            "{what} needs a nonnegative width, 1–64 rows and Depth 0–1000%"
+            "{what} needs a nonnegative width, 1–64 rows and a finite Depth"
         ));
     }
     if settings.options.use_material && settings.options.material.trim().is_empty() {
