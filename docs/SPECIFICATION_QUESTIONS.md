@@ -11004,3 +11004,9 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: the Setup set's **Locator** button (Add Locator, also in the Animation set), a **Match** row (Match, Position, Rotation, Scale: `item.drop action:match…` with no destination) and a **Work Plane** row (Align to Selection, and the new `operandi.workPlane.reset`). Text buttons until the icon studio renders icons for them.
 - **DA-Q-MATCH-BUTTON** The Match buttons are a toolbox form of Drop Action's DA-14..17. With no destination given, the last selected item is the one matched and the items selected before it change; fewer than two selected items is refused with a hint. Which item the reference's own Match commands treat as the target (first or last selected) isn't in a spec. *Provisional.*
 - **WP-RESET-Q1** `operandi.workPlane.reset` has no reference-map name and no default key yet. The key defaults list Home (fit to geometry), Shift+Home (fit to selection) and End (reset) for the work plane; left unbound here because Home/End may already mean something in Operandi's views. *Provisional.*
+
+## LXO channel-set import (spec lxo-channel-sets-2026-12-05, LCS-01..16, branch lxo-channel-sets)
+
+- Built: LCS-01..12 (channel-set groups in file order, header name, CLNK members sorted by position, transform channels onto their owner, repeats, unresolved and unknown channels dropped, empty sets kept, current set from `currentGroups`). Whole-item members (LCS-11) are skipped and counted in the import report (LCS-Q03). Checked against all four Modo-saved fixtures.
+- **LCS-I1** A mesh's `visible` channel (fixture B) has no Operandi channel, so that member is dropped (LCS-07's rule). *Provisional* until item visibility is a channel.
+- Export (LCS-06, LCS-13, LCS-14) isn't built: the LXE export profile doesn't write groups yet.
