@@ -148,7 +148,39 @@ pub fn handle_frame(
         Some(ids) if !ids.is_empty() && !ids.contains(&active) => ids[0],
         _ => active,
     };
-    item_frame(context, scene, primary, placed)
+    let mut frame = item_frame(context, scene, primary, placed)?;
+    // GitHub #506: with one item under the default Action Center the
+    // values go into its channels, so a child moves in its parent's space
+    // (IT-07). Its arrows point along the parent's axes to match;
+    // with World arrows a child of a turned parent slid off the arrow
+    // while dragged.
+    let several = scene.item_transform_targets().is_some();
+    if item_edit(context, scene, placed, several) == ItemEdit::Channels
+        && let Some(parent) = scene.item(primary).and_then(|item| item.parent)
+    {
+        frame.basis = own_axes(scene.world_matrix(parent)?);
+    }
+    Ok(frame)
+}
+
+/// How the items take the tool's values under `context`. (none) writes
+/// straight into the channels (ACR-Q31) while its axes are the World's;
+/// with the work plane set off world its axes are the work plane's
+/// (A-NONE is "as A-AUTO", ACR-Q38), so the items take the values in that
+/// frame.
+fn item_edit(
+    context: ActionContext,
+    scene: &Scene,
+    placed: Option<DVec3>,
+    several: bool,
+) -> ItemEdit {
+    if context != ActionContext::default() || placed.is_some() || scene.workplane_axes().is_some() {
+        ItemEdit::About
+    } else if several {
+        ItemEdit::ChannelsWorldMove
+    } else {
+        ItemEdit::Channels
+    }
 }
 
 impl PivotRequest<'_> {
@@ -156,20 +188,7 @@ impl PivotRequest<'_> {
     /// channels take the values. Empty when every selected item is locked.
     pub fn item_targets(&self) -> Result<Vec<ItemTarget>> {
         let (ids, several) = target_ids(self.scene)?;
-        // (none) writes straight into the channels (ACR-Q31) while its
-        // axes are the World's; with the work plane set off world its
-        // axes are the work plane's (A-NONE is "as A-AUTO", ACR-Q38), so
-        // the items take the values in that frame.
-        let edit = if self.context != ActionContext::default()
-            || self.placed.is_some()
-            || self.scene.workplane_axes().is_some()
-        {
-            ItemEdit::About
-        } else if several {
-            ItemEdit::ChannelsWorldMove
-        } else {
-            ItemEdit::Channels
-        };
+        let edit = item_edit(self.context, self.scene, self.placed, several);
         ids.into_iter()
             .map(|item| {
                 Ok(ItemTarget {

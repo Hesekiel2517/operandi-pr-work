@@ -45,6 +45,7 @@ pub(crate) mod resource_write;
 pub(crate) mod scenes;
 #[cfg(test)]
 pub(crate) mod scenes_tests;
+pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
 pub(crate) mod usd_import_dialog;
