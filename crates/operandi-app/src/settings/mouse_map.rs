@@ -36,9 +36,9 @@ pub enum Button {
 }
 
 impl Button {
-    const ALL: [Self; 3] = [Self::Left, Self::Middle, Self::Right];
+    pub(crate) const ALL: [Self; 3] = [Self::Left, Self::Middle, Self::Right];
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Left => "Left",
             Self::Middle => "Middle",
@@ -46,7 +46,7 @@ impl Button {
         }
     }
 
-    fn of(button: PointerButton) -> Option<Self> {
+    pub(crate) fn of(button: PointerButton) -> Option<Self> {
         match button {
             PointerButton::Primary => Some(Self::Left),
             PointerButton::Middle => Some(Self::Middle),
@@ -55,7 +55,7 @@ impl Button {
         }
     }
 
-    fn pointer(self) -> PointerButton {
+    pub(crate) fn pointer(self) -> PointerButton {
         match self {
             Self::Left => PointerButton::Primary,
             Self::Middle => PointerButton::Middle,

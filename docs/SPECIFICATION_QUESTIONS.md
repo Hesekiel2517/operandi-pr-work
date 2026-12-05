@@ -10980,6 +10980,11 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: Designate Modifier in the Input Map's Modifier Keys section; chords name the held keys first ("D+Shift+W"); matching is exact (plain W doesn't fire while D is held); removing one that keys use warns with the count and waits for Remove Anyway.
 - **IM-Q4** IM-06 doesn't say what a designated key does on its own. Built: nothing (its own keys stop working while it's a modifier, and the status line says how many); keys that name a removed modifier stay but never fire. Escape can't be designated. *Provisional.*
 
+## Mouse actions in the 3D views (input-map spec G8 rest, IM-11, branch view-mouse-actions)
+
+- Built: Preferences > Input > Mouse Actions remaps the 3D views' selection actions (Select, Add, Remove; Lasso, Lasso Add/Remove; Lasso Through, Through Add/Remove) and a live tool's three buttons (Tool: Main / Alternate / Middle). Defaults are today's chords, so nothing changes until a user edits them. A moved press is translated at the view into the factory chord, so every tool follows the map.
+- **IM-Q5** IM-11 names per-panel and per-tool action tables but not how they're picked or how modifiers combine. Built: two tables (no tool live = Selection, exact modifiers; tool live = Tool, the action's modifiers plus any others, which pass through to the tool); navigation chords match first; an action's factory chord does nothing once the action moves (IM-23) unless another action takes it; Cmd presses on a Mac (modelling menu) are never translated; no per-tool tables, no click-vs-drag trigger kinds (IM-13). The UV view, Schematic, Graph Editor and panel controls keep fixed buttons. *Provisional.*
+
 ## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
 
 - Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).
