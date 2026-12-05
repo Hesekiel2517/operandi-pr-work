@@ -228,16 +228,10 @@ fn selection_answers(r: &mut Commands) {
         .map(|(c, _)| c.entry.name)
         .expect("Select Symmetrical is a command");
     r.answer(symmetrical, |a, _| {
-        CommandState::unless(crate::unavailable::first([
-            crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            crate::unavailable::unless(
-                a.editor.symmetry.axis.is_some(),
-                "Turn Symmetry on (X, Y or Z) first",
-            ),
-        ]))
+        CommandState::unless(crate::unavailable::unless(
+            a.editor.symmetry.axis.is_some(),
+            "Turn Symmetry on (X, Y or Z) first",
+        ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
     // The Selection Sets rows (bare lines open their dialogs, CMD-12)
