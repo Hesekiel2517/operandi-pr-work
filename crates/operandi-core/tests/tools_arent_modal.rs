@@ -132,3 +132,102 @@ fn a_mesh_stack_value_changes_with_move_live_in_item_mode() {
     let json = format!("{:?}", stack.ops.last().unwrap().kind);
     assert!(json.contains("Blue"), "{json}");
 }
+
+/// The box with a camera, a spot light, a backdrop and an environment,
+/// Move live on the box in Item mode and dragged one unit along X.
+/// Returns the editor, the ids (camera, light, backdrop, environment) and
+/// the undo length before the drag.
+fn panel_fixture() -> (Editor, [u64; 4], usize) {
+    let mut e = item_fixture();
+    let mesh = e.scene.active().unwrap().id;
+    let made = |e: &mut Editor, c: Command| {
+        e.dispatch(c).unwrap();
+        e.scene.items.last().unwrap().id
+    };
+    let camera = made(&mut e, Command::NewCamera);
+    let light = made(&mut e, Command::NewLight(camera_light::LightKind::Spot));
+    let backdrop = made(&mut e, Command::NewBackdrop);
+    let existing = e.scene.environments().next().map(|i| i.id);
+    let environment = match existing {
+        Some(id) => id,
+        None => made(
+            &mut e,
+            Command::AddItem(item_list::AddItemKind::Environment),
+        ),
+    };
+    e.dispatch(Command::SelectItem(Some(mesh))).unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let start = e.history.undo.len();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    e.dispatch(Command::Preview(p)).unwrap();
+    (e, [camera, light, backdrop, environment], start)
+}
+
+#[test]
+fn properties_panel_edits_run_with_a_dragged_tool_on() {
+    // UIC-307 part 2: the Render, Environment, Camera, Light and Backdrop
+    // panels are no longer greyed while a tool is on. Each of their
+    // commands settles the drag as one step, runs as the next, and Move
+    // stays on, started again from zero.
+    let (base, [camera, light, backdrop, environment], start) = panel_fixture();
+    let mesh = base.scene.selection.item.unwrap();
+    let moved = base.scene.item(mesh).unwrap().transform.clone();
+    let mut render = base.scene.render.clone();
+    render.samples += 7;
+    let commands = [
+        ("render settings", Command::SetRenderSettings(render)),
+        ("render camera", Command::SetRenderCamera(camera)),
+        (
+            "environment",
+            Command::EditEnvironment {
+                item: environment,
+                edit: environment::EnvironmentEdit::Intensity(3.5),
+            },
+        ),
+        (
+            "camera",
+            Command::EditCamera {
+                item: camera,
+                edit: camera_light::CameraEdit::FocalLength(0.085),
+            },
+        ),
+        (
+            "light",
+            Command::EditLight {
+                item: light,
+                edit: camera_light::LightEdit::Dissolve(0.25),
+            },
+        ),
+        (
+            "backdrop",
+            Command::EditBackdrop {
+                item: backdrop,
+                edit: backdrop::BackdropEdit::Flip(true),
+            },
+        ),
+    ];
+    for (name, command) in commands {
+        let mut e = base.clone();
+        let before = e.scene.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}"
+        );
+        assert_eq!(e.history.undo.len(), start + 2, "{name}");
+        assert_eq!(e.scene.item(mesh).unwrap().transform, moved, "{name}");
+        let edited = e.scene.clone();
+        assert!(edited != before, "{name} changed nothing");
+        // Undo takes back the panel edit only; the box stays moved.
+        e.dispatch(Command::Drop).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(e.scene.item(mesh).unwrap().transform, moved, "{name}");
+        assert!(e.scene != edited, "{name} wasn't undone");
+        e.dispatch(Command::Undo).unwrap();
+        assert!(e.scene.item(mesh).unwrap().transform != moved, "{name}");
+    }
+}

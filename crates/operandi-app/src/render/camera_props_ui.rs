@@ -231,11 +231,10 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         let locked = item.is_locked();
         let mm = 1000.;
         let deg = 180. / std::f64::consts::PI;
-        ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
+        ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             // CP-V07 Reset is the shared Item Transform > Reset
             // (item_transform_ui.rs, transform.reset).
@@ -613,13 +612,7 @@ impl Operandi {
         let Some(c) = item.camera.clone() else {
             return;
         };
-        ui.gated_ui(
-            crate::unavailable::unless(
-                self.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            |ui| self.camera_effects_rows(ui, &item, &c),
-        );
+        ui.scope(|ui| self.camera_effects_rows(ui, &item, &c));
     }
 
     /// The Effects tab's rows for camera item `item` (its camera `c`).
@@ -806,36 +799,31 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        ui.gated_ui(
-            crate::unavailable::unless(
-                self.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.separator();
-                ui.gated_ui(
-                    crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
-                    |ui| {
-                        self.camera_number(
-                            ui,
-                            id,
-                            "display-size",
-                            "Size",
-                            |c| c.stored.display_size,
-                            0.0..=1e6,
-                            "",
-                            1.,
-                            3,
-                            CameraEdit::DisplaySize,
-                        )
-                        .on_hover_text("Glyph size in 3D views; 0 keeps a constant size on screen");
-                    },
-                );
-                let on = c.overlay.is_some();
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
-                    if ui
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            ui.separator();
+            ui.gated_ui(
+                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
+                |ui| {
+                    self.camera_number(
+                        ui,
+                        id,
+                        "display-size",
+                        "Size",
+                        |c| c.stored.display_size,
+                        0.0..=1e6,
+                        "",
+                        1.,
+                        3,
+                        CameraEdit::DisplaySize,
+                    )
+                    .on_hover_text("Glyph size in 3D views; 0 keeps a constant size on screen");
+                },
+            );
+            let on = c.overlay.is_some();
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, "");
+                if ui
                     .button(if on {
                         "Hide Camera Overlay"
                     } else {
@@ -851,16 +839,15 @@ impl Operandi {
                         self.properties_tab = OVERLAY_TAB.to_owned();
                     }
                 }
-                });
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
-                    ui.gated(
-                        Some("Needs stereo cameras (not built yet)"),
-                        Button::new("Show Stereo Volume"),
-                    );
-                });
-            },
-        );
+            });
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, "");
+                ui.gated(
+                    Some("Needs stereo cameras (not built yet)"),
+                    Button::new("Show Stereo Volume"),
+                );
+            });
+        });
     }
 
     /// Camera Overlay tab (CP-O01..O14, no golden-rectangle rows).
@@ -880,13 +867,7 @@ impl Operandi {
             ui.weak("Display > Show Camera Overlay adds the overlay");
             return;
         };
-        ui.gated_ui(
-            crate::unavailable::unless(
-                self.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            |ui| self.camera_overlay_rows(ui, id, &o),
-        );
+        ui.scope(|ui| self.camera_overlay_rows(ui, id, &o));
     }
 
     /// The Camera Overlay tab's rows for camera `id` with overlay `o`.
