@@ -1,5 +1,5 @@
 //! Parity batch 4 transform rows in the live panel (spec
-//! transform-parity-2026-12-03 TX-01..TX-06).
+//! transform-parity-2026-12-03 TX-01..TX-07).
 use crate::live_fields::{LiveFields, LiveP};
 use crate::tool_form::{Bind, Item, ToolFields};
 use crate::*;
@@ -136,4 +136,30 @@ fn hands_on_rows_are_stored_and_greyed() {
     );
     let a = live(Tool::Jitter, Mode::Vertex);
     assert!(row(&a, "jitter_lock_stacked").unwrap().is_some());
+}
+
+#[test]
+fn radial_align_handle_positions_are_stored_and_greyed() {
+    // TX-07: Center X/Y/Z and Radial Handle X/Y/Z, stored only.
+    let a = live(Tool::RadialAlign, Mode::Vertex);
+    let rows = rows(&a);
+    for (key, label) in [
+        ("radial_center0", "Center X"),
+        ("radial_center2", "Center Z"),
+        ("radial_handle1", "Radial Handle Y"),
+    ] {
+        let r = rows.iter().find(|r| r.0 == key).expect(key);
+        assert_eq!(r.1, label);
+        assert!(
+            r.2.as_deref()
+                .is_some_and(|why| why.starts_with("Not measured yet")),
+            "{key}"
+        );
+    }
+    let p = &a.editor.session.live.as_ref().unwrap().params.hands_on;
+    assert_eq!(p.radial_center, DVec3::ZERO);
+    assert_eq!(p.radial_handle, DVec3::ZERO);
+    // Only Radial Align has them.
+    let a = live(Tool::Jitter, Mode::Vertex);
+    assert_eq!(row(&a, "radial_center0"), None);
 }

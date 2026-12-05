@@ -1030,6 +1030,7 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "slide": slide_schema(),
                 "curve_extrude": curve_extrude_schema(),
                 "bridge": bridge_schema(),
+            "transform_options": crate::transform_options::schema(),
                 "tweak": {"type": "object", "description": "One of vertex (index), edge ([a, b]) or polygon (index).", "properties": {
                     "vertex": {"type": "integer"},
                     "edge": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
@@ -2237,6 +2238,7 @@ fn apply_tool_param(
                 }
             }
         }
+        "transform_options" => crate::transform_options::apply(tool, p, value)?,
         "tweak" => p.tweak = Some(tweak_grab(e, value)?),
         "tweak_options" => tweak_options(&mut p.tweak_options, value)?,
         _ => return Err(format!("Unknown parameter {key}")),

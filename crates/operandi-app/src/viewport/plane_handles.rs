@@ -105,6 +105,13 @@ impl Operandi {
     /// The live tool shows plane circles: those above, and Edge Extend
     /// with its Plane option on (spec: Plane None / Move / Scale).
     fn shows_plane_handles(&self, tool: Tool) -> bool {
+        // TX-03: the circles are Translate's; hidden while it's off.
+        if self
+            .transform_parts_shown()
+            .is_some_and(|parts| !parts.translate)
+        {
+            return false;
+        }
         Self::tool_has_plane_handles(tool)
             || (tool == Tool::EdgeExtend && self.extend_plane() != ExtendPlane::None)
     }
