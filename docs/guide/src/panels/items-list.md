@@ -60,6 +60,9 @@ locators, groups) as a tree, with children under their parents. It is the
   last one on top. Click a step to see its values in **Properties**,
   click its eye to turn it off or on, and press **Delete** to remove
   that step (the mesh stays). Right-click it for the same choices.
+  Selecting another item, or nothing, lets go of the step: its handles
+  leave the view and its row is no longer marked. Selecting one of the
+  step's falloffs keeps it.
 - **Stack Helpers**: when a mesh's steps use
   [selections](mesh-stack-selections.md), a **Stack Helpers** row follows
   its steps, closed at first. Open it to see each selection those steps

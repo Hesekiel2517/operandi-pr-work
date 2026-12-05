@@ -63,6 +63,7 @@ pub mod meshop_python;
 pub mod meshop_python_data;
 pub(crate) mod meshop_radial_sweep;
 pub(crate) mod meshop_rotate_effector;
+pub(crate) mod meshop_row_leave;
 pub(crate) mod meshop_scene;
 pub mod meshop_screw;
 pub mod meshop_selection;
