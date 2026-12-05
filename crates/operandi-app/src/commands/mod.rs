@@ -41,6 +41,8 @@ pub(crate) mod python_ui_tests;
 #[cfg(feature = "qa")]
 pub(crate) mod qa;
 #[cfg(test)]
+pub(crate) mod selection_with_tool_tests;
+#[cfg(test)]
 pub(crate) mod ui_inventory;
 pub(crate) mod view_camera;
 #[cfg(test)]

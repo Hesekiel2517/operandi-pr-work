@@ -393,8 +393,9 @@ fn next_and_previous_loop_rows_step_a_band() {
     assert!(a.status.contains("Select a loop first"), "{}", a.status);
 }
 
-/// UIC-223: the rows grey from their commands' answers, not UI logic: a
-/// live tool greys every selection row; Symmetrical also needs Symmetry.
+/// UIC-223: the rows grey from their commands' answers, not UI logic.
+/// UIC-307: a live tool greys none of them but Select Symmetrical, which
+/// also needs Symmetry.
 #[test]
 fn rows_grey_from_their_commands() {
     let mut a = box_app();
@@ -408,33 +409,36 @@ fn rows_grey_from_their_commands() {
         a.line_state("Select Symmetrical").unwrap().unavailable,
         None
     );
-    // UIC-306: with Move live in a component mode the selection operations
-    // stay lit (the tool follows the new selection); Select Symmetrical,
-    // Lock and Hide still wait for Drop (Jason 2026-11-21).
+    // UIC-307 (replaces Jason 2026-11-21, when Lock and Hide waited for
+    // Drop and tools other than the transforms greyed every row): with any
+    // tool on, the selection operations, Lock and Hide stay lit; the tool
+    // settles and comes back around the ones it can't follow. Only Select
+    // Symmetrical still waits for Drop.
     a.editor.scene.selection.mode = operandi_core::Mode::Polygon;
     a.editor.scene.selection.faces = vec![0];
-    a.activate(Tool::Move);
-    assert!(a.editor.session.live.is_some());
-    for line in ["Select All", "Ring", "Convert to Polygons", "Select Less"] {
-        assert_eq!(a.line_state(line).unwrap().unavailable, None, "{line}");
-    }
-    for line in ["Select Symmetrical", "Hide Selected", "Lock Selected"] {
+    for tool in [Tool::Move, Tool::Bevel] {
+        a.activate(tool);
+        assert!(a.editor.session.live.is_some());
+        for line in [
+            "Select All",
+            "Ring",
+            "Convert to Polygons",
+            "Select Less",
+            "Hide Selected",
+            "Lock Selected",
+        ] {
+            let state = a.line_state(line).unwrap();
+            assert_eq!(state.unavailable, None, "{line} with {tool:?}");
+        }
         assert_eq!(
-            a.line_state(line).unwrap().unavailable.as_deref(),
+            a.line_state("Select Symmetrical")
+                .unwrap()
+                .unavailable
+                .as_deref(),
             Some(crate::unavailable::TOOL_ACTIVE),
-            "{line}"
+            "{tool:?}"
         );
-    }
-    // Other tools still make every row wait.
-    a.run(Command::Drop);
-    a.activate(Tool::Bevel);
-    assert!(a.editor.session.live.is_some());
-    for line in ["Select All", "Ring", "Convert to Polygons"] {
-        assert_eq!(
-            a.line_state(line).unwrap().unavailable.as_deref(),
-            Some(crate::unavailable::TOOL_ACTIVE),
-            "{line}"
-        );
+        a.run(Command::Drop);
     }
 }
 
@@ -481,13 +485,14 @@ fn convert_flyout_runs_its_line() {
         a.editor.session.live.as_ref().map(|l| l.tool),
         Some(Tool::Move)
     );
-    // Other tools still grey it with the commands' reason.
+    // The same with any other tool (UIC-307): the flyout opens.
     a.run(Command::Drop);
     a.activate(Tool::Bevel);
     draw(&mut a, &ctx, size, vec![]);
     let at = button_by_line(&a, "menu:Convert").center();
     click_at(&mut a, &ctx, size, at);
-    assert!(!a.form_rects.contains_key("Convert to Vertices"));
+    draw(&mut a, &ctx, size, vec![]);
+    assert!(a.form_rects.contains_key("Convert to Vertices"));
 }
 
 /// A tooltip's `{shortcut}` follows the editable input map.
