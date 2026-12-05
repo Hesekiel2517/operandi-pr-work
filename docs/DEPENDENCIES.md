@@ -78,6 +78,11 @@ rayon), to write OpenEXR multilayer files with Cryptomatte metadata.
 operandi-cycles now uses serde_json (workspace version) to read Cycles'
 Cryptomatte manifests. No new crate.
 
+The Windows allocator (2026-12-05, branch windows-allocator) makes
+operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
+MIT; Microsoft's mimalloc, built from the source the crate carries), on
+Windows only, default features off.
+
 Heavy meshes on every core (2026-11-24, branch heavy-mesh-speed) make
 operandi-core and operandi-app depend directly on rayon 1.12.0 (MIT OR
 Apache-2.0), already in the tree through the vendored craft-psd, with its
