@@ -27,6 +27,9 @@ pub(crate) mod key_commands;
 #[cfg(test)]
 pub(crate) mod key_commands_tests;
 pub(crate) mod mesh_items_preferences;
+pub(crate) mod mouse_map;
+#[cfg(test)]
+pub(crate) mod mouse_map_tests;
 pub(crate) mod navigation_preferences;
 pub(crate) mod preferences;
 #[cfg(test)]
