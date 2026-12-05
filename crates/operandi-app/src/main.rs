@@ -4137,6 +4137,14 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
     raw.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
+/// The app's memory allocator on Windows. The system's own slows to a
+/// crawl with the tens of millions of small blocks a huge mesh makes (one
+/// or more per polygon): a 47-million-triangle OBJ took ten minutes to
+/// import on a tester's PC and half a minute on a Mac (2026-12-05).
+#[cfg(target_os = "windows")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
