@@ -151,7 +151,6 @@
 587 crates/operandi-core/src/lxo/convert.rs layer
 232 crates/operandi-core/src/lxo/export.rs write
 179 crates/operandi-core/src/lxo/lxe.rs geometry
-213 crates/operandi-core/src/lxo/phase1.rs gather
 192 crates/operandi-core/src/lxo/phase1.rs geometry
 266 crates/operandi-core/src/lxo/phase1.rs scene
 205 crates/operandi-core/src/lxo/q001.rs validate
