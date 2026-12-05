@@ -233,33 +233,95 @@ fn properties_panel_edits_run_with_a_dragged_tool_on() {
 }
 
 #[test]
-fn zz_probe() {
-    let (base, [camera, light, _backdrop, environment], start) = panel_fixture();
+fn surface_and_transform_commands_settle_a_dragged_tool() {
+    // UIC-307 part 2: Smoothing, Subdivision, Tab, and Item > Transform's
+    // Reset and Freeze used to refuse (or, for Reset, run beside the tool
+    // and record its preview). Each now settles the drag as one step, runs
+    // as the next, and Move stays on.
+    let (base, [camera, ..], start) = panel_fixture();
     let mesh = base.scene.selection.item.unwrap();
     let mut smoothing = base.scene.smoothing.clone();
     smoothing.amount += 10.;
-    let mut sub = base.scene.item(mesh).unwrap().subdivision.clone().unwrap_or_default();
-    sub.subdivision_level += 1;
-    let mut t = base.scene.item(camera).unwrap().transform.clone();
-    t.translation.x += 1.;
-    let mut tm = base.scene.item(mesh).unwrap().transform.clone();
-    tm.translation.y += 5.;
+    let mut subdivision = base
+        .scene
+        .item(mesh)
+        .unwrap()
+        .subdivision
+        .clone()
+        .unwrap_or_default();
+    subdivision.subdivision_level += 1;
+    let mut typed = base.scene.item(mesh).unwrap().transform.clone();
+    typed.translation.y += 5.;
+    let mut other = base.scene.item(camera).unwrap().transform.clone();
+    other.translation.x += 1.;
+    let reset = camera_props::TransformReset::Position;
     let commands = [
-        ("reset", Command::ResetTransform { items: vec![mesh], part: camera_props::TransformReset::Position }),
-        ("freeze transform", Command::FreezeTransform { items: vec![mesh], part: camera_props::TransformReset::All }),
-        ("freeze", Command::Freeze(Default::default())),
-        ("common", Command::Visibility(mesh)),
-        ("render camera 2", Command::SetRenderCamera(camera)),
+        (
+            "smoothing",
+            Command::SetSmoothing {
+                settings: smoothing,
+                continuing: false,
+            },
+        ),
+        ("subdivision", Command::SetSubdivision(subdivision)),
+        (
+            "tab",
+            Command::ToggleSubdivision(subdivision::Toggle::Subdivision),
+        ),
+        (
+            "typed transform",
+            Command::ItemTransform {
+                item: mesh,
+                transform: typed,
+            },
+        ),
+        (
+            "another item's transform",
+            Command::ItemTransform {
+                item: camera,
+                transform: other,
+            },
+        ),
+        (
+            "reset",
+            Command::ResetTransform {
+                items: vec![mesh],
+                part: reset,
+            },
+        ),
+        (
+            "freeze transform",
+            Command::FreezeTransform {
+                items: vec![mesh],
+                part: camera_props::TransformReset::All,
+            },
+        ),
     ];
     for (name, command) in commands {
         let mut e = base.clone();
-        let r = e.dispatch(command);
-        eprintln!(
-            "PROBE {name}: {:?} tool {:?} delta {:?} undo +{}",
-            r.err(),
-            tool(&e),
-            e.session.live.as_ref().map(|l| l.params.delta),
-            e.history.undo.len() as i64 - start as i64
+        let dragged = e.scene.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}"
+        );
+        assert_eq!(e.history.undo.len(), start + 2, "{name}");
+        assert!(e.scene != dragged, "{name} changed nothing");
+        // Undo takes back the command only: the drag stands.
+        e.dispatch(Command::Drop).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(
+            e.scene.item(mesh).unwrap().transform,
+            dragged.item(mesh).unwrap().transform,
+            "{name}"
+        );
+        assert_eq!(
+            e.scene.item(mesh).unwrap().mesh.vertices,
+            dragged.item(mesh).unwrap().mesh.vertices,
+            "{name}"
         );
     }
 }

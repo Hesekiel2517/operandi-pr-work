@@ -16,13 +16,26 @@ pub(crate) fn idle_refusal(message: &str) -> bool {
         "Drop or Cancel the active tool first"
             | "Drop or Cancel Bridge first"
             | "Drop or Cancel Polygon Reduction first"
-    ) || message.starts_with(TASK_REFUSAL)
+    ) || message
+        .strip_prefix(TASK_REFUSAL)
+        .is_some_and(|what| SURFACE_COMMANDS.contains(&what))
 }
 
-/// How the refusals of the subdivision, smoothing, Freeze and Flip
-/// commands start (`Editor::subdivision_ready`, flip.rs, flip_it.rs): they
-/// name what was asked for after it.
+/// How `Editor::subdivision_ready`'s refusal starts; what was asked for
+/// follows it.
 const TASK_REFUSAL: &str = "Drop or Cancel the active task before ";
+/// What `subdivision_ready`'s callers say they were asked for: Tab and
+/// Shift+Tab, the Subdivision and Smoothing settings, Freeze and the
+/// multiresolution level. Flip and Flip It word their refusal the same
+/// way and still refuse (their presets' tests say so).
+const SURFACE_COMMANDS: [&str; 6] = [
+    "Freeze",
+    "Toggle Catmull-Clark",
+    "Toggle Subdivision",
+    "changing multiresolution levels",
+    "changing smoothing",
+    "changing subdivision",
+];
 
 impl Editor {
     /// What starts the open task again after an outside command, or `None`
