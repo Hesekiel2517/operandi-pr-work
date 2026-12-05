@@ -82,8 +82,6 @@
 337 crates/operandi-app/src/render/render_ui.rs prepare_render
 167 crates/operandi-app/src/rigging/schematic_ui.rs schematic_popups
 530 crates/operandi-app/src/rigging/schematic_ui.rs schematic_ui
-289 crates/operandi-app/src/sculpting/sculpt_ui.rs row_field
-153 crates/operandi-app/src/sculpting/sculpt_ui.rs toolbox_rows
 156 crates/operandi-app/src/settings/navigation_preferences.rs remapping_page
 242 crates/operandi-app/src/settings/preferences.rs colors_page
 172 crates/operandi-app/src/settings/preferences.rs reset_page
