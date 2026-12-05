@@ -2516,6 +2516,8 @@ pub struct Resident {
     by_mesh: operandi_core::fxhash::FxHashMap<usize, u64>,
     /// How many items draw each pool's lists (`Entry::pool`).
     pool_users: operandi_core::fxhash::FxHashMap<u64, u32>,
+    /// Items no view draws now whose geometry stays built (`park`).
+    parked: BTreeSet<u64>,
     /// The big mesh each shown item shows this frame, by address, with
     /// the item its Mesh Instance chain starts at (itself for others), and
     /// the items being edited (`begin_items`).
@@ -3997,8 +3999,67 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
-    /// Forget items no longer drawn.
+    /// The scene's items the drawing view doesn't show (an eye turned
+    /// off, Show Meshes off in this view) whose geometry here is still
+    /// theirs (`drawn_triangles`), none while `room` is false: `retain`
+    /// keeps them, and the graphics card their buffers
+    /// (gpu.rs `park`), so showing one again draws at once. Building a
+    /// mesh of tens of millions of triangles again took half a minute
+    /// (a tester's scene, 2026-12-04), and two views of which one hid
+    /// the meshes built every item again each frame.
+    pub fn park<'a>(
+        &mut self,
+        items: impl Iterator<Item = &'a Item>,
+        shown: &BTreeSet<u64>,
+        room: bool,
+    ) -> &BTreeSet<u64> {
+        let mut parked = std::mem::take(&mut self.parked);
+        parked.clear();
+        if room {
+            parked.extend(
+                items
+                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .map(|i| i.id),
+            );
+        }
+        self.parked = parked;
+        &self.parked
+    }
+
+    /// Whether anything is parked (`park`).
+    pub fn any_parked(&self) -> bool {
+        !self.parked.is_empty()
+    }
+
+    /// The parked items (`park`).
+    pub fn parked_items(&self) -> impl Iterator<Item = u64> + '_ {
+        self.parked.iter().copied()
+    }
+
+    /// Whether `item` is kept built though no view draws it (`park`).
+    pub fn parked(&self, item: u64) -> bool {
+        self.parked.contains(&item)
+    }
+
+    /// Forget items no longer drawn, but for the parked ones (`park`).
     pub fn retain(&mut self, live: &BTreeSet<u64>) {
+        if !self.parked.is_empty() {
+            let parked = std::mem::take(&mut self.parked);
+            let users = &mut self.pool_users;
+            self.items.retain(|id, e| {
+                let kept = live.contains(id) || parked.contains(id);
+                if !kept {
+                    leave(users, e.pool);
+                }
+                kept
+            });
+            self.listed
+                .retain(|id| live.contains(id) || parked.contains(id));
+            self.dots.retain(|id, _| live.contains(id));
+            self.seams.retain(|id, _| live.contains(id));
+            self.parked = parked;
+            return;
+        }
         // Nothing to forget (every frame of a steady scene): no tree lookups.
         let kept = |len: usize| len <= live.len();
         if kept(self.items.len())
@@ -6604,6 +6665,35 @@ mod tests {
         resident.release(|_, _| true, &active, u64::MAX);
         assert_eq!(resident.releases(), 3);
         assert!(!resident.lists_held());
+    }
+
+    /// An item no view shows keeps its geometry while there is room, so
+    /// showing it again builds nothing; with no room it goes as before.
+    #[test]
+    fn a_hidden_item_stays_built_while_there_is_room() {
+        let item = box_and_moved().0;
+        let scene = [item.clone()];
+        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let mut resident = Resident::default();
+        drawn(&mut resident, &item);
+        // Shown: nothing is parked.
+        assert!(resident.park(scene.iter(), &shown, true).is_empty());
+        // Its eye goes off: parked, and `retain` keeps it.
+        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        resident.retain(&nobody);
+        assert!(resident.holds(item.id) && resident.parked(item.id));
+        // Shown again: the same geometry, nothing built.
+        resident.park(scene.iter(), &shown, true);
+        resident.retain(&shown);
+        drawn(&mut resident, &item);
+        assert_eq!(resident.builds(), 1);
+        // Its mesh changed while hidden: not its geometry any more.
+        let moved = box_and_moved().1;
+        assert!(resident.park([moved].iter(), &nobody, true).is_empty());
+        // No room: it goes.
+        assert!(resident.park(scene.iter(), &nobody, false).is_empty());
+        resident.retain(&nobody);
+        assert!(!resident.holds(item.id));
     }
 
     #[test]

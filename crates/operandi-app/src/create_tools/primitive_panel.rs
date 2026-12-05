@@ -34,6 +34,7 @@ impl ToolFields for PrimitiveFields {
         } else {
             radial_form(&mut f, tool, p);
         }
+        f.wide(apply_button(app));
         falloff_section(&mut f, app, tool);
         // Primitives keep their segment settings between uses; this puts
         // them back to the starting values.
@@ -81,6 +82,28 @@ impl ToolFields for PrimitiveFields {
             Operandi::field_label(if key.is_empty() { "value" } else { key })
         )
     }
+}
+
+/// Why Apply is greyed once a primitive is being drawn (UIC-117).
+const APPLY_STARTED: &str =
+    "Apply works before the first drag; this one is already drawn. Drop it to keep it";
+
+/// TPN-03: Apply makes the primitive once from these values while the tool
+/// is picked and nothing is drawn yet, and keeps the tool picked. Once a
+/// drag or a typed value has drawn it, edits change that one and Apply is
+/// greyed with the reason (UIC-117).
+fn apply_button(app: &Operandi) -> Button<Parameters> {
+    let (ready, why) = if !app.editor.primitive_not_started() {
+        (false, APPLY_STARTED)
+    } else {
+        (
+            app.field_errors.is_empty(),
+            crate::unavailable::FIELD_ERRORS,
+        )
+    };
+    Button::command("Apply", Command::Apply)
+        .tip("Make it once with these values; the tool stays ready for another")
+        .enabled_if(ready, why)
 }
 
 fn position(f: &mut ToolForm<Parameters>) {
@@ -242,10 +265,6 @@ fn box_form(f: &mut ToolForm<Parameters>, p: &Parameters) {
             },
         ));
     }
-    f.wide(Button::command("Apply", Command::Apply).enabled_if(
-        false,
-        "Apply is unavailable while Cube is interactive; edits replace the live preview",
-    ));
 }
 
 /// The Cube's rounding rows (spec rounded-cube-quad-ball-2026-12-02,
@@ -489,10 +508,6 @@ fn radial_form(f: &mut ToolForm<Parameters>, tool: Tool, p: &Parameters) {
         ));
     }
     f.separator()
-        .wide(Button::command("Apply", Command::Apply).enabled_if(
-            false,
-            "Active Apply is disabled under the preserved Operandi lifecycle; live numeric edits replace this preview",
-        ))
         .note(if radial.radius.min_element() == 0. {
             "Flat draft · drag an axis handle for depth, or enter a positive Radius. Drop discards a flat draft."
         } else if tool == Tool::Cylinder {

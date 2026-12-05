@@ -22,12 +22,14 @@
 //! solid; the source counts as the first Clone copy; a closed sweep path
 //! returns to its start with its caps as set.
 pub mod from_curve;
+pub mod stretch;
 
 use crate::curves::{self, CurveKind};
 use crate::duplicate::{Copies, WeldAt, copy_faces, reverse_corners, source_faces};
 use crate::{Mesh, Mode, Result, Scene};
 use glam::{DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
+pub use stretch::PathStretch;
 
 /// More sections than this stops the preview (an allocation guard).
 pub const MAX_SECTIONS: u32 = 10_000;
@@ -111,6 +113,8 @@ pub struct PathCurve {
     pub bank: f64,
     /// Degrees of roll spread from the first section (0) to the last.
     pub twist: f64,
+    /// Start, End and Slide: the stretch of the path used (EC-21).
+    pub stretch: PathStretch,
 }
 impl PathCurve {
     /// The curve kind `curves` draws this path with.
@@ -273,7 +277,7 @@ pub struct Section {
     pub tangent: DVec3,
 }
 
-fn unit_or(v: DVec3, fallback: DVec3) -> DVec3 {
+pub(crate) fn unit_or(v: DVec3, fallback: DVec3) -> DVec3 {
     v.try_normalize().unwrap_or(fallback)
 }
 
@@ -291,7 +295,11 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
             c.minimum_points()
         ));
     }
+    let stretch = c.stretch.limits()?;
     if c.kind == PathKind::Pen {
+        if let Some(ab) = stretch {
+            return stretch::pen_sections(&c.points, c.closed, ab);
+        }
         let mut out = pen_sections(&c.points, c.closed);
         // A closed sweep path returns to its start (the provisional reading
         // above): the last span runs from the last point back to the first,
@@ -321,10 +329,14 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
             let n = n.max(1);
             u.extend((1..=n).map(|k| i as f64 + k as f64 / n as f64));
         }
-        if !sweep && c.closed {
-            u.pop();
+        if let Some(ab) = stretch {
+            stretch::automatic(&c.points, kind, c.closed, spans, ab, &u)
+        } else {
+            if !sweep && c.closed {
+                u.pop();
+            }
+            u
         }
-        u
     } else {
         if s.number == 0 || s.number > MAX_SECTIONS {
             return Err(format!("Steps must be 1 to {MAX_SECTIONS}"));
@@ -332,8 +344,9 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
         let n = s.number as usize;
         // A sweep's sections split the curve into Number steps; a clone's
         // copies split it into Number − 1 (both ends on), or Number round
-        // a closed path.
-        let intervals = if sweep || c.closed {
+        // a closed path (a stretch of one is an open run).
+        let round = c.closed && stretch.is_none();
+        let intervals = if sweep || round {
             n
         } else {
             n.saturating_sub(1)
@@ -348,7 +361,10 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
                 }
             })
             .collect();
-        if c.by_length {
+        if let Some(ab) = stretch {
+            let even = c.by_length;
+            stretch::params(&c.points, kind, c.closed, spans, even, ab, &fractions)
+        } else if c.by_length {
             by_length(&c.points, kind, c.closed, spans, &fractions)
         } else {
             fractions.iter().map(|f| f * spans as f64).collect()
@@ -380,7 +396,7 @@ pub fn sections(tool: &PathTool, sweep: bool) -> Result<Vec<Section>> {
 }
 
 /// Parameters for even length fractions along the curve (By Length).
-fn by_length(
+pub(crate) fn by_length(
     points: &[DVec3],
     kind: CurveKind,
     closed: bool,
