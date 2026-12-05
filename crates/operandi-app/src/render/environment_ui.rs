@@ -391,83 +391,7 @@ impl Operandi {
         crate::form::rows::section(ui, "Environment Material", false, |ui| {
             ui.gated_ui(
                 crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    let kinds: Vec<(EnvironmentType, &str)> = EnvironmentType::ALL
-                        .iter()
-                        .map(|&k| (k, k.label()))
-                        .collect();
-                    self.env_choice(
-                        ui,
-                        id,
-                        "Environment Type",
-                        m.kind,
-                        d.kind,
-                        &kinds,
-                        EnvironmentEdit::Kind,
-                    );
-                    use EnvironmentType as T;
-                    let uses = |c: GradientColor| match m.kind {
-                        T::Constant => c == GradientColor::Zenith,
-                        T::TwoColor | T::Overcast => {
-                            matches!(c, GradientColor::Zenith | GradientColor::Nadir)
-                        }
-                        T::FourColor => true,
-                        T::Physical => false,
-                    };
-                    for (c, label, value, default) in [
-                        (GradientColor::Zenith, "Zenith Color", m.zenith, d.zenith),
-                        (GradientColor::Sky, "Sky Color", m.sky, d.sky),
-                        (GradientColor::Ground, "Ground Color", m.ground, d.ground),
-                        (GradientColor::Nadir, "Nadir Color", m.nadir, d.nadir),
-                    ] {
-                        ui.gated_ui(
-                            crate::unavailable::unless(
-                                uses(c),
-                                "Not used by this Environment Type",
-                            ),
-                            |ui| {
-                                self.env_color(ui, id, label, value, default, move |rgb| {
-                                    EnvironmentEdit::Color(c, rgb)
-                                });
-                            },
-                        );
-                    }
-                    ui.gated_ui(
-                        crate::unavailable::unless(
-                            m.kind == T::FourColor,
-                            "Set Environment Type to 4 Color Gradient first",
-                        ),
-                        |ui| {
-                            self.env_number(
-                                ui,
-                                id,
-                                "env-sky-exp",
-                                "Sky Exponent",
-                                m.sky_exponent,
-                                d.sky_exponent,
-                                0.0..=1e3,
-                                "",
-                                1.0,
-                                EnvironmentEdit::SkyExponent,
-                            )
-                            .on_hover_text("Shapes the blend from zenith to sky");
-                            self.env_number(
-                                ui,
-                                id,
-                                "env-gnd-exp",
-                                "Ground Exponent",
-                                m.ground_exponent,
-                                d.ground_exponent,
-                                0.0..=1e3,
-                                "",
-                                1.0,
-                                EnvironmentEdit::GroundExponent,
-                            )
-                            .on_hover_text("Shapes the blend from nadir to ground");
-                        },
-                    );
-                },
+                |ui| self.env_material_main_rows(ui, id, &m, &d),
             );
         });
         crate::form::rows::section(ui, "Physically-based Daylight", true, |ui| {
@@ -494,6 +418,89 @@ impl Operandi {
                 },
             );
         });
+    }
+
+    /// The Environment Material section's rows: the type, colours and
+    /// exponents of environment `id` (`m` its settings, `d` the defaults).
+    fn env_material_main_rows(
+        &mut self,
+        ui: &mut Ui,
+        id: u64,
+        m: &EnvironmentMaterial,
+        d: &EnvironmentMaterial,
+    ) {
+        ui.spacing_mut().item_spacing.y = 2.;
+        let kinds: Vec<(EnvironmentType, &str)> = EnvironmentType::ALL
+            .iter()
+            .map(|&k| (k, k.label()))
+            .collect();
+        self.env_choice(
+            ui,
+            id,
+            "Environment Type",
+            m.kind,
+            d.kind,
+            &kinds,
+            EnvironmentEdit::Kind,
+        );
+        use EnvironmentType as T;
+        let uses = |c: GradientColor| match m.kind {
+            T::Constant => c == GradientColor::Zenith,
+            T::TwoColor | T::Overcast => {
+                matches!(c, GradientColor::Zenith | GradientColor::Nadir)
+            }
+            T::FourColor => true,
+            T::Physical => false,
+        };
+        for (c, label, value, default) in [
+            (GradientColor::Zenith, "Zenith Color", m.zenith, d.zenith),
+            (GradientColor::Sky, "Sky Color", m.sky, d.sky),
+            (GradientColor::Ground, "Ground Color", m.ground, d.ground),
+            (GradientColor::Nadir, "Nadir Color", m.nadir, d.nadir),
+        ] {
+            ui.gated_ui(
+                crate::unavailable::unless(uses(c), "Not used by this Environment Type"),
+                |ui| {
+                    self.env_color(ui, id, label, value, default, move |rgb| {
+                        EnvironmentEdit::Color(c, rgb)
+                    });
+                },
+            );
+        }
+        ui.gated_ui(
+            crate::unavailable::unless(
+                m.kind == T::FourColor,
+                "Set Environment Type to 4 Color Gradient first",
+            ),
+            |ui| {
+                self.env_number(
+                    ui,
+                    id,
+                    "env-sky-exp",
+                    "Sky Exponent",
+                    m.sky_exponent,
+                    d.sky_exponent,
+                    0.0..=1e3,
+                    "",
+                    1.0,
+                    EnvironmentEdit::SkyExponent,
+                )
+                .on_hover_text("Shapes the blend from zenith to sky");
+                self.env_number(
+                    ui,
+                    id,
+                    "env-gnd-exp",
+                    "Ground Exponent",
+                    m.ground_exponent,
+                    d.ground_exponent,
+                    0.0..=1e3,
+                    "",
+                    1.0,
+                    EnvironmentEdit::GroundExponent,
+                )
+                .on_hover_text("Shapes the blend from nadir to ground");
+            },
+        );
     }
 
     fn env_material_name_row(&mut self, ui: &mut Ui, id: u64, name: &str) {
@@ -1139,122 +1146,106 @@ impl Operandi {
         let mut continuing = false;
         let mut load_image_here = false;
         let idle = self.editor.session.live.is_none();
-        ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            let key = Id::new(("env-layer-name", item, layer));
-            let mut text: String =
-                ui.data_mut(|d| d.get_temp(key).unwrap_or_else(|| node.name.clone()));
-            let r = crate::option_row::row(ui, "Name", |ui| {
-                ui.add(TextEdit::singleline(&mut text).desired_width(ui.available_width()))
-            })
-            .inner;
-            self.text_editors.insert(r.id);
-            crate::numeric_tab::register(ui, &r, Some(&text));
-            if r.changed() {
-                ui.data_mut(|d| d.insert_temp(key, text.clone()));
-            }
-            if r.lost_focus() {
-                ui.data_mut(|d| d.remove::<String>(key));
-                if crate::numeric_tab::accepted(&r) && !text.trim().is_empty() {
-                    edited.name = text.trim().to_owned();
+        ui.gated_ui(
+            crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                let key = Id::new(("env-layer-name", item, layer));
+                let mut text: String =
+                    ui.data_mut(|d| d.get_temp(key).unwrap_or_else(|| node.name.clone()));
+                let r = crate::option_row::row(ui, "Name", |ui| {
+                    ui.add(TextEdit::singleline(&mut text).desired_width(ui.available_width()))
+                })
+                .inner;
+                self.text_editors.insert(r.id);
+                crate::numeric_tab::register(ui, &r, Some(&text));
+                if r.changed() {
+                    ui.data_mut(|d| d.insert_temp(key, text.clone()));
                 }
-            }
-            crate::option_row::check(ui, "Enable", &mut edited.layer.enable);
-            crate::option_row::check(ui, "Invert", &mut edited.layer.invert);
-            crate::option_row::field_row(ui, "Blend Mode", |ui| {
-                crate::shading_panel::enum_combo(
-                    ui,
-                    "env-layer-blend",
-                    BlendMode::ALL,
-                    &mut edited.layer.blend,
-                    |m| m.label(),
-                );
-            })
-            .response
-            .on_hover_text(
-                "Add, Multiply, Screen, Difference, Darken, Lighten and Overlay mix as \
-                 named; the others blend as Normal for now",
-            );
-            crate::option_row::field_row(ui, "Opacity", |ui| {
-                continuing |= crate::shading_panel::percent(ui, &mut edited.layer.opacity, 0.);
-            });
-            if let NodeKind::Texture(t) = &mut edited.kind {
-                crate::option_row::field_row(ui, "Effect", |ui| {
+                if r.lost_focus() {
+                    ui.data_mut(|d| d.remove::<String>(key));
+                    if crate::numeric_tab::accepted(&r) && !text.trim().is_empty() {
+                        edited.name = text.trim().to_owned();
+                    }
+                }
+                crate::option_row::check(ui, "Enable", &mut edited.layer.enable);
+                crate::option_row::check(ui, "Invert", &mut edited.layer.invert);
+                crate::option_row::field_row(ui, "Blend Mode", |ui| {
                     crate::shading_panel::enum_combo(
                         ui,
-                        "env-layer-effect",
-                        operandi_core::environment::ENVIRONMENT_EFFECTS,
-                        &mut t.effect,
-                        |e| e.label(),
+                        "env-layer-blend",
+                        BlendMode::ALL,
+                        &mut edited.layer.blend,
+                        |m| m.label(),
                     );
+                })
+                .response
+                .on_hover_text(
+                    "Add, Multiply, Screen, Difference, Darken, Lighten and Overlay mix as \
+                 named; the others blend as Normal for now",
+                );
+                crate::option_row::field_row(ui, "Opacity", |ui| {
+                    continuing |= crate::shading_panel::percent(ui, &mut edited.layer.opacity, 0.);
                 });
-                if let TextureSource::ImageMap { image, .. } = &mut t.source {
-                    let images: Vec<(u64, String)> = self
-                        .editor
-                        .scene
-                        .images
-                        .iter()
-                        .map(|i| (i.id, i.name.clone()))
-                        .collect();
-                    let shown = image.map_or("(none)".to_owned(), |id| {
-                        images
+                if let NodeKind::Texture(t) = &mut edited.kind {
+                    crate::option_row::field_row(ui, "Effect", |ui| {
+                        crate::shading_panel::enum_combo(
+                            ui,
+                            "env-layer-effect",
+                            operandi_core::environment::ENVIRONMENT_EFFECTS,
+                            &mut t.effect,
+                            |e| e.label(),
+                        );
+                    });
+                    if let TextureSource::ImageMap { image, .. } = &mut t.source {
+                        let images: Vec<(u64, String)> = self
+                            .editor
+                            .scene
+                            .images
                             .iter()
-                            .find(|(i, _)| *i == id)
-                            .map_or("(missing)".to_owned(), |(_, n)| n.clone())
-                    });
-                    crate::option_row::field_row(ui, "Image", |ui| {
-                        ComboBox::from_id_salt("env-layer-image")
-                            .selected_text(shown)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(image, None, "(none)");
-                                for (id, name) in &images {
-                                    ui.selectable_value(image, Some(*id), name);
-                                }
-                            });
-                    })
-                    .response
-                    .on_hover_text(
-                        "The latitude-longitude picture this layer shows. HDR and EXR \
+                            .map(|i| (i.id, i.name.clone()))
+                            .collect();
+                        let shown = image.map_or("(none)".to_owned(), |id| {
+                            images
+                                .iter()
+                                .find(|(i, _)| *i == id)
+                                .map_or("(missing)".to_owned(), |(_, n)| n.clone())
+                        });
+                        crate::option_row::field_row(ui, "Image", |ui| {
+                            ComboBox::from_id_salt("env-layer-image")
+                                .selected_text(shown)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(image, None, "(none)");
+                                    for (id, name) in &images {
+                                        ui.selectable_value(image, Some(*id), name);
+                                    }
+                                });
+                        })
+                        .response
+                        .on_hover_text(
+                            "The latitude-longitude picture this layer shows. HDR and EXR \
                          keep values above 1",
-                    );
-                    load_image_here = true;
+                        );
+                        load_image_here = true;
+                    }
                 }
-            }
-            if load_image_here {
-                self.environment_image_rows(ui, item, Some(layer));
-            }
-            // [chosen] An Image Map's adjustments (brightness, gamma…) aren't
-            // applied to the sky, so they aren't shown here.
-            let image_map = matches!(
-                &edited.kind,
-                NodeKind::Texture(t) if matches!(t.source, TextureSource::ImageMap { .. })
-            );
-            for (name, channel) in edited.channels().into_iter().filter(|_| !image_map) {
-                crate::option_row::field_row(ui, name, |ui| {
-                    continuing |= crate::shading_panel::channel_widget(ui, channel);
-                });
-            }
-            if let NodeKind::Texture(t) = &node.kind {
-                if !matches!(t.source, TextureSource::Constant { .. } | TextureSource::ImageMap { .. }) {
-                    ui.weak("Saved with the scene; renders don't draw this layer under an environment yet");
+                if load_image_here {
+                    self.environment_image_rows(ui, item, Some(layer));
                 }
-                if let Some(locator) = t.locator {
-                    let name = self
-                        .editor
-                        .scene.item(locator)
-                        .map_or("(missing)".to_owned(), |i| i.name.clone());
-                    crate::option_row::row(ui, "Texture Locator", |ui| {
-                        if ui
-                            .button(name)
-                            .on_hover_text("Select the locator: its Rotation turns this layer on the sky")
-                            .clicked()
-                        {
-                            self.run(Command::SelectItem(Some(locator)));
-                        }
+                // [chosen] An Image Map's adjustments (brightness, gamma…) aren't
+                // applied to the sky, so they aren't shown here.
+                let image_map = matches!(
+                    &edited.kind,
+                    NodeKind::Texture(t) if matches!(t.source, TextureSource::ImageMap { .. })
+                );
+                for (name, channel) in edited.channels().into_iter().filter(|_| !image_map) {
+                    crate::option_row::field_row(ui, name, |ui| {
+                        continuing |= crate::shading_panel::channel_widget(ui, channel);
                     });
                 }
-            }
-        });
+                self.environment_layer_locator_row(ui, &node);
+            },
+        );
         if edited != node {
             // One drag is one undo step (ENV §11).
             let key = Id::new(("env-layer-gesture", item, layer));
@@ -1267,6 +1258,44 @@ impl Operandi {
             };
             let fold = Some(gesture ^ (layer << 20) ^ 0xE5_0000_0000);
             self.replace_environment_layer(item, edited, fold);
+        }
+    }
+
+    /// A texture layer's closing rows: the note that renders don't draw it
+    /// yet, and the button that selects its Texture Locator.
+    fn environment_layer_locator_row(
+        &mut self,
+        ui: &mut Ui,
+        node: &operandi_core::shader_tree::Node,
+    ) {
+        use operandi_core::shader_tree::{NodeKind, TextureSource};
+        if let NodeKind::Texture(t) = &node.kind {
+            if !matches!(
+                t.source,
+                TextureSource::Constant { .. } | TextureSource::ImageMap { .. }
+            ) {
+                ui.weak(
+                    "Saved with the scene; renders don't draw this layer under an environment yet",
+                );
+            }
+            if let Some(locator) = t.locator {
+                let name = self
+                    .editor
+                    .scene
+                    .item(locator)
+                    .map_or("(missing)".to_owned(), |i| i.name.clone());
+                crate::option_row::row(ui, "Texture Locator", |ui| {
+                    if ui
+                        .button(name)
+                        .on_hover_text(
+                            "Select the locator: its Rotation turns this layer on the sky",
+                        )
+                        .clicked()
+                    {
+                        self.run(Command::SelectItem(Some(locator)));
+                    }
+                });
+            }
         }
     }
 }
