@@ -180,7 +180,9 @@ impl Operandi {
     /// Properties shows that op (MO-10, MO-19).
     pub(crate) fn mesh_op_tab(&self) -> bool {
         let Some((item, op)) = self.selected_mesh_op() else {
-            return false;
+            // MSS-95: a selection row picked on its own shows its tab.
+            return self.picked_row_alone().is_some()
+                && self.front_panel(panel_registry::PanelKind::MeshStack);
         };
         // #162: an op picked in the Item List shows its values too.
         self.front_panel(panel_registry::PanelKind::MeshStack)

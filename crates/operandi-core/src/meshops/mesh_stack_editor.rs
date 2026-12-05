@@ -416,7 +416,40 @@ impl Editor {
             }
         }
         self.meshop_row = row;
+        // MSS-94: picking an op row doesn't pick its selection rows.
+        self.sel_row = None;
         Ok(())
+    }
+
+    /// Picks selection row `row` (op, row) of the Mesh Operations list,
+    /// alone or with its op (MSS-94); `None` lets go of it. List state
+    /// like [`Self::meshop_row`]: no undo step.
+    pub fn meshop_select_row(&mut self, row: Option<(OpRef, usize)>, with_op: bool) -> Result<()> {
+        if let Some((r, n)) = row {
+            let i = self.op_index(r)?;
+            let rows = self
+                .stack_item(r.item)?
+                .mesh_stack
+                .as_ref()
+                .map_or(0, |s| s.ops[i].selection.len());
+            if n >= rows {
+                return Err("That selection row doesn't exist".into());
+            }
+            self.meshop_row = with_op.then_some(OpRow {
+                item: r.item,
+                op: Some(r.op),
+            });
+        }
+        self.sel_row = row;
+        Ok(())
+    }
+
+    /// The selection row picked in the list while it still exists.
+    pub fn picked_sel_row(&self) -> Option<(OpRef, usize)> {
+        let (r, n) = self.sel_row?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        (n < op.selection.len()).then_some((r, n))
     }
 
     /// `selop.selection mode:<set|clear|add|remove> item:<op>` (MO-53,
@@ -441,10 +474,16 @@ impl Editor {
             .kind
             .def()
             .map_or(SelElement::Polygon, |d| d.selection_element());
-        let row = op.selection.iter().position(|l| {
+        let is_index = |l: &crate::meshop_selection_items::SelLink| {
             l.view(&self.scene.selection_items)
                 .is_some_and(|v| matches!(v.kind, SelKind::Index { .. }))
-        });
+        };
+        // MSS-97: the picked Select by Index row; scripts with none picked
+        // edit the op's bottom-most one (MSS-Q04).
+        let row = match self.picked_sel_row() {
+            Some((p, n)) if p == r && is_index(&op.selection[n]) => Some(n),
+            _ => op.selection.iter().position(is_index),
+        };
         // MSS-43: on the stack's geometry, the selection made at the op's
         // input (the row below it); in Edit Base Mesh, the Base Mesh's.
         let (picked, made_on) = if self.stack_level(r.item).is_some() {

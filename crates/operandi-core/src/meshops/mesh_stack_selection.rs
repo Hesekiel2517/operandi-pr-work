@@ -36,6 +36,10 @@ pub enum StackLevel {
     Op(u64),
     /// No row of this mesh is selected: the whole stack's result.
     Top,
+    /// A selection row of the bottom op is picked: the Base Mesh, the
+    /// bottom op's input (MSS-98). Direct tools still need Edit Base Mesh
+    /// (MSS-33, MSS-109).
+    Base,
 }
 
 /// Components picked on a stack's geometry at one level (MSS-30..32).
@@ -104,6 +108,7 @@ pub fn ops_below(stack: &MeshStack, level: StackLevel) -> Option<usize> {
     match level {
         StackLevel::Op(op) => stack.index_of(op).map(|i| i + 1),
         StackLevel::Top => Some(stack.ops.len()),
+        StackLevel::Base => Some(0),
     }
 }
 
@@ -116,6 +121,14 @@ impl Editor {
         let stack = i.mesh_stack.as_ref()?;
         if self.base_edit == Some(item) || crate::skin::only_skin(stack) || i.is_splats() {
             return None;
+        }
+        // MSS-98: a picked selection row selects on its op's input.
+        if let Some((r, _)) = self.picked_sel_row().filter(|(r, _)| r.item == item) {
+            let at = stack.index_of(r.op)?;
+            return Some(match at {
+                0 => StackLevel::Base,
+                _ => StackLevel::Op(stack.ops[at - 1].id),
+            });
         }
         Some(match self.meshop_row.filter(|r| r.item == item) {
             Some(OpRow { op: Some(op), .. }) => StackLevel::Op(op),
@@ -149,6 +162,7 @@ impl Editor {
         match level {
             StackLevel::Op(op) => self.mesh_stack.level(base, i, Some(op)),
             StackLevel::Top => self.mesh_stack.level(base, i, None),
+            StackLevel::Base => Some((i.mesh.shared().clone(), true)),
         }
     }
 

@@ -211,3 +211,25 @@ Bevel step, the Mesh Stack tab in front.
 5. Save, reopen: both rows and their values are kept. Ctrl+Z undoes a
    Steps change in one step.
 
+## Picking selection rows apart from their step (GitHub #494, 2026-12-05)
+
+Start: a new mesh with a Cube step and a Polygon Bevel step; give the
+Bevel two Select by Index rows. Polygons mode, Mesh Stack tab in front.
+
+1. Click the upper Select by Index row: only it is highlighted (not the
+   Bevel row), and Properties shows only its tab. The viewport shows the
+   cube without the bevel (the step's input).
+2. Its tab has Set, Clear, Add, Remove in that order. With nothing
+   selected, Set / Add / Remove are greyed (hover: why); Clear isn't.
+3. Click two cube polygons: the row doesn't change. Press Set: the
+   upper row (not the lower one) now holds them and the bevel follows.
+   Add / Remove / Clear change that row too.
+4. Click the Bevel row: the selection row is no longer highlighted, and
+   Properties shows Mesh Op plus one tab per selection row; on those
+   tabs the buttons are greyed.
+5. Ctrl+click one of its selection rows: both are highlighted, the tabs
+   stay, and that row's buttons work. Ctrl+click the Bevel row while a
+   selection row is picked alone: both are highlighted.
+6. The Bevel's Mesh Op tab no longer shows the Select by Index line and
+   buttons, only its list of selections and Add Selection.
+

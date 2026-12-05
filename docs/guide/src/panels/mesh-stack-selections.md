@@ -24,8 +24,11 @@ Last comes **(Add Selection)**.
   its values changes it for all of them.
 - The eye on a selection's row turns it on or off. Drag a row to change
   the order.
-- Click a selection's row and **Properties** shows its own tab, named
-  after it, beside the step's tab. **Selection Row** holds **Enable**,
+- Click a selection's row to pick it on its own (the step's row isn't
+  picked with it): **Properties** shows just its tab, named after it.
+  Ctrl+click the step's row (or click the row on the step's tab) to have
+  both picked: the step's tab then comes with one tab per selection.
+  **Selection Row** holds **Enable**,
   **Invert** and **Blend Mode**, which belong to that row under that
   step, not to the selection itself, so a shared selection can **Add**
   on one step and **Subtract** on another. **Convert From** (also the
@@ -61,6 +64,8 @@ the Mesh Stack:
 
 - **A step's row**: the mesh as it is after that step (the steps above
   it are hidden while you select).
+- **A selection's row**: the step's input, the mesh as it is before that
+  step (the Base Mesh for the bottom step).
 - **No step's row** (or the Base Mesh row): the finished result. To
   pick on the Base Mesh, use **Edit Base Mesh**.
 
@@ -80,12 +85,14 @@ selection on the Base Mesh.
   Index**, and the selection is cleared. The new step goes above the
   selected row, so select on that row first. A selection made on another
   row isn't captured, and the status line says why.
-- **Set**, **Add** and **Remove** change it later (the lowest Select by
-  Index row, or a new one at the bottom when the step has none), and
-  **Clear** empties it. They read the elements selected on the row
-  **below** the step: select that row, pick, then select the step again
-  and press **Set**. In **Edit Base Mesh** they read the Base Mesh's
-  selection.
+- A **Select by Index** row's tab has **Set**, **Clear**, **Add** and
+  **Remove**. Pick that row in the list, pick elements in the viewport
+  (with the row picked you pick on the step's input, the mesh its
+  numbers count), then press **Set** to use them, **Add** or **Remove**
+  to change the list, or **Clear** to empty it (the whole mesh). The
+  buttons are greyed until the row is picked, and all but **Clear**
+  until something is selected. Picking in the viewport never changes the
+  row on its own.
 - **Select by Index**, **Select by Range**, **Select by Pattern** and
   **Select Randomly** count the step's own kind.
 

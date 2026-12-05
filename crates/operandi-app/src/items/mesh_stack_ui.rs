@@ -8,12 +8,13 @@
 //! Ghosted/Hide/Filter header buttons yet (MO-25), no Defer/Pause (MO-29).
 use crate::meshblend_ui::sections as blend_sections;
 use crate::tree_list::{
-    Cell, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
+    Cell, ClickHow, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
+    TreeSpec,
 };
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack::{OpKind, OpStatus, op_defs};
-use operandi_core::mesh_stack_editor::{IndexEdit, OpRef, OpRow};
+use operandi_core::mesh_stack_editor::{OpRef, OpRow};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
 
@@ -1356,6 +1357,19 @@ impl Operandi {
             return;
         }
         match event {
+            // MSS-94: Ctrl+click on the op of the picked selection row
+            // picks both.
+            TreeEvent::Click {
+                key: OpKey::Op(item, op),
+                how: ClickHow::Toggle,
+            } if self
+                .editor
+                .picked_sel_row()
+                .is_some_and(|(r, _)| r == OpRef { item, op }) =>
+            {
+                let (r, n) = self.editor.picked_sel_row().expect("checked");
+                self.pick_op_selection_with(r, n, true);
+            }
             TreeEvent::Click { key, how: _ } | TreeEvent::DoubleClick(key) => {
                 self.mesh_stack_click(ui, key);
             }
@@ -1580,6 +1594,11 @@ impl Operandi {
     /// one of its falloffs' tabs (MSF-04).
     pub(crate) fn mesh_op_properties_panel(&mut self, ui: &mut Ui, tab: &str) {
         let Some((item, op)) = self.selected_mesh_op() else {
+            // MSS-95: a selection row picked on its own.
+            if let Some((r, n)) = self.picked_row_alone() {
+                self.selection_row_tab(ui, r, n);
+                self.add_selection_browser(ui.ctx());
+            }
             return;
         };
         let r = OpRef { item: item.id, op };
@@ -1671,7 +1690,6 @@ impl Operandi {
         let lists = self.field_lists(item, &*def);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
-        let mut index_edit = None;
         let mut picked_row = None;
         let mut selop_open: Option<egui::Rect> = None;
         let mut dragged = false;
@@ -1723,7 +1741,7 @@ impl Operandi {
             (blend_commands, blend_dragged) = (commands, blend_drag);
             dragged |= python_drag;
             if op.kind.takes_selection() {
-                (index_edit, picked_row, selop_open) = self.op_selection_section(ui, op);
+                (picked_row, selop_open) = self.op_selection_section(ui, op);
             }
         });
         let op_label = operandi_core::mesh_stack::op_labels(&stack.ops)[index].clone();
@@ -1734,7 +1752,6 @@ impl Operandi {
             OpEdits {
                 changes,
                 dragged,
-                index_edit,
                 picked_row,
                 selop_open,
                 open_editor,
@@ -1854,65 +1871,22 @@ impl Operandi {
         (blend_commands, blend_dragged, dragged)
     }
 
-    /// The op's Selection section: its Select by Index buttons and its
-    /// selection rows. Returns the edits made and where Add Selection was
-    /// clicked.
+    /// The op's Selection section: its selection rows (MSS-03). Select
+    /// by Index's buttons are on that row's own tab (MSS-96, #494).
+    /// Returns the row picked and where Add Selection was clicked.
     fn op_selection_section(
         &self,
         ui: &mut Ui,
         op: &operandi_core::mesh_stack::MeshOp,
-    ) -> (Option<IndexEdit>, Option<usize>, Option<egui::Rect>) {
+    ) -> (Option<usize>, Option<egui::Rect>) {
         use crate::form::rows;
-        let mut index_edit = None;
         let mut picked_row = None;
         let mut selop_open = None;
         rows::section(ui, "Selection", false, |ui| {
-            let sel_rows = op.selection_rows(&self.editor.scene.selection_items);
-            // Its bottom-most Select by Index row, which the
-            // buttons below edit (MSS-43).
-            let text = sel_rows
-                .iter()
-                .flatten()
-                .find_map(|r| match &r.kind {
-                    SelKind::Index { index, .. } if !index.is_empty() => Some(index.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| "Whole mesh".to_string());
-            rows::value(ui, "Select by Index", &text);
-            for (label, edit, tip) in [
-                (
-                    "Set",
-                    IndexEdit::Set,
-                    "Use the polygons selected at this operation's input (the row \
-                     below it), or in Edit Base Mesh",
-                ),
-                (
-                    "Add",
-                    IndexEdit::Add,
-                    "Add the polygons selected at this operation's input (the row \
-                     below it), or in Edit Base Mesh",
-                ),
-                (
-                    "Remove",
-                    IndexEdit::Remove,
-                    "Take the selected polygons out",
-                ),
-                ("Clear", IndexEdit::Clear, "Work on the whole mesh"),
-            ] {
-                if rows::button(ui, label).on_hover_text(tip).clicked() {
-                    index_edit = Some(edit);
-                }
-            }
-            rows::note(
-                ui,
-                "Polygon numbers can point at other polygons once an op below changes \
-                 the topology. To set them, select the row below this operation, pick \
-                 polygons in the viewport, then select this operation again.",
-            );
             // MSS-03: each row's settings are on its own tab.
             (picked_row, selop_open) = self.op_selection_list(ui, op);
         });
-        (index_edit, picked_row, selop_open)
+        (picked_row, selop_open)
     }
 
     /// Runs what the op's Properties changed this frame. A drag is one
@@ -1921,7 +1895,6 @@ impl Operandi {
         let OpEdits {
             changes,
             dragged,
-            index_edit,
             picked_row,
             selop_open,
             open_editor,
@@ -1946,12 +1919,10 @@ impl Operandi {
             let title = format!("{} · {label}", op_label);
             self.open_text_editor(r, &key, title);
         }
-        if let Some(edit) = index_edit {
-            self.run(Command::MeshOpIndex { op: r, edit });
-        }
         // MSS-03, MSS-20: a row's tab, or the Add Selection browser.
+        // MSS-95: from the op's tab, the row is picked with its op.
         if let Some(n) = picked_row {
-            self.pick_op_selection(r, n);
+            self.pick_op_selection_with(r, n, true);
         }
         if let Some(rect) = selop_open {
             self.open_add_selection(r, rect);
@@ -2219,7 +2190,6 @@ fn linked_field_row(
 struct OpEdits {
     changes: serde_json::Map<String, serde_json::Value>,
     dragged: bool,
-    index_edit: Option<IndexEdit>,
     picked_row: Option<usize>,
     selop_open: Option<egui::Rect>,
     open_editor: Option<(String, String)>,
