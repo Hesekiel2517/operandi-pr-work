@@ -38,7 +38,8 @@ fn symmetry_actions_are_remappable_and_start_unbound() {
     ] {
         assert_eq!(defaults.get(name).map(String::as_str), Some(""), "{name}");
         assert!(input::available(name, Mode::Vertex, false));
-        assert!(!input::available(name, Mode::Vertex, true));
+        // UIC-307: with a tool on too.
+        assert!(input::available(name, Mode::Vertex, true));
     }
 }
 

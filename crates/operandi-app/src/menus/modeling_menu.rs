@@ -203,7 +203,7 @@ impl Operandi {
     }
     /// Why an entry is greyed now (`None` = it can run).
     fn entry_unavailable(&self, entry: Entry) -> Option<String> {
-        use crate::unavailable::{TOOL_ACTIVE, first, unless};
+        use crate::unavailable::unless;
         if let Some(label) = entry.label()
             && let Some(why) = self.menu_not_applicable.get(label)
         {
@@ -211,19 +211,16 @@ impl Operandi {
         }
         let mode = self.editor.scene.selection.mode;
         let live = self.editor_tool_active();
-        let idle = unless(!live, TOOL_ACTIVE);
         let why = match entry {
             Action(_, action) => return input::unavailable_reason(action, mode, live),
             // As its action would be.
             JoinPoints => return input::unavailable_reason("Vertex Join Averaged", mode, live),
             AddLoop => None,
-            Duplicate | ParentToGroupLocator => first([
-                idle,
-                unless(
-                    self.editor.scene.selection.item.is_some(),
-                    "Select an item first",
-                ),
-            ]),
+            // UIC-307: both run with a tool on (the Items list's rows do).
+            Duplicate | ParentToGroupLocator => unless(
+                self.editor.scene.selection.item.is_some(),
+                "Select an item first",
+            ),
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
