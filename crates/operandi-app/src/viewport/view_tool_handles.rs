@@ -3,6 +3,10 @@
 //! section of `view_ui` (untangle batch 7).
 use super::*;
 
+/// How pale Transform's centre disc is with Translate off (TX-Q6): faint
+/// next to the full-white square, so it reads as "no move part".
+const PALE_CENTER_ALPHA: f32 = 0.45;
+
 impl Operandi {
     /// Every handle of the live tool: its hover target, tooltip and shape.
     pub(super) fn draw_tool_handles(
@@ -188,6 +192,21 @@ impl Operandi {
 
     /// The free handle: a small square where the axes meet.
     fn draw_free_handle(&self, painter: &Painter, end: Pos2, active: bool, fade: f32) {
+        // TX-Q6 (research 9791660): with Translate off, Transform's centre
+        // mark is a pale filled disc; a drag there still moves (Haul).
+        if self
+            .transform_parts_shown()
+            .is_some_and(|parts| !parts.translate)
+        {
+            let fill = if active {
+                palette::handle_active()
+            } else {
+                Color32::WHITE.gamma_multiply(PALE_CENTER_ALPHA)
+            };
+            let radius = self.handle_preferences.plane_point_size() * self.handle_zoom.get() / 2.;
+            painter.circle_filled(end, radius, fill.gamma_multiply(fade));
+            return;
+        }
         // The free handle: a small square where the axes meet.
         let square = Rect::from_center_size(
             end,

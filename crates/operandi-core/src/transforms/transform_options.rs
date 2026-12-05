@@ -43,14 +43,25 @@ pub const TURN_ON_ROTATE: &str = "Turn on Rotate first";
 pub const TURN_ON_SCALE: &str = "Turn on Scale first";
 
 impl TransformParts {
-    /// Refuses a Transform-tool value in a part that is switched off
-    /// (TX-03): the part must stay at "no change".
+    /// Refuses a typed or scripted Transform-tool value in a part that is
+    /// switched off (TX-03): the part must stay at "no change". Entry
+    /// points that take values (the panel greys the rows, `tool.attr`
+    /// refuses greyed rows, the MCP bridge calls this) use it.
     pub fn check(&self, tool: Tool, p: &Parameters) -> Result<()> {
+        if tool == Tool::Transform && !self.translate && p.delta != DVec3::ZERO {
+            return Err(TURN_ON_TRANSLATE.into());
+        }
+        self.check_preview(tool, p)
+    }
+
+    /// What the live preview refuses (TX-03, TX-Q6): a value in a switched
+    /// off Rotate or Scale. A move with Translate off is let through: a
+    /// drag away from the handles still moves the selection, as Haul is
+    /// Translate (measured, research 9791660). Haul Rotate / Scale with
+    /// their part off isn't measured (*provisional*).
+    pub fn check_preview(&self, tool: Tool, p: &Parameters) -> Result<()> {
         if tool != Tool::Transform {
             return Ok(());
-        }
-        if !self.translate && p.delta != DVec3::ZERO {
-            return Err(TURN_ON_TRANSLATE.into());
         }
         if !self.rotate && p.rotation_delta != DVec3::ZERO {
             return Err(TURN_ON_ROTATE.into());
