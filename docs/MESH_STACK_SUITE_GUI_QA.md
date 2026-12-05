@@ -192,3 +192,21 @@ Stack tab in front.
     nothing happens.
 19. Repeat 16-18 with two falloffs on a Push step (right-click > Group,
     Ungroup, drags in and out).
+
+## Tight Conversion (GitHub #502, 2026-12-05)
+
+Start: a new mesh with a Cube step, a Polygon Bevel step (Inset 0.1,
+Shift 0.1), then a Loop Slice step, the Mesh Stack tab in front.
+
+1. On the Loop Slice step add **Select by Previous Operation** naming the
+   bevel's side polygons: the slice cuts every edge those polygons touch
+   (rims included).
+2. Turn **Tight Conversion** on in that row's tab: only the edges running
+   across the side polygons are sliced; the row's tooltip says "tight".
+3. On a Polygon Bevel step add a Select by Index of edges with **Convert
+   From** Edges, picking one polygon's four edges: the bevel takes only
+   that polygon (all its edges are picked; Tight Conversion changes
+   nothing here). Pick three of its edges: no polygon.
+4. Ctrl+Z / Ctrl+Shift+Z flip the setting back and forth; save and
+   reopen keeps it.
+

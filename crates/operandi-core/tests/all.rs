@@ -641,6 +641,8 @@ mod meshop_text;
 mod meshop_thicken;
 #[path = "meshop_tidy_selops.rs"]
 mod meshop_tidy_selops;
+#[path = "meshop_tight_convert.rs"]
+mod meshop_tight_convert;
 #[path = "meshop_tool_pipe_batch6.rs"]
 mod meshop_tool_pipe_batch6;
 #[path = "meshop_uv_batch4.rs"]
