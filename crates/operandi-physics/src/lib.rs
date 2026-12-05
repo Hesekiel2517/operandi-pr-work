@@ -7,10 +7,12 @@
 //!
 //! All names are provisional until the Dynamics behaviour spec lands.
 
+pub mod bake;
 mod cache;
 mod collider_mesh;
 mod debug_draw;
 mod error;
+pub mod fit;
 pub mod opsim;
 mod rapier_solver;
 mod results;
@@ -41,5 +43,7 @@ mod setup_tests;
 mod simulation_tests;
 #[cfg(test)]
 mod speed_probe;
+#[cfg(test)]
+mod stage1_tests;
 #[cfg(test)]
 mod test_scenes;

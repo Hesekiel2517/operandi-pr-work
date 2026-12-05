@@ -51,5 +51,6 @@ The Python Mesh Op's sandbox
 aisPhysics 0.23.9 (Modo kit, Python)
 Copyright (c) 2026 the aisPhysics authors. MIT licence
 (LICENSES/MIT-aisPhysics.txt). The physics stepper with checkpoints and the
-result cache (crates/operandi-physics/src/simulation.rs, cache.rs) are
-ported from its live.py and cache.py.
+result cache, the box / sphere detection and the key thinning
+(crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
+ported from its live.py, cache.py, solver_bullet.py and keythin.py.

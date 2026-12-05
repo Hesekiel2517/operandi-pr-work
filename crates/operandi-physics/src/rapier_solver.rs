@@ -8,8 +8,8 @@
 
 use rapier3d::math::{Pose as RPose, Rotation, Vector};
 use rapier3d::prelude::{
-    ColliderBuilder, Group, InteractionGroups, InteractionTestMode, PairContacts, PhysicsWorld,
-    RigidBodyBuilder, RigidBodyHandle,
+    Collider, ColliderBuilder, Group, InteractionGroups, InteractionTestMode, PairContacts,
+    PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
 };
 
 use crate::error::{PhysicsError, Result};
@@ -47,19 +47,17 @@ impl RapierSolver {
         world.integration_parameters.num_solver_iterations = s.iterations as usize;
 
         let mut bodies = Vec::with_capacity(setup.bodies.len());
+        // Colliders are sorted by body, like the bodies: walk both at once.
+        let mut colliders = setup.colliders.iter().peekable();
         for desc in &setup.bodies {
             let handle = world.insert_body(body_builder(desc));
-            let colliders: Vec<&ColliderDesc> = setup
-                .colliders
-                .iter()
-                .filter(|c| c.body == desc.id)
-                .collect();
-            let total_volume: f32 = colliders.iter().map(|c| c.shape.volume()).sum();
-            for collider in colliders {
-                world.insert_collider(
-                    collider_builder(collider, desc.mass, total_volume),
-                    Some(handle),
-                );
+            let mut own = Vec::new();
+            while let Some(c) = colliders.next_if(|c| c.body == desc.id) {
+                own.push(build_collider(c)?);
+            }
+            set_masses(&mut own, desc.mass);
+            for collider in own {
+                world.insert_collider(collider, Some(handle));
             }
             let track = setup
                 .kinematic_tracks
@@ -220,31 +218,76 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
     }
 }
 
-fn collider_builder(desc: &ColliderDesc, mass: MassSpec, body_volume: f32) -> ColliderBuilder {
-    let builder = match desc.shape {
-        ColliderShape::Box { half_extents: h } => ColliderBuilder::cuboid(h[0], h[1], h[2]),
-        ColliderShape::Sphere { radius } => ColliderBuilder::ball(radius),
-        ColliderShape::Capsule {
-            half_height,
-            radius,
-        } => ColliderBuilder::capsule_y(half_height, radius),
+/// Smaller than this a hull or decomposition counts as flat, m³.
+const MIN_VOLUME: f32 = 1.0e-9;
+
+/// One collider with its shape and material; its mass comes after.
+fn build_collider(desc: &ColliderDesc) -> Result<Collider> {
+    let no_volume = || {
+        PhysicsError::InvalidSetup(format!(
+            "a collider of body {} has no volume (its points lie in a plane or a line)",
+            desc.body.0
+        ))
     };
-    let builder = match mass {
-        MassSpec::Density(density) => builder.density(density),
-        // Shared by volume so the body's total is the given mass.
-        MassSpec::Mass(total) => builder.mass(total * desc.shape.volume() / body_volume),
-    };
+    let builder = shape_builder(&desc.shape).ok_or_else(no_volume)?;
     let groups = InteractionGroups::new(
         Group::from_bits_retain(desc.group.member),
         Group::from_bits_retain(desc.group.filter),
         InteractionTestMode::And,
     );
-    builder
+    let collider = builder
         .position(rapier_pose(desc.offset))
         .friction(desc.friction)
         .restitution(desc.restitution)
         .contact_skin(desc.margin)
         .collision_groups(groups)
+        .build();
+    // Parry builds flat hulls too; as a body they'd have no mass.
+    let needs_volume = !desc.shape.needs_unmoved_body();
+    if needs_volume && collider.volume() <= MIN_VOLUME {
+        return Err(no_volume());
+    }
+    Ok(collider)
+}
+
+/// `None` when a hull or mesh can't be built from the points.
+fn shape_builder(shape: &ColliderShape) -> Option<ColliderBuilder> {
+    let vectors = |points: &[Vec3]| points.iter().map(|&p| vector(p)).collect::<Vec<_>>();
+    match shape {
+        ColliderShape::Box { half_extents: h } => Some(ColliderBuilder::cuboid(h[0], h[1], h[2])),
+        ColliderShape::Sphere { radius } => Some(ColliderBuilder::ball(*radius)),
+        ColliderShape::Capsule {
+            half_height,
+            radius,
+        } => Some(ColliderBuilder::capsule_y(*half_height, *radius)),
+        ColliderShape::ConvexHull { points } => ColliderBuilder::convex_hull(&vectors(points)),
+        ColliderShape::TriMesh { points, triangles } => {
+            ColliderBuilder::trimesh(vectors(points), triangles.clone()).ok()
+        }
+        ColliderShape::ConvexDecomposition { points, triangles } => Some(
+            ColliderBuilder::convex_decomposition(&vectors(points), triangles),
+        ),
+    }
+}
+
+/// Density on every collider, or the body's mass shared by volume.
+fn set_masses(colliders: &mut [Collider], mass: MassSpec) {
+    match mass {
+        MassSpec::Density(density) => colliders.iter_mut().for_each(|c| c.set_density(density)),
+        MassSpec::Mass(total) => {
+            let volume: f32 = colliders.iter().map(Collider::volume).sum();
+            let count = colliders.len() as f32;
+            for c in colliders.iter_mut() {
+                // A body of flat shapes only (no volume) shares evenly.
+                let share = if volume > 0.0 {
+                    c.volume() / volume
+                } else {
+                    1.0 / count
+                };
+                c.set_mass(total * share);
+            }
+        }
+    }
 }
 
 /// Linear between two poses for the position, shortest arc for the rotation.

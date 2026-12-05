@@ -21,7 +21,7 @@ const TILT_STEP_RADIANS: f32 = 0.37;
 const GRID: usize = 10;
 
 /// 400 tilted unit cubes in a 10 x 10 x 4 block above the ground, apart.
-fn cube_block() -> SimSetup {
+fn cube_block(shape: &ColliderShape) -> SimSetup {
     let (ground, ground_collider) = ground();
     let mut setup = SimSetup {
         settings: settings(PROBE_FRAMES),
@@ -45,10 +45,7 @@ fn cube_block() -> SimSetup {
         let axis = [0.6_f32, 0.0, 0.8];
         cube.start_pose.rotation = [axis[0] * sin, 0.0, axis[2] * sin, cos];
         setup.bodies.push(cube);
-        let shape = ColliderShape::Box {
-            half_extents: [0.5; 3],
-        };
-        setup.colliders.push(collider(BodyId(id), shape));
+        setup.colliders.push(collider(BodyId(id), shape.clone()));
     }
     setup
 }
@@ -56,7 +53,25 @@ fn cube_block() -> SimSetup {
 #[test]
 #[ignore = "speed probe: run in release with --ignored --nocapture"]
 fn four_hundred_cubes_per_frame() {
-    let mut sim = Simulation::new(cube_block()).unwrap();
+    let cube = ColliderShape::Box {
+        half_extents: [0.5; 3],
+    };
+    probe("box", &cube);
+}
+
+/// The same pile as hulls over the 8 corners: what a cube costs when it
+/// isn't recognised as a box (aisPhysics' lesson from its 400-cube scene).
+#[test]
+#[ignore = "speed probe: run in release with --ignored --nocapture"]
+fn four_hundred_hull_cubes_per_frame() {
+    let corners = (0..8)
+        .map(|i| [0, 1, 2].map(|axis| if i & (1 << axis) != 0 { 0.5 } else { -0.5 }))
+        .collect();
+    probe("hull", &ColliderShape::ConvexHull { points: corners });
+}
+
+fn probe(label: &str, shape: &ColliderShape) {
+    let mut sim = Simulation::new(cube_block(shape)).unwrap();
     let cancel = AtomicBool::new(false);
     let mut worst_ms: f64 = 0.0;
     let started = Instant::now();
@@ -77,7 +92,7 @@ fn four_hundred_cubes_per_frame() {
         .fold(f32::MIN, f32::max);
     println!("after {PROBE_FRAMES} frames: {asleep} bodies asleep, highest at {top:.2} m");
     println!(
-        "{PROBE_CUBES} cubes: mean {mean_ms:.2} ms, worst {worst_ms:.2} ms per frame \
+        "{PROBE_CUBES} {label} cubes: mean {mean_ms:.2} ms, worst {worst_ms:.2} ms per frame \
          (target {TARGET_FRAME_MS} ms); checkpoint {snapshot_bytes} bytes"
     );
 }

@@ -18,14 +18,48 @@ pub(crate) struct ShapeMesh {
 }
 
 pub(crate) fn shape_mesh(shape: &ColliderShape) -> ShapeMesh {
-    match *shape {
-        ColliderShape::Box { half_extents } => box_mesh(half_extents),
-        ColliderShape::Sphere { radius } => round_mesh(radius, 0.0),
+    match shape {
+        ColliderShape::Box { half_extents } => box_mesh(*half_extents),
+        ColliderShape::Sphere { radius } => round_mesh(*radius, 0.0),
         ColliderShape::Capsule {
             half_height,
             radius,
-        } => round_mesh(radius, half_height),
+        } => round_mesh(*radius, *half_height),
+        ColliderShape::ConvexHull { points } => hull_mesh(points),
+        // A decomposition shows as the mesh it was made from; its pieces
+        // exist only inside the solver.
+        ColliderShape::TriMesh { points, triangles }
+        | ColliderShape::ConvexDecomposition { points, triangles } => ShapeMesh {
+            points: points.clone(),
+            polygons: triangles.iter().map(|t| t.to_vec()).collect(),
+        },
     }
+}
+
+/// The hull's triangles, from Parry (the same hull Rapier collides with).
+fn hull_mesh(points: &[Vec3]) -> ShapeMesh {
+    let input: Vec<parry3d::math::Vector> = points
+        .iter()
+        .map(|p| parry3d::math::Vector::new(p[0], p[1], p[2]))
+        .collect();
+    let (hull_points, triangles) = parry3d::transformation::convex_hull(&input);
+    ShapeMesh {
+        points: hull_points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+        polygons: triangles.iter().map(|t| t.to_vec()).collect(),
+    }
+}
+
+/// Each edge of a mesh once, as point index pairs (lower first).
+pub(crate) fn unique_edges(mesh: &ShapeMesh) -> Vec<(u32, u32)> {
+    let mut edges: Vec<(u32, u32)> = mesh
+        .polygons
+        .iter()
+        .flat_map(|p| (0..p.len()).map(move |k| (p[k], p[(k + 1) % p.len()])))
+        .map(|(a, b)| (a.min(b), a.max(b)))
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    edges
 }
 
 fn box_mesh(h: Vec3) -> ShapeMesh {

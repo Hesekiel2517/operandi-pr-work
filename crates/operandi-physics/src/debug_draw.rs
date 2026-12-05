@@ -4,6 +4,7 @@
 
 use std::f32::consts::{PI, TAU};
 
+use crate::collider_mesh::{shape_mesh, unique_edges};
 use crate::results::{
     BodyState, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine, DebugPoint,
 };
@@ -90,17 +91,28 @@ fn contact_marks(draw: &mut DebugDraw, contact: &Contact) {
 fn collider_lines(draw: &mut DebugDraw, body: &BodyState, collider: &ColliderDesc) {
     let pose = compose(body.pose, collider.offset);
     let mut local = Vec::new();
-    match collider.shape {
-        ColliderShape::Box { half_extents } => box_edges(&mut local, half_extents),
+    match &collider.shape {
+        ColliderShape::Box { half_extents } => box_edges(&mut local, *half_extents),
         ColliderShape::Sphere { radius } => {
             for (u, v) in [(X, Y), (Y, Z), (Z, X)] {
-                arc(&mut local, [0.0; 3], u, v, radius, 0.0, TAU);
+                arc(&mut local, [0.0; 3], u, v, *radius, 0.0, TAU);
             }
         }
         ColliderShape::Capsule {
             half_height,
             radius,
-        } => capsule_lines(&mut local, half_height, radius),
+        } => capsule_lines(&mut local, *half_height, *radius),
+        ColliderShape::ConvexHull { .. }
+        | ColliderShape::TriMesh { .. }
+        | ColliderShape::ConvexDecomposition { .. } => {
+            let mesh = shape_mesh(&collider.shape);
+            let point = |i: u32| mesh.points[i as usize];
+            local.extend(
+                unique_edges(&mesh)
+                    .into_iter()
+                    .map(|(a, b)| (point(a), point(b))),
+            );
+        }
     }
     draw.lines.extend(local.into_iter().map(|(a, b)| DebugLine {
         from: transform(pose, a),

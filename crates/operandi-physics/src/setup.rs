@@ -163,20 +163,47 @@ pub enum ColliderShape {
         half_height: f32,
         radius: f32,
     },
+    /// The convex hull of these points (stage 1). At least four points not
+    /// all in one plane.
+    ConvexHull {
+        points: Vec<Vec3>,
+    },
+    /// Exactly these triangles (stage 1). Static and kinematic bodies only:
+    /// a moving body needs a volume, so use a hull or a decomposition.
+    TriMesh {
+        points: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+    },
+    /// The mesh split into convex pieces by Parry's VHACD (stage 1), for
+    /// concave moving bodies. Built when the solver starts; slow on big
+    /// meshes.
+    ConvexDecomposition {
+        points: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+    },
 }
 
 impl ColliderShape {
-    /// Volume in m³, used to share a body's mass over its colliders.
-    pub fn volume(&self) -> f32 {
+    /// Volume in m³ of the primitive shapes; mesh shapes get theirs from
+    /// the solver, which builds them.
+    pub fn primitive_volume(&self) -> Option<f32> {
         use std::f32::consts::PI;
         match *self {
-            ColliderShape::Box { half_extents: h } => 8.0 * h[0] * h[1] * h[2],
-            ColliderShape::Sphere { radius: r } => 4.0 / 3.0 * PI * r * r * r,
+            ColliderShape::Box { half_extents: h } => Some(8.0 * h[0] * h[1] * h[2]),
+            ColliderShape::Sphere { radius: r } => Some(4.0 / 3.0 * PI * r * r * r),
             ColliderShape::Capsule {
                 half_height,
                 radius: r,
-            } => PI * r * r * (2.0 * half_height) + 4.0 / 3.0 * PI * r * r * r,
+            } => Some(PI * r * r * (2.0 * half_height) + 4.0 / 3.0 * PI * r * r * r),
+            ColliderShape::ConvexHull { .. }
+            | ColliderShape::TriMesh { .. }
+            | ColliderShape::ConvexDecomposition { .. } => None,
         }
+    }
+
+    /// Whether only a body that never moves by itself may carry it.
+    pub fn needs_unmoved_body(&self) -> bool {
+        matches!(self, ColliderShape::TriMesh { .. })
     }
 }
 
@@ -288,19 +315,24 @@ impl SimSetup {
         for body in &self.bodies {
             validate_body(body)?;
         }
+        let kinds: std::collections::HashMap<BodyId, BodyKind> =
+            self.bodies.iter().map(|b| (b.id, b.kind)).collect();
         for collider in &self.colliders {
             if ids.binary_search(&collider.body).is_err() {
                 return invalid(format!("a collider names missing body {}", collider.body.0));
             }
             validate_collider(collider)?;
+            if collider.shape.needs_unmoved_body()
+                && kinds.get(&collider.body) == Some(&BodyKind::Dynamic)
+            {
+                return invalid(format!(
+                    "body {} is dynamic but has a triangle mesh collider; use a hull or a decomposition",
+                    collider.body.0
+                ));
+            }
         }
         for track in &self.kinematic_tracks {
-            let kind = self
-                .bodies
-                .iter()
-                .find(|b| b.id == track.body)
-                .map(|b| b.kind);
-            if kind != Some(BodyKind::Kinematic) {
+            if kinds.get(&track.body) != Some(&BodyKind::Kinematic) {
                 return invalid(format!(
                     "track for body {} which is not kinematic",
                     track.body.0
@@ -340,6 +372,19 @@ fn pose_ok(pose: &Pose) -> bool {
     finite(&pose.position) && finite(&q) && (length - 1.0).abs() <= QUAT_LENGTH_TOLERANCE
 }
 
+/// A hull needs a volume: four points at least.
+const MIN_HULL_POINTS: usize = 4;
+
+/// Enough finite points, and every triangle corner names one of them.
+fn points_ok(points: &[Vec3], triangles: &[[u32; 3]], min_points: usize) -> bool {
+    points.len() >= min_points
+        && points.iter().all(|p| finite(p))
+        && triangles
+            .iter()
+            .flatten()
+            .all(|&i| (i as usize) < points.len())
+}
+
 fn validate_settings(s: &SolverSettings) -> Result<()> {
     if s.frame_rate.num == 0 || s.frame_rate.den == 0 {
         return invalid("the frame rate needs a non-zero numerator and denominator".into());
@@ -377,19 +422,24 @@ fn validate_body(body: &BodyDesc) -> Result<()> {
 
 fn validate_collider(c: &ColliderDesc) -> Result<()> {
     let id = c.body.0;
-    let sizes_ok = match c.shape {
+    let sizes_ok = match &c.shape {
         ColliderShape::Box { half_extents } => {
             half_extents.iter().all(|&h| h > 0.0 && h.is_finite())
         }
-        ColliderShape::Sphere { radius } => radius > 0.0 && radius.is_finite(),
+        ColliderShape::Sphere { radius } => *radius > 0.0 && radius.is_finite(),
         ColliderShape::Capsule {
             half_height,
             radius,
-        } => half_height >= 0.0 && radius > 0.0 && finite(&[half_height, radius]),
+        } => *half_height >= 0.0 && *radius > 0.0 && finite(&[*half_height, *radius]),
+        ColliderShape::ConvexHull { points } => points_ok(points, &[], MIN_HULL_POINTS),
+        ColliderShape::TriMesh { points, triangles }
+        | ColliderShape::ConvexDecomposition { points, triangles } => {
+            !triangles.is_empty() && points_ok(points, triangles, 3)
+        }
     };
     if !sizes_ok {
         return invalid(format!(
-            "a collider of body {id} has a size of zero or less"
+            "a collider of body {id} has a size of zero or less, or bad points"
         ));
     }
     if !pose_ok(&c.offset) {

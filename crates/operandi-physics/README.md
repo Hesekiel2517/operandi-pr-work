@@ -10,7 +10,8 @@ overlays. Nothing in Operandi links this crate yet: after the feature
 freeze core puts it behind a `physics` feature (on by default) and builds
 its half (items, commands, timeline, files, the scene adapter).
 
-Built from Jason's physics handoff spec (2 Dec 2026), stage 0. **All
+Built from Jason's physics handoff spec (2 Dec 2026): stage 0 and Leo's
+part of stage 1. **All
 names are provisional** until the Dynamics behaviour spec lands.
 
 ## The interface (the contract)
@@ -26,7 +27,7 @@ Setup, sent by core (`src/setup.rs`):
 |---|---|
 | `SolverSettings` | frame range, frame rate, substeps, iterations, gravity, seed, checkpoint interval |
 | `BodyDesc` | id, kind (dynamic / kinematic / static), mass or density, start pose and velocity, may sleep |
-| `ColliderDesc` | shape (box, sphere, capsule), offset from its body, friction, restitution, margin, collision group |
+| `ColliderDesc` | shape (box, sphere, capsule; from stage 1 convex hull, triangle mesh for unmoved bodies, convex decomposition), offset from its body, friction, restitution, margin, collision group |
 | `KinematicTrack` | a kinematic body's pose per frame, evaluated by core; physics fills the substeps |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()` |
 
@@ -67,6 +68,17 @@ are simulated again. A run resumes from the nearest checkpoint (every
 `checkpoint_interval` frames, plus one where a cancelled run stopped), and
 a resumed run gives bit for bit the frames of a straight run.
 
+Stage 1 helpers for core:
+
+- `fit::auto_shape(points, fit::DEFAULT_FIT_TOLERANCE)`: a box or sphere
+  when the mesh is one (a subdivided cube, a UV sphere), else its convex
+  hull. Primitives are much cheaper: 400 cubes as boxes average 3.5 ms a
+  frame, as 8-point hulls 4.2 ms with peaks of 18 ms.
+- `sim.body_track(id)` gives a body's poses per frame; core turns them
+  into its channels and `bake::bake_keys(id, frames, channels, tolerances)`
+  thins them to the keys that matter (linear slopes; every channel keyed
+  on the same frames).
+
 The `Solver` trait (`src/solver.rs`: step a frame, snapshot, restore) is
 internal; Rapier (`src/rapier_solver.rs`) is the only solver in stage 0.
 
@@ -99,6 +111,7 @@ cargo test --release -p operandi-physics speed_probe -- --ignored --nocapture
 
 ## Licences
 
-GPL-3.0-or-later. The stepper (`simulation.rs`) and cache (`cache.rs`) are
-ported from aisPhysics (MIT, `LICENSES/MIT-aisPhysics.txt`). Rapier and
-Parry are Apache-2.0. See `NOTICE` and `docs/DEPENDENCIES.md`.
+GPL-3.0-or-later. The stepper (`simulation.rs`), cache (`cache.rs`), shape
+fitting (`fit.rs`) and key thinning (`bake.rs`) are ported from aisPhysics
+(MIT, `LICENSES/MIT-aisPhysics.txt`). Rapier and Parry are Apache-2.0. See
+`NOTICE` and `docs/DEPENDENCIES.md`.

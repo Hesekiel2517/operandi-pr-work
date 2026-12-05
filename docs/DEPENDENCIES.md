@@ -1479,8 +1479,10 @@ feature after the feature freeze.
 aisPhysics authors; MIT, text in `LICENSES/MIT-aisPhysics.txt`, named in
 `NOTICE` and at the top of each ported file). Ported: the frame stepper with
 checkpoints and the stop that leaves a resume point (`live.py`, FrameStepper
-and LiveSession.stop) into `simulation.rs`, and the result cache with
-nearest-checkpoint lookup (`cache.py`, SimCache) into `cache.rs`. Not
+and LiveSession.stop) into `simulation.rs`, the result cache with
+nearest-checkpoint lookup (`cache.py`, SimCache) into `cache.rs`, the
+box / sphere detection (`solver_bullet.py`, `_primitive_from_verts`) into
+`fit.rs`, and the key thinning (`keythin.py`, simplify) into `bake.rs`. Not
 ported: its pybullet solver, its Modo glue (`lx`, `lxifc`, `lxserv/`), its
 Modo channel names and `psample.py`. The cache file format is new
 (`.opsim`, docs/FILE_FORMATS.md), not the kit's JSON.

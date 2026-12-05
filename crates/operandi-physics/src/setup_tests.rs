@@ -138,7 +138,7 @@ fn shape_volumes() {
     let cube = ColliderShape::Box {
         half_extents: [0.5; 3],
     };
-    assert!((cube.volume() - 1.0).abs() < 1e-6);
+    assert!((cube.primitive_volume().unwrap() - 1.0).abs() < 1e-6);
     let ball = ColliderShape::Sphere { radius: 1.0 };
-    assert!((ball.volume() - 4.18879).abs() < 1e-4);
+    assert!((ball.primitive_volume().unwrap() - 4.18879).abs() < 1e-4);
 }
