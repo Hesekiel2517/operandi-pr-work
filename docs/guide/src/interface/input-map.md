@@ -31,6 +31,18 @@ over that panel it wins, everywhere else the app-wide key runs.
 
 **Clear** takes the key away; **Reset** puts the factory key back.
 
+## Look at it by key
+
+Under the search, **View** switches between **By Action** (a row per
+action) and **By Key** (a row per key, with everything it runs and where).
+In **By Key**, click a command's name to jump to its row.
+
+The **Modifiers** chips (**Ctrl**, **Alt**, **Shift**, and **Cmd** on a
+Mac) show only keys with exactly those modifiers: turn on **Ctrl** and
+**Alt** to see every Ctrl+Alt key. In **By Key**, **Show Unmapped Keys**
+also lists the keys that run nothing with those modifiers, so you can
+find a free one.
+
 ## Add another key
 
 1. Click **+** at the end of the action's row.
@@ -43,7 +55,10 @@ over that panel it wins, everywhere else the app-wide key runs.
 5. Click **Add Key**, then **Save Input Map**.
 
 The extra key shows under the action's row with where it works. Click
-**Remove** to take it away.
+**Remove** to take it away. A key that works over one panel also has
+**Reassign as Global**: it then works anywhere, and an app-wide key it
+would clash with loses that key. As with every change here, nothing is
+kept until **Save Input Map**.
 
 ## Give any command line a key
 
