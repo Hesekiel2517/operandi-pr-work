@@ -1,8 +1,9 @@
 //! Wavefront OBJ reading: one item per `o` object (and per `g` group with
 //! Import Groups as Separate Meshes on; OI-10), polygons kept as n-gons, `usemtl` names as polygon
-//! materials, `s` groups as smooth shading and `vt` coordinates as the
-//! Texture UV map. Normals (`vn`) are recomputed from the geometry rather
-//! than stored, and lines and points are skipped.
+//! materials, `s` groups as smooth shading, `vt` coordinates as the
+//! Texture UV map and `vn` normals as the "Surface Normal" vertex normal
+//! map (#540, OI-14..20: always, with no option). Lines and points are
+//! skipped.
 //!
 //! Big files (a 4 GB scan has about 50 million polygons) are read on every
 //! core: the text is cut into pieces at line ends and each piece is read
@@ -10,8 +11,9 @@
 //!
 //! 1. count what each piece holds (lines, points, texture coordinates,
 //!    polygons) and note its object, material and smooth statements;
-//! 2. read every point and texture coordinate straight into its place in
-//!    the file-wide lists (the counts say where each piece starts);
+//! 2. read every point, texture coordinate and normal straight into its
+//!    place in the file-wide lists (the counts say where each piece
+//!    starts);
 //! 3. read the polygons, each piece starting from the material and smooth
 //!    state the statements before it left.
 //!
@@ -19,7 +21,7 @@
 //! file line by line gives (`obj_read_tests.rs` checks both against the
 //! old one-line-at-a-time reader).
 use super::import_steps::{BUILDING_MESHES, READING_CONTENTS, Steps};
-use super::{RawFace, RawMesh};
+use super::{CornerNormals, RawFace, RawMesh};
 use crate::Result;
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
@@ -74,6 +76,7 @@ fn pack_static(objects: Vec<RawMesh>) -> Vec<RawMesh> {
         match items.last_mut() {
             Some(item) if triangles <= STATIC_ITEM_TRIANGLES => {
                 item.faces.append(&mut object.faces);
+                item.face_normals.append(&mut object.face_normals);
                 triangles += more;
             }
             _ => {
@@ -121,12 +124,12 @@ pub(super) fn read_in_pieces(
     let split_on_groups = items == ObjItems::Meshes { groups: true };
     let starts = piece_starts(&counts);
     pass(PASS_POINTS, "Reading points")?;
-    let (positions, texcoords, point_error) = read_points(&pieces, &counts, &starts);
+    let (lists, point_error) = read_points(&pieces, &counts, &starts);
     pass(PASS_POLYGONS, "Reading polygons")?;
-    let read: Vec<std::result::Result<Vec<RawFace>, LineError>> = pieces
+    let read: Vec<std::result::Result<Vec<ObjFace>, LineError>> = pieces
         .par_iter()
         .zip(&starts)
-        .map(|(piece, start)| read_polygons(piece, start, &texcoords))
+        .map(|(piece, start)| read_polygons(piece, start, &lists))
         .collect();
     let first_error = read
         .iter()
@@ -139,12 +142,26 @@ pub(super) fn read_in_pieces(
     // One list in file order, a piece's whole block at a time (moving 48M
     // polygons one by one took seconds; a parallel join kept a second copy
     // of them all).
-    let mut faces = Vec::with_capacity(counts.iter().map(|c| c.polygons).sum());
-    for mut piece in read.into_iter().map(|r| r.unwrap_or_default()) {
-        faces.append(&mut piece);
+    let polygons = counts.iter().map(|c| c.polygons).sum();
+    let mut faces = Vec::with_capacity(polygons);
+    // Per-polygon normals only when the file has `vn` lines (most scans
+    // don't): an empty list costs nothing.
+    let mut normals = Vec::with_capacity(if lists.normals.is_empty() {
+        0
+    } else {
+        polygons
+    });
+    for piece in read.into_iter().map(|r| r.unwrap_or_default()) {
+        for (face, n) in piece {
+            faces.push(face);
+            if !lists.normals.is_empty() {
+                normals.push(n);
+            }
+        }
     }
     pass(PASS_SPLIT, "Sorting polygons into meshes")?;
-    let mut meshes = split_into_meshes(faces, &counts, &starts, stem, split_on_groups);
+    let cuts = mesh_cuts(&counts, &starts, stem, split_on_groups);
+    let mut meshes = split_into_meshes(faces, normals, &cuts);
     if items == ObjItems::Static {
         meshes = pack_static(meshes);
     }
@@ -152,10 +169,10 @@ pub(super) fn read_in_pieces(
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
     }
-    let mut tables = PointTables::new(positions.len());
+    let mut tables = PointTables::new(lists.positions.len());
     Ok(meshes
         .into_iter()
-        .map(|m| tables.localize(m, &positions))
+        .map(|m| tables.localize(m, &lists.positions))
         .collect())
 }
 
@@ -223,6 +240,7 @@ struct PieceCounts {
     lines: usize,
     points: usize,
     texcoords: usize,
+    normals: usize,
     polygons: usize,
     lines_and_points: usize,
     /// Each state change with the number of this piece's polygons before it.
@@ -249,6 +267,10 @@ fn count_piece(piece: &str) -> PieceCounts {
             }
             "vt" => {
                 c.texcoords += 1;
+                continue;
+            }
+            "vn" => {
+                c.normals += 1;
                 continue;
             }
             "f" | "fo" => {
@@ -283,6 +305,7 @@ struct PieceStart {
     line: usize,
     points: usize,
     texcoords: usize,
+    normals: usize,
     polygons: usize,
     material: String,
     smooth: bool,
@@ -296,6 +319,7 @@ fn piece_starts(counts: &[PieceCounts]) -> Vec<PieceStart> {
         at.line += c.lines;
         at.points += c.points;
         at.texcoords += c.texcoords;
+        at.normals += c.normals;
         at.polygons += c.polygons;
         for (_, change) in &c.changes {
             match change {
@@ -315,38 +339,70 @@ struct LineError {
     message: String,
 }
 
-/// Pass 2: every `v` and `vt` line, read on every core straight into the
-/// file-wide lists, and the first error among them.
+/// The file-wide lists pass 2 fills.
+#[derive(Default)]
+struct FileLists {
+    positions: Vec<DVec3>,
+    texcoords: Vec<DVec2>,
+    normals: Vec<DVec3>,
+}
+
+/// One piece's share of the [`FileLists`].
+struct PieceLists<'a> {
+    positions: &'a mut [DVec3],
+    texcoords: &'a mut [DVec2],
+    normals: &'a mut [DVec3],
+}
+
+/// Pass 2: every `v`, `vt` and `vn` line, read on every core straight
+/// into the file-wide lists, and the first error among them.
 fn read_points(
     pieces: &[&str],
     counts: &[PieceCounts],
     starts: &[PieceStart],
-) -> (Vec<DVec3>, Vec<DVec2>, Option<LineError>) {
+) -> (FileLists, Option<LineError>) {
     let total = |f: fn(&PieceCounts) -> usize| counts.iter().map(f).sum::<usize>();
-    let mut positions = vec![DVec3::ZERO; total(|c| c.points)];
-    let mut texcoords = vec![DVec2::ZERO; total(|c| c.texcoords)];
+    let mut lists = FileLists {
+        positions: vec![DVec3::ZERO; total(|c| c.points)],
+        texcoords: vec![DVec2::ZERO; total(|c| c.texcoords)],
+        normals: vec![DVec3::ZERO; total(|c| c.normals)],
+    };
     let mut jobs = Vec::with_capacity(pieces.len());
-    let (mut p_rest, mut t_rest) = (positions.as_mut_slice(), texcoords.as_mut_slice());
+    let (mut p_rest, mut t_rest, mut n_rest) = (
+        lists.positions.as_mut_slice(),
+        lists.texcoords.as_mut_slice(),
+        lists.normals.as_mut_slice(),
+    );
     for ((piece, c), start) in pieces.iter().zip(counts).zip(starts) {
-        let (p, p_after) = p_rest.split_at_mut(c.points);
-        let (t, t_after) = t_rest.split_at_mut(c.texcoords);
-        jobs.push((*piece, start.line, p, t));
-        (p_rest, t_rest) = (p_after, t_after);
+        let (positions, p_after) = p_rest.split_at_mut(c.points);
+        let (texcoords, t_after) = t_rest.split_at_mut(c.texcoords);
+        let (normals, n_after) = n_rest.split_at_mut(c.normals);
+        let own = PieceLists {
+            positions,
+            texcoords,
+            normals,
+        };
+        jobs.push((*piece, start.line, own));
+        (p_rest, t_rest, n_rest) = (p_after, t_after, n_after);
     }
     let error = jobs
         .into_par_iter()
-        .filter_map(|(piece, first_line, p, t)| read_piece_points(piece, first_line, p, t).err())
+        .filter_map(|(piece, first_line, own)| read_piece_points(piece, first_line, own).err())
         .min_by_key(|e| e.line);
-    (positions, texcoords, error)
+    (lists, error)
 }
 
 fn read_piece_points(
     piece: &str,
     first_line: usize,
-    positions: &mut [DVec3],
-    texcoords: &mut [DVec2],
+    lists: PieceLists<'_>,
 ) -> std::result::Result<(), LineError> {
-    let (mut p, mut t) = (0, 0);
+    let PieceLists {
+        positions,
+        texcoords,
+        normals,
+    } = lists;
+    let (mut p, mut t, mut n) = (0, 0, 0);
     for (number, raw) in piece.lines().enumerate() {
         let (line, Some(keyword)) = statement(raw) else {
             continue;
@@ -370,21 +426,25 @@ fn read_piece_points(
                 texcoords[t] = DVec2::new(u, v);
                 t += 1;
             }
+            "vn" => {
+                normals[n] = parse_vec3(&mut words).map_err(at)?;
+                n += 1;
+            }
             _ => {}
         }
     }
     Ok(())
 }
 
-/// Pass 3: one piece's polygons, with file-wide point numbers. `texcoords`
-/// is the whole file's (pass 2 has filled it).
+/// Pass 3: one piece's polygons, with file-wide point numbers. `lists`
+/// are the whole file's (pass 2 has filled them).
 fn read_polygons(
     piece: &str,
     start: &PieceStart,
-    texcoords: &[DVec2],
-) -> std::result::Result<Vec<RawFace>, LineError> {
+    lists: &FileLists,
+) -> std::result::Result<Vec<ObjFace>, LineError> {
     let mut faces = Vec::new();
-    let (mut points, mut uvs) = (start.points, start.texcoords);
+    let (mut points, mut uvs, mut normals) = (start.points, start.texcoords, start.normals);
     let mut material = start.material.clone();
     let mut smooth = start.smooth;
     for (number, raw) in piece.lines().enumerate() {
@@ -395,19 +455,22 @@ fn read_polygons(
         match keyword {
             "v" => points += 1,
             "vt" => uvs += 1,
+            "vn" => normals += 1,
             "f" | "fo" => {
                 let face = RawFace {
                     material: material.clone(),
                     smooth,
                     ..Default::default()
                 };
-                let face =
-                    read_polygon(face, words, points, &texcoords[..uvs]).map_err(|message| {
-                        LineError {
-                            line: start.line + number + 1,
-                            message,
-                        }
-                    })?;
+                let seen = Seen {
+                    points,
+                    texcoords: &lists.texcoords[..uvs],
+                    normals: &lists.normals[..normals],
+                };
+                let face = read_polygon(face, words, seen).map_err(|message| LineError {
+                    line: start.line + number + 1,
+                    message,
+                })?;
                 faces.push(face);
             }
             "usemtl" => material = line["usemtl".len()..].trim().to_owned(),
@@ -418,46 +481,61 @@ fn read_polygons(
     Ok(faces)
 }
 
-/// One `f` line's corners: `point[/texcoord[/normal]]` each.
+/// What an `f` line can refer to: the points, texture coordinates and
+/// normals read before it (OBJ indices count back from the latest).
+struct Seen<'a> {
+    points: usize,
+    texcoords: &'a [DVec2],
+    normals: &'a [DVec3],
+}
+
+/// A polygon as read, with its normal per corner when any corner names
+/// one (kept beside the polygon: `RawMesh::face_normals`).
+type ObjFace = (RawFace, Option<CornerNormals>);
+
+/// One `f` line's corners: `point[/texcoord[/normal]]` each. The polygon
+/// keeps UVs only when every corner names one; normals per corner
+/// (OI-14..20), as written.
 fn read_polygon<'a>(
     mut face: RawFace,
     corners: impl Iterator<Item = &'a str>,
-    points: usize,
-    texcoords: &[DVec2],
-) -> std::result::Result<RawFace, String> {
-    let mut uv = Vec::new();
+    seen: Seen<'_>,
+) -> std::result::Result<ObjFace, String> {
+    let (mut uv, mut normal) = (Vec::new(), Vec::new());
     let mut all_uv = true;
+    let optional = |part: Option<&str>, count: usize| match part {
+        Some(s) if !s.is_empty() => resolve(Some(s), count).map(Some),
+        _ => Ok(None),
+    };
     for corner in corners {
         let mut parts = corner.split('/');
-        let p = resolve(parts.next(), points)?;
-        let t = match parts.next() {
-            Some(s) if !s.is_empty() => Some(resolve(Some(s), texcoords.len())?),
-            _ => None,
-        };
+        let p = resolve(parts.next(), seen.points)?;
+        let t = optional(parts.next(), seen.texcoords.len())?;
+        let n = optional(parts.next(), seen.normals.len())?;
         // File-wide index for now; `localize` renumbers per item.
         face.vertices.push(p as u32);
         match t {
-            Some(t) => uv.push(texcoords[t]),
+            Some(t) => uv.push(seen.texcoords[t]),
             None => all_uv = false,
         }
+        normal.push(n.map(|n| seen.normals[n]));
     }
     if all_uv && !uv.is_empty() {
         face.uv = Some(uv);
     }
-    Ok(face)
+    let normals = normal.iter().any(Option::is_some).then_some(normal);
+    Ok((face, normals))
 }
 
-/// The polygons, in file order, cut into one mesh per object (or group):
-/// a mesh starts at each `o` (each `g` too when splitting on groups) and
-/// takes its name, the first one the file's; meshes without polygons are
-/// left out.
-fn split_into_meshes(
-    mut faces: Vec<RawFace>,
+/// Where each mesh starts in the file's polygon list, and its name: a mesh
+/// starts at each `o` (each `g` too when splitting on groups) and takes
+/// its name, the first one the file's.
+fn mesh_cuts(
     counts: &[PieceCounts],
     starts: &[PieceStart],
     stem: &str,
     split_on_groups: bool,
-) -> Vec<RawMesh> {
+) -> Vec<(usize, String)> {
     let named = |name: &str| if name.is_empty() { stem } else { name }.to_owned();
     let mut cuts = vec![(0usize, stem.to_owned())];
     for (c, start) in counts.iter().zip(starts) {
@@ -469,15 +547,32 @@ fn split_into_meshes(
             }
         }
     }
+    cuts
+}
+
+/// The polygons (and their normals, when the file has any), in file
+/// order, cut into one mesh per object (or group) at `cuts`; meshes
+/// without polygons are left out.
+fn split_into_meshes(
+    mut faces: Vec<RawFace>,
+    mut normals: Vec<Option<CornerNormals>>,
+    cuts: &[(usize, String)],
+) -> Vec<RawMesh> {
     // Cut from the back, so each polygon is moved at most once more and a
     // file of one object isn't moved at all.
     let mut meshes = Vec::new();
     for (from, name) in cuts.iter().rev() {
         let mesh_faces = faces.split_off(*from);
+        let face_normals = if normals.is_empty() {
+            Vec::new()
+        } else {
+            normals.split_off(*from)
+        };
         if !mesh_faces.is_empty() {
             meshes.push(RawMesh {
                 name: name.clone(),
                 faces: mesh_faces,
+                face_normals,
                 ..Default::default()
             });
         }
