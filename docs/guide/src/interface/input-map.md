@@ -99,6 +99,18 @@ away.
 Key map files hold the global keys only. A layout's own keys travel with
 the layout.
 
+### Bring your keys from another app
+
+**Import Key Map…** also reads the key maps of the app whose command names
+Operandi follows: your own key map file from its preferences folder, or a
+`.cfg` file exported from it. The Input Map opens with the keys laid over
+yours and an **Import report** above the buttons. It lists how many keys
+came across, which keys of yours they replaced, and every entry left out,
+grouped by why: a panel Operandi doesn't have yet, a mouse button, a
+command or tool Operandi doesn't have, a script or form, a key for one
+layout or one spot in a panel. **Copy Report** puts it on the clipboard.
+Click **Save Input Map** to keep the keys, or **Cancel**.
+
 ### Key maps that load at every start
 
 Click **Key Maps Folder** to open the folder. Every key map file you put

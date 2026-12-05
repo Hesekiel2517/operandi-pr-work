@@ -13,7 +13,8 @@
 //!   is a diff on top of that. Taking a file out of the folder takes its
 //!   keys away at the next start.
 //!
-//! Only Operandi's own key map files are read here.
+//! Only Operandi's own key map files are read here; the reference app's
+//! are `reference_keymap.rs`'s.
 use crate::input_devices::input;
 use crate::input_devices::keymap_file::{self, KeymapFile, Keys};
 use std::path::{Path, PathBuf};
@@ -65,13 +66,18 @@ fn keys_valid(keys: &Keys) -> bool {
         && keys.extras.iter().all(|b| input::chord(&b.chord).is_some())
 }
 
-/// The key map file at `path`, or why it can't be used.
-pub fn read_file(path: &Path) -> Result<KeymapFile, String> {
+/// The bytes of the key map file at `path`, or why they can't be read.
+pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
         return Err("it is too big to be a key map".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
+/// The key map file at `path`, or why it can't be used.
+pub fn read_file(path: &Path) -> Result<KeymapFile, String> {
+    let bytes = read_bytes(path)?;
     let file = keymap_file::read(&bytes).ok_or("it isn't an Operandi key map")?;
     if !keys_valid(&keymap_file::apply(&file)) {
         return Err("it has keys Operandi doesn't understand".into());

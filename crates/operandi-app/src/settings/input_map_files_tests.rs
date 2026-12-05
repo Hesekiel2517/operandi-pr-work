@@ -74,3 +74,42 @@ fn scripts_export_and_import_and_bad_files_say_why() {
         b.status
     );
 }
+
+#[test]
+fn a_reference_key_map_opens_the_input_map_with_a_report_and_saves_nothing() {
+    let mut a = Operandi::empty();
+    let dir = std::env::temp_dir().join(format!(
+        "operandi-input-map-files-{}-reference",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("user.cfg");
+    std::fs::write(
+        &path,
+        "<?xml version=\"1.0\"?><configuration><atom type=\"InputRemapping\">\
+         <hash type=\"Region\" key=\".global+(stateless)+.anywhere@ctrl-alt-shift-j\">Undo</hash>\
+         <hash type=\"Event\" key=\"view3DNavigate+(stateless)+rotate\">alt-lmb</hash>\
+         </atom></configuration>",
+    )
+    .unwrap();
+    let before = a.global_keys.clone();
+    a.execute(&format!("operandi.key.importMap {{{}}}", path.display()));
+    assert!(a.show_bindings, "the Input Map opens: {}", a.status);
+    assert!(a.status.contains("1 bound"), "{}", a.status);
+    let report = a.input_map_ui.import_report.clone().unwrap();
+    assert!(report.contains("Mouse"), "{report}");
+    assert!(
+        a.input_map_ui
+            .extra_keys_draft
+            .iter()
+            .any(|b| b.command == "Undo" && input::same_chord(&b.chord, "Alt+Shift+Cmd+J"))
+    );
+    assert_eq!(a.global_keys, before, "nothing saved until Save Input Map");
+    a.save_input_map();
+    assert!(
+        a.global_keys
+            .extras
+            .iter()
+            .any(|b| b.command == "Undo" && input::same_chord(&b.chord, "Alt+Shift+Cmd+J"))
+    );
+}
