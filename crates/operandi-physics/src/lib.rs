@@ -8,6 +8,7 @@
 //! All names are provisional until the Dynamics behaviour spec lands.
 
 mod cache;
+mod collider_mesh;
 mod debug_draw;
 mod error;
 pub mod opsim;

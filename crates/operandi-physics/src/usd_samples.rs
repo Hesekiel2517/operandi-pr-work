@@ -1,14 +1,16 @@
 //! Simulated motion as a USD text layer (`.usda`): one Xform per body with
-//! translate and orient time samples per frame, and its colliders as Cube,
-//! Sphere and Capsule prims so the result can be looked at in today's
-//! Operandi (File > Import) or any USD viewer. Plain text, no OpenUSD.
+//! translate and orient time samples per frame, and its colliders as meshes
+//! (Operandi's USD import reads meshes, not Cube / Sphere / Capsule prims),
+//! so the result can be looked at in today's Operandi (File > Import) or any
+//! USD viewer. Plain text, no OpenUSD.
 //!
 //! Y is up, one unit is one metre, time codes are frame numbers.
 
 use std::fmt::Write;
 
+use crate::collider_mesh::shape_mesh;
 use crate::results::FrameState;
-use crate::setup::{BodyId, ColliderDesc, ColliderShape, Pose, Quat, Vec3};
+use crate::setup::{BodyId, ColliderDesc, Pose, Quat, Vec3};
 use crate::simulation::Simulation;
 
 /// The prim every body sits under.
@@ -96,37 +98,27 @@ fn write_static_pose(out: &mut String, indent: &str, pose: Pose) {
 
 fn write_collider(out: &mut String, index: usize, collider: &ColliderDesc) {
     let indent = "            ";
-    let (prim, attributes, scale) = match collider.shape {
-        // A USD Cube of size 2 spans -1..1, so its scale is the half sizes.
-        ColliderShape::Box { half_extents } => {
-            ("Cube", "double size = 2".to_string(), Some(half_extents))
-        }
-        ColliderShape::Sphere { radius } => ("Sphere", format!("double radius = {radius}"), None),
-        ColliderShape::Capsule {
-            half_height,
-            radius,
-        } => (
-            "Capsule",
-            format!(
-                "uniform token axis = \"Y\"\n{indent}double height = {}\n{indent}double radius = {radius}",
-                2.0 * half_height
-            ),
-            None,
-        ),
-    };
-    let _ = writeln!(out, "        def {prim} \"collider_{index}\"\n        {{");
-    let _ = writeln!(out, "{indent}{attributes}");
-    write_static_pose(out, indent, collider.offset);
-    let order = match scale {
-        Some(s) => {
-            let _ = writeln!(out, "{indent}float3 xformOp:scale = {}", vec3(s));
-            "\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\""
-        }
-        None => "\"xformOp:translate\", \"xformOp:orient\"",
-    };
+    let mesh = shape_mesh(&collider.shape);
+    let counts: Vec<String> = mesh.polygons.iter().map(|p| p.len().to_string()).collect();
+    let indices: Vec<String> = mesh.polygons.iter().flatten().map(u32::to_string).collect();
+    let points: Vec<String> = mesh.points.iter().map(|&p| vec3(p)).collect();
+    let _ = writeln!(out, "        def Mesh \"collider_{index}\"\n        {{");
     let _ = writeln!(
         out,
-        "{indent}uniform token[] xformOpOrder = [{order}]\n        }}"
+        "{indent}int[] faceVertexCounts = [{}]",
+        counts.join(", ")
+    );
+    let _ = writeln!(
+        out,
+        "{indent}int[] faceVertexIndices = [{}]",
+        indices.join(", ")
+    );
+    let _ = writeln!(out, "{indent}point3f[] points = [{}]", points.join(", "));
+    let _ = writeln!(out, "{indent}uniform token subdivisionScheme = \"none\"");
+    write_static_pose(out, indent, collider.offset);
+    let _ = writeln!(
+        out,
+        "{indent}uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\"]\n        }}"
     );
 }
 

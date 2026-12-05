@@ -119,8 +119,8 @@ fn the_usd_layer_has_time_samples_for_moving_bodies() {
     // The ground doesn't move: a plain value, real part of the quaternion first.
     assert!(usda.contains("float3 xformOp:translate = (0, -0.5, 0)"));
     assert!(usda.contains("quatf xformOp:orient = (1, 0, 0, 0)"));
-    assert!(usda.contains("def Cube \"collider_0\""));
-    assert!(usda.contains("float3 xformOp:scale = (20, 0.5, 20)"));
+    assert!(usda.contains("def Mesh \"collider_0\""));
+    assert!(usda.contains("point3f[] points = [(-20, -0.5, -20), (20, -0.5, -20)"));
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn the_runner_writes_a_cache_and_a_usd_layer() {
     assert!(
         std::fs::read_to_string(&report.usda)
             .unwrap()
-            .contains("def Capsule")
+            .contains("def Mesh")
     );
 
     std::fs::write(&setup_path, "{ not json").unwrap();
@@ -153,4 +153,46 @@ fn the_example_setup_is_valid() {
     let text = include_str!("../setups/falling_shapes.json");
     let setup: SimSetup = serde_json::from_str(text).unwrap();
     setup.validate().unwrap();
+}
+
+/// Every collider mesh is closed and its polygons face outwards.
+#[test]
+fn collider_meshes_face_outwards() {
+    use crate::collider_mesh::shape_mesh;
+    let shapes = [
+        ColliderShape::Box {
+            half_extents: [0.5, 1.0, 2.0],
+        },
+        ColliderShape::Sphere { radius: 1.0 },
+        ColliderShape::Capsule {
+            half_height: 1.0,
+            radius: 0.5,
+        },
+    ];
+    for shape in shapes {
+        let mesh = shape_mesh(&shape);
+        let mut edges = std::collections::HashMap::new();
+        for polygon in &mesh.polygons {
+            let p: Vec<Vec3> = polygon.iter().map(|&i| mesh.points[i as usize]).collect();
+            let mut normal = [0.0f32; 3];
+            let mut centre = [0.0f32; 3];
+            for (k, a) in p.iter().enumerate() {
+                let b = p[(k + 1) % p.len()];
+                normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+                normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+                normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+                (0..3).for_each(|i| centre[i] += a[i] / p.len() as f32);
+            }
+            let outward: f32 = (0..3).map(|i| normal[i] * centre[i]).sum();
+            assert!(outward > 0.0, "{shape:?}: polygon {polygon:?} faces in");
+            for k in 0..polygon.len() {
+                let edge = (polygon[k], polygon[(k + 1) % polygon.len()]);
+                *edges.entry(edge).or_insert(0) += 1;
+            }
+        }
+        for (&(a, b), &n) in &edges {
+            assert_eq!(n, 1, "{shape:?}: edge {a}-{b} used twice the same way");
+            assert!(edges.contains_key(&(b, a)), "{shape:?}: open edge {a}-{b}");
+        }
+    }
 }
