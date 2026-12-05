@@ -16,7 +16,6 @@
 //!   lights, selected or not, until the view's Display menu turns Show
 //!   Cameras / Show Lights on.
 use crate::camera::View;
-use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::camera_light::{
     AreaShape, Frame, LightEdit, LightFalloff, LightKind, LightRender, LightSettings, Projection,
@@ -1941,74 +1940,55 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         // LP-04: Targeting rows above the light's own section.
         if l.kind.has_targeting() {
             crate::form::rows::section(ui, "Targeting", false, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.targeting_rows(ui, item);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.targeting_rows(ui, item);
+                });
             });
         }
         crate::form::rows::section(ui, l.kind.tab_name(), false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.light_rows(ui, id, &l);
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.light_rows(ui, id, &l);
+            });
         });
         // LP-SUN: a directional light's Physical Sun section (collapsed,
         // LP-02).
         if l.kind == LightKind::Directional {
             crate::form::rows::section(ui, "Physical Sun", true, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.physical_sun_rows(ui, id, &l);
-                        self.sun_extra_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.physical_sun_rows(ui, id, &l);
+                    self.sun_extra_rows(ui, id, &l);
+                });
             });
         }
         // LP-30..32: Light Linking (collapsed, LP-02), every kind.
         crate::form::rows::section(ui, "Light Linking", true, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.light_linking_rows(ui, id, &l);
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.light_linking_rows(ui, id, &l);
+            });
         });
         // LP-40: Volumetrics (collapsed, LP-02).
         if l.kind.has_volumetrics() {
             crate::form::rows::section(ui, "Volumetrics", true, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.volumetric_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.volumetric_rows(ui, id, &l);
+                });
             });
         }
         if l.kind.emits() {
             crate::form::rows::section(ui, "Light Material", false, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.light_material_extra_rows(ui, id, &l);
-                        self.light_material_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.light_material_extra_rows(ui, id, &l);
+                    self.light_material_rows(ui, id, &l);
+                });
             });
         }
         // Channels stored with the light but not used yet (samples,

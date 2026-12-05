@@ -74,11 +74,7 @@
 168 crates/operandi-app/src/presets/preset_browser_ui.rs thumbnail_grid
 204 crates/operandi-app/src/presets/preset_ui.rs preset_canonical
 231 crates/operandi-app/src/render/camera_light_ui.rs light_rows
-163 crates/operandi-app/src/render/camera_props_ui.rs camera_effects_tab
-183 crates/operandi-app/src/render/camera_props_ui.rs camera_overlay_tab
-157 crates/operandi-app/src/render/environment_ui.rs environment_layer_rows
 197 crates/operandi-app/src/render/environment_ui.rs environment_locator_rows
-168 crates/operandi-app/src/render/environment_ui.rs environment_material_rows
 195 crates/operandi-app/src/render/light_tier2_ui.rs physical_sun_rows
 222 crates/operandi-app/src/render/pass_group_tree_ui.rs pass_group_menu
 159 crates/operandi-app/src/render/render_passes_ui.rs combinations_view
