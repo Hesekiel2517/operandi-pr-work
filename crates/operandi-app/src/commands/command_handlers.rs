@@ -172,37 +172,6 @@ const DEFORM_PRESETS: &[&str] = &[
 
 type StateHandler = operandi_core::command_runtime::StateHandler<Operandi>;
 
-/// The UV tab's stage 3 commands (uv_ops.rs) and their dialog opener.
-const UV_OP_COMMANDS: &[&str] = &[
-    "operandi.uv.dialog",
-    "operandi.uv.quickAlign",
-    "operandi.uv.islandAlign",
-    "operandi.uv.orient",
-    "operandi.uv.toOrigin",
-    "operandi.uv.texel",
-    "operandi.uv.realWorldSize",
-    "operandi.uv.split",
-    "operandi.uv.sew",
-    "operandi.uv.moveSew",
-    "operandi.uv.selectBorder",
-    "operandi.uv.selectErrors",
-    "operandi.uv.selectUnmapped",
-    "operandi.uv.copy",
-    "operandi.uv.cut",
-    "operandi.uv.paste",
-    "operandi.uv.delete",
-    "operandi.uv.setValue",
-    "operandi.uv.rotatePolygons",
-    "operandi.uv.mergeMaps",
-    "operandi.uv.seam",
-    "operandi.uv.symmetryCenter",
-    "operandi.uv.symmetrize",
-    "operandi.uv.selectTile",
-    "operandi.uv.nudgeTile",
-    "operandi.uv.toMesh",
-    "operandi.uv.transfer",
-];
-
 /// A Selection Set command's answer: greyed with the dialog's refusal.
 fn set_state(a: &Operandi, action: crate::selection_set_dialog::SetAction) -> CommandState {
     CommandState {
@@ -236,7 +205,6 @@ fn answers(r: &mut Commands) {
     deform_answers(r);
     toggle_answers(r);
     polygon_answers(r);
-    uv_answers(r);
 }
 
 /// The selection commands' and Selection Sets rows' answers.
@@ -479,28 +447,6 @@ fn polygon_answers(r: &mut Commands) {
         title: None,
     })
     .unwrap_or_else(|e| panic!("{e}"));
-}
-
-/// The UV island buttons' and UV operations' answers.
-fn uv_answers(r: &mut Commands) {
-    // The UV island buttons wait for the active tool to drop.
-    r.answer("operandi.uv.preset", |a, _| {
-        CommandState::unless(crate::unavailable::unless(
-            a.editor.session.live.is_none(),
-            crate::unavailable::TOOL_ACTIVE,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    // So do the UV tab's stage 3 buttons and their dialogs.
-    for name in UV_OP_COMMANDS {
-        r.answer(name, |a, _| {
-            CommandState::unless(crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ))
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-    }
 }
 
 /// The Create tab's sessions, draw tools and utilities light while they
