@@ -22,7 +22,9 @@ locators, groups) as a tree, with children under their parents. It is the
 
 - **Select an item**: click its name. **Shift**-click selects a range;
   **Control**-click (or **Cmd**-click on a Mac) adds or removes one item.
-- **Rename**: double-click the name and type.
+- **Rename**: double-click the name and type. The current scene's row renames
+  the same way, and so does its **Rename…** in the right-click menu; both
+  work while a tool is on, as does an Instancer's **Freeze Instancer**.
 - **Parent an item**: drag it onto another item; drag it to the top level
   to unparent it. Hold the pointer near the top or bottom of the list
   while dragging and the list scrolls, faster the nearer the edge.

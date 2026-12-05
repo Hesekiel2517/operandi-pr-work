@@ -14,6 +14,7 @@ proxy that stands for a big file, a settings object. Once the kit is on:
   declares, in its order. Each change is one undo step (a drag is one
   step), and so is `item.channel <key> <value> item:<id>`, which scripts
   and kit commands use. `item.channel <key> ? item:<id>` reads a value.
+  The rows work while a tool is on.
 - `operandi.scene.snapshot` lists every kit item under `kit_items`, so
   the kit's renderer or bridge can use it (below).
 
