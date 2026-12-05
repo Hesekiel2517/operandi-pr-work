@@ -805,7 +805,10 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
 pub fn same_chord(a: &str, b: &str) -> bool {
     match (chord(a), chord(b)) {
         (Some(x), Some(y)) => {
-            format!("{x:?}") == format!("{y:?}") && a.contains("Numpad") == b.contains("Numpad")
+            use crate::input_devices::custom_modifiers::named;
+            format!("{x:?}") == format!("{y:?}")
+                && a.contains("Numpad") == b.contains("Numpad")
+                && named(a) == named(b)
         }
         _ => false,
     }
@@ -828,6 +831,7 @@ pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::K
     keymap_file::Keys {
         actions: migrate_version_1(bytes),
         extras: crate::input_devices::keymap::default_extra_keys(),
+        modifiers: vec![],
     }
 }
 
@@ -1076,6 +1080,8 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                 mods.mac_cmd = true;
                 mods.command = true;
             }
+            // A custom modifier key (G13); `matches_chord` checks it's held.
+            _ if crate::input_devices::custom_modifiers::is_key_name(part) => {}
             _ => return None,
         }
     }
@@ -1133,7 +1139,7 @@ pub fn matches_chord(text: &str, key: eframe::egui::Key, mods: Modifiers) -> boo
             && expected.shift == mods.shift
             && expected.ctrl == mods.ctrl
             && expected.mac_cmd == mods.mac_cmd
-    })
+    }) && crate::input_devices::custom_modifiers::agree(text, key)
 }
 /// The macOS app menu's Preferences… key equivalent (#67), from the input
 /// map's Preferences binding: "," (shown as ⌘, and handled by the menu)

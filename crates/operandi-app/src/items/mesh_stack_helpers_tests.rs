@@ -3,7 +3,7 @@ use crate::items::mesh_stack_helpers_ui::STACK_HELPERS;
 use crate::items_tree::ItemKey;
 use crate::tree_list::Selected;
 use crate::*;
-use operandi_core::mesh_stack_editor::{OpRef, OpRow};
+use operandi_core::mesh_stack_editor::OpRef;
 
 /// A mesh with two Polygon Bevel ops; the bottom one has two selections.
 fn stacked() -> (Operandi, u64, OpRef, OpRef) {
@@ -112,13 +112,9 @@ fn a_click_on_a_helper_picks_its_first_row() {
     let key = ItemKey::Helper(s, item, id);
     a.stack_helper_click(key);
     assert_eq!(a.editor.scene.selection.item, Some(item));
-    assert_eq!(
-        a.editor.meshop_row,
-        Some(OpRow {
-            item,
-            op: Some(low.op)
-        })
-    );
+    // MSS-94: the row is picked on its own.
+    assert_eq!(a.editor.meshop_row, None);
+    assert_eq!(a.editor.picked_sel_row(), Some((low, 1)));
     assert_eq!(a.mesh_stack_toggled.selection, Some((low, 1)));
     assert_eq!(a.properties_tab, "Select by Normal");
     let row = a.item_rows().into_iter().find(|r| r.key == key).unwrap();

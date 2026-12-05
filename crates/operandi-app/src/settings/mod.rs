@@ -20,6 +20,7 @@ pub(crate) mod input_map_extra_keys_tests;
 pub(crate) mod input_map_files;
 #[cfg(test)]
 pub(crate) mod input_map_files_tests;
+pub(crate) mod input_map_modifiers;
 pub(crate) mod input_map_views;
 #[cfg(test)]
 pub(crate) mod input_map_views_tests;

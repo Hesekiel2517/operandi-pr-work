@@ -833,6 +833,20 @@ impl WorldFrame<'_> {
                 );
             }
         }
+        // MSS-90: a picked selection row's edges and points.
+        if self.strips.item == Some(item.id)
+            && !(self.strips.edges.is_empty() && self.strips.points.is_empty())
+        {
+            draw.overlay_look = group;
+            crate::gpu_scene::selection_op_marks(
+                item,
+                matrix,
+                &self.strips.edges,
+                &self.strips.points,
+                self.strips.line_colour,
+                &mut draw.overlay,
+            );
+        }
         // PB-110: the material group a dragged material would
         // land on, highlighted as a whole.
         if let Some(drop) = &self.preset_browser.drop_hover

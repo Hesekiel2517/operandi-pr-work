@@ -48,6 +48,7 @@ pub(crate) mod meshop_falloff_groups;
 pub(crate) mod meshop_flood_weight;
 pub(crate) mod meshop_geodesic_weight;
 pub(crate) mod meshop_group_rows;
+pub(crate) mod meshop_grow_shrink;
 pub(crate) mod meshop_hard_edge;
 pub(crate) mod meshop_lace;
 pub mod meshop_lattice;

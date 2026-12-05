@@ -19,6 +19,9 @@ struct Target {
     /// Item mode's silhouette mask, made when the view first outlines an
     /// item (item_outline_gpu.rs).
     outline: Option<crate::item_outline_gpu::OutlineTarget>,
+    /// The key of the picture it holds (frame_key.rs); `None` for a
+    /// picture that can't be shown again as it is.
+    drawn: Option<u64>,
 }
 /// How one group of items draws in a view (view_display.rs): its style,
 /// overlay and smoothing, as the shader's `Look` uniform.
@@ -778,6 +781,9 @@ struct ResidentBuffers {
     cut: bool,
     highlight: Option<std::sync::Arc<VertexChunks>>,
     highlight_count: u32,
+    /// The highlight one record per stroke instead (a mesh whose wire is
+    /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
+    highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
     /// The fill's bounds as built (grown, never shrunk, by drag patches);
     /// `placement` moves them.
     bounds: Option<([f32; 3], [f32; 3])>,
@@ -825,6 +831,9 @@ struct Lists {
     cut: bool,
     highlight: Option<std::sync::Arc<VertexChunks>>,
     highlight_count: u32,
+    /// The highlight one record per stroke instead (a mesh whose wire is
+    /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
+    highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
     bounds: Option<([f32; 3], [f32; 3])>,
     built: glam::DMat4,
     shared: bool,
@@ -859,6 +868,7 @@ impl ResidentBuffers {
             cut: self.cut,
             highlight: self.highlight.clone(),
             highlight_count: self.highlight_count,
+            highlight_strokes: self.highlight_strokes.clone(),
             bounds: self.bounds,
             built: self.built,
             shared: self.shared,
@@ -1103,6 +1113,12 @@ pub struct ViewportGpu {
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
+    /// Counts what changes a picture without changing what a draw is
+    /// given (a paint stroke's rectangle written into a texture): part of
+    /// every picture's key (`card_state`).
+    changes: u64,
+    /// Draws answered with the picture the view already held (tests).
+    reused: u64,
     /// The bytes `upload_lists` has sent, by list (`sent_lists`).
     #[cfg(test)]
     sent: [u64; 4],
@@ -1348,6 +1364,8 @@ impl ViewportGpu {
             samples,
             targets: Default::default(),
             uploaded: 0,
+            changes: 0,
+            reused: 0,
             #[cfg(test)]
             sent: [0; 4],
         }
@@ -1356,6 +1374,8 @@ impl ViewportGpu {
     /// texture (`MaterialGpu::patch`); `false` when it isn't on the card.
     #[cfg(feature = "painting")]
     pub fn patch_painted(&mut self, key: u64, rect: (u32, u32, u32, u32), rgba: &[u8]) -> bool {
+        // The picture changes with nothing a draw is given changing.
+        self.changes += 1;
         self.materials.patch(&self.state.queue, key, rect, rgba)
     }
     /// Painted picture `key`'s pixels as the card was sent them (tests).
@@ -1633,6 +1653,13 @@ impl ViewportGpu {
             uploaded += sent;
             b.highlight = highlight.map(std::sync::Arc::new);
             b.highlight_count = geometry.highlight.len() as u32;
+            let strokes = HighlightStrokes::upload(
+                device,
+                self.pull_pipelines.as_ref(),
+                &geometry.highlight_strokes,
+            );
+            uploaded += strokes.as_ref().map_or(0, |h| h.bytes);
+            b.highlight_strokes = strokes.map(std::sync::Arc::new);
         } else if let Some(buffer) = &b.highlight {
             // Only the moved selected polygons' sides.
             for range in merged(&patch.highlight_ranges) {
@@ -1717,6 +1744,7 @@ impl ViewportGpu {
                 cut: lists.cut,
                 highlight: lists.highlight,
                 highlight_count: lists.highlight_count,
+                highlight_strokes: lists.highlight_strokes,
                 bounds: lists.bounds,
                 shared: lists.shared,
                 wire: lists.wire,
@@ -1737,6 +1765,12 @@ impl ViewportGpu {
         let device = &self.state.device;
         let queue = &self.state.queue;
         let (highlight, sent) = highlight_chunks(device, geometry);
+        let highlight_strokes = HighlightStrokes::upload(
+            device,
+            self.pull_pipelines.as_ref(),
+            &geometry.highlight_strokes,
+        );
+        let sent = sent + highlight_strokes.as_ref().map_or(0, |h| h.bytes);
         // An indexed fill is packed piece by piece below instead (one
         // copy of a giant mesh's fill at a time, not all of it).
         let slim = slim_fill(geometry);
@@ -1807,6 +1841,7 @@ impl ViewportGpu {
             cut: geometry.cut,
             highlight: highlight.map(std::sync::Arc::new),
             highlight_count: geometry.highlight.len() as u32,
+            highlight_strokes: highlight_strokes.map(std::sync::Arc::new),
             bounds: bounds_of(&geometry.fill),
             built: geometry.built,
             shared: geometry.shared,
@@ -2099,6 +2134,12 @@ impl ViewportGpu {
     pub fn sample_count(&self) -> u32 {
         self.samples
     }
+    /// Draws answered with the picture the view already held (GitHub
+    /// #510, frame_key.rs).
+    #[cfg(test)]
+    pub fn reused_draws(&self) -> u64 {
+        self.reused
+    }
     // One argument per layer of the view, drawn in this order.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
@@ -2114,6 +2155,22 @@ impl ViewportGpu {
         storm: Option<&crate::storm_gpu::StormDraw>,
     ) -> TextureId {
         let size = size.map(|x| x.clamp(1, 8192));
+        // GitHub #510: nothing this view draws has changed since its last
+        // picture (the pointer moved over another panel, say): show that
+        // picture again and send the card nothing.
+        let key = self.picture_key(&crate::graphics::frame_key::FrameInputs {
+            size,
+            triangles,
+            edges,
+            grids,
+            backdrops,
+            sky,
+            world,
+            storm: storm.is_some(),
+        });
+        if let Some(held) = self.held_picture(view, size, key) {
+            return held;
+        }
         if let Some(world) = world {
             self.sync_view(view, world);
         }
@@ -2239,8 +2296,20 @@ impl ViewportGpu {
             }
         }
         self.state.queue.submit([encoder.finish()]);
-        target.id
+        let id = target.id;
+        if let Some(target) = self.targets.get_mut(&view) {
+            target.drawn = key;
+        }
+        id
     }
+}
+/// Developer override: `OPERANDI_ALWAYS_DRAW=1` in the environment draws
+/// every view on every frame, as before GitHub #510. For comparing what
+/// the card is asked to do, and for ruling this out if a view ever shows
+/// an old picture.
+fn always_draws() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OPERANDI_ALWAYS_DRAW").is_some_and(|v| v == "1"))
 }
 /// The views of one target's textures: the picture, its depth and, when
 /// multisampled, what the passes draw into.
@@ -2261,6 +2330,49 @@ struct UnderLayers {
 
 /// The steps of `draw`, in the order it runs them.
 impl ViewportGpu {
+    /// The key of the picture `inputs` would draw (frame_key.rs), or
+    /// `None` when it has to be drawn whatever the view holds: a material
+    /// shader is still compiling in the background, so the same inputs
+    /// will draw differently once it is ready.
+    fn picture_key(&self, inputs: &crate::graphics::frame_key::FrameInputs) -> Option<u64> {
+        if self.materials.compiling() || always_draws() {
+            return None;
+        }
+        crate::graphics::frame_key::frame_key(inputs, self.card_state())
+    }
+    /// What a draw reads besides what it is given, as one number for the
+    /// picture's key: writes into textures already on the card
+    /// (`changes`) and the theme's colours, which the selection and
+    /// rollover looks and the item outline read as they draw.
+    fn card_state(&self) -> u64 {
+        use crate::theme::viewport as colours;
+        use std::hash::Hasher;
+        let mut state = operandi_core::fxhash::FxHasher::default();
+        state.write_u64(self.changes);
+        state.write_u64(crate::theme::generation());
+        // The colours themselves too: they differ between view kinds
+        // (theme.rs `use_scheme`) with the theme unchanged.
+        for colour in [
+            colours::selection(),
+            colours::selection_fill(),
+            colours::rollover(),
+            colours::rollover_face(),
+        ] {
+            state.write_u32(u32::from_le_bytes(colour.to_array()));
+        }
+        state.write_u32(colours::selection_fill_strength().to_bits());
+        state.finish()
+    }
+    /// The picture `view` already holds, when it is the one `key` names at
+    /// this size.
+    fn held_picture(&mut self, view: u32, size: [u32; 2], key: Option<u64>) -> Option<TextureId> {
+        let target = self.targets.get(&view)?;
+        if key.is_none() || target.drawn != key || target.size != size {
+            return None;
+        }
+        self.reused += 1;
+        Some(target.id)
+    }
     /// This frame's environment light, resident items, camera and looks.
     fn sync_view(&mut self, view: u32, world: &WorldDraw) {
         let key = world.env_picture.as_ref().map_or(0, |p| p.key);
@@ -2418,6 +2530,7 @@ impl ViewportGpu {
                     multisampled,
                     id,
                     outline: None,
+                    drawn: None,
                 },
             );
         }
@@ -2979,6 +3092,11 @@ impl ViewportGpu {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 buffer.draw(pass, 0..b.highlight_count);
             }
+            if let Some(strokes) = &b.highlight_strokes {
+                std::mem::take(&mut runs).draw(pass, 1, 3);
+                pass.set_bind_group(3, self.wire_placement(b), &[]);
+                self.draw_highlight_strokes(pass, strokes, WireKind::Plain, &self.world_edges);
+            }
             if b.whole {
                 let faded = world.looks[0]
                     .fades_small_wire()
@@ -3048,6 +3166,39 @@ impl ViewportGpu {
             });
             b.buffer.draw(pass, 0..b.count);
         }
+    }
+    /// Draws a per-stroke highlight (`HighlightStrokes`) with the stroke
+    /// pipelines, then sets `back` (and the scene's group 2) for what the
+    /// caller draws next. The caller has set the placement (group 3).
+    fn draw_highlight_strokes(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        strokes: &HighlightStrokes,
+        kind: WireKind,
+        back: &wgpu::RenderPipeline,
+    ) {
+        match (&strokes.list, &self.pull_pipelines) {
+            (HighlightList::Pulled(pulled), Some(pull)) => {
+                pass.set_pipeline(match kind {
+                    WireKind::Plain => &pull.plain,
+                    WireKind::Xray => &pull.xray,
+                    WireKind::Topology => &pull.topology,
+                });
+                pulled.draw(pass, 0..strokes.count);
+                pass.set_bind_group(2, &self.scene_group, &[]);
+            }
+            (HighlightList::Records(chunks), _) => {
+                pass.set_pipeline(match kind {
+                    WireKind::Plain => &self.stroke_pipelines.plain,
+                    WireKind::Xray => &self.stroke_pipelines.xray,
+                    WireKind::Topology => &self.stroke_pipelines.topology,
+                });
+                let corners = crate::gpu_scene::STROKE_CORNERS as u32;
+                chunks.draw_instances(pass, corners, 0..strokes.count);
+            }
+            (HighlightList::Pulled(_), None) => {}
+        }
+        pass.set_pipeline(back);
     }
     /// Mesh `b`'s wire, or the part `faded` leaves, with bind groups 1 and
     /// 3 set: through `kind`'s pipeline when it is kept one record per
@@ -3161,6 +3312,10 @@ impl ViewportGpu {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 pass.set_pipeline(&self.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
+            }
+            if let Some(strokes) = &b.highlight_strokes {
+                pass.set_bind_group(3, self.wire_placement(b), &[]);
+                self.draw_highlight_strokes(pass, strokes, WireKind::Xray, &self.xray_edges);
             }
             if b.whole && b.per_stroke {
                 pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
@@ -3762,6 +3917,59 @@ fn shadow_clear_pipeline(
         cache: None,
     });
     (table_layout, pipeline)
+}
+/// A highlight kept one record per stroke on the card: drawn from a point
+/// table where the device can (wire_pull.rs, 12 bytes a stroke), else as
+/// six-corner instances of the records themselves.
+struct HighlightStrokes {
+    list: HighlightList,
+    count: u32,
+    /// Bytes sent.
+    bytes: u64,
+}
+enum HighlightList {
+    Pulled(crate::graphics::wire_pull::PullWire),
+    Records(VertexChunks),
+}
+impl HighlightStrokes {
+    /// `strokes` sent to the card; none when there are none.
+    fn upload(
+        device: &wgpu::Device,
+        pull: Option<&crate::graphics::wire_pull::Pipelines>,
+        strokes: &[crate::gpu_scene::EdgeVertex],
+    ) -> Option<Self> {
+        if strokes.is_empty() {
+            return None;
+        }
+        let count = strokes.len() as u32;
+        let pulled = pull
+            .filter(|_| crate::graphics::wire_pull::wanted())
+            .and_then(|pipelines| {
+                crate::graphics::wire_pull::PullWire::upload(device, pipelines, strokes, &[])
+            });
+        Some(match pulled {
+            Some(pulled) => Self {
+                bytes: pulled.bytes,
+                list: HighlightList::Pulled(pulled),
+                count,
+            },
+            None => {
+                let bytes = edge_bytes(strokes);
+                let chunks = VertexChunks::new(
+                    device,
+                    "Operandi resident highlight strokes",
+                    &bytes,
+                    EDGE_STRIDE,
+                    wgpu::BufferUsages::VERTEX,
+                );
+                Self {
+                    bytes: bytes.len() as u64,
+                    list: HighlightList::Records(chunks),
+                    count,
+                }
+            }
+        })
+    }
 }
 /// An item's selection highlight as a buffer of its own (`None` when
 /// nothing is highlighted), and the bytes packed for it.
@@ -4618,7 +4826,11 @@ fn pull_stroke(i: u32) -> PullStroke {
   p.a = pull_point(w_strokes[r]);
   p.b = pull_point(w_strokes[r + 1u]);
   p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((w >> 7u) & 1u), bitcast<u32>(w_points[style + 1u])), i % 6u);
-  p.c = unpack4x8unorm(bitcast<u32>(w_points[style]));
+  // Decoded as x / 255, as the vertex stage reads an Unorm8x4 colour:
+  // Metal's unpack4x8unorm can land one step of 255 away from that, and a
+  // pulled stroke must blend exactly as the same stroke's six corners.
+  let cw = bitcast<u32>(w_points[style]);
+  p.c = vec4<f32>(f32(cw & 255u), f32((cw >> 8u) & 255u), f32((cw >> 16u) & 255u), f32(cw >> 24u)) / 255.0;
   p.kept = ((w >> 6u) & 1u) == 1u;
   p.s1 = vec4<f32>(pull_side((w >> 8u) & 4095u), 0.0);
   p.s2 = vec4<f32>(pull_side(w >> 20u), 0.0);

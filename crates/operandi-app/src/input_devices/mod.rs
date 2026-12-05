@@ -2,6 +2,9 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod custom_modifiers;
+#[cfg(test)]
+pub(crate) mod custom_modifiers_tests;
 pub(crate) mod drop_keys;
 #[cfg(test)]
 pub(crate) mod drop_keys_tests;

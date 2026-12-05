@@ -1105,17 +1105,8 @@ impl Operandi {
                     "An instance of the mesh: it shares the original's geometry",
                 ),
             ] {
-                if ui
-                    .gated(
-                        crate::unavailable::unless(
-                            self.editor.session.live.is_none(),
-                            crate::unavailable::TOOL_ACTIVE,
-                        ),
-                        Button::new(title),
-                    )
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                // UIC-307: with a tool on, its work settles first.
+                if ui.button(title).on_hover_text(tip).clicked() {
                     if !self.editor.scene.selected_items().contains(&id) {
                         self.run(Command::SelectItem(Some(id)));
                     }
@@ -1195,6 +1186,7 @@ impl Operandi {
             self.rename_item = Some(item.id);
             ui.close();
         }
+        self.edit_base_mesh_entry(ui, &item);
         // RP-5: an Instancer row, or the group that holds one, freezes it.
         let instancer = if item.replicator.is_some() {
             Some(item.id)
@@ -1552,6 +1544,31 @@ impl Operandi {
         }
         if let Some(l) = line {
             self.execute(&l);
+            ui.close();
+        }
+    }
+
+    /// MSS-107: a mesh with a Mesh Stack has Edit Base Mesh in its
+    /// row's menu (Stop Editing Base Mesh while it is on).
+    fn edit_base_mesh_entry(&mut self, ui: &mut Ui, item: &operandi_core::scene::Item) {
+        if item.mesh_stack.is_none() || self.editor.session.live.is_some() {
+            return;
+        }
+        let on = self.editor.base_edit == Some(item.id);
+        let label = if on {
+            "Stop Editing Base Mesh"
+        } else {
+            "Edit Base Mesh"
+        };
+        if ui
+            .button(label)
+            .on_hover_text("Direct tools edit the Base Mesh; the stack re-runs on top")
+            .clicked()
+        {
+            self.run(Command::MeshOpEditBase {
+                item: item.id,
+                on: !on,
+            });
             ui.close();
         }
     }
