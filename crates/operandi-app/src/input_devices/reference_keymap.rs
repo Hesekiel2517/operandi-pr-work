@@ -172,20 +172,14 @@ fn modes_of(context: Option<&str>) -> Result<([bool; 4], Option<Panel>), Skip> {
     }
 }
 
-/// The Operandi label of the reference tool `id`, if Operandi has it.
-fn tool_label(id: &str) -> Option<&'static str> {
-    let phrase = crate::commands::command::id(id)
-        .map(|i| crate::commands::command::IDS[i].1)
-        .or_else(|| tool_phrase(id))?;
-    operandi_core::Tool::ALL
-        .iter()
-        .map(|t| t.label())
-        .find(|label| label.eq_ignore_ascii_case(phrase))
-}
+/// Finds the Operandi label of the reference tool id it is given, if
+/// Operandi has that tool (`Operandi::tool_label_for_id`; passed in, since
+/// the tool table lives with the commands).
+pub type ToolLabels<'a> = &'a dyn Fn(&str) -> Option<&'static str>;
 
 /// The scope's tool part from a state (KF-13): idle and live for
 /// `(stateless)`, live with that tool for a tool or tool preset.
-fn state_of(state: &str) -> Result<(bool, Vec<String>), Skip> {
+fn state_of(state: &str, tool_label: ToolLabels<'_>) -> Result<(bool, Vec<String>), Skip> {
     if state == "(stateless)" {
         return Ok((true, vec![]));
     }
@@ -284,13 +278,17 @@ fn chord_of(combo: &str) -> Result<Option<String>, Option<Skip>> {
 }
 
 /// The entry's scope (KF-11..15), or why it has none in Operandi.
-fn scope_of(parts: &KeyParts<'_>, region: &str) -> Result<Scope, Option<Skip>> {
+fn scope_of(
+    parts: &KeyParts<'_>,
+    region: &str,
+    tool_label: ToolLabels<'_>,
+) -> Result<Scope, Option<Skip>> {
     let mut panel = panel_of(parts.map)?;
     let (modes, tree) = modes_of(parts.context)?;
     if let Some(tree) = tree {
         panel = tree;
     }
-    let (idle, tools) = state_of(parts.state)?;
+    let (idle, tools) = state_of(parts.state, tool_label)?;
     if region != ".anywhere" {
         return Err(Some(Skip::Region));
     }
@@ -304,7 +302,7 @@ fn scope_of(parts: &KeyParts<'_>, region: &str) -> Result<Scope, Option<Skip>> {
 
 /// Whether Operandi can run `line` (KF-30..33): a known command whose
 /// arguments it reads; `tool.set` with a tool it has.
-fn command_ok(line: &str) -> Result<(), Skip> {
+fn command_ok(line: &str, tool_label: ToolLabels<'_>) -> Result<(), Skip> {
     let line = line.trim();
     let first = line.split_whitespace().next().unwrap_or_default();
     if line.starts_with('@')
@@ -334,7 +332,7 @@ fn command_ok(line: &str) -> Result<(), Skip> {
 }
 
 /// What `entry` asks for (KF-10..44).
-pub fn change(entry: &Entry) -> Change {
+pub fn change(entry: &Entry, tool_label: ToolLabels<'_>) -> Change {
     let skip = |s: Option<Skip>| Change::Skip(s);
     if entry.kind == "Event" {
         return skip(Some(Skip::Mouse));
@@ -348,7 +346,7 @@ pub fn change(entry: &Entry) -> Change {
     let Some((region, combo)) = parts.tail.rsplit_once('@') else {
         return skip(Some(Skip::Unreadable));
     };
-    let scope = match scope_of(&parts, region) {
+    let scope = match scope_of(&parts, region, tool_label) {
         Ok(scope) => scope,
         Err(s) => return skip(s),
     };
@@ -363,7 +361,7 @@ pub fn change(entry: &Entry) -> Change {
     if command.is_empty() || command == "(none)" {
         return Change::Remove { chord, scope };
     }
-    if let Err(s) = command_ok(command) {
+    if let Err(s) = command_ok(command, tool_label) {
         return skip(Some(s));
     }
     Change::Bind(Binding {
@@ -440,10 +438,10 @@ fn take_away(keys: &mut Keys, chord: &str, keeps: impl Fn(&Binding) -> bool) -> 
 }
 
 /// `keys` with the file's entries laid over them, and the report.
-pub fn import(mut keys: Keys, entries: &[Entry]) -> (Keys, Report) {
+pub fn import(mut keys: Keys, entries: &[Entry], tool_label: ToolLabels<'_>) -> (Keys, Report) {
     let mut report = Report::default();
     for entry in entries {
-        match change(entry) {
+        match change(entry, tool_label) {
             Change::Bind(key) => {
                 if keys.extras.contains(&key) {
                     continue;
