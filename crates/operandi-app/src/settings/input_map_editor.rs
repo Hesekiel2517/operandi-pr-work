@@ -79,6 +79,17 @@ pub struct State {
     pub extra_keys_draft: Vec<Binding>,
     /// The Add Key form, while open.
     pub adding: Option<crate::settings::input_map_extra_keys::NewKey>,
+    /// The last key map import's report (KF-42), until the editor closes.
+    pub import_report: Option<String>,
+    /// By Action or By Key (G10, IM-31).
+    pub view: crate::settings::input_map_views::View,
+    /// The modifier chips (IM-31).
+    pub chips: crate::settings::input_map_views::Chips,
+    /// By Key: also list the keys that run nothing.
+    pub show_unmapped: bool,
+    /// The conditional commands being edited (G12); loaded when the
+    /// section first shows, saved by Save Input Map.
+    pub conditionals_draft: Option<Vec<crate::settings::conditional_commands::Conditional>>,
 }
 
 impl State {
@@ -87,6 +98,8 @@ impl State {
         self.recording = None;
         self.clash = None;
         self.adding = None;
+        self.import_report = None;
+        self.conditionals_draft = None;
     }
 }
 
@@ -339,6 +352,10 @@ pub fn visible(state: &State, action: &str, binding: &str) -> bool {
     if state.only_assigned && binding.is_empty() {
         return false;
     }
+    // G10: the modifier chips.
+    if !state.chips.pass(binding) {
+        return false;
+    }
     if let Some(mode) = state.mode
         && !(input::available(action, mode, false) || input::available(action, mode, true))
     {
@@ -437,6 +454,7 @@ impl Operandi {
             ui.set_width(700.);
             ui.heading("Input Map");
             self.input_map_filters(ui);
+            self.input_map_view_filters(ui);
             ui.add_space(4.);
             // A fixed-height slot for the clash banner or the hint, so the
             // window doesn't resize (and move its buttons) when one appears.
@@ -461,7 +479,11 @@ impl Operandi {
                     ui.label(RichText::new(hint).color(theme::weak_text()));
                 }
             });
-            self.input_map_rows(ui, &shown, &defaults, &problems, &warnings);
+            if self.input_map_ui.view == crate::settings::input_map_views::View::ByKey {
+                self.input_map_key_rows(ui);
+            } else {
+                self.input_map_rows(ui, &shown, &defaults, &problems, &warnings);
+            }
             ui.separator();
             egui::CollapsingHeader::new("Advanced")
                 .id_salt("input-map-advanced")
@@ -475,6 +497,7 @@ impl Operandi {
                         );
                     });
                 });
+            self.input_map_conditionals(ui);
             self.input_map_file_buttons(ui);
             close |=
                 self.input_map_buttons(ui, &defaults, &problems, other_problems, was_recording);
@@ -1124,6 +1147,11 @@ impl Operandi {
             actions: self.input_map_ui.bindings_draft.clone(),
             extras: self.input_map_ui.extra_keys_draft.clone(),
         };
+        // G12: conditional commands are checked before anything is written.
+        if let Err(e) = self.save_conditional_commands() {
+            self.status = format!("Conditional command {e}");
+            return;
+        }
         if let Err(e) = self.save_global_keys(keys) {
             self.status = e;
             return;

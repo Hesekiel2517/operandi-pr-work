@@ -8409,27 +8409,29 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Align to Normal, the op's observed
+  the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
-- **EC-Q6 Start / End / Slide (EC-21), provisional (2026-12-05)** — built
+- **EC-xx spec v1.1 (2026-12-05), built:** EC-21 Start / End / Slide
   on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
-  `slide`; older scenes read 0, 1, 0), read as Curve Slice does
-  (MOQ-64): fractions of the path's length, the stretch runs from
-  Start + Slide to End + Slide, each held to 0..1 (sliding past an end
-  shortens it, no wrap round, closed paths included); a stretch of a
-  closed path is an open run. Steps fill the stretch (by parameter, or
-  by length with By Length; Automatic keeps its steps inside plus both
-  ends). Pen paths: a section where the stretch starts and ends plus each
-  point inside. Start at Source moves the stretch's start onto the
-  polygons. No stretch left (End at or before Start) is an error on the
-  step's row. Unclear: whether the reference measures by length or by
-  curve parameter, and whether Slide wraps round a closed curve. Not on
-  the direct tool's panel (the spec lists them for the live op only).
-- **EC-Q7 Align to Normal** — not built: the spec reads stored curve
-  normals (e.g. from Edges to Curves), and Operandi's curves store none.
-  Needs a call on what it does without them.
+  `slide`): by length; Start/End held to 0..1, swapped when crossed;
+  piece = Start+Slide .. End+Slide, cut at an open path's ends (Slide
+  100 % puts every section on the end), wrapping round a closed one
+  (a piece may cross the seam; the whole loop slid stays a loop). EC-20
+  Start at Source off moves the polygons onto the piece start (a group
+  joined to other polygons stays put and its walls start from its hole,
+  provisional); the live ops' clones then all sit on the piece and the
+  original stays (the buttons keep CC-Q3). EC-24 Align to Normal
+  (`alignNormal`, new ops on, older scenes off): the source is turned by
+  the smallest turn onto the path's start direction (backwards when more
+  than 90° off), then carried as with it off. EC-27 the whole closed path
+  sweeps a ring with no caps (the buttons' Closed too). EC-26 every curve
+  of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
+  none or unreadable = pass through with a note); Curve Index kept,
+  hidden, no effect; each further curve sweeps its own copy of the
+  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
+  on curves that leave a plane; provisional: carried like Align off).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -9050,9 +9052,11 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   selection ops) has islands touching only at a corner, a whole closed
   part, or a pinched outline used to fail and pass its input through.
   It now bevels each edge-connected region as a group, and a region it
-  still can't group polygon by polygon [provisional]. Unmeasured: what
-  the reference does with corner-touching islands (one shared new point,
-  as Extrude's PE-N-03, or one each).
+  still can't group polygon by polygon [provisional]. Corner-touching
+  islands are answered (PB-CT-01..06, 2026-12-05): never grouped, never
+  refused; each bevels on its own, the shared corner point stays and
+  each cap gets its own corner. The Polygon Bevel tool now does the same
+  (it used to refuse them with Group Polygons on).
 - **MOQ-32 Bridge op with no Selection, provisional.** TYPE-IDS "Bridge".
   A Bridge op whose Selection picks nothing in particular bridges the
   mesh's border edges, so two loose open pieces join. Unclear: what the
@@ -10755,6 +10759,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **MSS-Q09 Stack Helpers (partial).** Built: a closed **Stack Helpers** row after a mesh's op rows, listing each selection item its ops use once, in first-use order (bottom op, bottom row first), "shared" when other meshes use it; a click selects the mesh and the first row that uses it, so the item's values show on that row's tab. Not yet: MSS-51's falloff items used only by this mesh still show top-level too (moving them out of the main list touches the core list filter and tool falloffs; to do with step 5), and groups join the list when step 5 adds them. Unclear: the row's place (after the ops is a guess).
 - **MSS-Q10 Selection groups (provisional).** Built for selections (MSS-80..82): New > Selection Group, rows inside fold bottom first, the group row blends with its own settings, nesting, sharing, loops refused, cleanup and copies with the mesh. A group row is open by default. Rows picked inside a group show in a **Group Row** section on the tab of the op's row that holds the group (there is no tab per inner row). Falloff groups (a falloff item whose rows are its `group`) work the same way; a row inside one shows Enable / Invert / Blend in a **Group Row** section and its shape on its own falloff item. Dragging rows into and out of groups was added with MSS-Q11. Not yet: `selop.create`/`selop.edit` for group rows from scripts. "Shared by N" counts only ops that link the item directly, not through a group.
 - **MSS-Q11 Grouping rows in place (provisional, asked for by Steve Hill's tester).** Ctrl/Shift+click picks several selection or falloff rows in one list; the row menu's **Group** puts them in a new group where the lowest one was (they keep their order and settings), and the group row starts with a new row's settings (selections: Add; falloffs: the F-6 rule), never copying a grouped row's Blend (MrUzu via Jason, 2026-12-02). **Ungroup** puts a group's rows back in its place and drops the group row's own settings (the group item stays, as after Remove, MSS-22). Dropping rows on a group row puts them in on top (UIC-143); dropping them on a row or slot row of another list moves them there. Ungroup dropping the group row's settings confirmed by MrUzu (2026-12-02). No Ctrl+G key yet.
+- **MSS-Q12 Convert rules corrected and Tight Conversion (spec v1.2 MSS-110/111, GitHub #502).** Convert now follows MSS-110: down ("any part") polygons to edges/points and edges to points; up ("all parts") points to edges/polygons and, changed from v1.1, edges to polygons (a polygon needs all its edges; it used to need one). Older scenes with an edge-picking row on a polygon op can pick fewer polygons. **Tight Conversion** is Operandi's own (Jason 2026-12-05, Modo has none): a per-row on/off next to Convert From (saved as `tightconvert`, native version 92), off by default. On, picked polygons give only edges with two or more picked polygons (the same as Convert then Boundary Edges Subtract, MSS-111) and only points whose edges all count that way (*provisional*: the reference has no tight points). It covers Convert From and polygon picks read on an edge or point op (Select by Previous Operation, a polygon Selection Set, tags). Scripts can't set either through `selop.edit` while it is off (the values check accepts only keys the row already writes); that needs `script_command` split first.
 
 ## Item shear, step 1 (2026-11-28, branch claude/project-thread-jkt44w, provisional)
 
@@ -10955,6 +10960,15 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+
+## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
+
+- Built: KF-01/02 (any XML file; only `InputRemapping` sections), KF-10..16 mapping, KF-30..33 (command checked against the registry; `tool.set` checked against our tool ids), KF-40..44 (diff over the keys being edited, imported key wins an equal clash, report grouped by reason, lands in the Input Map's draft so Cancel undoes it).
+- **KF-Q5** KF-14 says the reference's `ctrl` becomes `Ctrl`. In Operandi `Ctrl` is the real Control key on a Mac and `Cmd` is Command (Ctrl elsewhere), so `ctrl` becomes `Cmd`, which is the same physical key the reference used on each platform. *Provisional.*
+- **KF-Q6** Layout contexts (`layout_<Name>`) are skipped and reported: Operandi's layout keys hold Input Map actions only, not command lines. *Provisional.*
+- **KF-Q7** Regions other than `.anywhere` are skipped and reported: Operandi's panels don't name spots under the pointer yet (`Here.region` is always empty).
+- **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
+- **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
 
 ## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
 

@@ -815,6 +815,7 @@ impl Operandi {
                 .map_or(sample.budget, |most| sample.budget.min(most)),
             ..sample
         };
+        self.resident_cache.set_card_budget(sample.budget);
         // Geometry kept for items no view shows (gpu_scene.rs `park`) is
         // the first to go: near the budget the views let it go with their
         // next frame (`pressed`), and nothing is planned on a reading that

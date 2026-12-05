@@ -81,3 +81,9 @@ should come back with one Cmd+Z after the tool drops.
     half as long, following the middle of the curve. Drag **Slide**: the
     stretch moves along the curve and shortens at the curve's end. End
     below Start: the step's row shows an error and the quad stays as it was.
+25. Curve Extrude spec v1.1: with the Path Item holding two curves, the
+    quad extrudes along both; Curves `1`: only the second. Start at
+    Source off: the quad jumps onto the curve, nothing left behind. Align
+    to Normal on a flat quad and a curve lying along the ground: the quad
+    stands up facing along the curve. A closed curve: a ring, no caps;
+    Slide moves the seam round.

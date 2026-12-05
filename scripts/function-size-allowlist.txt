@@ -21,7 +21,6 @@
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
 154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
-330 crates/operandi-app/src/files/file_chooser.rs start
 157 crates/operandi-app/src/files/image_viewer_ui.rs viewer_header
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
@@ -179,7 +178,6 @@
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
-166 crates/operandi-core/src/meshops/meshop_selection.rs menu
 166 crates/operandi-core/src/meshops/procedural.rs packed
 186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head

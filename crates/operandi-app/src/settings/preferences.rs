@@ -19,6 +19,8 @@ pub enum NavigationPreset {
     Blender,
     /// Alt with the left, middle or right button.
     Maya,
+    /// The user's own mouse map (G8, mouse_map.rs).
+    Custom(crate::settings::mouse_map::MouseMap),
 }
 impl NavigationPreset {
     pub const ALL: [Self; 3] = [Self::Operandi, Self::Blender, Self::Maya];
@@ -27,11 +29,13 @@ impl NavigationPreset {
             Self::Operandi => "Operandi (native)",
             Self::Blender => "Blender style",
             Self::Maya => "Maya style",
+            Self::Custom(_) => "Custom",
         }
     }
     /// Gesture rows for the Preferences window: (action, chord).
-    pub fn chords(self) -> [(&'static str, &'static str); 3] {
-        match self {
+    pub fn chords(self) -> Vec<(&'static str, String)> {
+        let fixed: [(&'static str, &'static str); 3] = match self {
+            Self::Custom(map) => return map.chords(),
             Self::Operandi => [
                 ("Orbit", "Alt + Left drag"),
                 ("Pan", "Alt + Shift + Left drag"),
@@ -47,6 +51,17 @@ impl NavigationPreset {
                 ("Pan", "Alt + Middle drag"),
                 ("Zoom", "Alt + Right drag"),
             ],
+        };
+        fixed.map(|(a, c)| (a, c.to_owned())).to_vec()
+    }
+
+    /// The Custom map that starts as this preset (G8).
+    pub fn as_custom(self) -> Self {
+        match self {
+            Self::Custom(_) => self,
+            preset => Self::Custom(crate::settings::mouse_map::MouseMap::from_preset(|b, m| {
+                preset.navigation(b, m)
+            })),
         }
     }
     /// One line naming this preset's gestures (View > Navigation Help).
@@ -106,6 +121,7 @@ impl NavigationPreset {
                 _ => None,
             },
             Self::Maya => None,
+            Self::Custom(map) => map.navigation(button, mods),
         }
     }
 }
@@ -416,8 +432,11 @@ impl crate::Operandi {
         let before = self.input_preferences.navigation;
         let mut open_map = false;
         rows::section(ui, "Input", false, |ui| {
+            // G8: Custom starts from the preset in use.
+            let custom = self.input_preferences.navigation.as_custom();
             let presets: Vec<_> = NavigationPreset::ALL
                 .iter()
+                .chain([&custom])
                 .map(|&p| (p, p.label()))
                 .collect();
             rows::choice_d(
@@ -428,9 +447,13 @@ impl crate::Operandi {
                 &presets,
                 "Which mouse chords orbit, pan and zoom the views",
             );
-            // The chosen preset's chords, read-only.
-            for (action, chord) in self.input_preferences.navigation.chords() {
-                rows::value(ui, action, chord);
+            // The chosen preset's chords: read-only, or edited for Custom.
+            if let NavigationPreset::Custom(map) = &mut self.input_preferences.navigation {
+                crate::settings::mouse_map::edit_rows(ui, map);
+            } else {
+                for (action, chord) in self.input_preferences.navigation.chords() {
+                    rows::value(ui, action, &chord);
+                }
             }
             rows::value(ui, "Zoom", "Scroll wheel");
             open_map = rows::button(ui, "Input Map…")
