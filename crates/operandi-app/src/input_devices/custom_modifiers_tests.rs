@@ -81,7 +81,11 @@ fn modifier_keys_save_and_load_with_the_map() {
     assert_eq!(back, keys);
     // A map without modifier keys writes nothing about them.
     let plain = keymap_file::diff_from(&Keys::factory(), &Keys::factory());
-    assert!(!String::from_utf8(serde_json::to_vec(&plain).unwrap()).unwrap().contains("modifiers"));
+    assert!(
+        !String::from_utf8(serde_json::to_vec(&plain).unwrap())
+            .unwrap()
+            .contains("modifiers")
+    );
 }
 
 #[test]
