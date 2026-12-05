@@ -738,9 +738,8 @@ impl Operandi {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         crate::form::rows::section(ui, "Backdrop", false, |ui| {
-            ui.gated_ui(crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE), |ui| {
+            ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 self.backdrop_image_row(ui, id, &b);
                 let mut toggle =
@@ -837,7 +836,13 @@ impl Operandi {
                 );
                 ui.add_space(4.);
                 if ui
-                    .gated(crate::unavailable::unless(b.uniform_size, operandi_core::backdrop::AUTO_FIT_REFUSAL), Button::new("Auto Fit"))
+                    .gated(
+                        crate::unavailable::unless(
+                            b.uniform_size,
+                            operandi_core::backdrop::AUTO_FIT_REFUSAL,
+                        ),
+                        Button::new("Auto Fit"),
+                    )
                     .on_hover_text(
                         "Fit to the visible meshes' box, on the side facing this Backdrop's view",
                     )
