@@ -592,8 +592,8 @@ mod tests {
         };
         assert_eq!(frame(&mut a).0, 1, "the first frame sets the title");
         // The build shows in the title on every platform.
-        let build = crate::bug_report::build_label();
-        assert!(a.window_title.contains(&build), "{}", a.window_title);
+        let named = crate::bug_report::titled(a.environment.title());
+        assert!(a.window_title.starts_with(&named), "{}", a.window_title);
         // Let egui's own first-frame repaints settle.
         frame(&mut a);
         frame(&mut a);
