@@ -61,7 +61,7 @@ These are in **Tool Properties** while Bevel is active. Distances use your
 | **Edges** | **Inner** or **Outer**: **Outer** moves the cap the opposite way. | Inner |
 | **Use Material** | Gives the new side polygons the material named below. | Off |
 | **Material Name** | The material for the side polygons. Needs **Use Material**. | (empty) |
-| **Group Polygons** | On: polygons that touch are beveled as one piece and share their side walls. Off: each polygon is beveled on its own. | On |
+| **Group Polygons** | On: polygons that share an edge are beveled as one piece and share their side walls; polygons that touch at only a corner point are beveled separately. Off: each polygon is beveled on its own. | On |
 | **Segments** | How many rows of side polygons the bevel has. Whole numbers from 1 to 4096. | 1 |
 | **Square Corner** | Keeps corners square where one polygon meets the bevel. | Off |
 | **Edge Rail** | Slides the new edges along the existing edges of the group, so the bevel follows them. Needs **Group Polygons**. | Off |
