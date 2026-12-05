@@ -212,8 +212,10 @@ impl Look {
     /// the inactive wire's two rows, Advanced's ambient (w: the matcap
     /// layer), then the three transparency rows.
     /// Then the environment light's 13 rows (`EnvLook`), then the wire fade
-    /// (on, gone, full, -), then the glass row (`glass_on`, -, -, -).
-    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1) * 16;
+    /// (on, gone, full, -), then the glass row (`glass_on`, -, -, -), then
+    /// the plain vertex-map colour slim fill corners take
+    /// (fill_slim.rs `plain_map`).
+    const SIZE: u64 = (2 + 2 + 2 + 1 + 3 + 13 + 1 + 1 + 1) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -224,6 +226,8 @@ impl Look {
             let a = c.to_array();
             [a[0], a[1], a[2]].map(|v| f32::from(v) / 255.)
         };
+        // As the shader reads an RGBA8 corner colour.
+        let rgba = |c: Color32| c.to_array().map(|v| f32::from(v) / 255.);
         let [pr, pg, pb] = rgb(crate::theme::viewport::wireframe());
         let [ir, ig, ib] = rgb(self.plain_wire.unwrap_or(Color32::BLACK));
         let plain = [pr, pg, pb, if self.plain_wire.is_some() { 1. } else { 0. }];
@@ -269,6 +273,7 @@ impl Look {
             if self.weights { 1. } else { 0. },
             if self.distortion { 1. } else { 0. },
         ])
+        .chain(rgba(crate::graphics::fill_slim::plain_map()))
         .flat_map(|f| f.to_le_bytes())
         .collect()
     }
@@ -753,6 +758,9 @@ struct ResidentBuffers {
     /// one big mesh hold the same ones (`shared`).
     fill: std::sync::Arc<Store>,
     fill_count: u32,
+    /// `fill` holds slim corners (fill_slim.rs), in `slim_fill_arena`
+    /// when shared.
+    slim: bool,
     edges: std::sync::Arc<Store>,
     edge_count: u32,
     /// `edges` holds one record per stroke (a giant mesh,
@@ -810,6 +818,7 @@ struct ResidentBuffers {
 struct Lists {
     fill: std::sync::Arc<Store>,
     fill_count: u32,
+    slim: bool,
     edges: std::sync::Arc<Store>,
     edge_count: u32,
     per_stroke: bool,
@@ -843,6 +852,7 @@ impl ResidentBuffers {
         Lists {
             fill: self.fill.clone(),
             fill_count: self.fill_count,
+            slim: self.slim,
             edges: self.edges.clone(),
             edge_count: self.edge_count,
             per_stroke: self.per_stroke,
@@ -932,6 +942,18 @@ fn kind_renderers(
         Box::new(crate::splat_gpu::Renderer::new(device, targets)),
     ]
 }
+/// Whether `geometry`'s fill goes to the card as slim corners
+/// (fill_slim.rs): every corner is plain, and nothing in it is
+/// see-through or cut out (those draw through material programs).
+fn slim_fill(geometry: &crate::gpu_scene::ItemGeometry) -> bool {
+    crate::graphics::fill_slim::allowed()
+        && !geometry.clear
+        && !geometry.cut
+        && crate::graphics::fill_slim::all_plain(
+            &geometry.fill,
+            crate::graphics::fill_slim::plain_map(),
+        )
+}
 /// `geometry`'s fill on the card: `fill` (its plain triangles' bytes) in
 /// the shared buffers or buffers of its own, or, stored by corner
 /// numbers, its corners and numbers: shared when it is one small piece,
@@ -942,6 +964,7 @@ fn fill_store(
     queue: &wgpu::Queue,
     geometry: &crate::gpu_scene::ItemGeometry,
     fill: &[u8],
+    slim: bool,
 ) -> Store {
     const LABEL: &str = "Operandi resident fill";
     if geometry.indices.is_empty() {
@@ -949,7 +972,7 @@ fn fill_store(
     }
     let at = |r: &std::ops::Range<u32>| r.start as usize..r.end as usize;
     if let [piece] = &geometry.index_pieces[..] {
-        let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
+        let corners = fill_bytes_in(slim, &geometry.fill[at(&piece.corners)]);
         let numbers = &geometry.indices[at(&piece.indices)];
         if let Some(store) = Store::shared_indexed(arena, device, queue, &corners, numbers) {
             return store;
@@ -959,7 +982,7 @@ fn fill_store(
         device,
         LABEL,
         geometry.index_pieces.iter().map(|piece| {
-            let corners = fill_bytes(&geometry.fill[at(&piece.corners)]);
+            let corners = fill_bytes_in(slim, &geometry.fill[at(&piece.corners)]);
             let numbers = geometry.indices[at(&piece.indices)]
                 .iter()
                 .flat_map(|i| i.to_le_bytes())
@@ -1016,7 +1039,8 @@ pub struct ViewportGpu {
     /// mask pipelines (selected, rollover) and the outline drawn from it.
     outline_mask: [wgpu::RenderPipeline; 2],
     item_outline: crate::item_outline_gpu::OutlinePipeline,
-    shadow_pass: wgpu::RenderPipeline,
+    /// The shadow map's depth pass, for full then slim fills.
+    shadow_pass: [wgpu::RenderPipeline; 2],
     /// See-through casters' lighter shadows (`shadow_clear_pipeline`).
     shadow_clear_pass: wgpu::RenderPipeline,
     shadow_clear_layout: wgpu::BindGroupLayout,
@@ -1043,8 +1067,14 @@ pub struct ViewportGpu {
     world_layout: wgpu::PipelineLayout,
     /// Point dots per item.
     dot_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Items whose buffers stay though no view draws them (`park`).
+    parked: std::collections::BTreeSet<u64>,
     /// Small items' fill and wire blocks (`ResidentBuffers::fill`, `edges`).
     fill_arena: Arena,
+    /// Small slim fills' blocks (fill_slim.rs), drawn with `slim`.
+    slim_fill_arena: Arena,
+    /// The pipelines that draw slim fills.
+    slim: SlimPipelines,
     edge_arena: Arena,
     /// UV seam strokes per item, the same way.
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
@@ -1213,6 +1243,7 @@ impl ViewportGpu {
             clear_over: world_clear_over,
             glass: world_glass,
             outline_mask,
+            slim,
             layout: world_layout,
         } = world_pipelines(
             device,
@@ -1306,7 +1337,13 @@ impl ViewportGpu {
             world_clear_over,
             world_glass,
             dot_buffers: Default::default(),
+            parked: Default::default(),
             fill_arena: Arena::with_numbers("Operandi shared fill", FILL_STRIDE),
+            slim_fill_arena: Arena::with_numbers(
+                "Operandi shared slim fill",
+                crate::graphics::fill_slim::SLIM_STRIDE,
+            ),
+            slim,
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
             placement_layout,
@@ -1462,6 +1499,7 @@ impl ViewportGpu {
             // others take this generation below when they come by.
             if let Some(patch) = patch
                 && current == Some(patch.from)
+                && self.patch_fits(*id, geometry, patch)
             {
                 uploaded += self.patch_item(*id, *generation, *matrix, geometry, patch);
                 if let Some(holders) = &mut holders
@@ -1514,6 +1552,43 @@ impl ViewportGpu {
             .values()
             .any(|b| b.shared && b.generation == generation)
     }
+    /// Whether `patch` can be written into item `id`'s fill as it is on
+    /// the card: always for a full fill; for a slim one, only when every
+    /// corner it rewrites is plain (fill_slim.rs). Otherwise the item is
+    /// uploaded whole again, in the form its corners now need.
+    fn patch_fits(
+        &self,
+        id: u64,
+        geometry: &crate::gpu_scene::ItemGeometry,
+        patch: &crate::gpu_scene::Patch,
+    ) -> bool {
+        let map = crate::graphics::fill_slim::plain_map();
+        self.resident.get(&id).is_none_or(|b| {
+            !b.slim
+                || (!geometry.clear
+                    && !geometry.cut
+                    && patch.fill.iter().all(|r| {
+                        geometry.fill[r.clone()]
+                            .iter()
+                            .all(|v| crate::graphics::fill_slim::plain(v, map))
+                    }))
+        })
+    }
+    /// The shared buffers an item's fill blocks are in.
+    fn fill_arena_of(&self, b: &ResidentBuffers) -> &Arena {
+        if b.slim {
+            &self.slim_fill_arena
+        } else {
+            &self.fill_arena
+        }
+    }
+    fn fill_arena_mut(&mut self, slim: bool) -> &mut Arena {
+        if slim {
+            &mut self.slim_fill_arena
+        } else {
+            &mut self.fill_arena
+        }
+    }
     /// Rewrites in place the blocks of item `id` that `patch` changed (the
     /// card holds the generation it starts from), leaving the item at
     /// `generation`. Returns the bytes sent.
@@ -1538,14 +1613,19 @@ impl ViewportGpu {
             b.bounds = union(b.bounds, bounds_of(&geometry.fill[range.clone()]));
             b.programs |= geometry.fill[range.clone()].iter().any(|v| v.program != 0);
         }
+        let (stride, write) = fill_form(b.slim);
         uploaded += upload_ranges(
             &b.fill,
-            &self.fill_arena,
+            if b.slim {
+                &self.slim_fill_arena
+            } else {
+                &self.fill_arena
+            },
             queue,
             &geometry.fill,
             &fill_ranges,
-            FILL_STRIDE,
-            fill_vertex,
+            stride,
+            write,
         );
         b.clear = geometry.clear;
         b.cut = geometry.cut;
@@ -1600,7 +1680,7 @@ impl ViewportGpu {
         let mut uploaded = 0;
         let (placement, old_patches) = match self.resident.remove(&id) {
             Some(old) => {
-                release_store(old.fill, &mut self.fill_arena);
+                release_store(old.fill, self.fill_arena_mut(old.slim));
                 release_store(old.edges, &mut self.edge_arena);
                 (old.placement, old.patches)
             }
@@ -1640,6 +1720,7 @@ impl ViewportGpu {
                 generation,
                 fill: lists.fill,
                 fill_count: lists.fill_count,
+                slim: lists.slim,
                 edges: lists.edges,
                 edge_count: lists.edge_count,
                 per_stroke: lists.per_stroke,
@@ -1671,8 +1752,9 @@ impl ViewportGpu {
         let (highlight, sent) = highlight_chunks(device, geometry);
         // An indexed fill is packed piece by piece below instead (one
         // copy of a giant mesh's fill at a time, not all of it).
+        let slim = slim_fill(geometry);
         let fill = if geometry.indices.is_empty() {
-            fill_bytes(&geometry.fill)
+            fill_bytes_in(slim, &geometry.fill)
         } else {
             Vec::new()
         };
@@ -1719,10 +1801,16 @@ impl ViewportGpu {
             })
             .map(std::sync::Arc::new);
         let numbers = (geometry.indices.len() * std::mem::size_of::<u32>()) as u64;
-        let fill_store = fill_store(&mut self.fill_arena, device, queue, geometry, &fill);
+        let arena = if slim {
+            &mut self.slim_fill_arena
+        } else {
+            &mut self.fill_arena
+        };
+        let fill_store = fill_store(arena, device, queue, geometry, &fill, slim);
         let lists = Lists {
             fill: std::sync::Arc::new(fill_store),
             fill_count: geometry.fill_corners() as u32,
+            slim,
             edges: std::sync::Arc::new(edge_store),
             edge_count,
             per_stroke,
@@ -1738,7 +1826,7 @@ impl ViewportGpu {
             wire,
             fill_cull: geometry.fill_cull.clone(),
         };
-        let fill_sent = geometry.fill.len() as u64 * FILL_STRIDE;
+        let fill_sent = geometry.fill.len() as u64 * fill_form(slim).0;
         #[cfg(test)]
         for (total, more) in self
             .sent
@@ -1974,12 +2062,18 @@ impl ViewportGpu {
     fn wire_placement<'a>(&'a self, b: &'a ResidentBuffers) -> &'a wgpu::BindGroup {
         self.shared_placement(b, Shared::Mesh)
     }
-    /// Keep only these items' buffers (the scene's visible items).
+    /// The items whose buffers stay though the drawing view doesn't show
+    /// them (gpu_scene.rs `Resident::park`), until the next call.
+    pub fn park(&mut self, parked: &std::collections::BTreeSet<u64>) {
+        self.parked.clone_from(parked);
+    }
+    /// Keep only these items' buffers (the scene's visible items), and
+    /// the parked ones' (`park`).
     pub fn retain_resident(&mut self, items: &std::collections::BTreeSet<u64>) {
         let gone: Vec<u64> = self
             .resident
             .keys()
-            .filter(|id| !items.contains(id))
+            .filter(|id| !items.contains(id) && !self.parked.contains(id))
             .copied()
             .collect();
         if gone.is_empty() && self.dot_buffers.len() + self.seam_buffers.len() == 0 {
@@ -1987,7 +2081,7 @@ impl ViewportGpu {
         }
         for id in gone {
             if let Some(b) = self.resident.remove(&id) {
-                release_store(b.fill, &mut self.fill_arena);
+                release_store(b.fill, self.fill_arena_mut(b.slim));
                 release_store(b.edges, &mut self.edge_arena);
             }
         }
@@ -2646,15 +2740,15 @@ impl ViewportGpu {
             .materials
             .pipeline()
             .map_or(&self.world_fill, |set| &set.fill);
-        pass.set_pipeline(fill_pipeline);
-        let mut runs = Runs::default();
+        // Full fills, then slim ones (fill_slim.rs) with their own pipeline.
+        let mut runs = [Runs::default(), Runs::default()];
         for (id, _, _, _, group, _) in &world.items {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
             if b.fill_count > 0 && world.looks[k].fills() && !world.looks[k].see_through() {
-                for range in self.fill_seen(b, &world.camera) {
-                    runs.push(
-                        &self.fill_arena,
+                for range in self.fill_seen(b, &world.camera, &world.looks[k]) {
+                    runs[usize::from(b.slim)].push(
+                        self.fill_arena_of(b),
                         &b.fill,
                         range,
                         Some(&looks[k].1),
@@ -2663,7 +2757,10 @@ impl ViewportGpu {
                 }
             }
         }
-        runs.draw(pass, 1, 3);
+        for (runs, pipeline) in runs.into_iter().zip([fill_pipeline, &self.slim.fill]) {
+            pass.set_pipeline(pipeline);
+            runs.draw(pass, 1, 3);
+        }
         // Subdivision patches (subd_gpu.rs). Provisional: only in
         // solid groups (no see-through override or shadows yet).
         pass.set_pipeline(self.patch_pipelines().fill());
@@ -2706,14 +2803,15 @@ impl ViewportGpu {
             let Some(k) = shown(*group) else { continue };
             let look = &world.looks[k];
             if b.fill_count > 0 && look.see_through() {
-                pass.set_pipeline(if look.transparency.overlay {
-                    &self.world_clear_over
-                } else {
-                    &self.world_clear
+                let over = look.transparency.overlay;
+                pass.set_pipeline(match (b.slim, over) {
+                    (true, _) => &self.slim.clear[usize::from(over)],
+                    (false, true) => &self.world_clear_over,
+                    (false, false) => &self.world_clear,
                 });
                 let mut runs = Runs::default();
                 runs.push(
-                    &self.fill_arena,
+                    self.fill_arena_of(b),
                     &b.fill,
                     0..b.fill_count,
                     Some(&looks[k].1),
@@ -3090,13 +3188,23 @@ impl ViewportGpu {
         }
         pass.set_pipeline(back);
     }
-    /// The corners of `b`'s fill a view through `camera` sends: a big
-    /// mesh's clusters in view (gpu_scene.rs `FillCull`), else all of it.
-    fn fill_seen(&self, b: &ResidentBuffers, camera: &[f32; 24]) -> Vec<std::ops::Range<u32>> {
+    /// The corners of `b`'s fill a view through `camera` sends in the
+    /// solid pass: a big mesh's clusters in view (gpu_scene.rs
+    /// `FillCull`), else all of it. Clusters facing wholly away are left
+    /// out too (O8; the solid pipeline drops such triangles anyway),
+    /// except in the Advanced style, whose displacement moves corners on
+    /// the card (`displaced` in the shader).
+    fn fill_seen(
+        &self,
+        b: &ResidentBuffers,
+        camera: &[f32; 24],
+        look: &Look,
+    ) -> Vec<std::ops::Range<u32>> {
+        let backs = look.style != crate::view_display::Style::Advanced;
         b.fill_cull
             .as_ref()
             .filter(|cull| cull.corners == b.fill_count && !crate::gpu_scene::reference_drawing())
-            .and_then(|cull| cull.visible(camera, b.matrix))
+            .and_then(|cull| cull.visible(camera, b.matrix, backs))
             .unwrap_or_else(|| std::iter::once(0..b.fill_count).collect())
     }
     /// What of big mesh `b`'s wire this view sends under Fade Wireframe on
@@ -3274,12 +3382,11 @@ impl ViewportGpu {
             };
             pass.set_bind_group(0, &self.cameras[&view].1, &[]);
             pass.set_bind_group(2, &self.scene_group, &[]);
-            pass.set_pipeline(&self.outline_mask[channel]);
-            let mut runs = Runs::default();
+            let mut runs = [Runs::default(), Runs::default()];
             for (b, k) in drawn() {
                 if b.fill_count > 0 {
-                    runs.push(
-                        &self.fill_arena,
+                    runs[usize::from(b.slim)].push(
+                        self.fill_arena_of(b),
                         &b.fill,
                         0..b.fill_count,
                         Some(&looks[k].1),
@@ -3287,7 +3394,14 @@ impl ViewportGpu {
                     );
                 }
             }
-            runs.draw(&mut pass, 1, 3);
+            let pipelines = [
+                &self.outline_mask[channel],
+                &self.slim.outline_mask[channel],
+            ];
+            for (runs, pipeline) in runs.into_iter().zip(pipelines) {
+                pass.set_pipeline(pipeline);
+                runs.draw(&mut pass, 1, 3);
+            }
             // Subdivision patches: the clusters culled for this view.
             if let Some(patches) = &self.patch_pipelines {
                 pass.set_pipeline(&patches.outline_mask[channel]);
@@ -3384,22 +3498,24 @@ impl ViewportGpu {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&self.shadow_pass);
         pass.set_bind_group(0, &self.shadow.pass_group, &[]);
-        let mut runs = Runs::default();
+        let mut runs = [Runs::default(), Runs::default()];
         for (b, _) in casters
             .iter()
             .filter(|(b, clear)| !clear && b.fill_count > 0)
         {
-            runs.push(
-                &self.fill_arena,
+            runs[usize::from(b.slim)].push(
+                self.fill_arena_of(b),
                 &b.fill,
                 0..b.fill_count,
                 None,
                 self.wire_placement(b),
             );
         }
-        runs.draw(&mut pass, 2, 1);
+        for (runs, pipeline) in runs.into_iter().zip(&self.shadow_pass) {
+            pass.set_pipeline(pipeline);
+            runs.draw(&mut pass, 2, 1);
+        }
         // Subdivision polygons drawn as patches cast from their patches
         // (subd_gpu.rs `PATCH_SHADOW_SHADER`).
         let patched = |clear: bool| {
@@ -3471,7 +3587,7 @@ fn shadow_pipeline(
     wgpu::BindGroupLayout,
     wgpu::BindGroupLayout,
     wgpu::BindGroupLayout,
-    wgpu::RenderPipeline,
+    [wgpu::RenderPipeline; 2],
 ) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
@@ -3570,44 +3686,44 @@ fn shadow_pipeline(
         bind_group_layouts: &[&pass_layout, placement_layout],
         push_constant_ranges: &[],
     });
-    let attributes = FILL_ATTRIBUTES;
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("Operandi shadow pass"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_shadow"),
-            compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
-                array_stride: FILL_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes,
-            }],
-        },
-        fragment: None,
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            // Open meshes (a ground plane) cast from either side.
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::LessEqual,
-            stencil: Default::default(),
-            bias: wgpu::DepthBiasState {
-                constant: 2,
-                slope_scale: 2.,
-                clamp: 0.,
+    // `vs_shadow` reads only the position, which both corner forms
+    // start with: one pipeline per form (`FillForms`).
+    let pipeline = |buffer: wgpu::VertexBufferLayout<'_>| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Operandi shadow pass"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &[buffer],
             },
-        }),
-        multisample: Default::default(),
-        multiview: None,
-        cache: None,
-    });
+            fragment: None,
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                // Open meshes (a ground plane) cast from either side.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.,
+                    clamp: 0.,
+                },
+            }),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        })
+    };
+    let pipelines = [pipeline(FULL_FILL), pipeline(SLIM_FILL)];
     let patch_layout = patch_scene_layout(device, &scene_entries);
-    (sample_layout, patch_layout, pass_layout, pipeline)
+    (sample_layout, patch_layout, pass_layout, pipelines)
 }
 
 /// The patch pipelines' copy of the scene layout `scene_entries`. Their
@@ -3843,6 +3959,30 @@ const FILL_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Unorm8x4, 4 => Float32x2, 5 => Uint32,
     6 => Unorm8x4, 7 => Unorm8x4
 ];
+/// The full and slim fill corners' buffer layouts (fill_slim.rs).
+const FULL_FILL: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: FILL_STRIDE,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &FILL_ATTRIBUTES,
+};
+const SLIM_FILL: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: crate::graphics::fill_slim::SLIM_STRIDE,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &crate::graphics::fill_slim::SLIM_ATTRIBUTES,
+};
+/// A fill's corner form: its stride and how one corner is packed.
+fn fill_form(slim: bool) -> (u64, fn(&crate::gpu_scene::WorldVertex, &mut Bytes)) {
+    if slim {
+        (crate::graphics::fill_slim::SLIM_STRIDE, slim_vertex)
+    } else {
+        (FILL_STRIDE, fill_vertex)
+    }
+}
+/// `vertices` packed in a fill's corner form (`fill_form`).
+fn fill_bytes_in(slim: bool, vertices: &[crate::gpu_scene::WorldVertex]) -> Vec<u8> {
+    let (stride, write) = fill_form(slim);
+    pack(vertices, stride, write)
+}
 /// Vertices packed `stride` bytes each by `write` (`pack_into`).
 fn pack<T: Sync>(vertices: &[T], stride: u64, write: fn(&T, &mut Bytes)) -> Vec<u8> {
     let mut bytes = vec![0u8; vertices.len() * stride as usize];
@@ -3980,6 +4120,13 @@ fn fill_vertex(v: &crate::gpu_scene::WorldVertex, b: &mut Bytes) {
     b.put(&v.program.to_le_bytes());
     b.put(&v.tint.weight);
     b.put(&v.tint.distortion);
+}
+/// 20 bytes per slim fill corner (fill_slim.rs): position, the normal
+/// packed in a u32, then the colour as `fill_vertex` writes it.
+fn slim_vertex(v: &crate::gpu_scene::WorldVertex, b: &mut Bytes) {
+    b.f32s(&v.position);
+    b.put(&crate::graphics::fill_slim::pack_normal(v.normal).to_le_bytes());
+    b.put(&v.color.to_array());
 }
 
 /// A giant mesh's wire, one record per stroke, in buffers of its own (a
@@ -4130,6 +4277,7 @@ fn world_shader(materials: &str) -> String {
         ("{glass_shine}", GLASS_SHINE),
         ("{glass_spec}", GLASS_SPEC),
         ("{refraction}", REFRACTION),
+        ("{no_uv}", crate::uv_checker::NO_UV[0]),
     ]
     .iter()
     .fold(fill, |s, (k, v)| s.replace(k, &format!("{v:?}")));
@@ -4137,7 +4285,8 @@ fn world_shader(materials: &str) -> String {
         "//{display_shading}",
         &(crate::display_shading::wgsl()
             + &crate::uv_checker::wgsl()
-            + &crate::gpu_scene::tint_wgsl()),
+            + &crate::gpu_scene::tint_wgsl()
+            + crate::graphics::fill_slim::SLIM_NORMAL_WGSL),
     )
     .replace(
         "//{materials}",
@@ -4270,6 +4419,16 @@ fn glassy(program: u32) -> bool {
   var out = fill_vertex(p, n, c, m, uv, program);
   out.tint_w = tw; out.tint_d = td;
   if (!glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
+  return out;
+}
+// A slim corner (fill_slim.rs): the solid pass of a mesh whose corners
+// carry no vertex map, UVs, material program or tint, so they are put
+// back here as the full corner holds them for such a mesh: the theme's No
+// Vertex Map colour (look.plain_map), no UVs, program 0 (opaque, never
+// glassy) and no tints.
+@vertex fn vs_fill_slim(@location(0) p: vec3<f32>, @location(1) n: u32, @location(2) c: vec4<f32>) -> FillOut {
+  var out = fill_vertex(p, slim_normal(n), c, look.plain_map, vec2<f32>({no_uv}), 0u);
+  out.tint_w = vec4<f32>(0.0); out.tint_d = vec4<f32>(0.0);
   return out;
 }
 // VM-Q11: the Advanced style moves a corner along its normal by its
@@ -4519,33 +4678,52 @@ fn stroke_q(q: vec4<u32>, i: u32) -> vec4<u32> {
 }
 // A big mesh's wire drawn from a table of its points (wire_pull.rs): six
 // plain vertices a stroke, the stroke found from the vertex number. Its
-// record is five words: its two ends' numbers in the table, its colour,
-// then each side's normal in three signed bytes with a fourth byte, the
-// flags (1 never fades, 2 stands for two polygons' strokes) after the
-// first and the width after the second.
+// record is three words: its two ends' numbers in the table, then its
+// style (bits 0-5: two words of the styles at the table's head, colour and
+// width), 64 Fade Wireframe on Small Polygons keeps it however short, 128
+// it stands for two polygons' strokes, and from bit 8 each side's normal
+// in 12 bits (`pull_side`).
 @group(2) @binding({pull_points}) var<storage, read> w_points: array<f32>;
 @group(2) @binding({pull_strokes}) var<storage, read> w_strokes: array<u32>;
-struct PullStroke { a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c: vec4<f32>, s1: vec4<f32>, s2: vec4<f32> };
+struct PullStroke { a: vec3<f32>, b: vec3<f32>, q: vec4<u32>, c: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, kept: bool };
 fn pull_point(k: u32) -> vec3<f32> {
   return vec3<f32>(w_points[k * 3u], w_points[k * 3u + 1u], w_points[k * 3u + 2u]);
 }
+// A side's normal (wire_pull.rs `side_bits`): two octahedral numbers of 6
+// bits; all zero where there is no polygon.
+fn pull_side(bits: u32) -> vec3<f32> {
+  if (bits == 0u) { return vec3<f32>(0.0); }
+  let o = vec2<f32>(f32(bits & 63u), f32((bits >> 6u) & 63u)) / 63.0 * 2.0 - 1.0;
+  var n = vec3<f32>(o, 1.0 - abs(o.x) - abs(o.y));
+  if (n.z < 0.0) {
+    let s = select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+    n = vec3<f32>((1.0 - abs(n.yx)) * s, n.z);
+  }
+  return normalize(n);
+}
 fn pull_stroke(i: u32) -> PullStroke {
-  let r = (i / 6u) * 5u;
-  let n1 = w_strokes[r + 3u];
-  let n2 = w_strokes[r + 4u];
-  let flags = n1 >> 24u;
+  let r = (i / 6u) * 3u;
+  let w = w_strokes[r + 2u];
+  let style = 1u + (w & 63u) * 2u;
   var p: PullStroke;
   p.a = pull_point(w_strokes[r]);
   p.b = pull_point(w_strokes[r + 1u]);
-  p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((flags >> 1u) & 1u), n2 >> 24u), i % 6u);
-  p.c = unpack4x8unorm(w_strokes[r + 2u]);
-  p.s1 = vec4<f32>(unpack4x8snorm(n1).xyz, f32(flags & 1u));
-  p.s2 = vec4<f32>(unpack4x8snorm(n2).xyz, 0.0);
+  p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((w >> 7u) & 1u), bitcast<u32>(w_points[style + 1u])), i % 6u);
+  p.c = unpack4x8unorm(bitcast<u32>(w_points[style]));
+  p.kept = ((w >> 6u) & 1u) == 1u;
+  p.s1 = vec4<f32>(pull_side((w >> 8u) & 4095u), 0.0);
+  p.s2 = vec4<f32>(pull_side(w >> 20u), 0.0);
   return p;
 }
-@vertex fn vs_pull(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
+// What `kept` reads, for a stroke whose record already says: marked never
+// to fade when kept, else two equal sides (nothing sharp).
+fn pull_fade_sides(p: PullStroke) -> array<vec4<f32>, 2> {
+  if (p.kept) { return array<vec4<f32>, 2>(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(0.0)); }
+  return array<vec4<f32>, 2>(vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.0, 0.0, 1.0, 0.0));
+}
+@vertex fn vs_pull(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); let f = pull_fade_sides(p); return edge_main(p.a, p.b, p.q, p.c, f[0], f[1]); }
 @vertex fn vs_pull_topo(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_topo_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
-@vertex fn vs_pull_xray(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); return edge_xray_main(p.a, p.b, p.q, p.c, p.s1, p.s2); }
+@vertex fn vs_pull_xray(@builtin(vertex_index) i: u32) -> Out { let p = pull_stroke(i); let f = pull_fade_sides(p); return edge_xray_main(p.a, p.b, p.q, p.c, f[0], f[1]); }
 fn highlight_k(k: vec3<f32>) -> vec3<f32> {
   if (place.sel.y > 0.5) { return vec3<f32>(k.x, k.y, 2.0); }
   return k;
@@ -4806,7 +4984,7 @@ pub(crate) fn resident_pipeline(
 /// depth.
 fn clear_pipeline(
     parts: &PipelineParts,
-    fill_attributes: &[wgpu::VertexAttribute],
+    (entry, buffer): (&str, wgpu::VertexBufferLayout<'_>),
     over: bool,
 ) -> wgpu::RenderPipeline {
     let (device, layout, shader, samples) =
@@ -4816,13 +4994,9 @@ fn clear_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_fill"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
-                array_stride: FILL_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: fill_attributes,
-            }],
+            buffers: &[buffer],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
@@ -4974,7 +5148,11 @@ fn world_pipelines(
         true,
     );
     let topology_dots = make_with("vs_dot", 28, &dot_attributes, false, false, false, true);
-    let clear = |over| clear_pipeline(&parts, &fill_attributes, over);
+    let clear = |over| clear_pipeline(&parts, ("vs_fill", FULL_FILL), over);
+    let slim_clear = |over| clear_pipeline(&parts, ("vs_fill_slim", SLIM_FILL), over);
+    let mask = |entry, buffer| {
+        crate::item_outline_gpu::mask_pipelines(device, &layout, samples, &shader, entry, &[buffer])
+    };
     WorldPipelines {
         camera_layout,
         look_layout,
@@ -4991,18 +5169,18 @@ fn world_pipelines(
         clear: clear(false),
         clear_over: clear(true),
         glass: glass_pipelines(device, &layout, samples, &shader),
-        outline_mask: crate::item_outline_gpu::mask_pipelines(
-            device,
-            &layout,
-            samples,
-            &shader,
-            "vs_fill",
-            &[wgpu::VertexBufferLayout {
-                array_stride: FILL_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &fill_attributes,
-            }],
-        ),
+        outline_mask: mask("vs_fill", FULL_FILL),
+        slim: SlimPipelines {
+            fill: fill_pipeline_for(
+                device,
+                &layout,
+                samples,
+                &shader,
+                ("vs_fill_slim", SLIM_FILL),
+            ),
+            clear: [slim_clear(false), slim_clear(true)],
+            outline_mask: mask("vs_fill_slim", SLIM_FILL),
+        },
         layout,
     }
 }
@@ -5124,18 +5302,24 @@ fn fill_pipeline(
     samples: u32,
     shader: &wgpu::ShaderModule,
 ) -> wgpu::RenderPipeline {
+    fill_pipeline_for(device, layout, samples, shader, ("vs_fill", FULL_FILL))
+}
+/// `fill_pipeline` for corners laid out as `buffer`, read by `entry`.
+fn fill_pipeline_for(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    shader: &wgpu::ShaderModule,
+    (entry, buffer): (&str, wgpu::VertexBufferLayout<'_>),
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Operandi resident fill"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_fill"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
-                array_stride: FILL_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &FILL_ATTRIBUTES,
-            }],
+            buffers: &[buffer],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
@@ -5512,7 +5696,18 @@ struct WorldPipelines {
     clear_over: wgpu::RenderPipeline,
     glass: [wgpu::RenderPipeline; GLASS_PASSES],
     outline_mask: [wgpu::RenderPipeline; 2],
+    slim: SlimPipelines,
     layout: wgpu::PipelineLayout,
+}
+/// The resident shader's pipelines for slim fills (fill_slim.rs): from
+/// the plain shader only, as a slim corner has no material program. Glass
+/// and see-through shadows never draw a slim fill (its corners are all
+/// program 0, which is opaque). The shadow pass's is `shadow_pass[1]`.
+struct SlimPipelines {
+    fill: wgpu::RenderPipeline,
+    /// Transparency Overrides: as `clear`, then `clear_over`.
+    clear: [wgpu::RenderPipeline; 2],
+    outline_mask: [wgpu::RenderPipeline; 2],
 }
 
 #[cfg(test)]
@@ -5663,8 +5858,8 @@ mod tests {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         // Before the 3 transparency rows, the environment's 13, the wire
-        // fade's 1 and the glass row.
-        let n = f.len() - 16 - 13 * 4 - 4 - 4;
+        // fade's 1, the glass row and the plain map row.
+        let n = f.len() - 16 - 13 * 4 - 4 - 4 - 4;
         [
             [f[n - 8], f[n - 7], f[n - 6], f[n - 5]],
             [f[n - 4], f[n - 3], f[n - 2], f[n - 1]],
@@ -5776,8 +5971,12 @@ mod tests {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
-        // The glass row ends the look (viewport transparency), the wire
-        // fade's comes before it, and the environment's before that.
+        // The plain map row (slim fills) ends the look, the glass row
+        // (viewport transparency) comes before it, the wire fade's before
+        // that, and the environment's before that.
+        let map = crate::graphics::fill_slim::plain_map().to_array();
+        assert_eq!(f[f.len() - 4..], map.map(|v| f32::from(v) / 255.));
+        let f = &f[..f.len() - 4];
         assert_eq!(&f[f.len() - 4..], &[0.; 4]);
         let f = &f[..f.len() - 4];
         assert_eq!(
@@ -5831,7 +6030,8 @@ mod tests {
         assert!(!ghost.glass_on(), "Transparency Override");
         let last = |l: &Look| {
             let b = l.bytes();
-            f32::from_le_bytes(b[b.len() - 16..][..4].try_into().unwrap())
+            // The glass row, before the plain map row.
+            f32::from_le_bytes(b[b.len() - 32..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
         assert_eq!(last(&with(Style::Default)), 0.);

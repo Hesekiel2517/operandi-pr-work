@@ -640,6 +640,196 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
     );
 }
 
+/// An unselected item shrunk under a point across is kept on the card but
+/// not drawn (viewport/out_of_view.rs `too_small`, O9): the picture is
+/// the one drawing everything makes, a selected one stays drawn, and it
+/// draws again once it grows back.
+#[test]
+fn a_tiny_unselected_item_is_not_drawn_and_the_picture_is_the_same() {
+    let draw = |reference: bool| {
+        crate::gpu_scene::set_reference_drawing(reference);
+        let made = app(3).map(|(mut a, ctx, _, made)| {
+            let tiny = DVec3::splat(1e-6);
+            for &id in &made[..2] {
+                a.editor.scene.item_mut(id).unwrap().transform.scale = tiny;
+            }
+            // Selected items are always drawn, however small.
+            a.editor.scene.select_item(Some(made[1]));
+            // (A frame may take more than one pass, so items left out are
+            // counted only as some or none. Only the too-small count is
+            // read: an instance moved aside can also be out of view.)
+            let before = crate::viewport::out_of_view::tiny_left_out();
+            picture(&mut a, &ctx);
+            let small = picture(&mut a, &ctx);
+            let left_small = crate::viewport::out_of_view::tiny_left_out() - before;
+            // Only the selected one is tiny now: nothing is left out.
+            a.editor.scene.item_mut(made[0]).unwrap().transform.scale = DVec3::ONE;
+            let before = crate::viewport::out_of_view::tiny_left_out();
+            let grown = picture(&mut a, &ctx);
+            let left_grown = crate::viewport::out_of_view::tiny_left_out() - before;
+            (small, grown, (left_small, left_grown))
+        });
+        crate::gpu_scene::set_reference_drawing(false);
+        made
+    };
+    let (Some(culled), Some(all)) = (draw(false), draw(true)) else {
+        println!("no graphics device");
+        return;
+    };
+    assert!(culled.2.0 > 0, "the tiny unselected item is left out");
+    assert_eq!(culled.2.1, 0, "a tiny selected item is drawn");
+    assert_eq!(all.2, (0, 0), "the reference drawing draws everything");
+    let pixels = culled.0.len() / 4;
+    for (ours, theirs) in [(&culled.0, &all.0), (&culled.1, &all.1)] {
+        assert!(
+            differing(ours, theirs) < pixels / 200,
+            "{} of {pixels} pixels differ",
+            differing(ours, theirs)
+        );
+    }
+    assert!(
+        differing(&culled.0, &culled.1) > 2_000,
+        "the item grown back is drawn"
+    );
+}
+
+/// A closed sphere big enough to be clustered (gpu_scene.rs `FillCull`).
+fn big_sphere() -> Mesh {
+    let mesh = operandi_core::preset::matcap::sphere(200, 130, "Default").unwrap();
+    assert!(mesh.faces.len() >= OWN_SPACE_POLYGONS);
+    mesh
+}
+
+/// Where the shader's `project` puts `p` (clip x, y and w).
+fn clip(camera: &[f32; 24], p: DVec3) -> (f64, f64, f64) {
+    let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+    let d = p - v(0);
+    let z = d.dot(v(12));
+    let (x, y) = (
+        d.dot(v(4)) * f64::from(camera[16]),
+        d.dot(v(8)) * f64::from(camera[17]),
+    );
+    if camera[18] > 0.5 {
+        (x, y, z)
+    } else {
+        (x, y, 1.)
+    }
+}
+
+/// Leaving out clusters facing away (O8, gpu_scene.rs `FillCull`, with
+/// `backs`) never leaves out a triangle the fill pipeline would draw: one
+/// in front of the eye, wound counter-clockwise on screen, with a corner
+/// in view. On a closed sphere seen from outside about half the fill is
+/// left out; from inside, none of what faces in.
+#[test]
+fn clusters_facing_away_hold_no_triangle_the_card_would_draw() {
+    let s = SmoothingSettings::default();
+    let r = Rect::from_min_size(Pos2::ZERO, vec2(900., 600.));
+    let turned = DMat4::from_scale_rotation_translation(
+        DVec3::splat(1.5),
+        glam::DQuat::from_rotation_y(0.7),
+        DVec3::new(0.2, -0.1, 0.3),
+    );
+    let mut most_left = 0f64;
+    for mesh in [big_sphere(), big_mesh()] {
+        let mut item = source_and_instance().1;
+        item.mesh = mesh.into();
+        let (g, ..) = Resident::default().item(&item, DMat4::IDENTITY, None, None, &s);
+        let cull = g
+            .fill_cull
+            .as_ref()
+            .expect("a big mesh's fill is clustered");
+        let corners = g.fill_corners();
+        let plain: Vec<[f32; 3]> = if g.indices.is_empty() {
+            g.fill.iter().map(|v| v.position).collect()
+        } else {
+            g.indices
+                .iter()
+                .map(|&i| g.fill[i as usize].position)
+                .collect()
+        };
+        for view in [View::Perspective, View::Front, View::Top, View::Back] {
+            for (distance, placement) in [(3., DMat4::IDENTITY), (0.3, turned), (40., turned)] {
+                let mut camera = Camera {
+                    view,
+                    ..Default::default()
+                };
+                camera.distance = distance;
+                camera.yaw += 0.4;
+                camera.pitch -= 0.3;
+                let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
+                let ranges = cull
+                    .visible(&uniform, placement.as_mat4(), true)
+                    .expect("an even placement");
+                let mut sent = vec![false; corners];
+                for range in &ranges {
+                    sent[range.start as usize..range.end as usize].fill(true);
+                }
+                let left = sent.iter().filter(|&&n| !n).count();
+                most_left = most_left.max(left as f64 / corners as f64);
+                for (t, tri) in plain.chunks(3).enumerate() {
+                    let world =
+                        |k: usize| placement.transform_point3(glam::Vec3::from(tri[k]).as_dvec3());
+                    let c: Vec<_> = (0..3).map(|k| clip(&uniform, world(k))).collect();
+                    if c.iter().any(|&(_, _, w)| w <= 1e-6) {
+                        continue;
+                    }
+                    let q: Vec<_> = c.iter().map(|&(x, y, w)| (x / w, y / w)).collect();
+                    let area = (q[1].0 - q[0].0) * (q[2].1 - q[0].1)
+                        - (q[2].0 - q[0].0) * (q[1].1 - q[0].1);
+                    let on_screen = q.iter().any(|&(x, y)| x.abs() <= 1. && y.abs() <= 1.);
+                    if area > 1e-9 && on_screen {
+                        assert!(
+                            sent[3 * t],
+                            "{view:?} at {distance}: triangle {t} faces the view, not sent"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        most_left > 0.4,
+        "a sphere's far side is left out: {most_left}"
+    );
+}
+
+/// Clusters facing away left out (O8) change no pixel: a closed sphere
+/// and a wavy sheet seen from both sides draw the picture drawing
+/// everything makes.
+#[test]
+fn clusters_facing_away_change_no_pixel() {
+    let draw = |reference: bool, mesh: fn() -> Mesh| {
+        crate::gpu_scene::set_reference_drawing(reference);
+        let made = app(0).map(|(mut a, ctx, source, _)| {
+            a.editor.scene.item_mut(source).unwrap().mesh = mesh().into();
+            let mut pictures = Vec::new();
+            for pitch in [0., 2.4] {
+                a.camera.pitch = -0.3 + pitch;
+                picture(&mut a, &ctx);
+                pictures.push(picture(&mut a, &ctx));
+            }
+            pictures
+        });
+        crate::gpu_scene::set_reference_drawing(false);
+        made
+    };
+    for mesh in [big_sphere as fn() -> Mesh, big_mesh] {
+        let (Some(culled), Some(all)) = (draw(false, mesh), draw(true, mesh)) else {
+            println!("no graphics device");
+            return;
+        };
+        for (ours, theirs) in culled.iter().zip(&all) {
+            let pixels = ours.len() / 4;
+            assert!(
+                differing(ours, theirs) < pixels / 2000,
+                "{} of {pixels} pixels differ",
+                differing(ours, theirs)
+            );
+        }
+    }
+}
+
 /// Under Fade Wireframe on Small Polygons a big mesh sends the card only
 /// the wire the fade leaves (gpu_scene.rs `WireCull`): every stroke that
 /// can show in the view is sent, once, whatever the camera and placement.
@@ -790,7 +980,7 @@ fn a_big_mesh_sends_every_triangle_on_screen() {
             camera.pitch -= 0.3;
             let uniform = crate::gpu_scene::camera_uniform(&camera, r, false);
             let ranges = cull
-                .visible(&uniform, placement.as_mat4())
+                .visible(&uniform, placement.as_mat4(), false)
                 .expect("an even placement");
             let mut sent = vec![false; corners];
             for range in &ranges {
@@ -819,7 +1009,7 @@ fn a_big_mesh_sends_every_triangle_on_screen() {
     // Scaled unevenly: all of it is sent.
     let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
     let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
-    assert!(cull.visible(&camera, uneven).is_none());
+    assert!(cull.visible(&camera, uneven, true).is_none());
     // An edit that moves points sends everything until the next build.
     let mut resident = Resident::default();
     resident.item(&source, DMat4::IDENTITY, None, None, &s);
@@ -999,18 +1189,19 @@ fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
     assert!(plain.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
 
-/// While graphics memory is short (gpu_scene.rs `set_compact_wire`) a mesh
-/// nobody is editing keeps its wire one record per stroke, a sixth of the
-/// bytes: the same strokes, in order. Editing it brings the six corners an
-/// edit patches back, and a mesh too small to matter is as before.
+/// A mesh nobody is editing keeps its wire one record per stroke
+/// (gpu_scene.rs `LIGHT_WIRE_POLYGONS`), a sixth of the bytes of six
+/// corners (forced here with `set_per_stroke_from`): the same strokes, in
+/// order. Editing it brings the six corners an edit patches back, and a
+/// mesh too small to matter keeps six corners in the shared buffers.
 #[test]
-fn short_graphics_memory_keeps_one_record_per_stroke() {
+fn meshes_nobody_edits_keep_one_record_per_stroke() {
     let (_, source, _) = source_and_instance();
-    assert!(source.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
-    assert!(source.mesh.faces.len() < crate::gpu_scene::PER_STROKE_POLYGONS);
+    assert!(source.mesh.faces.len() >= crate::gpu_scene::LIGHT_WIRE_POLYGONS);
     let s = SmoothingSettings::default();
     let build = |item: &Item, short: bool, edited: bool| {
-        crate::gpu_scene::set_compact_wire(short);
+        // Not `short`: six corners whatever the size.
+        crate::gpu_scene::set_per_stroke_from((!short).then_some(usize::MAX));
         let mut resident = Resident::default();
         resident.begin_items(std::iter::empty(), [item.id].into_iter(), false);
         let (g, ..) = resident.item_placed(item, DMat4::IDENTITY, None, None, &s, false);
@@ -1022,7 +1213,7 @@ fn short_graphics_memory_keeps_one_record_per_stroke() {
         } else {
             g
         };
-        crate::gpu_scene::set_compact_wire(false);
+        crate::gpu_scene::set_per_stroke_from(None);
         g
     };
     let (roomy, short) = (build(&source, false, false), build(&source, true, false));
@@ -1038,7 +1229,7 @@ fn short_graphics_memory_keeps_one_record_per_stroke() {
     let mut middling = source.clone();
     middling.mesh = wavy_grid(48).into();
     let polygons = middling.mesh.faces.len();
-    assert!((crate::gpu_scene::COMPACT_WIRE_POLYGONS..OWN_SPACE_POLYGONS).contains(&polygons));
+    assert!((crate::gpu_scene::LIGHT_WIRE_POLYGONS..OWN_SPACE_POLYGONS).contains(&polygons));
     let (roomy, short) = (
         build(&middling, false, false),
         build(&middling, true, false),
@@ -1150,29 +1341,30 @@ fn items_built_ahead_are_the_ones_built_in_turn() {
     assert_eq!(ahead.prebuilt_waiting(), 0);
 }
 
-/// Items built ahead take the lighter wire while graphics memory is short,
-/// as the ones built in turn do (they were built with six corners
-/// whatever the watch said: 2 GB more on a 12 GB card, 2026-12-04).
+/// Items built ahead take the light wire, as the ones built in turn do
+/// (they once were built with six corners whatever the memory watch said:
+/// 2 GB more on a 12 GB card, 2026-12-04).
 #[test]
-fn items_built_ahead_take_the_lighter_wire_when_memory_is_short() {
+fn items_built_ahead_take_the_light_wire() {
     let mut scene = operandi_core::Scene::default();
     scene.new_mesh().unwrap();
     let mut first = scene.items[0].clone();
     first.mesh = wavy_grid(40).into();
-    assert!(first.mesh.faces.len() >= crate::gpu_scene::COMPACT_WIRE_POLYGONS);
+    assert!(first.mesh.faces.len() >= crate::gpu_scene::LIGHT_WIRE_POLYGONS);
     let mut second = first.clone();
     second.id = first.id + 1;
     let s = SmoothingSettings::default();
     let at = DMat4::IDENTITY;
     let built = |short: bool| {
-        crate::gpu_scene::set_compact_wire(short);
+        // Not `short`: six corners whatever the size.
+        crate::gpu_scene::set_per_stroke_from((!short).then_some(usize::MAX));
         let mut ahead = Resident::default();
         begin(&mut ahead, &[&first, &second], first.id, &[]);
         ahead.prebuild(&[(&first, at), (&second, at)], &s);
         assert_eq!(ahead.prebuilt_waiting(), 2);
         let (taken, ..) = ahead.item(&first, at, None, None, &s);
         assert_eq!(ahead.prebuilt_waiting(), 1, "taken, not built again");
-        crate::gpu_scene::set_compact_wire(false);
+        crate::gpu_scene::set_per_stroke_from(None);
         taken
     };
     let (roomy, short) = (built(false), built(true));

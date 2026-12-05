@@ -26,6 +26,8 @@
 | **Flatten** | Flattens the points onto the shape's plane. | On |
 | **Exponent** | Bends the spacing of the points along the shape. | 0 |
 
+**Center** and **Radial Handle** (X, Y and Z) are kept with the tool but show in grey: they only say where its handles sit, and don't change the result yet.
+
 ## Linear Align
 
 1. Select an open run of edges or points (a closed loop has no ends to line

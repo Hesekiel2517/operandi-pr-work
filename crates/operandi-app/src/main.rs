@@ -8,7 +8,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1216,8 +1216,10 @@ impl Operandi {
             // snapshot shares its meshes, so taking it is cheap.
             let scene = self.editor.scene.clone();
             let path = self.journal_path();
+            let gate = files::journal_gate::JournalGate::default();
+            self.scenes.journal_gate = gate.clone();
             self.journal_job = Some(std::thread::spawn(move || {
-                persistence::save(&path, &scene).map(|()| Some(scene))
+                write_journal(&path, scene, &gate)
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -2572,12 +2574,16 @@ impl Operandi {
             selected_uv_map: None,
             ..current.clone()
         };
-        self.editor = Editor {
+        let fresh = Editor {
             bevel_states: self.editor.bevel_states.clone(),
             bevel_state: self.editor.bevel_state.clone(),
             bevel_profile: self.editor.bevel_profile.clone(),
             ..Default::default()
         };
+        let old = std::mem::replace(&mut self.editor, fresh);
+        // What the scene this replaces left (Close Scene on the last
+        // scene) is freed off the UI thread (background_drop.rs).
+        files::background_drop::drop_in_background(old);
         self.editor
             .presets
             .set::<operandi_core::ConePreset>(cone_preset);
@@ -2621,7 +2627,8 @@ impl Operandi {
         }
         self.editor.next_item_id = self.editor.scene.next_id;
         self.apply_tool_defaults();
-        self.saved = self.editor.scene.clone();
+        let old_saved = std::mem::replace(&mut self.saved, self.editor.scene.clone());
+        files::background_drop::drop_in_background(old_saved);
         self.path = None;
         self.name = self
             .editor
@@ -3853,6 +3860,9 @@ impl eframe::App for Operandi {
         // for the drag to end).
         self.persist_layout_on_exit();
         self.autosave_quit();
+        // Last, with everything saved: the scenes need not be freed one
+        // polygon at a time (background_drop.rs, review B5).
+        self.forget_scenes_on_quit();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4243,3 +4253,15 @@ mod bevel_gizmo_tests;
 mod handle_arrow_tests;
 #[cfg(test)]
 mod tests;
+
+/// The recovery journal write's thread (`journal_when_due`): encode, then
+/// write unless quit abandoned it meanwhile (journal_gate.rs), which
+/// returns `None` like the write of a closed scene.
+fn write_journal(
+    path: &std::path::Path,
+    scene: Scene,
+    gate: &files::journal_gate::JournalGate,
+) -> operandi_core::Result<Option<Scene>> {
+    let written = persistence::save_unless_called_off(path, &scene, || gate.start_writing())?;
+    Ok(written.then_some(scene))
+}

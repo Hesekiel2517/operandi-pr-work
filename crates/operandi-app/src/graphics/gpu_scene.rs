@@ -20,6 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use crate::graphics::fill_cone::{self, Cone};
 use crate::graphics::fill_index::{FillIndexer, Indexed};
 
 /// A filled-triangle corner in world space: its smooth-shading normal
@@ -437,11 +438,6 @@ impl ItemGeometry {
 
 /// Corners stored for one edge stroke (two triangles).
 pub const STROKE_CORNERS: usize = 6;
-/// From this many polygons a mesh nobody is editing keeps its wire as one
-/// record per stroke (`ItemGeometry::strokes`): six stored corners would
-/// take over 2.5 GB, on the card and off it. Meshes this heavy are built
-/// once and drawn many times; a 4.8M-triangle scan's corners took 3.1 GB.
-pub const PER_STROKE_POLYGONS: usize = 4_000_000;
 /// From this many polygons the wire is one record per stroke even while
 /// the mesh is edited (each edit then builds it again): six corners a
 /// stroke would take 12 GB or more, more than many machines have, and
@@ -453,59 +449,33 @@ pub const PER_STROKE_ALWAYS_POLYGONS: usize = 16_000_000;
 const PER_STROKE_RUN: usize = 65_536;
 
 /// From this many polygons a mesh nobody is editing keeps its wire one
-/// record per stroke while graphics memory is short (`set_compact_wire`).
-/// Six corners a stroke are most of what a scene takes on the card (about
-/// 360 of 460 bytes a triangle), so a scene that doesn't fit that way
-/// often does this way: a 47-million-triangle scene needs about 20 GB
-/// with six corners and about 8 GB with one record, on a 12 GB card
-/// (2026-12-04). Smaller meshes stay in the shared buffers, whose few draw
-/// calls are worth more than the little their wire takes.
-pub const COMPACT_WIRE_POLYGONS: usize = 1_024;
-
-/// Graphics memory is short (gpu_memory.rs `MemoryWatch::compact`): meshes
-/// built from now on keep the lighter wire. Read by builds on any thread.
-#[cfg(not(test))]
-static COMPACT_WIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(test)]
-thread_local! {
-    /// Each test's own, so tests running side by side don't change one
-    /// another's wire.
-    static COMPACT_WIRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// The memory watch's word on whether graphics memory is short.
-pub fn set_compact_wire(on: bool) {
-    #[cfg(not(test))]
-    COMPACT_WIRE.store(on, std::sync::atomic::Ordering::Relaxed);
-    #[cfg(test)]
-    COMPACT_WIRE.with(|c| c.set(on));
-}
-fn compact_wire() -> bool {
-    #[cfg(not(test))]
-    return COMPACT_WIRE.load(std::sync::atomic::Ordering::Relaxed);
-    #[cfg(test)]
-    COMPACT_WIRE.with(std::cell::Cell::get)
-}
+/// record per stroke (`ItemGeometry::strokes`), the light point-table
+/// wire, whatever graphics memory is like. Six corners a stroke are most
+/// of what a scene takes on the card (about 360 of 460 bytes a triangle):
+/// a 47-million-triangle scene needs about 15 GB with six corners and
+/// about 4.4 GB with one record, and drew faster that way too (76.5 ms
+/// against 82.8 ms a frame, 2026-12-04). Only a mesh being edited needs
+/// the six corners, which an edit patches in place. Until 2026-12-04 the
+/// light wire was used only once the memory watch said memory was short,
+/// and only for meshes built after that: a scene squeezed later kept its
+/// heavy wire and went to boxes (GPU memory review O1, B10). Smaller
+/// meshes stay in the shared buffers, whose few draw calls are worth
+/// more than the little their wire takes.
+pub const LIGHT_WIRE_POLYGONS: usize = 1_024;
 
 /// Does a mesh of `polygons` keep its wire one record per stroke
-/// (`PER_STROKE_POLYGONS`)? `patchable`: it is being edited.
+/// (`LIGHT_WIRE_POLYGONS`)? `patchable`: it is being edited.
 fn per_stroke(polygons: usize, patchable: bool) -> bool {
     if let Some(from) = PER_STROKE_FROM.with(std::cell::Cell::get) {
         return polygons >= from;
     }
-    !reference_drawing() && per_stroke_when(polygons, patchable, compact_wire())
+    !reference_drawing() && per_stroke_when(polygons, patchable)
 }
 
-/// `per_stroke`'s rule: `compact` while graphics memory is short. A mesh
-/// being edited keeps six corners (an edit patches them in place) until
-/// it is too heavy for that either way.
-fn per_stroke_when(polygons: usize, patchable: bool, compact: bool) -> bool {
-    let unedited_from = if compact {
-        COMPACT_WIRE_POLYGONS
-    } else {
-        PER_STROKE_POLYGONS
-    };
-    polygons >= PER_STROKE_ALWAYS_POLYGONS || (polygons >= unedited_from && !patchable)
+/// `per_stroke`'s rule: a mesh being edited keeps six corners (an edit
+/// patches them in place) until it is too heavy for that either way.
+fn per_stroke_when(polygons: usize, patchable: bool) -> bool {
+    polygons >= PER_STROKE_ALWAYS_POLYGONS || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
 }
 
 /// One record per stroke: the first of each stroke's six corners.
@@ -730,6 +700,31 @@ impl ViewTest {
         let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
         (p.dot(self.forward), f64::from(radius) * self.scale)
     }
+    /// Whether every triangle of `cluster` faces away from the view
+    /// (fill_cone.rs), so the fill pipeline would drop them all.
+    fn faces_away(&self, cluster: &FillCluster) -> bool {
+        self.faces(cluster, 1.)
+    }
+    /// Whether every triangle of `cluster` faces the view: none of its
+    /// clusters need testing.
+    fn faces_toward(&self, cluster: &FillCluster) -> bool {
+        self.faces(cluster, -1.)
+    }
+    /// `faces_away` with the cone's axis times `sign`.
+    fn faces(&self, cluster: &FillCluster, sign: f64) -> bool {
+        let axis = self
+            .m
+            .transform_vector3(glam::Vec3::from(cluster.cone.axis).as_dvec3())
+            * (sign / self.scale);
+        let centre = self
+            .m
+            .transform_point3(glam::Vec3::from(cluster.centre).as_dvec3());
+        let eye = self.perspective.then_some(self.eye);
+        let radius = f64::from(cluster.radius) * self.scale;
+        cluster
+            .cone
+            .faces_away(axis, centre, radius, eye, self.forward)
+    }
     /// Wholly past one side of the view, with room for a wire's width.
     pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
         self.sides(centre, radius) == Sides::Out
@@ -799,14 +794,21 @@ pub struct FillCluster {
     /// A sphere round the corners, in the geometry's own space.
     pub centre: [f32; 3],
     pub radius: f32,
+    /// Which way its triangles face (O8): a view they all face away from
+    /// leaves the cluster out.
+    pub cone: Cone,
 }
 impl FillCull {
     /// The corner-number ranges a view through `camera` draws of a fill
     /// drawn through `placement`, neighbours joined; `None` to draw it all.
+    /// `backs`: clusters facing wholly away are left out too (only where
+    /// the fill pipeline drops triangles facing away, and nothing moves
+    /// corners on the card).
     pub fn visible(
         &self,
         camera: &[f32; 24],
         placement: glam::Mat4,
+        backs: bool,
     ) -> Option<Vec<std::ops::Range<u32>>> {
         let view = ViewTest::new(camera, placement)?;
         // Runs of clusters drawn, in clusters.
@@ -818,16 +820,22 @@ impl FillCull {
         for (g, group) in self.groups.iter().enumerate() {
             let first = g * FILL_GROUP;
             let clusters = first..(first + FILL_GROUP).min(self.clusters.len());
-            match view.sides(group.centre, group.radius) {
-                Sides::Out => {}
-                Sides::In => draw(clusters),
-                Sides::Across => {
-                    for c in clusters {
-                        let cluster = &self.clusters[c];
-                        if !view.out_of_view(cluster.centre, cluster.radius) {
-                            draw(c..c + 1);
-                        }
-                    }
+            let sides = view.sides(group.centre, group.radius);
+            if sides == Sides::Out || (backs && view.faces_away(group)) {
+                continue;
+            }
+            // A group not wholly facing the view: each cluster's cone.
+            let facing = backs && !view.faces_toward(group);
+            if sides == Sides::In && !facing {
+                draw(clusters);
+                continue;
+            }
+            for c in clusters {
+                let cluster = &self.clusters[c];
+                let out =
+                    sides == Sides::Across && view.out_of_view(cluster.centre, cluster.radius);
+                if !out && !(facing && view.faces_away(cluster)) {
+                    draw(c..c + 1);
                 }
             }
         }
@@ -850,6 +858,10 @@ struct FillClusters {
     hi: glam::Vec3,
     /// Corners in the cluster being measured.
     open: usize,
+    /// Its triangles' normals so far (fill_cone.rs).
+    normals: Vec<glam::Vec3>,
+    /// The corners of a triangle not yet whole.
+    triangle: Vec<[f32; 3]>,
 }
 impl FillClusters {
     fn add(&mut self, fill: &[WorldVertex]) {
@@ -861,6 +873,11 @@ impl FillClusters {
                 (self.lo, self.hi) = (self.lo.min(p), self.hi.max(p));
             }
             self.open += 1;
+            self.triangle.push(corner.position);
+            if let [a, b, c] = self.triangle[..] {
+                self.normals.extend(fill_cone::normal(a, b, c));
+                self.triangle.clear();
+            }
             if self.open == FILL_CLUSTER {
                 self.close();
             }
@@ -872,7 +889,9 @@ impl FillClusters {
         self.done.clusters.push(FillCluster {
             centre: centre.into(),
             radius: (self.hi - centre).length(),
+            cone: Cone::round(&self.normals),
         });
+        self.normals.clear();
         self.open = 0;
     }
     fn finish(mut self) -> FillCull {
@@ -891,9 +910,11 @@ impl FillClusters {
                 let radius = group.iter().fold(0f32, |r, c| {
                     r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
                 });
+                let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
                 FillCluster {
                     centre: centre.into(),
                     radius,
+                    cone: Cone::round_cones(&cones),
                 }
             })
             .collect();
@@ -2495,6 +2516,8 @@ pub struct Resident {
     by_mesh: operandi_core::fxhash::FxHashMap<usize, u64>,
     /// How many items draw each pool's lists (`Entry::pool`).
     pool_users: operandi_core::fxhash::FxHashMap<u64, u32>,
+    /// Items no view draws now whose geometry stays built (`park`).
+    parked: BTreeSet<u64>,
     /// The big mesh each shown item shows this frame, by address, with
     /// the item its Mesh Instance chain starts at (itself for others), and
     /// the items being edited (`begin_items`).
@@ -3976,8 +3999,67 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
-    /// Forget items no longer drawn.
+    /// The scene's items the drawing view doesn't show (an eye turned
+    /// off, Show Meshes off in this view) whose geometry here is still
+    /// theirs (`drawn_triangles`), none while `room` is false: `retain`
+    /// keeps them, and the graphics card their buffers
+    /// (gpu.rs `park`), so showing one again draws at once. Building a
+    /// mesh of tens of millions of triangles again took half a minute
+    /// (a tester's scene, 2026-12-04), and two views of which one hid
+    /// the meshes built every item again each frame.
+    pub fn park<'a>(
+        &mut self,
+        items: impl Iterator<Item = &'a Item>,
+        shown: &BTreeSet<u64>,
+        room: bool,
+    ) -> &BTreeSet<u64> {
+        let mut parked = std::mem::take(&mut self.parked);
+        parked.clear();
+        if room {
+            parked.extend(
+                items
+                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .map(|i| i.id),
+            );
+        }
+        self.parked = parked;
+        &self.parked
+    }
+
+    /// Whether anything is parked (`park`).
+    pub fn any_parked(&self) -> bool {
+        !self.parked.is_empty()
+    }
+
+    /// The parked items (`park`).
+    pub fn parked_items(&self) -> impl Iterator<Item = u64> + '_ {
+        self.parked.iter().copied()
+    }
+
+    /// Whether `item` is kept built though no view draws it (`park`).
+    pub fn parked(&self, item: u64) -> bool {
+        self.parked.contains(&item)
+    }
+
+    /// Forget items no longer drawn, but for the parked ones (`park`).
     pub fn retain(&mut self, live: &BTreeSet<u64>) {
+        if !self.parked.is_empty() {
+            let parked = std::mem::take(&mut self.parked);
+            let users = &mut self.pool_users;
+            self.items.retain(|id, e| {
+                let kept = live.contains(id) || parked.contains(id);
+                if !kept {
+                    leave(users, e.pool);
+                }
+                kept
+            });
+            self.listed
+                .retain(|id| live.contains(id) || parked.contains(id));
+            self.dots.retain(|id, _| live.contains(id));
+            self.seams.retain(|id, _| live.contains(id));
+            self.parked = parked;
+            return;
+        }
         // Nothing to forget (every frame of a steady scene): no tree lookups.
         let kept = |len: usize| len <= live.len();
         if kept(self.items.len())
@@ -5591,8 +5673,7 @@ fn build(
     if per_stroke {
         out.edge_ranges = Vec::new();
     }
-    // A smaller mesh kept one record per stroke (graphics memory is short,
-    // `COMPACT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
+    // A smaller mesh kept one record per stroke (`LIGHT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
     // every stroke of it would run through the card as an instance: with
     // 1,500 such meshes in view, orbiting was 40% slower than with six
     // corners (188 against 121 ms a frame, 2026-12-04).
@@ -6288,19 +6369,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_graphics_memory_lightens_the_wire_of_meshes_nobody_edits() {
-        // With room: only giant meshes.
-        assert!(!per_stroke_when(50_000, false, false));
-        assert!(per_stroke_when(PER_STROKE_POLYGONS, false, false));
-        // Short: every mesh big enough for a buffer of its own...
-        assert!(per_stroke_when(50_000, false, true));
-        assert!(per_stroke_when(COMPACT_WIRE_POLYGONS, false, true));
-        assert!(!per_stroke_when(COMPACT_WIRE_POLYGONS - 1, false, true));
+    fn every_mesh_nobody_edits_takes_the_light_wire() {
+        // Every mesh big enough for a buffer of its own, however roomy
+        // the card...
+        assert!(per_stroke_when(50_000, false));
+        assert!(per_stroke_when(LIGHT_WIRE_POLYGONS, false));
+        assert!(!per_stroke_when(LIGHT_WIRE_POLYGONS - 1, false));
         // ...but never one being edited, whose edits patch six corners,
-        assert!(!per_stroke_when(50_000, true, true));
+        assert!(!per_stroke_when(50_000, true));
         // until it is too heavy for those either way.
-        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, true));
-        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, false));
+        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true));
     }
     use eframe::egui::{pos2, vec2};
 
@@ -6587,6 +6665,35 @@ mod tests {
         resident.release(|_, _| true, &active, u64::MAX);
         assert_eq!(resident.releases(), 3);
         assert!(!resident.lists_held());
+    }
+
+    /// An item no view shows keeps its geometry while there is room, so
+    /// showing it again builds nothing; with no room it goes as before.
+    #[test]
+    fn a_hidden_item_stays_built_while_there_is_room() {
+        let item = box_and_moved().0;
+        let scene = [item.clone()];
+        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let mut resident = Resident::default();
+        drawn(&mut resident, &item);
+        // Shown: nothing is parked.
+        assert!(resident.park(scene.iter(), &shown, true).is_empty());
+        // Its eye goes off: parked, and `retain` keeps it.
+        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        resident.retain(&nobody);
+        assert!(resident.holds(item.id) && resident.parked(item.id));
+        // Shown again: the same geometry, nothing built.
+        resident.park(scene.iter(), &shown, true);
+        resident.retain(&shown);
+        drawn(&mut resident, &item);
+        assert_eq!(resident.builds(), 1);
+        // Its mesh changed while hidden: not its geometry any more.
+        let moved = box_and_moved().1;
+        assert!(resident.park([moved].iter(), &nobody, true).is_empty());
+        // No room: it goes.
+        assert!(resident.park(scene.iter(), &nobody, false).is_empty());
+        resident.retain(&nobody);
+        assert!(!resident.holds(item.id));
     }
 
     #[test]

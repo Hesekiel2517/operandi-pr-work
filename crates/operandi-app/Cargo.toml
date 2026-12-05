@@ -49,10 +49,11 @@ egui-winit = { version = "=0.33.3", default-features = false }
 # in the build through wgpu, at this version.
 ash = { version = "=0.38.0", default-features = false }
 
-# Listing monitors for the main window's saved place (window_state.rs).
-# Already in the build through winit, with these features.
+# Listing monitors for the main window's saved place (window_state.rs), and
+# opening links and files with the default app (files/system_open.rs).
+# Already in the build through winit; the two UI features are new.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.5.3"

@@ -213,6 +213,8 @@ pub(crate) enum Purpose {
     ExportPie,
     /// Import Pie: read the chosen pie file.
     ImportPie,
+    /// Export Key Map (true) or Import Key Map (input_map_files.rs, G9).
+    KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
 }
@@ -827,6 +829,7 @@ impl crate::Operandi {
             Purpose::InstallKit => self.ask_install_kit(&path),
             Purpose::ExportPie => self.export_pie_chosen(path),
             Purpose::ImportPie => self.import_pie_chosen(path),
+            Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
             Purpose::ExportMaterialX(node) => self.export_materialx_to(path, node),

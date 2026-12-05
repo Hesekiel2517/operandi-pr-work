@@ -115,13 +115,21 @@ pub struct FaceSummary {
     /// Triangles the polygons fill drawn as they are (an n-gon is n - 2):
     /// the drawn count of a mesh with no listed polygon kinds.
     pub plain_triangles: u64,
+    /// Every distinct `Face::part`, sorted.
+    pub parts: Vec<String>,
 }
 impl Mesh {
     pub fn face_summary(&self) -> std::sync::Arc<FaceSummary> {
         self.faces.derived(|faces| {
             let mut out = FaceSummary::default();
             let mut materials = BTreeSet::new();
+            let mut parts = BTreeSet::new();
             for f in faces {
+                if let Some(part) = &f.part
+                    && !parts.contains(part)
+                {
+                    parts.insert(part.clone());
+                }
                 out.plain_triangles += f.vertices.len().saturating_sub(2) as u64;
                 if f.smooth {
                     out.smooth += 1;
@@ -132,6 +140,7 @@ impl Mesh {
                 }
             }
             out.materials = materials.into_iter().collect();
+            out.parts = parts.into_iter().collect();
             out
         })
     }

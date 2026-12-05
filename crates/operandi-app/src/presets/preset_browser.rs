@@ -2087,17 +2087,7 @@ impl Operandi {
             self.status = format!("Would open {shown}");
             return Ok(());
         }
-        let result = if cfg!(target_os = "macos") {
-            std::process::Command::new("open").arg(what).spawn()
-        } else if cfg!(target_os = "windows") {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", ""])
-                .arg(what)
-                .spawn()
-        } else {
-            std::process::Command::new("xdg-open").arg(what).spawn()
-        };
-        result.map(drop)
+        crate::system_open::open(what)
     }
 
     /// Rename a file (PB-112). A texture set's maps are all renamed, keeping
