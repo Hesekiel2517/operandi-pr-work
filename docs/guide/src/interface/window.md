@@ -14,6 +14,10 @@ numbers match the list below.
 
 ## Parts of the window
 
+The window's title names the build you are running, as the version and a
+short code in brackets, then the scene's file. Quote that code when you
+report a problem.
+
 1. **Logo**: shows you are in Operandi. Click it to fold the top bar away.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
