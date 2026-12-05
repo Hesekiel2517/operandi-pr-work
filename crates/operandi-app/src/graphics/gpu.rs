@@ -4735,7 +4735,11 @@ fn pull_stroke(i: u32) -> PullStroke {
   p.a = pull_point(w_strokes[r]);
   p.b = pull_point(w_strokes[r + 1u]);
   p.q = stroke_q(vec4<u32>(0u, 0u, 1u + ((w >> 7u) & 1u), bitcast<u32>(w_points[style + 1u])), i % 6u);
-  p.c = unpack4x8unorm(bitcast<u32>(w_points[style]));
+  // Decoded as x / 255, as the vertex stage reads an Unorm8x4 colour:
+  // Metal's unpack4x8unorm can land one step of 255 away from that, and a
+  // pulled stroke must blend exactly as the same stroke's six corners.
+  let cw = bitcast<u32>(w_points[style]);
+  p.c = vec4<f32>(f32(cw & 255u), f32((cw >> 8u) & 255u), f32((cw >> 16u) & 255u), f32(cw >> 24u)) / 255.0;
   p.kept = ((w >> 6u) & 1u) == 1u;
   p.s1 = vec4<f32>(pull_side((w >> 8u) & 4095u), 0.0);
   p.s2 = vec4<f32>(pull_side(w >> 20u), 0.0);
