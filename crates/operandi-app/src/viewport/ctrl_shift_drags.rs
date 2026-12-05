@@ -19,8 +19,6 @@ const EDGE_GOES_THE_DRAG_WAY_COS: f64 = 0.5;
 /// An edge whose on-screen length is under this share of its 3-D length
 /// is seen end-on (DT-23: the fallback when no edge goes the drag's way).
 const END_ON_SHARE: f64 = 0.05;
-/// Scale's uniform drag: 1 % per pixel (as `SCALE_UNIFORM_HANDLE`).
-const UNIFORM_SCALE_PER_PX: f64 = 0.01;
 
 /// The Edge Extend handle a Ctrl+Shift press with `tool` on its own handle
 /// `axis` (or off the handles) drives (DT-11, DT-20). Edge Extend has
@@ -57,7 +55,7 @@ impl Operandi {
             params.rotation_delta += self.free_rotate_step(basis, d).0;
         } else {
             let pixels = (d.x - d.y) as f64;
-            let factor = (1. + pixels * UNIFORM_SCALE_PER_PX).max(0.);
+            let factor = (1. + pixels * FREE_SCALE_PER_PX).max(0.);
             params.scale_delta *= factor;
         }
         self.publish_handle_params(Tool::EdgeExtend, params);

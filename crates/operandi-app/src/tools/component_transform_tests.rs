@@ -169,7 +169,8 @@ fn scale_center_handle_scales_uniformly() {
     for axis in 0..3 {
         if before[axis] > 1e-9 {
             let ratio = after[axis] / before[axis];
-            assert!(ratio > 1.4, "{ratio} {}", a.status);
+            // 50 px at DT-20's 0.32 % per pixel: 116 %.
+            assert!(ratio > 1.1, "{ratio} {}", a.status);
         }
     }
     assert_eq!(

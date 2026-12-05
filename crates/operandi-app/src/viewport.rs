@@ -146,6 +146,12 @@ pub(super) fn is_off_handle(axis: usize) -> bool {
 /// pointer's travel at the view's scale: exact at a fitted framing, about
 /// 25 % high far zoomed out (DT-Q1).
 pub(super) const BEVEL_HAUL_RATE: f64 = 0.28;
+/// DT-20 (measured, one case; DT-Q18): Rotate's free drag (off the handles
+/// or its centre) turns 30 degrees per 100 px.
+pub(super) const FREE_ROTATE_DEG_PER_PX: f64 = 0.3;
+/// DT-20 (measured, one case; DT-Q18): Scale's uniform drag (off the
+/// handles or its centre) grows 32 % per 100 px (100 % -> 132 %).
+pub(super) const FREE_SCALE_PER_PX: f64 = 0.0032;
 /// DT-09 (measured): Ctrl makes a drag off the handles ten times finer.
 pub(super) const FINE_HAUL_SPEED: f32 = 0.1;
 /// DT-10 (measured, one case): Shift's new step hauls ten times faster.
