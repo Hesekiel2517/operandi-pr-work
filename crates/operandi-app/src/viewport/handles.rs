@@ -39,17 +39,17 @@ impl RingFrame {
     }
 }
 
-/// Whether Transform handle `id` shows with these switches (TX-03): the
-/// move arrows, plane circles and free square belong to Translate, the
-/// rings (3..6) to Rotate and the scale boxes (6..9) to Scale.
-/// *Provisional*: the spec says the switched-off fields are refused; that
-/// their handles go too is our reading (TX-Q6).
+/// Whether Transform handle `id` shows with these switches (TX-03,
+/// TX-Q6 measured in research 9791660): the move arrows and plane circles
+/// belong to Translate, the rings (3..6) to Rotate and the scale boxes
+/// (6..9) to Scale. The centre stays with Translate off, drawn as a pale
+/// disc: a drag there, like one in empty space, still moves (Haul).
 pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
     match id {
         0..3 => parts.translate,
         3..6 => parts.rotate,
         6..9 => parts.scale,
-        _ if id == FREE_HANDLE || is_plane_handle(id) => parts.translate,
+        _ if is_plane_handle(id) => parts.translate,
         _ => true,
     }
 }
