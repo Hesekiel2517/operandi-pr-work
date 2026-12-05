@@ -10968,6 +10968,11 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
 - **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
 
+## Custom modifier keys (input-map spec G13, IM-06, branch keymap-modifier-keys)
+
+- Built: Designate Modifier in the Input Map's Modifier Keys section; chords name the held keys first ("D+Shift+W"); matching is exact (plain W doesn't fire while D is held); removing one that keys use warns with the count and waits for Remove Anyway.
+- **IM-Q4** IM-06 doesn't say what a designated key does on its own. Built: nothing (its own keys stop working while it's a modifier, and the status line says how many); keys that name a removed modifier stay but never fire. Escape can't be designated. *Provisional.*
+
 ## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
 
 - Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).

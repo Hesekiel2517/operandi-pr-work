@@ -3121,6 +3121,14 @@ impl Operandi {
         self.cancel_dot_drag(ctx);
         // Keys and hints follow the current layout's key context (LAY-20).
         self.sync_layout_keys();
+        // G13: follow the custom modifier keys held down.
+        // The Input Map records with its draft's modifiers.
+        crate::input_devices::custom_modifiers::set_designated(if self.show_bindings {
+            &self.input_map_ui.modifiers_draft
+        } else {
+            &self.global_keys.modifiers
+        });
+        ctx.input(|i| crate::input_devices::custom_modifiers::note_events(&i.events));
         // UIC-51: a Tab taken from a numeric field moves focus before
         // anything draws, so the old field accepts and the new one opens.
         numeric_tab::begin_pass(ctx);

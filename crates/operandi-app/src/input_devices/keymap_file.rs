@@ -16,6 +16,9 @@
 //! Extra keys (a command's second key, a panel key; IM-32) are saved the
 //! same way, under `extras` and `extras_removed`.
 //!
+//! Custom modifier keys (G13) are saved as one list, `modifiers`, when
+//! they differ from the base's.
+//!
 //! Version 1 files (the whole map, action -> chord) still load through
 //! `input::load_bindings`'s migrations; the next save writes version 2.
 //!
@@ -41,6 +44,8 @@ pub type Actions = BTreeMap<String, String>;
 pub struct Keys {
     pub actions: Actions,
     pub extras: Vec<Binding>,
+    /// Keys the user made into modifiers (G13, IM-06), by name.
+    pub modifiers: Vec<String>,
 }
 
 impl Keys {
@@ -49,6 +54,7 @@ impl Keys {
         Self {
             actions: input::default_bindings(),
             extras: keymap::default_extra_keys(),
+            modifiers: vec![],
         }
     }
 }
@@ -72,6 +78,10 @@ pub struct KeymapFile {
     /// Factory extra keys the user took away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras_removed: Vec<Binding>,
+    /// The custom modifier keys (G13), when they differ from the base's.
+    /// The whole list: there are only ever a few.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifiers: Option<Vec<String>>,
 }
 
 /// Whether the user's key `mine` (row `action`) would take `chord` from
@@ -130,6 +140,7 @@ pub fn diff_from(base: &Keys, keys: &Keys) -> KeymapFile {
         .filter(|b| !keys.extras.contains(b))
         .cloned()
         .collect();
+    file.modifiers = (keys.modifiers != base.modifiers).then(|| keys.modifiers.clone());
     // A factory action missing from the map (never the case for a map the
     // app made) keeps its factory key.
     file
@@ -183,7 +194,12 @@ pub fn apply_onto(base: Keys, file: &KeymapFile) -> Keys {
             extras.push(added.clone());
         }
     }
-    Keys { actions, extras }
+    let modifiers = file.modifiers.clone().unwrap_or(base.modifiers);
+    Keys {
+        actions,
+        extras,
+        modifiers,
+    }
 }
 
 /// A version 2 file, or `None` for anything else.

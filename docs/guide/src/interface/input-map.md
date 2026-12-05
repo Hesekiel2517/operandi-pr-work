@@ -112,6 +112,23 @@ The key runs **operandi.key.conditional** with the command's name, so you
 can also bind that line yourself. Key map files don't carry conditional
 commands yet.
 
+## Make any key a modifier
+
+Any key can work like Shift or Alt. Hold it and press another key, and
+Operandi runs the key that names both: **D+W**, say, or **Space+Shift+E**.
+
+1. Open **Modifier Keys** near the bottom of the Input Map and click
+   **Designate Modifier**.
+2. Press the key, on its own (Escape can't be one).
+3. Give actions keys that use it: hold it while you record, and it goes
+   into the key's name first. Then **Save Input Map**.
+
+A modifier key runs nothing on its own, so any keys it had stop working
+while it's a modifier. Click it in the list to make it an ordinary key
+again. If keys still use it, Operandi says how many and waits for
+**Remove Anyway**; those keys stay but do nothing until it's a modifier
+again.
+
 ## When two keys clash
 
 Two keys clash when they're as specific as each other and can run on the
