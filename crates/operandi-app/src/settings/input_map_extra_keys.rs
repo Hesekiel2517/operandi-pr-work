@@ -211,14 +211,26 @@ impl Operandi {
                         others.join(", ")
                     ));
             }
-            if ui
-                .small_button("Remove")
-                .on_hover_text("Remove this extra key (nothing is saved until Save Input Map)")
-                .clicked()
-            {
-                self.input_map_ui.extra_keys_draft.remove(index);
-                self.status = format!("{command}: {chord} removed (not saved yet)");
-            }
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button("Remove")
+                    .on_hover_text("Remove this extra key (nothing is saved until Save Input Map)")
+                    .clicked()
+                {
+                    self.input_map_ui.extra_keys_draft.remove(index);
+                    self.status = format!("{command}: {chord} removed (not saved yet)");
+                } else if key.scope.panel != Panel::Any
+                    && ui
+                        .small_button("Reassign as Global")
+                        .on_hover_text(
+                            "Make this key work anywhere, replacing an app-wide key it would \
+                             clash with (G10, IM-36). Nothing is saved until Save Input Map.",
+                        )
+                        .clicked()
+                {
+                    self.input_map_reassign_global(index);
+                }
+            });
             ui.end_row();
         }
     }
