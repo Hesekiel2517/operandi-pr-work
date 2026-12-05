@@ -143,7 +143,9 @@ A tool stays on while you use the rest of the window. Change a value in
 Stack**, or press **N** for a new mesh: if the tool has already changed
 something, that change is kept as its own undo step, the new command runs,
 and the tool starts again on what is selected now. The Render,
-environment, camera, light and backdrop settings work this way too. Clicks in the 3D view
+environment, camera, light and backdrop settings work this way too, and so
+do an item's transform fields, parenting, **Tab**, and the Smoothing and
+Subdivision settings. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
