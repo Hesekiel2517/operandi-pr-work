@@ -728,6 +728,8 @@ mod path_from_curve;
 mod path_slice_cases;
 #[path = "path_slice_tools.rs"]
 mod path_slice_tools;
+#[path = "path_stretch.rs"]
+mod path_stretch;
 #[path = "path_tools.rs"]
 mod path_tools;
 #[path = "pen_clean_spec.rs"]

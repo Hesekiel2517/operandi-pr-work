@@ -13,7 +13,7 @@
 //! offer the Sweep's and Clone's groups.
 use crate::curves::{CurveKind, bezier_points};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
-use crate::path_tools::{PathKind, PathTool};
+use crate::path_tools::{PathKind, PathStretch, PathTool};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -302,6 +302,20 @@ pub struct PathOp {
     /// Which of the Path Item's curves, counting from 0 (EC-02).
     #[serde(default, rename = "curveIndex")]
     pub curve_index: u32,
+    /// Start, End and Slide (EC-21): the stretch of the path used, as
+    /// fractions of its length. Scenes saved before them read as the
+    /// whole path (0, 1, 0).
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default = "whole_path_end")]
+    pub end: f64,
+    #[serde(default)]
+    pub slide: f64,
+}
+
+/// End's value for the whole path (EC-21), for scenes saved before it.
+fn whole_path_end() -> f64 {
+    PathStretch::default().end
 }
 impl PathOp {
     fn defaults(sweep: bool, kind: PathKind) -> Self {
@@ -328,6 +342,9 @@ impl PathOp {
             size: 1.,
             curve_item: 0,
             curve_index: 0,
+            start: t.curve.stretch.start,
+            end: t.curve.stretch.end,
+            slide: t.curve.stretch.slide,
         }
     }
     /// The tool settings these values describe.
@@ -342,6 +359,11 @@ impl PathOp {
         t.curve.by_length = self.by_length;
         t.curve.bank = self.bank;
         t.curve.twist = self.twist;
+        t.curve.stretch = PathStretch {
+            start: self.start,
+            end: self.end,
+            slide: self.slide,
+        };
         t.steps.number = self.number;
         t.steps.automatic = self.auto;
         t.steps.smoothing_angle = self.smooth.to_degrees();
@@ -553,6 +575,10 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
                 max: 10_000,
             },
         ),
+        // EC-21: the order the Curve Slice step shows them in.
+        field("slide", "Slide", FieldKind::Percent),
+        field("start", "Start", FieldKind::Percent),
+        field("end", "End", FieldKind::Percent),
         field("points", "Path", FieldKind::Hidden),
         field("closed", "Closed", FieldKind::Check),
         shown(
