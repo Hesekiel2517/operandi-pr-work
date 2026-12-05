@@ -525,6 +525,11 @@ fn one_record_per_stroke(corners: &[EdgeVertex]) -> Vec<EdgeVertex> {
 /// a small part of a mesh, many enough that a 486k-quad mesh's two
 /// thousand clusters are read in a fraction of a millisecond a frame.
 const WIRE_CLUSTER: usize = 512;
+/// Clusters whose strokes the fade removes, between two that keep theirs,
+/// sent whole all the same so the three are one draw call and not a run
+/// of strokes, a run of features and a run of strokes: the bike's wire
+/// took 16,000 calls a frame (2026-12-05). 4 clusters are 2,048 strokes.
+const WIRE_JOIN: usize = 4;
 /// How far inside the fade's sharp-edge limit (gpu.rs `WIRE_FADE_SHARP`,
 /// as cosines) an edge already counts as sharp here: the card reads the
 /// side normals rounded to a few bits.
@@ -641,6 +646,9 @@ impl WireCull {
         let slant = 1. + (1. / (sx * sx) + 1. / (sy * sy)).sqrt();
         let mut runs: Vec<WireRun> = Vec::new();
         let mut features_from = 0u32;
+        // The last run of whole strokes: how many runs there were with it,
+        // and the cluster after it (`WIRE_JOIN`).
+        let mut whole: Option<(usize, usize)> = None;
         for (c, cluster) in self.clusters.iter().enumerate() {
             let features = features_from..cluster.features_end;
             features_from = cluster.features_end;
@@ -665,6 +673,22 @@ impl WireCull {
             } else {
                 WireRun::Features(features)
             };
+            // Whole strokes again a few clusters after the last: the
+            // clusters between go whole too, in the same draw call (the
+            // card fades their strokes and keeps their features itself).
+            if let (WireRun::Strokes(next), Some((count, after))) = (&run, whole)
+                && c - after <= WIRE_JOIN
+            {
+                runs.truncate(count);
+                if let Some(WireRun::Strokes(last)) = runs.last_mut() {
+                    last.end = next.end;
+                }
+                whole = Some((count, c + 1));
+                continue;
+            }
+            if matches!(run, WireRun::Strokes(_)) {
+                whole = Some((runs.len() + 1, c + 1));
+            }
             match (runs.last_mut(), &run) {
                 (Some(WireRun::Strokes(last)), WireRun::Strokes(next))
                     if last.end == next.start =>
@@ -878,12 +902,44 @@ impl FillCull {
                 }
             }
         }
+        join_fill_runs(&mut runs);
         let corner = |c: usize| ((c * FILL_CLUSTER) as u32).min(self.corners);
         Some(
             runs.into_iter()
                 .map(|r| corner(r.start)..corner(r.end))
                 .collect(),
         )
+    }
+}
+
+/// Clusters left out between two runs of a fill that are drawn anyway, so
+/// the two go in one draw call: a call costs the processor about what the
+/// card spends on a thousand triangles, and leaving clusters facing away
+/// out one by one turned a 47-million-triangle scene's fill into 34,000
+/// calls a frame that saved the card nothing (2026-12-05). 32 clusters are
+/// about 2,000 triangles.
+const FILL_JOIN: usize = 32;
+/// The most draw calls one mesh's fill takes in a view: past it, runs
+/// further apart are joined too.
+const FILL_RUNS_MOST: usize = 64;
+
+/// Joins runs of drawn clusters that lie close together (`FILL_JOIN`),
+/// and any further apart until at most `FILL_RUNS_MOST` are left.
+pub(crate) fn join_fill_runs(runs: &mut Vec<std::ops::Range<usize>>) {
+    let mut gap = FILL_JOIN;
+    loop {
+        let mut joined: Vec<std::ops::Range<usize>> = Vec::with_capacity(runs.len());
+        for run in runs.drain(..) {
+            match joined.last_mut() {
+                Some(last) if run.start - last.end <= gap => last.end = run.end,
+                _ => joined.push(run),
+            }
+        }
+        *runs = joined;
+        if runs.len() <= FILL_RUNS_MOST {
+            return;
+        }
+        gap *= 2;
     }
 }
 
