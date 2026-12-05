@@ -86,6 +86,7 @@ impl Editor {
             // The action-centre layer: tools that work about a frame
             // capture it now.
             placed_centre: None,
+            main_axis: None,
             action_frame: if let Some(frame) = bend_frame {
                 Some(frame)
             } else if t.card().layers.action_centre == crate::tool_card::ActionCentre::Frame {
@@ -697,6 +698,7 @@ impl Editor {
             Some(self.pivot_frame(&next.base, next.tool)?)
         };
         next.placed_centre = None;
+        next.main_axis = None;
         // Inside Bevel's tool session the finished bevel stays a step of the
         // tool's own (`tweak_before`); Drop records the session from its
         // start (`tweak_session_base`).

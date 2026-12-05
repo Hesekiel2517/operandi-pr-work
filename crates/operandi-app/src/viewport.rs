@@ -61,6 +61,7 @@ pub(crate) mod meshop_handles;
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
+pub(crate) mod press_placement;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
 #[cfg(test)]

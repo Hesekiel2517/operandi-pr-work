@@ -206,6 +206,10 @@ pub enum Command {
     /// before it has been applied (Jason, 2026-11-03: a click away from the
     /// model puts the handle there; provisional, VAC-Q02).
     SetActionCenter(DVec3),
+    /// RBQ-2: Automatic's main axis for the live transform tool (0 X, 1 Y,
+    /// 2 Z of its frame), as a placement press in a Perspective view sets
+    /// it: the axis that points most along the view (ACR-Q46).
+    SetActionMainAxis(u8),
     /// A click in a 3D view that places the live tool's centre (CS-20,
     /// BN-24/30a/30b): `point` is where the click landed (snapped point,
     /// mesh surface or work plane) and `plane` the view's work plane

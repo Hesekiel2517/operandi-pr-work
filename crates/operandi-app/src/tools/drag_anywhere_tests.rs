@@ -589,6 +589,8 @@ fn every_press_moves_the_move_widget_to_the_press() {
         assert_eq!(rig.a.handle_hit(at, r), None);
         rig.drag(at, vec2(0., 0.));
         let widget = rig.a.transform_handle_center();
+        // The placed centre is stored on the 5 mm step (RBQ-3, step 7).
+        let target = operandi_core::on_placed_step(target);
         assert!((widget - target).length() < 1e-4, "{widget} at {target}");
     }
     // The drag in the same press still moves the selection.
