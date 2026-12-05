@@ -165,12 +165,12 @@ Grow	Shift+ArrowUp
 Shrink	Shift+ArrowDown
 Loop	L
 Ring	Alt+L
-Next Loop	ArrowRight (greyed: Drop or Cancel the active tool first)
-Previous Loop	ArrowLeft (greyed: Drop or Cancel the active tool first)
+Next Loop	ArrowRight
+Previous Loop	ArrowLeft
 Select All	Alt+Shift+A
 Invert	[
 Connected	]
-Invert Connected (greyed: Drop or Cancel the active tool first)
+Invert Connected
 Convert to Vertices	Alt+1
 Convert to Edges	Alt+2
 Convert to Polygons	Alt+3
