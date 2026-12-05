@@ -8409,10 +8409,27 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Start / End / Curve Slide (EC-21), Align to Normal, the op's observed
+  Align to Normal, the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
+- **EC-Q6 Start / End / Slide (EC-21), provisional (2026-12-05)** — built
+  on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
+  `slide`; older scenes read 0, 1, 0), read as Curve Slice does
+  (MOQ-64): fractions of the path's length, the stretch runs from
+  Start + Slide to End + Slide, each held to 0..1 (sliding past an end
+  shortens it, no wrap round, closed paths included); a stretch of a
+  closed path is an open run. Steps fill the stretch (by parameter, or
+  by length with By Length; Automatic keeps its steps inside plus both
+  ends). Pen paths: a section where the stretch starts and ends plus each
+  point inside. Start at Source moves the stretch's start onto the
+  polygons. No stretch left (End at or before Start) is an error on the
+  step's row. Unclear: whether the reference measures by length or by
+  curve parameter, and whether Slide wraps round a closed curve. Not on
+  the direct tool's panel (the spec lists them for the live op only).
+- **EC-Q7 Align to Normal** — not built: the spec reads stored curve
+  normals (e.g. from Edges to Curves), and Operandi's curves store none.
+  Needs a call on what it does without them.
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
