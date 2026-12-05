@@ -125,6 +125,15 @@ impl Operandi {
         {
             // #586: the pressed arrow's edge or normal (vertex_slide_drag.rs).
             self.update_vertex_slide_drag(axis, base, start, p, r);
+        } else if tool == Tool::EdgeExtend
+            && matches!(
+                axis,
+                ctrl_shift_drags::EXTEND_ROTATE_FREE | ctrl_shift_drags::EXTEND_SCALE_FREE
+            )
+        {
+            self.update_extend_transform_free(axis, base, start, p);
+        } else if tool == Tool::Move && axis == ctrl_shift_drags::VERTEX_EDGE_MOVE {
+            self.update_vertex_edge_move(base, start, p, r);
         } else {
             return Some(base);
         }
@@ -621,29 +630,12 @@ impl Operandi {
                 params.delta += frame.basis.transpose() * world;
             }
             Tool::Rotate => {
-                let nearest = |v: DVec3| {
-                    (0..3)
-                        .max_by(|&a, &b| {
-                            frame
-                                .basis
-                                .col(a)
-                                .dot(v)
-                                .abs()
-                                .total_cmp(&frame.basis.col(b).dot(v).abs())
-                        })
-                        .unwrap_or(0)
-                };
-                let (about_up, about_right) = (nearest(up), nearest(right));
-                // A mirror-image frame (S-09) turns the other way round.
-                let handed = frame.basis.determinant().signum();
-                params.delta[about_up] +=
-                    d.x as f64 * 0.5 * frame.basis.col(about_up).dot(up).signum() * handed;
-                params.delta[about_right] +=
-                    d.y as f64 * 0.5 * frame.basis.col(about_right).dot(right).signum() * handed;
+                let (step, turned) = self.free_rotate_step(frame.basis, d);
+                params.delta += step;
                 // HM-20/21: Ctrl (held at the press) turns in whole steps of
                 // Rotation Snap Angle, on a haul as on a ring.
                 if self.handle_constrain {
-                    for a in [about_up, about_right] {
+                    for a in turned {
                         params.delta[a] =
                             self.handle_preferences.round_to_snap_angle(params.delta[a]);
                     }
@@ -653,6 +645,30 @@ impl Operandi {
         }
         let params = self.snap_move(tool, params, None, r);
         self.publish_handle_params(tool, params);
+    }
+    /// Rotate's free drag (center handle, or off the handles): degrees to
+    /// add about the frame axes nearest the view's up (left/right drag) and
+    /// right (up/down drag), half a degree per pixel; and those two axes.
+    pub(super) fn free_rotate_step(&self, basis: glam::DMat3, d: Vec2) -> (DVec3, [usize; 2]) {
+        let (_, right, up, _) = self.camera.basis();
+        let nearest = |v: DVec3| {
+            (0..3)
+                .max_by(|&a, &b| {
+                    basis
+                        .col(a)
+                        .dot(v)
+                        .abs()
+                        .total_cmp(&basis.col(b).dot(v).abs())
+                })
+                .unwrap_or(0)
+        };
+        let (about_up, about_right) = (nearest(up), nearest(right));
+        // A mirror-image frame (S-09) turns the other way round.
+        let handed = basis.determinant().signum();
+        let mut step = DVec3::ZERO;
+        step[about_up] += d.x as f64 * 0.5 * basis.col(about_up).dot(up).signum() * handed;
+        step[about_right] += d.y as f64 * 0.5 * basis.col(about_right).dot(right).signum() * handed;
+        (step, [about_up, about_right])
     }
     /// A drag away from the handles (Jason, 2026-11-04): up/down acts like
     /// the move arrow, left/right like the scale widget, at the axis
