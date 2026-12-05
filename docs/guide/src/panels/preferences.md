@@ -21,6 +21,17 @@ The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
 Map...** to change keys, and sets up a pen tablet.
 
+### Your own mouse navigation
+
+Pick **Custom** under **Mouse Navigation** to choose the mouse button and
+modifiers for each of **Orbit**, **Pan**, **Zoom**, **Roll**, **Look
+Around**, **Pan Up/Down** and **Box Zoom**. Custom starts as the preset you
+were using, so change only what you want. **None** gives an action no
+mouse gesture. A custom gesture needs exactly its modifiers: **Alt +
+Left** doesn't also start with **Alt + Shift** held. A plain left click
+always selects and drives tools, so it can't navigate. When two actions
+share a gesture, an orange line says which one wins.
+
 ## Selection highlight
 
 The **Highlight** section of the **Selection** page sets how the
