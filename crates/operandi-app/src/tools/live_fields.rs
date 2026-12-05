@@ -168,18 +168,27 @@ pub(crate) fn live_title<P>(app: &Operandi, tool: Tool) -> tf::Item<P> {
     ))
 }
 
+/// Why Apply is greyed once a click has started the tool (UIC-117).
+const APPLY_STARTED: &str =
+    "Apply works before the tool starts; edits now change this result. Drop it to keep it";
+
 /// Drop Tool and Cancel, and the typing hint, under every live tool.
 pub(crate) fn live_footer<P>(app: &Operandi, f: &mut ToolForm<P>) {
     // CS-01/21: an armed tool says how to start it and offers Apply, which
     // runs it once with these values and leaves it armed (Extrude has its
-    // own Apply row).
-    if let Some(status) = app.editor.armed_status() {
-        f.note(status);
-        if app.editor.armed_tool() != Some(Tool::Extrude) {
-            f.buttons(vec![tf::Button::command("Apply", Command::Apply).tip(
-                "Run the tool once with these values; it stays ready for a click",
-            )]);
-        }
+    // own Apply row). TPN-04: once a click has started it, Apply stays in
+    // its place, greyed with the reason (UIC-117).
+    let armed = app.editor.armed_status();
+    if let Some(status) = &armed {
+        f.note(status.clone());
+    }
+    let own_apply_row = live_tool(app).is_some_and(|live| live.tool == Tool::Extrude);
+    if !own_apply_row && (armed.is_some() || app.editor.started_from_armed()) {
+        f.buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Run the tool once with these values; it stays ready for a click")
+                .enabled_if(armed.is_some(), APPLY_STARTED),
+        ]);
     }
     let drop = app.shortcut("Drop");
     // UIC-04: the hint describes the rollback performed by Cancel.

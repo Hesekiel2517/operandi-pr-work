@@ -610,6 +610,12 @@ impl Operandi {
         tool: Tool,
         r: Rect,
     ) {
+        // TX-03: with Translate off, Transform's move handles are hidden
+        // and a drag off them moves nothing (*provisional*, TX-Q6); the
+        // refused move would only flash an error on every frame.
+        if tool == Tool::Transform && !base.transform_parts.translate {
+            return;
+        }
         let Some(mut frame) = self
             .editor
             .session

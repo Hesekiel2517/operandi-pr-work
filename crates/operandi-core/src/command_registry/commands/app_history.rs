@@ -22,7 +22,6 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Tube Apply",
             "Smooth Shift Apply",
             "Thicken Apply",
-            "Apply Last Cube",
         ])
         .undo(),
     action("Drop", Tools, "Drops the active tool.")
