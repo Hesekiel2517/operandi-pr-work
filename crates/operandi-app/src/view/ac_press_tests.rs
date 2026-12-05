@@ -348,7 +348,8 @@ fn a_placed_centre_snaps_when_snapping_is_on() {
 }
 
 /// C-AUTO in a Perspective view: the press lands on the ground work plane
-/// and the centre keeps its own height.
+/// and the centre keeps its own height. It is stored on the 5 mm step
+/// (RBQ-3, step 7), so it is within half a step of the hit.
 #[test]
 fn a_placed_centre_takes_the_ground_hit_and_keeps_its_height() {
     let mut rig = Rig::new(Mode::Polygon);
@@ -365,10 +366,10 @@ fn a_placed_centre_takes_the_ground_hit_and_keeps_its_height() {
     let (origin, direction) = rig.a.camera.ray(at, r);
     let ground = origin + direction * (-origin.y / direction.y);
     rig.press_at(at, Vec2::ZERO);
-    close(
-        rig.center(),
-        DVec3::new(ground.x, height, ground.z),
-        "ground X and Z, the centre's height",
+    let off = (rig.center() - DVec3::new(ground.x, height, ground.z)).abs();
+    assert!(
+        off.max_element() <= operandi_core::PLACED_CENTRE_STEP / 2. + 1e-9,
+        "ground X and Z, the centre's height: off by {off}"
     );
 }
 

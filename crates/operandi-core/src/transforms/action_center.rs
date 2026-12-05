@@ -10,6 +10,10 @@ pub use super::action_center_modes::{
     AxisRule, CentreRule, MODES as ACTION_CENTER_MODES, MenuRow as ActionCenterMenuRow, NamedMode,
     PHRASES as ACTION_CENTER_PHRASES, ViewAnswers, menu as action_center_menu,
 };
+// The placement press (`center_placement.rs`).
+pub use super::center_placement::{
+    AXIS_NAMES as ACTION_AXIS_NAMES, PLACED_CENTRE_STEP, PressPlane, PressView, on_placed_step,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CenterMode {

@@ -343,9 +343,11 @@ impl Operandi {
     /// (Automatic, None and Screen; AC-RULES v6, GitHub #39): every press
     /// off the handle puts the tool's center where the press lands on the
     /// work plane. The two coordinates in the plane come from that hit;
-    /// the third keeps the current center's value. With `snapped` it then
-    /// snaps to whatever is under the pointer when Snapping is on; Screen's
-    /// never does (AC-12), and takes this view's axes with it (A-SCREEN).
+    /// the third keeps the current center's value, or the selection's in
+    /// a view without perspective (RBQ-1). With `snapped` it then snaps to
+    /// whatever is under the pointer when Snapping is on, and otherwise
+    /// goes onto the 5 mm step (RBQ-3); Screen's never snaps (AC-12),
+    /// stays exact, and takes this view's axes with it (A-SCREEN).
     /// What was done before the press is kept as its own step, and the
     /// same press drags from the new center like the center handle
     /// (Scale: uniformly).
@@ -364,7 +366,7 @@ impl Operandi {
     /// The placement half of `place_center_press`, shared with the right
     /// press (UIC-320, RB-02). False when nothing was placed.
     pub(super) fn place_center(&mut self, tool: Tool, pos: Pos2, r: Rect, snapped: bool) -> bool {
-        let Some(point) = self.center_press_point(self.transform_handle_center(), pos, r) else {
+        let Some(point) = self.center_press_point(self.press_depth_from(pos, r), pos, r) else {
             return false;
         };
         // The step so far is kept before the centre moves, so the snap
@@ -374,45 +376,20 @@ impl Operandi {
             self.activate(tool);
         }
         // SN-12: the new center snaps (Rotate's and Scale's centre too).
-        let point = if snapped {
-            self.snap_placed_center(point, pos, r).unwrap_or(point)
+        let snap = if snapped {
+            self.snap_placed_center(point, pos, r)
         } else {
-            point
+            None
         };
+        let point = self.stored_center(point, snap);
         if snapped {
-            self.run_ok(Command::SetActionCenter(point))
+            let placed = self.run_ok(Command::SetActionCenter(point));
+            if placed {
+                self.press_main_axis(pos, r);
+            }
+            placed
         } else {
             self.run_ok(Command::ActionContext(self.screen_context(point)))
-        }
-    }
-    /// Where a press at `pos` puts the tool's centre, before any snap: on
-    /// the work plane this view draws on (XZ, YZ or XY through the work
-    /// plane's centre), taking the two coordinates in the plane from the
-    /// hit and the third from `center` (the centre as it is now). `None`
-    /// when the press meets neither the plane nor the view plane at the
-    /// centre's depth.
-    pub(super) fn center_press_point(&self, center: DVec3, pos: Pos2, r: Rect) -> Option<DVec3> {
-        let (origin, direction) = self.camera.ray(pos, r);
-        // `normal` is the axis square to the work plane.
-        let normal = [1, 0, 2][self.actual_plane().min(2) as usize];
-        let height = self.workplane_center()[normal];
-        let hit = (direction[normal].abs() > 1e-9)
-            .then(|| (height - origin[normal]) / direction[normal])
-            .filter(|t| t.is_finite() && *t > 0.)
-            .map(|t| origin + direction * t);
-        match hit {
-            Some(mut hit) => {
-                hit[normal] = center[normal];
-                Some(hit)
-            }
-            // The press never meets the work plane (it is seen edge-on, or
-            // lies behind the view): the press at the center's own depth.
-            None => {
-                let (_, _, _, forward) = self.camera.basis();
-                let along = direction.dot(forward);
-                (along.abs() >= 1e-9)
-                    .then(|| origin + direction * ((center - origin).dot(forward) / along))
-            }
         }
     }
     /// C-ELEM's press with transform tool `tool` on: the polygon, edge or

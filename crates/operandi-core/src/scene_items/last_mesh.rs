@@ -265,6 +265,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::DropAction { .. }
             | Command::ActionContext { .. }
             | Command::SetActionCenter { .. }
+            | Command::SetActionMainAxis { .. }
             | Command::ToolClick { .. }
             | Command::ResetActionCenter
             | Command::Symmetry { .. }

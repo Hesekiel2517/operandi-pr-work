@@ -7,6 +7,8 @@ pub(crate) mod ac_item_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_local_walls_tests;
 #[cfg(test)]
+pub(crate) mod ac_placement_tests;
+#[cfg(test)]
 pub(crate) mod ac_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_right_press_tests;
