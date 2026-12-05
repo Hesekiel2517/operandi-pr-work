@@ -174,7 +174,6 @@
 172 crates/operandi-core/src/meshops/generator_ops.rs transfer_vertex_map
 203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
 182 crates/operandi-core/src/meshops/mesh_stack_builtin.rs builtin
-270 crates/operandi-core/src/meshops/mesh_stack_editor.rs script_command
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
