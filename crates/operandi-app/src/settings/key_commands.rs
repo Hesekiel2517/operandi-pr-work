@@ -220,6 +220,7 @@ impl Operandi {
         if self.show_bindings {
             self.input_map_ui.bindings_draft = self.global_keys.actions.clone();
             self.input_map_ui.extra_keys_draft = self.global_keys.extras.clone();
+            self.input_map_ui.modifiers_draft = self.global_keys.modifiers.clone();
         }
         Ok(())
     }

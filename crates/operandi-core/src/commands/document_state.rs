@@ -81,6 +81,8 @@ impl Editor {
         swap(&mut a.eval, &mut b.eval);
         swap(&mut a.base_edit, &mut b.base_edit);
         swap(&mut a.meshop_row, &mut b.meshop_row);
+        swap(&mut a.sel_row, &mut b.sel_row);
+        swap(&mut a.ghost_off, &mut b.ghost_off);
     }
 }
 
@@ -114,6 +116,8 @@ fn every_field_is_sorted(e: Editor) {
         eval: _,
         base_edit: _,
         meshop_row: _,
+        sel_row: _,
+        ghost_off: _,
         // Shared: settings and tool context that follow the user.
         action_context: _,
         rig_compensation: _,

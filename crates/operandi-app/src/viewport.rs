@@ -24,6 +24,7 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 mod select_click;
 mod sketch_pen;
+mod stack_ghost;
 mod view_components;
 mod view_grids;
 mod view_overlays;

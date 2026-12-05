@@ -6269,6 +6269,37 @@ pub fn highlight(
     }
 }
 
+/// MSS-90: a picked selection row's edges (point pairs) as wide strokes
+/// and its points as small crosses, in `color`, over `item`.
+pub fn selection_op_marks(
+    item: &Item,
+    matrix: DMat4,
+    edges: &[(u32, u32)],
+    points: &[u32],
+    color: Color32,
+    out: &mut ItemGeometry,
+) {
+    let mesh = item.mesh.shared();
+    let at = |v: u32| matrix.transform_point3(mesh.vertices[v as usize]);
+    for &(a, b) in edges {
+        stroke(&mut out.edges, at(a), at(b), true, color);
+    }
+    if points.is_empty() {
+        return;
+    }
+    let size = mesh.bounds().map_or(1., |(lo, hi)| (hi - lo).length()) * POINT_MARK_FRACTION;
+    for &v in points {
+        let p = at(v);
+        for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+            let d = matrix.transform_vector3(axis).normalize_or_zero() * size;
+            stroke(&mut out.edges, p - d, p + d, true, color);
+        }
+    }
+}
+/// A point mark's half size, as a fraction of its mesh's bounding-box
+/// diagonal (MSS-90 marks points; Operandi's own size).
+const POINT_MARK_FRACTION: f64 = 0.01;
+
 /// A vertex-map colour with its alpha as the shader's highlight mark: 0
 /// when the polygon's colour is a highlight (selection, locked, rollover)
 /// that goes on top of the display style (display_shading.rs

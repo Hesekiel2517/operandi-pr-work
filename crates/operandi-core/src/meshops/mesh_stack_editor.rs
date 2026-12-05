@@ -416,7 +416,78 @@ impl Editor {
             }
         }
         self.meshop_row = row;
+        // MSS-94: picking an op row doesn't pick its selection rows.
+        self.sel_row = None;
+        // MSS-107: the Base Mesh row is Edit Base Mesh; picking an op
+        // row of that mesh leaves it.
+        if let Some(OpRow { item, op: Some(_) }) = row {
+            self.leave_base_edit(item);
+        }
         Ok(())
+    }
+
+    /// Ends Edit Base Mesh on `item` when it is on: another row of its
+    /// list was picked (MSS-107).
+    fn leave_base_edit(&mut self, item: u64) {
+        if self.base_edit == Some(item) {
+            self.base_edit = None;
+        }
+    }
+
+    /// Picks selection row `row` (op, row) of the Mesh Operations list,
+    /// alone or with its op (MSS-94); `None` lets go of it. List state
+    /// like [`Self::meshop_row`]: no undo step.
+    pub fn meshop_select_row(&mut self, row: Option<(OpRef, usize)>, with_op: bool) -> Result<()> {
+        if let Some((r, n)) = row {
+            let i = self.op_index(r)?;
+            let rows = self
+                .stack_item(r.item)?
+                .mesh_stack
+                .as_ref()
+                .map_or(0, |s| s.ops[i].selection.len());
+            if n >= rows {
+                return Err("That selection row doesn't exist".into());
+            }
+            self.meshop_row = with_op.then_some(OpRow {
+                item: r.item,
+                op: Some(r.op),
+            });
+            self.leave_base_edit(r.item);
+        }
+        self.sel_row = row;
+        Ok(())
+    }
+
+    /// MSS-90..92: what the picked selection row shows: the combined
+    /// result of its op's rows from the bottom up to and including it,
+    /// numbered on the op's input (the level it selects on), as (mesh,
+    /// kind, elements). A result that is the whole mesh (no row counts,
+    /// MSS-12/13) shows nothing (*provisional*, MSS-Q15).
+    pub fn sel_row_result(&self) -> Option<(u64, SelElement, Vec<u32>)> {
+        let (r, n) = self.picked_sel_row()?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        let element = op
+            .kind
+            .def()
+            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let level = self.stack_level(r.item)?;
+        let (mesh, _) = self.stack_level_mesh(r.item, level)?;
+        let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
+        Some((r.item, element, picked.unwrap_or_default()))
+    }
+
+    /// The selection row picked in the list while it still exists.
+    pub fn picked_sel_row(&self) -> Option<(OpRef, usize)> {
+        let (r, n) = self.sel_row?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        (n < op.selection.len()).then_some((r, n))
     }
 
     /// `selop.selection mode:<set|clear|add|remove> item:<op>` (MO-53,
@@ -441,10 +512,16 @@ impl Editor {
             .kind
             .def()
             .map_or(SelElement::Polygon, |d| d.selection_element());
-        let row = op.selection.iter().position(|l| {
+        let is_index = |l: &crate::meshop_selection_items::SelLink| {
             l.view(&self.scene.selection_items)
                 .is_some_and(|v| matches!(v.kind, SelKind::Index { .. }))
-        });
+        };
+        // MSS-97: the picked Select by Index row; scripts with none picked
+        // edit the op's bottom-most one (MSS-Q04).
+        let row = match self.picked_sel_row() {
+            Some((p, n)) if p == r && is_index(&op.selection[n]) => Some(n),
+            _ => op.selection.iter().position(is_index),
+        };
         // MSS-43: on the stack's geometry, the selection made at the op's
         // input (the row below it); in Edit Base Mesh, the Base Mesh's.
         let (picked, made_on) = if self.stack_level(r.item).is_some() {
@@ -793,10 +870,19 @@ impl Editor {
             }
             self.base_edit = Some(item);
             self.meshop_row = Some(OpRow { item, op: None });
-            if self.scene.selection.item != Some(item) {
+            self.sel_row = None;
+            // MSS-106: Edit Base Mesh turns the stack's Ghosted view on.
+            self.ghost_off.remove(&item);
+            // MSS-107: it leaves a component mode on, so the user can
+            // select and model straight away.
+            let mode = match self.scene.selection.mode {
+                crate::Mode::Item => crate::Mode::Polygon,
+                m => m,
+            };
+            if self.scene.selection.item != Some(item) || mode != self.scene.selection.mode {
                 self.scene.selection = crate::Selection {
                     item: Some(item),
-                    mode: self.scene.selection.mode,
+                    mode,
                     ..Default::default()
                 };
             }
