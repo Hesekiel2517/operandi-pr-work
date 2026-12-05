@@ -164,16 +164,66 @@ fn item_transform_fields_stay_inside_a_narrow_panel_and_apart() {
 fn a_label_too_long_for_a_narrow_panel_goes_above_its_field() {
     let (mut a, ctx) = item_app();
     narrow_properties(&mut a, &ctx);
-    // UIC-319: "Scale Factor X" doesn't fit 45% of the panel, so its field
-    // spans the row under it; "Y" keeps the label column beside its field.
-    let stacked = a.field_rects["item-scale0-arrows"];
-    let beside = a.field_rects["item-scale1-arrows"];
+    // UIC-319: "Scale Factor X" doesn't fit 45% of the panel, so the name
+    // goes on its own line; #611 (UIC-114): "X" stays beside its field, so
+    // the X field lines up with Y's instead of spanning the row.
     let x = a.field_rects["item-scale0"];
     let y = a.field_rects["item-scale1"];
-    assert!(x.left() < y.left() - 10., "X {x:?} not stacked (Y {y:?})");
+    let x_arrows = a.field_rects["item-scale0-arrows"];
+    let y_arrows = a.field_rects["item-scale1-arrows"];
+    assert!((x.left() - y.left()).abs() < 0.5, "X {x:?} Y {y:?}");
     assert!(
-        (stacked.right() - beside.right()).abs() < 0.5,
-        "{stacked:?} {beside:?}"
+        (x_arrows.right() - y_arrows.right()).abs() < 0.5,
+        "{x_arrows:?} {y_arrows:?}"
+    );
+    // The name's line sits between the Rotation rows and the X field.
+    let above = a.field_rects["item-rotation2"];
+    assert!(
+        x.top() - above.bottom() >= crate::form::layout::panel::LABEL_LINE,
+        "no name line: {above:?} {x:?}"
+    );
+}
+
+/// #611: the Rotate tool's "Rotation (degrees) X" row, in a panel too
+/// narrow for it, keeps "X" beside a field lined up with Y's and Z's, with
+/// the name on the line above (UIC-114, UIC-319).
+#[test]
+fn a_long_vector_label_keeps_its_axis_letter_beside_its_field() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut labels = Vec::new();
+    for _ in 0..3 {
+        crate::ui_inventory::take_rects();
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(PANEL, 300.))),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::form::rows::scope(ui, "narrow-rotate", |ui| {
+                    for label in ["Rotation (degrees) X", "Y", "Z"] {
+                        let r = crate::form::rows::row(ui, label, |ui| ui.label("0°"));
+                        labels.push(r.response.rect);
+                    }
+                });
+            });
+        });
+    }
+    let rects = crate::ui_inventory::take_rects();
+    let (x, y, z) = (rects["Rotation (degrees) X"], rects["Y"], rects["Z"]);
+    assert!((x.left() - y.left()).abs() < 0.5, "X {x:?} Y {y:?}");
+    assert!((y.left() - z.left()).abs() < 0.5, "Y {y:?} Z {z:?}");
+    // The X row's label (the last frame's first label) is the letter, as
+    // wide as the label column, not the whole name above the field.
+    let x_label = labels[labels.len() - 3];
+    let y_label = labels[labels.len() - 2];
+    assert!(
+        (x_label.width() - y_label.width()).abs() < 0.5,
+        "{x_label:?} {y_label:?}"
+    );
+    assert!(
+        x_label.top() >= x.top() - 0.5,
+        "X label {x_label:?} not beside {x:?}"
     );
 }
 
