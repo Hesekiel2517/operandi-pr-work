@@ -1758,7 +1758,6 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
             "tube apply",
             "smooth shift apply",
             "thicken apply",
-            "apply last cube",
         ],
         |a, _| a.run(Command::Apply),
     );

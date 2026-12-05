@@ -30,7 +30,7 @@ in the handoff are unchanged; implementation results below are separate.
 | BOX-H04/Q04 | Corner handle layout/constraints | Show Corner visibly unavailable pending clarification |
 | BOX-A03..06/L02..05 | Modifier drawing/unit insertion/repeat/clone/segments | Right-drag segments implemented under provisional detent/mapping approval. Ctrl initial draw, Shift repeat, middle clone and unit insertion details explicitly deferred by user for focused supplement; gestures report unavailable |
 | BOX-P01/P03 | Full property inventory/shared numeric conventions | Segments/Position/Size/Handle Mode/Min/Max operational. Rounding/UV inventory visibly unavailable with reasons. Corner layout and advanced numeric conventions remain gaps; full panel fidelity is not claimed |
-| BOX-A07/Q15 | Apply | Active UI disabled. Apply Last Cube applies retained properties once with no live tool; original history test passes |
+| BOX-A07/Q15 | Apply | Superseded 2026-12-05 (research TPN-01..06, GitHub #545): no Apply with no tool; a picked, not yet drawn Cube applies once from its panel values and stays picked |
 | BOX-Q11..14/T16/T17/T22 | Rounding/Bulge/exact atlas/advanced contexts | Deferred as requested; no support claim |
 
 Sequence: shared selection operations → selection transaction/paint → shared
