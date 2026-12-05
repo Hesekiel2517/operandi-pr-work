@@ -102,18 +102,18 @@ Reset Tool Attributes	Ctrl+D
   Guides
 ---
 > Center Selected
-  All (greyed: Drop or Cancel the active tool first)
-  X (greyed: Drop or Cancel the active tool first)
-  Y (greyed: Drop or Cancel the active tool first)
-  Z (greyed: Drop or Cancel the active tool first)
-  XY (greyed: Drop or Cancel the active tool first)
-  YZ (greyed: Drop or Cancel the active tool first)
-  ZX (greyed: Drop or Cancel the active tool first)
+  All
+  X
+  Y
+  Z
+  XY
+  YZ
+  ZX
 ---
-Lock Selected	J (greyed: Drop or Cancel the active tool first)
-Lock Unselected	Shift+J (greyed: Drop or Cancel the active tool first)
-Lock Invert	Ctrl+J (greyed: Drop or Cancel the active tool first)
-Unlock	I (greyed: Drop or Cancel the active tool first)
+Lock Selected	J
+Lock Unselected	Shift+J
+Lock Invert	Ctrl+J
+Unlock	I
 ---
 Input Map…
 Preferences…	Ctrl+,

@@ -11,7 +11,6 @@
 //!   command `operandi.toolbox.tab uv`. The tab is a form now
 //!   (`assets/forms/toolbox.uv.json`, toolbox_form.rs); the Map field is
 //!   its custom widget `uv.mapField`.
-use crate::unavailable::Gate;
 use crate::*;
 
 /// Width of the UV Editor's tool strip.
@@ -73,7 +72,6 @@ impl Operandi {
             ),
             None => (Vec::new(), None),
         };
-        let idle = self.editor.session.live.is_none();
         let mut pick = None;
         ui.horizontal(|ui| {
             ui.label("Map");
@@ -83,10 +81,10 @@ impl Operandi {
                 .show_ui(ui, |ui| {
                     for m in &maps {
                         if ui
-                            .gated(
-                                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                                Button::selectable(current.as_deref() == Some(m.as_str()), m),
-                            )
+                            .add(Button::selectable(
+                                current.as_deref() == Some(m.as_str()),
+                                m,
+                            ))
                             .clicked()
                         {
                             pick = Some(operandi_core::uv_maps::UvMapEdit::Select(m.clone()));
@@ -95,13 +93,7 @@ impl Operandi {
                     if !maps.is_empty() {
                         ui.separator();
                     }
-                    if ui
-                        .gated(
-                            crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                            Button::new("New Map"),
-                        )
-                        .clicked()
-                    {
+                    if ui.button("New Map").clicked() {
                         pick = Some(operandi_core::uv_maps::UvMapEdit::New(None));
                     }
                 });

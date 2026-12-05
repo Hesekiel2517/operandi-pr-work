@@ -192,6 +192,10 @@ impl Editor {
         if items.iter().any(|id| self.scene.item(*id).is_none()) {
             return Err("Missing item".into());
         }
+        // UIC-307: with a tool on, the scene is its preview; Reset used to
+        // record that preview as its undo state. Refusing lets a top-level
+        // command settle the tool first (tool_yield.rs).
+        self.require_idle()?;
         let (locked, open): (Vec<u64>, Vec<u64>) = items
             .iter()
             .partition(|id| self.scene.item(**id).is_some_and(|i| i.is_locked()));
@@ -222,9 +226,9 @@ impl Editor {
     /// children can't keep their place are skipped; the reasons go to
     /// `transform_note`.
     pub(crate) fn freeze_transform(&mut self, items: Vec<u64>, part: TransformReset) -> Result<()> {
-        if self.session.live.is_some() {
-            return Err("Drop the active tool before Freeze".into());
-        }
+        // UIC-307: refused the way that lets a top-level command settle
+        // the tool first (tool_yield.rs).
+        self.require_idle()?;
         if items.is_empty() {
             return Err("Select an item".into());
         }

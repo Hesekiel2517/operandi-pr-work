@@ -700,6 +700,8 @@ mod nits_batch_5;
 mod no_keyholes;
 #[path = "numeric_session_guard.rs"]
 mod numeric_session_guard;
+#[path = "obj_normals.rs"]
+mod obj_normals;
 #[cfg(operandi_specs)]
 #[path = "offset_flatten_clean_spec.rs"]
 mod offset_flatten_clean_spec;
