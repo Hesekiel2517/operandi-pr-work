@@ -219,7 +219,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi(),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
-    action("Add Locator", Items, "Adds a Group Locator after the selected item (L).")
+    action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
         .operandi(),
     script("item.delete", Items, "Deletes the active item; children:delete|root deletes every selected item.")
@@ -690,11 +690,15 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "string",
                 "Drop action key; see the `actions` list in command_help item.drop.",
             ),
-            jreq("destination", "integer", "The item dropped onto."),
+            jopt(
+                "destination",
+                "integer",
+                "The item dropped onto; default the last selected item, with the items selected before it as the sources (the Setup toolset's Match buttons).",
+            ),
             jopt(
                 "sources",
                 "array of integers",
-                "Items dropped; default the item selection in order.",
+                "Items dropped; default the item selection in order (without destination, all but the last).",
             ),
             jopt(
                 "ray_origin",

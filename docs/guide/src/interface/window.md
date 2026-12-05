@@ -19,6 +19,14 @@ numbers match the list below.
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
    stays as it is.
+   The **Setup** set's first tab also has **Locator** (adds a Locator,
+   **L**; the **Animation** set has it too), the **Match** buttons and a
+   **Work Plane** row. For **Match**, **Position**, **Rotation** and
+   **Scale**, select the items to change, then the item to match last:
+   the others take its world position, rotation and scale (or just the
+   one you clicked), in one undo step. **Align to Selection** and
+   **Reset** in the **Work Plane** row do what the same buttons in the
+   work plane settings do.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,
@@ -83,7 +91,8 @@ numbers match the list below.
     slanted selection; it takes the nearest of the three. Right-click
     **Work Plane** for its settings (**Align to Selection** and
     **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`. The work plane shows only while
+    the same action is `operandi.workPlane.alignToSelection`, and
+    `operandi.workPlane.reset` goes back to automatic. The work plane shows only while
     **Show Work Plane** is on (in those settings, or **Preferences >
     Display**), which is off in a new install.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it

@@ -186,6 +186,9 @@ pub(crate) fn register(r: &mut Commands) {
     on(r, &["select animated items"], |a, _| {
         a.select_animated_items()
     });
+    // The key defaults' Reset Work Plane (End, unbound here: WP-RESET-Q1),
+    // also the Setup toolset's Work Plane row.
+    on(r, &["operandi.workPlane.reset"], |a, _| a.reset_workplane());
     on(r, &["smaller handles"], |a, _| a.step_handle_scale(false));
     on(r, &["larger handles"], |a, _| a.step_handle_scale(true));
     on(r, &["toggle handle style"], |a, _| {
