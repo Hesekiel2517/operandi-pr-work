@@ -283,3 +283,21 @@ Shift 0.1), then a Loop Slice step, the Mesh Stack tab in front.
 4. Ctrl+Z / Ctrl+Shift+Z flip the setting back and forth; save and
    reopen keeps it.
 
+
+## Falloffs under Stack Helpers, Ctrl+G grouping (2026-12-05)
+
+Start: a new mesh with a Cube step and a Push step, the Mesh Stack tab in
+front, the Items list showing.
+
+1. On the Push step add a **Linear** falloff: it doesn't appear at the top
+   of the Items list; the mesh's **Stack Helpers** row (open it) lists it.
+   Click it there: it's selected and its falloff tab shows.
+2. Add a second mesh with a Push step and link the same falloff
+   (**Existing**): it moves back to the top of the Items list.
+3. On the first Push step add two more falloffs, click one row,
+   Ctrl+click the other, move the pointer over the Mesh Stack and press
+   **Ctrl+G**: they become a falloff group in place. Ctrl+Z undoes it.
+4. Do the same with two selection rows on a Polygon Bevel step. Right-click
+   a row: **Group** shows the key **Ctrl+G**.
+5. With the pointer over the 3D view in Items mode, Ctrl+G still parents
+   the selected items to a new Group Locator.
