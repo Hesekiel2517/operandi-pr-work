@@ -72,8 +72,11 @@ fn dt17_smooth_shift_and_thicken_drive_shift_sideways_only() {
         let mut rig = Rig::new(Mode::Polygon);
         rig.activate(tool);
         let corner = rig.corner();
+        // The first click starts it.
+        rig.drag(corner, vec2(0., 0.));
+        let start = rig.params().smooth_shift.offset;
         drag_with(&mut rig, corner, vec2(100., -30.), Modifiers::NONE);
-        let want = BEVEL_HAUL_RATE * 100. * per_px(&rig);
+        let want = start + BEVEL_HAUL_RATE * 100. * per_px(&rig);
         let got = rig.params().smooth_shift.offset;
         assert!(
             close(got, want),
@@ -83,8 +86,9 @@ fn dt17_smooth_shift_and_thicken_drive_shift_sideways_only() {
 
         let mut rig = Rig::new(Mode::Polygon);
         rig.activate(tool);
-        let before = rig.params().smooth_shift;
         let corner = rig.corner();
+        rig.drag(corner, vec2(0., 0.));
+        let before = rig.params().smooth_shift;
         drag_with(&mut rig, corner, vec2(20., -100.), Modifiers::NONE);
         assert_eq!(rig.params().smooth_shift, before, "{tool:?}: upward first");
     }

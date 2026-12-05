@@ -9,7 +9,10 @@
 
 1. Press **2** for Edges and select the edges.
 2. Press **Shift+X**, or click **Edge Extrude**.
-3. Drag in the view, or type **Extrude** and **Width**.
+3. Drag in the view, or type **Extrude** and **Width**. Dragging up
+   changes **Extrude** and sideways changes **Width**: the direction the
+   drag starts in picks the one value it changes, which moves at about a
+   quarter of the pointer's distance.
 4. Middle-click to extrude again from the new edges with the same
    **Extrude** and **Width**; a middle drag then shapes the new one.
 5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
