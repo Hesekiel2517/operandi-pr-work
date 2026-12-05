@@ -218,6 +218,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Unparent in Place", Items, "Moves every selected item with a parent to the top level, staying where it is (Shift+P).")
         .undo()
         .operandi(),
+    // MSS-Q11: Ctrl+G over the Mesh Stack panel groups its picked rows.
+    action("Group Stack Rows", Items, "Puts the selection or falloff rows picked in the Mesh Stack panel into a new group, in place (Ctrl+G over the panel).")
+        .undo()
+        .operandi(),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
     action("Add Locator", Items, "Adds a Group Locator after the selected item (L).")
         .undo()

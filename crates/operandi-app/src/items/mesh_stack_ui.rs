@@ -1028,6 +1028,8 @@ struct Hooks {
     picked: Option<MenuPick>,
     /// The list rows that are groups (for Ungroup).
     groups: Vec<OpKey>,
+    /// Group's key over the panel, from the input map (MSS-Q11).
+    group_key: Option<String>,
 }
 #[derive(Clone, Copy)]
 enum MenuPick {
@@ -1053,8 +1055,12 @@ impl TreeHooks<OpKey> for Hooks {
     fn row_menu(&mut self, ui: &mut Ui, key: OpKey, _rename: &mut dyn FnMut()) {
         self.list_row_menu(ui, key);
         if crate::items::mesh_stack_group_rows_ui::ListRow::of(key).is_some()
-            && let Some(p) =
-                crate::items::mesh_stack_group_rows_ui::group_menu(ui, key, &self.groups)
+            && let Some(p) = crate::items::mesh_stack_group_rows_ui::group_menu(
+                ui,
+                key,
+                &self.groups,
+                self.group_key.as_deref(),
+            )
         {
             self.picked = Some(MenuPick::Rows(p));
         }
@@ -1164,6 +1170,7 @@ impl Operandi {
             crate::form::rows::note(ui, "Select a mesh item to see its Mesh Stack.");
             return;
         };
+        crate::input_devices::key_dispatch::note_mesh_stack_rect(ui.ctx(), ui.clip_rect());
         let mut state = std::mem::take(&mut self.mesh_stack_tree);
         let mut add: Option<String> = None;
         let mut add_open: Option<egui::Rect> = None;
@@ -1212,6 +1219,7 @@ impl Operandi {
         let mut hooks = Hooks {
             picked: None,
             groups: self.group_row_keys(&rows),
+            group_key: self.group_rows_key(),
         };
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(ui, &spec(), &mut state, &rows, &mut hooks, &mut editors);

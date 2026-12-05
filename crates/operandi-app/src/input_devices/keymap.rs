@@ -35,6 +35,8 @@ pub enum Panel {
     ItemsList,
     /// The Render window (its own OS window).
     RenderWindow,
+    /// The Mesh Stack panel (its Ctrl+G groups the picked rows, MSS-Q11).
+    MeshStack,
 }
 
 /// The selection modes and tool states a binding works in: one bit per
@@ -276,6 +278,9 @@ impl KeyMap {
     }
 }
 
+/// The command Ctrl+G runs over the Mesh Stack panel.
+pub const GROUP_STACK_ROWS: &str = "Group Stack Rows";
+
 /// The factory's extra keys: keys beyond each command's own row (IM-32),
 /// usually panel keys (IM-24).
 pub fn default_extra_keys() -> Vec<Binding> {
@@ -290,6 +295,18 @@ pub fn default_extra_keys() -> Vec<Binding> {
             scope: Scope {
                 panel: Panel::ItemsList,
                 when: When::IDLE,
+                ..Scope::default()
+            },
+        },
+        // Over the Mesh Stack panel, Ctrl+G groups the picked selection or
+        // falloff rows in place, like the row menu's Group (MSS-Q11,
+        // provisional: Operandi's own key). Elsewhere it stays Parent to
+        // Group Locator (N11).
+        Binding {
+            chord: "Ctrl+G".into(),
+            command: GROUP_STACK_ROWS.into(),
+            scope: Scope {
+                panel: Panel::MeshStack,
                 ..Scope::default()
             },
         },

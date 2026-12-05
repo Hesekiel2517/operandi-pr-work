@@ -19,6 +19,9 @@ use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_tool_chain::FalloffEdit;
 
+/// What Ctrl+G over the Mesh Stack says with no row picked.
+const NOTHING_TO_GROUP: &str = "Pick selection or falloff rows in the Mesh Stack first";
+
 /// A row of one of an op's lists: `list` is `None` for the op's own rows,
 /// else the group whose rows it is in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -264,6 +267,32 @@ impl Operandi {
             .collect()
     }
 
+    /// The key that groups rows over the Mesh Stack panel, as menus show
+    /// it, from the input map (UIC: shortcuts come from the map).
+    pub(crate) fn group_rows_key(&self) -> Option<String> {
+        use crate::input_devices::keymap::{GROUP_STACK_ROWS, Panel};
+        self.global_keys
+            .extras
+            .iter()
+            .find(|b| b.command == GROUP_STACK_ROWS && b.scope.panel == Panel::MeshStack)
+            .map(|b| crate::input_devices::menu_chord_text::chord_text(&b.chord))
+    }
+
+    /// Ctrl+G over the Mesh Stack panel (MSS-Q11, provisional): the
+    /// picked rows of one list become a group, as the row menu's Group.
+    pub(crate) fn group_picked_stack_rows(&mut self) {
+        let first = self
+            .mesh_stack_toggled
+            .rows_picked
+            .iter()
+            .copied()
+            .find(|&k| ListRow::of(k).is_some());
+        match first {
+            Some(key) => self.group_list_rows(key),
+            None => self.status = NOTHING_TO_GROUP.into(),
+        }
+    }
+
     /// Group (row menu): the rows of `key`'s list picked with it become a
     /// new group in their place, which is then picked.
     pub(crate) fn group_list_rows(&mut self, key: OpKey) {
@@ -459,11 +488,20 @@ impl Operandi {
 
 /// The Group / Ungroup items of a list row's right-click menu; returns
 /// what was picked.
-pub(crate) fn group_menu(ui: &mut egui::Ui, key: OpKey, groups: &[OpKey]) -> Option<GroupPick> {
+pub(crate) fn group_menu(
+    ui: &mut egui::Ui,
+    key: OpKey,
+    groups: &[OpKey],
+    shortcut: Option<&str>,
+) -> Option<GroupPick> {
     ui.separator();
     let mut picked = None;
+    let group = match shortcut {
+        Some(keys) => egui::Button::new("Group").shortcut_text(keys),
+        None => egui::Button::new("Group"),
+    };
     if ui
-        .button("Group")
+        .add(group)
         .on_hover_text(
             "Put this row, and the rows picked with it (Ctrl+click), into a new group in \
              their place",

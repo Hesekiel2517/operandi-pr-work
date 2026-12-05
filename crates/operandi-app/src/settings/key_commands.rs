@@ -54,6 +54,7 @@ fn bind_args(args: &[Option<String>]) -> Result<Binding, String> {
     form.panel = match args[2].as_deref().unwrap_or("anywhere") {
         "view" => Panel::View,
         "itemsList" => Panel::ItemsList,
+        "meshStack" => Panel::MeshStack,
         _ => Panel::Any,
     };
     if let Some(modes) = args[3].as_deref() {

@@ -219,9 +219,11 @@ grouped in a paint program:
 
 1. Click a selection row, then **Ctrl+click** more rows in the same list
    (**Shift+click** picks every row in between).
-2. Right-click one of them and pick **Group**. They move into a new
-   group in their place, keeping their order and settings. The group row
-   starts with a new row's settings (on, not inverted, **Add**).
+2. Right-click one of them and pick **Group**, or press **Ctrl+G** with
+   the pointer over the Mesh Stack. They move into a new group in their
+   place, keeping their order and settings. The group row starts with a
+   new row's settings (on, not inverted, **Add**). Elsewhere **Ctrl+G**
+   still parents the selected items to a new Group Locator.
 
 Right-click a group row and pick **Ungroup** to put its rows back where
 the group was. The group row's own settings are dropped.
