@@ -797,6 +797,9 @@ struct ResidentBuffers {
     /// A big mesh's fill clusters (`ItemGeometry::fill_cull`); gone once a
     /// drag has patched the fill.
     fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
+    /// Bytes its lists took on the card when sent (`held_bytes`); every
+    /// item drawing the same shared lists carries the same figure.
+    bytes: u64,
     /// Its own placement, made when first needed: a whole selected item's
     /// fill or one drawn by a material program reads more than the matrix.
     placement: Option<Placement>,
@@ -839,6 +842,8 @@ struct Lists {
     shared: bool,
     wire: Option<std::sync::Arc<WireGpu>>,
     fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
+    /// Bytes these lists took on the card when sent (`held_bytes`).
+    bytes: u64,
 }
 /// A big mesh's wire clusters on the card (gpu_scene.rs `WireCull`): the
 /// clusters, and the corner numbers of the strokes that never fade, six
@@ -874,6 +879,7 @@ impl ResidentBuffers {
             shared: self.shared,
             wire: self.wire.clone(),
             fill_cull: self.fill_cull.clone(),
+            bytes: self.bytes,
         }
     }
 }
@@ -1552,6 +1558,20 @@ impl ViewportGpu {
             .map(|(id, b)| (b.generation, *id))
             .collect()
     }
+    /// Bytes of items' lists the card holds, by our own count: what each
+    /// took when sent, shared lists (`ItemGeometry::shared`) counted once
+    /// however many items draw them. The driver's reading holds everything
+    /// else too (pictures, the views' own buffers, other programs), so it
+    /// can't price a triangle; this can (gpu_memory.rs `MemoryWatch::own`,
+    /// review item O2). Subdivision patches aren't counted.
+    pub fn held_bytes(&self) -> u64 {
+        let mut shared = operandi_core::fxhash::FxHashSet::default();
+        self.resident
+            .values()
+            .filter(|b| !b.shared || shared.insert(b.generation))
+            .map(|b| b.bytes)
+            .sum()
+    }
     /// Whether the card holds shared lists of `generation`, for one more
     /// item to draw (gpu_scene.rs `Resident::adopted`).
     pub fn holds_shared(&self, generation: u64) -> bool {
@@ -1749,6 +1769,7 @@ impl ViewportGpu {
                 shared: lists.shared,
                 wire: lists.wire,
                 fill_cull: lists.fill_cull,
+                bytes: lists.bytes,
                 placement,
                 whole: false,
                 rollover: false,
@@ -1847,6 +1868,7 @@ impl ViewportGpu {
             shared: geometry.shared,
             wire,
             fill_cull: geometry.fill_cull.clone(),
+            bytes: 0,
         };
         let fill_sent = geometry.fill.len() as u64 * fill_form(slim).0;
         #[cfg(test)]
@@ -1857,7 +1879,14 @@ impl ViewportGpu {
         {
             *total += more;
         }
-        (lists, sent + fill_sent + numbers + edges_sent)
+        let sent = sent + fill_sent + numbers + edges_sent;
+        (
+            Lists {
+                bytes: sent,
+                ..lists
+            },
+            sent,
+        )
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
     /// way: the viewport does it every few hundred megabytes of a big
