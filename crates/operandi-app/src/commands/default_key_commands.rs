@@ -180,6 +180,8 @@ pub(crate) fn register(r: &mut Commands) {
             operandi_core::item_list::AddItemKind::Locator,
         ))
     });
+    // MSS-Q11: Ctrl+G over the Mesh Stack panel.
+    on(r, &["group stack rows"], |a, _| a.group_picked_stack_rows());
     on(r, &["select item channels"], |a, _| {
         a.select_item_channels()
     });

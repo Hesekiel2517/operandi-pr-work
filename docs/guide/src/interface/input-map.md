@@ -47,8 +47,8 @@ find a free one.
 
 1. Click **+** at the end of the action's row.
 2. Press the key you want.
-3. Choose where it works: **Anywhere**, **Over a 3D or UV view** or
-   **Over the Items list**; which selection modes; and whether a tool must
+3. Choose where it works: **Anywhere**, **Over a 3D or UV view**,
+   **Over the Items list** or **Over the Mesh Stack**; which selection modes; and whether a tool must
    or mustn't be active. The modes the action can't work in are greyed.
    With **While a tool is active**, a second list picks **Any tool** or one
    tool: the key then works only while that tool is on, and wins there
