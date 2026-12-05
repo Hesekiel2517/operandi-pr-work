@@ -86,7 +86,13 @@ impl ToolFields for LiveFields {
                     |p: &LiveP| p.params.negative_scale,
                     |p, on| p.params.negative_scale = on,
                 )
-                .tip(tip),
+                .tip(tip)
+                // Scale's own option greys with it (UIC-117; Jason
+                // 2026-12-05: grey switched-off parts, don't hide them).
+                .enabled_if(
+                    tool != Tool::Transform || p.params.transform_parts.scale,
+                    operandi_core::editor::transform_options::TURN_ON_SCALE,
+                ),
             );
         }
         // Parity batch 4: switches, Slip UVs and the hands-on rows.
