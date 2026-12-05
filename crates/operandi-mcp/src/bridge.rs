@@ -2131,6 +2131,9 @@ fn tool_run_with(
     for (key, value) in params {
         apply_tool_param(e, tool, id, &mut p, key, value)?;
     }
+    // TX-03: a scripted value in a switched-off Transform part is refused
+    // (the preview itself lets a Translate-off haul through, TX-Q6).
+    p.transform_parts.check(tool, &p)?;
     // Bevel and Extrude at zero distance build their (flat) polygons only
     // when applied, as the panel's Apply button does (PB-O-B6, PE-O-01): a
     // zero preview is the untouched tool and changes nothing.
