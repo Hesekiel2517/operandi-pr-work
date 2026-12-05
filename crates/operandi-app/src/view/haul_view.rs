@@ -15,6 +15,12 @@ use crate::tool_form::{Bind, ToolFields};
 use crate::*;
 use operandi_core::haul::{self, Button, Rate, Tracker, feel};
 
+/// DT-22 (measured): Ctrl slows a right drag to a tenth, the same
+/// factor as Ctrl on a left drag off the handles (DT-09, the viewport's
+/// `FINE_HAUL_SPEED`); kept here so the view area needn't reach into the
+/// viewport.
+const CTRL_RIGHT_HAUL_SPEED: f32 = 0.1;
+
 /// What a press that never moved does instead of hauling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum HaulClick {
@@ -78,6 +84,9 @@ pub(crate) struct HaulDrag {
     /// The axis has locked and the drag has begun changing a value: the
     /// release does no click.
     started: bool,
+    /// How much of the pointer's travel counts: Ctrl (held at the press)
+    /// makes a right drag ten times finer (DT-22).
+    speed: f32,
 }
 
 /// A field's number, unit and greying, as the haul needs them.
@@ -347,6 +356,13 @@ impl Operandi {
     ) -> Option<input::GestureKind> {
         let owner = self.haul_owner(button)?;
         let pair = owner.row()?.pair(button);
+        // DT-22 (measured): Ctrl slows a right drag to a tenth, as it does
+        // the left drag off the handles (DT-09); a middle drag ignores it.
+        let speed = if button == Button::Right && self.handle_constrain {
+            CTRL_RIGHT_HAUL_SPEED
+        } else {
+            1.
+        };
         Some(input::GestureKind::Haul(Box::new(HaulDrag {
             owner,
             button,
@@ -355,6 +371,7 @@ impl Operandi {
             locked: None,
             metres_per_pixel: self.camera.distance / (r.height() as f64 * 0.9),
             started: false,
+            speed,
         })))
     }
 
@@ -470,7 +487,7 @@ impl Operandi {
         if locked.key.is_empty() {
             return;
         }
-        let value = locked.start + haul::change(distance, locked.rate);
+        let value = locked.start + haul::change(distance * drag.speed, locked.rate);
         if (value - locked.shown).abs() < 1e-12 {
             return;
         }
