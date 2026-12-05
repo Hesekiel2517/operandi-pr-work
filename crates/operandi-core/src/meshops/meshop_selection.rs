@@ -323,9 +323,16 @@ impl SelKind {
             _ => Blend::Add,
         }
     }
-    /// The kinds Add Selection offers, with their labels.
-    pub fn menu() -> [(&'static str, SelKind); 29] {
-        [
+    /// The kinds Add Selection offers, with their labels, in menu order.
+    pub fn menu() -> Vec<(&'static str, SelKind)> {
+        let mut out = Self::menu_stored();
+        out.extend(Self::menu_rules());
+        out
+    }
+    /// Menu kinds that store or draw their picks (index, range, pattern,
+    /// groups, sets, random).
+    fn menu_stored() -> Vec<(&'static str, SelKind)> {
+        vec![
             (
                 "Select by Index",
                 SelKind::Index {
@@ -382,6 +389,11 @@ impl SelKind {
                     chance: 50.,
                 },
             ),
+        ]
+    }
+    /// Menu rule kinds (#19), worked out from the mesh each evaluation.
+    fn menu_rules() -> Vec<(&'static str, SelKind)> {
+        vec![
             ("Select Triangles", SelKind::VertexCount { min: 3, max: 3 }),
             ("Select Quads", SelKind::VertexCount { min: 4, max: 4 }),
             ("Select N-gons", SelKind::VertexCount { min: 5, max: 0 }),
