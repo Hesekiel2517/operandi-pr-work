@@ -1105,17 +1105,8 @@ impl Operandi {
                     "An instance of the mesh: it shares the original's geometry",
                 ),
             ] {
-                if ui
-                    .gated(
-                        crate::unavailable::unless(
-                            self.editor.session.live.is_none(),
-                            crate::unavailable::TOOL_ACTIVE,
-                        ),
-                        Button::new(title),
-                    )
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                // UIC-307: with a tool on, its work settles first.
+                if ui.button(title).on_hover_text(tip).clicked() {
                     if !self.editor.scene.selected_items().contains(&id) {
                         self.run(Command::SelectItem(Some(id)));
                     }

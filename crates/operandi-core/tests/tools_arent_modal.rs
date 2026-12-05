@@ -325,3 +325,50 @@ fn surface_and_transform_commands_settle_a_dragged_tool() {
         );
     }
 }
+
+#[test]
+fn items_list_and_uv_map_commands_settle_a_dragged_component_tool() {
+    // UIC-307 part 2: the Items list's Duplicate and Instance and the UV
+    // map list's New Map run with Move on in Polygon mode. The drag is
+    // one step, the command the next, and Move stays on.
+    let mut base = fixture();
+    base.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let start = base.history.undo.len();
+    let mut p = base.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    base.dispatch(Command::Preview(p)).unwrap();
+    let dragged = points(&base);
+    let first = base.scene.active().unwrap().id;
+    let commands = [
+        ("new uv map", Command::UvMap(uv_maps::UvMapEdit::New(None))),
+        ("instance", Command::InstanceItems),
+        ("duplicate", Command::DuplicateItem),
+    ];
+    for (name, command) in commands {
+        let mut e = base.clone();
+        let before = e.scene.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}"
+        );
+        assert_eq!(e.history.undo.len(), start + 2, "{name}");
+        assert!(e.scene != before, "{name} changed nothing");
+        assert_eq!(
+            e.scene.item(first).unwrap().mesh.vertices,
+            dragged,
+            "{name}"
+        );
+        e.dispatch(Command::Drop).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(
+            e.scene.item(first).unwrap().mesh.vertices,
+            dragged,
+            "{name}"
+        );
+        assert_eq!(e.scene.items.len(), base.scene.items.len(), "{name}");
+    }
+}
