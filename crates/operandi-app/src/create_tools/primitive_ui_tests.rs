@@ -140,8 +140,10 @@ fn m15_flat_draw_is_live_before_release_and_click_does_not_repeat() {
 fn m15_cube_owns_right_drag_and_detents_replace_current_preview() {
     let mut a = box_app();
     a.activate(Tool::Box);
+    // (Not the 2 m of `box_app`'s cube: the picked tool already shows
+    // those values, TPN-07, and the same values again draw nothing.)
     a.run(Command::Preview(Parameters {
-        size: DVec3::splat(2.),
+        size: DVec3::splat(3.),
         ..Default::default()
     }));
     let ctx = Context::default();
@@ -745,7 +747,8 @@ fn vp2_primitive_handle_labels_have_tooltips_without_viewport_ink() {
         if let Some(radial) = p.radial.as_mut() {
             radial.radius = DVec3::ONE;
         } else {
-            p.size = DVec3::splat(2.);
+            // Not `box_app`'s 2 m: the same values again draw nothing.
+            p.size = DVec3::splat(3.);
         }
         a.run(Command::Preview(p));
         let ctx = Context::default();

@@ -79,9 +79,15 @@ impl ElementState {
 
     fn validate_mask(mask: &ElementMask, mesh: &Mesh) -> Result<()> {
         let v = mesh.vertices.len() as u32;
-        if mask.vertices.iter().any(|&i| i >= v)
+        // The sets are sorted, so the largest member answers for all of
+        // them: a walk over each was a pass over every point and polygon
+        // of a mesh hidden whole, on every command.
+        if mask.vertices.last().is_some_and(|&i| i >= v)
             || mask.edges.iter().any(|&(a, b)| a >= b || b >= v)
-            || mask.faces.iter().any(|&f| f as usize >= mesh.faces.len())
+            || mask
+                .faces
+                .last()
+                .is_some_and(|&f| f as usize >= mesh.faces.len())
         {
             return Err("Locked or hidden geometry refers to missing elements".into());
         }
@@ -282,9 +288,18 @@ fn all_of(mesh: &Mesh, mode: Mode) -> ElementMask {
     m
 }
 fn union(into: &mut ElementMask, add: ElementMask) {
-    into.vertices.extend(add.vertices);
-    into.edges.extend(add.edges);
-    into.faces.extend(add.faces);
+    join(&mut into.vertices, add.vertices);
+    join(&mut into.edges, add.edges);
+    join(&mut into.faces, add.faces);
+}
+/// `add` joined into `into`. An empty `into` takes `add` whole: adding a
+/// whole mesh's members one by one built the set a second time.
+fn join<T: Ord + Clone>(into: &mut SharedSet<T>, add: SharedSet<T>) {
+    if into.is_empty() {
+        *into = add;
+    } else {
+        into.extend(add);
+    }
 }
 /// `all` minus `minus`, in the kinds `all` holds.
 fn difference(all: &ElementMask, minus: &ElementMask) -> ElementMask {
@@ -436,7 +451,10 @@ impl Scene {
             s.faces.clear();
             return;
         }
-        if item.elements.is_empty() {
+        let s = &self.selection;
+        if item.elements.is_empty()
+            || (s.vertices.is_empty() && s.edges.is_empty() && s.faces.is_empty())
+        {
             return;
         }
         let Some(p) = Protection::of(&item.mesh, &item.elements) else {

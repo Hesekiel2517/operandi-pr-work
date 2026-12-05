@@ -348,13 +348,15 @@ fn creation_reapply_is_single_task_and_invalid_preview_recovers() {
         .is_err()
     );
     assert!(e.scene.active().unwrap().mesh.faces.is_empty());
-    e.dispatch(Command::Apply).unwrap();
-    e.dispatch(Command::Apply).unwrap();
     e.dispatch(Command::Preview(Parameters {
         size: DVec3::splat(2.),
         ..Default::default()
     }))
     .unwrap();
+    // Once drawn, Apply changes nothing more (before the first drag it
+    // makes one each time, TPN-03: tool_apply_once.rs).
+    e.dispatch(Command::Apply).unwrap();
+    e.dispatch(Command::Apply).unwrap();
     assert_eq!(counts(&e.scene.active().unwrap().mesh), (8, 12, 6));
     e.dispatch(Command::Drop).unwrap();
     assert_eq!(e.history.undo.len(), 2);

@@ -749,15 +749,22 @@ impl Editor {
 impl Editor {
     /// Jason decision 2026-11-01 (BOX-Q09/SP-Q08/CYL-Q11): primitives
     /// start with the segment settings they had last time, like Cone and
-    /// Ellipsoid; Reset restores the starting values. Size and position
-    /// still come from the drag. The Cube's rounding and Axis come back
-    /// too, and the Sphere's mode.
+    /// Ellipsoid; Reset restores the starting values. A drag still gives
+    /// its own size and position; until then the panel shows the ones the
+    /// tool finished with last time, which is what Apply uses (TPN-07).
+    /// The Cube's rounding and Axis come back too, and the Sphere's mode.
     fn remembered_primitive_settings(&self, t: Tool, params: Parameters) -> Parameters {
         let params = match t {
-            Tool::Box | Tool::Sphere | Tool::Cylinder => Parameters {
-                make_uvs: !self.primitive_uvs_off[primitive_slot(t)],
-                ..params
-            },
+            Tool::Box | Tool::Sphere | Tool::Cylinder => {
+                let mut params = Parameters {
+                    make_uvs: !self.primitive_uvs_off[primitive_slot(t)],
+                    ..params
+                };
+                if let Some(place) = self.primitive_place[primitive_slot(t)] {
+                    place.put(&mut params);
+                }
+                params
+            }
             _ => params,
         };
         match t {

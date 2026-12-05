@@ -6,7 +6,7 @@
 //! - Slip UVs on every tool built on the shared transform (TX-01), and on
 //!   Smooth (leftovers-parity LO-06);
 //! - the rows stored for the hands-on pass, greyed with why (TX-02, TX-05,
-//!   TX-06).
+//!   TX-06), and Radial Align's handle positions (TX-07).
 use crate::live_fields::LiveP;
 use crate::tool_form::{self as tf, Item, ToolForm};
 use crate::*;
@@ -93,7 +93,45 @@ impl Operandi {
                     );
                 }
             }
+            Tool::RadialAlign => radial_handle_rows(f),
             _ => {}
+        }
+    }
+}
+
+/// Radial Align's Center and Radial Handle X/Y/Z (TX-07): stored and
+/// greyed. Typing them didn't change the reference's result; they place
+/// its on-screen handles, which ours don't have yet.
+fn radial_handle_rows(f: &mut ToolForm<LiveP>) {
+    type Get = fn(&LiveP) -> DVec3;
+    type Set = fn(&mut LiveP, usize, f64) -> std::result::Result<(), String>;
+    let rows: [(&str, &str, Get, Set); 2] = [
+        (
+            "radial_center",
+            "Center",
+            |p| p.params.hands_on.radial_center,
+            |p, a, v| {
+                p.params.hands_on.radial_center[a] = v;
+                Ok(())
+            },
+        ),
+        (
+            "radial_handle",
+            "Radial Handle",
+            |p| p.params.hands_on.radial_handle,
+            |p, a, v| {
+                p.params.hands_on.radial_handle[a] = v;
+                Ok(())
+            },
+        ),
+    ];
+    for (key, label, get, set) in rows {
+        for field in tf::vector(key, label, form::Unit::Distance, get, set) {
+            f.field(
+                field
+                    .tip("Where the on-screen handle sits; it doesn't change the result")
+                    .enabled_if(false, NOT_MEASURED),
+            );
         }
     }
 }
