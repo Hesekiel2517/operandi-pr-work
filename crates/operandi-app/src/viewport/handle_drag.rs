@@ -121,9 +121,9 @@ impl Operandi {
         {
             self.update_extend_local_handle(axis, base, start, p, r);
         } else if tool == Tool::VertexSlide
-            && super::vertex_slide_drag::is_vertex_slide_edge_handle(axis)
+            && super::vertex_slide_drag::is_vertex_slide_handle(axis)
         {
-            // #586: the pressed arrow's edge (vertex_slide_drag.rs).
+            // #586: the pressed arrow's edge or normal (vertex_slide_drag.rs).
             self.update_vertex_slide_drag(axis, base, start, p, r);
         } else {
             return Some(base);

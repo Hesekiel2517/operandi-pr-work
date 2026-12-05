@@ -9,14 +9,18 @@
 //! points are (VS-EDGE-15). It used to show one arrow, along the first
 //! edge in the mesh's edge list, so a sphere point only ever slid one way.
 //!
-//! Not built yet: the normal arrow and its slide along the point normal
-//! (VS-EDGE-12/16), which needs a normal mode in the core's slide.
+//! The point also has a green arrow along its normal (VS-EDGE-12); its
+//! drag moves each point along its own normal in Distance (VS-EDGE-16).
 use super::*;
 
-/// The handle point (world) and each of its edges as a world unit
-/// direction and world length
+/// The handle point (world), its world normal, and each of its edges as a
+/// world unit direction and world length
 /// (`operandi_core::vertex_commands::vertex_slide_handle_edges`).
-pub(crate) type SlideEdges = (DVec3, Vec<(DVec3, f64)>);
+pub(crate) type SlideEdges = operandi_core::vertex_commands::SlideHandleEdges;
+
+/// The normal arrow's handle id (VS-EDGE-12), listed before the edge
+/// arrows so a press on the point itself takes it.
+pub(crate) const VERTEX_SLIDE_NORMAL_HANDLE: usize = 60;
 
 /// The first edge arrow's handle id; edge `i` is `VERTEX_SLIDE_EDGE_HANDLE + i`.
 /// Clear of the plane (13..16) and precision (40..50) handles.
@@ -29,6 +33,11 @@ const EDGE_ARROW_POINTS: f32 = 72.;
 /// VS-EDGE-11: an arrow never reaches the neighbour; at most this share of
 /// its edge on screen (about three quarters measured on a sphere).
 const EDGE_ARROW_MOST_SHARE: f32 = 0.75;
+
+/// Whether `id` is one of Vertex Slide's arrows (normal or edge).
+pub(crate) fn is_vertex_slide_handle(id: usize) -> bool {
+    id == VERTEX_SLIDE_NORMAL_HANDLE || is_vertex_slide_edge_handle(id)
+}
 
 /// Whether `id` is one of Vertex Slide's edge arrows.
 pub(crate) fn is_vertex_slide_edge_handle(id: usize) -> bool {
@@ -62,14 +71,25 @@ impl Operandi {
         operandi_core::vertex_commands::vertex_slide_handle_edges(scene, symmetry, pick)
     }
 
-    /// The edge arrows (id, from, tip, label) of the first-selected point
-    /// (VS-EDGE-11, VS-EDGE-18). Edges seen end-on have none.
+    /// The normal arrow and edge arrows (id, from, tip, label) of the
+    /// first-selected point (VS-EDGE-11/12, VS-EDGE-18). Arrows seen
+    /// end-on are left out.
     pub(super) fn vertex_slide_edge_handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
-        let Some((at, edges)) = self.vertex_slide_edges() else {
+        let Some((at, normal, edges)) = self.vertex_slide_edges() else {
             return Vec::new();
         };
         let pixels = EDGE_ARROW_POINTS * self.handle_scale_at(at);
-        edges
+        let normal = normal
+            .and_then(|n| self.handle_arrow(at, n, pixels, r))
+            .map(|(from, arrow)| {
+                (
+                    VERTEX_SLIDE_NORMAL_HANDLE,
+                    from,
+                    from + arrow,
+                    "Normal".to_string(),
+                )
+            });
+        let edges = edges
             .into_iter()
             .take(MOST_EDGE_ARROWS)
             .enumerate()
@@ -88,11 +108,11 @@ impl Operandi {
                     from + arrow,
                     "Edge".into(),
                 ))
-            })
-            .collect()
+            });
+        normal.into_iter().chain(edges).collect()
     }
 
-    /// The press on an edge arrow, before the drag: a slide already made
+    /// The press on an arrow, before the drag: a slide already made
     /// is kept and a new one starts from where the points are now
     /// (VS-EDGE-15).
     pub(super) fn vertex_slide_press(&mut self, l: &operandi_core::Live) {
@@ -101,9 +121,10 @@ impl Operandi {
         }
     }
 
-    /// One sample of a drag on edge arrow `id`: slide along that edge
-    /// (VS-EDGE-14), whichever way the pointer goes. Percent, by the
-    /// drag's part along the arrow.
+    /// One sample of a drag on arrow `id`. An edge arrow slides along its
+    /// edge (VS-EDGE-14), whichever way the pointer goes, in Percent; the
+    /// normal arrow moves the points along their normals, in Distance
+    /// (VS-EDGE-16). Either by the drag's part along the arrow.
     pub(super) fn update_vertex_slide_drag(
         &mut self,
         id: usize,
@@ -116,13 +137,17 @@ impl Operandi {
         // that the base).
         let edges =
             (self.editor.session.live.as_ref()).and_then(|l| self.vertex_slide_edges_in(&l.base));
-        let Some((at, edges)) = edges else {
+        let Some((at, normal, edges)) = edges else {
             return;
         };
-        let Some(&(direction, length)) = id
-            .checked_sub(VERTEX_SLIDE_EDGE_HANDLE)
-            .and_then(|i| edges.get(i))
-        else {
+        let along_normal = id == VERTEX_SLIDE_NORMAL_HANDLE;
+        let picked = if along_normal {
+            normal.map(|n| (n, 1.))
+        } else {
+            id.checked_sub(VERTEX_SLIDE_EDGE_HANDLE)
+                .and_then(|i| edges.get(i).copied())
+        };
+        let Some((direction, length)) = picked else {
             return;
         };
         // As the axis arrows (#40): the distance along the edge's line to
@@ -139,8 +164,14 @@ impl Operandi {
             });
         let mut params = base;
         params.delta = direction;
-        params.edge_slide_distance = false;
-        add_vertex_slide_amount(&mut params, amount, length.max(f64::MIN_POSITIVE));
+        params.vertex_slide_along_normal = along_normal;
+        if along_normal {
+            params.edge_slide_distance = true;
+            params.shift += amount;
+        } else {
+            params.edge_slide_distance = false;
+            add_vertex_slide_amount(&mut params, amount, length.max(f64::MIN_POSITIVE));
+        }
         self.publish_handle_params(Tool::VertexSlide, params);
     }
 }
