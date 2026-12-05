@@ -603,6 +603,8 @@ mod meshop_element_selection;
 mod meshop_falloff_batch7;
 #[path = "meshop_falloff_groups.rs"]
 mod meshop_falloff_groups;
+#[path = "meshop_falloff_helpers.rs"]
+mod meshop_falloff_helpers;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
 #[path = "meshop_ghost_view.rs"]

@@ -14,9 +14,11 @@ steps it's plugged into.
 3. Under **New**, pick **Linear**, **Radial**, **Cylinder** or **Noise**.
 
 The new falloff is fitted to the step's shape: a Linear falloff runs along
-a primitive's axis, from full at its top to nothing at its base. It also
-shows in the **Items** list as an item of its own, named after its type
-(**Linear Falloff**).
+a primitive's axis, from full at its top to nothing at its base. It is
+an item of its own, named after its type (**Linear Falloff**). While only
+this mesh's steps use it, the **Items** list shows it under the mesh's
+**Stack Helpers** row; once steps on another mesh use it too, it is
+listed at the top level like any other item.
 
 ## Stack several falloffs on one step
 

@@ -535,7 +535,15 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
 /// `collapsed` holds items whose children are folded away. Never changes
 /// the scene.
 pub fn list_rows(scene: &Scene, filter: &ListFilter, collapsed: &BTreeSet<u64>) -> Vec<ListRow> {
-    let children = children_map(scene);
+    let mut children = children_map(scene);
+    // MSS-51: a falloff only one mesh's stack uses lists under that
+    // mesh's Stack Helpers row instead.
+    let owned = scene.stack_owned_falloffs();
+    if !owned.is_empty() {
+        for list in children.values_mut() {
+            list.retain(|i| !owned.contains_key(&i.id));
+        }
+    }
     let selected: BTreeSet<u64> = scene.selected_items().into_iter().collect();
     let search = filter.search();
     let matches = |i: &Item| filter.matches(i, &selected, search.as_deref());
