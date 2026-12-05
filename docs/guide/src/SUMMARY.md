@@ -221,6 +221,7 @@
         - [Porting from the reference app](kits/porting.md)
 - [Preferences]()
 - [Reference]()
+    - [Alembic files](reference/abc-files.md)
     - [CAD export (STEP and IGES)](reference/cad-export.md)
     - [glTF files](reference/gltf-files.md)
     - [Keyboard shortcuts](reference/keyboard-shortcuts.md)

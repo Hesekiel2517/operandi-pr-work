@@ -14,6 +14,7 @@ struct OaMesh {
     indices: *const i32,
     index_count: usize,
     uvs: *const f32,
+    normals: *const f32,
 }
 
 type OaMeshFn = unsafe extern "C" fn(*mut c_void, *const OaMesh);
@@ -36,7 +37,9 @@ unsafe extern "C" {
 }
 
 /// A polygon mesh: points, polygon sizes and corner indices, wound
-/// counter-clockwise seen from the front; UVs one pair per corner.
+/// counter-clockwise seen from the front; UVs one pair per corner. Normals
+/// (read only, from the `N` parameter) one per corner, world space, as the
+/// file gave them; `write` writes them per corner when given.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub name: String,
@@ -44,6 +47,7 @@ pub struct Mesh {
     pub face_counts: Vec<i32>,
     pub indices: Vec<i32>,
     pub uvs: Option<Vec<[f32; 2]>>,
+    pub normals: Option<Vec<[f32; 3]>>,
 }
 
 fn c_path(path: &Path) -> Result<CString, String> {
@@ -90,12 +94,19 @@ unsafe extern "C" fn collect(context: *mut c_void, mesh: *const OaMesh) {
                 .0
                 .to_vec()
         });
+        let normals = (!m.normals.is_null()).then(|| {
+            std::slice::from_raw_parts(m.normals, m.index_count * 3)
+                .as_chunks::<3>()
+                .0
+                .to_vec()
+        });
         out.push(Mesh {
             name: CStr::from_ptr(m.name).to_string_lossy().into_owned(),
             points,
             face_counts: ints(m.face_counts, m.face_count),
             indices: ints(m.indices, m.index_count),
             uvs,
+            normals,
         });
     }
 }
@@ -137,6 +148,9 @@ pub fn write(path: &Path, meshes: &[Mesh]) -> Result<(), String> {
                 .iter()
                 .any(|&i| i < 0 || i as usize >= m.points.len())
             || m.uvs.as_ref().is_some_and(|u| u.len() != m.indices.len())
+            || m.normals
+                .as_ref()
+                .is_some_and(|n| n.len() != m.indices.len())
         {
             return Err(format!("{}: inconsistent polygon data", m.name));
         }
@@ -161,6 +175,10 @@ pub fn write(path: &Path, meshes: &[Mesh]) -> Result<(), String> {
                 .uvs
                 .as_ref()
                 .map_or(std::ptr::null(), |u| u.as_ptr() as *const f32),
+            normals: m
+                .normals
+                .as_ref()
+                .map_or(std::ptr::null(), |n| n.as_ptr() as *const f32),
         })
         .collect();
     let mut error = vec![0 as c_char; 1024];
@@ -198,6 +216,32 @@ mod tests {
             face_counts: vec![4],
             indices: vec![0, 1, 2, 3],
             uvs: Some(vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.]]),
+            normals: None,
+        };
+        write(&path, std::slice::from_ref(&quad)).unwrap();
+        assert_eq!(read(&path).unwrap(), vec![quad]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The `N` parameter comes back one per corner, in the corner order
+    /// of the read polygon (reversed and back, like UVs).
+    #[test]
+    fn write_then_read_keeps_each_corner_s_normal() {
+        let dir = std::env::temp_dir().join(format!("operandi-alembic-n-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("normals.abc");
+        let quad = Mesh {
+            name: "Quad".into(),
+            points: vec![[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+            face_counts: vec![4],
+            indices: vec![0, 1, 2, 3],
+            uvs: None,
+            normals: Some(vec![
+                [0., 0., 1.],
+                [0.6, 0., 0.8],
+                [0., 0.6, 0.8],
+                [0., 0., 2.],
+            ]),
         };
         write(&path, std::slice::from_ref(&quad)).unwrap();
         assert_eq!(read(&path).unwrap(), vec![quad]);
@@ -217,6 +261,7 @@ mod tests {
             face_counts: vec![3],
             indices: vec![0, 1, 7],
             uvs: None,
+            normals: None,
         };
         assert!(write(&dir.join("out.abc"), &[bad]).is_err());
         let _ = std::fs::remove_dir_all(&dir);

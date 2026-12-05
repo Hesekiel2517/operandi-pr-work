@@ -54,9 +54,69 @@ std::vector<float> corner_uvs(IV2fGeomParam param, const Int32ArraySample &indic
     return out;
 }
 
+// Per-corner normals from the N parameter (#540 follow-up), three floats a
+// corner, in world space; empty when it has none usable. Per-point,
+// per-polygon and single values are spread to the corners. Normals turn
+// by the inverse transpose of `world`, so a scaled item keeps them
+// perpendicular; their length is kept as the turn leaves it (shading
+// normalises when it reads, as for OBJ `vn`).
+std::vector<float> corner_normals(IN3fGeomParam param, const Int32ArraySample &counts,
+                                  const Int32ArraySample &indices, size_t points,
+                                  const M44d &world) {
+    std::vector<float> out;
+    if (!param.valid()) return out;
+    IN3fGeomParam::Sample sample = param.getExpandedValue(ISampleSelector());
+    N3fArraySamplePtr values = sample.getVals();
+    if (!values || values->size() == 0) return out;
+    const size_t corners = indices.size();
+    // Which value each corner takes, or nothing when the sizes don't fit.
+    std::vector<size_t> pick(corners);
+    switch (sample.getScope()) {
+    case kFacevaryingScope:
+        if (values->size() != corners) return out;
+        for (size_t i = 0; i < corners; ++i) pick[i] = i;
+        break;
+    case kVertexScope:
+    case kVaryingScope:
+        if (values->size() != points) return out;
+        for (size_t i = 0; i < corners; ++i) {
+            const int32_t v = indices[i];
+            if (v < 0 || static_cast<size_t>(v) >= points) return out;
+            pick[i] = static_cast<size_t>(v);
+        }
+        break;
+    case kUniformScope: {
+        if (values->size() != counts.size()) return out;
+        size_t at = 0;
+        for (size_t f = 0; f < counts.size(); ++f) {
+            const int32_t n = counts[f];
+            if (n < 0 || at + static_cast<size_t>(n) > corners) return out;
+            for (int32_t c = 0; c < n; ++c) pick[at++] = f;
+        }
+        if (at != corners) return out;
+        break;
+    }
+    case kConstantScope:
+        for (size_t i = 0; i < corners; ++i) pick[i] = 0;
+        break;
+    default:
+        return out;
+    }
+    const M44d turn = world.inverse().transposed();
+    out.reserve(corners * 3);
+    for (size_t i = 0; i < corners; ++i) {
+        V3d n;
+        turn.multDirMatrix(V3d((*values)[pick[i]]), n);
+        out.push_back(static_cast<float>(n.x));
+        out.push_back(static_cast<float>(n.y));
+        out.push_back(static_cast<float>(n.z));
+    }
+    return out;
+}
+
 void emit(Reader &reader, const std::string &name, const M44d &world, P3fArraySamplePtr positions,
           Int32ArraySamplePtr face_counts, Int32ArraySamplePtr face_indices,
-          std::vector<float> uvs) {
+          std::vector<float> uvs, std::vector<float> normals) {
     if (!positions || !face_counts || !face_indices) return;
     std::vector<double> points;
     points.reserve(positions->size() * 3);
@@ -80,6 +140,10 @@ void emit(Reader &reader, const std::string &name, const M44d &world, P3fArraySa
                     std::swap(uvs[2 * (at + a)], uvs[2 * (at + b)]);
                     std::swap(uvs[2 * (at + a) + 1], uvs[2 * (at + b) + 1]);
                 }
+                if (!normals.empty()) {
+                    for (int k = 0; k < 3; ++k)
+                        std::swap(normals[3 * (at + a) + k], normals[3 * (at + b) + k]);
+                }
             }
             at += static_cast<size_t>(n);
         }
@@ -93,6 +157,7 @@ void emit(Reader &reader, const std::string &name, const M44d &world, P3fArraySa
     mesh.indices = indices.data();
     mesh.index_count = indices.size();
     mesh.uvs = uvs.empty() ? nullptr : uvs.data();
+    mesh.normals = normals.empty() ? nullptr : normals.data();
     reader.on_mesh(reader.context, &mesh);
 }
 
@@ -110,11 +175,17 @@ void walk(Reader &reader, const IObject &object, const M44d &parent) {
         IPolyMeshSchema::Sample sample;
         schema.get(sample, ISampleSelector());
         std::vector<float> uvs;
-        if (sample.getFaceIndices() && sample.getPositions())
+        std::vector<float> normals;
+        if (sample.getFaceIndices() && sample.getPositions()) {
             uvs = corner_uvs(schema.getUVsParam(), *sample.getFaceIndices(),
                              sample.getPositions()->size());
+            if (sample.getFaceCounts())
+                normals = corner_normals(schema.getNormalsParam(), *sample.getFaceCounts(),
+                                         *sample.getFaceIndices(),
+                                         sample.getPositions()->size(), world);
+        }
         emit(reader, object.getName(), world, sample.getPositions(), sample.getFaceCounts(),
-             sample.getFaceIndices(), std::move(uvs));
+             sample.getFaceIndices(), std::move(uvs), std::move(normals));
     } else if (ISubD::matches(meta)) {
         ISubD subd(object, kWrapExisting);
         ISubDSchema &schema = subd.getSchema();
@@ -124,8 +195,9 @@ void walk(Reader &reader, const IObject &object, const M44d &parent) {
         if (sample.getFaceIndices() && sample.getPositions())
             uvs = corner_uvs(schema.getUVsParam(), *sample.getFaceIndices(),
                              sample.getPositions()->size());
+        // Subdivision meshes carry no normals in Alembic: shading makes them.
         emit(reader, object.getName(), world, sample.getPositions(), sample.getFaceCounts(),
-             sample.getFaceIndices(), std::move(uvs));
+             sample.getFaceIndices(), std::move(uvs), {});
     }
     for (size_t i = 0; i < object.getNumChildren(); ++i) walk(reader, object.getChild(i), world);
 }
@@ -174,11 +246,19 @@ extern "C" int oa_write(const char *path, const OaMesh *meshes, size_t count, ch
                 for (size_t i = 0; i < mesh.index_count; ++i)
                     uvs[i] = V2f(mesh.uvs[2 * i], mesh.uvs[2 * i + 1]);
             }
+            std::vector<N3f> normals;
+            if (mesh.normals != nullptr) {
+                normals.resize(mesh.index_count);
+                for (size_t i = 0; i < mesh.index_count; ++i)
+                    normals[i] = N3f(mesh.normals[3 * i], mesh.normals[3 * i + 1],
+                                     mesh.normals[3 * i + 2]);
+            }
             size_t at = 0;
             for (int32_t n : counts) {
                 for (int32_t a = 1, b = n - 1; a < b; ++a, --b) {
                     std::swap(indices[at + a], indices[at + b]);
                     if (!uvs.empty()) std::swap(uvs[at + a], uvs[at + b]);
+                    if (!normals.empty()) std::swap(normals[at + a], normals[at + b]);
                 }
                 at += static_cast<size_t>(n);
             }
@@ -186,8 +266,11 @@ extern "C" int oa_write(const char *path, const OaMesh *meshes, size_t count, ch
             OV2fGeomParam::Sample uv_sample;
             if (!uvs.empty())
                 uv_sample = OV2fGeomParam::Sample(V2fArraySample(uvs), kFacevaryingScope);
+            ON3fGeomParam::Sample normal_sample;
+            if (!normals.empty())
+                normal_sample = ON3fGeomParam::Sample(N3fArraySample(normals), kFacevaryingScope);
             OPolyMeshSchema::Sample sample(V3fArraySample(points), Int32ArraySample(indices),
-                                           Int32ArraySample(counts), uv_sample);
+                                           Int32ArraySample(counts), uv_sample, normal_sample);
             poly.getSchema().set(sample);
         }
         return 0;

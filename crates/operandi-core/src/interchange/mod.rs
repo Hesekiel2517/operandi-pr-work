@@ -516,7 +516,8 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
         // ufbx has already converted the file to Y-up metres.
         "fbx" => scaled(fbx::read(&bytes, &stem, &mut notes)?, FileUnit::Meters),
         // The Alembic library reads the file itself; no unit, metres.
-        "abc" => scaled(abc::read(path, &stem)?, FileUnit::Meters),
+        // Its `N` normals turn with the points, as OBJ `vn` do.
+        "abc" => obj_normals(scaled(abc::read(path, &stem)?, FileUnit::Meters), &options),
         // The reader has applied the file's unit and turned it Y-up.
         "3mf" => {
             let mut materials = BTreeMap::new();
@@ -1183,7 +1184,7 @@ fn split_clean_faces(
 }
 
 /// #540 (OI-14..20): OBJ normals are always kept (there is no option);
-/// they turn with the points to the scene's up axis. Units don't stretch a
+/// Alembic `N` normals too. They turn with the points to the scene's up axis. Units don't stretch a
 /// direction, and a turn keeps each normal's length as written.
 fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
     let turn = options.file_to_scene();

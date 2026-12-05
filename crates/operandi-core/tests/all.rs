@@ -22,6 +22,8 @@
 mod a31_combined;
 #[path = "a37_combined.rs"]
 mod a37_combined;
+#[path = "abc_normals.rs"]
+mod abc_normals;
 #[cfg(operandi_specs)]
 #[path = "absolute_scaling_spec.rs"]
 mod absolute_scaling_spec;
