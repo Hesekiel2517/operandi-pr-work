@@ -152,7 +152,11 @@ command line. `tool_run` parameters are the fields of
 `operandi_core::Parameters` (Move `delta` is an offset, Rotate `delta` is
 radians, Scale `delta` is factors; Extrude uses `extent`, Bevel `inset` and
 `shift`). An unknown parameter or argument is an error rather than being
-ignored, so a recipe can't silently run with defaults.
+ignored, so a recipe can't silently run with defaults. The transform
+tools' own options go in `transform_options`: `translate`, `rotate` and
+`scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
+the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
+and `radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run CurveExtrude` extrudes the selected polygons along a path, one
 undo step, from the Curve Extrude button's Reset values (Start at Source

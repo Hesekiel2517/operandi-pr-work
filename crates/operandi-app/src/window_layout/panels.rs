@@ -508,15 +508,10 @@ impl Operandi {
             ToolPanel::Primitive => self.tool_panel::<primitive_panel::PrimitiveFields>(ui),
             ToolPanel::Live => self.tool_panel::<live_fields::LiveFields>(ui),
             ToolPanel::EdgeInsert => self.tool_panel::<edge_panel::EdgeInsertFields>(ui),
+            // TPN-01 (GitHub #545): with no tool the panel is empty but for
+            // the hint; Apply lives at the bottom of each tool's own rows.
             ToolPanel::None => {
                 ui.weak("Select a tool to edit its properties.");
-                if ui
-                    .button("Apply Last Cube")
-                    .on_hover_text("Apply retained Cube properties once without arming a tool")
-                    .clicked()
-                {
-                    self.run(Command::Apply);
-                }
             }
         }
     }

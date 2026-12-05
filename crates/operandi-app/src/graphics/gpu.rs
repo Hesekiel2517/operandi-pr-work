@@ -1064,6 +1064,8 @@ pub struct ViewportGpu {
     world_layout: wgpu::PipelineLayout,
     /// Point dots per item.
     dot_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Items whose buffers stay though no view draws them (`park`).
+    parked: std::collections::BTreeSet<u64>,
     /// Small items' fill and wire blocks (`ResidentBuffers::fill`, `edges`).
     fill_arena: Arena,
     /// Small slim fills' blocks (fill_slim.rs), drawn with `slim`.
@@ -1326,6 +1328,7 @@ impl ViewportGpu {
             world_clear_over,
             world_glass,
             dot_buffers: Default::default(),
+            parked: Default::default(),
             fill_arena: Arena::with_numbers("Operandi shared fill", FILL_STRIDE),
             slim_fill_arena: Arena::with_numbers(
                 "Operandi shared slim fill",
@@ -2046,12 +2049,18 @@ impl ViewportGpu {
     fn wire_placement<'a>(&'a self, b: &'a ResidentBuffers) -> &'a wgpu::BindGroup {
         self.shared_placement(b, Shared::Mesh)
     }
-    /// Keep only these items' buffers (the scene's visible items).
+    /// The items whose buffers stay though the drawing view doesn't show
+    /// them (gpu_scene.rs `Resident::park`), until the next call.
+    pub fn park(&mut self, parked: &std::collections::BTreeSet<u64>) {
+        self.parked.clone_from(parked);
+    }
+    /// Keep only these items' buffers (the scene's visible items), and
+    /// the parked ones' (`park`).
     pub fn retain_resident(&mut self, items: &std::collections::BTreeSet<u64>) {
         let gone: Vec<u64> = self
             .resident
             .keys()
-            .filter(|id| !items.contains(id))
+            .filter(|id| !items.contains(id) && !self.parked.contains(id))
             .copied()
             .collect();
         if gone.is_empty() && self.dot_buffers.len() + self.seam_buffers.len() == 0 {

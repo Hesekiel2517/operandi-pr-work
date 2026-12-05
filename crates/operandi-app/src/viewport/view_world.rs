@@ -126,6 +126,7 @@ impl WorldFrame<'_> {
             }
             None => &display_scene.selection,
         };
+        self.park_unshown();
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
         self.add_items(&mut draw, selection, &pass);
@@ -249,6 +250,20 @@ impl WorldFrame<'_> {
         // uniform's spare slot.
         draw.camera[23] = self.selection_preferences.xray_opacity();
         draw
+    }
+
+    /// Items this view doesn't show keep their built geometry while the
+    /// graphics memory has room (gpu_scene.rs `Resident::park`): none
+    /// while anything is a stand-in or the card is near its budget
+    /// (`MemoryWatch::pressed`), so memory goes to what is shown first.
+    fn park_unshown(&mut self) {
+        let room = self.gpu_memory.stand_ins.is_empty() && !self.gpu_memory.pressed();
+        let parked = self
+            .resident_cache
+            .park(self.display_scene.items.iter(), self.resident, room);
+        if let Some(gpu) = self.viewport_gpu.as_mut() {
+            gpu.park(parked);
+        }
     }
 
     /// Readies the caches for this frame's item walk: materials, which
