@@ -4358,11 +4358,16 @@ picks the spec leaves open, all provisional:
   the back. Built: a Move setting **Move Back Faces** (off by default) that
   also grabs points facing away inside the tip. Open: does the reference
   Move grab back faces, and should the default be on? Needs a hands-on check.
+  *Answered by spec sculpt-move-back-faces-2026-12-05 (SMB-01..04):* Move
+  always grabs every point in the tip, weighted by 3-D distance; the
+  reference has no switch, so the checkbox is gone. Other brushes unchanged
+  (SMB-Q1 open).
 - **SCQ-12 Push, Smooth and Move forms** (2026-11-27). *Answered by spec
   BEHAVIOR-SCULPT-PUSH-SMOOTH-MOVE (SPM-01..30), built as written:* Push =
   Inflate's rows with Normal Mode (Average) and no Paint Mode; Smooth =
   Sculpt Mode, Offset Amount, greyed Soft Filter; Move = Sculpt Mode, Move
-  Mode, Move Back Faces, Offset Amount, Smooth Amount, greyed Rigid UVs.
+  Mode, Offset Amount, Smooth Amount, greyed Rigid UVs (Move Back Faces
+  dropped 2026-12-05, SMB-04).
   The four list Sculpt Mode's three choices and Curve Constraint as None,
   Background 3D, Background 2D. Lock Borders / Lock Corners sit side by
   side on one row (SPM-01), a UIC-115 departure Jason approved 2026-11-28.
@@ -8430,8 +8435,22 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
   none or unreadable = pass through with a note); Curve Index kept,
   hidden, no effect; each further curve sweeps its own copy of the
-  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
-  on curves that leave a plane; provisional: carried like Align off).
+  source. The live ops always space by length. EC-Q1 and EC-Q8 answered
+  in v1.2, below.
+- **EC-xx spec v1.2 (2026-12-05), built:** EC-28 (EC-Q8) the frame is
+  carried step by step (rotation-minimising) with Align to Normal on and
+  off; the code already did this, now tested on a bent curve and a helix.
+  EC-29 new live ops start with Start at Source off, Cap Start on,
+  Invert off (older scenes keep their stored values). EC-30b the live
+  Curve Extrude op's Invert ignores the source's facing (off = inside-out
+  tube, on = out); the buttons keep CX-Q5. EC-31b Align to Normal in the
+  direct Curve/Bezier/B-Spline Extrude and Clone panels (off), after Align
+  to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
+  takes a curve selected with the polygons, else a curve in a visible,
+  unselected mesh other than the edited one; the click adds no point and
+  activation loads nothing. Provisional: with several background curves,
+  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  (keep CX-Q5's rule).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -10558,6 +10577,9 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
 - ACR-Q43 **Rotate presets that turn by weight × Angle (Twist, Swirl, Vortex, Soft Selection Rotate).** Section 6 blends positions, p + w·(T(p) − p). These presets turn each point by its weight's share of the angle instead (`angle_by_weight`), which is the answered TW-Q1 and DP-30..32: a blend would pull points toward the axis. Kept as it is; the plain Rotate tool with a falloff blends positions as the sheet says. Is the sheet's blend meant for the plain transform tools only?
 - ACR-Q44 **S-09, provisional details.** (a) The twin frame comes from the cluster's own fit, mirrored and signed the way its mirror image would be fitted (so the same on an exactly symmetric mesh); on a mesh that isn't quite symmetric it is not the neighbouring cluster's own fit. Fixed on the way: a cluster with no normal vote (a band round a limb along the mirror axis) used to get a twin frame with Z reversed, so two such bands moved the same way along Z instead of apart. (b) The handle on a cluster across the plane is the mirror image of its twin's frame, a left-handed frame: each arrow points the way its value moves that cluster, and ring drags are measured that way round (`handle_handedness`). Typed values still apply to the + side as entered (S-03). (c) A cluster lying across the plane keeps one frame fitted to all of it; its points on the other side are edited in that frame's mirror image.
 - ACR-Q45 **S-02, which elements vote, provisional.** A selected polygon with a corner strictly on the voting side counts with all its corners (so do its corners on the plane), and its normal votes; a polygon with none there doesn't count. This is the frame ACS-H-select-x-PC-scale and ACS-H-select-x-pairstraddle-scale were recorded with (principal axes of all eight points, to four places). By analogy, not recorded: a selected edge with an end on that side counts with both ends; selected points count one by one; with nothing selected the points on that side count one by one, as before. The centre still comes from the + side's points only (S-01).
+- ACR-Q46 **RBQ-2, what the handle's "main axis" is (step 7, 2026-12-05, provisional).** Rule: in a Perspective view with Automatic, a placement press makes the handle's main axis the work-plane axis that points most along the view. The sheet uses "main axis" once, in A-AUTO: the Action Axis X / Y / Z buttons "choose the main axis" of a frame that stays the World's or the work plane's. Two readings: (a) the press sets that X / Y / Z choice and the frame stays as it is; (b) the press turns the frame so its Y (the axis the work-plane frames carry their normal on) lies along that axis. *Picked (a)*, the one that fits the sheet: (b) would change what typed X / Y / Z values mean after every click, which A-AUTO's frame rule doesn't allow. Built: `Command::SetActionMainAxis`, stored with the placed centre (`Live::main_axis`, read by `Editor::main_axis`), set by the left and the right press for Automatic with Automatic axes only (None is A-NONE: no choice); the candidates are the handle frame's three axes, the greatest |axis · view direction| wins, a tie goes to the earlier of X, Y, Z; the work plane's Preferred Plane bias plays no part. It goes when the placed centre goes (Action Center changed, centre put back, tool dropped). The status line reads "Center placed; main axis Z". Open: nothing else reads the main axis yet, because the Action Axis buttons and the axis handle are still unbuilt (ACR-Q37, "Automatic's axes: the parts still open"); what the main axis does to Move, Rotate and Scale is not in the sheet. A press in a view without perspective leaves it as it is (the rule names Perspective views only).
+- ACR-Q47 **RBQ-3, the 5 mm step and snapping (step 7, 2026-12-05, provisional).** Rule: Automatic stores placed centres on a 5 mm step; Screen stays exact. Built (`PLACED_CENTRE_STEP`, `ActionContext::stored_press`): with Snapping on and a target found (a point, edge, polygon or grid snap), the snap wins and is stored exactly as found, with no 5 mm rounding; with Snapping off, or on with nothing in reach, each world coordinate goes to its nearest multiple of 5 mm, the kept depth included. Also provisional: (a) "Automatic" is read as the centre rule C-AUTO, so (none) steps too (one row of the sheet); (b) the centre dragged under Automatic (#145) moves on the step as well; (c) a centre typed or set by a script (`SetActionCenter`) is not stepped; (d) with a Linear falloff the right press's End is the exact press point while Automatic's centre is on the step, so the two can differ by up to 2.5 mm per axis (RB-08 has the centre "go there too").
+- ACR-Q48 **RBQ-1, details (step 7, 2026-12-05, provisional).** Rule: in orthographic views the placement depth is the selection centre's depth along the view direction, not the current centre's. Built (`PressView::depth_from`, `Editor::selection_centre`): the "selection centre" is where C-AUTO puts the centre before any press (the box middle of what the tool moves as it is now, the + half under Symmetry, the primary item's pivot in Item mode), for Automatic, None and Screen, left and right press, the centre drag, and the right press's Linear falloff ends. In Top, Front, Right and their opposites the coordinate square to the work plane is the depth along the view, so the rule is exact. In the free Orthographic view the work plane is not square to the view: the press still lands on the work plane and takes the coordinate square to it from the selection's centre (the sheet's hit rule with the new reference), rather than landing on the view plane through the selection's centre. Perspective views are unchanged.
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 
@@ -10935,22 +10957,27 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 ## Drag-tool parity v0.1 (spec drag-tool-parity-2026-12-04 DT-01..10, branch drag-tool-parity)
 
 - Built: DT-01 (Polygon Bevel only), DT-02, DT-04, DT-05, DT-06, DT-08. Waiting for v0.2: DT-03, DT-07, DT-09, DT-10.
-- **DT-Q6** DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
-- **DT-Q7** DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
-- **DT-Q8** DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
+- **DT-Q6** (answered by v0.3 DT-17, built 2026-12-05: Smooth Shift/Thicken drive Shift sideways only, Edge/Vertex Extrude lock, all at 0.28; Edge Extend keeps both 1:1) DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
+- **DT-Q7** (answered by v0.3 DT-18, built 2026-12-05: right = more Inset, at 0.28) DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
+- **DT-Q8** (Edge Chamfer confirmed by v0.3 DT-19) DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
 - **DT-Q9** DT-06: a middle *click* with nothing made yet still does nothing (MR-06, Jason's deviation); only a drag acts as a left drag. DT-08: Ctrl+Shift off a handle copies with Rotate, Scale and Transform too (measured with Move only). *Provisional.*
 - **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
-- **DT-Q11** DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
+- **DT-Q11** (answered by v0.3 DT-21, built 2026-12-05: no limit, negatives allowed) DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
 
 ## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
 
 - Built: DT-03 (Polygon and Edge Bevel haul 0.28 of the pointer), DT-04 vertical ignored on Edge Bevel/Chamfer right drags, DT-05 (Edge Bevel middle drag = Depth of the current step; a click still repeats), DT-07 (Bevel middle drag adds to Inset or Shift at 0.64), DT-09 (Ctrl off the handles = 1/10), DT-10 (Shift off the handles on Bevel = new step at 10×), DT-11 (Edge mode Ctrl+Shift Move = Edge Extend, Move comes back), DT-12 (Edge Bevel vertical = Mitering Offset), DT-13 (Cube right drag), DT-15 (Pen Merge, 5 px). DT-14 needed nothing. Research questions DT-Q1..Q5 stay with Research.
 - **DT-Q12** (answered, Jason 2026-12-04: keep our rule; revisit only if someone complains) DT-06's Bevel "zero step, then a driven step" isn't built: a fresh Bevel's middle drag still acts as a plain left drag, and a middle click still does nothing (MR-06).
-- **DT-Q13** DT-01's one-value lock covers Polygon Bevel and Edge Bevel only; the other two-value drags wait for DT-Q6.
-- **DT-Q14** DT-09's Ctrl slows left drags off the handles only, and not on Edge/Vertex Slide, Edge Extend or Vertex Tear (their Ctrl already means something). Right and middle hauls ignore Ctrl. DT-07's 0.64 and DT-10's 10× rest on one case each (DT-Q2). *Provisional.*
+- **DT-Q13** (answered by DT-17, see DT-Q6) DT-01's one-value lock covers Polygon Bevel and Edge Bevel only; the other two-value drags wait for DT-Q6.
+- **DT-Q14** (answered by v0.3 DT-22, built 2026-12-05: Ctrl slows right drags to 1/10 too; middle, Edge Slide and Edge Extend ignore it; Bevel middle rate stays 0.64, DT-Q2) DT-09's Ctrl slows left drags off the handles only, and not on Edge/Vertex Slide, Edge Extend or Vertex Tear (their Ctrl already means something). Right and middle hauls ignore Ctrl. DT-07's 0.64 and DT-10's 10× rest on one case each (DT-Q2). *Provisional.*
 - **DT-Q15** DT-11 is built for Move in Edge mode only; Vertex mode waits for DT-Q3. Rotate, Scale and Transform keep the plain copy.
-- **DT-Q16** DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
-- **DT-Q17** DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
+- **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
+- **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
+
+## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
+
+- Built: DT-20 (Edge-mode Ctrl+Shift with Rotate, Scale and Transform extrudes the edges, the tool comes back; answers DT-Q9's copy part, Polygon-mode copy confirmed, middle click stays MR-06) and DT-23 (Vertex-mode Ctrl+Shift Move slides the points along an edge, nothing copied; answers DT-Q15).
+- **DT-Q18** DT-20: Rotate's and Scale's plain free drags now run at the measured 30° and 132 % per 100 px (were 0.5°/px and 1 %/px; built 2026-12-05, one case each, also used by the centre handles). Turning a single edge about its own middle makes a self-crossing quad, which Edge Extend refuses (the reference keeps it); kept refused, since the shared mesh check every command relies on (normals, triangulation, save) rejects zero-normal faces. DT-23: with several points selected, all move along the last-selected point's chosen edge; when no visible edge is within 60° of the drag the end-on edge, else the first, is taken (DT-Q3). Vertex-mode Rotate/Scale keep the whole-polygon copy. *Provisional.*
 
 ## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
 
@@ -11010,3 +11037,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: LCS-01..12 (channel-set groups in file order, header name, CLNK members sorted by position, transform channels onto their owner, repeats, unresolved and unknown channels dropped, empty sets kept, current set from `currentGroups`). Whole-item members (LCS-11) are skipped and counted in the import report (LCS-Q03). Checked against all four Modo-saved fixtures.
 - **LCS-I1** A mesh's `visible` channel (fixture B) has no Operandi channel, so that member is dropped (LCS-07's rule). *Provisional* until item visibility is a channel.
 - Export (LCS-06, LCS-13, LCS-14) isn't built: the LXE export profile doesn't write groups yet.
+
+## Vertex Slide edge choice (research spec vertex-slide-edge-choice-2026-12-05 v0.2, VS-EDGE-01..18, GitHub #586, branch vertex-slide-edge-choice)
+
+- Built: VS-EDGE-11 (a blue arrow along each edge of the first-selected point, at most 3/4 of the edge on screen, in place of the one rail arrow), VS-EDGE-13 (the arrow under the pointer highlights), VS-EDGE-14 (the pressed arrow's edge for the whole drag, in Percent, by the drag's part along the arrow), VS-EDGE-15 (each new press keeps the last slide and starts another from where the points are; the arrows follow the moved point), VS-EDGE-17 (a press off the arrows doesn't slide), VS-EDGE-18 (arrows on the first-selected point only; every point slides along its own best edge, VS-EDGE-02/04, already the core's rule).
+- Built (branch vertex-slide-normal-arrow): VS-EDGE-12/16, a green arrow along the point's normal (a press on the point takes it); its drag moves the points along their normals by the dragged distance and switches Interpolation to Distance (`Parameters::vertex_slide_along_normal`, `vertex_commands::vertex_slide_along_normals`). The point's square isn't drawn pale while hovered (VS-EDGE-13's second half).
+- **VS-Q9** Several points with the normal arrow: each moves along its own normal (the reference was seen with one point). *Provisional.*
+- **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
+- **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*

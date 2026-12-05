@@ -400,6 +400,30 @@ fn perf_big_scene() {
             meshes.len()
         );
     }
+    // OPERANDI_PERF_PICK_LARGEST=polygon (or all): the largest mesh alone
+    // selected in Polygons mode, as when a user goes to edit the biggest
+    // part; `all` selects every polygon of it too.
+    if let Ok(what) = std::env::var("OPERANDI_PERF_PICK_LARGEST") {
+        let largest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .max_by_key(|i| i.mesh.faces.len())
+            .map(|i| (i.id, i.mesh.faces.len()));
+        if let Some((id, polygons)) = largest {
+            let scene = &mut a.editor.scene;
+            scene.select_item(Some(id));
+            scene.selection.mode = Mode::Polygon;
+            if what == "all" {
+                scene.selection.faces = (0..polygons as u32).collect();
+            }
+            println!(
+                "PERF {name}/pick_largest polygons={polygons} selected={}",
+                scene.selection.faces.len()
+            );
+        }
+    }
     // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
     // user hides all but one part to look at it.
     if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {

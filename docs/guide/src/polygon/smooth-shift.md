@@ -9,7 +9,9 @@
 
 1. Press **3** for Polygons and select the polygons.
 2. Click **Smooth Shift** or **Thicken** on the **Polygon** tool tab.
-3. Drag in the view, or type **Offset** and click **Apply**.
+3. Drag sideways in the view, or type **Offset** and click **Apply**.
+   Right moves the polygons out, left in, at about a quarter of the
+   pointer's distance. Dragging up or down does nothing.
 4. **Continue** starts a new stage from the result; **Clone** keeps a copy.
 5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 

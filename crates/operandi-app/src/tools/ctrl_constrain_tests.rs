@@ -679,7 +679,9 @@ fn hm06_ctrl_shift_with_no_whole_polygon_is_refused() {
     rig.a.editor.scene.selection.vertices = vec![5];
     rig.a.editor.history.undo.clear();
     rig.frame(vec![]);
-    rig.activate(Tool::Move);
+    // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
+    // instead; Scale (and Rotate) still copy whole polygons.
+    rig.activate(Tool::Scale);
     let faces = rig.a.editor.scene.active().unwrap().mesh.faces.len();
     let tip = rig.handle_tip(0);
     rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
@@ -695,7 +697,9 @@ fn hm06_ctrl_shift_in_vertex_mode_copies_fully_selected_polygons() {
     // Points of polygon 4 (5, 6, 10, 9) and one stray point.
     rig.a.editor.scene.selection.vertices = vec![0, 5, 6, 9, 10];
     rig.frame(vec![]);
-    rig.activate(Tool::Move);
+    // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
+    // instead; Scale (and Rotate) still copy whole polygons.
+    rig.activate(Tool::Scale);
     let tip = rig.handle_tip(0);
     rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
     let mesh = &rig.a.editor.scene.active().unwrap().mesh;

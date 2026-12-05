@@ -64,6 +64,9 @@ pub struct Parameters {
     /// VTO-T07 Vertex Slide Face Handle (recorded default on). Stored and
     /// shown only: no behaviour depends on it yet (VTO-Q07).
     pub vertex_slide_face_handle: bool,
+    /// Vertex Slide's normal arrow (VS-EDGE-12/16): each point moves along
+    /// its own normal by `shift` (a distance) instead of along an edge.
+    pub vertex_slide_along_normal: bool,
     /// Slide options from the tool audit (Edge and Vertex Slide).
     pub slide_extras: crate::SlideExtras,
     /// VTO-T02/T03 Use Material for Vertex Bevel and Vertex Extrude
@@ -197,6 +200,7 @@ impl Default for Parameters {
             edge_slide_distance: false,
             vertex_slide_merge: true,
             vertex_slide_face_handle: true,
+            vertex_slide_along_normal: false,
             slide_extras: Default::default(),
             vertex_use_material: false,
             vertex_material: String::new(),

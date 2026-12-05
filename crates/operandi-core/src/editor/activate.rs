@@ -86,6 +86,7 @@ impl Editor {
             // The action-centre layer: tools that work about a frame
             // capture it now.
             placed_centre: None,
+            main_axis: None,
             action_frame: if let Some(frame) = bend_frame {
                 Some(frame)
             } else if t.card().layers.action_centre == crate::tool_card::ActionCentre::Frame {
@@ -591,15 +592,9 @@ impl Editor {
                 .as_ref()
                 .filter(|p| p.tool == t)
                 .and_then(|p| p.row().actor.copier);
-            // EC-01: a curve selected with the polygons becomes Curve
-            // Extrude's path (provisional, CX-Q-FOLLOW).
-            if t == Tool::CurveExtrude
-                && let Some(curve) = crate::path_tools::from_curve::selected_curve(&self.scene)
-            {
-                let path = &mut duplicate.curve_extrude.curve;
-                // A curve with a point that isn't a number loads nothing.
-                let _ = crate::path_tools::from_curve::copy_shape(path, &curve);
-            }
+            // EC-01 / EC-33: a selected or background curve becomes the
+            // path on the first click in empty space, not on activation
+            // (`path_tools::from_curve::click_curve`, used by the view).
             Parameters {
                 duplicate: Box::new(duplicate),
                 ..params
@@ -645,7 +640,12 @@ impl Editor {
             .ok_or("Activate Bevel or Extrude first")?;
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
-        if !live.tool.card().continues && !live.tool.repeats_on_middle() {
+        // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
+        // keeps the last slide and starts another.
+        if !live.tool.card().continues
+            && !live.tool.repeats_on_middle()
+            && live.tool != Tool::VertexSlide
+        {
             return Err(format!(
                 "{} can't continue on its result",
                 live.tool.label()
@@ -697,6 +697,7 @@ impl Editor {
             Some(self.pivot_frame(&next.base, next.tool)?)
         };
         next.placed_centre = None;
+        next.main_axis = None;
         // Inside Bevel's tool session the finished bevel stays a step of the
         // tool's own (`tweak_before`); Drop records the session from its
         // start (`tweak_session_base`).

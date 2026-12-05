@@ -41,6 +41,10 @@ pub struct Live {
     /// centre, `SetActionCenter`), world space; `None` while the pivot
     /// service places it.
     pub placed_centre: Option<DVec3>,
+    /// RBQ-2: Automatic's main axis (0 X, 1 Y, 2 Z of the frame) as a
+    /// placement press in a Perspective view set it
+    /// (`SetActionMainAxis`); it goes when the placed centre goes.
+    pub main_axis: Option<u8>,
     pub preview_error: Option<String>,
     /// The pivot service's answer for this tool on `base`, kept so a drag
     /// resolves it once (`Editor::live_pivots`). Derived; not compared.

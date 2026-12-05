@@ -41,6 +41,8 @@ mod ac_rules_step4;
 mod ac_rules_step5_workplane;
 #[path = "ac_rules_step6.rs"]
 mod ac_rules_step6;
+#[path = "ac_rules_step7.rs"]
+mod ac_rules_step7;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]
@@ -182,6 +184,8 @@ mod curve_convert;
 mod curve_deformer_items;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_carry.rs"]
+mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
 mod curve_fill_uvs;
 #[path = "cylinder_quad_grid.rs"]
