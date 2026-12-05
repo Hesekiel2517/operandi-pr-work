@@ -17,6 +17,7 @@ Export writes the minimal "LXE" profile Operandi reads back.
   validates it.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
+- `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
 - `rig_import.rs`, `user_channels.rs`, `cameras_lights.rs`,
   `schematic_import.rs`: the rest of the scene.
 - `export.rs` (+ `export/tests.rs`) and `lxe.rs`: export and its read-back

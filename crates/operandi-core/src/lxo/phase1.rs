@@ -41,6 +41,9 @@ pub(super) enum Value {
 #[derive(Default)]
 pub(super) struct RawItem {
     pub(super) id: u32,
+    /// Its place among the file's ITEM chunks (channel sets keep file
+    /// order, LCS-02).
+    pub(super) order: usize,
     pub(super) kind: String,
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
@@ -83,6 +86,9 @@ pub(super) struct ChannelLink {
     pub(super) from_channel: String,
     pub(super) to: u32,
     pub(super) to_channel: String,
+    /// The first order index when the record has one: a channel set
+    /// member's position in its set (LCS-05).
+    pub(super) order: Option<u32>,
 }
 
 /// Everything besides geometry that the animation and rig import read.
@@ -237,6 +243,7 @@ fn read_item(
                 let (from_channel, b) = s.text(c)?;
                 let to = s.u32()?;
                 let (to_channel, d) = s.text(c)?;
+                let order = if s.done() { None } else { s.u32().ok() };
                 extras.not_utf8 += usize::from(a || b || d);
                 extras.clinks.push(ChannelLink {
                     graph,
@@ -244,6 +251,7 @@ fn read_item(
                     from_channel,
                     to,
                     to_channel,
+                    order,
                 });
             }
             b"CHAN" => {
@@ -376,7 +384,8 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 if items.len() >= 4 * crate::MAX_SCENE_ITEMS {
                     return Err(r.error("resource_limit", "Item count"));
                 }
-                let item = read_item(&mut r, &names, &mut extras, &mut skipped_records, c)?;
+                let mut item = read_item(&mut r, &names, &mut extras, &mut skipped_records, c)?;
+                item.order = items.len();
                 let id = item.id;
                 if items.insert(id, item).is_some() {
                     return Err(
