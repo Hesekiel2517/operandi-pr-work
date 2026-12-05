@@ -535,6 +535,8 @@ mod mesh_paint_spec;
 mod mesh_size_limit;
 #[path = "mesh_stack_boolean_merge.rs"]
 mod mesh_stack_boolean_merge;
+#[path = "mesh_stack_group_scripts.rs"]
+mod mesh_stack_group_scripts;
 #[path = "mesh_stack_links.rs"]
 mod mesh_stack_links;
 #[path = "mesh_stack_selops.rs"]
