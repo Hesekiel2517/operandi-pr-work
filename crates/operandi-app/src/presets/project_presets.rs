@@ -80,7 +80,7 @@ impl Operandi {
                 }
                 Preset::InputMap => {
                     // The global map: a layout's own keys go with its layout file.
-                    input::keymap_json(&self.global_keys).map_err(std::io::Error::other)?
+                    input::keymap_json(&path, &self.global_keys).map_err(std::io::Error::other)?
                 }
             };
             let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
@@ -126,7 +126,7 @@ impl Operandi {
                 } else {
                     let own = self.environment.paths().input_map();
                     let temp = own.with_extension(format!("json.tmp-{}", std::process::id()));
-                    input::keymap_json(&keys)
+                    input::keymap_json(&own, &keys)
                         .and_then(|b| {
                             resource_write::write_bytes(&own, &temp, &b).map_err(|e| e.to_string())
                         })
