@@ -145,6 +145,7 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
   let w = placed(built);
   out.position = project(w);
   out.world = w;
+  out.rel = eye_relative(w);
   out.local = (place.local * vec4<f32>(built, 1.0)).xyz;
   if (place.sel.x > 0.5) { out.color = mix(out.color, place.sel_fill, place.sel.w); out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
   return out;
