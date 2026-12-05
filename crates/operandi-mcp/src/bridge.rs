@@ -2120,124 +2120,7 @@ fn tool_run_with(
         slide_options(tool, &mut p, slide)?;
     }
     for (key, value) in params {
-        match key.as_str() {
-            "slide" => {}
-            "slice" if !crate::slices::keys(tool).is_empty() => {}
-            "position" => p.position = vec3(value)?,
-            "size" => p.size = vec3(value)?,
-            "extent" => p.extent = vec3(value)?,
-            // The bridge takes radians; Rotate keeps degrees.
-            "delta" if tool == Tool::Rotate => p.delta = degrees(vec3(value)?),
-            "delta" => p.delta = vec3(value)?,
-            "rotation_delta" => p.rotation_delta = degrees(vec3(value)?),
-            "scale_delta" => p.scale_delta = vec3(value)?,
-            "inset" => p.inset = num(value)?,
-            "step" if tool == Tool::Quantize => p.quantize.step = vec3(value)?,
-            "shift" => p.shift = num(value)?,
-            "round_level" => p.vertex_round_level = as_u32(value)?,
-            "group_polygons" => p.group_polygons = boolean(value)?,
-            "make_uvs" => p.make_uvs = boolean(value)?,
-            "segments" => {
-                let s = value
-                    .as_array()
-                    .filter(|a| a.len() == 3)
-                    .ok_or("segments is [x, y, z]")?;
-                p.segments = [as_u32(&s[0])?, as_u32(&s[1])?, as_u32(&s[2])?];
-            }
-            "radius" | "sides" | "radial_segments" => {
-                let r = p.radial.as_mut().ok_or(format!("{id} has no {key}"))?;
-                match key.as_str() {
-                    "radius" => r.radius = vec3(value)?,
-                    "sides" => r.sides = as_u32(value)?,
-                    _ => r.segments = as_u32(value)?,
-                }
-            }
-            "chamfer" => {
-                for (k, v) in value.as_object().ok_or("chamfer is an object")? {
-                    match k.as_str() {
-                        "offset" => p.chamfer.offset = num(v)?,
-                        "segments" => p.chamfer.segments = as_u32(v)?,
-                        // 0-1 here; the tool keeps percent.
-                        "depth" => p.chamfer.depth = num(v)? * 100.,
-                        _ => return Err(format!("Unknown chamfer parameter {k}")),
-                    }
-                }
-            }
-            "smooth_shift" => {
-                for (k, v) in value.as_object().ok_or("smooth_shift is an object")? {
-                    match k.as_str() {
-                        "offset" => p.smooth_shift.offset = num(v)?,
-                        "scale" => p.smooth_shift.scale = num(v)?,
-                        // Radians here; the tool keeps degrees.
-                        "angle" => p.smooth_shift.angle = num(v)?.to_degrees(),
-                        "thicken" => p.smooth_shift.thicken = boolean(v)?,
-                        "sharp" => p.smooth_shift.sharp = boolean(v)?,
-                        "angle_weight" => p.smooth_shift.angle_weight = boolean(v)?,
-                        "both_sides" => p.smooth_shift.both_sides = boolean(v)?,
-                        _ => return Err(format!("Unknown smooth_shift parameter {k}")),
-                    }
-                }
-            }
-            "tweak" => {
-                let m = value.as_object().filter(|m| m.len() == 1).ok_or(
-                    "tweak is one of {\"vertex\": n}, {\"edge\": [a, b]} or {\"polygon\": n}",
-                )?;
-                let (kind, v) = m.iter().next().expect("one entry");
-                let element = match kind.as_str() {
-                    "vertex" => operandi_core::TweakElement::Vertex(as_u32(v)?),
-                    "polygon" => operandi_core::TweakElement::Polygon(as_u32(v)?),
-                    "edge" => {
-                        let ends = v
-                            .as_array()
-                            .filter(|a| a.len() == 2)
-                            .ok_or("tweak edge is [a, b]")?;
-                        operandi_core::TweakElement::Edge(as_u32(&ends[0])?, as_u32(&ends[1])?)
-                    }
-                    _ => return Err(format!("Unknown tweak element {kind}")),
-                };
-                p.tweak = Some(operandi_core::TweakGrab {
-                    item: e.scene.selection.item.ok_or("No active item")?,
-                    element,
-                });
-            }
-            "tweak_options" => {
-                let o = &mut p.tweak_options;
-                for (k, v) in value.as_object().ok_or("tweak_options is an object")? {
-                    let text = || v.as_str().ok_or(format!("tweak_options.{k} is a name"));
-                    match k.as_str() {
-                        "range" => o.range = num(v)?,
-                        "mode" => {
-                            let name = text()?;
-                            o.mode = operandi_core::TweakMode::ALL
-                                .into_iter()
-                                .find(|m| m.label().eq_ignore_ascii_case(name))
-                                .ok_or(format!("Unknown Tweak mode {name}"))?;
-                        }
-                        "connect" => {
-                            let name = text()?;
-                            o.connect = operandi_core::TweakConnect::ALL
-                                .into_iter()
-                                .find(|c| c.label().eq_ignore_ascii_case(name))
-                                .ok_or(format!("Unknown Connected Elements {name}"))?;
-                        }
-                        "shape" => {
-                            let name = text()?;
-                            o.shape = [
-                                operandi_core::FalloffShape::Linear,
-                                operandi_core::FalloffShape::EaseIn,
-                                operandi_core::FalloffShape::EaseOut,
-                                operandi_core::FalloffShape::Smooth,
-                            ]
-                            .into_iter()
-                            .find(|s| s.label().eq_ignore_ascii_case(name))
-                            .ok_or(format!("Unknown Tweak shape {name}"))?;
-                        }
-                        _ => return Err(format!("Unknown tweak_options parameter {k}")),
-                    }
-                }
-            }
-            _ => return Err(format!("Unknown parameter {key}")),
-        }
+        apply_tool_param(e, tool, id, &mut p, key, value)?;
     }
     // Bevel and Extrude at zero distance build their (flat) polygons only
     // when applied, as the panel's Apply button does (PB-O-B6, PE-O-01): a
@@ -2276,6 +2159,144 @@ fn tool_run_with(
         e.dispatch(Command::Apply)?;
     }
     e.dispatch(Command::Drop)
+}
+
+/// One `tool_run` parameter onto the tool's live values `p` (split out of
+/// `tool_run_with`, no change in behaviour).
+fn apply_tool_param(
+    e: &Editor,
+    tool: Tool,
+    id: &str,
+    p: &mut operandi_core::Parameters,
+    key: &str,
+    value: &Value,
+) -> Result<()> {
+    match key {
+        "slide" => {}
+        "slice" if !crate::slices::keys(tool).is_empty() => {}
+        "position" => p.position = vec3(value)?,
+        "size" => p.size = vec3(value)?,
+        "extent" => p.extent = vec3(value)?,
+        // The bridge takes radians; Rotate keeps degrees.
+        "delta" if tool == Tool::Rotate => p.delta = degrees(vec3(value)?),
+        "delta" => p.delta = vec3(value)?,
+        "rotation_delta" => p.rotation_delta = degrees(vec3(value)?),
+        "scale_delta" => p.scale_delta = vec3(value)?,
+        "inset" => p.inset = num(value)?,
+        "step" if tool == Tool::Quantize => p.quantize.step = vec3(value)?,
+        "shift" => p.shift = num(value)?,
+        "round_level" => p.vertex_round_level = as_u32(value)?,
+        "group_polygons" => p.group_polygons = boolean(value)?,
+        "make_uvs" => p.make_uvs = boolean(value)?,
+        "segments" => {
+            let s = value
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .ok_or("segments is [x, y, z]")?;
+            p.segments = [as_u32(&s[0])?, as_u32(&s[1])?, as_u32(&s[2])?];
+        }
+        "radius" | "sides" | "radial_segments" => {
+            let r = p.radial.as_mut().ok_or(format!("{id} has no {key}"))?;
+            match key {
+                "radius" => r.radius = vec3(value)?,
+                "sides" => r.sides = as_u32(value)?,
+                _ => r.segments = as_u32(value)?,
+            }
+        }
+        "chamfer" => {
+            for (k, v) in value.as_object().ok_or("chamfer is an object")? {
+                match k.as_str() {
+                    "offset" => p.chamfer.offset = num(v)?,
+                    "segments" => p.chamfer.segments = as_u32(v)?,
+                    // 0-1 here; the tool keeps percent.
+                    "depth" => p.chamfer.depth = num(v)? * 100.,
+                    _ => return Err(format!("Unknown chamfer parameter {k}")),
+                }
+            }
+        }
+        "smooth_shift" => {
+            for (k, v) in value.as_object().ok_or("smooth_shift is an object")? {
+                match k.as_str() {
+                    "offset" => p.smooth_shift.offset = num(v)?,
+                    "scale" => p.smooth_shift.scale = num(v)?,
+                    // Radians here; the tool keeps degrees.
+                    "angle" => p.smooth_shift.angle = num(v)?.to_degrees(),
+                    "thicken" => p.smooth_shift.thicken = boolean(v)?,
+                    "sharp" => p.smooth_shift.sharp = boolean(v)?,
+                    "angle_weight" => p.smooth_shift.angle_weight = boolean(v)?,
+                    "both_sides" => p.smooth_shift.both_sides = boolean(v)?,
+                    _ => return Err(format!("Unknown smooth_shift parameter {k}")),
+                }
+            }
+        }
+        "tweak" => p.tweak = Some(tweak_grab(e, value)?),
+        "tweak_options" => tweak_options(&mut p.tweak_options, value)?,
+        _ => return Err(format!("Unknown parameter {key}")),
+    }
+    Ok(())
+}
+
+/// `tool_run`'s `tweak` parameter: the element Element Move grabs.
+fn tweak_grab(e: &Editor, value: &Value) -> Result<operandi_core::TweakGrab> {
+    let m = value
+        .as_object()
+        .filter(|m| m.len() == 1)
+        .ok_or("tweak is one of {\"vertex\": n}, {\"edge\": [a, b]} or {\"polygon\": n}")?;
+    let (kind, v) = m.iter().next().expect("one entry");
+    let element = match kind.as_str() {
+        "vertex" => operandi_core::TweakElement::Vertex(as_u32(v)?),
+        "polygon" => operandi_core::TweakElement::Polygon(as_u32(v)?),
+        "edge" => {
+            let ends = v
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or("tweak edge is [a, b]")?;
+            operandi_core::TweakElement::Edge(as_u32(&ends[0])?, as_u32(&ends[1])?)
+        }
+        _ => return Err(format!("Unknown tweak element {kind}")),
+    };
+    Ok(operandi_core::TweakGrab {
+        item: e.scene.selection.item.ok_or("No active item")?,
+        element,
+    })
+}
+
+/// `tool_run`'s `tweak_options` parameter onto `o`.
+fn tweak_options(o: &mut operandi_core::TweakOptions, value: &Value) -> Result<()> {
+    for (k, v) in value.as_object().ok_or("tweak_options is an object")? {
+        let text = || v.as_str().ok_or(format!("tweak_options.{k} is a name"));
+        match k.as_str() {
+            "range" => o.range = num(v)?,
+            "mode" => {
+                let name = text()?;
+                o.mode = operandi_core::TweakMode::ALL
+                    .into_iter()
+                    .find(|m| m.label().eq_ignore_ascii_case(name))
+                    .ok_or(format!("Unknown Tweak mode {name}"))?;
+            }
+            "connect" => {
+                let name = text()?;
+                o.connect = operandi_core::TweakConnect::ALL
+                    .into_iter()
+                    .find(|c| c.label().eq_ignore_ascii_case(name))
+                    .ok_or(format!("Unknown Connected Elements {name}"))?;
+            }
+            "shape" => {
+                let name = text()?;
+                o.shape = [
+                    operandi_core::FalloffShape::Linear,
+                    operandi_core::FalloffShape::EaseIn,
+                    operandi_core::FalloffShape::EaseOut,
+                    operandi_core::FalloffShape::Smooth,
+                ]
+                .into_iter()
+                .find(|s| s.label().eq_ignore_ascii_case(name))
+                .ok_or(format!("Unknown Tweak shape {name}"))?;
+            }
+            _ => return Err(format!("Unknown tweak_options parameter {k}")),
+        }
+    }
+    Ok(())
 }
 
 /// Radians from the bridge to the degrees the tools keep.

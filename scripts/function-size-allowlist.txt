@@ -264,7 +264,6 @@
 587 crates/operandi-icon-studio/src/studio.rs slug
 179 crates/operandi-mcp/src/bridge.rs call
 375 crates/operandi-mcp/src/bridge.rs tool_definitions
-209 crates/operandi-mcp/src/bridge.rs tool_run_with
 187 crates/operandi-mcp/src/primitives.rs primitive_add
 235 crates/operandi-python/src/embed.rs item_put_of
 168 crates/operandi-usd/src/curves.rs curves_prims
