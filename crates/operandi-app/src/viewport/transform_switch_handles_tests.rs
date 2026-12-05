@@ -1,6 +1,7 @@
 //! TX-03: the Transform tool hides the handles of a part that's switched
-//! off (Translate: arrows, plane circles and the free square; Rotate: the
-//! rings; Scale: the scale boxes), and a hidden handle can't be pressed.
+//! off (Translate: arrows and plane circles; Rotate: the rings; Scale: the
+//! scale boxes), and a hidden handle can't be pressed. Translate off keeps
+//! the centre, which still moves (research 9791660).
 use super::plane_handles::PLANE_HANDLE_BASE;
 use super::*;
 use crate::camera::View;
@@ -57,7 +58,7 @@ fn every_part_on_shows_every_handle() {
 }
 
 #[test]
-fn translate_off_hides_arrows_circles_and_the_free_square() {
+fn translate_off_hides_arrows_and_circles_but_keeps_the_centre() {
     let mut a = transforming();
     let r = a.viewport_rect;
     let circle = a
@@ -65,9 +66,11 @@ fn translate_off_hides_arrows_circles_and_the_free_square() {
         .expect("XY circle");
     switch(&mut a, |p| p.translate = false);
     let shown = ids(&a);
-    for id in [0, 1, 2, FREE_HANDLE] {
+    for id in [0, 1, 2] {
         assert!(!shown.contains(&id), "handle {id} still shown");
     }
+    // The centre stays (a pale disc): a drag there still moves (TX-Q6).
+    assert!(shown.contains(&FREE_HANDLE));
     assert!(shown.iter().all(|&id| !is_plane_handle(id)), "{shown:?}");
     assert!((3..9).all(|id| shown.contains(&id)), "{shown:?}");
     // The circle's spot no longer takes a press.
@@ -111,4 +114,19 @@ fn other_tools_keep_their_handles_whatever_the_switches_say() {
     a.run(Command::Activate(Tool::Move));
     switch(&mut a, |p| p.translate = false);
     assert!((0..3).all(|id| ids(&a).contains(&id)));
+}
+
+#[test]
+fn a_drag_away_from_the_handles_still_moves_with_translate_off() {
+    // TX-Q6 (research 9791660): Haul stays Translate, so an off-handle
+    // drag moves the selection even with Translate switched off.
+    let mut a = transforming();
+    let r = a.viewport_rect;
+    switch(&mut a, |p| p.translate = false);
+    let base = a.editor.session.live.as_ref().unwrap().params.clone();
+    let start = r.center() + vec2(200., 150.);
+    a.update_free_handle(base, start, start + vec2(60., 0.), Tool::Transform, r);
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert_ne!(live.params.delta, DVec3::ZERO, "{}", a.status);
+    assert!(!live.params.transform_parts.translate);
 }

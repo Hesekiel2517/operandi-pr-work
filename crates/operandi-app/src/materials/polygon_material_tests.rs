@@ -439,7 +439,7 @@ fn active_pen_blocks_material_preflight_without_consuming_draft() {
     click_button(&mut a, &ctx, "Set Material...");
     assert!(a.set_material.is_none());
     assert!(a.editor == before);
-    assert!(a.status.contains("Pen"));
+    assert!(a.status.contains("Pen"), "{}", a.status);
 }
 
 #[test]
