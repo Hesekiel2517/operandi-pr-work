@@ -591,15 +591,9 @@ impl Editor {
                 .as_ref()
                 .filter(|p| p.tool == t)
                 .and_then(|p| p.row().actor.copier);
-            // EC-01: a curve selected with the polygons becomes Curve
-            // Extrude's path (provisional, CX-Q-FOLLOW).
-            if t == Tool::CurveExtrude
-                && let Some(curve) = crate::path_tools::from_curve::selected_curve(&self.scene)
-            {
-                let path = &mut duplicate.curve_extrude.curve;
-                // A curve with a point that isn't a number loads nothing.
-                let _ = crate::path_tools::from_curve::copy_shape(path, &curve);
-            }
+            // EC-01 / EC-33: a selected or background curve becomes the
+            // path on the first click in empty space, not on activation
+            // (`path_tools::from_curve::click_curve`, used by the view).
             Parameters {
                 duplicate: Box::new(duplicate),
                 ..params

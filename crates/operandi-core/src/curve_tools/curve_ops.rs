@@ -325,7 +325,7 @@ fn whole_path_end() -> f64 {
     PathStretch::default().end
 }
 impl PathOp {
-    fn defaults(sweep: bool, kind: PathKind) -> Self {
+    fn defaults(kind: PathKind) -> Self {
         let t = PathTool::default();
         Self {
             kind: PathKind::ALL.iter().position(|&k| k == kind).unwrap_or(0) as u32,
@@ -335,13 +335,15 @@ impl PathOp {
             auto: t.steps.automatic,
             smooth: t.steps.smoothing_angle.to_radians(),
             align: t.steps.align_to_path,
-            // The extrude buttons' values (CX-01).
-            local: sweep,
+            // The live ops' own starting values (EC table, answered
+            // 2026-12-05): Start at Source off, Cap Start on, Invert off,
+            // unlike the extrude buttons (CX-01).
+            local: false,
             by_length: false,
             bank: 0.,
             twist: 0.,
-            flip: sweep,
-            cap0: !sweep,
+            flip: false,
+            cap0: true,
             cap1: true,
             replace: false,
             merge: false,
@@ -385,6 +387,9 @@ impl PathOp {
         t.sweep.cap_start = self.cap0;
         t.sweep.cap_end = self.cap1;
         t.sweep.size = self.size;
+        // The live op's Invert doesn't depend on the source's facing
+        // (EC-30b).
+        t.sweep.facing_free = true;
         t.clone.copies.replace_source = self.replace;
         t.clone.copies.flip = self.flip;
         t.clone.copies.merge = self.merge;
@@ -453,7 +458,7 @@ impl PathOp {
 pub struct CurveExtrudeOp(pub PathOp);
 impl Default for CurveExtrudeOp {
     fn default() -> Self {
-        Self(PathOp::defaults(true, PathKind::Curve))
+        Self(PathOp::defaults(PathKind::Curve))
     }
 }
 impl TypedOp for CurveExtrudeOp {
@@ -530,7 +535,7 @@ fn source_copy(mesh: &Mesh, faces: &[u32]) -> Result<(Mesh, Vec<u32>)> {
 pub struct CurveCloneOp(pub PathOp);
 impl Default for CurveCloneOp {
     fn default() -> Self {
-        Self(PathOp::defaults(false, PathKind::Curve))
+        Self(PathOp::defaults(PathKind::Curve))
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -538,7 +543,7 @@ impl Default for CurveCloneOp {
 pub struct PenCloneOp(pub PathOp);
 impl Default for PenCloneOp {
     fn default() -> Self {
-        Self(PathOp::defaults(false, PathKind::Pen))
+        Self(PathOp::defaults(PathKind::Pen))
     }
 }
 fn clone_run(op: &PathOp, ctx: &OpContext, pen: bool) -> Result<Mesh> {

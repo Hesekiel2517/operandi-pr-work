@@ -8430,8 +8430,22 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
   none or unreadable = pass through with a note); Curve Index kept,
   hidden, no effect; each further curve sweeps its own copy of the
-  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
-  on curves that leave a plane; provisional: carried like Align off).
+  source. The live ops always space by length. EC-Q1 and EC-Q8 answered
+  in v1.2, below.
+- **EC-xx spec v1.2 (2026-12-05), built:** EC-28 (EC-Q8) the frame is
+  carried step by step (rotation-minimising) with Align to Normal on and
+  off; the code already did this, now tested on a bent curve and a helix.
+  EC-29 new live ops start with Start at Source off, Cap Start on,
+  Invert off (older scenes keep their stored values). EC-30b the live
+  Curve Extrude op's Invert ignores the source's facing (off = inside-out
+  tube, on = out); the buttons keep CX-Q5. EC-31b Align to Normal in the
+  direct Curve/Bezier/B-Spline Extrude and Clone panels (off), after Align
+  to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
+  takes a curve selected with the polygons, else a curve in a visible,
+  unselected mesh other than the edited one; the click adds no point and
+  activation loads nothing. Provisional: with several background curves,
+  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  (keep CX-Q5's rule).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
