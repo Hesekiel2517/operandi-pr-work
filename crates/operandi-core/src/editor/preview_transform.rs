@@ -17,8 +17,9 @@ impl Editor {
         p: &mut Parameters,
     ) -> Result<()> {
         let item_mode = scene.selection.mode == Mode::Item;
-        // TX-03: a switched-off part of the Transform tool refuses values.
-        p.transform_parts.check(live.tool, p)?;
+        // TX-03: a switched-off Rotate or Scale refuses values; a move with
+        // Translate off is an off-handle haul and goes through (TX-Q6).
+        p.transform_parts.check_preview(live.tool, p)?;
         // TX-04: on meshes, Negative Scale off clamps a factor at 0 (the
         // field then reads back 0 %); on, the points mirror.
         if !item_mode {

@@ -191,9 +191,9 @@ fn obj_pieces_read_random_files_the_same() {
     };
     for _ in 0..60 {
         let mut text = String::new();
-        let (mut points, mut uvs) = (0u64, 0u64);
+        let (mut points, mut uvs, mut normals) = (0u64, 0u64, 0u64);
         for _ in 0..(20 + next(60)) {
-            match next(12) {
+            match next(13) {
                 0..=3 => {
                     points += 1;
                     text += &format!("v {} {} {}\n", next(9), next(9), next(9));
@@ -202,6 +202,10 @@ fn obj_pieces_read_random_files_the_same() {
                     uvs += 1;
                     text += &format!("vt 0.{} 0.{}\n", next(9), next(9));
                 }
+                11 => {
+                    normals += 1;
+                    text += &format!("vn 0.{} 1 0.{}\n", next(9), next(9));
+                }
                 5..=7 if points >= 3 => {
                     let corner = |next: &mut dyn FnMut(u64) -> u64| {
                         let p = if next(4) == 0 {
@@ -209,10 +213,17 @@ fn obj_pieces_read_random_files_the_same() {
                         } else {
                             format!("{}", 1 + next(points))
                         };
-                        if uvs > 0 && next(2) == 0 {
-                            format!("{p}/{}", 1 + next(uvs))
+                        let uv = if uvs > 0 && next(2) == 0 {
+                            format!("{}", 1 + next(uvs))
                         } else {
+                            String::new()
+                        };
+                        if normals > 0 && next(2) == 0 {
+                            format!("{p}/{uv}/{}", 1 + next(normals))
+                        } else if uv.is_empty() {
                             p
+                        } else {
+                            format!("{p}/{uv}")
                         }
                     };
                     let n = 3 + next(3);
@@ -255,7 +266,7 @@ fn obj_import_probe() {
 }
 
 // The reader `obj_read.rs` replaced, the reference above (unchanged but
-// for OI-10's grouping rule).
+// for OI-10's grouping rule and #540's normals).
 
 fn read_line_by_line(
     bytes: &[u8],
@@ -271,6 +282,7 @@ fn read_line_by_line(
     let split_on_groups = groups_as_meshes;
     let mut positions: Vec<DVec3> = Vec::new();
     let mut texcoords: Vec<DVec2> = Vec::new();
+    let mut normals: Vec<DVec3> = Vec::new();
     let mut meshes: Vec<RawMesh> = Vec::new();
     let mut current = RawMesh {
         name: stem.into(),
@@ -296,6 +308,7 @@ fn read_line_by_line(
                     .map_err(at)?;
                 texcoords.push(DVec2::new(u, v));
             }
+            "vn" => normals.push(parse_vec3(&mut words).map_err(at)?),
             "f" | "fo" => {
                 let mut face = RawFace {
                     material: material.clone(),
@@ -304,6 +317,7 @@ fn read_line_by_line(
                 };
                 let mut uv = Vec::new();
                 let mut all_uv = true;
+                let mut normal = Vec::new();
                 for corner in words {
                     let mut parts = corner.split('/');
                     let p = resolve(parts.next(), positions.len()).map_err(at)?;
@@ -313,6 +327,13 @@ fn read_line_by_line(
                         }
                         _ => None,
                     };
+                    let n = match parts.next() {
+                        Some(s) if !s.is_empty() => {
+                            Some(resolve(Some(s), normals.len()).map_err(at)?)
+                        }
+                        _ => None,
+                    };
+                    normal.push(n.map(|n| normals[n]));
                     // File-wide index for now; `localize` renumbers per item.
                     face.vertices.push(p as u32);
                     match t {
@@ -324,6 +345,9 @@ fn read_line_by_line(
                     face.uv = Some(uv);
                 }
                 current.faces.push(face);
+                current
+                    .face_normals
+                    .push(normal.iter().any(Option::is_some).then_some(normal));
             }
             "o" | "g" => {
                 if keyword == "o" || split_on_groups {
@@ -342,7 +366,7 @@ fn read_line_by_line(
             "usemtl" => material = line["usemtl".len()..].trim().to_owned(),
             "s" => smooth = !matches!(words.next(), Some("off") | Some("0") | None),
             "l" | "p" => lines_skipped += 1,
-            // Normals, materials libraries, curves and unknown statements
+            // Materials libraries, curves and unknown statements
             // carry nothing Operandi stores.
             _ => {}
         }
@@ -352,6 +376,12 @@ fn read_line_by_line(
     }
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
+    }
+    // Per-polygon normals are kept only when the file has `vn` lines.
+    if normals.is_empty() {
+        for m in &mut meshes {
+            m.face_normals.clear();
+        }
     }
     Ok(meshes)
 }
