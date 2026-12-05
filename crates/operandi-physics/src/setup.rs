@@ -266,12 +266,14 @@ impl SimSetup {
         hash_json(&self.clone().normalized())
     }
 
-    /// The fingerprint without the kinematic tracks. When only tracks change,
-    /// frames before the change stay valid; any other change makes the
-    /// whole range stale.
+    /// The fingerprint of what shapes the motion from the first frame on:
+    /// everything but the kinematic tracks and the last frame. When only
+    /// those change, frames before the change stay valid; any other change
+    /// makes the whole range stale.
     pub fn static_hash(&self) -> u64 {
         let mut setup = self.clone().normalized();
         setup.kinematic_tracks.clear();
+        setup.settings.frame_end = setup.settings.frame_start;
         hash_json(&setup)
     }
 

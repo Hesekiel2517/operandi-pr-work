@@ -1448,3 +1448,39 @@ Holub; Copyright (c) 2026 Leonard Billeke (the 2026 update the two ported
 files belong to). MIT, confirmed by Dmytro Holub on 2026-11-30. The MIT text is in `LICENSES/MIT-h3d_propagate_tools.txt`;
 the notice is at the top of the file and in `NOTICE`. Thank you, Dmytro.
 No new crate.
+
+## Physics stage 0 (2026-12-05, `crates/operandi-physics`)
+
+Leo's physics crate, from Jason's physics handoff spec (answers 3 and 4).
+Nothing in Operandi links it yet; the app takes it behind a `physics`
+feature after the feature freeze.
+
+- **rapier3d 0.36.1** (Apache-2.0, `LICENSES/Apache-2.0.txt`): the rigid-body
+  solver through stage 1, with `enhanced-determinism` (same result on every
+  machine) and `serde-serialize` (checkpoints hold its whole state).
+- **parry3d 0.31.1** (Apache-2.0): Rapier's collision library; used directly
+  from stage 1 (convex hulls and decomposition).
+- **postcard 1.2.0** (MIT OR Apache-2.0): the binary form of a solver
+  checkpoint.
+- **zstd 0.13.6**, zstd-safe 7.4.2 (BSD-3-Clause), zstd-sys 2.2.0+zstd.1.6.0
+  (BSD-3-Clause AND BSD-2-Clause; builds the zstd C library with `cc`,
+  already in the tree): `.opsim` chunk compression.
+- Pulled in by Rapier and Parry: approx 0.5.1, nalgebra 0.35.0,
+  nalgebra-macros 0.3.0, simba 0.10.2 (Apache-2.0); glam 0.31.1 and 0.33.12,
+  glamx 0.3.1, matrixmultiply 0.3.11, rawpointer 0.2.1, num-bigint 0.4.8,
+  num-derive 0.5.1, num-integer 0.1.47, num-rational 0.4.2, typenum 1.20.1,
+  downcast-rs 2.0.2, ena 0.14.4, rstar 0.13.1, serde_arrays 0.2.0,
+  profiling-procmacros 1.0.18 (MIT OR Apache-2.0); wide 1.7.1, safe_arch
+  1.2.0 (Zlib OR Apache-2.0 OR MIT). By postcard: cobs 0.3.0,
+  embedded-io 0.4.0 and 0.6.1, heapless 0.8.0, hash32 0.3.1 (MIT OR
+  Apache-2.0).
+
+**aisPhysics 0.23.9** (a Modo kit in Python; Copyright (c) 2026 the
+aisPhysics authors; MIT, text in `LICENSES/MIT-aisPhysics.txt`, named in
+`NOTICE` and at the top of each ported file). Ported: the frame stepper with
+checkpoints and the stop that leaves a resume point (`live.py`, FrameStepper
+and LiveSession.stop) into `simulation.rs`, and the result cache with
+nearest-checkpoint lookup (`cache.py`, SimCache) into `cache.rs`. Not
+ported: its pybullet solver, its Modo glue (`lx`, `lxifc`, `lxserv/`), its
+Modo channel names and `psample.py`. The cache file format is new
+(`.opsim`, docs/FILE_FORMATS.md), not the kit's JSON.

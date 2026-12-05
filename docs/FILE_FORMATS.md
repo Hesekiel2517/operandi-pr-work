@@ -260,6 +260,37 @@ subsurface, sheen, transmission. Not yet: shared
 meshes as instances (stage 4), import (stages 5–6), Windows/Linux and
 release builds (stage 7). Subdivision levels aren't written (USD has none).
 
+## Simulation cache (.opsim, physics stage 0, 2026-12-05)
+
+Written by `crates/operandi-physics/src/opsim.rs` beside the scene: every
+simulated frame and the solver checkpoints of every solver of the scene,
+no undo. Provisional: nothing in the app writes it yet (core's file handling
+comes after the feature freeze). Little-endian throughout.
+
+- **Header**: magic `OPSIM\r\n\x1a` (8 bytes), version `u32` (1), number
+  of solver blocks `u32`.
+- **Solver block**: key `u64` (core's key for the Dynamics Solver item),
+  setup hash `u64` (`SimSetup::setup_hash`; another hash means every frame
+  is stale), solver name (`u16` length + UTF-8, e.g. `rapier`), first and
+  last frame `i32`, frame rate numerator and denominator `u32`, number of
+  chunks `u32`, then the chunks.
+- **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero
+  bytes, stored length `u64`, raw length `u64`, payload. Readers skip tags
+  they don't know: later domains (points, meshes, volumes) add their own.
+- `FRMS` (one per block): frame count `u32`; per frame: frame `i32`,
+  flags `u8` (1 = stale), body count `u32`, per body id `u64`, position
+  3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
+  3×`f32` each, flags `u8` (1 = asleep); contact count `u32`, per contact
+  two body ids `u64`, point 3×`f32`, normal 3×`f32`, impulse `f32`.
+- `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
+  (for Rapier: its whole world in postcard form; read back only by the same
+  solver with the same setup).
+
+A save writes a temporary file and renames it over the old one, and says
+when the file passes 2 GB. Size: 61 bytes per body and frame before
+compression (1000 bodies × 250 frames ≈ 15 MB, resting bodies shrink a lot),
+plus about 2.3 kB per body for each checkpoint (400 cubes: 0.9 MB).
+
 ## GUI checklist (QA app: Operandi File Formats QA)
 
 Samples are in `~/Developer/Operandi-builds/file-formats-qa-samples/`.
