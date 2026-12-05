@@ -267,6 +267,11 @@ fn strip_of(document: &Scene, faces: usize, item: u64, face: usize) -> Option<St
 pub(crate) struct StripMarks {
     pub item: Option<u64>,
     pub marks: std::collections::HashMap<usize, Color32>,
+    /// MSS-90: a picked selection row's edges (point pairs) and points on
+    /// `item`, drawn in `line_colour`; its polygons are in `marks`.
+    pub edges: Vec<(u32, u32)>,
+    pub points: Vec<u32>,
+    pub line_colour: Color32,
 }
 
 impl StripMarks {
@@ -299,10 +304,55 @@ impl crate::Operandi {
             .marks(display_scene, &self.editor.scene, hovered.as_deref())
             .into_iter()
             .collect();
+        if self.strip_pick.item().is_none()
+            && let Some(rows) = self.sel_row_marks(display_scene)
+        {
+            return rows;
+        }
         StripMarks {
             item: self.strip_pick.item(),
             marks,
+            ..Default::default()
         }
+    }
+
+    /// MSS-90..93: while a Mesh Stack selection row is picked, in a
+    /// component mode, the combined result of the rows up to it, on the
+    /// op's input the view shows, in the Selection Operations colour.
+    fn sel_row_marks(&self, display_scene: &Scene) -> Option<StripMarks> {
+        use operandi_core::meshop_types::SelElement;
+        if self.editor.scene.selection.mode == operandi_core::Mode::Item {
+            return None;
+        }
+        let (item, element, picked) = self.editor.sel_row_result()?;
+        let mesh = &display_scene.item(item)?.mesh;
+        let colour = crate::theme::viewport::selection_ops();
+        let mut out = StripMarks {
+            item: Some(item),
+            line_colour: colour,
+            ..Default::default()
+        };
+        match element {
+            SelElement::Polygon => {
+                out.marks = picked
+                    .iter()
+                    .filter(|&&f| (f as usize) < mesh.faces.len())
+                    .map(|&f| (f as usize, colour))
+                    .collect();
+            }
+            SelElement::Edge => {
+                let edges = mesh.edges();
+                out.edges = picked
+                    .iter()
+                    .filter_map(|&e| edges.get(e as usize).copied())
+                    .collect();
+            }
+            SelElement::Point => {
+                let count = mesh.vertices.len() as u32;
+                out.points = picked.into_iter().filter(|&v| v < count).collect();
+            }
+        }
+        Some(out)
     }
 
     /// A viewport press while Pick Strips is on: it picks strips and

@@ -36,6 +36,10 @@ pub enum StackLevel {
     Op(u64),
     /// No row of this mesh is selected: the whole stack's result.
     Top,
+    /// A selection row of the bottom op is picked: the Base Mesh, the
+    /// bottom op's input (MSS-98). Direct tools still need Edit Base Mesh
+    /// (MSS-33, MSS-109).
+    Base,
 }
 
 /// Components picked on a stack's geometry at one level (MSS-30..32).
@@ -104,6 +108,7 @@ pub fn ops_below(stack: &MeshStack, level: StackLevel) -> Option<usize> {
     match level {
         StackLevel::Op(op) => stack.index_of(op).map(|i| i + 1),
         StackLevel::Top => Some(stack.ops.len()),
+        StackLevel::Base => Some(0),
     }
 }
 
@@ -117,12 +122,62 @@ impl Editor {
         if self.base_edit == Some(item) || crate::skin::only_skin(stack) || i.is_splats() {
             return None;
         }
+        // MSS-102 (*provisional*, MSS-Q16): with Ghosted view off a picked
+        // lower row doesn't isolate its level.
+        if self.ghost_off.contains(&item) {
+            return Some(StackLevel::Top);
+        }
+        // MSS-98: a picked selection row selects on its op's input.
+        if let Some((r, _)) = self.picked_sel_row().filter(|(r, _)| r.item == item) {
+            let at = stack.index_of(r.op)?;
+            return Some(match at {
+                0 => StackLevel::Base,
+                _ => StackLevel::Op(stack.ops[at - 1].id),
+            });
+        }
         Some(match self.meshop_row.filter(|r| r.item == item) {
             Some(OpRow { op: Some(op), .. }) => StackLevel::Op(op),
             // The Base Mesh row (MSS-Q05): leaving Edit Base Mesh keeps
             // that row selected, and the view goes back to the result.
             _ => StackLevel::Top,
         })
+    }
+
+    /// MSS-103/108: whether the view shows `item` below its full result
+    /// (a lower op row, a selection row's input, or Edit Base Mesh), so
+    /// the full result is drawn as a ghost (unless Hide is on). With an
+    /// empty stack the level is the result itself: no ghost.
+    pub fn stack_ghosted(&self, item: u64) -> bool {
+        let Some(stack) = self.scene.item(item).and_then(|i| i.mesh_stack.as_ref()) else {
+            return false;
+        };
+        if stack.ops.is_empty() {
+            return false;
+        }
+        if self.base_edit == Some(item) {
+            return true;
+        }
+        match self.stack_level(item) {
+            Some(StackLevel::Base) => true,
+            Some(StackLevel::Op(op)) => stack.ops.last().is_some_and(|top| top.id != op),
+            Some(StackLevel::Top) | None => false,
+        }
+    }
+
+    /// The Mesh Operations list's **Ghosted view** button (MSS-102) for
+    /// `item`: on by default.
+    pub fn ghosted_view(&self, item: u64) -> bool {
+        !self.ghost_off.contains(&item)
+    }
+
+    /// Turn `item`'s Ghosted view on or off (MSS-102). List state, like
+    /// the picked rows: not undone.
+    pub fn set_ghosted_view(&mut self, item: u64, on: bool) {
+        if on {
+            self.ghost_off.remove(&item);
+        } else {
+            self.ghost_off.insert(item);
+        }
     }
 
     /// `item`'s geometry at `level` and whether it is current (a
@@ -149,6 +204,7 @@ impl Editor {
         match level {
             StackLevel::Op(op) => self.mesh_stack.level(base, i, Some(op)),
             StackLevel::Top => self.mesh_stack.level(base, i, None),
+            StackLevel::Base => Some((i.mesh.shared().clone(), true)),
         }
     }
 

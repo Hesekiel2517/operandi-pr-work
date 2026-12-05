@@ -16,6 +16,7 @@
 //! the current layout's own keys (`layout_keys_draft`). A layout key works
 //! only in that layout; rows it sets or hides carry a marker whose tooltip
 //! names the layout. Save writes both (layout_keys.rs).
+use crate::input_devices::custom_modifiers;
 use crate::input_devices::keymap::{Binding, KeyMap};
 use crate::layout_keys::{self, Mark};
 use crate::unavailable::Gate;
@@ -35,6 +36,8 @@ pub enum Recording {
     Search,
     /// The key of the Add Key form.
     NewKey,
+    /// A key to make a modifier (G13).
+    Modifier,
 }
 
 /// Shown after an assignment that clashes with other actions (a warning:
@@ -90,6 +93,12 @@ pub struct State {
     /// The conditional commands being edited (G12); loaded when the
     /// section first shows, saved by Save Input Map.
     pub conditionals_draft: Option<Vec<crate::settings::conditional_commands::Conditional>>,
+    /// The custom modifier keys being edited (G13).
+    pub modifiers_draft: Vec<String>,
+    /// Waiting for a key to make a modifier.
+    pub designating: bool,
+    /// The modifier whose removal waits for "Remove Anyway" (IM-06).
+    pub removing: Option<String>,
 }
 
 impl State {
@@ -100,6 +109,8 @@ impl State {
         self.adding = None;
         self.import_report = None;
         self.conditionals_draft = None;
+        self.designating = false;
+        self.removing = None;
     }
 }
 
@@ -174,6 +185,10 @@ pub fn capture(events: &[Event], numbers: &[crate::native::NumberKey]) -> Option
             if *key == Key::Escape && modifiers.is_none() {
                 return Some(Captured::Cancel);
             }
+            // G13: a custom modifier key is held, not recorded.
+            if custom_modifiers::is_designated(input::unshifted(*key)) {
+                return None;
+            }
             // Shift+] arrives as "}": record the key under it, as the
             // factory bindings spell it ("Shift+]").
             let key = &if modifiers.shift {
@@ -187,7 +202,11 @@ pub fn capture(events: &[Event], numbers: &[crate::native::NumberKey]) -> Option
                     .iter()
                     .any(|n| n.digit == digit && n.pressed && n.keypad)
             });
-            Some(Captured::Chord(chord_text(*modifiers, *key, keypad)))
+            Some(Captured::Chord(format!(
+                "{}{}",
+                custom_modifiers::held_prefix(),
+                chord_text(*modifiers, *key, keypad)
+            )))
         }
         // The window turns Cmd+X/C/V into clipboard events, sometimes
         // instead of the key.
@@ -422,6 +441,7 @@ impl Operandi {
                                 adding.chord = chord;
                             }
                         }
+                        Recording::Modifier => self.designate_modifier(&chord),
                     }
                 }
                 None => {}
@@ -497,6 +517,7 @@ impl Operandi {
                         );
                     });
                 });
+            self.input_map_modifier_keys(ui);
             self.input_map_conditionals(ui);
             self.input_map_file_buttons(ui);
             close |=
@@ -1031,6 +1052,7 @@ impl Operandi {
         self.input_map_ui.bindings_draft = self.global_keys.actions.clone();
         self.input_map_ui.layout_keys_draft = self.current_layout_keys();
         self.input_map_ui.extra_keys_draft = self.global_keys.extras.clone();
+        self.input_map_ui.modifiers_draft = self.global_keys.modifiers.clone();
         self.show_bindings = true;
     }
 
@@ -1146,6 +1168,7 @@ impl Operandi {
         let keys = crate::input_devices::keymap_file::Keys {
             actions: self.input_map_ui.bindings_draft.clone(),
             extras: self.input_map_ui.extra_keys_draft.clone(),
+            modifiers: self.input_map_ui.modifiers_draft.clone(),
         };
         // G12: conditional commands are checked before anything is written.
         if let Err(e) = self.save_conditional_commands() {

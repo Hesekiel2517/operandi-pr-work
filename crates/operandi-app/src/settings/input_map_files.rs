@@ -53,6 +53,7 @@ impl Operandi {
             Keys {
                 actions: self.input_map_ui.bindings_draft.clone(),
                 extras: self.input_map_ui.extra_keys_draft.clone(),
+                modifiers: self.input_map_ui.modifiers_draft.clone(),
             }
         } else {
             self.global_keys.clone()
