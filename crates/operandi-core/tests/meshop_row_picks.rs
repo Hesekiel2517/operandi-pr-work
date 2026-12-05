@@ -136,3 +136,17 @@ fn the_buttons_edit_the_picked_row() {
     .unwrap();
     assert_eq!(index_text(&e, tri, 0), "");
 }
+
+/// MSS-90/91: a picked row shows its op's rows combined from the bottom
+/// up to and including it, numbered on the op's input; nothing picked,
+/// nothing shown.
+#[test]
+fn a_picked_row_shows_the_result_up_to_it() {
+    let (mut e, _, tri) = stack();
+    assert_eq!(e.sel_row_result(), None);
+    pick_row(&mut e, tri, 0, false);
+    let (item, _, picked) = e.sel_row_result().unwrap();
+    assert_eq!((item, picked), (tri.item, vec![0]));
+    pick_row(&mut e, tri, 1, false);
+    assert_eq!(e.sel_row_result().unwrap().2, vec![0, 1]);
+}

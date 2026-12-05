@@ -444,6 +444,30 @@ impl Editor {
         Ok(())
     }
 
+    /// MSS-90..92: what the picked selection row shows: the combined
+    /// result of its op's rows from the bottom up to and including it,
+    /// numbered on the op's input (the level it selects on), as (mesh,
+    /// kind, elements). A result that is the whole mesh (no row counts,
+    /// MSS-12/13) shows nothing (*provisional*, MSS-Q15).
+    pub fn sel_row_result(&self) -> Option<(u64, SelElement, Vec<u32>)> {
+        let (r, n) = self.picked_sel_row()?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        let element = op
+            .kind
+            .def()
+            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let level = self.stack_level(r.item)?;
+        let (mesh, _) = self.stack_level_mesh(r.item, level)?;
+        let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
+        Some((r.item, element, picked.unwrap_or_default()))
+    }
+
     /// The selection row picked in the list while it still exists.
     pub fn picked_sel_row(&self) -> Option<(OpRef, usize)> {
         let (r, n) = self.sel_row?;

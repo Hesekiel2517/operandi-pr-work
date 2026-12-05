@@ -396,6 +396,9 @@ pub mod viewport {
         swatch([0.49, 0.67, 1.]),
     ];
     pub const ROLLOVER: Color32 = swatch([0.77, 0.86, 0.90]);
+    /// MSS-90: what a picked Mesh Stack selection row selects, bright
+    /// green (the reference's default, RGB 0.0, 1.0, 0.256).
+    pub const SELECTION_OPS: Color32 = swatch([0.0, 1.0, 0.256]);
     /// Falloff weight colours, weak to strong. Provisional (Operandi's own
     /// values): a cool blue rising to the selection orange.
     pub const FALLOFF_COOL: Color32 = Color32::from_rgb(70, 120, 235);
@@ -573,6 +576,10 @@ pub mod viewport {
     }
     pub fn rollover() -> Color32 {
         color(ColorId::Rollover)
+    }
+    /// MSS-90: a picked Mesh Stack selection row's result.
+    pub fn selection_ops() -> Color32 {
+        color(ColorId::SelectionOps)
     }
     /// A whole item's rollover fill in Item mode (the Face rollover).
     pub fn rollover_face() -> Color32 {
@@ -966,6 +973,7 @@ colors! {
         UvSeam "viewport.uv_seam" "UV Seam" = viewport::UV_SEAM;
         EdgeWeight "viewport.edge_weight" "Edge Weight" = viewport::EDGE_WEIGHT;
         SnapTarget "viewport.snap_target" "Snapped" = viewport::SNAP_TARGET;
+        SelectionOps "viewport.selection_ops" "Selection Operations" = viewport::SELECTION_OPS;
         SnapUnsnapped "viewport.snap_unsnapped" "Unsnapped" = viewport::SNAP_UNSNAPPED;
         SliceBar "viewport.slice_bar" "Slice Bar and Line" = viewport::SLICE_BAR;
         SlicePoint "viewport.slice_point" "Slice Points" = viewport::SLICE_POINT;

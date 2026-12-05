@@ -28,6 +28,11 @@ Last comes **(Add Selection)**.
   picked with it): **Properties** shows just its tab, named after it.
   Ctrl+click the step's row (or click the row on the step's tab) to have
   both picked: the step's tab then comes with one tab per selection.
+  While a selection's row is picked, the viewport outlines in green what
+  that row and the rows below it pick (on the step's input), so you can
+  see what the step will work on. A row that picks the whole mesh shows
+  no green. Change the colour in **Preferences > Colors > Selection
+  Operations**.
   **Selection Row** holds **Enable**,
   **Invert** and **Blend Mode**, which belong to that row under that
   step, not to the selection itself, so a shared selection can **Add**
