@@ -5,7 +5,8 @@
 //!
 //! Provisional for v1: the list shows only the selected mesh (Single item
 //! view, MO-28); Add Operator is a menu, not the preset browser (MO-15); no
-//! Ghosted/Hide/Filter header buttons yet (MO-25), no Defer/Pause (MO-29).
+//! Filter header button yet (MO-25), no Defer/Pause (MO-29). Ghosted view
+//! and Hide: MSS-102 (stack_ghost.rs draws the ghost).
 use crate::meshblend_ui::sections as blend_sections;
 use crate::tree_list::{
     Cell, ClickHow, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
@@ -50,10 +51,26 @@ pub(crate) enum OpKey {
     AddGroupFalloff(u64, u64, u64),
 }
 
-/// The ghost of the full result in Edit Base Mesh (MO-26/27). Provisional
-/// fixed tint; the spec makes it a preference.
-pub(crate) fn ghost_color() -> Color32 {
-    Color32::from_rgba_unmultiplied(110, 190, 255, 110)
+/// The ghost of the stack's full result (MSS-103/104): the theme's
+/// Ghosted Mesh colour at `opacity` percent.
+pub(crate) fn ghost_color(opacity: u8) -> Color32 {
+    let [r, g, b, _] = crate::theme::viewport::ghost_mesh().to_array();
+    let alpha = (f32::from(opacity.min(100)) / 100. * 255.).round() as u8;
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
+
+/// The Mesh Operations list's **Ghosted view** and **Hide** header
+/// buttons (MSS-102), as (Ghosted view, Hide) clicks: the new state of the
+/// one clicked.
+fn ghost_buttons(ui: &mut Ui, ghosted: bool, hidden: bool) -> (Option<bool>, Option<bool>) {
+    let hide = tree_list::toggle_button(ui, "Hide", hidden)
+        .on_hover_text("Hides the final mesh instead of ghosting it");
+    let ghost = tree_list::toggle_button(ui, "Ghosted", ghosted)
+        .on_hover_text("Ghosts the final mesh, so you can work on the selected op");
+    (
+        ghost.clicked().then_some(!ghosted),
+        hide.clicked().then_some(!hidden),
+    )
 }
 
 fn spec() -> TreeSpec {
@@ -1122,7 +1139,7 @@ impl Hooks {
             OpKey::Base(item) => {
                 if ui
                     .button("Edit Base Mesh")
-                    .on_hover_text("Direct tools edit the Base Mesh; the result shows as a ghost")
+                    .on_hover_text("Direct tools edit the Base Mesh; the result shows as a ghost unless Hide is on")
                     .clicked()
                 {
                     self.picked = Some(MenuPick::EditBase(item, true));
@@ -1152,6 +1169,10 @@ impl Operandi {
         let mut add_open: Option<egui::Rect> = None;
         let editing_base = self.editor.base_edit == Some(item.id);
         let mut base_toggle = None;
+        let ghosted = self.editor.ghosted_view(item.id);
+        let hidden =
+            self.viewport_preferences.ghost_style == crate::viewport_preferences::GhostStyle::Hide;
+        let mut ghost_toggles = (None, None);
         tree_list::tool_row(ui, &mut state, false, |ui, side| match side {
             tree_list::Side::Left => {
                 ui.gated_ui(
@@ -1174,12 +1195,13 @@ impl Operandi {
                             "Stop editing the Base Mesh"
                         } else {
                             "Edit Base Mesh: direct tools edit the Base Mesh, with the result \
-                             drawn as a ghost"
+                             drawn as a ghost unless Hide is on"
                         },
                     );
                     if r.clicked() {
                         base_toggle = Some(!editing_base);
                     }
+                    ghost_toggles = ghost_buttons(ui, ghosted, hidden);
                 }
             }
         });
@@ -1220,6 +1242,7 @@ impl Operandi {
         if let Some(on) = base_toggle {
             self.run(Command::MeshOpEditBase { item: item.id, on });
         }
+        self.apply_ghost_toggles(item.id, ghost_toggles);
         self.run_mesh_stack_menu(hooks.picked);
         self.add_falloff_browser(ui.ctx());
         for event in events {
@@ -1460,7 +1483,20 @@ impl Operandi {
                 );
                 return;
             }
-            OpKey::Base(item) => OpRow { item, op: None },
+            OpKey::Base(item) => {
+                // MSS-107: the Base Mesh row of a stack is Edit Base Mesh.
+                if self.editor.base_edit != Some(item)
+                    && self
+                        .editor
+                        .scene
+                        .item(item)
+                        .is_some_and(|i| i.mesh_stack.is_some())
+                {
+                    self.run(Command::MeshOpEditBase { item, on: true });
+                    return;
+                }
+                OpRow { item, op: None }
+            }
             OpKey::Falloff(item, op, falloff) => {
                 self.pick_op_falloff(OpRef { item, op }, falloff);
                 return;
@@ -1617,6 +1653,39 @@ impl Operandi {
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.
+    /// MSS-102/104: Ghosted view is the stack's own switch; Hide is the
+    /// Ghosted Mesh Drawing preference's style (on = Hide, off = Shade).
+    pub(crate) fn apply_ghost_toggles(
+        &mut self,
+        item: u64,
+        (ghost, hide): (Option<bool>, Option<bool>),
+    ) {
+        use crate::viewport_preferences::GhostStyle;
+        if let Some(on) = ghost {
+            self.editor.set_ghosted_view(item, on);
+        }
+        if let Some(on) = hide {
+            let style = if on {
+                GhostStyle::Hide
+            } else {
+                GhostStyle::Shade
+            };
+            self.set_ghost_style(style);
+        }
+    }
+
+    /// Sets Ghosted Mesh Drawing's Drawing Style and saves it.
+    pub(crate) fn set_ghost_style(&mut self, style: crate::viewport_preferences::GhostStyle) {
+        use crate::prefs_file::PrefsFile;
+        self.viewport_preferences.ghost_style = style;
+        if let Err(error) = self
+            .viewport_preferences
+            .save(&self.environment.paths().viewport_display())
+        {
+            self.status = format!("Preference changed; could not save it: {error}");
+        }
+    }
+
     fn mesh_op_properties(
         &mut self,
         ui: &mut Ui,
@@ -1632,7 +1701,7 @@ impl Operandi {
                 rows::note(
                     ui,
                     "Editing the Base Mesh: direct tools change it and the stack re-runs on top. \
-                     The full result is drawn as a ghost.",
+                     The full result is drawn as a ghost unless Hide is on.",
                 );
             }
             return;

@@ -603,6 +603,8 @@ mod meshop_falloff_batch7;
 mod meshop_falloff_groups;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_ghost_view.rs"]
+mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
 mod meshop_group_rows;
 #[path = "meshop_grow_shrink.rs"]

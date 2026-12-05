@@ -418,7 +418,20 @@ impl Editor {
         self.meshop_row = row;
         // MSS-94: picking an op row doesn't pick its selection rows.
         self.sel_row = None;
+        // MSS-107: the Base Mesh row is Edit Base Mesh; picking an op
+        // row of that mesh leaves it.
+        if let Some(OpRow { item, op: Some(_) }) = row {
+            self.leave_base_edit(item);
+        }
         Ok(())
+    }
+
+    /// Ends Edit Base Mesh on `item` when it is on: another row of its
+    /// list was picked (MSS-107).
+    fn leave_base_edit(&mut self, item: u64) {
+        if self.base_edit == Some(item) {
+            self.base_edit = None;
+        }
     }
 
     /// Picks selection row `row` (op, row) of the Mesh Operations list,
@@ -439,6 +452,7 @@ impl Editor {
                 item: r.item,
                 op: Some(r.op),
             });
+            self.leave_base_edit(r.item);
         }
         self.sel_row = row;
         Ok(())
@@ -855,10 +869,19 @@ impl Editor {
             }
             self.base_edit = Some(item);
             self.meshop_row = Some(OpRow { item, op: None });
-            if self.scene.selection.item != Some(item) {
+            self.sel_row = None;
+            // MSS-106: Edit Base Mesh turns the stack's Ghosted view on.
+            self.ghost_off.remove(&item);
+            // MSS-107: it leaves a component mode on, so the user can
+            // select and model straight away.
+            let mode = match self.scene.selection.mode {
+                crate::Mode::Item => crate::Mode::Polygon,
+                m => m,
+            };
+            if self.scene.selection.item != Some(item) || mode != self.scene.selection.mode {
                 self.scene.selection = crate::Selection {
                     item: Some(item),
-                    mode: self.scene.selection.mode,
+                    mode,
                     ..Default::default()
                 };
             }

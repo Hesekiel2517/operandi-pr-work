@@ -485,6 +485,7 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
+        self.draw_stack_ghost(painter, r);
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);

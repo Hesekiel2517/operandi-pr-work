@@ -399,6 +399,10 @@ pub mod viewport {
     /// MSS-90: what a picked Mesh Stack selection row selects, bright
     /// green (the reference's default, RGB 0.0, 1.0, 0.256).
     pub const SELECTION_OPS: Color32 = swatch([0.0, 1.0, 0.256]);
+    /// MSS-104: a Mesh Stack's ghosted full result, light blue (the
+    /// reference's default, RGB 0.39, 0.58, 0.93); its opacity is a
+    /// preference.
+    pub const GHOST_MESH: Color32 = swatch([0.39, 0.58, 0.93]);
     /// Falloff weight colours, weak to strong. Provisional (Operandi's own
     /// values): a cool blue rising to the selection orange.
     pub const FALLOFF_COOL: Color32 = Color32::from_rgb(70, 120, 235);
@@ -576,6 +580,10 @@ pub mod viewport {
     }
     pub fn rollover() -> Color32 {
         color(ColorId::Rollover)
+    }
+    /// MSS-104: a Mesh Stack's ghosted result, before its opacity.
+    pub fn ghost_mesh() -> Color32 {
+        color(ColorId::GhostMesh)
     }
     /// MSS-90: a picked Mesh Stack selection row's result.
     pub fn selection_ops() -> Color32 {
@@ -973,6 +981,7 @@ colors! {
         UvSeam "viewport.uv_seam" "UV Seam" = viewport::UV_SEAM;
         EdgeWeight "viewport.edge_weight" "Edge Weight" = viewport::EDGE_WEIGHT;
         SnapTarget "viewport.snap_target" "Snapped" = viewport::SNAP_TARGET;
+        GhostMesh "viewport.ghost_mesh" "Ghosted Mesh" = viewport::GHOST_MESH;
         SelectionOps "viewport.selection_ops" "Selection Operations" = viewport::SELECTION_OPS;
         SnapUnsnapped "viewport.snap_unsnapped" "Unsnapped" = viewport::SNAP_UNSNAPPED;
         SliceBar "viewport.slice_bar" "Slice Bar and Line" = viewport::SLICE_BAR;

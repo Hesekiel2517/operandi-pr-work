@@ -71,8 +71,29 @@ the Mesh Stack:
   it are hidden while you select).
 - **A selection's row**: the step's input, the mesh as it is before that
   step (the Base Mesh for the bottom step).
-- **No step's row** (or the Base Mesh row): the finished result. To
-  pick on the Base Mesh, use **Edit Base Mesh**.
+- **No step's row**: the finished result.
+- **The Base Mesh row**: clicking it turns on **Edit Base Mesh** (also
+  in the mesh's right-click menu in the Items list, and the **Base**
+  button). You pick on, and tools edit, the Base Mesh. Clicking a
+  step's or a selection's row leaves it. Edit Base Mesh switches to
+  **Polygons** if you were in Items mode.
+
+### Ghosted view and Hide
+
+While you work on a row below the top, the finished result is hidden
+by default. Two buttons at the top of the list change that:
+
+- **Ghosted**: on (the default), a lower row shows the mesh as it is at
+  that row. Off, every row shows the finished result and you pick on it.
+  Edit Base Mesh turns Ghosted back on.
+- **Hide**: on (the default), the finished result isn't drawn. Off, it
+  is drawn as a see-through ghost over the row you're working on. The
+  ghost is only a picture: you can't pick on it.
+
+How the ghost looks is set in **Preferences > Display > Ghosted Mesh
+Drawing**: **Drawing Style** (Shade, Wireframe or Hide; the Hide button
+is the same setting) and **Opacity** (14% to start). Its colour is
+**Ghosted Mesh** under **Preferences > Display > Colors**.
 
 The selection remembers the row it was made on. Select another row and
 it's hidden until you go back. If a change at or below that row adds or
