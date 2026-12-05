@@ -109,12 +109,13 @@ const MENU_SELECTION_LINES: &[&str] = &[
     "Unhide",
 ];
 
-/// Why selection commands can't run now: a tool or a primitive, spike or
-/// bridge session is open (the menus' old rule, `unavailable::TOOL_ACTIVE`).
+/// Why selection commands can't run now: a numeric primitive, spike or
+/// bridge session is open (`unavailable::TOOL_ACTIVE`). A live tool is no
+/// reason (UIC-307): Convert, Lock, Hide and the rest settle its work and
+/// it starts again on the new selection.
 fn selection_why(a: &Operandi) -> Option<&'static str> {
     crate::unavailable::unless(
-        a.editor.session.live.is_none()
-            && a.editor.session.ellipsoid.is_none()
+        a.editor.session.ellipsoid.is_none()
             && a.editor.session.shape.is_none()
             && a.editor.session.spike.is_none()
             && a.editor.session.bridge.is_none(),
@@ -131,8 +132,7 @@ fn selection_state(a: &Operandi, c: &Call<'_>) -> CommandState {
 
 /// The Select tab's selection operations (`select.*`) also run with Move,
 /// Rotate, Scale or Transform live in a component mode: the tool stays and
-/// follows the new selection (UIC-306/307; Jason 2026-11-21). Lock and Hide
-/// (`lock.*`, `hide.*`, `unhide`) still wait for Drop.
+/// follows the new selection (UIC-306/307; Jason 2026-11-21).
 fn keeps_live_tool(a: &Operandi, c: &Call<'_>) -> bool {
     c.entry.name.starts_with("select.")
         && a.editor.scene.selection.mode != operandi_core::Mode::Item
