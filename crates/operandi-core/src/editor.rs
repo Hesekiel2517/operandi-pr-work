@@ -243,6 +243,17 @@ pub struct Editor {
     pub base_edit: Option<u64>,
     /// The selected row of the Mesh Operations list.
     pub meshop_row: Option<crate::mesh_stack_editor::OpRow>,
+    /// The selection row picked in the Mesh Operations list, as (op, row;
+    /// bottom = 0). Picked on its own or together with its op (MSS-94):
+    /// components are then picked on the op's input (MSS-98) and Select
+    /// by Index's buttons edit this row (MSS-97). List state, not undone.
+    pub sel_row: Option<(crate::mesh_stack_editor::OpRef, usize)>,
+    /// Meshes whose Mesh Operations list has **Ghosted view** off
+    /// (MSS-102; on is the default, so the set lists the exceptions).
+    /// Off, a picked lower row no longer isolates its level: the view
+    /// shows and selects on the full result (*provisional*, MSS-Q16).
+    /// List state, not undone or saved.
+    pub ghost_off: std::collections::BTreeSet<u64>,
     /// What the last successful drill wants on the status line.
     pub drill_note: Option<String>,
     /// What the last headless command that writes a file (a bake) wants on

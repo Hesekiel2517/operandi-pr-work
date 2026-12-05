@@ -603,8 +603,12 @@ mod meshop_falloff_batch7;
 mod meshop_falloff_groups;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_ghost_view.rs"]
+mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
 mod meshop_group_rows;
+#[path = "meshop_grow_shrink.rs"]
+mod meshop_grow_shrink;
 #[path = "meshop_hard_edge.rs"]
 mod meshop_hard_edge;
 #[path = "meshop_lace.rs"]
@@ -621,6 +625,8 @@ mod meshop_polygon_type;
 mod meshop_python;
 #[path = "meshop_radial_sweep.rs"]
 mod meshop_radial_sweep;
+#[path = "meshop_row_picks.rs"]
+mod meshop_row_picks;
 #[path = "meshop_screw.rs"]
 mod meshop_screw;
 #[path = "meshop_select_on_stack.rs"]

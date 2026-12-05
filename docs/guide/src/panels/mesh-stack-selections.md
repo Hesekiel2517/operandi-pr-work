@@ -24,8 +24,16 @@ Last comes **(Add Selection)**.
   its values changes it for all of them.
 - The eye on a selection's row turns it on or off. Drag a row to change
   the order.
-- Click a selection's row and **Properties** shows its own tab, named
-  after it, beside the step's tab. **Selection Row** holds **Enable**,
+- Click a selection's row to pick it on its own (the step's row isn't
+  picked with it): **Properties** shows just its tab, named after it.
+  Ctrl+click the step's row (or click the row on the step's tab) to have
+  both picked: the step's tab then comes with one tab per selection.
+  While a selection's row is picked, the viewport outlines in green what
+  that row and the rows below it pick (on the step's input), so you can
+  see what the step will work on. A row that picks the whole mesh shows
+  no green. Change the colour in **Preferences > Colors > Selection
+  Operations**.
+  **Selection Row** holds **Enable**,
   **Invert** and **Blend Mode**, which belong to that row under that
   step, not to the selection itself, so a shared selection can **Add**
   on one step and **Subtract** on another. **Convert From** (also the
@@ -69,8 +77,31 @@ the Mesh Stack:
 
 - **A step's row**: the mesh as it is after that step (the steps above
   it are hidden while you select).
-- **No step's row** (or the Base Mesh row): the finished result. To
-  pick on the Base Mesh, use **Edit Base Mesh**.
+- **A selection's row**: the step's input, the mesh as it is before that
+  step (the Base Mesh for the bottom step).
+- **No step's row**: the finished result.
+- **The Base Mesh row**: clicking it turns on **Edit Base Mesh** (also
+  in the mesh's right-click menu in the Items list, and the **Base**
+  button). You pick on, and tools edit, the Base Mesh. Clicking a
+  step's or a selection's row leaves it. Edit Base Mesh switches to
+  **Polygons** if you were in Items mode.
+
+### Ghosted view and Hide
+
+While you work on a row below the top, the finished result is hidden
+by default. Two buttons at the top of the list change that:
+
+- **Ghosted**: on (the default), a lower row shows the mesh as it is at
+  that row. Off, every row shows the finished result and you pick on it.
+  Edit Base Mesh turns Ghosted back on.
+- **Hide**: on (the default), the finished result isn't drawn. Off, it
+  is drawn as a see-through ghost over the row you're working on. The
+  ghost is only a picture: you can't pick on it.
+
+How the ghost looks is set in **Preferences > Display > Ghosted Mesh
+Drawing**: **Drawing Style** (Shade, Wireframe or Hide; the Hide button
+is the same setting) and **Opacity** (14% to start). Its colour is
+**Ghosted Mesh** under **Preferences > Display > Colors**.
 
 The selection remembers the row it was made on. Select another row and
 it's hidden until you go back. If a change at or below that row adds or
@@ -88,12 +119,14 @@ selection on the Base Mesh.
   Index**, and the selection is cleared. The new step goes above the
   selected row, so select on that row first. A selection made on another
   row isn't captured, and the status line says why.
-- **Set**, **Add** and **Remove** change it later (the lowest Select by
-  Index row, or a new one at the bottom when the step has none), and
-  **Clear** empties it. They read the elements selected on the row
-  **below** the step: select that row, pick, then select the step again
-  and press **Set**. In **Edit Base Mesh** they read the Base Mesh's
-  selection.
+- A **Select by Index** row's tab has **Set**, **Clear**, **Add** and
+  **Remove**. Pick that row in the list, pick elements in the viewport
+  (with the row picked you pick on the step's input, the mesh its
+  numbers count), then press **Set** to use them, **Add** or **Remove**
+  to change the list, or **Clear** to empty it (the whole mesh). The
+  buttons are greyed until the row is picked, and all but **Clear**
+  until something is selected. Picking in the viewport never changes the
+  row on its own.
 - **Select by Index**, **Select by Range**, **Select by Pattern** and
   **Select Randomly** count the step's own kind.
 
@@ -132,6 +165,8 @@ Positions and sizes are in the mesh's own space.
 | **Select Symmetric** | The mirror image of the selection below it, across the checked axes together. Set **Blend Mode** to **Add** to keep both halves. | Reflect X |
 | **Select by Falloff** | Elements where the step's own falloff is at least **Threshold**, measured at each element's centre (a polygon's middle, an edge's midpoint, a point itself). The step copies the active falloff from the **Falloff** menu when you add it; **Use Active Falloff** and **Clear Falloff** change it. With no falloff it picks nothing. | 50% |
 | **Select Conditional Loop** | Grows each edge selected by the steps before it into an edge loop, both ways (or one way with **Loop Both Directions** off; **Start Direction** picks which). **Loop Method** **Middle** goes straight through points with four edges only; **Angle** and **Dot Product** take the straightest edge anywhere. The loop stops at a border, back where it started, after **Max Loop Count** edges each way (0 is no limit), or at a stop rule: where **Selection Count** selected edges meet (**Stop At Selection**), before a turn of 90° or more (**Sharp Angles**), before an edge of the same polygon (**Shared Polygon**), or where edges of a selection set (**Set Name**) or a UV seam map (**Cut Map Name**) meet. With nothing selected before it, it picks nothing. | Angle, both ways |
+| **Grow / Shrink** | The selection below it, grown by **Steps** rings (a negative number shrinks it; 0 passes it on). Polygons grow to every polygon sharing a point with them; points and edges grow along edges. Shrinking drops whatever touches something unselected; the mesh's open border doesn't count as unselected, so a whole open mesh never shrinks. With nothing selected below it, it picks nothing. Starts on **Override**. | 0 |
+| **Boundary Edges** | The outline of the polygons selected below it: the edges with exactly one selected polygon on them, the mesh's border included. Below it, edges or points stand for the polygons they fully cover. Set it to **Subtract** above a row that converts from polygons to keep only the inner edges. Starts on **Override**. | |
 
 A rule picks in its own kind and hands it over in the step's kind.
 Going down, every edge and point of a picked polygon counts, and both

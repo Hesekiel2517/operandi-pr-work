@@ -151,6 +151,23 @@ impl Operandi {
             state.rows_anchor = None;
             return false;
         };
+        // MSS-94: Ctrl+click on a selection row of the picked op picks
+        // both.
+        if let (ClickHow::Toggle, ListRow::Sel { op, list: None, n }) = (how, row)
+            && state.rows_picked.len() < 2
+            && self.editor.meshop_row
+                == Some(operandi_core::mesh_stack_editor::OpRow {
+                    item: op.item,
+                    op: Some(op.op),
+                })
+        {
+            let state = &mut self.mesh_stack_toggled;
+            state.rows_picked = vec![key];
+            state.rows_anchor = Some(key);
+            self.pick_op_selection_with(op, n, true);
+            return true;
+        }
+        let state = &mut self.mesh_stack_toggled;
         let anchor = state.rows_anchor.and_then(ListRow::of);
         let same = anchor.is_some_and(|a| a.same_list(&row))
             && state
