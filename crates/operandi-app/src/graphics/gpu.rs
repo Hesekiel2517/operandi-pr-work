@@ -2561,7 +2561,7 @@ impl ViewportGpu {
             let b = &self.resident[id];
             let Some(k) = shown(*group) else { continue };
             if b.fill_count > 0 && world.looks[k].fills() && !world.looks[k].see_through() {
-                for range in self.fill_seen(b, &world.camera) {
+                for range in self.fill_seen(b, &world.camera, &world.looks[k]) {
                     runs.push(
                         &self.fill_arena,
                         &b.fill,
@@ -2999,13 +2999,23 @@ impl ViewportGpu {
         }
         pass.set_pipeline(back);
     }
-    /// The corners of `b`'s fill a view through `camera` sends: a big
-    /// mesh's clusters in view (gpu_scene.rs `FillCull`), else all of it.
-    fn fill_seen(&self, b: &ResidentBuffers, camera: &[f32; 24]) -> Vec<std::ops::Range<u32>> {
+    /// The corners of `b`'s fill a view through `camera` sends in the
+    /// solid pass: a big mesh's clusters in view (gpu_scene.rs
+    /// `FillCull`), else all of it. Clusters facing wholly away are left
+    /// out too (O8; the solid pipeline drops such triangles anyway),
+    /// except in the Advanced style, whose displacement moves corners on
+    /// the card (`displaced` in the shader).
+    fn fill_seen(
+        &self,
+        b: &ResidentBuffers,
+        camera: &[f32; 24],
+        look: &Look,
+    ) -> Vec<std::ops::Range<u32>> {
+        let backs = look.style != crate::view_display::Style::Advanced;
         b.fill_cull
             .as_ref()
             .filter(|cull| cull.corners == b.fill_count && !crate::gpu_scene::reference_drawing())
-            .and_then(|cull| cull.visible(camera, b.matrix))
+            .and_then(|cull| cull.visible(camera, b.matrix, backs))
             .unwrap_or_else(|| std::iter::once(0..b.fill_count).collect())
     }
     /// What of big mesh `b`'s wire this view sends under Fade Wireframe on
