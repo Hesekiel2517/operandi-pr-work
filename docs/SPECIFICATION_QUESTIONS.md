@@ -8409,27 +8409,29 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   listing every visible curve in the base scene, so a curve in another
   mesh (EC-Q1) or the Clone tools' background-curve case works from the
   tool too; the copy is an ordinary path and bakes on Drop. Not built:
-  Align to Normal, the op's observed
+  the op's observed
   starting values (EC table: Start at Source off, Cap Start on, Invert
   off; the ops keep the extrude buttons' values until CX-Q5's Invert
   reading is settled), EC-Q1..Q5.
-- **EC-Q6 Start / End / Slide (EC-21), provisional (2026-12-05)** — built
+- **EC-xx spec v1.1 (2026-12-05), built:** EC-21 Start / End / Slide
   on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
-  `slide`; older scenes read 0, 1, 0), read as Curve Slice does
-  (MOQ-64): fractions of the path's length, the stretch runs from
-  Start + Slide to End + Slide, each held to 0..1 (sliding past an end
-  shortens it, no wrap round, closed paths included); a stretch of a
-  closed path is an open run. Steps fill the stretch (by parameter, or
-  by length with By Length; Automatic keeps its steps inside plus both
-  ends). Pen paths: a section where the stretch starts and ends plus each
-  point inside. Start at Source moves the stretch's start onto the
-  polygons. No stretch left (End at or before Start) is an error on the
-  step's row. Unclear: whether the reference measures by length or by
-  curve parameter, and whether Slide wraps round a closed curve. Not on
-  the direct tool's panel (the spec lists them for the live op only).
-- **EC-Q7 Align to Normal** — not built: the spec reads stored curve
-  normals (e.g. from Edges to Curves), and Operandi's curves store none.
-  Needs a call on what it does without them.
+  `slide`): by length; Start/End held to 0..1, swapped when crossed;
+  piece = Start+Slide .. End+Slide, cut at an open path's ends (Slide
+  100 % puts every section on the end), wrapping round a closed one
+  (a piece may cross the seam; the whole loop slid stays a loop). EC-20
+  Start at Source off moves the polygons onto the piece start (a group
+  joined to other polygons stays put and its walls start from its hole,
+  provisional); the live ops' clones then all sit on the piece and the
+  original stays (the buttons keep CC-Q3). EC-24 Align to Normal
+  (`alignNormal`, new ops on, older scenes off): the source is turned by
+  the smallest turn onto the path's start direction (backwards when more
+  than 90° off), then carried as with it off. EC-27 the whole closed path
+  sweeps a ring with no caps (the buttons' Closed too). EC-26 every curve
+  of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
+  none or unreadable = pass through with a note); Curve Index kept,
+  hidden, no effect; each further curve sweeps its own copy of the
+  source. The live ops always space by length. Open: EC-Q1, EC-Q8 (roll
+  on curves that leave a plane; provisional: carried like Align off).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
