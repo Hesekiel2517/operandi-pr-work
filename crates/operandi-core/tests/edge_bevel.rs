@@ -231,5 +231,6 @@ fn depth_past_100_percent_bulges_further() {
             .fold(f64::MAX, f64::min)
     };
     assert!(nearest(132.) < nearest(100.) - 1e-6);
-    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_err());
+    // DT-21: no upper limit.
+    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_ok());
 }
