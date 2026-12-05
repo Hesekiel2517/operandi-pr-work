@@ -327,6 +327,27 @@ fn hid_t2_hide_all_unhide() {
     assert!(elements(&e).hidden.is_empty());
 }
 
+/// Hiding everything on top of a partly hidden mesh joins the two, and
+/// hidden members past the mesh's last point or polygon are refused.
+#[test]
+fn hide_all_joins_what_was_hidden_and_stale_members_are_refused() {
+    let (mut e, id) = cube();
+    select_faces(&mut e, id, &[0, 1]);
+    hide(&mut e, ElementOp::Selected);
+    assert_eq!(elements(&e).hidden.faces.len(), 2);
+    e.dispatch(Command::ClearSelection).unwrap();
+    hide(&mut e, ElementOp::Selected);
+    assert_eq!(elements(&e).hidden.faces.len(), 6);
+    let item = e.scene.active().unwrap();
+    assert!(item.elements.validate(&item.mesh).is_ok());
+    let mut stale = item.elements.clone();
+    stale.hidden.faces.insert(6);
+    assert!(stale.validate(&item.mesh).is_err());
+    let mut stale = item.elements.clone();
+    stale.hidden.vertices.insert(8);
+    assert!(stale.validate(&item.mesh).is_err());
+}
+
 /// HID-13: Unhide with no item selected shows every item.
 #[test]
 fn hid_13_unhide_without_selection_reaches_every_item() {
