@@ -1337,7 +1337,7 @@ impl Operandi {
                             (BoundaryRule::CreaseEdges, "Crease Edges"),
                         ],
                     );
-                    let can_freeze = operandi_core::subdivision::has_smooth(&item.mesh)
+                    let can_freeze = operandi_core::subdivision::slot_has_smooth(&item.mesh)
                         || operandi_core::patch_live::has_patches(&item.mesh);
                     if ui
                         .gated(

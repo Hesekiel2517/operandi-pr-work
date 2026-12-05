@@ -310,7 +310,7 @@ impl Operandi {
             row.style = NameStyle {
                 // CL-21: the render camera's row is bold, with its marker.
                 bold: render_camera == Some(id),
-                empty: plain_mesh && item.mesh.vertices.is_empty(),
+                empty: plain_mesh && item.mesh.point_count() == 0,
                 // Kept only to place a shown child (IL-06/08), or hidden.
                 dimmed: greyed || !item.visible,
                 ..NameStyle::default()

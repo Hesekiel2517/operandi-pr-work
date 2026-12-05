@@ -61,11 +61,13 @@ impl Operandi {
             shown_active.clear();
         }
         // The drawn scene's meshes: a Mesh Stack's geometry at the
-        // selected row while selecting on it (MSS-31).
+        // selected row while selecting on it (MSS-31). A Static Mesh has
+        // no points or edges to show (HS-13), and reading them would open
+        // its packed form every frame.
         for item in display_scene
             .items
             .iter()
-            .filter(|i| shown_active.contains(&i.id))
+            .filter(|i| shown_active.contains(&i.id) && !i.is_static_mesh())
         {
             self.draw_loose_points(frame, item, hovered_component);
             self.draw_hovered_edge(frame, item, hovered_component);

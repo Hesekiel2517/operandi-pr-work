@@ -1088,6 +1088,7 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     }
     scene.select_item(first);
     scene.validate()?;
+    scene.pack_static();
     Ok(scene)
 }
 

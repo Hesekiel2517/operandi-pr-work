@@ -1001,7 +1001,7 @@ const PATCH_COUNTS: usize = 1 << 16;
 /// and on the card (about 50 bytes of a stored triangle's 600), and its
 /// placement and bindings.
 fn own_weight(item: &Item) -> u64 {
-    item.mesh.faces.len() as u64 / 12 + 2
+    polygons(item) as u64 / 12 + 2
 }
 
 /// What `Resident` gives for an item: its geometry, the geometry's
@@ -1046,6 +1046,47 @@ impl From<Shared<Mesh>> for MeshRef {
     }
 }
 
+/// The mesh in an item's geometry key. An editable mesh: its open
+/// allocation (`MeshRef`), which edits patch against. A Static Mesh
+/// (static_mesh.rs, HS-11), held packed: only its slot's stamp, as
+/// `MeshSlot::cache_id` gives it. Nobody edits one, so nothing patches
+/// against it, and holding the open copy here kept that copy alive for
+/// as long as the item was drawn: the packed store saved nothing, and a
+/// view of the mesh opened it again every frame.
+#[derive(Clone, PartialEq)]
+enum KeyMesh {
+    Open(MeshRef),
+    Packed(usize),
+}
+impl KeyMesh {
+    fn of(item: &Item) -> Self {
+        if item.mesh.has_packed() {
+            Self::Packed(item.mesh.cache_id())
+        } else {
+            Self::Open(MeshRef(item.mesh.shared().clone()))
+        }
+    }
+    /// The open mesh an edit is patched against, for an editable mesh.
+    fn open(&self) -> Option<&Shared<Mesh>> {
+        match self {
+            Self::Open(mesh) => Some(&mesh.0),
+            Self::Packed(_) => None,
+        }
+    }
+    /// `MeshSlot::cache_id` of the mesh the key was made from.
+    fn cache_id(&self) -> usize {
+        match self {
+            Self::Open(mesh) => mesh.0.addr(),
+            Self::Packed(id) => *id,
+        }
+    }
+}
+
+/// An item's polygon count, without opening a Static Mesh's packed form.
+fn polygons(item: &Item) -> usize {
+    item.mesh.polygon_count()
+}
+
 /// Selected polygons built into an item's geometry: whole item, polygons,
 /// their symmetry half. The sets are shared, so a frame that changed
 /// neither hands over the same ones and the key compares them by pointer
@@ -1065,7 +1106,7 @@ struct PickedMemo {
 /// What an item's geometry depends on; equal keys reuse the geometry.
 #[derive(Clone, PartialEq)]
 struct Key {
-    mesh: MeshRef,
+    mesh: KeyMesh,
     selected: Option<Picked>,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
     /// The default material's smoothing (SS-01): corner normals depend on it.
@@ -1225,7 +1266,7 @@ impl MaterialLooks {
                 .iter()
                 .filter(|i| i.is_mesh())
                 .filter_map(|i| {
-                    let (lo, hi) = i.mesh.shared().bounds()?;
+                    let (lo, hi) = i.mesh.bounds()?;
                     let world = scene.world_matrix(i.id).ok()?;
                     Some((i.id, graph_space(lo, hi, world)))
                 })
@@ -2632,7 +2673,7 @@ pub const OWN_SPACE_POLYGONS: usize = SETTLE_POLYGONS;
 /// A mirrored item doesn't: its triangles are wound the other way, so it
 /// is built at its place as before (as is a flattened or unplaceable one).
 fn own_space(item: &Item, matrix: DMat4) -> bool {
-    item.mesh.faces.len() >= OWN_SPACE_POLYGONS
+    polygons(item) >= OWN_SPACE_POLYGONS
         && !reference_drawing()
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
@@ -3125,7 +3166,7 @@ impl Resident {
     ) -> Key {
         Key {
             smoothing: smoothing.clone(),
-            mesh: MeshRef(item.mesh.shared().clone()),
+            mesh: KeyMesh::of(item),
             selected: selection,
             subdivision: subdivided.then(|| item.subdivision.clone().unwrap_or_default()),
             palette: crate::theme::viewport_generation(),
@@ -3157,14 +3198,14 @@ impl Resident {
         let todo: Vec<(&Item, DMat4, Key, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
-                item.mesh.faces.len() < PARALLEL_BUILD
+                polygons(item) < PARALLEL_BUILD
                     && !own_space(item, *matrix)
                     && !self.items.contains_key(&item.id)
                     && !self.prebuilt.contains_key(&item.id)
             })
             .map(|&(item, matrix)| {
                 let key = self.key(item, None, false, false, smoothing);
-                let strokes = per_stroke(item.mesh.faces.len(), patchable, self.wire_limit());
+                let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
                 (item, matrix, key, strokes)
             })
             .collect();
@@ -3275,7 +3316,7 @@ impl Resident {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
-        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
+        let big = polygons(item) >= OWN_SPACE_POLYGONS;
         // Built ahead on every core (`prebuild`) for this key and place.
         if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
             && built_for == key
@@ -3294,7 +3335,7 @@ impl Resident {
             inputs.patches,
             inputs.smoothing,
             &key.materials,
-            per_stroke(item.mesh.faces.len(), patchable, self.wire_limit()),
+            per_stroke(polygons(item), patchable, self.wire_limit()),
             !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
@@ -3358,16 +3399,16 @@ impl Resident {
     /// the one registered for the mesh, or, when that one is gone or
     /// shows another mesh by now, any other (found once, then registered).
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
-        let addr = key.mesh.0.addr();
+        let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
         let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
         match self.items.get(&from) {
-            Some(e) if e.key.mesh.0.addr() == addr => fits(from, e).then_some(from),
+            Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
                 let found = self
                     .items
                     .iter()
-                    .find(|(other, e)| e.key.mesh.0.addr() == addr && fits(**other, e))
+                    .find(|(other, e)| e.key.mesh.cache_id() == addr && fits(**other, e))
                     .map(|(other, _)| *other);
                 match found {
                     Some(found) => self.by_mesh.insert(addr, found),
@@ -3400,14 +3441,14 @@ impl Resident {
         if e.pool == 0 || e.own || e.key.selected.is_some() {
             return;
         }
-        self.by_mesh.insert(e.key.mesh.0.addr(), id);
+        self.by_mesh.insert(e.key.mesh.cache_id(), id);
         // Meshes no longer shown leave their lines behind.
         if self.by_mesh.len() > 2 * self.pool_users.len() + BY_MESH_SLACK {
             let items = &self.items;
             self.by_mesh.retain(|addr, id| {
                 items
                     .get(id)
-                    .is_some_and(|e| e.pool != 0 && e.key.mesh.0.addr() == *addr)
+                    .is_some_and(|e| e.pool != 0 && e.key.mesh.cache_id() == *addr)
             });
         }
     }
@@ -3448,7 +3489,7 @@ impl Resident {
         // its new place, within the frame's budget; past it, drawn
         // through a matrix for now and rebuilt on a later frame.
         if self.settle_pass.is_some() {
-            let faces = item.mesh.faces.len();
+            let faces = polygons(item);
             if faces > self.settle_budget
                 && self.settle_budget < SETTLE_POLYGONS
                 && let Some(d) = delta(matrix, entry.matrix, true)
@@ -3491,20 +3532,23 @@ impl Resident {
         {
             return None;
         }
+        // A Static Mesh is never edited: a new stamp is a new mesh.
+        let (Some(old), Some(_)) = (entry.key.mesh.open(), key.mesh.open()) else {
+            return None;
+        };
         // Weight edits don't move points: the weight tint rebuilds.
         let weights_kept = key.tints.weights.as_ref().is_none_or(|name| {
-            entry.key.mesh.attributes.point_weights.get(name)
-                == item.mesh.attributes.point_weights.get(name)
+            old.attributes.point_weights.get(name) == item.mesh.attributes.point_weights.get(name)
         });
         // UV distortion is against the whole map's ratio, so any mesh
         // change can recolour every polygon: rebuild.
         if !weights_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
             return None;
         }
-        let mut dirty = operandi_core::subdivision::dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let uv_dirty = uv_dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let look_dirty = look_dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let changed = selection_changes(&entry.key.selected, &key.selected, item.mesh.faces.len())?;
+        let mut dirty = operandi_core::subdivision::dirty_faces(old, &item.mesh)?;
+        let uv_dirty = uv_dirty_faces(old, &item.mesh)?;
+        let look_dirty = look_dirty_faces(old, &item.mesh)?;
+        let changed = selection_changes(&entry.key.selected, &key.selected, polygons(item))?;
         if !changed.is_empty() || !uv_dirty.is_empty() || !look_dirty.is_empty() {
             dirty.extend(uv_dirty);
             dirty.extend(look_dirty);
@@ -3551,7 +3595,7 @@ impl Resident {
         let same_selection = entry.key.selected == key.selected;
         // Shared lists: the other items drawing them follow the edit, or
         // this one leaves them with a copy (`Others`).
-        let others = self.others(item.id, key.mesh.0.addr(), same_selection);
+        let others = self.others(item.id, key.mesh.cache_id(), same_selection);
         if let Others::Follow(ids) = &others {
             // Their holds go, so the lists are patched, not copied.
             for id in ids {
@@ -3608,7 +3652,7 @@ impl Resident {
         self.patched_polygons += dirty.len() as u64;
         let generation = self.next_generation;
         let edited = self.settle_pass.or(Some(0));
-        let was = entry.key.mesh.0.addr();
+        let was = entry.key.mesh.cache_id();
         entry.generation = generation;
         entry.key = key;
         entry.edited = edited;
@@ -3953,7 +3997,7 @@ impl Resident {
     /// few small compares, and the fill is a plain triangle list.
     pub fn drawn_triangles(&self, item: &Item) -> Option<u64> {
         let e = self.items.get(&item.id)?;
-        let current = Shared::same(&e.key.mesh.0, item.mesh.shared())
+        let current = e.key.mesh == KeyMesh::of(item)
             && e.key.elements == item.elements
             && e.key
                 .subdivision
@@ -4034,7 +4078,7 @@ impl Resident {
         let (triangles, _) = self.triangles(item);
         // Not built yet: a big mesh's lists will be shared by the items
         // that show it (`OWN_SPACE_POLYGONS`).
-        let triangles = if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+        let triangles = if polygons(item) >= OWN_SPACE_POLYGONS {
             triangles.div_ceil(sharers.max(1))
         } else {
             triangles
@@ -4272,7 +4316,7 @@ impl Resident {
             radii: radii.map(f32::to_bits),
             elements: item.elements.clone(),
             locked: locked_points && show_locked(),
-            smooth: operandi_core::subdivision::has_smooth(&item.mesh)
+            smooth: operandi_core::subdivision::slot_has_smooth(&item.mesh)
                 .then(|| item.subdivision.clone().unwrap_or_default()),
             topology,
         };
@@ -4869,7 +4913,7 @@ impl<'a> Source<'a> {
                 source.piece_normals = f.pieces.map(Held::Lent);
                 return source;
             }
-            let nf = item.mesh.faces.len();
+            let nf = polygons(item);
             let faces = if nf >= PARALLEL_BUILD {
                 // What `face_normal` works out from the world points, for
                 // every polygon at once.
@@ -5469,11 +5513,11 @@ impl<'a> Source<'a> {
     /// Whether some polygon's material is see-through, whatever its
     /// selection state (`ItemGeometry::clear`).
     fn any_clear(&self) -> bool {
-        (0..self.item.mesh.faces.len()).any(|f| self.material_program(f).is_some_and(|p| p.clear))
+        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.clear))
     }
     /// Whether some polygon's material has cut-outs (`ItemGeometry::cut`).
     fn any_cut(&self) -> bool {
-        (0..self.item.mesh.faces.len()).any(|f| self.material_program(f).is_some_and(|p| p.cut))
+        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.cut))
     }
 
     /// Polygon `f`'s context: material tag, part and the masked selection
@@ -5504,7 +5548,7 @@ impl<'a> Source<'a> {
         let mut out = Vec::new();
         let mut unused = Vec::new();
         // Only the selected polygons, without visiting the rest of the mesh.
-        let faces = self.item.mesh.faces.len();
+        let faces = polygons(self.item);
         let chosen: Vec<usize> = match self.selection {
             Some((true, _, _)) => (0..faces).collect(),
             Some((false, selected, _)) => selected
@@ -5717,7 +5761,7 @@ fn build(
         built: matrix,
         ..Default::default()
     };
-    let faces = item.mesh.faces.len();
+    let faces = polygons(item);
     let parallel =
         patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores();
     if parallel {
@@ -5745,7 +5789,7 @@ fn build(
     out.cut = source.any_cut();
     if let Some(net) = patches {
         // Polygons that wrote no look (hidden) draw nothing.
-        let mut looks = vec![[0, 0, PATCH_HIDDEN, 0, 0, 0]; item.mesh.faces.len()];
+        let mut looks = vec![[0, 0, PATCH_HIDDEN, 0, 0, 0]; polygons(item)];
         for (f, look) in source.patch_looks.take() {
             looks[f] = look;
         }
@@ -5782,7 +5826,7 @@ fn build(
     // every stroke of it would run through the card as an instance: with
     // 1,500 such meshes in view, orbiting was 40% slower than with six
     // corners (188 against 121 ms a frame, 2026-12-04).
-    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS || per_stroke {
+    if polygons(item) >= OWN_SPACE_POLYGONS || per_stroke {
         out.wire = if per_stroke {
             WireCull::of(&out.strokes, 1)
         } else {
@@ -5866,7 +5910,7 @@ fn build_in_parallel(
         }),
     };
     let state = DrawState::here();
-    let faces = item.mesh.faces.len();
+    let faces = polygons(item);
     let in_flight = rayon::current_num_threads() * RUNS_IN_FLIGHT_PER_CORE;
     let mut size = faces.div_ceil(in_flight).max(1024);
     // One record per stroke: each run's six-corner strokes are cut down as
@@ -6091,7 +6135,7 @@ fn patch(
     // selection only the moved selected polygons' blocks are rewritten, so
     // a brush or drag over a big selection stays as cheap as without one;
     // a block that changed size rebuilds it.
-    let mut highlight = !same_selection || geometry.highlight_ranges.len() != item.mesh.faces.len();
+    let mut highlight = !same_selection || geometry.highlight_ranges.len() != polygons(item);
     let mut highlight_ranges = Vec::new();
     if !highlight {
         let mut unused = Vec::new();

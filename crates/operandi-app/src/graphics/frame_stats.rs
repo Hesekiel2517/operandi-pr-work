@@ -252,7 +252,7 @@ impl Operandi {
             "frames": bench.samples.len(),
             "polygons": polygons,
             "subdivided_items": self.editor.scene.items.iter()
-                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::has_smooth(&i.mesh)).count(),
+                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::slot_has_smooth(&i.mesh)).count(),
             "viewport": [self.viewport_rect.width(), self.viewport_rect.height()],
             "interval": stats(&mut intervals),
             "work": stats(&mut work),

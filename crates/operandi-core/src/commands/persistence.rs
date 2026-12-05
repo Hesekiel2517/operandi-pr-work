@@ -1499,6 +1499,7 @@ fn check_newer_features(doc: &Document) -> Result<()> {
 pub fn load(path: &Path) -> Result<Scene> {
     let mut scene = decode(&read_limited(path)?)?;
     crate::project_paths::resolve(&mut scene, path);
+    scene.pack_static();
     Ok(scene)
 }
 /// `load` for the MCP test bridge (BRQ-60 checks): a scene whose meshes

@@ -13,6 +13,14 @@
 //! Change Type (HS-14) is `ItemCommonEdit::StaticMesh`: to a static mesh
 //! it triangulates; back, the item is an editable triangle mesh (its old
 //! polygons don't come back).
+//!
+//! Memory (HS-11): a static mesh is kept packed (`MeshSlot::pack`, a few
+//! long lists instead of a record per polygon, about a quarter of the
+//! size). Code that reads one through `item.mesh` opens a full copy for
+//! as long as it is needed; `Scene::pack_static` gives it back, after
+//! every command here and after every frame in the app. Code that runs
+//! every frame should look at a static mesh with `item.mesh.read()`,
+//! which opens nothing.
 use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 
 /// What the user is told when a command would change a static mesh.
@@ -90,6 +98,19 @@ const TYPE_WORDS: [(&str, bool); 3] =
     [("mesh", false), ("staticMesh", true), ("Static Mesh", true)];
 
 impl Scene {
+    /// Packs every Static Mesh that has an open copy (see the module
+    /// comment); says how many it packed. Cheap when there are none: one
+    /// look per item.
+    pub fn pack_static(&mut self) -> usize {
+        let mut packed = 0;
+        for item in &mut self.items {
+            if item.common.static_mesh && !item.mesh.is_packed() && item.mesh.pack() {
+                packed += 1;
+            }
+        }
+        packed
+    }
+
     /// Change Type (HS-14): the meshes `ids` get when they become static
     /// meshes (`on`) or editable meshes again, by item index. Errors name
     /// the first item that can't change; nothing has changed then.
@@ -134,8 +155,10 @@ impl Editor {
             let Some(old) = initial.item(item.id) else {
                 continue;
             };
+            // (The stamps say so without opening either: a packed mesh
+            // nobody wrote to keeps its stamp.)
             if old.is_static_mesh()
-                && !crate::Shared::same(old.mesh.shared(), item.mesh.shared())
+                && !crate::MeshSlot::same(&old.mesh, &item.mesh)
                 && *old.mesh != *item.mesh
             {
                 return Err(REFUSED.into());

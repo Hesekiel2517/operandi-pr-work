@@ -211,7 +211,7 @@ impl Placed {
 /// move (forum report, 2026-12-02). Mirrored items keep parts at their
 /// places, as they keep their drawing.
 fn own_space(item: &operandi_core::Item, matrix: glam::DMat4) -> bool {
-    item.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+    item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
 }
@@ -234,7 +234,7 @@ impl SharedKey {
     /// What a part of `item` shows when its smooth surface is asked for
     /// (`Some(evaluates)`) or not (`None`, the cage).
     fn drawn(item: &operandi_core::Item, smooth: Option<bool>) -> Option<bool> {
-        smooth.filter(|_| operandi_core::subdivision::has_smooth(&item.mesh))
+        smooth.filter(|_| operandi_core::subdivision::slot_has_smooth(&item.mesh))
     }
     fn of(item: &operandi_core::Item, drawn: Option<bool>) -> Self {
         Self {
@@ -434,7 +434,7 @@ impl SurfaceCache {
         build: u64,
     ) -> std::sync::Arc<Part> {
         let drawn = SharedKey::drawn(item, smooth.map(|s| s.evaluates(item)));
-        let of_mesh = shared.entry(item.mesh.shared().addr()).or_default();
+        let of_mesh = shared.entry(item.mesh.cache_id()).or_default();
         if let Some(found) = of_mesh.iter_mut().find(|p| p.0.fits(item, drawn)) {
             found.2 = build;
             return found.1.clone();
@@ -479,7 +479,7 @@ fn picks_from(scene: &Scene) -> Vec<bool> {
         .collect();
     let mut keep = vec![false; scene.items.len()];
     for (k, item) in scene.items.iter().enumerate() {
-        if item.mesh.vertices.is_empty() || keep[k] {
+        if item.mesh.point_count() == 0 || keep[k] {
             continue;
         }
         keep[k] = true;
@@ -785,7 +785,7 @@ impl Part {
         // HID-03: hidden polygons aren't drawn, so they don't pick or
         // hide what is behind them. Marking them covered skips both
         // loops below.
-        let faces = item.mesh.faces.len();
+        let faces = item.mesh.polygon_count();
         let hidden = (!item.elements.hidden.is_empty())
             .then(|| operandi_core::Protection::of(&item.mesh, &item.elements))
             .flatten()
@@ -1425,7 +1425,7 @@ mod tests {
     #[test]
     fn big_meshes_share_one_part_and_moving_them_builds_nothing() {
         let mut scene = sphere(230, 115);
-        assert!(scene.items[0].mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS);
+        assert!(scene.items[0].mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS);
         for k in 1..4 {
             scene.new_mesh().unwrap();
             scene.items[k].mesh = scene.items[0].mesh.clone();
@@ -1509,7 +1509,7 @@ mod tests {
     fn a_part_made_on_every_core_is_the_one_made_on_one() {
         let scene = sphere(230, 115);
         let item = &scene.items[0];
-        let faces = item.mesh.faces.len();
+        let faces = item.mesh.polygon_count();
         let part = Part::build(item, glam::DMat4::IDENTITY, None);
         assert!(faces >= PARALLEL_FACES && part.triangles.len() >= PARALLEL_TREE);
         let none = vec![false; faces];
@@ -1872,7 +1872,7 @@ mod tests {
         };
         let r = Rect::from_min_size(Pos2::ZERO, vec2(700., 700.));
         for item in &scene.items {
-            for fi in 0..item.mesh.faces.len() {
+            for fi in 0..item.mesh.polygon_count() {
                 assert_eq!(
                     surface
                         .corners(item.id, fi)
