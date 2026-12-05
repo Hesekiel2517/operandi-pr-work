@@ -53,10 +53,11 @@ const SETTLE: Duration = Duration::from_secs(2);
 /// 17,000-item scene).
 const PRIOR_PER_TRIANGLE: f64 = 460.;
 
-/// Bytes a triangle not yet built is expected to take with the lighter
-/// wire (`MemoryWatch::compact`): 176 measured on a 47-million-triangle
-/// scene of 1,856 items (2026-12-04; 488 with six corners), rounded up.
-const COMPACT_PER_TRIANGLE: f64 = 180.;
+/// Bytes a triangle not yet built is expected to take at most: every mesh
+/// nobody edits keeps the light wire (gpu_scene.rs `LIGHT_WIRE_POLYGONS`),
+/// 176 measured on a 47-million-triangle scene of 1,856 items
+/// (2026-12-04; 488 with six corners), rounded up.
+const UNBUILT_PER_TRIANGLE: f64 = 180.;
 
 /// Fewer built triangles than this don't say what a triangle costs: the
 /// card also holds things no item pays for (what is left of shared
@@ -68,7 +69,7 @@ const COMPACT_PER_TRIANGLE: f64 = 180.;
 const TRUSTED_TRIANGLES: u64 = 500_000;
 
 /// A pretend budget in megabytes, for trying the watch on a machine with
-/// room to spare (the lighter wire, then boxes): the reading's budget is
+/// room to spare (boxes): the reading's budget is
 /// never more than this. Only where the card gives a reading at all.
 const BUDGET_ENV: &str = "OPERANDI_GPU_BUDGET_MB";
 
@@ -262,12 +263,6 @@ pub struct MemoryWatch {
     /// few items of a scene filling in each seemed to cost a fortune, and
     /// the heaviest still to build became boxes for nothing.
     idle: f64,
-    /// The scene doesn't fit the card with every wire at six corners a
-    /// stroke: meshes built from now on keep one record per stroke
-    /// (gpu_scene.rs `COMPACT_WIRE_POLYGONS`), which often makes it fit
-    /// without a single box. Back off once the scene would fit with room
-    /// to spare the heavier way.
-    pub compact: bool,
     /// When the last reading made stand-ins, and brought some back.
     boxed_at: Option<Instant>,
     returned_at: Option<Instant>,
@@ -299,7 +294,6 @@ pub struct MemoryWatch {
 struct Logged {
     /// (used, budget) in whole gigabytes; `None` without a reading.
     reading: Option<(u64, u64)>,
-    compact: bool,
     stand_ins: usize,
 }
 
@@ -313,7 +307,6 @@ impl Default for MemoryWatch {
             calm: if cfg!(test) { Duration::ZERO } else { CALM },
             cost: 0.,
             idle: 0.,
-            compact: false,
             boxed_at: None,
             returned_at: None,
             returned: None,
@@ -329,7 +322,7 @@ impl Default for MemoryWatch {
 impl MemoryWatch {
     /// The line for the app's log (it goes out with a bug report) when
     /// what it would say has changed: what the card holds of what it may,
-    /// whether the lighter wireframe is on and how many items are boxes.
+    /// and how many items are boxes.
     /// Or, once, that `backend` gives no reading at all: nothing then
     /// keeps a big scene inside the card, and from a tester's report there
     /// was no telling which of the two their machine did (2026-12-04).
@@ -337,7 +330,6 @@ impl MemoryWatch {
         const GB: u64 = 1 << 30;
         let now = Logged {
             reading: sample.map(|s| (s.used / GB, s.budget / GB)),
-            compact: self.compact,
             stand_ins: self.stand_ins.len(),
         };
         if self.logged == Some(now) {
@@ -350,10 +342,9 @@ impl MemoryWatch {
                 "Graphics memory: no reading from {backend}; big scenes aren't kept inside the card"
             ),
             Some(s) => format!(
-                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; lighter wireframe {}; {} item(s) as boxes",
+                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; {} item(s) as boxes",
                 gb(s.used),
                 gb(s.budget),
-                if self.compact { "on" } else { "off" },
                 self.stand_ins.len()
             ),
         })
@@ -392,7 +383,6 @@ impl MemoryWatch {
             .retain(|id| present.contains(id) && !keep.contains(id));
         if sample.budget == 0 {
             self.stand_ins.clear();
-            self.compact = false;
             return;
         }
         let budget = sample.budget as f64;
@@ -419,32 +409,11 @@ impl MemoryWatch {
         } else {
             0.
         };
-        // What use will be once the views have built every item shown,
-        // first with every wire at six corners a stroke: past the budget
-        // that way, the items still to build take the lighter wire, and
-        // only what still doesn't fit becomes boxes.
-        let heavy = used + pending as f64 * per;
-        if heavy > HIGH * budget && pending > 0 {
-            self.compact = true;
-        } else if self.compact {
-            // Back to six corners only when the whole scene, boxes and
-            // all, would fit that way with room to spare. (Counting only
-            // what is drawn, the first boxes made the rest look small
-            // enough for six corners again, and the scene settled half
-            // boxes at the full price.)
-            let all: u64 = items.iter().map(|&(_, t, _)| t).sum();
-            self.compact = all as f64 * PRIOR_PER_TRIANGLE >= LOW * budget;
-        }
-        // The items still to build take the lighter wire's price, however
-        // dear the ones held look: those may have six corners, and the
-        // first few of a scene carry everything else the card holds.
-        // (Too low a guess mends itself: the next reading boxes what
-        // doesn't fit.)
-        let unbuilt = if self.compact {
-            per.min(COMPACT_PER_TRIANGLE)
-        } else {
-            per
-        };
+        // The items still to build take the light wire's price, however
+        // dear the ones held look: the first few of a scene carry
+        // everything else the card holds. (Too low a guess mends itself:
+        // the next reading boxes what doesn't fit.)
+        let unbuilt = per.min(UNBUILT_PER_TRIANGLE);
         let read = used;
         let used = used + pending as f64 * unbuilt;
         let over = used > HIGH * budget && per > 0.;
@@ -632,9 +601,13 @@ impl MemoryWatch {
     /// Near the budget (the Bounding Box Threshold then boxes items while
     /// the view is navigated).
     pub fn pressed(&self) -> bool {
-        self.last
-            .is_some_and(|s| s.budget > 0 && s.used as f64 > LOW * s.budget as f64)
+        self.last.is_some_and(over_low)
     }
+}
+
+/// Whether a reading is past the low mark of its budget.
+fn over_low(s: Sample) -> bool {
+    s.budget > 0 && s.used as f64 > LOW * s.budget as f64
 }
 
 /// The card's memory use and budget, where the platform says.
@@ -842,15 +815,23 @@ impl Operandi {
                 .map_or(sample.budget, |most| sample.budget.min(most)),
             ..sample
         };
+        // Geometry kept for items no view shows (gpu_scene.rs `park`) is
+        // the first to go: near the budget the views let it go with their
+        // next frame (`pressed`), and nothing is planned on a reading that
+        // still counts it.
+        if self.resident_cache.any_parked() && over_low(sample) {
+            self.gpu_memory.last = Some(sample);
+            return;
+        }
         let items = self.item_triangles();
         let keep = self
             .editor
             .scene
             .ready_to_edit_meshes()
             .into_iter()
+            .chain(self.resident_cache.parked_items())
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
-        crate::gpu_scene::set_compact_wire(self.gpu_memory.compact);
         if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
             crate::log_ring::log_line!("{line}");
         }
@@ -882,10 +863,9 @@ impl Operandi {
         let scene = shown.as_ref().unwrap_or(&self.editor.scene);
         let hidden = scene.display_hidden();
         let shown = || {
-            scene
-                .items
-                .iter()
-                .filter(|i| i.visible && !hidden.contains(&i.id))
+            scene.items.iter().filter(|i| {
+                (i.visible && !hidden.contains(&i.id)) || self.resident_cache.parked(i.id)
+            })
         };
         // This view's meshes not being edited draw see-through, from stored
         // surfaces (gpu.rs `needs_stored_fill`): the cache knows it only
@@ -1203,8 +1183,8 @@ mod tests {
     #[test]
     fn items_not_built_yet_are_planned_before_they_are_built() {
         // A scene just opened: nothing on the card, 40M triangles to build
-        // against a 4 GB budget, too many even with the lighter wire's
-        // 0.16 KB a triangle.
+        // against a 4 GB budget, too many even with the light wire's
+        // 0.18 KB a triangle.
         let mut w = MemoryWatch::default();
         let items = [
             (1, 20_000_000, false),
@@ -1233,9 +1213,8 @@ mod tests {
     }
 
     #[test]
-    fn items_not_built_count_at_the_measured_cost() {
-        // 1M triangles held in 3 GB (3 KB each): 1.5M more would reach 7.5
-        // of 10 GB, which fits; nothing changes.
+    fn items_not_built_count_at_the_light_wires_cost_at_most() {
+        // 1M triangles held in 3 GB (3 KB each): 1.5M more fit.
         let budget = 10 * GB;
         let mut w = MemoryWatch::default();
         let mut items = [
@@ -1248,11 +1227,11 @@ mod tests {
             budget,
         };
         w.plan(held, &items[..2], &none());
-        assert!(!w.compact && w.stand_ins.is_empty());
-        // 2M more would reach 9 GB at that cost: they take the lighter
-        // wire first...
+        assert!(w.stand_ins.is_empty());
+        // 2M more would reach 9 GB at that cost, but they will have the
+        // light wire (`UNBUILT_PER_TRIANGLE`): nothing is boxed ahead...
         w.plan(held, &items, &none());
-        assert!(w.compact && w.stand_ins.is_empty());
+        assert!(w.stand_ins.is_empty());
         // ...and when they turn out as dear as the first, the reading
         // after they are built boxes the heaviest.
         items[1].2 = true;
@@ -1314,7 +1293,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_too_big_at_six_corners_takes_the_lighter_wire_before_any_box() {
+    fn a_scene_that_fits_with_the_light_wire_needs_no_box() {
         // On a 12 GB card: about 21 GB at six corners a stroke, about
         // 9 GB with one record at the plan's price, so nothing needs to
         // be a box.
@@ -1324,24 +1303,11 @@ mod tests {
         };
         let mut watch = MemoryWatch::default();
         watch.plan(sample, &motorbike(), &none());
-        assert!(watch.compact);
         assert!(watch.stand_ins.is_empty());
-        // With room for six corners, nothing changes.
-        let mut roomy = MemoryWatch::default();
-        roomy.plan(
-            Sample {
-                used: GB / 4,
-                budget: 64 * GB,
-            },
-            &motorbike(),
-            &none(),
-        );
-        assert!(!roomy.compact);
-        assert!(roomy.stand_ins.is_empty());
     }
 
     #[test]
-    fn a_scene_too_big_even_with_the_lighter_wire_boxes_its_heaviest_items() {
+    fn a_scene_too_big_even_with_the_light_wire_boxes_its_heaviest_items() {
         let items = motorbike();
         let sample = Sample {
             used: GB / 4,
@@ -1349,34 +1315,15 @@ mod tests {
         };
         let mut watch = MemoryWatch::default();
         watch.plan(sample, &items, &none());
-        assert!(watch.compact);
         assert!(watch.stand_ins.contains(&0));
         let kept: u64 = items
             .iter()
             .filter(|(id, _, _)| !watch.stand_ins.contains(id))
             .map(|&(_, t, _)| t)
             .sum();
-        let estimate = sample.used as f64 + kept as f64 * COMPACT_PER_TRIANGLE;
+        let estimate = sample.used as f64 + kept as f64 * UNBUILT_PER_TRIANGLE;
         assert!(estimate <= LOW * sample.budget as f64);
         assert!(kept > 0);
-    }
-
-    #[test]
-    fn the_lighter_wire_goes_back_once_the_scene_would_fit_the_heavy_way() {
-        let sample = Sample {
-            used: GB / 4,
-            budget: 11 * GB,
-        };
-        let mut watch = MemoryWatch::default();
-        watch.plan(sample, &motorbike(), &none());
-        assert!(watch.compact);
-        // Most of the scene deleted: a small one is left.
-        watch.plan(sample, &[(1, 18_400, false)], &none());
-        assert!(!watch.compact);
-        // No reading: off.
-        watch.compact = true;
-        watch.plan(Sample { used: 0, budget: 0 }, &motorbike(), &none());
-        assert!(!watch.compact);
     }
 
     #[test]
@@ -1394,7 +1341,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lighter_wire_stays_while_boxes_hide_part_of_the_scene() {
+    fn a_few_built_items_dont_flood_the_scene_with_boxes() {
         // The first reading comes after a few items were built, the
         // app's own gigabyte looking like theirs: no flood of boxes.
         let budget = 12 * GB;
@@ -1404,15 +1351,12 @@ mod tests {
         }
         let mut watch = MemoryWatch::default();
         watch.plan(Sample { used: GB, budget }, &items, &none());
-        assert!(watch.compact);
         assert!(watch.stand_ins.is_empty());
-        // Too big even so (a 6 GB card): boxes, and the rest still takes
-        // the lighter wire at the readings after.
+        // Too big even so (a 6 GB card): boxes, at every reading after.
         let budget = 6 * GB;
         let mut watch = MemoryWatch::default();
         for _ in 0..3 {
             watch.plan(Sample { used: GB, budget }, &items, &none());
-            assert!(watch.compact);
             assert!(!watch.stand_ins.is_empty());
         }
     }
@@ -1538,14 +1482,11 @@ mod tests {
         let first = watch.log_line(reading(4 * GB + GB / 2), "Vulkan").unwrap();
         assert_eq!(
             first,
-            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; lighter wireframe off; 0 item(s) as boxes"
+            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; 0 item(s) as boxes"
         );
         // The same gigabyte: nothing new to say.
         assert!(watch.log_line(reading(4 * GB + GB / 4), "Vulkan").is_none());
         assert!(watch.log_line(reading(5 * GB), "Vulkan").is_some());
-        watch.compact = true;
-        let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
-        assert!(line.contains("lighter wireframe on"), "{line}");
         watch.stand_ins.insert(7);
         let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
         assert!(line.contains("1 item(s) as boxes"), "{line}");
