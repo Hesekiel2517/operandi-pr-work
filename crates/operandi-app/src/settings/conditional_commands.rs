@@ -289,7 +289,9 @@ fn conditional_row(
     ui.separator();
     let name = ui.horizontal(|ui| {
         ui.label("Name");
-        let name = ui.text_edit_singleline(&mut conditional.name).id;
+        let name = ui.text_edit_singleline(&mut conditional.name);
+        crate::numeric_tab::register(ui, &name, Some(&conditional.name));
+        let name = name.id;
         if ui
             .button("Key…")
             .on_hover_text("Give it a key (the Add Key form opens)")
@@ -302,14 +304,14 @@ fn conditional_row(
         }
         name
     });
-    let cases = ui
-        .add(
-            egui::TextEdit::multiline(&mut conditional.cases)
-                .desired_rows(CASE_LINES)
-                .desired_width(f32::INFINITY)
-                .code_editor(),
-        )
-        .id;
+    let cases = ui.add(
+        egui::TextEdit::multiline(&mut conditional.cases)
+            .desired_rows(CASE_LINES)
+            .desired_width(f32::INFINITY)
+            .code_editor(),
+    );
+    crate::numeric_tab::register(ui, &cases, None);
+    let cases = cases.id;
     if let Err(e) = parse_cases(&conditional.cases) {
         ui.colored_label(theme::error(), e);
     }
