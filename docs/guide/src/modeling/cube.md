@@ -21,7 +21,7 @@
 A right drag sets the segments. After you've drawn the Cube, a right
 drag away from it changes all three **Segments** together, one every 20
 pixels sideways (up and down do nothing). Started on the Cube, or before
-you've drawn one, it changes only **Segments X**, one every 100 pixels.
+you've drawn one, it changes only **Segments X**, one about every 67 pixels.
 
 To draw it the same size in every direction instead, hold **Control** before
 you start the drag: the press is the centre and the pointer sets the

@@ -4,9 +4,10 @@
 //! (`operandi_core` `pen_merge`).
 use super::*;
 
-/// DT-15 (measured): a click this close to a mesh point, in view points,
-/// reuses it.
-pub(crate) const PEN_MERGE_PX: f32 = 5.;
+/// DT-25 (measured, provisional): a click this close to a mesh point, in
+/// view points, reuses it. The reference reused the point at 20 px and not
+/// at 30 px (v0.2's 5 px only tried 0 and 5); 25 px splits the gap.
+pub(crate) const PEN_MERGE_PX: f32 = 25.;
 
 impl Operandi {
     /// The world position of the visible mesh point nearest `pos` within

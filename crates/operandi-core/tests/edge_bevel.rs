@@ -60,6 +60,28 @@ fn round_level_rows_arc_toward_the_source_edge() {
 }
 
 #[test]
+fn depth_has_no_limit_and_bulges_in_a_straight_line() {
+    // DT-21 (measured): any finite Depth is taken, negative bends inward,
+    // and the bulge past the flat chord (y + z = 0.8) grows linearly.
+    let c = cube();
+    let bulge = |depth: f64| {
+        let (out, _) = edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, depth, false).unwrap();
+        out.validate().unwrap();
+        out.vertices
+            .iter()
+            .map(|v| v.y + v.z - 0.8)
+            .max_by(f64::total_cmp)
+            .unwrap()
+    };
+    let (full, twenty) = (bulge(100.), bulge(2000.));
+    assert!(full > 1e-6);
+    assert!((twenty - 20. * full).abs() < 1e-9, "{twenty} vs {full}");
+    let (inward, _) = edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, -50., false).unwrap();
+    assert!(inward.vertices.iter().any(|v| v.y + v.z < 0.8 - 1e-6));
+    assert!(edge_bevel_geometry(&c, &[top_front(&c)], 0.2, 3, f64::NAN, false).is_err());
+}
+
+#[test]
 fn chamfer_offsets_in_parallel_where_bevel_slides_along_sides() {
     // A wedge: the edge meets a slanted side, so the two modes differ.
     let m = Mesh {
@@ -209,5 +231,6 @@ fn depth_past_100_percent_bulges_further() {
             .fold(f64::MAX, f64::min)
     };
     assert!(nearest(132.) < nearest(100.) - 1e-6);
-    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_err());
+    // DT-21: no upper limit.
+    assert!(edge_bevel_geometry(&c, &edge, 0.2, 4, 1001., false).is_ok());
 }

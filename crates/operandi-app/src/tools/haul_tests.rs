@@ -330,6 +330,46 @@ fn bevel_right_drag_sets_segments_and_left_keeps_its_own_drag() {
     assert!(!haul::claims(Tool::Bevel, Button::Left), "DL-09");
 }
 
+/// DT-22 (measured): Ctrl slows a right drag to a tenth, so a 100 px
+/// Ctrl right drag on Polygon Bevel adds no segment (10 px is under the
+/// 20 px step) and 450 px adds two; without Ctrl 100 px adds five.
+#[test]
+fn ctrl_slows_a_right_drag_to_a_tenth() {
+    let ctx = Context::default();
+    let segments_after = |px: f32, mods: Modifiers| {
+        let mut a = strip_app(&ctx);
+        a.run(Command::Mode(Mode::Polygon));
+        a.editor.scene.selection.faces = vec![1];
+        draw(&mut a, &ctx, SIZE, vec![]);
+        a.activate(Tool::Bevel);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let from = open_space(&a);
+        let live = |a: &Operandi| {
+            a.editor
+                .session
+                .live
+                .as_ref()
+                .unwrap()
+                .params
+                .bevel
+                .segments
+        };
+        let before = live(&a);
+        haul(
+            &mut a,
+            &ctx,
+            PointerButton::Secondary,
+            from,
+            from + vec2(px, 0.),
+            mods,
+        );
+        live(&a) - before
+    };
+    assert_eq!(segments_after(100., Modifiers::CTRL), 0);
+    assert_eq!(segments_after(450., Modifiers::CTRL), 2);
+    assert_eq!(segments_after(100., Modifiers::NONE), 5);
+}
+
 /// The tester (2026-11-25): after Round Level became Segments, a right
 /// drag in the view no longer changed Edge Bevel's segments (the table
 /// still named the old field). Right/left adds or removes one per step,

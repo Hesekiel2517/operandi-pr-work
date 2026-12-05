@@ -21,14 +21,19 @@ pub enum SegmentsDrag {
     /// nothing.
     All,
     /// On the shape, or with nothing drawn: X only, one step per
-    /// `SLOW_SEGMENT_STEP_PX` (provisional).
+    /// `SLOW_SEGMENT_STEP_PX` (DT-24).
     XSlow,
 }
 
-/// DT-13 (provisional, one measured case): the Cube's right drag started
-/// on the shape or with nothing drawn adds one X segment per this many
-/// pixels.
-pub(crate) const SLOW_SEGMENT_STEP_PX: f64 = 100.;
+/// DT-24 (measured, three samples; provisional): the Cube's right drag
+/// started on the shape or with nothing drawn adds one X segment per this
+/// many pixels, 10/3 of the 20 px whole step (100 px -> +1, 200 -> +3,
+/// 300 -> +4).
+pub(crate) const SLOW_SEGMENT_STEP_PX: f64 = 200. / 3.;
+
+/// Slack for counting whole steps, so a drag of exactly n steps counts n
+/// although `SLOW_SEGMENT_STEP_PX` isn't exact in floating point.
+const STEP_SLACK: f64 = 1e-9;
 
 /// The session detent's old default. The Advanced row ("Cube segment
 /// detent") still edits `segment_detent_pixels`, which starts at this; it
@@ -367,7 +372,7 @@ impl Operandi {
             ),
             SegmentsDrag::XSlow => (SLOW_SEGMENT_STEP_PX * scale, &[0][..]),
         };
-        let steps = ((pos.x - g.start.x) as f64 / step).trunc();
+        let steps = ((pos.x - g.start.x) as f64 / step + STEP_SLACK).trunc();
         let mut params = base.clone();
         for &axis in axes {
             let count = base.segments[axis] as f64 + steps;

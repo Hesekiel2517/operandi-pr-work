@@ -504,10 +504,9 @@ impl Operandi {
     fn lock_off_handle_drag(&mut self, tool: Tool, d: Vec2) -> Option<Vec2> {
         use operandi_core::haul::feel;
         // Measured on Polygon Bevel; Edge Bevel's up/down drives Mitering
-        // (DT-12), so it locks too. Smooth Shift, Edge and Vertex Extrude
-        // and Edge Extend's Local haul also drive two values off the
-        // handles; they keep both until measured (DT-Q6).
-        if !matches!(tool, Tool::Bevel | Tool::EdgeBevel) {
+        // (DT-12), so it locks too. DT-17: Smooth Shift, Thicken and Edge
+        // and Vertex Extrude lock as well; Edge Extend keeps both values.
+        if !locks_off_handle_drag(tool) {
             return Some(d);
         }
         // The press reset `haul_axis`; a Bevel drag off the handles is
@@ -680,20 +679,24 @@ impl Operandi {
         let mut params = base;
         match tool {
             Tool::Bevel | Tool::EdgeBevel => bevel_family_haul(tool, &mut params, d, scale),
+            // DT-17: one value, Shift, on the sideways drag at the bevel
+            // rate; up/down drives nothing.
             Tool::SmoothShift | Tool::Thicken => {
-                params.smooth_shift.offset += vertical;
-                params.smooth_shift.scale += d.x as f64 * 0.01;
+                params.smooth_shift.offset += horizontal * BEVEL_HAUL_RATE;
             }
+            // DT-17: sideways Inset, up Shift, at the bevel rate (and
+            // locked to the first direction above).
             Tool::EdgeExtrude | Tool::VertexExtrude => {
-                params.shift += vertical;
-                params.inset = (params.inset + horizontal).max(0.);
+                params.shift += vertical * BEVEL_HAUL_RATE;
+                params.inset = (params.inset + horizontal * BEVEL_HAUL_RATE).max(0.);
             }
             Tool::Chamfer | Tool::EdgeChamfer => {
                 params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
             }
-            // As Bevel's: right enlarges the inner copy (less Inset); Shift
-            // follows up/down like a move arrow.
-            Tool::Inset => params.inset -= horizontal,
+            // DT-18 (measured): right insets more (the face shrinks
+            // inward), left goes negative (outward), up does nothing; at
+            // the bevel rate, like Polygon Bevel's sideways drag (DT-02).
+            Tool::Inset => params.inset += horizontal * BEVEL_HAUL_RATE,
             Tool::SmartInset => {
                 params.smart_inset.offset = (params.smart_inset.offset - horizontal).max(0.)
             }
@@ -873,6 +876,21 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
 /// Polygon Bevel: up/down is Shift; right insets, left goes outward (DT-02).
 /// Edge Bevel: sideways is Width, up/down Mitering Offset (DT-12); both
 /// stop at 0.
+/// DT-01 / DT-17: the drags off the handles that drive two values (or one
+/// value on one direction) and keep only the first clear direction for
+/// the rest of the drag. Edge Extend's two values both follow the pointer.
+fn locks_off_handle_drag(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Bevel
+            | Tool::EdgeBevel
+            | Tool::SmoothShift
+            | Tool::Thicken
+            | Tool::EdgeExtrude
+            | Tool::VertexExtrude
+    )
+}
+
 fn bevel_family_haul(tool: Tool, params: &mut Parameters, d: Vec2, scale: f64) {
     let rate = scale * BEVEL_HAUL_RATE;
     let (horizontal, vertical) = (d.x as f64 * rate, -d.y as f64 * rate);
