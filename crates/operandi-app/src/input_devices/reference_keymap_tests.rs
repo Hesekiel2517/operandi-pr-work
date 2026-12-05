@@ -6,6 +6,15 @@ use crate::input_devices::keymap::{Panel, When};
 use crate::input_devices::keymap_file::Keys;
 use crate::input_devices::reference_keymap::{self, Change, Entry, Skip};
 
+/// The app's tool table, as the Input Map passes it.
+fn tools(id: &str) -> Option<&'static str> {
+    crate::Operandi::tool_label_for_id(id)
+}
+
+fn change(entry: &Entry) -> Change {
+    reference_keymap::change(entry, &tools)
+}
+
 /// A file with one key map section holding `hashes`.
 fn file(hashes: &str) -> String {
     format!(
@@ -40,7 +49,7 @@ fn only_the_key_map_section_is_read_with_entities_unescaped() {
 
 #[test]
 fn combos_become_operandi_chords() {
-    let chord = |combo: &str| match reference_keymap::change(&region(
+    let chord = |combo: &str| match change(&region(
         &format!(".global+(stateless)+.anywhere@{combo}"),
         "Undo",
     )) {
@@ -78,7 +87,7 @@ fn combos_become_operandi_chords() {
 
 #[test]
 fn scopes_follow_map_context_and_state() {
-    let bind = |key: &str, text: &str| match reference_keymap::change(&region(key, text)) {
+    let bind = |key: &str, text: &str| match change(&region(key, text)) {
         Change::Bind(b) => b,
         other => panic!("{key}: {other:?}"),
     };
@@ -111,7 +120,7 @@ fn scopes_follow_map_context_and_state() {
 
 #[test]
 fn what_operandi_lacks_is_skipped_with_a_reason() {
-    let skip = |key: &str, text: &str| match reference_keymap::change(&region(key, text)) {
+    let skip = |key: &str, text: &str| match change(&region(key, text)) {
         Change::Skip(s) => s,
         other => panic!("{key}: {other:?}"),
     };
@@ -160,13 +169,10 @@ fn what_operandi_lacks_is_skipped_with_a_reason() {
         key: "view3DNavigate+(stateless)+rotate".into(),
         text: "alt-lmb".into(),
     };
-    assert_eq!(
-        reference_keymap::change(&event),
-        Change::Skip(Some(Skip::Mouse))
-    );
+    assert_eq!(change(&event), Change::Skip(Some(Skip::Mouse)));
     // tool.set with a tool Operandi has goes across unchanged.
     assert!(matches!(
-        reference_keymap::change(&region(anywhere, "tool.set poly.bevel on")),
+        change(&region(anywhere, "tool.set poly.bevel on")),
         Change::Bind(_)
     ));
 }
@@ -185,7 +191,7 @@ fn an_import_binds_removes_and_reports() {
         // The same key again is left out.
         region(".global+(stateless)+.anywhere@ctrl-alt-shift-k", "Undo"),
     ];
-    let (keys, report) = reference_keymap::import(factory.clone(), &entries);
+    let (keys, report) = reference_keymap::import(factory.clone(), &entries, &tools);
     assert_eq!(report.bound, 1, "{report:?}");
     assert!(
         keys.extras
@@ -226,7 +232,7 @@ fn an_imported_key_wins_a_clash_and_a_more_specific_key_stays() {
         ".global+(stateless)+.anywhere@ctrl-alt-shift-k",
         "Undo",
     )];
-    let (keys, report) = reference_keymap::import(mine, &entries);
+    let (keys, report) = reference_keymap::import(mine, &entries, &tools);
     let on_k = |command: &str| {
         keys.extras
             .iter()

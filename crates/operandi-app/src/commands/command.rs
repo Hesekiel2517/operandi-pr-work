@@ -121,6 +121,20 @@ pub(crate) fn id(s: &str) -> Option<usize> {
     IDS.iter()
         .position(|(name, _)| name.eq_ignore_ascii_case(s))
 }
+impl crate::Operandi {
+    /// The label of the tool `tool.set <id> on` starts, if Operandi has
+    /// it: by the `tool.set` ids, or by a reference id Operandi starts by
+    /// phrase (UIC-165). Key map import uses it (reference_keymap.rs).
+    pub(crate) fn tool_label_for_id(tool_id: &str) -> Option<&'static str> {
+        let phrase = id(tool_id)
+            .map(|i| IDS[i].1)
+            .or_else(|| operandi_core::command_registry::tool_phrase(tool_id))?;
+        operandi_core::Tool::ALL
+            .iter()
+            .map(|t| t.label())
+            .find(|label| label.eq_ignore_ascii_case(phrase))
+    }
+}
 pub(crate) fn canonical_pen_payload(text: &str) -> Option<&str> {
     let text = text.trim_start();
     let end = text.find(char::is_whitespace)?;

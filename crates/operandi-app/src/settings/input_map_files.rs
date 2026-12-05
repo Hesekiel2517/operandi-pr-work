@@ -178,7 +178,8 @@ impl Operandi {
         let text = std::str::from_utf8(bytes).map_err(|_| "it isn't a key map file")?;
         let entries = reference_keymap::entries(text)?;
         let working = self.key_map_working_keys();
-        let (keys, report) = reference_keymap::import(working, &entries);
+        let (keys, report) =
+            reference_keymap::import(working, &entries, &Operandi::tool_label_for_id);
         if !self.show_bindings {
             self.open_input_map();
             self.input_map_ui.scope = crate::settings::input_map_editor::Scope::Global;
