@@ -27,7 +27,10 @@ on the left. Every tool page in this guide lists its rows.
   drag (the Cube, Sphere and Cylinder, Bend, Twist), **Apply** works while
   the tool is picked and not started yet: it runs the tool once with the
   values shown, as one undo step, and the tool stays ready for another.
-  Once you have started the tool, **Apply** turns grey.
+  The Cube, Sphere and Cylinder each start from the size and position
+  they finished with last time, so **Apply** makes the same one in the
+  same spot; **Reset Tool Attributes** puts back the starting size at the
+  origin. Once you have started the tool, **Apply** turns grey.
 - Notes under the rows on how to use the tool.
 
 Rows in grey aren't available right now; rest the pointer on one to see

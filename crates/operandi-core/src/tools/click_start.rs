@@ -161,10 +161,16 @@ impl Editor {
     /// picked and not started, as an armed tool's Apply does (CS-21).
     pub(crate) fn apply_unstarted_primitive(&mut self) -> Result<()> {
         let before = self.scene.clone();
-        self.apply_once_and_stay_ready()?;
-        if self.scene == before {
+        let mut staged = self.clone();
+        staged.apply_once_and_stay_ready()?;
+        if staged.scene == before {
             return Err("Nothing to apply yet; give it a size first".into());
         }
+        if let Some(live) = staged.session.live.as_ref() {
+            let (tool, params) = (live.tool, live.params.clone());
+            staged.remember_primitive_place(tool, &params);
+        }
+        *self = staged;
         Ok(())
     }
 
