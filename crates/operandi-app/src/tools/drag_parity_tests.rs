@@ -436,3 +436,41 @@ fn dt23_ctrl_shift_move_in_vertex_mode_slides_along_an_edge() {
         );
     }
 }
+
+/// DT-20 (measured, DT-Q18): Rotate's plain free drag turns 30 degrees
+/// per 100 px, and Scale's uniform drag grows 100 % to 132 %.
+#[test]
+fn dt20_rotate_and_scale_plain_drags_match_the_measured_rates() {
+    let start = pos2(400., 300.);
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Rotate);
+    let (base, r) = (rig.params(), rig.a.viewport_rect);
+    rig.a.update_handle(
+        crate::viewport::FREE_HANDLE,
+        base,
+        start,
+        start + vec2(100., 0.),
+        Tool::Rotate,
+        r,
+    );
+    let turned = rig.params().delta.abs().max_element();
+    assert!((turned - 30.).abs() < 1e-6, "{turned}: {}", rig.a.status);
+
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::Scale);
+    let (base, r) = (rig.params(), rig.a.viewport_rect);
+    rig.a.update_handle(
+        crate::viewport::SCALE_UNIFORM_HANDLE,
+        base,
+        start,
+        start + vec2(100., 0.),
+        Tool::Scale,
+        r,
+    );
+    let scaled = rig.params().delta;
+    assert!(
+        (scaled - DVec3::splat(1.32)).abs().max_element() < 1e-6,
+        "{scaled}: {}",
+        rig.a.status
+    );
+}

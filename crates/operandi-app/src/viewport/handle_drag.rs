@@ -187,10 +187,14 @@ impl Operandi {
             // ratio to keep, so it grows all three from 0 together.
             let floor = self.scale_floor();
             if params.delta.abs().max_element() <= 1e-9 {
-                params.delta = DVec3::splat((pixels * 0.01).max(floor));
+                params.delta = DVec3::splat((pixels * FREE_SCALE_PER_PX).max(floor));
             } else {
                 let least = params.delta.min_element();
-                let factor = (1. + pixels * 0.01).max(if least > 0. { floor / least } else { 0. });
+                let factor = (1. + pixels * FREE_SCALE_PER_PX).max(if least > 0. {
+                    floor / least
+                } else {
+                    0.
+                });
                 params.delta *= factor;
             }
             self.run(Command::Preview(params));
@@ -571,7 +575,7 @@ impl Operandi {
     /// Dragging the center handle (or off the model, after the click that
     /// put the center there): Move and Transform follow the pointer in the
     /// view plane; Rotate turns about the frame axes nearest the view's up
-    /// (left/right drag) and right (up/down drag), half a degree per pixel.
+    /// (left/right drag) and right (up/down drag), `FREE_ROTATE_DEG_PER_PX`.
     /// Provisional (Jason, 2026-11-03); the reference's free rules aren't
     /// measured (HND-Q01/Q02).
     pub(super) fn update_free_handle(
@@ -648,7 +652,7 @@ impl Operandi {
     }
     /// Rotate's free drag (center handle, or off the handles): degrees to
     /// add about the frame axes nearest the view's up (left/right drag) and
-    /// right (up/down drag), half a degree per pixel; and those two axes.
+    /// right (up/down drag), `FREE_ROTATE_DEG_PER_PX`; and those two axes.
     pub(super) fn free_rotate_step(&self, basis: glam::DMat3, d: Vec2) -> (DVec3, [usize; 2]) {
         let (_, right, up, _) = self.camera.basis();
         let nearest = |v: DVec3| {
@@ -666,8 +670,12 @@ impl Operandi {
         // A mirror-image frame (S-09) turns the other way round.
         let handed = basis.determinant().signum();
         let mut step = DVec3::ZERO;
-        step[about_up] += d.x as f64 * 0.5 * basis.col(about_up).dot(up).signum() * handed;
-        step[about_right] += d.y as f64 * 0.5 * basis.col(about_right).dot(right).signum() * handed;
+        step[about_up] +=
+            d.x as f64 * FREE_ROTATE_DEG_PER_PX * basis.col(about_up).dot(up).signum() * handed;
+        step[about_right] += d.y as f64
+            * FREE_ROTATE_DEG_PER_PX
+            * basis.col(about_right).dot(right).signum()
+            * handed;
         (step, [about_up, about_right])
     }
     /// A drag away from the handles (Jason, 2026-11-04): up/down acts like
