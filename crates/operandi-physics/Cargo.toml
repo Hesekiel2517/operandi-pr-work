@@ -1,0 +1,10 @@
+[package]
+name = "operandi-physics"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Operandi's physics: plain-data interface, solvers, stepping and the .opsim cache"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
