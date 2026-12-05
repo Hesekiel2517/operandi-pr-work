@@ -3,7 +3,9 @@
 //! vertex-slide-edge-choice v0.2, VS-EDGE-11..18). It used to show one
 //! arrow, along the first edge in the mesh's edge list, so a sphere point
 //! only ever slid one way.
-use super::vertex_slide_drag::{VERTEX_SLIDE_EDGE_HANDLE, is_vertex_slide_edge_handle};
+use super::vertex_slide_drag::{
+    VERTEX_SLIDE_EDGE_HANDLE, VERTEX_SLIDE_NORMAL_HANDLE, is_vertex_slide_edge_handle,
+};
 use crate::tests::box_app;
 use crate::*;
 
@@ -44,7 +46,7 @@ fn arrows(a: &Operandi) -> Vec<(usize, Pos2, Pos2)> {
 
 /// The world direction of edge arrow `id`.
 fn edge(a: &Operandi, id: usize) -> DVec3 {
-    a.vertex_slide_edges().unwrap().1[id - VERTEX_SLIDE_EDGE_HANDLE].0
+    a.vertex_slide_edges().unwrap().2[id - VERTEX_SLIDE_EDGE_HANDLE].0
 }
 
 /// Press arrow `id` at its tip and drag by each of `moves` in turn (one
@@ -182,8 +184,56 @@ fn a_press_off_the_arrows_does_not_slide() {
 fn only_the_first_selected_point_gets_arrows() {
     for (order, first) in [([0u32, 1], 0usize), ([1, 0], 1)] {
         let a = sliding_app(&order);
-        let (at, _) = a.vertex_slide_edges().unwrap();
+        let (at, _, _) = a.vertex_slide_edges().unwrap();
         assert!(at.distance(point(&a, first)) < 1e-9, "{order:?}");
         assert_eq!(arrows(&a).len(), 3);
     }
+}
+
+#[test]
+fn the_normal_arrow_moves_the_points_along_their_normals_in_distance() {
+    let mut a = sliding_app(&[0, 6]);
+    let (_, normal, _) = a.vertex_slide_edges().unwrap();
+    let normal = normal.expect("a box corner has a normal");
+    let (_, from, tip, label) = a
+        .handles(rect())
+        .into_iter()
+        .find(|h| h.0 == VERTEX_SLIDE_NORMAL_HANDLE)
+        .expect("normal arrow");
+    assert_eq!(label, "Normal");
+    // VS-EDGE-12: a press on the point itself takes the normal arrow.
+    assert_eq!(a.handle_hit(from, rect()), Some(VERTEX_SLIDE_NORMAL_HANDLE));
+    let normal_of = |a: &Operandi, v: u32| {
+        operandi_core::vertex_commands::point_normal(&a.editor.scene.active().unwrap().mesh, v)
+            .unwrap()
+    };
+    let other = normal_of(&a, 6);
+    let before = [point(&a, 0), point(&a, 6)];
+    let l = a.editor.session.live.clone().unwrap();
+    a.vertex_slide_press(&l);
+    let base = live(&a);
+    let along = (tip - from).normalized() * 40.;
+    a.update_handle(
+        VERTEX_SLIDE_NORMAL_HANDLE,
+        base,
+        tip,
+        tip + along,
+        Tool::VertexSlide,
+        rect(),
+    );
+    let p = live(&a);
+    assert!(p.edge_slide_distance, "Interpolation becomes Distance");
+    assert!(p.delta.distance(normal) < 1e-9);
+    assert!(p.shift > 1e-3, "{}", a.status);
+    // Each point along its own normal, by the Distance.
+    for (v, n, b) in [(0, normal, before[0]), (6, other, before[1])] {
+        let moved = point(&a, v) - b;
+        assert!((moved.length() - p.shift).abs() < 1e-6, "point {v}");
+        assert!(moved.normalize().dot(n) > 0.999, "point {v}");
+    }
+    // An edge arrow afterwards slides along edges again, in Percent.
+    let (id, e_from, e_tip) = arrows(&a)[0];
+    drag_arrow(&mut a, id, &[(e_tip - e_from).normalized() * 30.]);
+    let p = live(&a);
+    assert!(!p.vertex_slide_along_normal && !p.edge_slide_distance);
 }
