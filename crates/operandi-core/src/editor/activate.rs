@@ -640,7 +640,12 @@ impl Editor {
             .ok_or("Activate Bevel or Extrude first")?;
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
-        if !live.tool.card().continues && !live.tool.repeats_on_middle() {
+        // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
+        // keeps the last slide and starts another.
+        if !live.tool.card().continues
+            && !live.tool.repeats_on_middle()
+            && live.tool != Tool::VertexSlide
+        {
             return Err(format!(
                 "{} can't continue on its result",
                 live.tool.label()

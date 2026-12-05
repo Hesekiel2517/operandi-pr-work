@@ -11027,3 +11027,11 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: LCS-01..12 (channel-set groups in file order, header name, CLNK members sorted by position, transform channels onto their owner, repeats, unresolved and unknown channels dropped, empty sets kept, current set from `currentGroups`). Whole-item members (LCS-11) are skipped and counted in the import report (LCS-Q03). Checked against all four Modo-saved fixtures.
 - **LCS-I1** A mesh's `visible` channel (fixture B) has no Operandi channel, so that member is dropped (LCS-07's rule). *Provisional* until item visibility is a channel.
 - Export (LCS-06, LCS-13, LCS-14) isn't built: the LXE export profile doesn't write groups yet.
+
+## Vertex Slide edge choice (research spec vertex-slide-edge-choice-2026-12-05 v0.2, VS-EDGE-01..18, GitHub #586, branch vertex-slide-edge-choice)
+
+- Built: VS-EDGE-11 (a blue arrow along each edge of the first-selected point, at most 3/4 of the edge on screen, in place of the one rail arrow), VS-EDGE-13 (the arrow under the pointer highlights), VS-EDGE-14 (the pressed arrow's edge for the whole drag, in Percent, by the drag's part along the arrow), VS-EDGE-15 (each new press keeps the last slide and starts another from where the points are; the arrows follow the moved point), VS-EDGE-17 (a press off the arrows doesn't slide), VS-EDGE-18 (arrows on the first-selected point only; every point slides along its own best edge, VS-EDGE-02/04, already the core's rule).
+- **Not built:** VS-EDGE-12/16, the green normal arrow and its slide along the point normal in Distance: the core's slide only moves along edges, so it needs a normal mode. Follow-up.
+- **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
+- **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*

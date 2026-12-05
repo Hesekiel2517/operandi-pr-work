@@ -184,7 +184,8 @@ fn vertex_tool_shortcuts_and_handle_drags() {
             Tool::VertexExtrude,
             "Width",
         ),
-        (key(Key::S), Tool::VertexSlide, "Slide"),
+        // #586: Vertex Slide drags from an edge arrow (VS-EDGE-11).
+        (key(Key::S), Tool::VertexSlide, "Edge"),
     ] {
         let mut a = app(grid(), vec![5]);
         draw(&mut a, &ctx, size, vec![]);
