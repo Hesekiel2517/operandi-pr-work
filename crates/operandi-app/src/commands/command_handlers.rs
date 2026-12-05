@@ -109,12 +109,13 @@ const MENU_SELECTION_LINES: &[&str] = &[
     "Unhide",
 ];
 
-/// Why selection commands can't run now: a tool or a primitive, spike or
-/// bridge session is open (the menus' old rule, `unavailable::TOOL_ACTIVE`).
+/// Why selection commands can't run now: a numeric primitive, spike or
+/// bridge session is open (`unavailable::TOOL_ACTIVE`). A live tool is no
+/// reason (UIC-307): Convert, Lock, Hide and the rest settle its work and
+/// it starts again on the new selection.
 fn selection_why(a: &Operandi) -> Option<&'static str> {
     crate::unavailable::unless(
-        a.editor.session.live.is_none()
-            && a.editor.session.ellipsoid.is_none()
+        a.editor.session.ellipsoid.is_none()
             && a.editor.session.shape.is_none()
             && a.editor.session.spike.is_none()
             && a.editor.session.bridge.is_none(),
@@ -131,8 +132,7 @@ fn selection_state(a: &Operandi, c: &Call<'_>) -> CommandState {
 
 /// The Select tab's selection operations (`select.*`) also run with Move,
 /// Rotate, Scale or Transform live in a component mode: the tool stays and
-/// follows the new selection (UIC-306/307; Jason 2026-11-21). Lock and Hide
-/// (`lock.*`, `hide.*`, `unhide`) still wait for Drop.
+/// follows the new selection (UIC-306/307; Jason 2026-11-21).
 fn keeps_live_tool(a: &Operandi, c: &Call<'_>) -> bool {
     c.entry.name.starts_with("select.")
         && a.editor.scene.selection.mode != operandi_core::Mode::Item
@@ -172,37 +172,6 @@ const DEFORM_PRESETS: &[&str] = &[
 
 type StateHandler = operandi_core::command_runtime::StateHandler<Operandi>;
 
-/// The UV tab's stage 3 commands (uv_ops.rs) and their dialog opener.
-const UV_OP_COMMANDS: &[&str] = &[
-    "operandi.uv.dialog",
-    "operandi.uv.quickAlign",
-    "operandi.uv.islandAlign",
-    "operandi.uv.orient",
-    "operandi.uv.toOrigin",
-    "operandi.uv.texel",
-    "operandi.uv.realWorldSize",
-    "operandi.uv.split",
-    "operandi.uv.sew",
-    "operandi.uv.moveSew",
-    "operandi.uv.selectBorder",
-    "operandi.uv.selectErrors",
-    "operandi.uv.selectUnmapped",
-    "operandi.uv.copy",
-    "operandi.uv.cut",
-    "operandi.uv.paste",
-    "operandi.uv.delete",
-    "operandi.uv.setValue",
-    "operandi.uv.rotatePolygons",
-    "operandi.uv.mergeMaps",
-    "operandi.uv.seam",
-    "operandi.uv.symmetryCenter",
-    "operandi.uv.symmetrize",
-    "operandi.uv.selectTile",
-    "operandi.uv.nudgeTile",
-    "operandi.uv.toMesh",
-    "operandi.uv.transfer",
-];
-
 /// A Selection Set command's answer: greyed with the dialog's refusal.
 fn set_state(a: &Operandi, action: crate::selection_set_dialog::SetAction) -> CommandState {
     CommandState {
@@ -232,6 +201,14 @@ fn answers(r: &mut Commands) {
             .unwrap_or_else(|e| panic!("{e}"));
         }
     }
+    selection_answers(r);
+    deform_answers(r);
+    toggle_answers(r);
+    polygon_answers(r);
+}
+
+/// The selection commands' and Selection Sets rows' answers.
+fn selection_answers(r: &mut Commands) {
     // The Select tab's selection commands wait for the active tool to
     // drop, like the old tab's rows (layouts stage 3 batch 2).
     // The Select menu's operations, the Edit menu's Lock and the View
@@ -251,16 +228,10 @@ fn answers(r: &mut Commands) {
         .map(|(c, _)| c.entry.name)
         .expect("Select Symmetrical is a command");
     r.answer(symmetrical, |a, _| {
-        CommandState::unless(crate::unavailable::first([
-            crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ),
-            crate::unavailable::unless(
-                a.editor.symmetry.axis.is_some(),
-                "Turn Symmetry on (X, Y or Z) first",
-            ),
-        ]))
+        CommandState::unless(crate::unavailable::unless(
+            a.editor.symmetry.axis.is_some(),
+            "Turn Symmetry on (X, Y or Z) first",
+        ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
     // The Selection Sets rows (bare lines open their dialogs, CMD-12)
@@ -277,6 +248,10 @@ fn answers(r: &mut Commands) {
     for (name, state) in sets {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The Deform tab's presets and the Align tools' answers.
+fn deform_answers(r: &mut Commands) {
     // The Deform tab's tool presets light while they are the open preset
     // (layouts stage 3 batch 3; the old rows read the preset themselves).
     for id in DEFORM_PRESETS {
@@ -327,6 +302,10 @@ fn answers(r: &mut Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// The answers of toggles and modes that light while they are on.
+fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
     let toggles: [(&str, StateHandler); 6] = [
@@ -393,6 +372,11 @@ fn answers(r: &mut Commands) {
         CommandState::lit(a.editor.rig_compensation)
     })
     .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The Polygon and Vertex tabs' sessions and dialogs, the other tabs'
+/// answers and the placeholders.
+fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
     let lit: [(&str, StateHandler); 9] = [
@@ -457,24 +441,6 @@ fn answers(r: &mut Commands) {
         title: None,
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    // The UV island buttons wait for the active tool to drop.
-    r.answer("operandi.uv.preset", |a, _| {
-        CommandState::unless(crate::unavailable::unless(
-            a.editor.session.live.is_none(),
-            crate::unavailable::TOOL_ACTIVE,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    // So do the UV tab's stage 3 buttons and their dialogs.
-    for name in UV_OP_COMMANDS {
-        r.answer(name, |a, _| {
-            CommandState::unless(crate::unavailable::unless(
-                a.editor.session.live.is_none(),
-                crate::unavailable::TOOL_ACTIVE,
-            ))
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-    }
 }
 
 /// The Create tab's sessions, draw tools and utilities light while they

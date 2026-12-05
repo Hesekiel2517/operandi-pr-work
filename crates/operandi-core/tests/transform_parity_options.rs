@@ -184,13 +184,19 @@ fn a_switched_off_part_refuses_its_values() {
     let mut p = params(&e);
     p.transform_parts.translate = false;
     e.dispatch(Command::Preview(p.clone())).unwrap();
+    // Typed or scripted values check the switch ...
     p.delta = DVec3::X;
     assert_eq!(
-        e.dispatch(Command::Preview(p.clone())).unwrap_err(),
+        p.transform_parts.check(Tool::Transform, &p).unwrap_err(),
         "Turn on Translate first"
     );
-    assert_eq!(mesh(&e).vertices, before, "nothing moved");
+    // ... but a haul with Translate off still moves (TX-Q6, research
+    // 9791660): the preview lets the move through.
+    e.dispatch(Command::Preview(p.clone())).unwrap();
+    assert_ne!(mesh(&e).vertices, before, "the haul moved");
     p.delta = DVec3::ZERO;
+    e.dispatch(Command::Preview(p.clone())).unwrap();
+    assert_eq!(mesh(&e).vertices, before);
     p.transform_parts.scale = false;
     p.scale_delta = DVec3::new(2., 1., 1.);
     assert!(e.dispatch(Command::Preview(p.clone())).is_err());
