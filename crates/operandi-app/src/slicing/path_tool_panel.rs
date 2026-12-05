@@ -359,6 +359,18 @@ fn steps_rows(get: Get, get_mut: GetMut, t: &PathTool) -> Vec<tf::Item<Parameter
         )
         .tip("Turn each section to follow the path's direction; off only moves them"),
     )
+    // EC-24 / EC table (2026-12-05): on the Curve, Bezier and B-Spline
+    // Extrude and Clone panels, not Pen (Path Steps only shows for them).
+    .field(
+        check(
+            "path_align_normal",
+            "Align to Normal",
+            move |p| get(p).steps.align_to_normal,
+            move |p, on| get_mut(p).steps.align_to_normal = on,
+        )
+        .tip("First turn the selection so it faces along the path's start; off keeps it as it is")
+        .enabled_if(t.steps.align_to_path, "Turn on Align to Path to use it"),
+    )
     .field(
         check(
             "path_start_at_source",

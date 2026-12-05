@@ -156,6 +156,11 @@ pub struct SweepEffector {
     pub cap_end: bool,
     /// Scale of the last section, 1 = 100%.
     pub size: f64,
+    /// The live op's Invert (EC-30b): the result's facing doesn't depend
+    /// on which way the source faces; off = walls and caps face into the
+    /// tube, on = out. Off (the buttons): Invert follows the source's
+    /// winding (CX-Q5).
+    pub facing_free: bool,
 }
 impl Default for SweepEffector {
     fn default() -> Self {
@@ -164,6 +169,7 @@ impl Default for SweepEffector {
             cap_start: true,
             cap_end: true,
             size: 1.,
+            facing_free: false,
         }
     }
 }
@@ -474,8 +480,9 @@ fn turns(tool: &PathTool, sections: &[Section], start: DVec3) -> Vec<DQuat> {
     // EC-24 Align to Normal: the source is first turned, by the smallest
     // turn, so that its facing (`start`, already pointed along the path)
     // lies along the path's start direction; the turns below then carry
-    // it on (on flat curves every turn stays in the curve's plane; the
-    // roll on curves that leave a plane is open, EC-Q8, provisional).
+    // it on. EC-28 (answers EC-Q8): with Align to Normal on or off, the
+    // frame is carried step by step (rotation-minimising) on curves that
+    // leave a plane too, with no extra twist about the curve.
     let mut carried = match sections.first() {
         Some(s) if aligned && tool.steps.align_to_normal => {
             DQuat::from_rotation_arc(start, s.tangent)
@@ -785,7 +792,7 @@ fn sweep_group(
     }
     // The walls and end cap follow the polygons' winding. Invert on (the
     // presets) keeps that; off reverses a free-standing group (CX-Q5).
-    let flip = !tool.sweep.invert && !attached;
+    let flip = !attached && reverses_walls(&tool.sweep, normal.dot(path[0].tangent) < 0.);
     if flip {
         b.reversed.extend(first_new..b.out.faces.len());
     }
@@ -802,6 +809,19 @@ fn sweep_group(
         b.removed.extend(group.iter().map(|&f| f as usize));
     }
     Ok(())
+}
+
+/// Whether a free-standing group's walls and caps are turned round from
+/// its winding. Winding facing along the path makes the walls face out.
+/// The buttons (CX-Q5): Invert on keeps the winding, off reverses it.
+/// The live op (EC-30b): Invert on faces out, off faces into the tube,
+/// whichever way the source faces (`against`: back along the path).
+fn reverses_walls(sweep: &SweepEffector, against: bool) -> bool {
+    if sweep.facing_free {
+        sweep.invert == against
+    } else {
+        !sweep.invert
+    }
 }
 
 /// Whether Align to Normal turns the source to face along the path
