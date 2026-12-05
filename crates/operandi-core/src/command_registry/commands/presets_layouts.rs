@@ -420,6 +420,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("key", TEXT, N)])
         .example("operandi.key.query key:L")
         .ui().quiet(),
+    // G9 / IM-42: key map files (input_map_files.rs).
+    script("operandi.key.exportMap", Preferences, "Writes the keys you changed from the factory map to filename: (a key map file to share or keep). With the Input Map open, writes what it is editing. Without filename:, asks where.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.exportMap {~/My Keys.json}")
+        .ui().side_effect(),
+    script("operandi.key.importMap", Preferences, "Lays the key map file filename: over your keys: its keys win where they clash with yours. With the Input Map open, changes what it is editing (Save Input Map keeps it); otherwise saves at once. Without filename:, asks for the file.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.importMap {~/My Keys.json}")
+        .ui().side_effect(),
     script("operandi.select.polygonTagType", Selection, "Sets the polygon tag type Materials mode selects by: material, part, smoothingGroup or selectionSet.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["material", "part", "smoothingGroup", "selectionSet"]), N)])
