@@ -416,14 +416,7 @@ impl Operandi {
             if side == tree_list::Side::Left {
                 new_map = ui
                     .gated(
-                        crate::unavailable::unless(
-                            idle && has_mesh,
-                            if has_mesh {
-                                crate::unavailable::TOOL_ACTIVE
-                            } else {
-                                "Select a mesh first"
-                            },
-                        ),
+                        crate::unavailable::unless(has_mesh, "Select a mesh first"),
                         Button::new("New Map"),
                     )
                     .on_hover_text(

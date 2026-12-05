@@ -231,3 +231,144 @@ fn properties_panel_edits_run_with_a_dragged_tool_on() {
         assert!(e.scene.item(mesh).unwrap().transform != moved, "{name}");
     }
 }
+
+#[test]
+fn surface_and_transform_commands_settle_a_dragged_tool() {
+    // UIC-307 part 2: Smoothing, Subdivision, Tab, and Item > Transform's
+    // Reset and Freeze used to refuse (or, for Reset, run beside the tool
+    // and record its preview). Each now settles the drag as one step, runs
+    // as the next, and Move stays on.
+    let (base, [camera, ..], start) = panel_fixture();
+    let mesh = base.scene.selection.item.unwrap();
+    let mut smoothing = base.scene.smoothing.clone();
+    smoothing.amount += 10.;
+    let mut subdivision = base
+        .scene
+        .item(mesh)
+        .unwrap()
+        .subdivision
+        .clone()
+        .unwrap_or_default();
+    subdivision.subdivision_level += 1;
+    let mut typed = base.scene.item(mesh).unwrap().transform.clone();
+    typed.translation.y += 5.;
+    let mut other = base.scene.item(camera).unwrap().transform.clone();
+    other.translation.x += 1.;
+    let reset = camera_props::TransformReset::Position;
+    let commands = [
+        (
+            "smoothing",
+            Command::SetSmoothing {
+                settings: smoothing,
+                continuing: false,
+            },
+        ),
+        ("subdivision", Command::SetSubdivision(subdivision)),
+        (
+            "tab",
+            Command::ToggleSubdivision(subdivision::Toggle::Subdivision),
+        ),
+        (
+            "typed transform",
+            Command::ItemTransform {
+                item: mesh,
+                transform: typed,
+            },
+        ),
+        (
+            "another item's transform",
+            Command::ItemTransform {
+                item: camera,
+                transform: other,
+            },
+        ),
+        (
+            "reset",
+            Command::ResetTransform {
+                items: vec![mesh],
+                part: reset,
+            },
+        ),
+        (
+            "freeze transform",
+            Command::FreezeTransform {
+                items: vec![mesh],
+                part: camera_props::TransformReset::All,
+            },
+        ),
+    ];
+    for (name, command) in commands {
+        let mut e = base.clone();
+        let dragged = e.scene.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}"
+        );
+        assert_eq!(e.history.undo.len(), start + 2, "{name}");
+        assert!(e.scene != dragged, "{name} changed nothing");
+        // Undo takes back the command only: the drag stands.
+        e.dispatch(Command::Drop).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(
+            e.scene.item(mesh).unwrap().transform,
+            dragged.item(mesh).unwrap().transform,
+            "{name}"
+        );
+        assert_eq!(
+            e.scene.item(mesh).unwrap().mesh.vertices,
+            dragged.item(mesh).unwrap().mesh.vertices,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn items_list_and_uv_map_commands_settle_a_dragged_component_tool() {
+    // UIC-307 part 2: the Items list's Duplicate and Instance and the UV
+    // map list's New Map run with Move on in Polygon mode. The drag is
+    // one step, the command the next, and Move stays on.
+    let mut base = fixture();
+    base.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let start = base.history.undo.len();
+    let mut p = base.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    base.dispatch(Command::Preview(p)).unwrap();
+    let dragged = points(&base);
+    let first = base.scene.active().unwrap().id;
+    let commands = [
+        ("new uv map", Command::UvMap(uv_maps::UvMapEdit::New(None))),
+        ("instance", Command::InstanceItems),
+        ("duplicate", Command::DuplicateItem),
+    ];
+    for (name, command) in commands {
+        let mut e = base.clone();
+        let before = e.scene.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}"
+        );
+        assert_eq!(e.history.undo.len(), start + 2, "{name}");
+        assert!(e.scene != before, "{name} changed nothing");
+        assert_eq!(
+            e.scene.item(first).unwrap().mesh.vertices,
+            dragged,
+            "{name}"
+        );
+        e.dispatch(Command::Drop).unwrap();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(
+            e.scene.item(first).unwrap().mesh.vertices,
+            dragged,
+            "{name}"
+        );
+        assert_eq!(e.scene.items.len(), base.scene.items.len(), "{name}");
+    }
+}
