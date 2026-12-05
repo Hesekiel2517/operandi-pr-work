@@ -3,6 +3,9 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod color_theme;
+pub(crate) mod conditional_commands;
+#[cfg(test)]
+pub(crate) mod conditional_commands_tests;
 pub(crate) mod defaults_preferences;
 pub(crate) mod file_io_preferences;
 pub(crate) mod handle_preferences;

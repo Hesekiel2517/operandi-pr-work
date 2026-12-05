@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap, operandi.key.conditional ; template: concept ; since: 0.1.0 -->
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
@@ -83,6 +83,34 @@ Scripts can do the same with **operandi.key.bind** (add
 `activeTool:Bevel` for a key that works only in that tool), take a key away with
 **operandi.key.unbind**, and ask what a key does with
 **operandi.key.query**. These save the Input Map straight away.
+
+## One key, a command by selection
+
+A **conditional command** runs a different command line depending on the
+selection mode and how many things are selected: **Flip** with polygons
+selected and **Frame Selection** otherwise, say.
+
+1. Open **Conditional Commands** near the bottom of the Input Map and click
+   **Add Conditional Command**.
+2. Give it a name, then write its cases, one per line. Each is
+   `modes count => command`, and the first that fits runs:
+
+   ```
+   polygon 1+ => Flip
+   any => Frame Selection
+   ```
+
+   Modes are `vertex`, `edge`, `polygon`, `item` (several with commas), or
+   `any`. The count is `0`, `3`, `1+` or `2-5`; leave it out for any
+   count. It counts selected vertices, edges or polygons in those modes,
+   and selected items in Items mode. A case Operandi can't read shows in
+   red, and **Save Input Map** waits until it's fixed.
+3. Click **Key…** and press its key, then **Add Key** and **Save Input
+   Map**.
+
+The key runs **operandi.key.conditional** with the command's name, so you
+can also bind that line yourself. Key map files don't carry conditional
+commands yet.
 
 ## When two keys clash
 

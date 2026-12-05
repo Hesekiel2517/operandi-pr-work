@@ -421,6 +421,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("key", TEXT, N)])
         .example("operandi.key.query key:L")
         .ui().quiet(),
+    // G12 / IM-10: one key, a command by mode and selection count
+    // (conditional_commands.rs).
+    script("operandi.key.conditional", Preferences, "Runs the conditional command name:: the first of its cases whose selection modes and selected count match runs its command line. Conditional commands are made in the Input Map (Conditional Commands); bind a key to this line.")
+        .operandi()
+        .args(&[arg("name", TEXT, N)])
+        .example("operandi.key.conditional name:{Flip or Frame}")
+        .ui(),
     // G9 / IM-42: key map files (input_map_files.rs).
     script("operandi.key.exportMap", Preferences, "Writes the keys you changed from the factory map to filename: (a key map file to share or keep). With the Input Map open, writes what it is editing. Without filename:, asks where.")
         .operandi()
