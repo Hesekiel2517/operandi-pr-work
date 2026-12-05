@@ -1607,6 +1607,26 @@ impl Operandi {
             ui.close();
         }
     }
+    /// Why a Symmetry menu action row can't run now, if it can't. A live
+    /// tool is no reason (UIC-307): Symmetrize and Select Symmetrical
+    /// settle its work and it starts again, and Symmetry Tool takes over
+    /// like any tool. Another open task (a bridge, a pen draft ...) still
+    /// waits, as it does for the selection commands.
+    pub(crate) fn symmetry_row_why(&self, needs_components: bool) -> Option<&'static str> {
+        let session = &self.editor.session;
+        let other_task = session.has_active_task() && session.live.is_none();
+        let on = self.editor.symmetry.axis.is_some();
+        let components = self.editor.scene.selection.mode != Mode::Item;
+        crate::unavailable::first([
+            crate::unavailable::unless(!other_task, crate::unavailable::TOOL_ACTIVE),
+            crate::unavailable::unless(on, "Turn Symmetry on (X, Y or Z) first"),
+            crate::unavailable::unless(
+                components || !needs_components,
+                "Switch to a component mode first",
+            ),
+        ])
+    }
+
     /// Symmetry setting (SYM-ST-01) and its commands. Arbitrary axis,
     /// Work Plane, Topology and UV symmetry are not built (SYM-Q05/06/11,
     /// SYM-SEL-06).
@@ -1700,24 +1720,22 @@ impl Operandi {
                 self.run(Command::ToggleSymmetry);
             }
             ui.separator();
-            let idle = !self.editor_tool_active();
-            let on = current.axis.is_some();
-            let selection = self.editor.scene.selection.mode != Mode::Item;
-            for (name, command, enabled) in [
+            // The last entry of each row: whether it needs a component mode.
+            for (name, command, needs_components) in [
                 (
                     "Select Symmetrical",
                     Command::SelectSymmetrical,
-                    idle && on && selection,
+                    true,
                 ),
                 (
                     "Symmetrize Positive",
                     Command::Symmetrize(operandi_core::SymmetrizeSide::Positive),
-                    idle && on,
+                    false,
                 ),
                 (
                     "Symmetrize Negative",
                     Command::Symmetrize(operandi_core::SymmetrizeSide::Negative),
-                    idle && on,
+                    false,
                 ),
                 // Section 9: rebuild one half as the mirror of the other.
                 (
@@ -1726,7 +1744,7 @@ impl Operandi {
                         side: operandi_core::SymmetrizeSide::Positive,
                         merge: true,
                     },
-                    idle && on,
+                    false,
                 ),
                 (
                     "Symmetrize Polygons Negative",
@@ -1734,21 +1752,17 @@ impl Operandi {
                         side: operandi_core::SymmetrizeSide::Negative,
                         merge: true,
                     },
-                    idle && on,
+                    false,
                 ),
                 // Section 9: drag a Threshold to snap near pairs together.
                 (
                     "Symmetry Tool",
                     Command::Activate(Tool::SymmetryTool),
-                    idle && on && selection,
+                    true,
                 ),
             ] {
                 let text = format!("{name}{}", self.shortcut(name));
-                let why = crate::unavailable::first([
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    crate::unavailable::unless(on, "Turn Symmetry on (X, Y or Z) first"),
-                    crate::unavailable::unless(enabled, "Switch to a component mode first"),
-                ]);
+                let why = self.symmetry_row_why(needs_components);
                 let response = ui.gated(why, Button::new(text));
                 if response.clicked() {
                     self.run(command);

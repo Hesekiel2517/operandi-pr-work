@@ -154,8 +154,8 @@ something, that change is kept as its own undo step, the new command runs,
 and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
-Subdivision settings, the UV tab's buttons and the UV map lists. Clicks
-in the 3D view
+Subdivision settings, the UV tab's buttons, the UV map lists and the
+**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks

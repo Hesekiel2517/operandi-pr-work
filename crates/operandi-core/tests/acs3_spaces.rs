@@ -452,3 +452,40 @@ fn making_a_switched_space_fixed_keeps_the_controller_in_place() {
     move_root(&mut e, "0.1,0,0");
     near(at(&e, hand), before + DVec3::new(0.1, 0., 0.));
 }
+
+#[test]
+fn switching_space_settles_a_dragged_tool() {
+    // UIC-307: the Space field is lit with a tool on. The switch settles
+    // the drag as its own step, runs as the next, and the tool starts
+    // again.
+    let mut e = built();
+    e.dispatch(Command::NewMesh).unwrap();
+    let mesh = e.scene.selection.item.unwrap();
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let start = e.history.undo.len();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    e.dispatch(Command::Preview(p)).unwrap();
+    let moved = e.scene.item(mesh).unwrap().transform.clone();
+    ok(
+        &mut e,
+        "operandi.acs.spaceSet controller:arm.L.ikHand space:world",
+    );
+    assert_eq!(space(&mut e, "arm.L.ikHand").unwrap()["spaceName"], "World");
+    let live = e.session.live.as_ref().expect("Move starts again");
+    assert_eq!(live.tool, Tool::Move);
+    assert_eq!(live.params.delta, DVec3::ZERO);
+    assert_eq!(e.history.undo.len(), start + 2);
+    assert_eq!(e.scene.item(mesh).unwrap().transform, moved);
+    // Undo takes back the switch only, then the move.
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        space(&mut e, "arm.L.ikHand").unwrap()["spaceName"],
+        "Default"
+    );
+    assert_eq!(e.scene.item(mesh).unwrap().transform, moved);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(mesh).unwrap().transform != moved);
+}

@@ -25,7 +25,6 @@ impl Operandi {
     /// Draws the Space field and runs the switch a pick asks for.
     pub(crate) fn acs_space_field(&mut self, ui: &mut Ui) {
         let choice = selected_spaces(&self.editor.scene);
-        let idle = self.editor.session.live.is_none();
         let mut pick = None;
         ui.horizontal(|ui| {
             ui.label(LABEL);
@@ -36,7 +35,6 @@ impl Operandi {
                 .to_owned();
             let why = match &choice {
                 None => Some(NO_DYNAMIC),
-                Some(_) if !idle => Some(crate::unavailable::TOOL_ACTIVE),
                 Some(_) => None,
             };
             ui.gated_ui(why, |ui| {
