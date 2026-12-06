@@ -31,7 +31,10 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Parent or sort from the 3D view**: in **Items** mode, press on an
   item in the **3D view** and drag it onto a row of the list: onto a row
   parents it there, between two rows puts it there.
-- **Hide an item**: click its eye.
+- **Hide an item**: click its eye. Drag down (or up) the eye column to
+  hide or show a run of items; hold the pointer near or past the top or
+  bottom of the list and it scrolls, so the drag can reach rows that were
+  out of sight.
 - **Choose the item to transform about**: in **Items** mode, click the
   cross next to an item. It becomes the transform target and the handle
   of **Move**, **Rotate** or **Scale** jumps to it. The other selected
