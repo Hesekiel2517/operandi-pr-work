@@ -47,12 +47,15 @@ pub(super) fn read_watched(
     read_pieces(bytes, stem, items, normals, notes, PIECE_BYTES, steps)
 }
 
-/// The file's material statements, for its materials (obj_mtl.rs): every
-/// `mtllib` line's text, each once, in file order. Noted while counting,
-/// so a 4 GB file takes no extra pass for them.
+/// The file's material statements, for its materials (obj_mtl.rs). Noted
+/// while counting, so a 4 GB file takes no extra pass for them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MaterialStatements {
+    /// Every `mtllib` line's text, each once, in file order.
     pub libraries: Vec<String>,
+    /// Every `usemtl` name at least one polygon is read with, each once,
+    /// in the order of first use; the default material left out.
+    pub materials: Vec<String>,
 }
 
 /// What the file's objects and groups become.
@@ -124,6 +127,23 @@ pub(super) fn read_in_pieces(
     steps: Steps,
 ) -> Result<Vec<RawMesh>> {
     Ok(read_pieces(bytes, stem, items, normals, notes, piece_bytes, steps)?.0)
+}
+
+/// The material statements [`read_in_pieces`] notes with `piece_bytes`.
+#[cfg(test)]
+pub(super) fn statements_in_pieces(bytes: &[u8], piece_bytes: usize) -> Result<MaterialStatements> {
+    let items = ObjItems::Meshes { groups: false };
+    let mut notes = Vec::new();
+    Ok(read_pieces(
+        bytes,
+        "t",
+        items,
+        true,
+        &mut notes,
+        piece_bytes,
+        Steps::none(),
+    )?
+    .1)
 }
 
 /// [`read_in_pieces`], also returning the file's material statements.
@@ -275,7 +295,8 @@ struct PieceCounts {
     libraries: Vec<String>,
 }
 
-/// Every piece's `mtllib` lines, each once, in file order.
+/// Every piece's `mtllib` lines, each once, in file order, and the
+/// `usemtl` names that polygons use.
 fn material_statements(counts: &[PieceCounts]) -> MaterialStatements {
     let mut out = MaterialStatements::default();
     for library in counts.iter().flat_map(|c| &c.libraries) {
@@ -283,7 +304,40 @@ fn material_statements(counts: &[PieceCounts]) -> MaterialStatements {
             out.libraries.push(library.clone());
         }
     }
+    out.materials = used_materials(counts);
     out
+}
+
+/// The `usemtl` names with at least one polygon read under them, each once,
+/// in first-use order, from the counted state changes alone (no pass over
+/// the polygons). A name switched away from before any polygon is left out,
+/// as is the default material.
+fn used_materials(counts: &[PieceCounts]) -> Vec<String> {
+    let mut used: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut confirm = |name: &str| {
+        if !crate::material::is_default_name(name) && seen.insert(name.to_owned()) {
+            used.push(name.to_owned());
+        }
+    };
+    let mut current = String::new();
+    for c in counts {
+        // Polygons of this piece read before the current name took over.
+        let mut since = 0;
+        for (before, change) in &c.changes {
+            if let StateChange::Material(name) = change {
+                if *before > since {
+                    confirm(&current);
+                }
+                current.clone_from(name);
+                since = *before;
+            }
+        }
+        if c.polygons > since {
+            confirm(&current);
+        }
+    }
+    used
 }
 
 /// A line with its comment cut off and trimmed, and its first word.
