@@ -19,16 +19,19 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// The import stops once less than this much memory is left. One step of
-/// a big import (building one mesh of a few million polygons) can take a
-/// gigabyte or two, so the floor has to leave room for the step that is
-/// running when it is reached.
-const HEADROOM_LEAST: u64 = 2 << 30;
-
-/// ...or less than this share of the computer's memory, whichever is
-/// more: 1/16 is 4 GB on a 64 GB computer, where the steps of a file
-/// that fills it are bigger too.
+/// The import stops once less than this share of the computer's memory
+/// is left: 2 GB of 32. One step of a big import (building one mesh of a
+/// few million polygons) can take a gigabyte or two, so the floor has to
+/// leave room for the step that is running when it is reached.
 const HEADROOM_SHARE: u64 = 16;
+
+/// The floor on a small computer, where a sixteenth is too little to
+/// finish a step with...
+const HEADROOM_LEAST: u64 = 512 << 20;
+
+/// ...and on a big one, where a sixteenth would stop imports that have
+/// room to spare.
+const HEADROOM_MOST: u64 = 4 << 30;
 
 /// How often the guard reads the system's memory figures. Reading them
 /// takes well under a millisecond, but the import asks "canceled?"
@@ -62,7 +65,7 @@ pub(crate) fn headroom() -> u64 {
 /// The headroom under which an import stops on a computer with `total`
 /// bytes of memory.
 pub(crate) fn floor(total: u64) -> u64 {
-    HEADROOM_LEAST.max(total / HEADROOM_SHARE)
+    (total / HEADROOM_SHARE).clamp(HEADROOM_LEAST, HEADROOM_MOST)
 }
 
 /// A watch that also reports "canceled" once memory runs short.
@@ -158,10 +161,10 @@ mod tests {
     use operandi_core::kit_progress::ImportWatch;
 
     #[test]
-    fn the_floor_is_two_gigabytes_or_a_sixteenth() {
-        assert_eq!(floor(16 << 30), 2 << 30);
+    fn the_floor_is_a_sixteenth_within_limits() {
+        assert_eq!(floor(4 << 30), 512 << 20);
         assert_eq!(floor(32 << 30), 2 << 30);
-        assert_eq!(floor(128 << 30), 8 << 30);
+        assert_eq!(floor(128 << 30), 4 << 30);
     }
 
     #[test]
