@@ -148,6 +148,11 @@ These keys help you find your model again:
 | Show the active meshes' wireframe: none, light or dark | **Numpad /**, **Shift+Numpad /** or **Ctrl+Numpad /** |
 | Fill the window with this view, and back | **Numpad 0** or **Alt+0** |
 
+With nothing to fit (an empty scene, or every mesh hidden), **A** frames
+a 2 m box at the middle of the world, so you're back at a normal view
+without losing your viewing angle. **Shift+A** with nothing selected fits
+the whole scene, like **A**.
+
 **View > Navigation Help** shows these gestures in the message line at the
 bottom of the window.
 

@@ -64,13 +64,10 @@ fn t11_005_frame_selection_uses_explicit_vertex_edge_and_empty_targets() {
         a.editor.scene.active().unwrap().mesh.vertices[0]
     );
     assert!(a.camera.distance.is_finite());
+    // Nothing selected: Shift+A fits everything, like A (FE-05, #607).
     a.editor.scene.selection.vertices.clear();
-    let target = a.camera.target;
-    let distance = a.camera.distance;
     a.frame(true);
-    assert_eq!(a.camera.target, target);
-    assert_eq!(a.camera.distance, distance);
-    assert!(a.status.contains("Nothing visible"));
+    assert!(a.camera.target.length() < 1e-9, "{}", a.camera.target);
     a.editor.scene.selection.mode = Mode::Edge;
     a.editor.scene.selection.edges = vec![(0, 1)];
     a.frame(true);
