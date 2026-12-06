@@ -21,7 +21,7 @@ fn tagged_box() -> (Editor, NodeId) {
     e.scene.selection.mode = Mode::Polygon;
     e.synchronize_identities().unwrap();
     for (face, name) in [(0, "Paint"), (1, "Other")] {
-        e.scene.selection.faces = vec![face];
+        e.scene.selection.faces = vec![face].into();
         e.dispatch(Command::SetMaterial(MaterialAssignment {
             name: name.into(),
             expected: None,

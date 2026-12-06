@@ -635,7 +635,7 @@ fn texture_locator_groups_have_link_buttons() {
 fn renaming_a_material_group_renames_the_material() {
     let mut a = box_app();
     a.run(Command::Mode(operandi_core::Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.run(Command::SetMaterial(operandi_core::MaterialAssignment {
         name: "original mat".into(),
         expected: None,
