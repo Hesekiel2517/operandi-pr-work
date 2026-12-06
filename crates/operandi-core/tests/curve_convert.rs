@@ -91,7 +91,7 @@ fn cc53_bezier_to_b_spline_uses_the_handles_and_the_first_knot() {
 #[test]
 fn cc51_cc54_conversion_makes_a_new_item_and_keeps_the_source() {
     let mut e = editor(closed_curve(&square(), curve_kind()), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let source = e.scene.active().unwrap().id;
     let before = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::ConvertCurves {
@@ -113,7 +113,7 @@ fn cc51_cc54_conversion_makes_a_new_item_and_keeps_the_source() {
     // CC-54: no Bezier curve selected → refused.
     e.dispatch(Command::SelectItem(Some(source))).unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assert!(
         e.dispatch(Command::ConvertCurves {
             from: CurveType::Bezier,
@@ -253,7 +253,7 @@ fn bezier_tangent_command_is_one_step_in_vertex_mode() {
         1,
     );
     let mut e = editor(c.clone(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     let steps = e.history.undo.len();
     e.dispatch(Command::BezierTangent(TangentOptions::default()))
         .unwrap();

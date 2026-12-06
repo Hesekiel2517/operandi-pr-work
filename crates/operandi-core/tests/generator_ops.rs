@@ -662,7 +662,7 @@ fn go33_world_space_uses_placements_and_local_ignores_them() {
         // The target moved +0.2 m in X and 0.3 m up.
         e.scene.active_mut().unwrap().transform.translation = DVec3::new(0.2, 0.3, 0.);
         e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-        e.scene.selection.vertices = vec![0, 2, 4];
+        e.scene.selection.vertices = vec![0, 2, 4].into();
         e.dispatch(Command::TransferVertexMap {
             map: "W".into(),
             kind: TransferType::Weight,

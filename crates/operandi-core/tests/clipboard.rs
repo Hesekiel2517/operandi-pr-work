@@ -18,7 +18,7 @@ fn mesh(e: &Editor) -> &Mesh {
 fn copy_then_paste_adds_a_selected_copy_in_place_as_one_step() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let undo = e.history.undo.len();
     e.copy_selection().unwrap();
     assert_eq!(e.history.undo.len(), undo, "Copy isn't an undo step");
@@ -45,7 +45,7 @@ fn copy_then_paste_adds_a_selected_copy_in_place_as_one_step() {
 fn cut_polygon_keeps_shared_points_and_undo_brings_it_back() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     e.dispatch(Command::CutSelection).unwrap();
     assert_eq!((mesh(&e).vertices.len(), mesh(&e).faces.len()), (8, 5));
     e.dispatch(Command::Undo).unwrap();
@@ -60,7 +60,7 @@ fn cut_polygon_keeps_shared_points_and_undo_brings_it_back() {
 fn cut_vertex_takes_the_corner_and_edges_paste_as_lines() {
     let mut e = cube_editor();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     e.dispatch(Command::CutSelection).unwrap();
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 7);
@@ -76,7 +76,7 @@ fn cut_vertex_takes_the_corner_and_edges_paste_as_lines() {
         let f = &mesh(&e).faces[0].vertices;
         (f[0].min(f[1]), f[0].max(f[1]))
     };
-    e.scene.selection.edges = vec![(a, b)];
+    e.scene.selection.edges = vec![(a, b)].into();
     e.copy_selection().unwrap();
     e.dispatch(Command::PasteSelection).unwrap();
     let m = mesh(&e);
@@ -91,7 +91,7 @@ fn paste_keeps_world_position_in_a_moved_mesh() {
     let mut e = cube_editor();
     e.scene.active_mut().unwrap().transform.translation = DVec3::X;
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.copy_selection().unwrap();
     // Into a new mesh at the origin.
     e.dispatch(Command::Mode(Mode::Item)).unwrap();

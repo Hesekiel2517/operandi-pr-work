@@ -74,7 +74,7 @@ impl Scene {
         // Validates the edge and makes `item` active (clearing another
         // item's components) exactly as an ordinary click would.
         self.select_component(item, crate::Component::Edge(edge.0, edge.1), !add, false)?;
-        let kept = std::mem::replace(&mut self.selection.edges, vec![edge]);
+        let kept = std::mem::replace(&mut self.selection.edges, vec![edge].into());
         if self.selection_operation(SelectionOperation::Loop).is_err() {
             self.selection.edges = kept;
             return Ok(false);
@@ -112,7 +112,7 @@ impl Scene {
         // Validates the polygon and makes `item` active (clearing another
         // item's components) exactly as an ordinary click would.
         self.select_component(item, crate::Component::Polygon(face), !add, false)?;
-        let kept = std::mem::replace(&mut self.selection.faces, vec![face]);
+        let kept = std::mem::replace(&mut self.selection.faces, vec![face].into());
         if let Err(e) = self.selection_operation(SelectionOperation::Connected) {
             self.selection.faces = kept;
             return Err(e);
@@ -264,7 +264,7 @@ impl Scene {
                 ),
                 neighbour::EdgeStep::Loop(seed) => {
                     let mut probe = self.clone();
-                    probe.selection.edges = vec![seed];
+                    probe.selection.edges = vec![seed].into();
                     probe.selection_operation(SelectionOperation::Loop)?;
                     let result = probe
                         .selection
@@ -378,7 +378,7 @@ impl Scene {
         }
         let mut probe = self.clone();
         probe.selection.mode = Mode::Edge;
-        probe.selection.edges = vec![(a.min(b), a.max(b))];
+        probe.selection.edges = vec![(a.min(b), a.max(b))].into();
         probe.selection_operation(SelectionOperation::Loop)?;
         let mut vertices = BTreeSet::new();
         for (a, b) in probe.selection.edges {
@@ -888,7 +888,7 @@ impl Scene {
             return Err("Close Loop needs polygons along a loop".into());
         }
         let mut probe = self.clone();
-        probe.selection.faces = faces[..2].to_vec();
+        probe.selection.faces = faces[..2].to_vec().into();
         probe.two_adjacent_seeds()?;
         probe.selection_operation(SelectionOperation::Loop)?;
         let ring: BTreeSet<u32> = probe.selection.faces.iter().copied().collect();
@@ -971,7 +971,7 @@ impl Scene {
         let (c, d) = (face.vertices[(k + 2) % 4], face.vertices[(k + 3) % 4]);
         let mut probe = self.clone();
         probe.selection.mode = Mode::Edge;
-        probe.selection.edges = vec![(c.min(d), c.max(d))];
+        probe.selection.edges = vec![(c.min(d), c.max(d))].into();
         probe.selection_operation(SelectionOperation::Loop)?;
         let mut out = BTreeSet::new();
         for (p, q) in &probe.selection.edges {

@@ -77,7 +77,7 @@ fn faces(e: &Editor) -> BTreeSet<u32> {
 #[test]
 fn sl_sp1_vertices_go_along_the_row_then_up_the_column() {
     let mut e = editor(grid(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0, 35];
+    e.scene.selection.vertices = vec![0, 35].into();
     run(&mut e, SelectRequest::ShortestPath);
     // The reference's exact route (SL-02).
     assert_eq!(
@@ -98,7 +98,7 @@ fn sl_sp1_vertices_go_along_the_row_then_up_the_column() {
 #[test]
 fn sl_sp2_edges() {
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1), (34, 35)];
+    e.scene.selection.edges = vec![(0, 1), (34, 35)].into();
     run(&mut e, SelectRequest::ShortestPath);
     let want: BTreeSet<(u32, u32)> = [
         (0, 1),
@@ -120,7 +120,7 @@ fn sl_sp2_edges() {
 #[test]
 fn sl_sp3_polygons() {
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 24];
+    e.scene.selection.faces = vec![0, 24].into();
     run(&mut e, SelectRequest::ShortestPath);
     assert_eq!(
         faces(&e),
@@ -131,7 +131,7 @@ fn sl_sp3_polygons() {
 #[test]
 fn sl_sp4_same_row() {
     let mut e = editor(grid(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0, 5];
+    e.scene.selection.vertices = vec![0, 5].into();
     run(&mut e, SelectRequest::ShortestPath);
     assert_eq!(verts(&e), (0..6).collect());
 }
@@ -139,7 +139,7 @@ fn sl_sp4_same_row() {
 #[test]
 fn shortest_path_refuses_one_element_or_separate_pieces() {
     let mut e = editor(grid(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     assert!(
         e.dispatch(Command::SelectTool(SelectRequest::ShortestPath))
             .is_err()
@@ -159,7 +159,7 @@ fn shortest_path_refuses_one_element_or_separate_pieces() {
         &[vec![0, 1, 2, 3], vec![4, 5, 6, 7]],
     );
     let mut e = editor(two, Mode::Vertex);
-    e.scene.selection.vertices = vec![0, 6];
+    e.scene.selection.vertices = vec![0, 6].into();
     assert!(
         e.dispatch(Command::SelectTool(SelectRequest::ShortestPath))
             .is_err()
@@ -401,7 +401,7 @@ fn sl_cp1_cp2_cp3_coplanar_polygons() {
         (false, 0.1, vec![0, 1, 2, 3, 6]),
     ] {
         let mut e = editor(cp_strip(), Mode::Polygon);
-        e.scene.selection.faces = vec![1];
+        e.scene.selection.faces = vec![1].into();
         run(
             &mut e,
             SelectRequest::CoplanarPolygons {
@@ -435,7 +435,7 @@ fn sl_cp1_cp2_cp3_coplanar_polygons() {
 #[test]
 fn sl_cl1_conditional_loop_from_one_edge() {
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(13, 14)];
+    e.scene.selection.edges = vec![(13, 14)].into();
     run(&mut e, SelectRequest::ConditionalLoop(Default::default()));
     assert_eq!(
         edges(&e),
@@ -449,7 +449,7 @@ fn sl_cl1_conditional_loop_from_one_edge() {
 fn conditional_loop_stop_rules() {
     // Max Loop caps the count.
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(13, 14)];
+    e.scene.selection.edges = vec![(13, 14)].into();
     run(
         &mut e,
         SelectRequest::ConditionalLoop(ConditionalLoopOptions {
@@ -464,7 +464,7 @@ fn conditional_loop_stop_rules() {
         m.vertices[y * 6 + 5].x = 20.;
     }
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = vec![(13, 14)];
+    e.scene.selection.edges = vec![(13, 14)].into();
     run(
         &mut e,
         SelectRequest::ConditionalLoop(ConditionalLoopOptions {
@@ -484,13 +484,13 @@ fn conditional_loop_stop_rules() {
         }
     }
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = vec![(13, 14)];
+    e.scene.selection.edges = vec![(13, 14)].into();
     run(&mut e, SelectRequest::ConditionalLoop(Default::default()));
     assert!(edges(&e).contains(&(14, 15)));
     assert!(!edges(&e).contains(&(15, 16)));
     // Selection: crossing two selected edges stops it.
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(15, 16), (16, 17), (12, 13)];
+    e.scene.selection.edges = vec![(15, 16), (16, 17), (12, 13)].into();
     run(
         &mut e,
         SelectRequest::ConditionalLoop(ConditionalLoopOptions {
@@ -514,7 +514,7 @@ fn select_tools_follow_symmetry_and_refuse_item_mode() {
     }
     let mut e = editor(m, Mode::Vertex);
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
-    e.scene.selection.vertices = vec![0, 2];
+    e.scene.selection.vertices = vec![0, 2].into();
     run(&mut e, SelectRequest::ShortestPath);
     // 0, 1, 2 and their mirrors 5, 4, 3.
     assert_eq!(verts(&e), (0..6).collect());
@@ -551,7 +551,7 @@ fn quad_grid(nx: u32, ny: u32) -> Mesh {
 
 fn cloop(m: Mesh, seed: Vec<(u32, u32)>, o: ConditionalLoopOptions) -> BTreeSet<(u32, u32)> {
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = seed;
+    e.scene.selection.edges = seed.into();
     run(&mut e, SelectRequest::ConditionalLoop(o));
     edges(&e)
 }

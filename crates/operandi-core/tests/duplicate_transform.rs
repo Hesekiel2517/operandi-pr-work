@@ -33,7 +33,7 @@ fn items(n: usize) -> Editor {
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
     let ids: Vec<u64> = e.scene.items.iter().map(|i| i.id).collect();
     e.scene.selection.item = ids.last().copied();
-    e.scene.selection.also = ids[..ids.len() - 1].to_vec();
+    e.scene.selection.also = ids[..ids.len() - 1].to_vec().into();
     e
 }
 

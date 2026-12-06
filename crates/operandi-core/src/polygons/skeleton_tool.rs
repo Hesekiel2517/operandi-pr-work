@@ -688,7 +688,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let outcome = skeleton_geometry(&item.mesh, &selected, &options)?;
         self.publish_polygon_edit(id, outcome.mesh, "Straight Skeleton", outcome.new_faces)

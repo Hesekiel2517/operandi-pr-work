@@ -15,7 +15,7 @@ fn cube_editor() -> Editor {
 fn toggle_acts_on_selected_polygons_and_undoes() {
     let mut e = cube_editor();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     e.dispatch(Command::ToggleSubdivision(Toggle::CatmullClark))
         .unwrap();
     let reps = &e.scene.active().unwrap().mesh.attributes.representations;

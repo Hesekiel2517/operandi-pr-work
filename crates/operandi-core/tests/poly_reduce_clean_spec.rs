@@ -20,7 +20,7 @@ fn editor(m: Mesh, selected: Vec<u32>) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = m.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = selected;
+    e.scene.selection.faces = selected.into();
     e.history.undo.clear();
     e
 }

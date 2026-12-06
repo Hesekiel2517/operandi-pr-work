@@ -2297,7 +2297,7 @@ fn preview_path_slice(
     }
     scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
     if mode == Mode::Polygon {
-        scene.selection.faces = r.selected;
+        scene.selection.faces = r.selected.into();
     }
     keep_valid_selection(scene);
     Ok(())
@@ -2344,7 +2344,7 @@ fn preview_axis_slice(
         faces.extend(pieces);
         faces.sort_unstable();
         faces.dedup();
-        scene.selection.faces = faces;
+        scene.selection.faces = faces.into();
     }
     keep_valid_selection(scene);
     Ok(())
@@ -2362,7 +2362,7 @@ pub(crate) fn preview(
     let selected_faces = if mode == Mode::Polygon {
         scene.selection.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     match tool {
         Tool::LoopSlice => {
@@ -2377,8 +2377,8 @@ pub(crate) fn preview(
             keep_valid_selection(scene);
             if p.loop_slice.select_new && !edges.is_empty() {
                 match mode {
-                    Mode::Edge => scene.selection.edges = edges,
-                    Mode::Polygon => scene.selection.faces = pieces,
+                    Mode::Edge => scene.selection.edges = edges.into(),
+                    Mode::Polygon => scene.selection.faces = pieces.into(),
                     _ => {}
                 }
             }

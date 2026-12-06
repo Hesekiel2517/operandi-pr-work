@@ -138,7 +138,7 @@ fn bevel_through_the_editor_is_one_step_and_refuses_shared_points() {
     e.scene.active_mut().unwrap().mesh = c.clone().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![top_front(&c)];
+    e.scene.selection.edges = vec![top_front(&c)].into();
     for tool in [Tool::EdgeBevel, Tool::EdgeChamfer] {
         let before = e.scene.clone();
         e.dispatch(Command::Activate(tool)).unwrap();

@@ -184,7 +184,7 @@ fn uvt02_nothing_selected_moves_every_visible_uv_and_selection_limits() {
     // Only point 0 selected: just its UV moves.
     let mut e = editor_with(strip(false));
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     uv_tool(&mut e, Tool::Move, |p| p.delta = DVec3::new(0., 1., 0.));
     e.dispatch(Command::Drop).unwrap();
     let u = uvs(&e, "Texture");
@@ -197,7 +197,7 @@ fn uvt42_shared_uvs_move_together_but_seams_move_apart() {
     // No seam: selecting the left quad drags the shared UV positions of
     // the right one with it.
     let mut e = editor_with(strip(false));
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     uv_tool(&mut e, Tool::Move, |p| p.delta = DVec3::new(0., 0.25, 0.));
     e.dispatch(Command::Drop).unwrap();
     let u = uvs(&e, "Texture");
@@ -209,7 +209,7 @@ fn uvt42_shared_uvs_move_together_but_seams_move_apart() {
 
     // With a seam the right quad stays where it is.
     let mut e = editor_with(strip(true));
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     uv_tool(&mut e, Tool::Move, |p| p.delta = DVec3::new(0., 0.25, 0.));
     e.dispatch(Command::Drop).unwrap();
     let u = uvs(&e, "Texture");
@@ -219,7 +219,7 @@ fn uvt42_shared_uvs_move_together_but_seams_move_apart() {
 #[test]
 fn uvt41_tear_off_moves_only_the_selected_polygons_corners() {
     let mut e = editor_with(strip(false));
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     e.dispatch(Command::UvToolSpace(Some(None))).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -258,7 +258,7 @@ fn only_the_selected_map_changes_and_grid_snap_lands_on_tenths() {
 #[test]
 fn hidden_polygons_are_never_touched() {
     let mut e = editor_with(strip(true));
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.dispatch(Command::EditElements {
         kind: operandi_core::ElementKind::Hide,
         op: operandi_core::ElementOp::Selected,
@@ -412,7 +412,7 @@ fn uv05_align_down_flattens_to_the_lowest_v() {
         (0.1, 0.9),
     ]]));
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0, 1, 2];
+    e.scene.selection.vertices = vec![0, 1, 2].into();
     run(
         &mut e,
         IslandOp {
@@ -459,7 +459,7 @@ fn align_per_edge_row_flattens_each_row_on_its_own() {
     rows[1][0] = Some(DVec2::new(0.5, 0.05));
     let mut e = editor_with(m);
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(0, 1), (1, 2), (3, 4), (4, 5)];
+    e.scene.selection.edges = vec![(0, 1), (1, 2), (3, 4), (4, 5)].into();
     run(
         &mut e,
         IslandOp {

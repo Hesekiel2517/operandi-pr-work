@@ -33,7 +33,7 @@ fn editor(mesh: Mesh) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     *e.scene.active_mut().unwrap().mesh = mesh;
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     e
@@ -216,7 +216,7 @@ fn static_geometry_data_and_transform_refusals_match_the_edit() {
     }
     e.scene.selection.item = Some(child);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     assert_eq!(
         DMat3::from_mat4(e.scene.world_matrix(child).unwrap()).determinant(),

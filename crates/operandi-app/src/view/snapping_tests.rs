@@ -490,7 +490,7 @@ fn slanted_edge(targets: Targets) -> (Operandi, Rect) {
     app.camera.target = DVec3::new(2., 1., 0.);
     app.camera.distance = rect.height() as f64 * app.camera.lens / 288.3;
     app.run(Command::Mode(Mode::Edge));
-    app.editor.scene.selection.edges = vec![(0, 1)];
+    app.editor.scene.selection.edges = vec![(0, 1)].into();
     app.run(Command::ActionContext(ActionContext::LOCAL));
     app.snapping = SnappingPreferences {
         enabled: true,

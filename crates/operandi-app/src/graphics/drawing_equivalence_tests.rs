@@ -84,7 +84,7 @@ fn faster_drawing_makes_the_same_pictures() {
             "polygons selected",
             Box::new(|a| {
                 a.run(Command::Mode(Mode::Polygon));
-                a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+                a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
             }),
         ),
         (
@@ -151,7 +151,7 @@ fn wire_kept_per_stroke_makes_the_same_pictures() {
             false,
             Box::new(|a| {
                 a.run(Command::Mode(Mode::Polygon));
-                a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+                a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
             }),
         ),
         (

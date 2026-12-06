@@ -402,7 +402,7 @@ impl Editor {
         if faces.iter().any(|&f| f as usize >= item.mesh.faces.len()) {
             return Err("Selected polygon no longer exists".into());
         }
-        Ok((item.id, faces))
+        Ok((item.id, faces.to_vec()))
     }
 
     /// Read-only offer check (SO-U01): the target context plus every

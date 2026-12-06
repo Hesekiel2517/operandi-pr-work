@@ -422,16 +422,16 @@ mod callback_tests {
         a.editor.scene.select_item(Some(1));
         a.editor.scene.selection.mode = Mode::Item;
         a.editor.scene.selection.vertices = if interleaved {
-            vec![4, 1, 0]
+            vec![4, 1, 0].into()
         } else {
-            vec![0, 4]
+            vec![0, 4].into()
         };
         a.editor.scene.selection.edges = if interleaved {
-            vec![(0, 2), (3, 4)]
+            vec![(0, 2), (3, 4)].into()
         } else {
-            vec![(0, 1), (2, 3)]
+            vec![(0, 1), (2, 3)].into()
         };
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.editor.scene.validate().unwrap();
         a.editor.synchronize_identities().unwrap();
         let mut expected = a.editor.scene.clone();
@@ -469,10 +469,10 @@ mod callback_tests {
             mesh.attributes
                 .vertex_sets
                 .insert("Mixed".into(), BTreeSet::from([2]));
-            expected.selection.vertices = vec![3, 0];
-            expected.selection.edges = vec![(0, 1), (2, 3)];
+            expected.selection.vertices = vec![3, 0].into();
+            expected.selection.edges = vec![(0, 1), (2, 3)].into();
         } else {
-            expected.selection.vertices = vec![0];
+            expected.selection.vertices = vec![0].into();
         }
         (a, expected)
     }
@@ -752,7 +752,7 @@ mod callback_tests {
             }
             .into();
             a.editor.scene.selection.mode = Mode::Polygon;
-            a.editor.scene.selection.faces = vec![0];
+            a.editor.scene.selection.faces = vec![0].into();
             a.editor.synchronize_identities().unwrap();
             let source = a.editor.scene.clone();
             a.run(Command::Activate(Tool::SmoothShift));
@@ -873,7 +873,7 @@ mod callback_tests {
                 ..Default::default()
             };
             a.editor.scene.selection.mode = Mode::Polygon;
-            a.editor.scene.selection.faces = vec![0];
+            a.editor.scene.selection.faces = vec![0].into();
             a.editor.synchronize_identities().unwrap();
             let source = a.editor.scene.active().unwrap().id;
             let at = a.editor.scene.item_index(source).unwrap();

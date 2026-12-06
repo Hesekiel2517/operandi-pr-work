@@ -204,7 +204,7 @@ mod tests {
                 .into();
         a.run(Command::Mode(Mode::Edge));
         let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![e];
+        a.editor.scene.selection.edges = vec![e].into();
         a.execute("tool.set edge.slide on");
         a
     }

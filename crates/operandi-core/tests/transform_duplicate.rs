@@ -28,7 +28,7 @@ fn two_items() -> (Editor, u64, u64) {
         .unwrap();
     let locator = e.scene.items.last().unwrap().id;
     e.scene.select_item(Some(mesh));
-    e.scene.selection.also = vec![locator];
+    e.scene.selection.also = vec![locator].into();
     (e, mesh, locator)
 }
 

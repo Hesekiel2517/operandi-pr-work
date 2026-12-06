@@ -116,11 +116,11 @@ fn box_fixture() -> Editor {
 }
 fn polygons(e: &mut Editor, picks: &[u32]) {
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = picks.to_vec();
+    e.scene.selection.faces = picks.to_vec().into();
 }
 fn points(e: &mut Editor, picks: &[u32]) {
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = picks.to_vec();
+    e.scene.selection.vertices = picks.to_vec().into();
 }
 fn run(e: &mut Editor, op: SelectionOperation) {
     e.dispatch(Command::Selection(op)).unwrap();

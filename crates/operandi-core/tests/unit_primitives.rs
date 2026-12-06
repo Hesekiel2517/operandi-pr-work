@@ -17,7 +17,7 @@ fn fixture() -> Editor {
         "seam".into(),
         vec![vec![Some(DVec2::new(0.25, 0.75)); 4]; 6],
     );
-    e.scene.selection.faces = vec![0, 2];
+    e.scene.selection.faces = vec![0, 2].into();
     e.scene.workplane.center = DVec3::new(21., -13., 8.);
     e
 }

@@ -220,7 +220,7 @@ fn sub_03_d_and_options() {
     // D in Edge mode stays Edge Subdivide.
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     let before = faces(&a);
     press(&mut a, &ctx, Key::D, Modifiers::NONE);
     assert_eq!(faces(&a), before);
@@ -234,7 +234,7 @@ fn sub_03_d_and_options() {
 fn sub_09_vertex_mode_reports_no_polygons() {
     let (mut a, ctx) = cube_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     let r = rect(&a, "SDS Subdivide").center();
     click(&mut a, &ctx, r, Modifiers::NONE);
@@ -358,7 +358,7 @@ fn slide_button_follows_the_mode_and_freeze_dialog() {
     assert!(a.editor.session.live.is_none());
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     click(&mut a, &ctx, r, Modifiers::NONE);
     assert_eq!(
@@ -468,7 +468,7 @@ fn sub_03_item_mode_d_subdivides_selected_meshes_and_shift_d_is_instance() {
     let second = a.editor.scene.active().unwrap().id;
     a.run(Command::Mode(Mode::Item));
     a.editor.scene.selection.item = Some(first);
-    a.editor.scene.selection.also = vec![second];
+    a.editor.scene.selection.also = vec![second].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     let steps = a.editor.history.undo.len();
     press(&mut a, &ctx, Key::D, Modifiers::NONE);

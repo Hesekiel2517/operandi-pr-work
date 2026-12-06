@@ -404,9 +404,9 @@ pub struct Picked {
 impl Picked {
     pub fn of(selection: &crate::Selection) -> Self {
         Self {
-            vertices: selection.vertices.clone(),
-            edges: selection.edges.clone(),
-            faces: selection.faces.clone(),
+            vertices: selection.vertices.to_vec(),
+            edges: selection.edges.to_vec(),
+            faces: selection.faces.to_vec(),
         }
     }
 }
@@ -937,7 +937,7 @@ fn select_hard_or_soft(
     let s = &mut scene.selection;
     s.mode = crate::Mode::Edge;
     s.tag = None;
-    s.edges = edges;
+    s.edges = edges.into();
     Ok(())
 }
 
@@ -947,7 +947,7 @@ fn spin_selected(scene: &mut crate::Scene, active: u64, offset: i32) -> Result<(
     let faces = if scene.selection.mode == crate::Mode::Polygon {
         scene.selection.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let item = scene.item_mut(active).ok_or("Missing mesh")?;
     let mesh = spin_polygon_indices(&item.mesh, &faces, offset)?;
@@ -981,7 +981,7 @@ fn transfer_normals(
         let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
         match scene.selection.mode {
             crate::Mode::Vertex if !scene.selection.vertices.is_empty() => {
-                scene.selection.vertices.clone()
+                scene.selection.vertices.to_vec()
             }
             _ => (0..m.vertices.len() as u32).collect(),
         }

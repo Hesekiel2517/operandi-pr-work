@@ -135,7 +135,7 @@ fn the_active_tool_stays_and_a_tool_properties_field_keeps_focus() {
     theme::install(&ctx);
     let mut a = box_app();
     a.category = Category::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),

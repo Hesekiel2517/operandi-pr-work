@@ -76,8 +76,8 @@ fn t_starts_tweak_in_every_mode_and_leaves_the_selection_alone() {
     for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item] {
         let (mut a, ctx) = grid_app(View::Front);
         a.run(Command::Mode(mode));
-        a.editor.scene.selection.faces = vec![5];
-        a.editor.scene.selection.vertices = vec![3];
+        a.editor.scene.selection.faces = vec![5].into();
+        a.editor.scene.selection.vertices = vec![3].into();
         let before = a.editor.scene.clone();
         draw(&mut a, &ctx, SIZE, vec![key(Key::T)]);
         assert_eq!(
@@ -142,7 +142,7 @@ fn auto_picks_a_point_then_an_edge_then_the_polygon() {
 fn dragging_a_point_moves_only_it_and_keeps_it_under_the_pointer() {
     let (mut a, ctx) = grid_app(View::Front);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.activate(Tool::Tweak);
     let before = a.editor.scene.clone();
     let v = point(1, 1);
@@ -965,7 +965,7 @@ fn symmetry_toggled_with_tweak_open_applies_to_the_next_drag() {
 fn symmetry_toggled_with_move_open_applies_live() {
     let (mut a, ctx) = grid_app(View::Front);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![point(1, 1), point(-1, 1)];
+    a.editor.scene.selection.vertices = vec![point(1, 1), point(-1, 1)].into();
     a.activate(Tool::Move);
     let centre = |a: &Operandi| {
         a.editor

@@ -229,7 +229,7 @@ impl Editor {
                 match action {
                     PatternAction::Select => {
                         self.scene.select_item(Some(matches[0]));
-                        self.scene.selection.also = matches[1..].to_vec();
+                        self.scene.selection.also = matches[1..].to_vec().into();
                     }
                     PatternAction::Unselect => {
                         let before = self.scene.selected_items();

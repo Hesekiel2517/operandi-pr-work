@@ -170,7 +170,7 @@ fn curve_extrude_follows_the_existing_curve_and_undoes_in_one_step() {
     let mut e = editor(quad_and_curve(&path3(), smooth(), false));
     let before = e.scene.active().unwrap().mesh.to_owned_value();
     let c = scene_curves(&e.scene)[0].clone();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::CurveExtrude, |d| {
         let t = &mut d.curve_extrude;
         path_from_curve::follow(&mut t.curve, &c).unwrap();
@@ -197,7 +197,7 @@ fn curve_extrude_follows_the_existing_curve_and_undoes_in_one_step() {
 fn curve_clone_follows_the_existing_curve() {
     let mut e = editor(quad_and_curve(&path3(), smooth(), false));
     let c = scene_curves(&e.scene)[0].clone();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::CurveClone, |d| {
         let t = &mut d.curve_clone;
         path_from_curve::follow(&mut t.curve, &c).unwrap();
@@ -226,7 +226,7 @@ fn ec01_ec33_a_selected_curve_becomes_the_path_on_the_first_click() {
     let mut e = editor(quad_and_curve(&path4(), CurveKind::BSpline, false));
     e.scene.active_mut().unwrap().transform.translation = DVec3::new(0., 0., 2.);
     // The curve first, then the polygon.
-    e.scene.selection.faces = vec![1, 0];
+    e.scene.selection.faces = vec![1, 0].into();
     e.dispatch(Command::Activate(Tool::CurveExtrude)).unwrap();
     // EC-33: turning the tool on loads nothing ...
     assert!(extrude_path(&e).curve.points.is_empty());
@@ -238,7 +238,7 @@ fn ec01_ec33_a_selected_curve_becomes_the_path_on_the_first_click() {
     // Nothing selected but polygons, and no other mesh: a click starts a
     // drawn path as before.
     e.dispatch(Command::Drop).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assert!(path_from_curve::click_curve(&e.scene).is_none());
 }
 
@@ -246,14 +246,14 @@ fn ec01_ec33_a_selected_curve_becomes_the_path_on_the_first_click() {
 fn ec33_the_first_click_takes_a_curve_from_a_background_mesh() {
     let mut e = editor(quad());
     let quad_item = e.scene.active().unwrap().id;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     // A second, visible mesh holding a curve, then the quad edited again.
     e.dispatch(Command::NewMesh).unwrap();
     let bg = e.scene.active().unwrap().id;
     e.scene.active_mut().unwrap().mesh = curve_only(&path3()).into();
     e.scene.selection.item = Some(quad_item);
     e.scene.selection.also.clear();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let t = path_from_curve::click_curve(&e.scene).unwrap();
     assert_eq!(t.points, path3());
     // A hidden background mesh gives nothing.
@@ -261,14 +261,14 @@ fn ec33_the_first_click_takes_a_curve_from_a_background_mesh() {
     assert!(path_from_curve::click_curve(&e.scene).is_none());
     // Nor does a selected one: it isn't in the background.
     e.scene.item_mut(bg).unwrap().visible = true;
-    e.scene.selection.also = vec![bg];
+    e.scene.selection.also = vec![bg].into();
     assert!(path_from_curve::click_curve(&e.scene).is_none());
 }
 
 #[test]
 fn ec33_an_unselected_curve_in_the_edited_mesh_is_not_taken() {
     let mut e = editor(quad_and_curve(&path3(), smooth(), false));
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assert!(path_from_curve::click_curve(&e.scene).is_none());
 }
 

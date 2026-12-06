@@ -239,7 +239,7 @@ impl Operandi {
         let faces = if live.base.selection.mode == Mode::Polygon {
             live.base.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         operandi_core::axis_slice_bounds(&item.mesh, world, &faces)
     }

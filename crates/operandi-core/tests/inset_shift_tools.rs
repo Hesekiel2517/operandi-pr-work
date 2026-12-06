@@ -33,7 +33,7 @@ fn run(e: &mut Editor, tool: Tool, amount: f64) {
 #[test]
 fn inset_tool_frames_a_smaller_copy_and_keeps_it_selected() {
     let mut e = cube();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let before = mesh(&e);
     let ring = before.faces[0].vertices.clone();
     run(&mut e, Tool::Inset, 0.25);
@@ -80,7 +80,7 @@ fn nothing_selected_insets_every_polygon_and_negative_grows() {
 #[test]
 fn shift_moves_each_polygon_along_its_own_normal_on_new_points() {
     let mut e = cube();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let before = mesh(&e);
     run(&mut e, Tool::Shift, 0.5);
     e.dispatch(Command::Drop).unwrap();
@@ -118,7 +118,7 @@ fn shift_with_nothing_selected_shifts_every_polygon() {
 fn cancel_and_refusals_leave_the_scene_unchanged() {
     for tool in [Tool::Inset, Tool::Shift] {
         let mut e = cube();
-        e.scene.selection.faces = vec![2];
+        e.scene.selection.faces = vec![2].into();
         let before = mesh(&e);
         run(&mut e, tool, 0.3);
         e.dispatch(Command::Cancel).unwrap();
@@ -155,7 +155,7 @@ fn shift_geometry_matches_inset_zero_topology() {
 #[test]
 fn each_tweak_is_its_own_undo_step_inside_the_tool() {
     let mut e = cube();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::Inset, 0.1);
     let first = mesh(&e);
     let mut p = e.session.live.as_ref().unwrap().params.clone();

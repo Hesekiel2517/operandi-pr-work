@@ -64,7 +64,7 @@ fn shown(e: &Editor, item: u64) -> (usize, Vec<u32>) {
     let s = e.evaluated(Purpose::Display { base_edit: None });
     (
         s.item(item).unwrap().mesh.faces.len(),
-        s.selection.faces.clone(),
+        s.selection.faces.to_vec(),
     )
 }
 
@@ -119,7 +119,7 @@ fn a_selection_is_remembered_with_its_row() {
     pick(&mut e, tri.item, 2, false).unwrap();
     let s = e.scene.selection.on_stack.as_deref().unwrap();
     assert_eq!(
-        (s.level, s.faces.clone()),
+        (s.level, s.faces.to_vec()),
         (StackLevel::Op(cube.op), vec![2])
     );
 }

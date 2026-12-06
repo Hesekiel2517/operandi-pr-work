@@ -687,9 +687,9 @@ pub fn snapshot(scene: &Scene, need: Need) -> Input {
             mesh: item.mesh.shared().clone(),
             hidden: item.elements.hidden.clone(),
             selected: ComponentSelection {
-                vertices: scene.selection.vertices_of(item.id).to_vec(),
-                edges: scene.selection.edges_of(item.id).to_vec(),
-                faces: scene.selection.faces_of(item.id).to_vec(),
+                vertices: scene.selection.vertices_of(item.id).to_vec().into(),
+                edges: scene.selection.edges_of(item.id).to_vec().into(),
+                faces: scene.selection.faces_of(item.id).to_vec().into(),
             },
         })
         .collect();

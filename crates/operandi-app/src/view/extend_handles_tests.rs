@@ -49,7 +49,7 @@ impl Rig {
         a.camera.target = DVec3::new(1.5, 3., 0.);
         a.camera.distance = 8.;
         a.run(Command::Mode(Mode::Edge));
-        a.editor.scene.selection.edges = vec![(12, 13), (13, 14), (14, 15)];
+        a.editor.scene.selection.edges = vec![(12, 13), (13, 14), (14, 15)].into();
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx, size };
         rig.frame(vec![]);
