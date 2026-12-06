@@ -533,3 +533,39 @@ fn a_click_that_deselects_still_accepts_an_item_transform_field() {
     assert_eq!(a.editor.scene.selection.item, None, "the click deselects");
     assert_eq!(position(&a, id), DVec3::new(0., 0., 4.), "{}", a.status);
 }
+
+/// UIC-53: a click on Item Transform's arrows steps the channel (10 cm,
+/// 5°, 0.1; Shift ten times that), each click one undo step; a drag still
+/// changes it continuously.
+#[test]
+fn clicking_item_transform_arrows_steps_the_channel() {
+    let (mut a, ctx, id) = item_app();
+    let r = a.field_rects["item-translation1-arrows"];
+    let right = pos2(r.right() - 2., r.center().y);
+    let left = pos2(r.left() + 2., r.center().y);
+    let steps = a.editor.history.undo.len();
+    click(&mut a, &ctx, right, Modifiers::NONE);
+    assert!((position(&a, id).y - 0.1).abs() < 1e-9, "{}", a.status);
+    click(&mut a, &ctx, right, Modifiers::SHIFT);
+    assert!((position(&a, id).y - 1.1).abs() < 1e-9, "{}", a.status);
+    click(&mut a, &ctx, left, Modifiers::NONE);
+    assert!((position(&a, id).y - 1.0).abs() < 1e-9, "{}", a.status);
+    assert_eq!(position(&a, id).x, 0.);
+    assert_eq!(
+        a.editor.history.undo.len(),
+        steps + 3,
+        "one undo step per click"
+    );
+    a.execute("app.undo");
+    assert!((position(&a, id).y - 1.1).abs() < 1e-9, "{}", a.status);
+    // Rotation steps 5°.
+    let r = a.field_rects["item-rotation2-arrows"];
+    click(
+        &mut a,
+        &ctx,
+        pos2(r.right() - 2., r.center().y),
+        Modifiers::NONE,
+    );
+    let z = a.editor.scene.item(id).unwrap().transform.rotation.z;
+    assert!((z.to_degrees() - 5.).abs() < 1e-9, "{z}");
+}
