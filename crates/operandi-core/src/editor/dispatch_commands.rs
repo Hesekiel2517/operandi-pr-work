@@ -546,6 +546,7 @@ impl Editor {
             | Command::Boolean(_)
             | Command::MeshOpCreate(_)
             | Command::MeshBlend(_)
+            | Command::Physics(_)
             | Command::MeshOpDelete(_)
             | Command::MeshOpMove { .. }
             | Command::MeshOpEnable { .. }

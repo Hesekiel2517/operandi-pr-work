@@ -1,0 +1,592 @@
+//! The simulation runtime (physics handoff spec, stage 0 core side): one
+//! `Simulation` per Dynamics Solver, kept in step with the scene, and the
+//! poses the current frame shows.
+//!
+//! - Edits: after every document change (an undo step, undo, redo) the
+//!   setups are built again and handed to `update_setup`, which marks the
+//!   cache stale from the first frame the change touches.
+//! - Live play steps the solver one frame at a time; scrubbing only reads
+//!   the cache. A missing frame shows the setup pose, a stale one its old
+//!   result until it is simulated again.
+//! - Simulating never dirties the scene: the cache and the shown poses
+//!   are not scene data (`Scene::physics_poses` is never saved). The
+//!   cache goes into `<scene>.opsim` beside the scene file when the scene
+//!   is saved (physics_files in this file).
+//!
+//! The runtime is shared by every copy of the editor (identity_editor.rs
+//! stages each command on a copy), like the Mesh Stack's results.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use glam::{DMat4, DVec3};
+use operandi_physics as op;
+
+use crate::physics_adapter::{self, BodyScales};
+use crate::physics_items::{BodyRole, PhysicsPoses};
+use crate::{Editor, Result, Scene};
+
+/// File extension of the simulation cache beside a scene.
+pub const CACHE_EXTENSION: &str = "opsim";
+
+/// One solver's simulation and what is needed to show it.
+struct SolverRun {
+    sim: op::Simulation,
+    scales: BodyScales,
+    /// Bodies the solver moves (dynamic ones): only they are shown from
+    /// the cache; kinematic bodies follow their own animation.
+    moved: Vec<u64>,
+    problems: Vec<String>,
+}
+
+#[derive(Default)]
+struct State {
+    runs: BTreeMap<u64, SolverRun>,
+    /// The solvers in the order they step: the scene's item order. Each
+    /// frame steps every solver in this order, so a later solver could
+    /// read the same frame of an earlier one (Jason, 2026-12-05: several
+    /// solvers in one scene, a fixed order, from stage 0 on).
+    order: Vec<u64>,
+    /// Problems of solvers whose setup couldn't be built at all.
+    failed: BTreeMap<u64, String>,
+    /// The document state the runs were last built from.
+    seen: Option<Fingerprint>,
+    /// The cache file the runs were loaded from, if any.
+    loaded_from: Option<PathBuf>,
+}
+
+/// What tells a document change: the undo history's counters and the
+/// scene's time settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fingerprint {
+    mark: u64,
+    undo: usize,
+    redo: usize,
+    rate: (i64, i64),
+    range: (i64, i64),
+    items: usize,
+}
+
+/// Simulations by solver item (never part of the scene or undo).
+#[derive(Clone, Default)]
+pub struct PhysicsRuntime {
+    state: Arc<Mutex<State>>,
+    /// Counts every change to any cache, so the app redraws and the
+    /// shown poses are refreshed.
+    revision: Arc<AtomicU64>,
+}
+
+impl PartialEq for PhysicsRuntime {
+    /// The cache is not document state.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for PhysicsRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PhysicsRuntime")
+    }
+}
+
+/// One body's world matrix, frame by frame.
+type WorldTrack = Vec<(i64, DMat4)>;
+
+/// A frame's state in one solver's cache, for the cache bar.
+pub use op::FrameStatus;
+
+/// One solver's cache for the timeline's cache bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheBar {
+    pub solver: u64,
+    pub start: i64,
+    pub frames: Vec<FrameStatus>,
+}
+
+impl PhysicsRuntime {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn bump(&self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+    /// Changes whenever any cache changes.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
+    }
+    /// Forgets every simulation (a new or opened scene).
+    pub fn reset(&self) {
+        *self.lock() = State::default();
+        self.bump();
+    }
+}
+
+fn fingerprint(e: &Editor) -> Fingerprint {
+    let t = &e.scene.time;
+    Fingerprint {
+        mark: e.history.history_mark,
+        undo: e.history.undo.len(),
+        redo: e.history.redo.len(),
+        rate: (t.rate.num, t.rate.den),
+        range: (t.start.0, t.end.0),
+        items: e.scene.items.len(),
+    }
+}
+
+/// Builds `solver`'s setup into `state`, keeping (and marking stale) what
+/// the cache already holds.
+fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
+    let built = match physics_adapter::build_setup(scene, solver) {
+        Ok(Some(built)) => built,
+        Ok(None) => {
+            state.runs.remove(&solver);
+            state.failed.remove(&solver);
+            return;
+        }
+        Err(e) => {
+            state.failed.insert(solver, e);
+            return;
+        }
+    };
+    let moved = built
+        .setup
+        .bodies
+        .iter()
+        .filter(|b| b.kind == op::BodyKind::Dynamic)
+        .map(|b| b.id.0)
+        .collect();
+    let hash = built.setup.setup_hash();
+    match state.runs.get_mut(&solver) {
+        Some(run) if run.sim.setup_hash() == hash => {
+            run.scales = built.scales;
+            run.moved = moved;
+            run.problems = built.problems;
+            state.failed.remove(&solver);
+        }
+        Some(run) => {
+            let old = run.sim.setup().clone();
+            let from = physics_adapter::first_track_change(&old, &built.setup)
+                .unwrap_or(built.setup.settings.frame_start);
+            match run.sim.update_setup(built.setup, from) {
+                Ok(()) => {
+                    run.scales = built.scales;
+                    run.moved = moved;
+                    run.problems = built.problems;
+                    state.failed.remove(&solver);
+                }
+                Err(e) => {
+                    state.failed.insert(solver, e.to_string());
+                }
+            }
+        }
+        None => {
+            let sim = match &state.loaded_from {
+                Some(path) if path.exists() => {
+                    op::Simulation::load(path, solver, built.setup.clone())
+                        .or_else(|_| op::Simulation::new(built.setup))
+                }
+                _ => op::Simulation::new(built.setup),
+            };
+            match sim {
+                Ok(sim) => {
+                    state.runs.insert(
+                        solver,
+                        SolverRun {
+                            sim,
+                            scales: built.scales,
+                            moved,
+                            problems: built.problems,
+                        },
+                    );
+                    state.failed.remove(&solver);
+                }
+                Err(e) => {
+                    state.failed.insert(solver, e.to_string());
+                }
+            }
+        }
+    }
+}
+
+/// The poses `state`'s caches show at `frame`; steps a solver to it first
+/// when `step` and it is missing or stale.
+fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
+    let mut out = BTreeMap::new();
+    let order = state.order.clone();
+    for id in &order {
+        let Some(run) = state.runs.get_mut(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let frame = frame.min(end) as i32;
+        if step && run.sim.cache_status().at(frame) != FrameStatus::Valid {
+            // A failed step leaves the frame missing; it shows its setup.
+            let _ = run.sim.advance_to(frame, &AtomicBool::new(false), |_| {});
+        }
+        let Some(view) = run.sim.frame(frame) else {
+            continue;
+        };
+        for &id in &run.moved {
+            if let (Some(state), Some(scale)) =
+                (view.state.body(op::BodyId(id)), run.scales.get(&id))
+            {
+                out.insert(id, physics_adapter::world_from_pose(&state.pose, *scale));
+            }
+        }
+    }
+    out
+}
+
+impl Editor {
+    /// Builds every solver's setup again when the document changed since
+    /// the last time; cheap when it didn't.
+    pub fn physics_sync(&mut self) {
+        let fp = fingerprint(self);
+        let runtime = self.physics.clone();
+        let mut state = runtime.lock();
+        if state.seen == Some(fp) {
+            return;
+        }
+        state.seen = Some(fp);
+        let solvers: Vec<u64> = self.scene.dynamics_solvers().map(|s| s.id).collect();
+        state.runs.retain(|id, _| solvers.contains(id));
+        state.order = solvers.clone();
+        state.failed.retain(|id, _| solvers.contains(id));
+        for &id in &solvers {
+            sync_solver(&mut state, &self.scene, id);
+        }
+        drop(state);
+        runtime.bump();
+    }
+
+    /// Shows the simulated poses of the current frame (`Scene::physics_poses`).
+    /// With `step` (live play), a frame not simulated yet is simulated
+    /// first; otherwise only the cache is read.
+    pub fn physics_show_current(&mut self, step: bool) {
+        self.physics_sync();
+        let frame = self.scene.time.current_frame();
+        let runtime = self.physics.clone();
+        let mut state = runtime.lock();
+        if state.runs.is_empty() && self.scene.physics_poses.is_empty() {
+            return;
+        }
+        let poses = poses_at(&mut state, frame, step);
+        drop(state);
+        if step {
+            runtime.bump();
+        }
+        self.scene.physics_poses = PhysicsPoses::new(poses);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// The physics runtime's revision: changes whenever a cache does.
+    pub fn physics_revision(&self) -> u64 {
+        self.physics.revision()
+    }
+
+    /// Each solver's cache for the timeline (solvers that simulate only).
+    pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
+        let state = self.physics.lock();
+        state
+            .runs
+            .iter()
+            .map(|(&solver, run)| {
+                let status = run.sim.cache_status();
+                CacheBar {
+                    solver,
+                    start: i64::from(status.frame_start),
+                    frames: status.frames,
+                }
+            })
+            .collect()
+    }
+
+    /// What keeps bodies out of a solver (bad shapes, a setup the solver
+    /// refused), for its panel.
+    pub fn physics_problems(&self, solver: u64) -> Vec<String> {
+        let state = self.physics.lock();
+        let mut out: Vec<String> = state.failed.get(&solver).cloned().into_iter().collect();
+        if let Some(run) = state.runs.get(&solver) {
+            out.extend(run.problems.iter().cloned());
+        }
+        out
+    }
+
+    /// `operandi.physics.query`'s cache part for one solver.
+    pub(crate) fn physics_cache_summary(&self, solver: u64) -> serde_json::Value {
+        let state = self.physics.lock();
+        match state.runs.get(&solver) {
+            Some(run) => {
+                let status = run.sim.cache_status();
+                let count = |s: FrameStatus| status.frames.iter().filter(|&&f| f == s).count();
+                serde_json::json!({
+                    "valid": count(FrameStatus::Valid),
+                    "stale": count(FrameStatus::Stale),
+                    "missing": count(FrameStatus::Missing),
+                    "bodies": run.sim.setup().bodies.len(),
+                    "problems": run.problems,
+                })
+            }
+            None => serde_json::json!({
+                "problems": state.failed.get(&solver).cloned().into_iter().collect::<Vec<_>>(),
+            }),
+        }
+    }
+
+    /// `operandi.physics.simulate` without a window: every solver to
+    /// `to` (default its last frame), on this thread.
+    pub(crate) fn physics_simulate_headless(&mut self, to: Option<i64>) -> Result<()> {
+        self.physics_sync();
+        let job = self.physics_job(to)?;
+        job.run(&AtomicBool::new(false), |_| {})?;
+        self.physics_show_current(false);
+        Ok(())
+    }
+
+    /// A job that simulates every solver to `to` (default each one's last
+    /// frame): the app runs it on a worker thread, scripts on theirs.
+    pub fn physics_job(&mut self, to: Option<i64>) -> Result<SimulateJob> {
+        self.physics_sync();
+        let state = self.physics.lock();
+        if let Some(problem) = state.failed.values().next() {
+            return Err(problem.clone());
+        }
+        if state.runs.is_empty() {
+            return Err("Nothing to simulate: make some items dynamic first".into());
+        }
+        let targets = state
+            .order
+            .iter()
+            .filter_map(|id| state.runs.get(id).map(|run| (*id, run)))
+            .map(|(id, run)| {
+                let s = &run.sim.setup().settings;
+                let end = to.map_or(s.frame_end, |t| {
+                    t.clamp(s.frame_start.into(), s.frame_end.into()) as i32
+                });
+                (id, end)
+            })
+            .collect();
+        Ok(SimulateJob {
+            runtime: self.physics.clone(),
+            targets,
+        })
+    }
+
+    /// `operandi.physics.clearCache`: every frame of every solver is
+    /// missing again.
+    pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
+        self.physics_sync();
+        let runtime = self.physics.clone();
+        let mut state = runtime.lock();
+        for run in state.runs.values_mut() {
+            run.sim = op::Simulation::new(run.sim.setup().clone()).map_err(|e| e.to_string())?;
+        }
+        state.loaded_from = None;
+        drop(state);
+        runtime.bump();
+        self.physics_show_current(false);
+        Ok(())
+    }
+
+    /// Writes every solver's cache to `<scene>.opsim` beside `scene_path`
+    /// (or removes a stale file when nothing is cached). Returns a warning
+    /// when the file is very large.
+    pub fn physics_save_cache(&self, scene_path: &Path) -> Result<Option<String>> {
+        let path = cache_path(scene_path);
+        let state = self.physics.lock();
+        // The start frame is the setup itself, always there; only simulated
+        // frames are worth a file.
+        let has_frames = state.runs.values().any(|r| {
+            let status = r.sim.cache_status();
+            status
+                .frames
+                .iter()
+                .skip(1)
+                .any(|&f| f != FrameStatus::Missing)
+        });
+        if !has_frames {
+            if path.exists() {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Ok(None);
+        }
+        let sims: Vec<(u64, &op::Simulation)> =
+            state.runs.iter().map(|(&id, run)| (id, &run.sim)).collect();
+        let report = op::opsim::write_all(&path, &sims).map_err(|e| e.to_string())?;
+        Ok(report.size_warning.then(|| {
+            format!(
+                "The simulation cache {} is {} MB",
+                path.display(),
+                report.bytes / (1 << 20)
+            )
+        }))
+    }
+
+    /// After opening `scene_path`: its `<scene>.opsim`, when there is one,
+    /// fills the caches (stale where the setup changed since).
+    pub fn physics_load_cache(&mut self, scene_path: &Path) {
+        let runtime = self.physics.clone();
+        {
+            let mut state = runtime.lock();
+            *state = State::default();
+            let path = cache_path(scene_path);
+            state.loaded_from = path.exists().then_some(path);
+        }
+        runtime.bump();
+        self.physics_show_current(false);
+    }
+
+    /// Bake to Keys (`PhysicsCommand::Bake`): the simulated motion of
+    /// `items` (every dynamic body when empty) as transform keys, one undo
+    /// step. The baked bodies turn kinematic, so they follow their keys
+    /// and still push the others (*provisional*, PHYS-Q05).
+    pub(crate) fn physics_bake(&mut self, items: &[u64]) -> Result<()> {
+        self.physics_sync();
+        let tracks = self.physics_tracks(items)?;
+        let before = self.scene.clone();
+        let mut shown = self.scene.clone();
+        shown.physics_poses = Default::default();
+        for (id, track) in &tracks {
+            crate::physics_bake::bake_track(&mut shown, *id, track)?;
+            if let Some(body) = shown.item_mut(*id).and_then(|i| i.common.physics.as_mut()) {
+                body.role = BodyRole::Kinematic;
+            }
+        }
+        self.scene = shown;
+        crate::animation::repose(&mut self.scene);
+        self.record("Bake to Keys".into(), before);
+        self.physics_show_current(false);
+        Ok(())
+    }
+
+    /// Each body's cached world matrices, frame by frame, for baking.
+    fn physics_tracks(&self, items: &[u64]) -> Result<Vec<(u64, WorldTrack)>> {
+        let state = self.physics.lock();
+        let mut out = Vec::new();
+        for run in state.runs.values() {
+            for &id in &run.moved {
+                if !items.is_empty() && !items.contains(&id) {
+                    continue;
+                }
+                let scale = run.scales.get(&id).copied().unwrap_or(DVec3::ONE);
+                let (frames, poses) = run.sim.body_track(op::BodyId(id));
+                let track = frames
+                    .into_iter()
+                    .zip(poses)
+                    .map(|(f, p)| (i64::from(f), physics_adapter::world_from_pose(&p, scale)))
+                    .collect::<Vec<_>>();
+                out.push((id, track));
+            }
+        }
+        if out.is_empty() {
+            return Err("Nothing to bake: simulate the dynamic bodies first".into());
+        }
+        let missing = out.iter().any(|(_, t)| t.len() < 2);
+        if missing {
+            return Err("Simulate the range first: there is nothing cached to bake".into());
+        }
+        Ok(out)
+    }
+}
+
+/// `<scene>.opsim` beside a scene file.
+pub fn cache_path(scene_path: &Path) -> PathBuf {
+    scene_path.with_extension(CACHE_EXTENSION)
+}
+
+/// A whole-range simulation that can run on another thread: it locks the
+/// runtime one frame at a time, so the viewport keeps reading the cache
+/// while it runs.
+pub struct SimulateJob {
+    runtime: PhysicsRuntime,
+    /// (solver, last frame to reach).
+    targets: Vec<(u64, i32)>,
+}
+
+/// How far a job has come.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JobProgress {
+    pub done: u32,
+    pub total: u32,
+}
+
+impl SimulateJob {
+    /// How many frames it has to step at most.
+    pub fn total(&self) -> u32 {
+        let state = self.runtime.lock();
+        self.targets
+            .iter()
+            .filter_map(|(id, end)| {
+                let run = state.runs.get(id)?;
+                let s = &run.sim.setup().settings;
+                Some((end - s.frame_start).max(0) as u32)
+            })
+            .sum()
+    }
+
+    /// Steps every solver to its target, frame by frame and, within a
+    /// frame, solver by solver in the scene's order; checks `cancel`
+    /// between frames. A cancelled run keeps every frame it finished.
+    pub fn run(&self, cancel: &AtomicBool, mut progress: impl FnMut(JobProgress)) -> Result<()> {
+        let total = self.total();
+        let mut done = 0;
+        let starts: Vec<Option<i32>> = {
+            let state = self.runtime.lock();
+            self.targets
+                .iter()
+                .map(|(id, _)| {
+                    state
+                        .runs
+                        .get(id)
+                        .map(|r| r.sim.setup().settings.frame_start)
+                })
+                .collect()
+        };
+        let Some(first) = starts.iter().flatten().min().map(|s| s + 1) else {
+            return Ok(());
+        };
+        let last = self
+            .targets
+            .iter()
+            .map(|&(_, end)| end)
+            .max()
+            .unwrap_or(first);
+        for frame in first..=last {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let mut stepped = 0;
+            {
+                let mut state = self.runtime.lock();
+                for (&(solver, end), start) in self.targets.iter().zip(&starts) {
+                    if start.is_none_or(|s| frame <= s) || frame > end {
+                        continue;
+                    }
+                    let Some(run) = state.runs.get_mut(&solver) else {
+                        continue;
+                    };
+                    // The setup may have changed under a long run; it then
+                    // carries on with the new one.
+                    if frame > run.sim.setup().settings.frame_end {
+                        continue;
+                    }
+                    run.sim
+                        .advance_to(frame, &AtomicBool::new(false), |_| {})
+                        .map_err(|e| e.to_string())?;
+                    stepped += 1;
+                }
+            }
+            if stepped > 0 {
+                self.runtime.bump();
+                done += stepped;
+                progress(JobProgress { done, total });
+            }
+        }
+        Ok(())
+    }
+}

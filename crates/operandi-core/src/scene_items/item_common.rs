@@ -134,6 +134,15 @@ pub struct ItemCommon {
     /// constructor stays as it is. Native version 91.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub static_mesh: bool,
+    /// The physics block of a dynamic, kinematic or collider body
+    /// (physics_items.rs). Kept here so every item kind's constructor
+    /// stays as it is. Native version 93.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<Box<crate::physics_items::PhysicsBody>>,
+    /// A Dynamics Solver's settings (physics_items.rs); set only on an
+    /// item whose locator kind is `DynamicsSolver`. Native version 93.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamics_solver: Option<Box<crate::physics_items::DynamicsSolver>>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {

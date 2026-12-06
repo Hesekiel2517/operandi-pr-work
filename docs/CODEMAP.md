@@ -55,6 +55,7 @@ at the top of `src/`.
 | `meshops/` | The mesh stack (MeshOps) and the evaluation graph. |
 | `nodes/` | Node graphs, the node view and node materials. |
 | `painting/` | 3D painting: brushes, inks, strokes and tips. |
+| `physics/` | Rigid-body physics in the scene: bodies, the Dynamics Solver, the scene adapter, the simulation cache and Bake to Keys (the solver itself is `operandi-physics`). |
 | `polygons/` | Polygon and vertex tools: bevels, extrudes, cleanups, reductions. |
 | `primitives/` | Primitives: cones, ellipsoids, shapes, the teapot and plane items. |
 | `render/` | Render items: cameras, lights, environments, backdrops and outputs. |

@@ -7,6 +7,8 @@ license = "GPL-3.0-or-later"
 autotests = false
 
 [dependencies]
+# Rigid-body physics (physics/), behind the `physics` feature.
+operandi-physics = { path = "../operandi-physics", optional = true }
 # The one safe file writer (fsync, then rename; Astra P9-003).
 operandi-files = { path = "../operandi-files" }
 base64 = "0.22"
@@ -70,6 +72,11 @@ operandi-paint = { path = "../operandi-paint", optional = true }
 # scene and the image commands. Off by default: release and tester builds
 # never carry it. The app's own `painting` feature turns it on.
 painting = ["dep:operandi-paint"]
+# Rigid-body physics (physics handoff spec): the scene adapter, the
+# simulation runtime and Bake to Keys link the operandi-physics crate. The
+# scene data (bodies, Dynamics Solvers) loads and saves without it. The
+# app's own `physics` feature, on by default, turns it on.
+physics = ["dep:operandi-physics"]
 
 # All of tests/*.rs is one test program (see tests/all.rs); these keep
 # their own because they count something process-wide (see OWN_PROGRAM there).
