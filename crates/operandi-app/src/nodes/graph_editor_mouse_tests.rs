@@ -157,3 +157,88 @@ fn dragging_a_retime_marker_stretches_the_timing() {
     assert!(key_value(&a, &y, 12.).is_none(), "key still at 12");
     assert!(key_value(&a, &y, 9.).is_some(), "key moved to 9");
 }
+
+/// Press at `from` and move to `to` in `steps` frames, without letting
+/// go, then one more frame held still: the graph draws before it reads a
+/// frame's pointer, so what it shows is a frame behind the last move.
+fn press_and_move(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2, steps: usize) {
+    draw(a, ctx, vec![Event::PointerMoved(from)]);
+    draw(a, ctx, vec![pointer(from, true, Modifiers::NONE)]);
+    for k in 1..=steps {
+        let p = from + (to - from) * (k as f32 / steps as f32);
+        draw(a, ctx, vec![Event::PointerMoved(p)]);
+    }
+    frames(a, ctx, 1);
+}
+
+/// The curve the graph drew for `k` this frame: the drag's preview if
+/// there is one, else the scene's.
+fn drawn_curve(a: &Operandi, k: &ChannelKey) -> operandi_core::anim_curve::Curve {
+    a.graph
+        .preview
+        .iter()
+        .find(|p| p.channel == *k)
+        .map(|p| p.curve.clone())
+        .unwrap_or_else(|| a.editor.scene.animation.channels[k].curve.clone())
+}
+
+/// #716: while a key is dragged the curve follows it, not only the key's
+/// dot; let go, the scene keeps exactly the curve that was drawn.
+#[test]
+fn the_curve_follows_a_dragged_key_before_it_is_let_go() {
+    let (mut a, ctx, y) = bounce_app();
+    let before = a.editor.scene.animation.channels[&y].curve.clone();
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    let to = p + vec2(0., -60.);
+    press_and_move(&mut a, &ctx, p, to, 6);
+    let during = drawn_curve(&a, &y);
+    assert_eq!(
+        a.editor.scene.animation.channels[&y].curve, before,
+        "not kept yet"
+    );
+    let rate = a.editor.scene.time.rate;
+    let mid = animation::at_frames(rate, 12.);
+    let key = during.key_at(mid).expect("the key stays at frame 12");
+    assert!(during.keys[key].value > 0.1, "{:?}", during.keys[key]);
+    // Between the keys too, not only at the dragged one.
+    let at6 = animation::at_frames(rate, 6.);
+    assert!((during.value_at(at6) - before.value_at(at6)).abs() > 1e-3);
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    frames(&mut a, &ctx, 1);
+    assert_eq!(a.editor.scene.animation.channels[&y].curve, during);
+    assert!(a.graph.preview.is_empty(), "no preview once dropped");
+}
+
+/// #716: in Normalised view a drag moves keys in time only; the drawn
+/// curve agrees (the key's dot used to follow the pointer up anyway).
+#[test]
+fn a_normalised_drag_previews_no_value_change() {
+    let (mut a, ctx, y) = bounce_app();
+    a.graph.normalised = true;
+    frames(&mut a, &ctx, 2);
+    let before = a.editor.scene.animation.channels[&y].curve.clone();
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    press_and_move(&mut a, &ctx, p, p + vec2(0., -40.), 4);
+    assert_eq!(drawn_curve(&a, &y), before);
+}
+
+/// #714/#716: a selected key's slope handle drags (GE-50), the curve
+/// follows it while dragging, and the drop keeps what was drawn.
+#[test]
+fn dragging_a_slope_handle_reshapes_the_curve_as_it_moves() {
+    let (mut a, ctx, y) = bounce_app();
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    click(&mut a, &ctx, p);
+    let before = a.editor.scene.animation.channels[&y].curve.clone();
+    let end = a
+        .graph_handle_screen_pos(&y, 12., false)
+        .expect("the out handle shows on the selected key");
+    let to = end + vec2(0., -50.);
+    press_and_move(&mut a, &ctx, end, to, 6);
+    let during = drawn_curve(&a, &y);
+    assert_ne!(during, before, "the curve follows the handle");
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    frames(&mut a, &ctx, 1);
+    let after = &a.editor.scene.animation.channels[&y].curve;
+    assert_eq!(*after, during, "status {}", a.status);
+}

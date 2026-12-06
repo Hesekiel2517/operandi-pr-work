@@ -116,7 +116,7 @@ fn keys_arg(e: &Editor, a: &Args) -> Result<Vec<(ChannelKey, Tick)>, String> {
         .collect()
 }
 
-fn frames_tick(rate: FrameRate, f: f64) -> Tick {
+pub(crate) fn frames_tick(rate: FrameRate, f: f64) -> Tick {
     let t = animation::at_frames(rate, f.abs());
     if f < 0. { Tick(-t.0) } else { t }
 }

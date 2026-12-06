@@ -36,7 +36,7 @@ The Graph Editor and the timeline share one key selection, so keys you pick here
 
 ## Move keys
 
-1. Press on a key and drag. It moves in time and value; the key is selected first if it wasn't.
+1. Press on a key and drag. It moves in time and value; the key is selected first if it wasn't. The curve reshapes as you drag, showing what you get when you let go.
 2. Let go. The move is one undo step.
 
 Middle-drag moves keys in value only, right-drag in time only. These work on empty graph too, and move the selected keys.
@@ -53,7 +53,7 @@ For exact numbers, type in the toolbar's **Frame** or **Value** field and press 
 
 ## Shape the curve
 
-Select a key to see its handles, then drag a handle end to change the slope. A longer handle pulls the curve further.
+Select a key to see its handles, then drag a handle end to change the slope. A longer handle pulls the curve further. The curve follows the handle while you drag.
 
 - **Slope buttons**: **Auto**, **Manual**, **Smooth Flat**, **Auto Flat**, **Flat**, **Linear**, **Stepped**. Right-click **Linear** for **Linear In** or **Linear Out**.
 - **Break Handles** lets each side of a key move on its own (the key turns magenta). **Unify Handles** joins them into one straight line again.
