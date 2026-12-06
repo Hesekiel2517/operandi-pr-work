@@ -32,7 +32,7 @@ pub(crate) const TITLE: &str = "Import OBJ";
 /// The command the dialog's OK runs (a placeholder name, like
 /// `operandi.usd.import`).
 pub(crate) const COMMAND: &str = "operandi.obj.import";
-const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [normals:true|false] [static:true|false] [into:new|current] imports an OBJ file with those options and never asks; units, groups, normals and static left out follow Preferences > File I/O > Wavefront OBJ. normals:false skips the file's vn normals. static:true makes Static Mesh items (groups then don't split). into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
+const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [normals:true|false] [static:true|false] [ignoreAmbient:true|false] [into:new|current] imports an OBJ file with those options and never asks; units, groups, normals, static and ignoreAmbient left out follow Preferences > File I/O > Wavefront OBJ. normals:false skips the file's vn normals. static:true makes Static Mesh items (groups then don't split). ignoreAmbient:true skips the .mtl's ambient (Ka) colors. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
 /// `units:` values, in `FileUnit::ALL` order (the dialog's choice order).
 const UNIT_ARGS: [&str; 4] = ["m", "cm", "mm", "in"];
 const INTO_ARGS: [&str; 2] = ["new", "current"];
@@ -45,16 +45,14 @@ pub(crate) fn is_obj(path: &Path) -> bool {
 
 /// OI-02: the rows, in order.
 pub(crate) fn rows() -> Vec<form::Row> {
-    use form::{Row, When};
+    use form::Row;
     let units: Vec<&str> = FileUnit::ALL.iter().map(|u| u.label()).collect();
     vec![
-        // OI-07: greyed until Operandi reads .mtl files.
-        Row::check("ignoreAmbient", "Ignore Ambient Color", false)
-            .when(When::Never)
-            .tip(
-                "Not available yet: needs .mtl material reading. On, a material's \
-                 ambient (Ka) color is skipped instead of becoming its luminous color",
-            ),
+        // OI-07, OI-09, MTL-16.
+        Row::check("ignoreAmbient", "Ignore Ambient Color", false).tip(
+            "On: a .mtl material's ambient (Ka) color is skipped. Off: it becomes \
+             the material's Luminous Color at intensity 1, so the material glows",
+        ),
         // OI-06, HS-15.
         Row::check("staticMesh", "Import as Static Mesh", false).tip(
             "The file comes in as Static Mesh items: triangles that can be placed \
@@ -89,6 +87,7 @@ struct Asked {
     groups: Option<bool>,
     normals: Option<bool>,
     static_mesh: Option<bool>,
+    ignore_ambient: Option<bool>,
 }
 
 /// The command line for importing `path` `to` a scene with the `asked`
@@ -99,6 +98,7 @@ fn line(path: &Path, to: Destination, asked: Asked) -> String {
         groups,
         normals,
         static_mesh,
+        ignore_ambient,
     } = asked;
     let mut line = format!(
         "{COMMAND} filename:{}",
@@ -116,6 +116,9 @@ fn line(path: &Path, to: Destination, asked: Asked) -> String {
     }
     if let Some(static_mesh) = static_mesh {
         line.push_str(&format!(" static:{static_mesh}"));
+    }
+    if let Some(ignore) = ignore_ambient {
+        line.push_str(&format!(" ignoreAmbient:{ignore}"));
     }
     if matches!(to, Destination::Current { .. }) {
         line.push_str(" into:current");
@@ -135,6 +138,7 @@ pub(crate) fn command_line(path: &Path, to: Destination, values: &form::Values) 
         groups: Some(values.bool("groups")),
         normals: Some(values.bool("normals")),
         static_mesh: Some(values.bool("staticMesh")),
+        ignore_ambient: Some(values.bool("ignoreAmbient")),
     };
     line(path, to, asked)
 }
@@ -226,7 +230,15 @@ impl Operandi {
         let bound = operandi_core::command_args::bind(
             COMMAND,
             args,
-            &["filename", "units", "groups", "into", "static", "normals"],
+            &[
+                "filename",
+                "units",
+                "groups",
+                "into",
+                "static",
+                "normals",
+                "ignoreAmbient",
+            ],
         )?;
         let current = pick(bound[3], &INTO_ARGS)? == Some(1);
         let Some(path) = bound[0].map(PathBuf::from) else {
@@ -252,6 +264,10 @@ impl Operandi {
             Some(v) => operandi_core::command_args::boolean("normals", v)?,
             None => prefs.obj_import_normals,
         };
+        let ignore_ambient = match bound[6] {
+            Some(v) => operandi_core::command_args::boolean("ignoreAmbient", v)?,
+            None => prefs.obj_ignore_ambient,
+        };
         if !is_obj(&path) {
             return Err(format!("{COMMAND} reads .obj files"));
         }
@@ -271,6 +287,7 @@ impl Operandi {
             obj_groups_as_meshes: groups,
             obj_static_mesh: static_mesh,
             obj_import_normals: normals,
+            obj_ignore_ambient: ignore_ambient,
             ..prefs
         };
         self.import_obj(path, to, io);
@@ -349,10 +366,10 @@ mod tests {
             .collect()
     }
 
-    /// OI-02, OI-06, OI-07: the rows in order (Import Normals is ours), the one that isn't built
-    /// greyed with its reason, every row with a tooltip.
+    /// OI-02, OI-06, OI-07: the rows in order (Import Normals is ours), all
+    /// working now that .mtl files are read (MTL-16), every row with a tooltip.
     #[test]
-    fn oi_02_rows_in_order_with_unbuilt_ones_greyed() {
+    fn oi_02_rows_in_order_with_tooltips() {
         let rows = rows();
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
@@ -365,8 +382,8 @@ mod tests {
                 "Import Units",
             ]
         );
-        assert_eq!(rows[0].when, form::When::Never);
-        assert!(rows[0].tooltip.contains("needs .mtl material reading"));
+        assert_eq!(rows[0].when, form::When::Always);
+        assert!(rows[0].tooltip.contains("ambient (Ka) color"));
         assert_eq!(rows[1].when, form::When::Always);
         assert!(rows[1].tooltip.contains("Static Mesh items"));
         assert!(rows.iter().all(|r| !r.tooltip.is_empty()));
