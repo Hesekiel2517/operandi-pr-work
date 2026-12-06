@@ -168,6 +168,14 @@ fi
                 v["peak_mb"], card, v["uploaded_mb"], v["written_mb"]
         }'
     done
+    if grep -qh '^MEMORY' "$OUT"/*-1.log 2>/dev/null; then
+        echo
+        echo "## Memory by category (first run, MB)"
+        echo
+        echo "What the scene, undo, drawing lists and picking trees hold, against the process's own figure; unaccounted is what no category explains."
+        echo
+        grep -h '^MEMORY' "$OUT"/*-1.log | sed 's/^MEMORY /- /; s/_mb=/=/g'
+    fi
     if [ "$REPEAT" -gt 1 ]; then
         echo
         echo "## Run-to-run spread"

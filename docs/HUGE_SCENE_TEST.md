@@ -44,6 +44,15 @@ Each prints a `HUGE <scene> <action>` line with:
 
 Draw calls aren't counted yet: the renderer has no counter.
 
+After the first picture, select all and redo, a `MEMORY <scene> <after>`
+line says where the memory goes by category (G4,
+`graphics/memory_readout.rs`): points, polygons, UV maps, normal maps,
+other attributes, packed meshes, items, undo history, CPU-side drawing
+lists and picking trees, each shared mesh counted once, then the process's
+own figure and `unaccounted_mb`, what no category explains. They aren't
+limits; the report lists the first run's. The same readout is the
+`operandi.debug.memory` command in the app (status line and log).
+
 ## Running it
 
 ```sh

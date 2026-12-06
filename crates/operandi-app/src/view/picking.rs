@@ -465,6 +465,40 @@ impl SurfaceCache {
             }
         })
     }
+
+    /// Bytes the kept surfaces and parts hold, each part counted once
+    /// (the memory readout, huge-scene guardrails G4). Read only.
+    pub(crate) fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        let mut seen = std::collections::HashSet::new();
+        let mut part = |p: &std::sync::Arc<Part>| {
+            if !seen.insert(std::sync::Arc::as_ptr(p)) {
+                return 0;
+            }
+            p.corners.spans.capacity() * size_of::<(u32, u32)>()
+                + p.corners.list.capacity() * size_of::<[u32; 3]>()
+                + p.points.capacity() * size_of::<DVec3>()
+                + p.triangles.capacity() * size_of::<Triangle>()
+                + p.lines.capacity() * size_of::<(u32, [DVec3; 2])>()
+                + p.nodes.capacity() * size_of::<Node>()
+        };
+        let mut bytes = 0;
+        for (_, surface) in self.entry.borrow().iter() {
+            bytes += surface.parts.capacity() * size_of::<Placed>()
+                + surface.index.capacity() * size_of::<(u64, usize)>()
+                + surface.nodes.capacity() * size_of::<Node>()
+                + surface.order.capacity() * size_of::<usize>()
+                + surface.bounds.capacity() * size_of::<Bounds>();
+            bytes += surface.parts.iter().map(|p| part(&p.part)).sum::<usize>();
+        }
+        for kept in self.parts.borrow().values() {
+            bytes += kept.iter().map(|(_, p)| part(p)).sum::<usize>();
+        }
+        for kept in self.shared.borrow().values() {
+            bytes += kept.iter().map(|(_, p, _)| part(p)).sum::<usize>();
+        }
+        bytes
+    }
 }
 
 /// Which of `scene`'s items the picking surface depends on: those with
