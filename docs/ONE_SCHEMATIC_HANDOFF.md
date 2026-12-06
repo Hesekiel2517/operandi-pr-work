@@ -1,9 +1,7 @@
 # Handoff: one Schematic window for every node graph
 
-Status: steps 0a-0c done as PRs #722-#724 (2026-12-06); step 1 is next.
-Written 2026-12-06 against `main` 8840a04c. For: any build agent or
-contributor (new contributors: start with
-[ONE_SCHEMATIC_START_HERE.md](ONE_SCHEMATIC_START_HERE.md)). Owner: the maintainer.
+Status: ready to start (written 2026-12-06 against `main` 8840a04c).
+For: any build agent (written for Codex). Owner: the maintainer.
 
 ## In plain words (for the maintainer)
 
@@ -84,8 +82,8 @@ evaluation changes.
   has already given: a pure code-split PR (step 0) has a standing "merge
   it" once its checks pass; still send it through the train and give the
   undo line (revert id + back-out tag).
-- **Commits:** `git commit -s` with your own name and email, plus an AI
-  `Co-Authored-By` line when an agent helped (AGENTS.md, "Git").
+- **Commits:** `git commit -s`, maintainer's noreply email, AI
+  `Co-Authored-By` line (AGENTS.md, "Git").
 
 ## 3. Where the code is today (checked on main 8840a04c)
 
