@@ -34,7 +34,14 @@ the view while it loads. Last, scene b opens once more in a fresh app
 seen from straight above and close up, about 16 of its 2,000 parts in
 view (`import_zoomed`, `first_picture_zoomed`, `picture_in_view_zoomed`):
 the only picture with most items off screen, where building what's on
-screen first pays.
+screen first pays. Then a copy of scene b with one of 15 material tags
+on each part (a file of its own, `huge_b_many_parts_tagged`) opens in a
+fresh app, the whole scene in view: a Shader Tree group is made for each
+tag (`materials_create`), one material's colour is changed
+(`material_edit`: a fifteenth of the parts show it) and the Base
+Material's (`base_material_edit`: no part shows it). No limits yet:
+they come with the next baseline. `OPERANDI_HUGE_ONLY=materials` runs
+only these three.
 
 The app's build spreading is on throughout: each frame builds for at
 most `FILL_TIME`, and while items still wait the test pauses 33 ms between
