@@ -76,9 +76,9 @@ fn selected_box(mode: Mode) -> Operandi {
         .vertices
         .clone();
     let s = &mut a.editor.scene.selection;
-    s.faces = vec![0];
-    s.vertices = face.clone();
-    s.edges = vec![(face[0].min(face[1]), face[0].max(face[1]))];
+    s.faces = vec![0].into();
+    s.vertices = face.clone().into();
+    s.edges = vec![(face[0].min(face[1]), face[0].max(face[1]))].into();
     a
 }
 

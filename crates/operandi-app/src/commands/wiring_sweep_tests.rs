@@ -141,17 +141,17 @@ impl Setup {
         match self {
             Setup::Polygon => {
                 s.mode = Mode::Polygon;
-                s.faces = vec![0];
+                s.faces = vec![0].into();
             }
             Setup::Edge => {
                 s.mode = Mode::Edge;
                 if let Some(v) = first {
-                    s.edges = vec![(v[0], v[1])];
+                    s.edges = vec![(v[0], v[1])].into();
                 }
             }
             Setup::Vertex => {
                 s.mode = Mode::Vertex;
-                s.vertices = vec![0];
+                s.vertices = vec![0].into();
             }
             Setup::Item => s.mode = Mode::Item,
             Setup::Empty => {}
@@ -694,7 +694,7 @@ fn patch_app() -> Operandi {
         .collect();
     assert_eq!(patch.len(), 4, "the top patch");
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = patch;
+    a.editor.scene.selection.faces = patch.into();
     a
 }
 

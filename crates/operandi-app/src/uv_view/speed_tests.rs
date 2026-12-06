@@ -341,7 +341,7 @@ fn uv_view_draws_on_the_graphics_card() {
     a.execute("layout.restore UV");
     a.run(Command::Mode(Mode::Polygon));
     // Polygon 42 is quad (2, 2): UVs 0.036-0.054 each way (0.018 a quad).
-    a.editor.scene.selection.faces = vec![42];
+    a.editor.scene.selection.faces = vec![42].into();
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     let view = *a.uv_views.keys().next().expect("a UV view");
     {

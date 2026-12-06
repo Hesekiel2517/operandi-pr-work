@@ -496,6 +496,7 @@ impl<'a> Runs<'a> {
                         bound = Some(chunk);
                     }
                     pass.draw(run.range, 0..1);
+                    crate::graphics::draw_calls::count();
                 }
                 Source::Own(chunks) => {
                     chunks.draw(pass, run.range);
@@ -511,6 +512,7 @@ impl<'a> Runs<'a> {
                         numbers_bound = Some(at);
                     }
                     pass.draw_indexed(run.range, 0, 0..1);
+                    crate::graphics::draw_calls::count();
                 }
                 Source::Indexed(pieces) => {
                     draw_indexed(pass, pieces, run.range);
@@ -534,6 +536,7 @@ fn draw_indexed(pass: &mut wgpu::RenderPass<'_>, pieces: &[IndexedPiece], range:
         pass.set_index_buffer(piece.indices.slice(..), wgpu::IndexFormat::Uint32);
         let first = piece.numbers.start;
         pass.draw_indexed(from - first..to - first, 0, 0..1);
+        crate::graphics::draw_calls::count();
     }
 }
 

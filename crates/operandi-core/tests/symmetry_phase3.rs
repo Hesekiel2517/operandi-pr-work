@@ -50,7 +50,7 @@ fn a_tool_on_unpaired_points_warns_and_lists_them() {
     let all: Vec<u32> = (0..m.vertices.len() as u32).collect();
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = all.clone();
+    e.scene.selection.vertices = all.clone().into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     // The moved point and the partner it lost.
     assert_eq!(e.symmetry_unpaired.len(), 2, "{:?}", e.symmetry_unpaired);
@@ -66,7 +66,7 @@ fn a_tool_on_unpaired_points_warns_and_lists_them() {
     // A symmetric mesh: no warning.
     let mut e = editor(long_box(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = all.clone();
+    e.scene.selection.vertices = all.clone().into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     assert!(e.symmetry_unpaired.is_empty());
     assert_eq!(e.symmetry_notice(), None);
@@ -74,7 +74,7 @@ fn a_tool_on_unpaired_points_warns_and_lists_them() {
     // Symmetry off: none either.
     let mut e = editor(m, Symmetry::OFF);
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = all;
+    e.scene.selection.vertices = all.into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     assert!(e.symmetry_unpaired.is_empty());
 }

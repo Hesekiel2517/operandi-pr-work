@@ -87,7 +87,7 @@ fn editor(mesh: Mesh, faces: Vec<u32>, symmetry: Symmetry, context: ActionContex
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = faces;
+    e.scene.selection.faces = faces.into();
     e.dispatch(Command::Symmetry(symmetry)).unwrap();
     e.dispatch(Command::ActionContext(context)).unwrap();
     e

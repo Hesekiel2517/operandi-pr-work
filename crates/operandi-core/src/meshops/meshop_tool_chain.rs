@@ -574,7 +574,7 @@ fn resolve_rows(
 /// How deep falloff groups are read (MSS-81); deeper rows are left out.
 pub const MAX_FALLOFF_GROUP_DEPTH: usize = 16;
 
-impl Item {
+impl crate::ItemData {
     /// A falloff item (`Item::falloff`).
     pub fn is_falloff(&self) -> bool {
         self.falloff.is_some()
@@ -597,7 +597,7 @@ impl Scene {
         let name = self.free_name(&format!("{} Falloff", layers.first.label()));
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -629,7 +629,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

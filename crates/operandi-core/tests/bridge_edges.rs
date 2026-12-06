@@ -94,7 +94,7 @@ fn editor(m: Mesh, edges: Vec<(u32, u32)>) -> Editor {
     e.scene.active_mut().unwrap().mesh = m.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     e
 }
 
@@ -290,7 +290,7 @@ fn refusals_leave_the_scene_as_it_was() {
     assert!(e.dispatch(Command::Apply).is_err());
     assert_eq!(e.scene, before);
     // A single edge is greyed with a reason.
-    e.scene.selection.edges = vec![(2, 5)];
+    e.scene.selection.edges = vec![(2, 5)].into();
     assert!(e.bridge_eligibility().is_err());
 }
 

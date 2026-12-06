@@ -388,7 +388,7 @@ fn quad_scene(points: Vec<DVec3>) -> Scene {
         .attributes
         .polygon_sets
         .insert("cap".into(), BTreeSet::from([0]));
-    s.selection.faces = vec![0];
+    s.selection.faces = vec![0].into();
     s
 }
 
@@ -447,7 +447,7 @@ fn c06_valid_unsupported_context_topology_and_selection_are_atomic() {
         refusal(name, old("cube-source"), c);
     }
     let mut s = old("cube-source");
-    s.selection.faces = vec![0, 1];
+    s.selection.faces = vec![0, 1].into();
     refusal("multiple selected", s, Default::default());
     refusal(
         "nonplanar",

@@ -133,7 +133,7 @@ fn bd_60_add_backdrop_with_an_image_is_one_undo_step() {
     assert_eq!(e.scene.selection.item, Some(item.id));
     assert!(e.scene.selection.also.is_empty());
     // BD-02 defaults with the view's projection; BD-03 the image entry.
-    let b = item.backdrop.unwrap();
+    let b = item.backdrop.clone().unwrap();
     assert_eq!(
         b,
         Backdrop {

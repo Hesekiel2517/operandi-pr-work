@@ -84,7 +84,7 @@ fn editor(mesh: Mesh, faces: Vec<u32>, symmetry: Symmetry, center: CenterMode) -
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = faces;
+    e.scene.selection.faces = faces.into();
     e.dispatch(Command::Symmetry(symmetry)).unwrap();
     e.dispatch(Command::ActionContext(ActionContext {
         center,
@@ -466,12 +466,12 @@ fn selection_border_centre_rules() {
     // Z = 1, with points at X = 0, 1, 2 and 10. The box middle is X = 5
     // (their average would be 3.25); the sheet's open edges don't count.
     let centre = border_centre(sheet(&[0., 1., 2., 10.]), Mode::Polygon, |s| {
-        s.faces = vec![0, 1, 2];
+        s.faces = vec![0, 1, 2].into();
     });
     close(centre, dvec3(5., 0., 1.), "box middle of the border line");
     // One corner polygon: only its two inner edges are border.
     let centre = border_centre(sheet(&[0., 1., 2., 10.]), Mode::Polygon, |s| {
-        s.faces = vec![0];
+        s.faces = vec![0].into();
     });
     close(centre, dvec3(0.5, 0., 0.5), "the two inner edges' box");
     // The whole sheet has no border edge: as Selection (the box middle).
@@ -486,11 +486,11 @@ fn selection_border_centre_rules() {
     close(centre, at(3., 0.5, 1.), "closed mesh: the selection's box");
     // Edge and Vertex mode: as Selection.
     let centre = border_centre(sheet(&[0., 1., 2., 10.]), Mode::Edge, |s| {
-        s.edges = vec![(0, 1), (1, 2)];
+        s.edges = vec![(0, 1), (1, 2)].into();
     });
     close(centre, dvec3(1., 0., 0.), "edges: their box");
     let centre = border_centre(sheet(&[0., 1., 2., 10.]), Mode::Vertex, |s| {
-        s.vertices = vec![0, 3, 7];
+        s.vertices = vec![0, 3, 7].into();
     });
     close(centre, dvec3(5., 0., 0.5), "points: their box");
 }
@@ -518,22 +518,22 @@ fn selection_axes_follow_the_selections_shape() {
     };
     // The sheet's polygons face up (+Y). A strip along Z, 1 by 2.
     let strip = axes(sheet(&[0., 1., 2., 3.]), Mode::Polygon, |s| {
-        s.faces = vec![0, 3];
+        s.faces = vec![0, 3].into();
     });
     assert_eq!(strip, DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y));
     // A square patch: X and Y tie, so X goes nearest world X.
     let square = axes(sheet(&[0., 1., 2., 3.]), Mode::Polygon, |s| {
-        s.faces = vec![0];
+        s.faces = vec![0].into();
     });
     assert_eq!(square, DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y));
     // Edges in a row along X.
     let line = axes(sheet(&[0., 1., 2., 3.]), Mode::Edge, |s| {
-        s.edges = vec![(0, 1), (1, 2)];
+        s.edges = vec![(0, 1), (1, 2)].into();
     });
     assert_eq!(line.x_axis, DVec3::X);
     // One point: World.
     let point = axes(sheet(&[0., 1., 2., 3.]), Mode::Vertex, |s| {
-        s.vertices = vec![5];
+        s.vertices = vec![5].into();
     });
     assert_eq!(point, DMat3::IDENTITY);
 }
@@ -552,7 +552,7 @@ fn pivot_keeps_the_items_turned_axes() {
         let id = item.id;
         let world = e.scene.world_matrix(id).unwrap();
         e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-        e.scene.selection.faces = vec![0, 1];
+        e.scene.selection.faces = vec![0, 1].into();
         e.dispatch(Command::Symmetry(symmetry)).unwrap();
         e.dispatch(Command::ActionContext(ActionContext {
             center: CenterMode::Pivot,
@@ -611,7 +611,7 @@ fn element_before_any_pick_is_the_world_origin_and_world_axes() {
     let id = item.id;
     let world = e.scene.world_matrix(id).unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Element(PickedPoint::default()),
         axis: AxisOrientation::World,

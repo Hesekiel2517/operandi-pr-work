@@ -312,7 +312,7 @@ fn box_with_top_edge(rig: &mut Rig) {
         })
         .unwrap();
     rig.a.editor.scene.active_mut().unwrap().mesh = m.into();
-    rig.a.editor.scene.selection.edges = vec![edge];
+    rig.a.editor.scene.selection.edges = vec![edge].into();
 }
 
 /// MR-03a (measured): on a box edge, the repeat bevels the whole strip
@@ -426,7 +426,7 @@ fn edge_chamfer_repeat_chamfers_every_edge() {
 #[test]
 fn edge_extend_middle_click_extends_again() {
     let mut rig = Rig::new(Mode::Edge);
-    rig.a.editor.scene.selection.edges = vec![(0, 1)];
+    rig.a.editor.scene.selection.edges = vec![(0, 1)].into();
     let first = rig.stepped(Tool::EdgeExtend, |p| p.delta = DVec3::new(0., -0.5, 0.));
     let one = counts(&rig);
     rig.middle_click();

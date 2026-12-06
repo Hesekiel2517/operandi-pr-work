@@ -11,7 +11,7 @@ use crate::*;
 fn full_history(limit: usize) -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.editor.history.settings.max_undo_level = limit;
     while a.editor.history.undo.len() < limit {
         a.execute("poly.flip");

@@ -51,7 +51,7 @@ fn vn1_cube_oracles() {
     // All 12 edges hard: the −Y face's corners read (0, −1, 0).
     let mut e = editor(cube());
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = all.clone();
+    e.scene.selection.edges = all.clone().into();
     run(
         &mut e,
         NormalRequest::Harden {
@@ -76,7 +76,7 @@ fn vn1_cube_oracles() {
         .filter(|v| m.faces[nz].vertices.contains(v))
         .collect();
     assert_eq!(shared.len(), 2);
-    e.scene.selection.edges = vec![(shared[0].min(shared[1]), shared[0].max(shared[1]))];
+    e.scene.selection.edges = vec![(shared[0].min(shared[1]), shared[0].max(shared[1]))].into();
     run(
         &mut e,
         NormalRequest::Soften {
@@ -159,7 +159,7 @@ fn recalculate_keeps_hard_edges_through_save_and_reopen() {
     let mut e = editor(cube());
     let edge = cube().edges()[0];
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     run(
         &mut e,
         NormalRequest::Harden {
@@ -189,7 +189,7 @@ fn select_hard_after_hardening_one_edge_gives_that_edge() {
     let mut e = editor(cube());
     let edge = cube().edges()[3];
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     run(
         &mut e,
         NormalRequest::Harden {

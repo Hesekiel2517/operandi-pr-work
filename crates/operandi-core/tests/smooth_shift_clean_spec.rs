@@ -128,7 +128,7 @@ fn bf07_thicken_tool_with_thicken_off_drops_the_originals() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = indices(&c["selection"]["polygons"]);
+    e.scene.selection.faces = indices(&c["selection"]["polygons"]).into();
     e.dispatch(Command::Activate(Tool::Thicken)).unwrap();
     e.dispatch(Command::ConfigureSmoothShift(params(&c["settings"])))
         .unwrap();

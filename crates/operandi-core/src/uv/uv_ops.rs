@@ -1051,7 +1051,7 @@ impl crate::Editor {
                 Selection {
                     mode: Mode::Vertex,
                     item: self.scene.selection.item,
-                    vertices: points,
+                    vertices: points.into(),
                     ..Default::default()
                 },
                 if sew {

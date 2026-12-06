@@ -165,17 +165,17 @@ fn tool_preview_costs() {
         e.scene.selection.mode = mode;
         match (tool, mode) {
             // Extend works on open borders: an edge along the grid's edge.
-            (Tool::EdgeExtend, _) => e.scene.selection.edges = vec![(n / 2, n / 2 + 1)],
+            (Tool::EdgeExtend, _) => e.scene.selection.edges = vec![(n / 2, n / 2 + 1)].into(),
             // Tear needs a polygon and one of its points shared with others.
             (Tool::VertexTear, _) => {
-                e.scene.selection.faces = vec![mid_face];
-                e.scene.selection.vertices = vec![mid_point];
+                e.scene.selection.faces = vec![mid_face].into();
+                e.scene.selection.vertices = vec![mid_point].into();
             }
             (_, Mode::Polygon) => {
-                e.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n]
+                e.scene.selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into()
             }
-            (_, Mode::Edge) => e.scene.selection.edges = vec![(mid_point, mid_point + 1)],
-            _ => e.scene.selection.vertices = vec![mid_point],
+            (_, Mode::Edge) => e.scene.selection.edges = vec![(mid_point, mid_point + 1)].into(),
+            _ => e.scene.selection.vertices = vec![mid_point].into(),
         }
         e.scene.active_mut().unwrap().mesh = mesh.into();
         if let Err(err) = e.dispatch(Command::Activate(tool)) {

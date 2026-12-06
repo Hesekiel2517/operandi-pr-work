@@ -65,7 +65,7 @@ fn boxed() -> (Operandi, Context) {
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Polygon));
     a.editor.scene.selection.item = a.editor.scene.active().map(|i| i.id);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     assert_eq!(
         a.editor.scene.active().unwrap().mesh.faces[0]
             .vertices
@@ -408,7 +408,7 @@ fn two_neighbours() -> (Operandi, Context, (u32, u32)) {
                 .map(|e| (f, e))
         })
         .expect("a neighbour of face 0");
-    a.editor.scene.selection.faces = vec![0, other as u32];
+    a.editor.scene.selection.faces = vec![0, other as u32].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     (a, ctx, shared)
 }
@@ -417,7 +417,7 @@ fn two_neighbours() -> (Operandi, Context, (u32, u32)) {
 fn mb_q9_shift_bounds_replaces_with_the_outline_of_two_neighbours() {
     let (mut a, ctx, shared) = two_neighbours();
     // An edge stored from earlier is replaced, not kept.
-    a.editor.scene.selection.edges = vec![shared];
+    a.editor.scene.selection.edges = vec![shared].into();
     click(&mut a, &ctx, ButtonId::Edges, Modifiers::SHIFT);
     let selection = &a.editor.scene.selection;
     assert_eq!(selection.mode, Mode::Edge, "{}", a.status);
@@ -434,7 +434,7 @@ fn mb_q9_ctrl_boundary_adds_to_the_edges_already_selected() {
     let (mut a, ctx, shared) = two_neighbours();
     // The shared edge is not on the outline, so it can only survive by
     // being kept.
-    a.editor.scene.selection.edges = vec![shared];
+    a.editor.scene.selection.edges = vec![shared].into();
     click(&mut a, &ctx, ButtonId::Edges, Modifiers::CTRL);
     let selection = &a.editor.scene.selection;
     assert_eq!(selection.mode, Mode::Edge, "{}", a.status);

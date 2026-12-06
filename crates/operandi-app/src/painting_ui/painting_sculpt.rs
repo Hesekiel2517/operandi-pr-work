@@ -288,7 +288,7 @@ fn run_geometry_to_brush(a: &mut Operandi, c: &Call<'_>) {
     let faces = if s.mode == operandi_core::Mode::Polygon && s.item == Some(id) {
         s.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let px = match geometry_to_brush(&item.mesh.to_owned_value(), &faces, &o) {
         Ok(px) => px,

@@ -50,7 +50,7 @@ impl Editor {
             )?
         };
         scene.active_mut().unwrap().mesh = output.mesh.into();
-        scene.selection.faces = output.selected;
+        scene.selection.faces = output.selected.into();
         Ok(())
     }
 
@@ -69,7 +69,7 @@ impl Editor {
         };
         let output = crate::smart_inset_geometry(&item.mesh, &selected, &local)?;
         scene.active_mut().unwrap().mesh = output.mesh.into();
-        scene.selection.faces = output.selected;
+        scene.selection.faces = output.selected.into();
         Ok(())
     }
 
@@ -111,7 +111,7 @@ impl Editor {
                     vector: symmetry.mirror_vector(amount.vector),
                     ..amount
                 };
-                let faces = output.faces.clone().unwrap_or_else(|| selected.clone());
+                let faces = output.faces.clone().unwrap_or_else(|| selected.to_vec());
                 output = crate::poly_haul_mode_geometry(
                     &output.mesh,
                     &faces,
@@ -122,7 +122,7 @@ impl Editor {
             }
             scene.active_mut().unwrap().mesh = output.mesh.into();
             if let Some(faces) = output.faces {
-                scene.selection.faces = faces;
+                scene.selection.faces = faces.into();
             }
         }
         Ok(())
@@ -150,7 +150,7 @@ impl Editor {
                     .collect();
                 let (mesh, caps) = crate::sketch_extrude_geometry(&item.mesh, &selected, &path)?;
                 scene.active_mut().unwrap().mesh = mesh.into();
-                scene.selection.faces = caps;
+                scene.selection.faces = caps.into();
                 Ok(())
             })?;
         }
@@ -216,7 +216,7 @@ impl Editor {
             pivot,
         )?;
         scene.active_mut().unwrap().mesh = result.mesh.into();
-        scene.selection.faces = result.selected;
+        scene.selection.faces = result.selected.into();
         scene.selection.vertices.clear();
         scene.selection.edges.clear();
         Ok(())
@@ -260,9 +260,9 @@ impl Editor {
         let topology_changed = result.mesh != *item.mesh;
         scene.active_mut().unwrap().mesh = result.mesh.into();
         scene.selection.faces = if everything {
-            Vec::new()
+            Default::default()
         } else {
-            result.selected
+            result.selected.into()
         };
         if topology_changed {
             scene.selection.vertices.clear();

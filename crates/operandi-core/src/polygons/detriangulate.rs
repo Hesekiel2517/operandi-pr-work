@@ -299,7 +299,7 @@ impl Editor {
     /// mode, else all (empty).
     fn detriangulate_chosen(&self) -> Vec<u32> {
         if self.scene.selection.mode == Mode::Polygon {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         } else {
             Vec::new()
         }
@@ -324,7 +324,7 @@ impl Editor {
         let faces = if polygon_mode {
             selected
         } else {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         };
         self.publish_polygon_edit(item, out, "Detriangulate", faces)
     }

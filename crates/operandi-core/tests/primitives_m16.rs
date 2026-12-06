@@ -18,7 +18,7 @@ fn fixture() -> Editor {
     );
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![5, 2];
+    e.scene.selection.faces = vec![5, 2].into();
     e
 }
 

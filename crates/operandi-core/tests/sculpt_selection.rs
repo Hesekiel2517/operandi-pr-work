@@ -87,7 +87,7 @@ fn stroke(scene: &mut Scene, items: &[u64], st: StrokeSetup, x: f64, dabs: usize
 
 fn select_vertices(e: &mut Editor, vertices: &[u32]) {
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vertices.to_vec();
+    e.scene.selection.vertices = vertices.to_vec().into();
 }
 
 /// SCS-01, SCS-04, SCS-09: only selected vertices move, at the brush's
@@ -148,7 +148,7 @@ fn polygon_selection_moves_its_corners() {
     let (mut e, id) = editor();
     e.scene.selection.mode = Mode::Polygon;
     // The quad with corners (10,10), (11,10), (11,11), (10,11).
-    e.scene.selection.faces = vec![10 * N + 10];
+    e.scene.selection.faces = vec![10 * N + 10].into();
     let mut scene = e.scene.clone();
     stroke(&mut scene, &[id], setup(SculptBrush::Push), 0., 20);
     for v in [at(10, 10), at(11, 10), at(11, 11), at(10, 11)] {
@@ -166,7 +166,7 @@ fn no_selection_or_item_mode_sculpts_everything() {
     let (mut e, id) = editor();
     // Polygon mode with only (remembered) vertices selected.
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.vertices = vec![at(10, 10)];
+    e.scene.selection.vertices = vec![at(10, 10)].into();
     let mut scene = e.scene.clone();
     stroke(&mut scene, &[id], setup(SculptBrush::Push), 0., 20);
     assert!(z(&scene, id, at(9, 10)) > 0.001);
@@ -191,7 +191,7 @@ fn a_mesh_without_a_selection_is_left_alone() {
     stroke(&mut scene, &[a, b], setup(SculptBrush::Push), 0., 20);
     assert!(z(&scene, a, mid) > 0.001 && z(&scene, b, mid) > 0.001);
     // `b` is the primary; `a` has no components selected.
-    e.scene.selection.vertices = vec![mid];
+    e.scene.selection.vertices = vec![mid].into();
     let mut scene = e.scene.clone();
     stroke(&mut scene, &[a, b], setup(SculptBrush::Push), 0., 20);
     assert!(z(&scene, b, mid) > 0.001);

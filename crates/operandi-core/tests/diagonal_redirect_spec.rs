@@ -11,7 +11,7 @@ use small_commands::*;
 
 fn redirect(m: Mesh, faces: &[u32]) -> Editor {
     let mut e = editor(m, Mode::Polygon);
-    e.scene.selection.faces = faces.to_vec();
+    e.scene.selection.faces = faces.to_vec().into();
     e.dispatch(Command::DiagonalRedirect).unwrap();
     e
 }
@@ -150,9 +150,9 @@ fn dr_g_a_bigger_grid() {
 
 fn refused(m: Mesh, mode: Mode, faces: &[u32]) {
     let mut e = editor(m.clone(), mode);
-    e.scene.selection.faces = faces.to_vec();
+    e.scene.selection.faces = faces.to_vec().into();
     if mode == Mode::Edge {
-        e.scene.selection.edges = vec![(6, 7)];
+        e.scene.selection.edges = vec![(6, 7)].into();
     }
     let steps = e.history.undo.len();
     assert_eq!(

@@ -113,7 +113,7 @@ impl TypedOp for RadialSweepOp {
                     .filter_map(|&e| all.get(e as usize).copied())
                     .collect();
             } else {
-                s.faces = picked.to_vec();
+                s.faces = picked.to_vec().into();
             }
         }
         crate::duplicate_sweep::mesh_lathe(&mut scene, &lathe)?;

@@ -241,7 +241,7 @@ fn two_beziers() -> Mesh {
 #[test]
 fn frz_c08_polygon_mode_freezes_only_the_selection() {
     let mut e = editor_with(two_beziers(), Mode::Polygon);
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.dispatch(Command::Freeze(options(FreezeCurves::Faces)))
         .unwrap();
     let m = &e.scene.active().unwrap().mesh;
@@ -264,7 +264,7 @@ fn frz_c09_item_mode_freezes_all_vertex_mode_nothing() {
 
     let input = two_beziers();
     let mut e = editor_with(input.clone(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     let steps = e.history.undo.len();
     let err = e
         .dispatch(Command::Freeze(options(FreezeCurves::Faces)))
@@ -438,7 +438,7 @@ fn polygon_mode_selection_limits_subdivision_too() {
     // FRZ-01: only the selected curve freezes in a mixed mesh; the cube
     // stays a cage when it isn't selected.
     let mut e = editor_with(mixed(), Mode::Polygon);
-    e.scene.selection.faces = vec![6];
+    e.scene.selection.faces = vec![6].into();
     e.dispatch(Command::Freeze(options(FreezeCurves::Faces)))
         .unwrap();
     let m = &e.scene.active().unwrap().mesh;
@@ -452,7 +452,7 @@ fn polygon_mode_selection_limits_subdivision_too() {
     assert_eq!(curves_left(m), 0);
     // Two cube polygons selected: they freeze, the other four stay smooth.
     let mut e = editor_with(mixed(), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::Freeze(Default::default())).unwrap();
     let m = &e.scene.active().unwrap().mesh;
     assert_eq!(

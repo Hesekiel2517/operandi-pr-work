@@ -13,7 +13,7 @@ fn moved_cube() -> Editor {
     item.transform.translation = DVec3::new(5., 0., 0.);
     item.transform.rotation = DVec3::new(0., 0., std::f64::consts::FRAC_PI_2);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.synchronize_identities().unwrap();
     e
 }
@@ -78,7 +78,7 @@ fn triple_splits_a_nonplanar_quad() {
     }
     .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Triple).unwrap();
     let m = &e.scene.active().unwrap().mesh;
@@ -93,7 +93,7 @@ fn set_material_creates_a_new_tag_on_a_plain_cube() {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 2];
+    e.scene.selection.faces = vec![0, 2].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::SetMaterial(MaterialAssignment {
         name: "Sphere Top".into(),
