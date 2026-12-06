@@ -92,6 +92,8 @@ pub struct MeshAttributes {
     /// directional ownership rather than assuming lexical or active-map order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub normal_map_order: Vec<String>,
+    /// Written packed once a map is big (mesh_pack.rs, native version 93).
+    #[serde(with = "crate::mesh_pack::normal_maps")]
     pub corner_normals: BTreeMap<String, Vec<NormalRow>>,
     pub point_weights: BTreeMap<String, BTreeMap<u32, f64>>,
     pub point_colors: BTreeMap<String, BTreeMap<u32, DVec4>>,

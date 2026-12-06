@@ -93,6 +93,10 @@ open.
 To bring models from other file formats (OBJ, STL, glTF, FBX, USD and
 more) into the current scene, use **File > Import…** instead.
 
+A scene saved by a newer Operandi than the one you are running may not
+open: Operandi then says the scene was saved by a newer version. Update
+Operandi to open it. Scenes from older versions always open.
+
 > **Tip:** A file that Dropbox or iCloud Drive keeps online-only can't be
 > opened until it's on your Mac. Operandi says so instead of opening it. In
 > Finder, right-click the file, choose **Make Available Offline**, and open
