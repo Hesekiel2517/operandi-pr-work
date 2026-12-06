@@ -325,7 +325,21 @@ pub(crate) struct SurfaceCache {
     /// The item list stamp `warm_up` last saw, and since when; `None`
     /// once it has started the builds for those items.
     warm_seen: std::cell::Cell<Option<(u64, Option<std::time::Instant>)>>,
+    /// Small meshes' parts being built ahead (`warm_up`), for the item
+    /// list with this stamp.
+    small_warming: std::cell::RefCell<Option<(u64, SmallWarming)>>,
+    /// Whether `warm_up` runs this frame (not while a tool is live).
+    warm_on: std::cell::Cell<bool>,
+    /// Whether building the surface for the item list with this stamp
+    /// means building many parts (`hover_waits`).
+    big_rebuild: std::cell::Cell<Option<(u64, bool)>>,
 }
+/// Small meshes' parts built ahead on worker threads, by item id with the
+/// placement each was built at: set once all are made (empty if building
+/// them failed).
+type SmallWarming = std::sync::Arc<
+    std::sync::OnceLock<std::collections::HashMap<u64, (glam::DMat4, std::sync::Arc<Part>)>>,
+>;
 /// A part built ahead on a worker thread: set once it is made (to `None`
 /// if building it failed, so nobody waits for it forever).
 type Warming = std::sync::Arc<std::sync::OnceLock<Option<std::sync::Arc<Part>>>>;
@@ -393,7 +407,7 @@ impl SurfaceCache {
         let mut parts = self.parts.borrow_mut();
         let mut shared = self.shared.borrow_mut();
         let mut kept = std::collections::HashMap::with_capacity(parts.len());
-        let mut ahead = prebuild(scene, smooth, &parts);
+        let mut ahead = self.prebuild(scene, smooth, &parts);
         let surface = std::sync::Arc::new(Surface::assemble(scene, |item, matrix| {
             let evaluates = smooth.evaluates(item);
             if own_space(item, matrix) {
@@ -412,9 +426,13 @@ impl SurfaceCache {
                         matrix,
                         smooth: evaluates,
                     };
-                    let part = ahead.remove(&item.id).unwrap_or_else(|| {
-                        std::sync::Arc::new(Part::build(item, matrix, Some(smooth)))
-                    });
+                    let part = ahead
+                        .remove(&item.id)
+                        .filter(|(at, _)| *at == matrix)
+                        .map(|(_, part)| part)
+                        .unwrap_or_else(|| {
+                            std::sync::Arc::new(Part::build(item, matrix, Some(smooth)))
+                        });
                     (key, part)
                 }
             };
@@ -437,22 +455,17 @@ impl SurfaceCache {
     }
 }
 
-/// The parts `SurfaceCache::get` is about to build for items without
-/// smooth polygons, built first on every core, by item id. A big mesh's
-/// part already uses every core (`Part::build`), but a scene of thousands
-/// of small meshes built theirs one at a time: the first click to select
-/// in a 2,000-part scene stalled 4-5 s (huge-scene test, scene b). Items
-/// with smooth polygons read the subdivision cache, which is this
-/// thread's, so `get` builds those as before; so are big meshes' shared
-/// parts (`own_space`).
-fn prebuild(
-    scene: &Scene,
-    smooth: &crate::subdivision_view::SubdivisionCache,
+/// The items without smooth polygons, too small for a shared part
+/// (`own_space`), whose part isn't kept: what `SurfaceCache::prebuild`
+/// and `warm_up` build on every core. With `smooth`, a kept part must
+/// also have been built with the smooth surface as it asks now.
+fn small_waiting<'a>(
+    scene: &'a Scene,
+    smooth: Option<&crate::subdivision_view::SubdivisionCache>,
     parts: &std::collections::HashMap<u64, Vec<KeptPart>>,
-) -> std::collections::HashMap<u64, std::sync::Arc<Part>> {
-    use rayon::prelude::*;
+) -> Vec<(&'a operandi_core::Item, glam::DMat4)> {
     let display_hidden = scene.display_hidden();
-    let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = scene
+    scene
         .items
         .iter()
         .filter(|item| item.visible && !display_hidden.contains(&item.id))
@@ -463,22 +476,25 @@ fn prebuild(
                 && !parts.get(&item.id).is_some_and(|had| {
                     had.iter().any(|(key, _)| {
                         key.matrix == *matrix
-                            && key.smooth == smooth.evaluates(item)
+                            && smooth.is_none_or(|s| key.smooth == s.evaluates(item))
                             && key.item == **item
                     })
                 })
         })
-        .collect();
-    if waiting.len() < PARALLEL_PARTS {
-        return Default::default();
-    }
+        .collect()
+}
+
+/// `waiting`'s parts, built on every core, by item id with the placement
+/// each was built at.
+fn build_parts(
+    waiting: Vec<(&operandi_core::Item, glam::DMat4)>,
+) -> std::collections::HashMap<u64, (glam::DMat4, std::sync::Arc<Part>)> {
+    use rayon::prelude::*;
     waiting
         .into_par_iter()
         .map(|(item, matrix)| {
-            (
-                item.id,
-                std::sync::Arc::new(Part::build(item, matrix, None)),
-            )
+            let part = std::sync::Arc::new(Part::build(item, matrix, None));
+            (item.id, (matrix, part))
         })
         .collect()
 }
@@ -488,6 +504,47 @@ fn prebuild(
 const PARALLEL_PARTS: usize = 8;
 
 impl SurfaceCache {
+    /// The parts `get` is about to build for items without smooth
+    /// polygons, by item id with the placement each was built at: those
+    /// `warm_up` built ahead for these items, the rest built now on every
+    /// core. A big mesh's part already uses every core (`Part::build`),
+    /// but a scene of thousands of small meshes built theirs one at a
+    /// time: the first click to select in a 2,000-part scene stalled 4-5 s
+    /// (huge-scene test, scene b). Items with smooth polygons read the
+    /// subdivision cache, which is this thread's, so `get` builds those as
+    /// before; so are big meshes' shared parts (`own_space`).
+    fn prebuild(
+        &self,
+        scene: &Scene,
+        smooth: &crate::subdivision_view::SubdivisionCache,
+        parts: &std::collections::HashMap<u64, Vec<KeptPart>>,
+    ) -> std::collections::HashMap<u64, (glam::DMat4, std::sync::Arc<Part>)> {
+        let mut ahead = self.small_warmed(scene);
+        let mut waiting = small_waiting(scene, Some(smooth), parts);
+        waiting.retain(|(item, matrix)| !ahead.get(&item.id).is_some_and(|(at, _)| at == matrix));
+        if waiting.len() >= PARALLEL_PARTS {
+            ahead.extend(build_parts(waiting));
+        }
+        ahead
+    }
+
+    /// The small meshes' parts `warm_up` started for `scene`'s items,
+    /// waiting for them if they aren't all made yet; none when it started
+    /// them for other items.
+    fn small_warmed(
+        &self,
+        scene: &Scene,
+    ) -> std::collections::HashMap<u64, (glam::DMat4, std::sync::Arc<Part>)> {
+        let mut small = self.small_warming.borrow_mut();
+        match small.take() {
+            Some((stamp, made)) if stamp == scene.items.stamp() => made.wait().clone(),
+            other => {
+                *small = other;
+                Default::default()
+            }
+        }
+    }
+
     /// A big mesh's part in the mesh's own space, from the parts kept
     /// (`shared`) or built now: with its smooth surface as `smooth` gives
     /// it, or its cage with none. Marks it used by surface `build`.
@@ -598,6 +655,89 @@ impl SurfaceCache {
             wanted.push((SharedKey::of(item, None), made));
         }
         *warming = wanted;
+        drop((shared, warming));
+        self.start_small_warming(scene);
+    }
+
+    /// `start_warming`'s builds for small meshes: every part `get` would
+    /// build on every core (`small_waiting`), in one job on worker threads.
+    /// A 2,000-part scene's parts took 0.5 s at a tenth of its full size
+    /// even so (huge-scene test, scene b).
+    fn start_small_warming(&self, scene: &Scene) {
+        let waiting: Vec<(operandi_core::Item, glam::DMat4)> =
+            small_waiting(scene, None, &self.parts.borrow())
+                .into_iter()
+                .map(|(item, matrix)| (item.clone(), matrix))
+                .collect();
+        let started = (waiting.len() >= PARALLEL_PARTS).then(|| {
+            let made = SmallWarming::default();
+            let part = made.clone();
+            rayon::spawn(move || {
+                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    build_parts(waiting.iter().map(|(item, m)| (item, *m)).collect())
+                }));
+                let _ = part.set(built.unwrap_or_default());
+            });
+            (scene.items.stamp(), made)
+        });
+        *self.small_warming.borrow_mut() = started;
+    }
+
+    /// Whether the rollover should wait rather than build the picking
+    /// surface for `document`'s items this frame: while `warm_up` waits
+    /// for them to hold still or is still building their parts, when the
+    /// build would make many parts. Building them on the first hover over
+    /// a freshly opened 2,000-part scene stalled that frame 3.9 s (Mac,
+    /// huge-scene test, scene b); the rollover now shows once the parts
+    /// are made. A small edit (a part or two) rolls over at once as before.
+    pub fn hover_waits(&self, document: &Scene) -> bool {
+        if !self.warm_on.get() {
+            return false;
+        }
+        let stamp = document.items.stamp();
+        let warming = match self.warm_seen.get() {
+            Some((seen, None)) if seen == stamp => {
+                let small = self.small_warming.borrow();
+                let small_made = small
+                    .as_ref()
+                    .is_none_or(|(at, made)| *at != stamp || made.get().is_some());
+                !small_made
+                    || self
+                        .warming
+                        .borrow()
+                        .iter()
+                        .any(|(_, made)| made.get().is_none())
+            }
+            // Not yet held still for `WARM_AFTER`, or not yet seen.
+            _ => true,
+        };
+        warming && self.big_rebuild(document)
+    }
+
+    /// Whether building the surface for `scene`'s items means building at
+    /// least `PARALLEL_PARTS` parts or a big mesh's shared part; worked
+    /// out once per item list.
+    fn big_rebuild(&self, scene: &Scene) -> bool {
+        let stamp = scene.items.stamp();
+        if let Some((at, big)) = self.big_rebuild.get()
+            && at == stamp
+        {
+            return big;
+        }
+        let shared = self.shared.borrow();
+        let big = small_waiting(scene, None, &self.parts.borrow()).len() >= PARALLEL_PARTS
+            || scene.items.iter().any(|item| {
+                scene
+                    .world_matrix(item.id)
+                    .is_ok_and(|m| own_space(item, m))
+                    && !shared.get(&item.mesh.cache_id()).is_some_and(|of_mesh| {
+                        of_mesh
+                            .iter()
+                            .any(|p| p.0.fits(item, SharedKey::drawn(item, Some(false))))
+                    })
+            });
+        self.big_rebuild.set(Some((stamp, big)));
+        big
     }
 
     /// `scene`'s cage surface: every polygon as modelled, no smooth
@@ -752,7 +892,13 @@ impl crate::Operandi {
     /// is made anew on each call, too dear for every frame. A mesh it
     /// changes then just doesn't find its part made ahead.
     pub(crate) fn warm_picking(&self, ctx: &crate::egui::Context) {
-        if self.editor.session.live.is_some() {
+        let on = self.editor.session.live.is_none();
+        self.surface_cache.warm_on.set(on);
+        // Not while the first picture is still filling in either: building
+        // parts then took cores from the fill and slowed its frames by
+        // about 0.25 s (huge-scene test, Mac, scenes b and c). The fill
+        // asks for its own frames, so the next one looks again.
+        if !on || self.gpu_memory.fill.waiting > 0 {
             return;
         }
         if self.surface_cache.warm_up(&self.editor.scene) {
@@ -1883,6 +2029,47 @@ mod tests {
         scene.items[5].visible = false;
         assert_cached_matches_fresh(&mut cache, &scene);
         assert_eq!(cache.part_builds(), builds + 1, "only the moved item");
+    }
+
+    /// The rollover waits for many small parts to be made ahead rather than
+    /// building them itself, then finds them made; one edited item rolls
+    /// over at once.
+    #[test]
+    fn the_rollover_waits_for_many_parts_made_ahead() {
+        let mut scene = sphere(8, 4);
+        for k in 0..(PARALLEL_PARTS as u32 * 3) {
+            scene.new_mesh().unwrap();
+            let item = scene.items.last_mut().unwrap();
+            item.mesh = operandi_core::radial::globe_geometry(
+                DVec3::new(k as f64 * 0.1, 0., 0.),
+                RadialParameters {
+                    radius: DVec3::splat(0.2),
+                    sides: 6,
+                    segments: 3,
+                },
+            )
+            .unwrap()
+            .into();
+        }
+        let cache = SurfaceCache::default();
+        assert!(!cache.hover_waits(&scene), "no warm-up running: as before");
+        cache.warm_on.set(true);
+        assert!(cache.warm_up(&scene));
+        assert!(cache.hover_waits(&scene), "not held still yet");
+        std::thread::sleep(WARM_AFTER);
+        assert!(!cache.warm_up(&scene), "started");
+        let made = cache.small_warming.borrow().as_ref().unwrap().1.clone();
+        made.wait();
+        assert!(!cache.hover_waits(&scene), "made");
+        let surface = cache.get(&scene, &Default::default());
+        assert_eq!(cache.part_builds(), scene.items.len() as u64);
+        assert!(cache.small_warming.borrow().is_none(), "taken");
+        let fresh = SurfaceCache::default().get(&scene, &Default::default());
+        assert_eq!(surface.triangle_list(), fresh.triangle_list());
+        // One item moved: one part to build, no wait.
+        scene.items[3].transform.translation.y = 0.5;
+        assert!(cache.warm_up(&scene));
+        assert!(!cache.hover_waits(&scene));
     }
 
     /// The picking cache's quick answer (huge-scene B4) needs frames that
