@@ -2978,10 +2978,12 @@ pub const PREBUILD_POLYGONS: usize = 1_000_000;
 /// behind the frames). The rest keep their old colours until a later
 /// frame's turn (`Resident::waits_relook`). A new Base Material colour
 /// on a 47-million-triangle model built every small part again in one
-/// frame, 3 seconds of nothing (2026-12-06); as much as one frame builds
-/// ahead of a first picture (`PREBUILD_POLYGONS`) is about a fifth of a
-/// second.
-pub const RELOOK_POLYGONS: usize = PREBUILD_POLYGONS;
+/// frame, 3 seconds of nothing (2026-12-06). Half of what one frame
+/// builds ahead of a first picture (`PREBUILD_POLYGONS`): a million took
+/// 0.6 to 0.7 seconds of a frame on four cores (the cloud test machine),
+/// which is still a stutter; less than this and the frames' own drawing
+/// (a tenth of a second each on that model) makes the whole change slow.
+pub const RELOOK_POLYGONS: usize = PREBUILD_POLYGONS / 2;
 
 /// Polygons a frame rebuilds, at most, for items that only moved
 /// (heavy-mesh-speed). Until then an item draws through a matrix from
