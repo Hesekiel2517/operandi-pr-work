@@ -78,6 +78,94 @@ fn hs_15_import_gives_one_empty_mesh_and_triangulated_static_items() {
     e.scene.validate().unwrap();
 }
 
+/// Two ordinary quads surrounding a nonplanar bow-tie quad. As in the
+/// generated scene, opposite edges cross in Triple's projection and the
+/// polygon still has nonzero area.
+const FOLDED_QUAD_OBJ: &str = "o Panel\n\
+    v -3 0 0\nv -2 0 0\nv -2 1 0\nv -3 1 0\n\
+    v 0 0 0\nv 0 3 2\nv 30 -1 10\nv 32 7 6\n\
+    v 33 0 0\nv 34 0 0\nv 34 1 0\nv 33 1 0\n\
+    vt 0 0\nvt 0 1\nvt 1 0\nvt 1 1\n\
+    usemtl red\nf 1 2 3 4\nusemtl blue\nf 5/1 6/2 7/3 8/4\nusemtl red\nf 9 10 11 12\n";
+
+fn import_obj(path: &std::path::Path, static_mesh: bool) -> Result<interchange::Imported> {
+    interchange::set_io_options(IoOptions {
+        obj_static_mesh: static_mesh,
+        ..Default::default()
+    });
+    let result = interchange::import(path);
+    interchange::set_io_options(IoOptions::default());
+    result
+}
+
+#[test]
+fn hs_12_static_import_keeps_a_refused_polygon_and_reports_it() {
+    let path = obj("folded.obj", FOLDED_QUAD_OBJ);
+    let editable = import_obj(&path, false).unwrap();
+    let source = &editable.scene.items[0].mesh;
+    let refusal = triple_faces(source, &[1]).unwrap_err();
+    assert!(
+        refusal.contains("self-intersecting, touching or folded polygon boundary"),
+        "{refusal}"
+    );
+    let expected = triple_faces(source, &[0, 2]).unwrap().unwrap().mesh;
+
+    let imported = import_obj(&path, true).unwrap();
+    assert_eq!(
+        imported.notes,
+        ["Static Mesh import kept 1 polygon(s) untriangulated"]
+    );
+    let item = &imported.scene.items[1];
+    assert!(item.is_static_mesh());
+    assert_eq!(*item.mesh, expected);
+    assert_eq!(item.mesh.faces[1], source.faces[1]);
+    let packed = packed_mesh::PackedMesh::from_mesh(&item.mesh).unwrap();
+    assert_eq!(packed.to_mesh(), expected);
+    let saved = persistence::encode(&imported.scene).unwrap();
+    assert!(persistence::decode(&saved).unwrap() == imported.scene);
+}
+
+#[test]
+fn hs_12_static_triangulation_matches_triple_for_good_polygons() {
+    let source = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+    let selected: Vec<u32> = (0..source.faces.len() as u32).collect();
+    let expected = triple_faces(&source, &selected).unwrap().unwrap().mesh;
+    assert_eq!(static_mesh::triangulated(&source).unwrap(), expected);
+}
+
+#[test]
+fn hs_14_change_type_keeps_a_refused_polygon_through_undo_and_redo() {
+    let path = obj("retype-folded.obj", FOLDED_QUAD_OBJ);
+    let scene = import_obj(&path, false).unwrap().scene;
+    let mut e = Editor {
+        next_item_id: scene.next_id,
+        scene,
+        ..Default::default()
+    };
+    let before = e.scene.clone();
+    let id = before.items[0].id;
+    let expected = triple_faces(&before.items[0].mesh, &[0, 2])
+        .unwrap()
+        .unwrap()
+        .mesh;
+    let steps = e.history.undo.len();
+
+    let args = serde_json::Map::from_iter([
+        ("item".into(), id.into()),
+        ("type".into(), "staticMesh".into()),
+    ]);
+    command_exec::run(&mut e, "item.setType", &args).unwrap();
+    assert_eq!(e.history.undo.len(), steps + 1);
+    let item = e.scene.item(id).unwrap();
+    assert!(item.is_static_mesh());
+    assert_eq!(*item.mesh, expected);
+    let after = e.scene.clone();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene == before);
+    e.dispatch(Command::Redo).unwrap();
+    assert!(e.scene == after);
+}
+
 #[test]
 fn hs_13_no_command_edits_a_static_mesh_and_item_level_work_still_does() {
     let mut e = imported("edit.obj", TWO_OBJECTS);
