@@ -99,6 +99,16 @@ struct ItemPass {
 
 use gpu_scene::Picked as PickedFill;
 
+/// Every item `selection` holds, as a set: `Selection::has_item` for each
+/// of them at once.
+fn selected_set(selection: &operandi_core::Selection) -> operandi_core::fxhash::FxHashSet<u64> {
+    selection
+        .item
+        .into_iter()
+        .chain(selection.also.iter().copied())
+        .collect()
+}
+
 /// How long a view waits before it looks again for a mesh being built
 /// behind the frames: two frames at 60 a second, soon enough that the
 /// mesh seems to appear when it is done.
@@ -352,9 +362,7 @@ impl WorldFrame<'_> {
         // walked (subdivision_view.rs `prepare`; they are over
         // half the work of opening a film set).
         let ahead = self.gpu_memory.fill.ahead();
-        if ahead.is_some() {
-            self.prebuild_waiting(&ready_ids, remembered);
-        }
+        self.prebuild_waiting(&ready_ids, remembered, ahead.is_some());
         if self.viewport_gpu.is_some()
             && crate::subd_gpu::on()
             && !draw.needs_stored_fill(crate::gpu::LookGroup::Inactive)
@@ -385,40 +393,54 @@ impl WorldFrame<'_> {
         }
     }
 
-    /// The next small plain items not built yet, built ahead on every core
-    /// (gpu_scene.rs `prebuild`), up to `PREBUILD_POLYGONS`: the item walk
-    /// then takes them instead of building them one at a time.
+    /// The next small plain items not built yet (while `unbuilt`: the view
+    /// before met some), built ahead on every core (gpu_scene.rs
+    /// `prebuild`), up to `PREBUILD_POLYGONS`: the item walk then takes
+    /// them instead of building them one at a time. Also every such item
+    /// whose mesh an edit changed since it was built (the Mesh Instances
+    /// of an edited mesh), whatever their number: the walk builds all of
+    /// those this frame either way.
     fn prebuild_waiting(
         &mut self,
         active_ids: &std::collections::HashSet<u64>,
         remembered: Option<u64>,
+        unbuilt: bool,
     ) {
         let display_scene = self.display_scene;
         let selection = &display_scene.selection;
+        let small = |i: &operandi_core::Item| {
+            self.resident.contains(&i.id)
+                && !self.boxed.contains(&i.id)
+                && !self.muscle_wire.contains_key(&i.id)
+                && !active_ids.contains(&i.id)
+                && remembered != Some(i.id)
+                && selection.faces_of(i.id).is_empty()
+                && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
+                && i.mesh.polygon_count() < crate::gpu_scene::PARALLEL_BUILD
+                && !operandi_core::subdivision::slot_has_smooth(&i.mesh)
+        };
+        // Nothing to build ahead in most frames: found before the
+        // selected items are gathered.
+        let changed = |i: &operandi_core::Item| self.resident_cache.mesh_changed(i);
+        if !unbuilt && !display_scene.items.iter().any(changed) {
+            self.resident_cache.prebuild(&[], &display_scene.smoothing);
+            return;
+        }
         let selected: std::collections::HashSet<u64> =
             display_scene.selected_items().into_iter().collect();
         let mut polygons = 0;
         let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = display_scene
             .items
             .iter()
+            .filter(|i| !selected.contains(&i.id) && small(i))
             .filter(|i| {
-                self.resident.contains(&i.id)
-                    && !self.boxed.contains(&i.id)
-                    && !self.muscle_wire.contains_key(&i.id)
-                    && !active_ids.contains(&i.id)
-                    && remembered != Some(i.id)
-                    && !selected.contains(&i.id)
-                    && selection.faces_of(i.id).is_empty()
-                    && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
-                    && !self.resident_cache.holds(i.id)
-                    && i.mesh.polygon_count() < crate::gpu_scene::PARALLEL_BUILD
-                    && !operandi_core::subdivision::slot_has_smooth(&i.mesh)
+                if self.resident_cache.holds(i.id) {
+                    return changed(i);
+                }
+                polygons += i.mesh.polygon_count();
+                unbuilt && polygons <= crate::gpu_scene::PREBUILD_POLYGONS
             })
             .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
-            .take_while(|(i, _)| {
-                polygons += i.mesh.polygon_count();
-                polygons <= crate::gpu_scene::PREBUILD_POLYGONS
-            })
             .collect();
         self.resident_cache
             .prebuild(&waiting, &display_scene.smoothing);
@@ -445,10 +467,18 @@ impl WorldFrame<'_> {
         // How many of `draw.items` the graphics card already has
         // (a big scene uploads as it builds, below).
         let mut sent = 0;
+        // The selected items, gathered once per frame: asking the
+        // selection about each item searched its whole list every time,
+        // so with everything selected a frame cost the square of the item
+        // count (huge-scene B2).
+        let selected = selected_set(selection);
+        // A mesh with every polygon hidden draws nothing and builds
+        // nothing: what it had built stays parked for Unhide
+        // (gpu_scene.rs `Resident::park`).
         for item in display_scene
             .items
             .iter()
-            .filter(|i| resident.contains(&i.id))
+            .filter(|i| resident.contains(&i.id) && !crate::gpu_scene::hidden_whole(i))
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;
@@ -460,7 +490,7 @@ impl WorldFrame<'_> {
             let item = &item;
             // VP-04/05: every selected mesh item is active, and
             // the last selected one while nothing is.
-            let group = if selection.has_item(item.id) || remembered == Some(item.id) {
+            let group = if selected.contains(&item.id) || remembered == Some(item.id) {
                 crate::gpu::LookGroup::Active
             } else if self.display.group(false).is_none() {
                 crate::gpu::LookGroup::Hidden
@@ -714,7 +744,16 @@ impl WorldFrame<'_> {
                     && selection.tag.is_none()
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
-            let faces = if selection.mode == Mode::Polygon {
+            // Every polygon selected (Select All): the item draws as a
+            // whole selected one does in Item mode, its selection applied
+            // on the graphics card, so nothing is built or sent. Built
+            // selected, a 20-million-triangle mesh took 25 to 40 seconds
+            // in one frame and sent 12 GB to the card (huge-scene
+            // baseline, 2026-12-06). The list holds each polygon once, so
+            // its length says whether it holds them all.
+            let every = selection.mode == Mode::Polygon
+                && selection.faces_of(item.id).len() == item.mesh.polygon_count();
+            let faces = if selection.mode == Mode::Polygon && !every {
                 self.resident_cache
                     .picked_set(item.id, selection.faces_of(item.id))
             } else {
@@ -726,7 +765,7 @@ impl WorldFrame<'_> {
             } else {
                 Default::default()
             };
-            let picked: PickedFill = (selection.mode == Mode::Item, faces, mirror);
+            let picked: PickedFill = (selection.mode == Mode::Item || every, faces, mirror);
             picked
         })
     }
@@ -1164,6 +1203,49 @@ impl WorldFrame<'_> {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod selected_set_tests {
+    use super::selected_set;
+
+    /// A selection of `count` items, ids 1..=count, the last the primary.
+    fn selection(count: u64) -> operandi_core::Selection {
+        let mut selection = operandi_core::Scene::default().selection;
+        selection.also = (1..count).collect();
+        selection.item = Some(count);
+        selection
+    }
+
+    #[test]
+    fn the_set_answers_as_has_item_does() {
+        let selection = selection(50);
+        let set = selected_set(&selection);
+        for id in 0..60 {
+            assert_eq!(set.contains(&id), selection.has_item(id), "item {id}");
+        }
+    }
+
+    /// Timing probe for huge-scene B2: the per-frame "is it selected?"
+    /// decision for 100,000 items, none and all selected. Run with
+    /// `cargo test --release -p operandi-app -- selected_set_time --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing probe"]
+    fn selected_set_time() {
+        let items = 100_000;
+        for selected in [0, items] {
+            let selection = selection(selected);
+            let start = std::time::Instant::now();
+            let set = selected_set(&selection);
+            let hits = (1..=items).filter(|id| set.contains(id)).count();
+            let new = start.elapsed();
+            let start = std::time::Instant::now();
+            let old_hits = (1..=items).filter(|&id| selection.has_item(id)).count();
+            let old = start.elapsed();
+            assert_eq!(hits, old_hits);
+            println!("B2 {items} items, {selected} selected: per item {old:.2?}, set {new:.2?}");
         }
     }
 }

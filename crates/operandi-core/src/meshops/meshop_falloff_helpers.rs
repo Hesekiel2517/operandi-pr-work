@@ -30,7 +30,7 @@ impl Scene {
         if depth > MAX_GROUP_DEPTH || out.contains(&id) {
             return;
         }
-        if !self.item(id).is_some_and(crate::Item::is_falloff) {
+        if !self.item(id).is_some_and(|i| i.is_falloff()) {
             return;
         }
         out.push(id);

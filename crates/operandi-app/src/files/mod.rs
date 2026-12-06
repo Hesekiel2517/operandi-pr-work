@@ -36,6 +36,7 @@ pub(crate) mod kit_structure_ui;
 pub(crate) mod new_scene_empty_mesh_tests;
 pub(crate) mod obj_import_dialog;
 pub(crate) mod open_documents;
+pub(crate) mod out_of_memory;
 pub(crate) mod project_files;
 pub(crate) mod project_ui;
 pub(crate) mod recent_scenes;

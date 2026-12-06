@@ -1298,14 +1298,15 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|j| same_document(j, &self.editor.scene))
             {
-                let result = persistence::save(&self.journal_path(), &self.editor.scene);
+                let path = self.journal_path();
+                let result = journal_parts::save(&path, &self.editor.scene, || true).map(|_| ());
                 if result.is_ok() {
                     self.journaled = Some(self.editor.scene.clone());
                 }
                 self.journal_result(result);
             }
         } else {
-            let _ = std::fs::remove_file(self.journal_path());
+            journal_parts::remove(&self.journal_path());
             self.journaled = None;
         }
     }
@@ -2067,13 +2068,13 @@ impl Operandi {
         let mut paths = std::mem::take(&mut self.recovery_paths);
         let kept = !self.journal_blocked
             && !paths.is_empty()
-            && (paths[0] == first || std::fs::rename(&paths[0], &first).is_ok());
+            && (paths[0] == first || journal_parts::rename(&paths[0], &first).is_ok());
         if kept {
             paths.remove(0);
         }
         for path in paths {
             if path != first {
-                let _ = std::fs::remove_file(path);
+                journal_parts::remove(&path);
             }
         }
         self.journaled = kept.then(|| scene.clone());
@@ -2111,7 +2112,7 @@ impl Operandi {
             .into_iter()
             .chain(unread)
         {
-            let _ = std::fs::remove_file(path);
+            journal_parts::remove(&path);
         }
     }
     /// Recover Scene, Cancel: keeps every journal for the next launch. No
@@ -3933,8 +3934,14 @@ impl Operandi {
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
         // What this frame opened of a Static Mesh to build or read it goes
-        // back to its packed form (static_mesh.rs, HS-11).
+        // back to its packed form (static_mesh.rs, HS-11). Undo steps share
+        // the item list, so the copies a read opened are shed from all of
+        // them first; packing through the shared list would copy it and
+        // leave the steps holding the open meshes.
+        self.editor.shed_open_copies();
         self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
     }
 }
 impl Operandi {
@@ -3978,6 +3985,7 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4249,15 +4257,23 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
 /// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
 /// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
 /// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
-/// such cliff there).
+/// such cliff there). Each is wrapped so that running out of memory
+/// leaves a note the next launch reports (files/out_of_memory.rs).
 #[cfg(target_os = "windows")]
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: files::out_of_memory::Watched<mimalloc::MiMalloc> =
+    files::out_of_memory::Watched(mimalloc::MiMalloc);
+#[cfg(not(target_os = "windows"))]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
+    files::out_of_memory::Watched(std::alloc::System);
 
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
+    // Last run's out-of-memory note becomes a crash file for the prompt.
+    files::out_of_memory::arm(&environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());
@@ -4397,6 +4413,6 @@ fn write_journal(
     scene: Scene,
     gate: &files::journal_gate::JournalGate,
 ) -> operandi_core::Result<Option<Scene>> {
-    let written = persistence::save_unless_called_off(path, &scene, || gate.start_writing())?;
-    Ok(written.then_some(scene))
+    let written = journal_parts::save(path, &scene, || gate.start_writing())?;
+    Ok(written.map(|_| scene))
 }

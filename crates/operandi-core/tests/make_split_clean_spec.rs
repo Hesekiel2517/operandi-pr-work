@@ -88,8 +88,8 @@ fn run(c: &Value) -> std::result::Result<(), String> {
     };
     e.dispatch(Command::Mode(mode)).unwrap();
     let sel = &c["selection"];
-    e.scene.selection.vertices = indices(&sel["sel_vertices"]);
-    e.scene.selection.faces = indices(&sel["sel_polygons"]);
+    e.scene.selection.vertices = indices(&sel["sel_vertices"]).into();
+    e.scene.selection.faces = indices(&sel["sel_polygons"]).into();
     e.scene.selection.edges = sel["sel_edges"]
         .as_array()
         .unwrap()
@@ -154,7 +154,7 @@ fn split_cuts_each_consecutive_pair() {
     e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0, 2, 4];
+    e.scene.selection.vertices = vec![0, 2, 4].into();
     e.dispatch(Command::SplitPolygon).unwrap();
     let m = &e.scene.active().unwrap().mesh;
     // Two cuts: 0–2 and 2–4 leave triangles [0,1,2], [2,3,4] and [0,2,4,5].

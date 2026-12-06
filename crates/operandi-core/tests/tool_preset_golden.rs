@@ -25,8 +25,8 @@ fn column(mode: Mode, select: &[u32]) -> Editor {
             .into();
     e.scene.selection.mode = mode;
     match mode {
-        Mode::Polygon => e.scene.selection.faces = select.to_vec(),
-        _ => e.scene.selection.vertices = select.to_vec(),
+        Mode::Polygon => e.scene.selection.faces = select.to_vec().into(),
+        _ => e.scene.selection.vertices = select.to_vec().into(),
     }
     e.history.undo.clear();
     e

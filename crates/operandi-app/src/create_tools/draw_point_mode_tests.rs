@@ -101,7 +101,7 @@ fn add_curve(a: &mut Operandi, points: Vec<DVec3>, closed: bool, kind: CurveKind
 /// 0 current), then switch to `mode`.
 fn edit_curve(a: &mut Operandi, ctx: &Context, face: u32, kind: DrawKind, mode: DrawMode) {
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![face];
+    a.editor.scene.selection.faces = vec![face].into();
     a.editor.history.undo.clear();
     a.activate_draw(kind);
     let t = a.draw.as_mut().expect("draw tool on");

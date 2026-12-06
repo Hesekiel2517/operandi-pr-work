@@ -689,6 +689,23 @@ pub fn list_budget() -> u64 {
 /// scene, about 20 GB, on a 12 GB card; 2026-12-04).
 #[cfg(not(target_os = "macos"))]
 pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    // Drawing through DirectX 12 instead (huge-scene B5): Windows asks
+    // DXGI. Without a reading, a scene bigger than the card was never
+    // boxed there either.
+    #[cfg(target_os = "windows")]
+    {
+        vulkan_sample(state).or_else(|| dx12_sample(state))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        vulkan_sample(state)
+    }
+}
+
+/// The reading through Vulkan (`sample`); `None` when wgpu draws with
+/// another backend or the driver lacks the budget extension.
+#[cfg(not(target_os = "macos"))]
+fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     use ash::vk;
     use egui_wgpu::wgpu::hal::api::Vulkan;
     let device = &state.device;
@@ -736,7 +753,42 @@ pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     card_sample(&heaps, own)
 }
 
-/// One of the driver's memory pools, as `VK_EXT_memory_budget` reports it.
+/// The reading through DXGI when wgpu draws with DirectX 12: the adapter
+/// in use's own count and budget for this app
+/// (`IDXGIAdapter3::QueryVideoMemoryInfo`), for its local memory (the
+/// card's) and non-local memory (the computer's, lent to it). Held to the
+/// same rule as Vulkan's pools (`card_sample`).
+#[cfg(target_os = "windows")]
+fn dx12_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    use egui_wgpu::wgpu::hal::api::Dx12;
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+    };
+    // SAFETY: `as_hal` lends the DirectX 12 adapter wgpu owns for this
+    // call only. We read its memory counters and keep no handle, issue no
+    // commands and change no state.
+    let hal = unsafe { state.adapter.as_hal::<Dx12>() }?;
+    let adapter = hal.raw_adapter();
+    let heaps: Vec<Heap> = [
+        (DXGI_MEMORY_SEGMENT_GROUP_LOCAL, true),
+        (DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, false),
+    ]
+    .into_iter()
+    .filter_map(|(group, on_card)| {
+        let info = adapter.query_video_memory_info(group).ok()?;
+        Some(Heap {
+            on_card,
+            used: info.CurrentUsage,
+            budget: info.Budget,
+        })
+    })
+    .collect();
+    let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
+    card_sample(&heaps, own)
+}
+
+/// One of the driver's memory pools, as `VK_EXT_memory_budget` (or DXGI)
+/// reports it.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 struct Heap {
@@ -938,6 +990,23 @@ impl Operandi {
 
 #[cfg(test)]
 mod tests {
+    /// Prints the card's reading as the watch sees it, on the backend
+    /// `WGPU_BACKEND` names (huge-scene B5: DirectX 12 had none). Run on
+    /// the machine to check, e.g. on Windows:
+    /// `WGPU_BACKEND=dx12 cargo test --release -p operandi-app -- reading_on_this_card --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a graphics card; prints its reading"]
+    fn reading_on_this_card() {
+        let state = crate::performance_tests::headless_gpu().expect("graphics device");
+        let info = state.adapter.get_info();
+        println!(
+            "B5 {:?} on {:?}: {:?}",
+            info.backend,
+            info.name,
+            super::sample(&state)
+        );
+    }
+
     use super::*;
 
     const GB: u64 = 1 << 30;

@@ -14,7 +14,7 @@ fn fixture() -> Editor {
     let id = item.id;
     e.dispatch(Command::SelectItem(Some(id))).unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.history.undo.clear();
     e
 }

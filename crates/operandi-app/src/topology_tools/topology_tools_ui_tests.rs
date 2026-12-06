@@ -216,7 +216,7 @@ fn retopo_guide_commands_require_a_polygon_selection() {
     ] {
         for (mode, faces) in [(Mode::Polygon, vec![]), (Mode::Edge, vec![0])] {
             app.editor.scene.selection.mode = mode;
-            app.editor.scene.selection.faces = faces;
+            app.editor.scene.selection.faces = faces.into();
             let before = app.editor.scene.clone();
             let undo = app.editor.history.undo.len();
             app.execute(command);

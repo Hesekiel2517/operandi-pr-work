@@ -8,7 +8,7 @@
 //! Provisional (GL-Q1..GL-Q3 in docs/SPECIFICATION_QUESTIONS.md): where
 //! a new locator goes, its script key, and its shortcut.
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use serde::{Deserialize, Serialize};
 
 /// Which kind of locator an item is.
@@ -40,7 +40,7 @@ pub const LOCATOR_NAME: &str = "Locator";
 /// The undo step and menu entry for GL-04.
 pub const PARENT_TO_GROUP_LOCATOR: &str = "Parent to Group Locator";
 
-impl Item {
+impl crate::ItemData {
     /// A Group Locator item (no mesh, transform only).
     pub fn is_group_locator(&self) -> bool {
         self.locator == Some(LocatorKind::Group)
@@ -85,7 +85,7 @@ impl Scene {
         let name = name.unwrap_or_else(|| self.free_name(base));
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -114,7 +114,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

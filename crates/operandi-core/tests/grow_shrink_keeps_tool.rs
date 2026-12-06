@@ -19,7 +19,7 @@ fn fixture() -> (Editor, u32) {
     let top = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).dot(DVec3::Y) > 0.9)
         .unwrap() as u32;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     e.history.undo.clear();
     (e, top)
 }

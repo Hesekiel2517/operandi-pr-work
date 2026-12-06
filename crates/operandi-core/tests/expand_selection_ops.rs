@@ -61,12 +61,12 @@ fn one_step(e: &mut Editor, operation: SelectionOperation) {
 #[test]
 fn connected_vertices_add_only_the_selected_pieces() {
     let mut e = two_pieces(Mode::Vertex);
-    e.scene.selection.vertices = vec![4];
+    e.scene.selection.vertices = vec![4].into();
     one_step(&mut e, SelectionOperation::Connected);
     let v = &e.scene.selection.vertices;
     assert_eq!(sorted(v), (0..9).collect::<Vec<u32>>());
 
-    e.scene.selection.vertices = vec![2, 16];
+    e.scene.selection.vertices = vec![2, 16].into();
     one_step(&mut e, SelectionOperation::Connected);
     assert_eq!(
         sorted(&e.scene.selection.vertices),
@@ -77,7 +77,7 @@ fn connected_vertices_add_only_the_selected_pieces() {
 #[test]
 fn connected_polygons_add_only_the_selected_piece() {
     let mut e = two_pieces(Mode::Polygon);
-    e.scene.selection.faces = vec![6];
+    e.scene.selection.faces = vec![6].into();
     one_step(&mut e, SelectionOperation::Connected);
     let f = &e.scene.selection.faces;
     assert_eq!(sorted(f), vec![4, 5, 6, 7]);
@@ -87,7 +87,7 @@ fn connected_polygons_add_only_the_selected_piece() {
 fn loop_adds_each_selected_edges_loop_and_keeps_the_seeds() {
     let mut e = two_pieces(Mode::Edge);
     // Piece A's middle row, piece B's middle column.
-    e.scene.selection.edges = vec![(3, 4), (10, 13)];
+    e.scene.selection.edges = vec![(3, 4), (10, 13)].into();
     one_step(&mut e, SelectionOperation::Loop);
     let edges = &e.scene.selection.edges;
     assert_eq!(edges[..2], [(3, 4), (10, 13)], "the seeds stay first");

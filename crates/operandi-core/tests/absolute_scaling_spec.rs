@@ -107,10 +107,10 @@ fn setup(c: &Value) -> (Editor, Vec<(String, u64)>) {
             })
             .collect();
         e.scene.selection.item = Some(ids[0]);
-        e.scene.selection.also = ids[1..].to_vec();
+        e.scene.selection.also = ids[1..].to_vec().into();
     } else {
-        e.scene.selection.faces = indices(&sel["polygons"]);
-        e.scene.selection.vertices = indices(&sel["vertices"]);
+        e.scene.selection.faces = indices(&sel["polygons"]).into();
+        e.scene.selection.vertices = indices(&sel["vertices"]).into();
         e.scene.selection.edges = sel["edges"]
             .as_array()
             .map(Vec::as_slice)

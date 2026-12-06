@@ -587,7 +587,7 @@ impl Scene {
             self.selection.put_components(
                 item,
                 crate::multi_active::ComponentSelection {
-                    faces,
+                    faces: faces.into(),
                     ..Default::default()
                 },
             );

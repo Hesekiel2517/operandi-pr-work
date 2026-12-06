@@ -58,7 +58,7 @@ fn editor(context: ActionContext, tool: Tool) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = wall().into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::ActionContext(context)).unwrap();
     e.dispatch(Command::Activate(tool)).unwrap();
     e

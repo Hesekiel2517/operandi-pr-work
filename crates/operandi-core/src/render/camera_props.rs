@@ -643,7 +643,7 @@ mod tests {
     fn autofocus_hits_the_mesh_under_the_view_centre() {
         let mut scene = Scene::default();
         let mesh = crate::Mesh::box_mesh(DVec3::new(0.0, 0.0, -3.0), DVec3::ONE, 0).unwrap();
-        scene.items.push(crate::scene::Item {
+        scene.items.push(crate::Item::from(crate::scene::ItemData {
             id: 1,
             name: "Box".into(),
             visible: true,
@@ -672,7 +672,7 @@ mod tests {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         scene.next_id = 2;
         let cam = scene
             .add_camera(CameraSettings::default(), Transform::default())

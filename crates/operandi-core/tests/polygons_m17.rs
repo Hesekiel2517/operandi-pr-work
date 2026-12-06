@@ -47,7 +47,7 @@ fn t17_real_24_corner_cylinder_cap_and_successful_staged_save() {
         .unwrap()
         .0 as u32;
     e.scene.active_mut().unwrap().mesh = mesh.into();
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     set(&mut e, Tool::Bevel, 0.2, 0.1, DVec3::ZERO, 1, true);
     assert_eq!(counts(&e.scene.active().unwrap().mesh), [72, 120, 50]);
     e.dispatch(Command::Continue).unwrap();

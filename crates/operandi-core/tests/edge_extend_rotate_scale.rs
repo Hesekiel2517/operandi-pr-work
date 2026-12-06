@@ -34,7 +34,7 @@ fn editor(center: CenterMode) -> Editor {
     e.scene.active_mut().unwrap().mesh = square().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = LOOP.to_vec();
+    e.scene.selection.edges = LOOP.to_vec().into();
     e.dispatch(Command::ActionContext(ActionContext {
         center,
         axis: AxisOrientation::World,
@@ -204,7 +204,7 @@ fn a_moved_item_extends_in_world_space() {
     e.scene.active_mut().unwrap().transform.translation = DVec3::new(5., 0., 0.);
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = LOOP.to_vec();
+    e.scene.selection.edges = LOOP.to_vec().into();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
     preview(&mut e, |p| p.scale_delta = DVec3::splat(0.5));
     // Scaled about the selection's world centre (5, 0, 0): local ±0.5.

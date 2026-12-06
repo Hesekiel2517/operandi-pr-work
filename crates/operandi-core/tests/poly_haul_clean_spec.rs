@@ -10,7 +10,7 @@ fn editor() -> Editor {
         .unwrap()
         .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.synchronize_identities().unwrap();
     e
 }

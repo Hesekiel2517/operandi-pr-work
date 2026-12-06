@@ -53,7 +53,7 @@ fn dragged(symmetry: bool) -> (Operandi, operandi_core::Scene) {
     let top = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).dot(DVec3::Y) > 0.9)
         .unwrap() as u32;
-    a.editor.scene.selection.faces = vec![top];
+    a.editor.scene.selection.faces = vec![top].into();
     a.editor.history.undo.clear();
     let start = a.editor.scene.clone();
     a.activate(Tool::Move);

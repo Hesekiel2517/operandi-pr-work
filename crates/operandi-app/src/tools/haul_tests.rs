@@ -73,7 +73,7 @@ fn loop_slice_app(ctx: &Context) -> Operandi {
     let mut a = strip_app(ctx);
     a.run(Command::Mode(Mode::Edge));
     // Edge x = 0 from z 0 to 1: its ring crosses all three quads.
-    a.editor.scene.selection.edges = vec![(0, 4)];
+    a.editor.scene.selection.edges = vec![(0, 4)].into();
     draw(&mut a, ctx, SIZE, vec![]);
     a.activate(Tool::LoopSlice);
     assert_eq!(
@@ -295,7 +295,7 @@ fn bevel_right_drag_sets_segments_and_left_keeps_its_own_drag() {
     let ctx = Context::default();
     let mut a = strip_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     a.activate(Tool::Bevel);
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -339,7 +339,7 @@ fn ctrl_slows_a_right_drag_to_a_tenth() {
     let segments_after = |px: f32, mods: Modifiers| {
         let mut a = strip_app(&ctx);
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         draw(&mut a, &ctx, SIZE, vec![]);
         a.activate(Tool::Bevel);
         draw(&mut a, &ctx, SIZE, vec![]);
@@ -379,7 +379,7 @@ fn edge_bevel_right_drag_sets_segments() {
     let ctx = Context::default();
     let mut a = strip_app(&ctx);
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(1, 5)];
+    a.editor.scene.selection.edges = vec![(1, 5)].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     a.activate(Tool::EdgeBevel);
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -441,9 +441,9 @@ fn every_table_value_is_a_number_field_on_its_tools_panel() {
         };
         a.run(Command::Mode(mode));
         match mode {
-            Mode::Edge => a.editor.scene.selection.edges = vec![(1, 5)],
-            Mode::Vertex => a.editor.scene.selection.vertices = vec![1],
-            _ => a.editor.scene.selection.faces = vec![1],
+            Mode::Edge => a.editor.scene.selection.edges = vec![(1, 5)].into(),
+            Mode::Vertex => a.editor.scene.selection.vertices = vec![1].into(),
+            _ => a.editor.scene.selection.faces = vec![1].into(),
         }
         draw(&mut a, &ctx, SIZE, vec![]);
         a.activate(*tool);

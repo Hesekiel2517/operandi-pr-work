@@ -141,7 +141,7 @@ fn the_editor_join_undoes_and_redoes() {
     e.scene.active_mut().unwrap().mesh = grid().into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![5, 10];
+    e.scene.selection.vertices = vec![5, 10].into();
     let before = Mesh::clone(&e.scene.active().unwrap().mesh);
     e.dispatch(Command::VertexCommand(join(false))).unwrap();
     let after = Mesh::clone(&e.scene.active().unwrap().mesh);

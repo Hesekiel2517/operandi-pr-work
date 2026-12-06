@@ -81,7 +81,7 @@ impl Operandi {
             let selected: Vec<u32> = if base.selection.faces.is_empty() {
                 (0..item.mesh.faces.len() as u32).collect()
             } else {
-                base.selection.faces.clone()
+                base.selection.faces.to_vec()
             };
             // The side axis is world X on a rotated item too, as in the
             // geometry (preview_twist_bevel).

@@ -9,7 +9,7 @@ fn editor() -> Editor {
         .unwrap()
         .into();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     e.synchronize_identities().unwrap();
     e
 }
@@ -47,7 +47,7 @@ fn edge_extrude_width_starts_at_zero() {
     // LO-05: the reference's Edge Extrude Width is 0 after a reset too.
     let mut e = editor();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.dispatch(Command::Activate(Tool::EdgeExtrude)).unwrap();
     assert_eq!(params(&e).inset, 0.);
 }

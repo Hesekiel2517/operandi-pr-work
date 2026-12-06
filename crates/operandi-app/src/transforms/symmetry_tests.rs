@@ -10,7 +10,7 @@ fn symmetry_words_select_symmetrical_and_symmetrize() {
     assert_eq!(a.editor.symmetry, Symmetry::x());
     a.run(Command::Mode(Mode::Vertex));
     // Box points 0 (-1,-1,-1) and 1 (1,-1,-1) mirror across x = 0.
-    a.editor.scene.selection.vertices = vec![1];
+    a.editor.scene.selection.vertices = vec![1].into();
     a.execute("select symmetrical");
     assert_eq!(
         a.editor.scene.selection.vertices,
@@ -261,7 +261,7 @@ fn symmetry_menu_rows_stay_lit_with_a_tool_on() {
     const ITEM_MODE: &str = "Switch to a component mode first";
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     // Symmetry off is the reason, tool or no tool.
     assert_eq!(a.symmetry_row_why(false), Some(SYMMETRY_OFF));
     a.execute("symmetry x");

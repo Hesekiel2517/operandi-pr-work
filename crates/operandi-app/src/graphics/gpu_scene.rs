@@ -2676,6 +2676,8 @@ pub struct Resident {
     next_generation: u64,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
+    /// Items the walk took from those built ahead (`prebuild`; tests).
+    taken_ahead: u64,
     /// Patches of moved polygons (speed guards).
     patches: u64,
     /// Cage polygons rewritten by those patches (Window > Frame Time).
@@ -2771,7 +2773,7 @@ pub struct Resident {
     /// Small items built ahead on every core (`prebuild`), with the key
     /// and placement they were built for; `drawn_at` takes one instead of
     /// building when both still match.
-    prebuilt: operandi_core::fxhash::FxHashMap<u64, (Key, DMat4, ItemGeometry)>,
+    prebuilt: operandi_core::fxhash::FxHashMap<u64, Prebuilt>,
     /// A giant mesh being built behind the frames (`built_behind`).
     behind: crate::graphics::build_behind::Behind<BuiltBehind>,
     /// Whether this frame may leave a giant mesh to be built behind it
@@ -2808,6 +2810,19 @@ thread_local! {
 #[cfg(test)]
 pub fn set_behind_from(polygons: Option<usize>) {
     BEHIND_FROM.with(|c| c.set(polygons));
+}
+
+/// An item's geometry built ahead on a worker thread (`Resident::prebuild`),
+/// and what it was built for: `drawn_at` takes it only for the same key and
+/// place.
+struct Prebuilt {
+    key: Key,
+    at: DMat4,
+    geometry: ItemGeometry,
+    /// Built as `drawn_at` builds an item an edit changed (plain triangles
+    /// and six-corner wire, which the next edit patches) rather than one
+    /// nobody is editing.
+    edited: bool,
 }
 
 /// Polygons a frame builds ahead on every core, at most (`prebuild`):
@@ -3349,11 +3364,20 @@ impl Resident {
         }
     }
 
-    /// Builds `items` (small, plain items never built yet, at their
-    /// placements, with no selection tint) on every core at once, for
-    /// this frame's `item_patched` to take. A model of a couple of thousand
-    /// parts was built one part at a time on the drawing thread, so its
-    /// first picture filled in over most of a minute (2026-12-04).
+    /// Builds `items` (small, plain items, at their placements, with no
+    /// selection tint) on every core at once, for this frame's
+    /// `item_patched` to take. A model of a couple of thousand parts was
+    /// built one part at a time on the drawing thread, so its first picture
+    /// filled in over most of a minute (2026-12-04).
+    ///
+    /// An item is built ahead when it was never built, or when what is
+    /// held for it was built from another mesh and can't be patched
+    /// (`mesh_changed`): the Mesh
+    /// Instances of a mesh an edit just changed, which the drawing thread
+    /// otherwise builds again one at a time in the same frame (5,000
+    /// instances took 4 to 10 seconds when a one-point drag was dropped;
+    /// huge-scene baseline, 2026-12-06). Those are built in the form
+    /// `drawn_at` gives an edited item (`Prebuilt::edited`).
     pub fn prebuild(&mut self, items: &[(&Item, DMat4)], smoothing: &SmoothingSettings) {
         use rayon::prelude::*;
         self.prebuilt
@@ -3363,30 +3387,32 @@ impl Resident {
         // six corners whatever the watch said, the small parts of a
         // 47-million-triangle scene took 2 GB more of a 12 GB card than
         // built in turn, 2026-12-04.)
-        let patchable = self.indexing.is_none();
+        let lean = self.indexing.is_some();
         // (Read here: tests keep the reference drawing per thread.)
-        let index = !patchable && indexes_fills();
-        let todo: Vec<(&Item, DMat4, Key, bool)> = items
+        let indexes = indexes_fills();
+        let todo: Vec<(&Item, DMat4, Key, bool, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
                 polygons(item) < PARALLEL_BUILD
                     && !own_space(item, *matrix)
-                    && !self.items.contains_key(&item.id)
+                    && (!self.items.contains_key(&item.id) || self.mesh_changed(item))
                     && !self.prebuilt.contains_key(&item.id)
             })
             .map(|&(item, matrix)| {
+                let edited = self.items.contains_key(&item.id);
+                let patchable = edited || !lean;
                 let key = self.key(item, None, false, false, smoothing);
                 let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
-                (item, matrix, key, strokes)
+                (item, matrix, key, strokes, edited)
             })
             .collect();
         if todo.len() < 2 {
             return;
         }
         let state = DrawState::here();
-        let built: Vec<(u64, (Key, DMat4, ItemGeometry))> = todo
+        let built: Vec<(u64, Prebuilt)> = todo
             .into_par_iter()
-            .map(|(item, matrix, key, strokes)| {
+            .map(|(item, matrix, key, strokes, edited)| {
                 let _state = state.lend();
                 let geometry = build(
                     item,
@@ -3397,12 +3423,39 @@ impl Resident {
                     smoothing,
                     &key.materials,
                     strokes,
-                    index,
+                    lean && !edited && indexes,
                 );
-                (item.id, (key, matrix, geometry))
+                let built = Prebuilt {
+                    key,
+                    at: matrix,
+                    geometry,
+                    edited,
+                };
+                (item.id, built)
             })
             .collect();
         self.prebuilt.extend(built);
+    }
+
+    /// Whether geometry is held for `item` that was built from another
+    /// mesh than it shows now (its mesh was edited since, or, a Mesh
+    /// Instance, its source's was) and that an edit can't be patched into
+    /// (`edit_polygons`: the lists were given back, or are in the light
+    /// form), so drawing it builds it again. One whose lists are kept is
+    /// patched instead, and building it ahead would only be thrown away.
+    /// Constant time.
+    pub fn mesh_changed(&self, item: &Item) -> bool {
+        self.items.get(&item.id).is_some_and(|e| {
+            let g = &e.geometry;
+            e.key.mesh != KeyMesh::of(item)
+                && (g.released || !g.indices.is_empty() || !g.strokes.is_empty())
+        })
+    }
+
+    /// Items the walk took from those built ahead, so far (tests).
+    #[cfg(test)]
+    pub fn taken_ahead(&self) -> u64 {
+        self.taken_ahead
     }
 
     /// Items built ahead and not taken yet (tests).
@@ -3682,12 +3735,14 @@ impl Resident {
         };
         let big = polygons(item) >= OWN_SPACE_POLYGONS;
         // Built ahead on every core (`prebuild`) for this key and place.
-        if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
-            && built_for == key
-            && at == matrix
-            && !edited
+        if let Some(built) = self.prebuilt.remove(&item.id)
+            && built.key == key
+            && built.at == matrix
+            && built.edited == edited
             && !big
         {
+            let mut geometry = built.geometry;
+            self.taken_ahead += 1;
             geometry.shared = pooled;
             return Some(self.keep_built(item.id, key, matrix, Arc::new(geometry), edited));
         }
@@ -4370,12 +4425,7 @@ impl Resident {
     /// few small compares, and the fill is a plain triangle list.
     pub fn drawn_triangles(&self, item: &Item) -> Option<u64> {
         let e = self.items.get(&item.id)?;
-        let current = e.key.mesh == KeyMesh::of(item)
-            && e.key.elements == item.elements
-            && e.key
-                .subdivision
-                .as_ref()
-                .is_none_or(|s| *s == item.subdivision.clone().unwrap_or_default());
+        let current = e.key.elements == item.elements && self.same_surface(item);
         current.then_some(
             (e.fill_corners / 3) as u64
                 + e.geometry.patches.as_ref().map_or(0, |p| p.net.triangles()),
@@ -4519,6 +4569,19 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
+    /// Whether the geometry held for `item` was built from its mesh as it
+    /// is now, at its subdivision settings, whatever was hidden or locked
+    /// then. Constant time, like `drawn_triangles`.
+    fn same_surface(&self, item: &Item) -> bool {
+        self.items.get(&item.id).is_some_and(|e| {
+            e.key.mesh == KeyMesh::of(item)
+                && e.key
+                    .subdivision
+                    .as_ref()
+                    .is_none_or(|s| *s == item.subdivision.clone().unwrap_or_default())
+        })
+    }
+
     /// The scene's items the drawing view doesn't show (an eye turned
     /// off, Show Meshes off in this view) whose geometry here is still
     /// theirs (`drawn_triangles`), none while `room` is false: `retain`
@@ -4527,6 +4590,11 @@ impl Resident {
     /// mesh of tens of millions of triangles again took half a minute
     /// (a tester's scene, 2026-12-04), and two views of which one hid
     /// the meshes built every item again each frame.
+    ///
+    /// So does a shown item whose every polygon is hidden: the views skip
+    /// it (view_world.rs `add_items`), and Unhide finds the geometry it
+    /// had before, where building a 20-million-triangle mesh again took 8
+    /// to 27 seconds (huge-scene baseline, 2026-12-06).
     pub fn park<'a>(
         &mut self,
         items: impl Iterator<Item = &'a Item>,
@@ -4538,7 +4606,16 @@ impl Resident {
         if room {
             parked.extend(
                 items
-                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .filter(|i| {
+                        if shown.contains(&i.id) {
+                            // Shown, but with nothing to draw
+                            // (`hidden_whole`): what it had built waits
+                            // for Unhide.
+                            hidden_whole(i) && self.same_surface(i)
+                        } else {
+                            self.drawn_triangles(i).is_some()
+                        }
+                    })
                     .map(|i| i.id),
             );
         }
@@ -4852,6 +4929,49 @@ pub fn uv_seams(mesh: &Mesh) -> Vec<(u32, u32)> {
         .collect();
     out.sort_unstable();
     out
+}
+
+/// One fill corner as `Source::face` works it out: its place, smooth
+/// normal, vertex-map colour, unlit colour, UVs and tints.
+type FaceCorner = (DVec3, DVec3, Color32, Color32, [f64; 2], Tint);
+
+/// What `Source::face` works out once for a polygon, whichever way the
+/// polygon is then drawn (patches, a smooth surface's pieces, or plain).
+struct FaceLook {
+    /// The fill's unlit colour; `None` draws only the sides (a highlight).
+    lit_base: Option<Color32>,
+    wire: Color32,
+    highlighted: bool,
+    /// The item's placement mirrors it, so triangles wind the other way.
+    flip: bool,
+    /// The material program drawing the polygon per pixel, if any.
+    program: Option<Arc<Instance>>,
+    /// The colour pattern evaluated at each corner, if any.
+    pattern: Option<operandi_core::shader_eval::Expr>,
+    /// The program draws the colour (`Instance::coloured`).
+    coloured: bool,
+    program_id: u32,
+    /// World normals back into the item's own space.
+    to_local_normal: glam::DMat3,
+    /// The polygon fills as selected, and with a highlight colour.
+    selected: bool,
+    highlight: bool,
+}
+
+/// One triangle's corners added to `fill`, wound for the item's placement.
+fn push_triangle(fill: &mut Vec<WorldVertex>, look: &FaceLook, p: [FaceCorner; 3]) {
+    let order = if look.flip { [0, 2, 1] } else { [0, 1, 2] };
+    for k in order {
+        fill.push(WorldVertex {
+            position: p[k].0.as_vec3().to_array(),
+            normal: p[k].1.as_vec3().to_array(),
+            color: p[k].3,
+            map: p[k].2,
+            uv: p[k].4.map(|c| c as f32),
+            program: look.program_id,
+            tint: p[k].5,
+        });
+    }
 }
 
 /// Who draws a polygon side's stroke (`Source::shared_side`).
@@ -5480,8 +5600,28 @@ impl<'a> Source<'a> {
         if mesh.is_polyline(f) || self.hidden(f) {
             return;
         }
-        let flip = self.matrix.determinant() < 0.;
-        // Each corner: position, normal, vertex-map color.
+        let look = self.face_look(f, lit_base, wire, highlighted);
+        if let Some(net) = self.patches
+            && !net.blocks[f].is_empty()
+        {
+            self.face_patched(f, &look, net, edges);
+        } else if operandi_core::subdivision::is_smooth_polygon(mesh, f)
+            && let Some(surface) = self.smooth
+        {
+            self.face_smooth(f, &look, surface, fill, edges);
+        } else {
+            self.face_plain(f, &look, fill, edges);
+        }
+    }
+
+    /// What polygon `f`'s corners share (`FaceLook`).
+    fn face_look(
+        &self,
+        f: usize,
+        lit_base: Option<Color32>,
+        wire: Color32,
+        highlighted: bool,
+    ) -> FaceLook {
         // A surface whose colour reads images is drawn per pixel by a
         // material program; a procedural one takes its colour at each
         // corner (stage 5).
@@ -5490,184 +5630,212 @@ impl<'a> Source<'a> {
             Some(p) if p.coloured => p.slot.clone(),
             _ => lit_base.and_then(|_| self.pattern(f)),
         };
-        let coloured = program.as_ref().is_some_and(|p| p.coloured);
-        let program_id = program.as_ref().map_or(0, |p| p.id);
-        // The item's own point and normal (`frames` are in item space).
-        let to_local_normal = glam::DMat3::from_mat4(self.matrix).transpose();
-        let corner_colour =
-            |local: DVec3, world_normal: DVec3, uv: [f64; 2], base: Color32| match &pattern {
-                Some(e) => {
-                    let at = operandi_core::shader_eval::ShadingPoint {
-                        position: local.to_array(),
-                        uv,
-                        normal: (to_local_normal * world_normal).to_array(),
-                    };
-                    if coloured {
-                        // The program's pattern value, stored linearly.
-                        let v = e.eval_at(&at, &|_, _| [0.; 4]);
-                        let byte = |c: f64| (c.clamp(0., 1.) * 255.).round() as u8;
-                        Color32::from_rgb(byte(v[0]), byte(v[1]), byte(v[2]))
-                    } else {
-                        self.materials.pattern_colour(e, &at)
-                    }
-                }
-                None => base,
-            };
-        let push_triangle =
-            |fill: &mut Vec<WorldVertex>,
-             p: [(DVec3, DVec3, Color32, Color32, [f64; 2], Tint); 3]| {
-                let order = if flip { [0, 2, 1] } else { [0, 1, 2] };
-                for k in order {
-                    fill.push(WorldVertex {
-                        position: p[k].0.as_vec3().to_array(),
-                        normal: p[k].1.as_vec3().to_array(),
-                        color: p[k].3,
-                        map: p[k].2,
-                        uv: p[k].4.map(|c| c as f32),
-                        program: program_id,
-                        tint: p[k].5,
-                    });
-                }
-            };
-        // Selected polygons tint their vertex-map colors (Vertex Map style
-        // has no other fill to show the selection). A polygon whose fill is
-        // a highlight colour is marked for the shader (`marked`).
-        let selected = self.filled(f).0;
-        let highlight = self.highlighted(f);
-        let tint = |map: Color32| {
-            let map = match lit_base {
-                Some(base) if selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
-                _ => map,
-            };
-            marked(map, highlight)
+        FaceLook {
+            lit_base,
+            wire,
+            highlighted,
+            flip: self.matrix.determinant() < 0.,
+            coloured: program.as_ref().is_some_and(|p| p.coloured),
+            program_id: program.as_ref().map_or(0, |p| p.id),
+            program,
+            pattern,
+            // The item's own point and normal (`frames` are in item space).
+            to_local_normal: glam::DMat3::from_mat4(self.matrix).transpose(),
+            // Selected polygons tint their vertex-map colors (Vertex Map
+            // style has no other fill to show the selection). A polygon
+            // whose fill is a highlight colour is marked for the shader
+            // (`marked`).
+            selected: self.filled(f).0,
+            highlight: self.highlighted(f),
+        }
+    }
+
+    /// A corner's unlit colour: the polygon's pattern evaluated at the
+    /// corner (`local` in the item's own space), or `base` without one.
+    fn corner_colour(
+        &self,
+        look: &FaceLook,
+        local: DVec3,
+        world_normal: DVec3,
+        uv: [f64; 2],
+        base: Color32,
+    ) -> Color32 {
+        let Some(e) = &look.pattern else {
+            return base;
         };
-        if let Some(net) = self.patches
-            && !net.blocks[f].is_empty()
-        {
-            match lit_base {
-                // The look the patch shader reads: colours, flags and the
-                // material program drawing the polygon per pixel (images),
-                // with its corners' UVs. Provisional: a procedural pattern
-                // draws its base colour.
-                Some(base) => {
-                    let faceted = self.materials.flat(&mesh.faces[f].material);
-                    let shade = self.tint(f, None);
-                    self.patch_looks.borrow_mut().push((
-                        f,
-                        [
-                            u32::from_le_bytes(base.to_array()),
-                            u32::from_le_bytes(tint(self.average_map(f)).to_array()),
-                            if faceted { PATCH_FACETED } else { 0 },
-                            program_id,
-                            u32::from_le_bytes(shade.weight),
-                            u32::from_le_bytes(shade.distortion),
-                        ],
-                    ));
-                    // UVs whenever the material has a program, so selecting
-                    // and deselecting needs no new ones.
-                    if let Some(rows) = self
-                        .material_program(f)
-                        .and_then(|p| uv_rows(Some(&p), mesh, f))
-                    {
-                        let n = mesh.faces[f].vertices.len();
-                        let uv = (0..n).map(|c| rows.at(c).map(|x| x as f32)).collect();
-                        self.patch_uvs.borrow_mut().push((f, uv));
-                    } else if self.checker_map.is_some() {
-                        // The Checker reads the selected map (UVT-114).
-                        let n = mesh.faces[f].vertices.len();
-                        let uv = (0..n).map(|c| self.checker_uv(mesh, f, c)).collect();
-                        self.patch_uvs.borrow_mut().push((f, uv));
-                    }
-                }
-                // A highlight: the polygon's sides along the patches.
-                None => {
-                    let points = self.patch_sides(net, f);
-                    for [a, b] in points.as_chunks::<2>().0 {
-                        stroke(edges, *a, *b, highlighted, wire);
-                    }
-                }
+        let at = operandi_core::shader_eval::ShadingPoint {
+            position: local.to_array(),
+            uv,
+            normal: (look.to_local_normal * world_normal).to_array(),
+        };
+        if look.coloured {
+            // The program's pattern value, stored linearly.
+            let v = e.eval_at(&at, &|_, _| [0.; 4]);
+            let byte = |c: f64| (c.clamp(0., 1.) * 255.).round() as u8;
+            Color32::from_rgb(byte(v[0]), byte(v[1]), byte(v[2]))
+        } else {
+            self.materials.pattern_colour(e, &at)
+        }
+    }
+
+    /// A vertex-map colour as the polygon shows it: tinted towards the
+    /// fill where the polygon is selected, and marked where its fill is a
+    /// highlight colour.
+    fn face_map(&self, look: &FaceLook, map: Color32) -> Color32 {
+        let map = match look.lit_base {
+            Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
+            _ => map,
+        };
+        marked(map, look.highlight)
+    }
+
+    /// A polygon drawn as patches on the graphics card: the look the patch
+    /// shader reads, or (a highlight) its sides along the patches.
+    fn face_patched(
+        &self,
+        f: usize,
+        look: &FaceLook,
+        net: &operandi_core::subdivision::patches::PatchNet,
+        edges: &mut Vec<EdgeVertex>,
+    ) {
+        let mesh = &self.item.mesh;
+        // A highlight: the polygon's sides along the patches.
+        let Some(base) = look.lit_base else {
+            let points = self.patch_sides(net, f);
+            for [a, b] in points.as_chunks::<2>().0 {
+                stroke(edges, *a, *b, look.highlighted, look.wire);
             }
             return;
-        }
-        if operandi_core::subdivision::is_smooth_polygon(mesh, f)
-            && let Some(surface) = self.smooth
+        };
+        // The look the patch shader reads: colours, flags and the
+        // material program drawing the polygon per pixel (images),
+        // with its corners' UVs. Provisional: a procedural pattern
+        // draws its base colour.
+        let faceted = self.materials.flat(&mesh.faces[f].material);
+        let shade = self.tint(f, None);
+        self.patch_looks.borrow_mut().push((
+            f,
+            [
+                u32::from_le_bytes(base.to_array()),
+                u32::from_le_bytes(self.face_map(look, self.average_map(f)).to_array()),
+                if faceted { PATCH_FACETED } else { 0 },
+                look.program_id,
+                u32::from_le_bytes(shade.weight),
+                u32::from_le_bytes(shade.distortion),
+            ],
+        ));
+        // UVs whenever the material has a program, so selecting
+        // and deselecting needs no new ones.
+        if let Some(rows) = self
+            .material_program(f)
+            .and_then(|p| uv_rows(Some(&p), mesh, f))
         {
-            // Pieces show their cage polygon's average map color.
-            let map = tint(self.average_map(f));
-            // Pieces take their cage polygon's average weight (provisional).
-            let shade = self.tint(f, None);
-            // One buffer for every piece (a drag rewrites thousands).
-            let mut points: Vec<DVec3> = Vec::with_capacity(4);
-            for piece in surface.blocks[f].clone() {
-                let v = &surface.mesh.faces[piece].vertices;
-                let n = v.len();
-                points.clear();
-                points.extend(v.iter().map(|&i| {
-                    self.matrix
-                        .transform_point3(surface.mesh.vertices[i as usize])
-                }));
-                if let Some(base) = lit_base {
-                    let flat = self.piece_normal(piece);
-                    let faceted = self.materials.flat(&mesh.faces[f].material);
-                    let uvs = uv_rows(program.as_deref(), &surface.mesh, piece);
-                    let corner = |k: usize| {
-                        let n = if faceted {
-                            DVec3::ZERO
-                        } else {
-                            self.piece_point_normal(surface, v[k], flat)
-                        };
-                        let shading = if faceted { flat } else { n };
-                        let local = surface.mesh.vertices[v[k] as usize];
-                        let uv = uvs.as_ref().map_or([0.; 2], |u| u.at(k));
-                        // Without a program the vertex carries the selected
-                        // map's UVs for the Checker (UVT-114).
-                        let vertex_uv = match &uvs {
-                            Some(_) => uv,
-                            None => self.checker_uv(&surface.mesh, piece, k).map(f64::from),
-                        };
-                        (
-                            points[k],
-                            n,
-                            map,
-                            corner_colour(local, shading, uv, base),
-                            vertex_uv,
-                            shade,
-                        )
+            let n = mesh.faces[f].vertices.len();
+            let uv = (0..n).map(|c| rows.at(c).map(|x| x as f32)).collect();
+            self.patch_uvs.borrow_mut().push((f, uv));
+        } else if self.checker_map.is_some() {
+            // The Checker reads the selected map (UVT-114).
+            let n = mesh.faces[f].vertices.len();
+            let uv = (0..n).map(|c| self.checker_uv(mesh, f, c)).collect();
+            self.patch_uvs.borrow_mut().push((f, uv));
+        }
+    }
+
+    /// A smooth polygon drawn as its evaluated surface's pieces.
+    fn face_smooth(
+        &self,
+        f: usize,
+        look: &FaceLook,
+        surface: &crate::subdivision_view::Evaluated,
+        fill: &mut Vec<WorldVertex>,
+        edges: &mut Vec<EdgeVertex>,
+    ) {
+        let mesh = &self.item.mesh;
+        // Pieces show their cage polygon's average map color.
+        let map = self.face_map(look, self.average_map(f));
+        // Pieces take their cage polygon's average weight (provisional).
+        let shade = self.tint(f, None);
+        // One buffer for every piece (a drag rewrites thousands).
+        let mut points: Vec<DVec3> = Vec::with_capacity(4);
+        for piece in surface.blocks[f].clone() {
+            let v = &surface.mesh.faces[piece].vertices;
+            let n = v.len();
+            points.clear();
+            points.extend(v.iter().map(|&i| {
+                self.matrix
+                    .transform_point3(surface.mesh.vertices[i as usize])
+            }));
+            if let Some(base) = look.lit_base {
+                let flat = self.piece_normal(piece);
+                let faceted = self.materials.flat(&mesh.faces[f].material);
+                let uvs = uv_rows(look.program.as_deref(), &surface.mesh, piece);
+                let corner = |k: usize| -> FaceCorner {
+                    let n = if faceted {
+                        DVec3::ZERO
+                    } else {
+                        self.piece_point_normal(surface, v[k], flat)
                     };
-                    for i in 1..n.saturating_sub(1) {
-                        push_triangle(fill, [corner(0), corner(i), corner(i + 1)]);
-                    }
-                }
-                let always = Feature {
-                    always: true,
-                    ..Feature::default()
+                    let shading = if faceted { flat } else { n };
+                    let local = surface.mesh.vertices[v[k] as usize];
+                    let uv = uvs.as_ref().map_or([0.; 2], |u| u.at(k));
+                    // Without a program the vertex carries the selected
+                    // map's UVs for the Checker (UVT-114).
+                    let vertex_uv = match &uvs {
+                        Some(_) => uv,
+                        None => self.checker_uv(&surface.mesh, piece, k).map(f64::from),
+                    };
+                    (
+                        points[k],
+                        n,
+                        map,
+                        self.corner_colour(look, local, shading, uv, base),
+                        vertex_uv,
+                        shade,
+                    )
                 };
-                for i in (0..n).filter(|&i| surface.traced[piece][i]) {
-                    let width = if highlighted { 2. } else { 0. };
-                    stroke_uses(
-                        edges,
-                        points[i],
-                        points[(i + 1) % n],
-                        width,
-                        wire,
-                        1.,
-                        always,
-                    );
+                for i in 1..n.saturating_sub(1) {
+                    push_triangle(fill, look, [corner(0), corner(i), corner(i + 1)]);
                 }
             }
-            return;
+            let always = Feature {
+                always: true,
+                ..Feature::default()
+            };
+            for i in (0..n).filter(|&i| surface.traced[piece][i]) {
+                let width = if look.highlighted { 2. } else { 0. };
+                stroke_uses(
+                    edges,
+                    points[i],
+                    points[(i + 1) % n],
+                    width,
+                    look.wire,
+                    1.,
+                    always,
+                );
+            }
         }
+    }
+
+    /// A plain polygon: its own triangles and sides.
+    fn face_plain(
+        &self,
+        f: usize,
+        look: &FaceLook,
+        fill: &mut Vec<WorldVertex>,
+        edges: &mut Vec<EdgeVertex>,
+    ) {
+        let mesh = &self.item.mesh;
         let points: Vec<DVec3> = mesh.faces[f]
             .vertices
             .iter()
             .map(|&v| self.world(v))
             .collect();
-        if let Some(base) = lit_base {
+        if let Some(base) = look.lit_base {
             let flat = self.face_normal(f);
             let vertices = &mesh.faces[f].vertices;
             let uvs = mesh.faces[f].uv.as_ref();
-            let program_uvs = uv_rows(program.as_deref(), mesh, f);
-            let corner = |c: usize| {
+            let program_uvs = uv_rows(look.program.as_deref(), mesh, f);
+            let corner = |c: usize| -> FaceCorner {
                 let n = self.corner_normal(f, vertices[c], flat);
                 let shading = if n == DVec3::ZERO { flat } else { n };
                 let uv = match &program_uvs {
@@ -5680,27 +5848,35 @@ impl<'a> Source<'a> {
                     Some(_) => uv,
                     None => self.checker_uv(mesh, f, c).map(f64::from),
                 };
+                let local = mesh.vertices[vertices[c] as usize];
                 (
                     points[c],
                     n,
-                    tint(self.map.color(mesh, f, c)),
-                    corner_colour(mesh.vertices[vertices[c] as usize], shading, uv, base),
+                    self.face_map(look, self.map.color(mesh, f, c)),
+                    self.corner_colour(look, local, shading, uv, base),
                     vertex_uv,
                     self.tint(f, Some(vertices[c])),
                 )
             };
             for t in corners(mesh, f) {
-                push_triangle(fill, t.map(corner));
+                push_triangle(fill, look, t.map(corner));
             }
         }
+        self.face_sides(f, look, &points, edges);
+    }
+
+    /// A plain polygon's sides, each stroked once for the two polygons
+    /// that share it where they stroke it alike (`shared_side`).
+    fn face_sides(&self, f: usize, look: &FaceLook, points: &[DVec3], edges: &mut Vec<EdgeVertex>) {
+        let mesh = &self.item.mesh;
         let n = points.len();
         for i in 0..n {
-            let uses = match self.shared_side(f, i, highlighted) {
+            let uses = match self.shared_side(f, i, look.highlighted) {
                 SideStroke::Alone => 1.,
                 SideStroke::Here => 2.,
                 SideStroke::There => continue,
             };
-            let width = if highlighted { 2. } else { 0. };
+            let width = if look.highlighted { 2. } else { 0. };
             let across = self
                 .mates
                 .of(f, i)
@@ -5715,7 +5891,7 @@ impl<'a> Source<'a> {
                 points[i],
                 points[(i + 1) % n],
                 width,
-                wire,
+                look.wire,
                 uses,
                 feature,
             );
@@ -5941,6 +6117,16 @@ impl<'a> Source<'a> {
         }
         (out, ranges)
     }
+}
+
+/// Whether every polygon of `item`'s mesh is hidden (Hide Selected on a
+/// whole mesh), so no view has anything of its surface to draw. The hidden
+/// set holds each polygon once (element_state.rs), so its length says so;
+/// polygons hidden through their points or edges alone don't count, and
+/// such an item is built as before.
+pub fn hidden_whole(item: &Item) -> bool {
+    let polygons = item.mesh.polygon_count();
+    polygons > 0 && item.elements.hidden.faces.len() == polygons
 }
 
 /// The polygons whose selection coloring differs between two selection

@@ -23,7 +23,7 @@ fn tab(shift: bool) -> Event {
 fn bevel(ctx: &Context) -> (Operandi, Vec<String>) {
     theme::install(ctx);
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),

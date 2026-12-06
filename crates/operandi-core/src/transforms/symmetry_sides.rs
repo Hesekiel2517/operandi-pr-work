@@ -209,7 +209,7 @@ pub fn primary_side_scene(scene: &crate::Scene, symmetry: Symmetry) -> Option<cr
     }
     let mut out = scene.clone();
     out.selection.mode = crate::Mode::Vertex;
-    out.selection.vertices = split.primary;
+    out.selection.vertices = split.primary.into();
     out.selection.edges.clear();
     out.selection.faces.clear();
     Some(out)
@@ -315,17 +315,17 @@ pub fn two_pass(
         pass(scene, false)?;
         return Ok(false);
     }
-    scene.selection.vertices = points.primary;
-    scene.selection.edges = edges_primary;
-    scene.selection.faces = faces.primary;
+    scene.selection.vertices = points.primary.into();
+    scene.selection.edges = edges_primary.into();
+    scene.selection.faces = faces.primary.into();
     pass(scene, false)?;
     let mesh = &scene.active().ok_or("Select a mesh")?.mesh;
     let s = &scene.selection;
     let done = Picked::of(mesh, &s.vertices, &s.edges, &s.faces);
     let (vertices, edges, faces) = later.place(mesh);
-    scene.selection.vertices = vertices;
-    scene.selection.edges = edges;
-    scene.selection.faces = faces;
+    scene.selection.vertices = vertices.into();
+    scene.selection.edges = edges.into();
+    scene.selection.faces = faces.into();
     pass(scene, true)?;
     let mesh = &scene.active().ok_or("Select a mesh")?.mesh;
     let (vertices, edges, faces) = done.place(mesh);
@@ -339,8 +339,8 @@ pub fn two_pass(
         }
         out
     };
-    s.vertices = join(vertices, &s.vertices);
-    s.faces = join(faces, &s.faces);
+    s.vertices = join(vertices, &s.vertices).into();
+    s.faces = join(faces, &s.faces).into();
     let mut all = edges;
     for &(a, b) in &s.edges {
         if !all
@@ -350,7 +350,7 @@ pub fn two_pass(
             all.push((a, b));
         }
     }
-    s.edges = all;
+    s.edges = all.into();
     Ok(true)
 }
 

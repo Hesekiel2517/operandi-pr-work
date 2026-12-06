@@ -694,7 +694,7 @@ fn convert_to_instancer_keeps_every_copy_in_place() {
     let expect_a = world_points(&e, a);
     let expect_b = world_points(&e, b);
     e.scene.select_item(Some(proto));
-    e.scene.selection.also = vec![a, b, m, other];
+    e.scene.selection.also = vec![a, b, m, other].into();
     e.history.undo.clear();
     e.dispatch(Command::ConvertToReplicator).unwrap();
     assert!(e.scene.item(a).is_none() && e.scene.item(b).is_none());
@@ -725,7 +725,7 @@ fn convert_to_instancer_with_no_copies_is_refused() {
         Transform::default(),
     );
     e.scene.select_item(Some(proto));
-    e.scene.selection.also = vec![other];
+    e.scene.selection.also = vec![other].into();
     let err = e.dispatch(Command::ConvertToReplicator).unwrap_err();
     assert!(err.contains("other: a different shape"), "{err}");
 }

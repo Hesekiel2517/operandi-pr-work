@@ -347,7 +347,7 @@ fn last_selected_pieces_cut_the_rest() {
     e.scene.active_mut().unwrap().mesh = m.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![7];
+    e.scene.selection.faces = vec![7].into();
     e.dispatch(Command::Boolean(BooleanOptions {
         op: BooleanOp::Subtract,
         drive: DriveMesh::LastSelected,

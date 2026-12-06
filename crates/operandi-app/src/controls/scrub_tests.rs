@@ -81,7 +81,7 @@ fn move_offset_scrubs_live_and_each_drag_undoes_alone() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let before_y = top_y(&a);
     let history = a.editor.history.undo.len();
@@ -131,7 +131,7 @@ fn a_click_on_the_handle_changes_nothing() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let before = a.editor.scene.clone();
     let history = a.editor.history.undo.len();
@@ -147,7 +147,7 @@ fn shift_and_option_change_the_step() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let at = start_scrub(&mut a, &ctx, "delta0");
     move_to(&mut a, &ctx, at + vec2(3., 0.), Modifiers::SHIFT);
@@ -163,7 +163,7 @@ fn shift_and_option_change_the_step() {
 fn escape_puts_the_value_back() {
     let ctx = Context::default();
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),
@@ -199,7 +199,7 @@ fn escape_puts_the_value_back() {
 fn counts_step_whole_numbers_and_stop_at_the_limit() {
     let ctx = Context::default();
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),
