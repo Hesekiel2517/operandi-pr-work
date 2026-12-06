@@ -2763,6 +2763,36 @@ pub struct Resident {
     /// and placement they were built for; `drawn_at` takes one instead of
     /// building when both still match.
     prebuilt: operandi_core::fxhash::FxHashMap<u64, (Key, DMat4, ItemGeometry)>,
+    /// A giant mesh being built behind the frames (`built_behind`).
+    behind: crate::graphics::build_behind::Behind<BuiltBehind>,
+    /// Whether this frame may leave a giant mesh to be built behind it
+    /// (`set_behind`): not one that must show everything at once.
+    behind_on: bool,
+}
+
+/// Polygons from which a mesh is built behind the frames instead of in
+/// one: about a tenth of a second's build on eight cores, past which a
+/// frame that builds it is felt as a hitch, and a 20-million-triangle
+/// mesh's as 3.6 s of nothing (build_behind.rs).
+pub const BEHIND_POLYGONS: usize = 500_000;
+
+/// What a build behind the frames hands back: the geometry, and what it
+/// was built for.
+struct BuiltBehind {
+    key: Key,
+    matrix: DMat4,
+    edited: bool,
+    geometry: ItemGeometry,
+}
+
+thread_local! {
+    /// Tests: the size from which meshes are built behind the frames
+    /// (`BEHIND_POLYGONS` otherwise).
+    static BEHIND_FROM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+pub fn set_behind_from(polygons: Option<usize>) {
+    BEHIND_FROM.with(|c| c.set(polygons));
 }
 
 /// Polygons a frame builds ahead on every core, at most (`prebuild`):
@@ -3220,13 +3250,16 @@ impl Resident {
             live,
             &|_| false,
         )
+        .expect("a frame that builds everything in it")
     }
 
     /// `item_placed`, with the item's Subdivision polygons drawn as
     /// `patches` (their CPU surface `smooth` is then `None`). `on_card`
     /// says whether the graphics card holds shared lists of a generation
     /// (gpu.rs `holds_shared`): lists given back (`release`) can be drawn
-    /// by one more item only while it does.
+    /// by one more item only while it does. `None`: the item is being
+    /// built behind the frames and has nothing to show yet
+    /// (`built_behind`).
     // One argument per input the geometry depends on, as `build` takes them.
     #[allow(clippy::too_many_arguments)]
     pub fn item_patched(
@@ -3239,7 +3272,7 @@ impl Resident {
         smoothing: &SmoothingSettings,
         live: bool,
         on_card: &dyn Fn(u64) -> bool,
-    ) -> Drawn {
+    ) -> Option<Drawn> {
         let key = self.key(
             item,
             selection,
@@ -3261,7 +3294,7 @@ impl Resident {
         let origin = DMat4::IDENTITY;
         let own = self.items.get(&item.id).is_some_and(|e| e.own);
         if !own && let Some(drawn) = self.reused(item, &key, origin, false) {
-            return placed(drawn, matrix);
+            return Some(placed(drawn, matrix));
         }
         // The item being edited keeps the copy an edit gave it: taking the
         // others' lists again between drags would copy them at each one.
@@ -3269,14 +3302,12 @@ impl Resident {
             key
         } else {
             match self.adopted(item, key, on_card) {
-                ControlFlow::Break(drawn) => return placed(drawn, matrix),
+                ControlFlow::Break(drawn) => return Some(placed(drawn, matrix)),
                 ControlFlow::Continue(key) => key,
             }
         };
-        placed(
-            self.drawn_at(item, origin, key, &inputs, false, true),
-            matrix,
-        )
+        self.drawn_at(item, origin, key, &inputs, false, true)
+            .map(|drawn| placed(drawn, matrix))
     }
 
     /// What `item`'s geometry depends on (`Key`).
@@ -3401,6 +3432,117 @@ impl Resident {
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
         self.active.clear();
         self.active.extend(active);
+        // A mesh no longer shown isn't waited for.
+        let shown = &self.shown;
+        self.behind.keep(|id| shown.contains_key(&id));
+    }
+
+    /// Whether the frames from here on may leave a giant mesh to be built
+    /// behind them, showing it as it was (or not at all) meanwhile. Off
+    /// for a frame that must show everything it draws: a picture capture,
+    /// a test.
+    pub fn set_behind(&mut self, on: bool) {
+        self.behind_on = on;
+    }
+
+    /// Whether a mesh is being built behind the frames: another frame
+    /// should follow to take it.
+    pub fn building_behind(&self) -> bool {
+        self.behind.busy()
+    }
+
+    /// Whether `item` is built behind the frames when it has to be built:
+    /// a giant one (`BEHIND_POLYGONS`) drawn from its own polygons (a
+    /// subdivision surface is borrowed from the frame that evaluated it).
+    fn builds_behind(&self, item: &Item, inputs: &BuildInputs) -> bool {
+        let from = BEHIND_FROM
+            .with(std::cell::Cell::get)
+            .unwrap_or(BEHIND_POLYGONS);
+        self.behind_on
+            && polygons(item) >= from
+            && inputs.smooth.is_none()
+            && inputs.patches.is_none()
+            && !reference_drawing()
+    }
+
+    /// `item`'s geometry for `key`, built behind the frames
+    /// (build_behind.rs). Breaks with what to draw this frame: the build
+    /// when it is done; until then the geometry the item had (through its
+    /// matrix), or nothing when it had none. A build is kept even when
+    /// the item has changed since it started: the change is then an edit
+    /// of it (patched), or it is built again with that build to show
+    /// meanwhile. Continues with the key when nothing can be built behind
+    /// (the frame builds it).
+    // One argument per input `drawn_at` has at this point.
+    #[allow(clippy::too_many_arguments)]
+    fn built_behind(
+        &mut self,
+        item: &Item,
+        matrix: DMat4,
+        key: Key,
+        inputs: &BuildInputs,
+        live: bool,
+        pooled: bool,
+        ways: (bool, bool),
+    ) -> ControlFlow<Option<Drawn>, Key> {
+        use crate::graphics::build_behind::Poll;
+        let (edited, patchable) = ways;
+        match self.behind.poll(item.id) {
+            Poll::Done(built) if built.matrix.to_cols_array() == matrix.to_cols_array() => {
+                let mut geometry = built.geometry;
+                geometry.shared = pooled;
+                let same = built.key == key;
+                let drawn =
+                    self.keep_built(item.id, built.key, matrix, Arc::new(geometry), built.edited);
+                if same {
+                    return ControlFlow::Break(Some(drawn));
+                }
+                return ControlFlow::Break(self.drawn_at(item, matrix, key, inputs, live, pooled));
+            }
+            Poll::Building => return ControlFlow::Break(self.meanwhile(item.id, matrix)),
+            Poll::Lost => return ControlFlow::Continue(key),
+            // (Built for another place: built again.)
+            Poll::Done(_) | Poll::None => {}
+        }
+        let state = DrawState::here();
+        let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
+        let index = !patchable && indexes_fills();
+        let (owned, built_for) = (item.clone(), key.clone());
+        let started = self.behind.start(item.id, move || {
+            state.apply();
+            let geometry = build(
+                &owned,
+                matrix,
+                &built_for.selected,
+                None,
+                None,
+                &built_for.smoothing,
+                &built_for.materials,
+                strokes,
+                index,
+            );
+            BuiltBehind {
+                key: built_for,
+                matrix,
+                edited,
+                geometry,
+            }
+        });
+        // (Another mesh's build is running: this one's turn comes.)
+        if started || self.behind.busy() {
+            ControlFlow::Break(self.meanwhile(item.id, matrix))
+        } else {
+            ControlFlow::Continue(key)
+        }
+    }
+
+    /// What item `id` shows while its geometry is built behind the
+    /// frames: the geometry it had, through the matrix that brings it to
+    /// `matrix`.
+    fn meanwhile(&self, id: u64, matrix: DMat4) -> Option<Drawn> {
+        let entry = self.items.get(&id)?;
+        let d = delta(matrix, entry.matrix, true)?;
+        Some((entry.geometry.clone(), entry.generation, None, d))
     }
 
     /// `item`'s geometry built at `matrix`: what is cached, an edit
@@ -3415,9 +3557,9 @@ impl Resident {
         inputs: &BuildInputs,
         live: bool,
         pooled: bool,
-    ) -> Drawn {
+    ) -> Option<Drawn> {
         if let Some(drawn) = self.reused(item, &key, matrix, live) {
-            return drawn;
+            return Some(drawn);
         }
         // An edit: the item's mesh and/or polygon selection changed,
         // nothing else. Its lists are then kept for the next edit to patch
@@ -3426,7 +3568,7 @@ impl Resident {
         let edited = self.is_edit(item.id, &key, matrix);
         let key = if edited {
             match self.patched_edit(item, matrix, key, inputs) {
-                ControlFlow::Break(drawn) => return drawn,
+                ControlFlow::Break(drawn) => return Some(drawn),
                 ControlFlow::Continue(key) => key,
             }
         } else {
@@ -3449,8 +3591,19 @@ impl Resident {
             && !big
         {
             geometry.shared = pooled;
-            return self.keep_built(item.id, key, matrix, Arc::new(geometry), edited);
+            return Some(self.keep_built(item.id, key, matrix, Arc::new(geometry), edited));
         }
+        // A giant mesh: built behind the frames, which show it as it was
+        // (or not yet) until it is there.
+        let key = if self.builds_behind(item, inputs) {
+            let ways = (edited, patchable);
+            match self.built_behind(item, matrix, key, inputs, live, pooled, ways) {
+                ControlFlow::Break(drawn) => return drawn,
+                ControlFlow::Continue(key) => key,
+            }
+        } else {
+            key
+        };
         let mut geometry = build(
             item,
             matrix,
@@ -3463,7 +3616,7 @@ impl Resident {
             !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
-        self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
+        Some(self.keep_built(item.id, key, matrix, Arc::new(geometry), edited))
     }
 
     /// Another item's shared lists for the mesh and look `item` shows,

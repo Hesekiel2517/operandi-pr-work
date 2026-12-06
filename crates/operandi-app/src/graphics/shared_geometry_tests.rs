@@ -360,10 +360,11 @@ fn lists_given_back_are_drawn_by_a_new_instance_only_from_the_card() {
     };
     // The card holds them: the instance draws them, nothing is built.
     let (mut resident, generation) = given_back();
-    let (g, same, patch, _) =
-        resident.item_patched(&instance, aside(), None, None, None, &s, false, &|held| {
+    let (g, same, patch, _) = resident
+        .item_patched(&instance, aside(), None, None, None, &s, false, &|held| {
             held == generation
-        });
+        })
+        .unwrap();
     assert!(g.released && same == generation && patch.is_none());
     assert_eq!((resident.builds(), resident.sharing()), (1, (1, 0)));
     // It doesn't: built, as an item whose own lists the card lost is.
@@ -1349,6 +1350,153 @@ fn an_edit_of_a_big_mesh_makes_the_picture_of_a_fresh_build() {
         differing(&edited, &fresh) < 50,
         "{} pixels differ from a fresh build's",
         differing(&edited, &fresh)
+    );
+}
+
+/// Frames of `resident` showing `item`, being edited, until one has
+/// geometry to draw and no build is running behind them.
+fn frames_until_built(resident: &mut Resident, item: &Item) -> crate::gpu_scene::Drawn {
+    let s = SmoothingSettings::default();
+    for _ in 0..20_000 {
+        begin(resident, &[item], item.id, &[item.id]);
+        let drawn =
+            resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+                false
+            });
+        if let Some(drawn) = drawn.filter(|_| !resident.building_behind()) {
+            return drawn;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the build behind the frames never arrived");
+}
+
+/// A giant mesh is built behind the frames (build_behind.rs; any big
+/// mesh here): the frame that first meets it has nothing to draw and
+/// goes on, a later one takes the build, which is the one a frame would
+/// have made. A change that can't be patched shows the mesh as it was
+/// until its new build is there.
+#[test]
+fn a_giant_mesh_is_built_behind_the_frames() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let in_frame = |item: &Item| {
+        let mut resident = Resident::default();
+        begin(&mut resident, &[item], item.id, &[item.id]);
+        resident
+            .item_placed(item, DMat4::IDENTITY, None, None, &s, false)
+            .0
+    };
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let first = resident.item_patched(
+        &source,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(first.is_none() && resident.building_behind());
+    let (built, generation, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 1);
+    let fresh = in_frame(&source);
+    assert!(built.fill == fresh.fill && built.strokes == fresh.strokes);
+    // A polygon fewer: no patch can follow that. The frame shows what it
+    // had, then the new build.
+    let mut fewer = (*source.mesh).clone();
+    fewer.faces.pop();
+    let fewer = showing(&source, &fewer.into());
+    begin(&mut resident, &[&fewer], fewer.id, &[fewer.id]);
+    let (old, same, patch, _) = resident
+        .item_patched(
+            &fewer,
+            DMat4::IDENTITY,
+            None,
+            None,
+            None,
+            &s,
+            false,
+            &|_| false,
+        )
+        .expect("what it had, meanwhile");
+    assert!(Arc::ptr_eq(&old, &built) && same == generation && patch.is_none());
+    assert!(resident.building_behind());
+    let (rebuilt, ..) = frames_until_built(&mut resident, &fewer);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!(resident.builds(), 2);
+    assert!(rebuilt.fill == in_frame(&fewer).fill);
+}
+
+/// An edit made while a giant mesh is still being built behind the
+/// frames isn't lost and doesn't start over: the build is taken as it
+/// was started, and the edit patched into it.
+#[test]
+fn an_edit_during_a_build_behind_the_frames_is_patched_into_it() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let first = resident.item_patched(
+        &source,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(first.is_none());
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, ..) = frames_until_built(&mut resident, &moved);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!((resident.builds(), resident.patches()), (1, 1));
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+}
+
+/// In a view: the first frames show the giant mesh as a box and stay
+/// short; once the build is there, the picture is the one a view that
+/// builds everything in its first frame makes.
+#[test]
+fn a_view_shows_a_giant_mesh_once_it_is_built_behind_the_frames() {
+    let Some((mut whole, whole_ctx, ..)) = app(0) else {
+        println!("no graphics device");
+        return;
+    };
+    let in_frame = picture(&mut whole, &whole_ctx);
+    let (mut a, ctx, ..) = app(0).unwrap();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    // (As the app's views: they may leave items to later frames.)
+    a.gpu_memory.fill.time = Some(std::time::Duration::from_secs(1));
+    let boxed = picture(&mut a, &ctx);
+    assert_eq!(a.rebuild_totals().gpu_meshes, 0, "the first frame built it");
+    assert!(
+        differing(&boxed, &in_frame) > 2_000,
+        "the mesh was drawn at once"
+    );
+    let mut built = boxed;
+    for _ in 0..20_000 {
+        built = picture(&mut a, &ctx);
+        if a.rebuild_totals().gpu_meshes == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    crate::gpu_scene::set_behind_from(None);
+    assert!(
+        differing(&built, &in_frame) < 50,
+        "{} pixels differ from a view that built it in a frame",
+        differing(&built, &in_frame)
     );
 }
 
