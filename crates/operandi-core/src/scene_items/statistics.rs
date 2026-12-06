@@ -1522,7 +1522,7 @@ pub fn map_points(mesh: &Mesh, kind: MapKind, name: &str) -> BTreeSet<u32> {
         MapKind::Normal => {
             if let Some(m) = a.corner_normals.get(name) {
                 corners(&mut out, &|f, c| {
-                    m.get(f).and_then(|x| x.get(c)).is_some_and(Option::is_some)
+                    m.get(f).and_then(|x| x.get(c)).is_some_and(|n| n.is_some())
                 });
             }
         }

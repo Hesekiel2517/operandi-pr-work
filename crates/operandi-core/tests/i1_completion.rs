@@ -330,7 +330,9 @@ fn c05_valid_unsupported_authored_payload_matrix_is_atomic() {
             "normal" => {
                 let mut a = vec![vec![None; 4]; 6];
                 a[0][0] = Some(DVec3::Z);
-                m.attributes.corner_normals.insert("N".into(), a);
+                m.attributes
+                    .corner_normals
+                    .insert("N".into(), operandi_core::normal_rows_from_options(a));
                 m.attributes.normal_map_order = vec!["N".into()];
             }
             "morph" => {

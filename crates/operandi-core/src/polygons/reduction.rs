@@ -410,16 +410,17 @@ fn refuse<T>(what: &str) -> Result<T> {
     ))
 }
 
-fn all_absent<T>(rows: &[Vec<Option<T>>]) -> bool {
-    rows.iter().flatten().all(Option::is_none)
+fn all_absent<R: crate::CornerRow<Corner: Default + PartialEq>>(rows: &[R]) -> bool {
+    let absent = R::Corner::default();
+    rows.iter().all(|row| row.iter().all(|c| *c == absent))
 }
 
-fn absent_maps<T: Clone>(
-    maps: &BTreeMap<String, Vec<Vec<Option<T>>>>,
+fn absent_maps<R: crate::CornerRow<Corner: Default>>(
+    maps: &BTreeMap<String, Vec<R>>,
     count: usize,
-) -> BTreeMap<String, Vec<Vec<Option<T>>>> {
+) -> BTreeMap<String, Vec<R>> {
     maps.keys()
-        .map(|name| (name.clone(), vec![vec![None; 3]; count]))
+        .map(|name| (name.clone(), vec![R::absent(3); count]))
         .collect()
 }
 

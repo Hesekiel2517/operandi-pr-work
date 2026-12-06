@@ -159,7 +159,7 @@ pub(crate) fn general_reduction_count(mesh: &Mesh, selected: &[u32]) -> Result<u
             || at
                 .corner_normals
                 .values()
-                .any(|m| m[fi].iter().any(Option::is_some))
+                .any(|m| m[fi].iter().any(|n| n.is_some()))
             || at
                 .typed_maps
                 .values()
@@ -424,18 +424,18 @@ pub(crate) fn reduce_general(
 
 /// A corner map's rows for `build`'s output polygons: its owner's row, or
 /// an unassigned one for a polygon of the reduced set.
-fn rows_for<T: Clone>(
-    rows: &[Vec<Option<T>>],
+fn rows_for<R: crate::CornerRow<Corner: Default>>(
+    rows: &[R],
     faces: &[Face],
     owners: &[usize],
     set: &BTreeSet<usize>,
-) -> Vec<Vec<Option<T>>> {
+) -> Vec<R> {
     faces
         .iter()
         .zip(owners)
         .map(|(f, &o)| {
             if set.contains(&o) {
-                vec![None; f.vertices.len()]
+                R::absent(f.vertices.len())
             } else {
                 rows[o].clone()
             }

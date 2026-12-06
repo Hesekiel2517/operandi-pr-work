@@ -3582,7 +3582,7 @@ fn carry_corner_normals(rebuilt: Rebuilt, out: &mut Mesh) {
             .map(|(fi, &n)| match (source.get(fi), from_corner.get(&fi)) {
                 (Some(old), Some(from)) => from.iter().map(|&c| old[c]).collect(),
                 (Some(old), None) => old.clone(),
-                (None, _) => vec![None; n],
+                (None, _) => crate::NormalRow::absent(n),
             })
             .collect();
     }

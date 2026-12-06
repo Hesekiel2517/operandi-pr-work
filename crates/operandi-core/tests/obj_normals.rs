@@ -40,7 +40,7 @@ const LEANING: &str = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 2 0 0\n\
     f 1/1/1 2/2/2 3/3/3 4/4/4\nf 2//2 5 3//3\nf 2 5 3\n";
 
 fn corners(mesh: &Mesh, f: usize) -> Vec<Option<DVec3>> {
-    mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP][f].clone()
+    mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP][f].to_options()
 }
 
 fn close(a: DVec3, b: DVec3) -> bool {

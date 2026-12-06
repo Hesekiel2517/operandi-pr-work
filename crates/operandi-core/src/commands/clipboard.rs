@@ -55,7 +55,7 @@ pub(crate) struct KeptFace {
 }
 
 /// Per-corner rows of a [`subset`]: each kept polygon's kept corners.
-fn corners<T: Clone>(rows: &[Vec<T>], faces: &[KeptFace]) -> Vec<Vec<T>> {
+fn corners<R: crate::CornerRow>(rows: &[R], faces: &[KeptFace]) -> Vec<R> {
     faces
         .iter()
         .map(|f| {

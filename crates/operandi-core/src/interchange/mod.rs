@@ -1163,7 +1163,9 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if normals.iter().flatten().any(Option::is_some) {
         let name = IMPORTED_NORMAL_MAP.to_owned();
         mesh.attributes.normal_map_order = vec![name.clone()];
-        mesh.attributes.corner_normals.insert(name, normals);
+        mesh.attributes
+            .corner_normals
+            .insert(name, crate::normal_rows_from_options(normals));
     }
     finish_mesh(&mut mesh, &raw.name, notes)?;
     Ok(Some(mesh))
