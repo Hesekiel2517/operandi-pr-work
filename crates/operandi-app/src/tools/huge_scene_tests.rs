@@ -16,6 +16,12 @@
 //!   `mac`); without it the numbers are printed and nothing is checked.
 //! - `OPERANDI_HUGE_RESULTS=<file>`: also append each action's line there.
 //!
+//! `first_picture` is the whole fill; `picture_in_view` is the seconds
+//! until no item inside the view still waits. Scene b is then imported
+//! again (`import_again`) and filled with an Alt-drag orbit held through
+//! every frame (`fill_orbiting`, `fill_orbiting_in_view`): its longest
+//! frame is what a user feels turning the view while it loads.
+//!
 //! Each action prints one `HUGE` line: seconds; the longest single frame
 //! (`stall_ms`); frame times, typical (median) and the worst 5% (`p95`);
 //! the highest process memory during it (`peak_mb`: commit on Windows,
@@ -155,16 +161,47 @@ impl Run {
 
     /// Frames until every item is drawn (items fill in over frames, the
     /// rest waiting as boxes: gpu_memory.rs `Fill`), as the app shows the
-    /// first picture.
-    fn until_filled(&self, a: &mut Operandi) -> Vec<f64> {
+    /// first picture; with `orbit`, an Alt-drag orbit held through every
+    /// frame, as a user turning the view while it loads. Also returns the
+    /// seconds until no item inside the view still waits (the on-screen
+    /// picture complete), which can come before the whole fill.
+    fn until_filled(&self, a: &mut Operandi, orbit: bool) -> (Vec<f64>, Option<f64>) {
         a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+        let bounds = item_bounds(a);
+        let c = a.viewport_rect.center();
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::ALT,
+        };
         let t = Instant::now();
-        let mut frames = vec![self.frame(a, vec![])];
-        while a.gpu_memory.fill.waiting > 0 && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
-            frames.push(self.frame(a, vec![]));
+        let mut frames = Vec::new();
+        let mut in_view = None;
+        let mut k = 0.;
+        loop {
+            let events = match (orbit, frames.is_empty()) {
+                (false, _) => vec![],
+                (true, true) => vec![Event::PointerMoved(c), press(c, true)],
+                // Back and forth, so the drag stays inside the view.
+                (true, false) => {
+                    k += 1.;
+                    vec![Event::PointerMoved(c + vec2(40. * (k * 0.2f32).sin(), 0.))]
+                }
+            };
+            frames.push(self.frame(a, events));
+            if in_view.is_none() && waiting_in_view(a, &bounds) == 0 {
+                in_view = Some(t.elapsed().as_secs_f64());
+            }
+            if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs_f64() > ACTION_MOST_SECS {
+                break;
+            }
+        }
+        if orbit {
+            self.frame(a, vec![press(c, false)]);
         }
         a.gpu_memory.fill.time = None;
-        frames
+        (frames, in_view)
     }
 
     /// `frames` frames of `step`, stopping early past [`ACTION_MOST_SECS`].
@@ -191,6 +228,52 @@ impl Run {
         a.execute(line);
         vec![self.frame(a, vec![])]
     }
+}
+
+/// Each mesh item's world box corners (points' box through its placement),
+/// read once before a fill.
+fn item_bounds(a: &Operandi) -> std::collections::HashMap<u64, [DVec3; 8]> {
+    let scene = &a.editor.scene;
+    let mut out = std::collections::HashMap::new();
+    for item in &scene.items {
+        let points = item.mesh.points();
+        if points.is_empty() {
+            continue;
+        }
+        let (lo, hi) = points.iter().fold(
+            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+            |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+        );
+        let m = scene.world_matrix(item.id).unwrap_or_default();
+        let corner = |k: usize| {
+            m.transform_point3(DVec3::new(
+                if k & 1 == 0 { lo.x } else { hi.x },
+                if k & 2 == 0 { lo.y } else { hi.y },
+                if k & 4 == 0 { lo.z } else { hi.z },
+            ))
+        };
+        out.insert(item.id, std::array::from_fn(corner));
+    }
+    out
+}
+
+/// Items not yet drawn (still boxes) whose box reaches into the view.
+fn waiting_in_view(a: &Operandi, bounds: &std::collections::HashMap<u64, [DVec3; 8]>) -> usize {
+    let r = a.viewport_rect;
+    a.item_triangles()
+        .iter()
+        .filter(|(id, _, built)| !built || a.gpu_memory.stand_ins.contains(id))
+        .filter(|(id, _, _)| {
+            bounds.get(id).is_some_and(|corners| {
+                let seen: Vec<Pos2> = corners
+                    .iter()
+                    .filter_map(|&c| a.camera.project(c, r).map(|(p, _)| p))
+                    .collect();
+                // Behind the eye in part: count it (it may cover the view).
+                seen.len() < 8 || r.intersects(Rect::from_points(&seen))
+            })
+        })
+        .count()
 }
 
 /// The item with the most polygons (the one a user edits in scene a).
@@ -281,7 +364,19 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     });
     let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
     a.fit_view_to(lo, hi);
-    run.measure(a, "first_picture", |run, a| (run.until_filled(a), 0));
+    let mut in_view = None;
+    run.measure(a, "first_picture", |run, a| {
+        let (frames, seen) = run.until_filled(a, false);
+        in_view = seen;
+        (frames, 0)
+    });
+    if let Some(seconds) = in_view {
+        let m = Measured {
+            seconds,
+            ..Default::default()
+        };
+        run.report("picture_in_view", m);
+    }
     run.measure(a, "orbit", |run, a| {
         let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
             a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
@@ -316,6 +411,33 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "save", |_, a| {
         (Vec::new(), save_bytes(&a.editor.scene, scratch))
     });
+    if run.shape == Shape::ManyParts {
+        fill_while_orbiting(run, a, path);
+    }
+}
+
+/// Scene b again, this time orbiting with the pointer held through the
+/// whole fill: the longest frame is what a user feels while it loads.
+fn fill_while_orbiting(run: &mut Run, a: &mut Operandi, path: &std::path::Path) {
+    run.measure(a, "import_again", |_, a| {
+        a.import_interchange(path.to_path_buf());
+        (Vec::new(), 0)
+    });
+    let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
+    a.fit_view_to(lo, hi);
+    let mut in_view = None;
+    run.measure(a, "fill_orbiting", |run, a| {
+        let (frames, seen) = run.until_filled(a, true);
+        in_view = seen;
+        (frames, 0)
+    });
+    if let Some(seconds) = in_view {
+        let m = Measured {
+            seconds,
+            ..Default::default()
+        };
+        run.report("fill_orbiting_in_view", m);
+    }
 }
 
 /// One line of the limits file: `<machine> <scene> <action> <metric> <limit>`.
@@ -471,9 +593,13 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 15] = [
+    const ACTIONS: [&str; 19] = [
         "import",
         "first_picture",
+        "picture_in_view",
+        "import_again",
+        "fill_orbiting",
+        "fill_orbiting_in_view",
         "orbit",
         "select_polygon",
         "select_all",

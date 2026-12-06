@@ -25,7 +25,11 @@ reused. The OBJ files also serve the same timing in other applications.
 screen: import, first picture (every item drawn), orbit (a full turn,
 120 frames), select one polygon (a click), select all, hide, unhide, move
 one point (Move tool drag, 30 frames), drop, undo, redo, journal write,
-save, close, and the whole run.
+save, close, and the whole run. `picture_in_view` is when no item inside
+the view still waits as a box (before the whole fill ends). Scene b is
+then imported again and filled with an orbit drag held through every
+frame (`fill_orbiting`): its longest frame is what a user feels turning
+the view while it loads.
 
 Each prints a `HUGE <scene> <action>` line with:
 
