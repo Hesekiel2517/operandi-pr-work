@@ -1398,6 +1398,7 @@ impl PatchGpu {
         };
         pass.set_bind_group(3, group, &[]);
         pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
+        crate::graphics::draw_calls::count();
         match &self.culling {
             Some(c) => pass.draw_indexed_indirect(&c.fill_args, 0),
             None => pass.draw_indexed(0..self.index_count, 0, 0..self.fill_clusters),
@@ -1413,6 +1414,7 @@ impl PatchGpu {
         };
         pass.set_bind_group(1, group, &[]);
         pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
+        crate::graphics::draw_calls::count();
         pass.draw_indexed(0..self.index_count, 0, 0..self.fill_clusters);
     }
 
@@ -1429,6 +1431,7 @@ impl PatchGpu {
         };
         pass.set_bind_group(3, group, &[]);
         pass.set_index_buffer(self.wire_index.slice(..), wgpu::IndexFormat::Uint32);
+        crate::graphics::draw_calls::count();
         match &self.culling {
             Some(c) => pass.draw_indexed_indirect(&c.wire_args, 0),
             None => pass.draw_indexed(0..self.wire_index_count, 0, 0..self.wire_clusters),

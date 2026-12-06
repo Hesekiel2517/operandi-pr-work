@@ -6,7 +6,7 @@
 //! doubled opacity rounds at most one step of 255 differently.
 use crate::*;
 
-fn wavy(n: u32) -> operandi_core::Mesh {
+pub(crate) fn wavy(n: u32) -> operandi_core::Mesh {
     let mut mesh = operandi_core::Mesh::default();
     for j in 0..=n {
         for i in 0..=n {

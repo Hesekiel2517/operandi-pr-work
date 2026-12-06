@@ -1514,6 +1514,13 @@ impl ViewportGpu {
     pub fn uploaded_bytes(&self) -> u64 {
         self.uploaded
     }
+    /// Mesh draw calls made so far, every view and pass together
+    /// (draw_calls.rs). The huge-scene test reads it before and after a
+    /// frame; the difference is that frame's calls.
+    #[cfg(test)]
+    pub fn draw_calls(&self) -> u64 {
+        crate::graphics::draw_calls::total()
+    }
     /// Uploads the items whose geometry changed (a new generation), whole
     /// or only a drag's changed blocks. Returns the bytes sent.
     fn sync_items(&mut self, items: &[WorldItem]) -> u64 {
