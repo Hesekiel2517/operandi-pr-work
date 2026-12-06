@@ -829,8 +829,8 @@ impl Scene {
                 && self.selection.edges.is_empty()
                 && self.selection.faces.is_empty();
             if !none {
-                crate::multi_active::check_components(
-                    &item.mesh,
+                crate::multi_active::check_selected(
+                    item.mesh.shared(),
                     &self.selection.vertices,
                     &self.selection.edges,
                     &self.selection.faces,

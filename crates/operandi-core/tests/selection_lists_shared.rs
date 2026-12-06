@@ -103,11 +103,16 @@ fn probe_command_cost_with_everything_selected() {
     drop(copy);
 
     let before = e.undo_memory_bytes();
+    // The first command after a selection change pays for checking the
+    // selection once; the ones after it show the steady cost.
     let t = std::time::Instant::now();
-    for k in 0..ROUNDS {
+    e.dispatch(Command::Rename("First".into())).unwrap();
+    println!("FIRST RENAME COMMAND ms {:.3}", ms(t));
+    let t = std::time::Instant::now();
+    for k in 1..ROUNDS {
         e.dispatch(Command::Rename(format!("Name {k}"))).unwrap();
     }
-    println!("RENAME COMMAND ms {:.3}", ms(t) / ROUNDS as f64);
+    println!("RENAME COMMAND ms {:.3}", ms(t) / (ROUNDS - 1) as f64);
     println!(
         "UNDO BYTES COUNTED PER STEP {}",
         (e.undo_memory_bytes() - before) / ROUNDS
