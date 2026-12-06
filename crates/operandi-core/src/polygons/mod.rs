@@ -10,6 +10,8 @@ pub(crate) mod bevel_weld;
 pub mod correspondence;
 pub mod detriangulate;
 pub mod extrude;
+pub(crate) mod extrude_weld;
+pub mod falloff_topology;
 pub mod fix_black_dots;
 pub(crate) mod flatten_ngons;
 pub(crate) mod flip;

@@ -184,7 +184,7 @@ fn refuses_bad_paths_and_preset_arguments_before_file_access() {
             (
                 "scene_import",
                 json!({"path": "scene.txt"}),
-                "scene_import reads obj, stl, gltf, glb, geo, ply, fbx, abc, 3mf, lwo, lws, usd, usda, usdc, usdz, svg, svgz files, not scene.txt",
+                "scene_import reads obj, stl, gltf, glb, geo, ply, fbx, abc, 3mf, lwo, lws, usd, usda, usdc, usdz, svg, svgz, bvh files, not scene.txt",
             ),
             (
                 "preset_save",

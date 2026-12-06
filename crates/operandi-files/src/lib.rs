@@ -128,6 +128,22 @@ fn sync_folder(path: &Path) {
 /// the program (hidden-limits A2, B7: the old fixed 4 GiB cap refused real
 /// scenes; this limit only guards against a damaged size).
 pub fn read_whole(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    read_whole_with(path, limit, &mut |_, _| true)
+}
+
+/// How much [`read_whole_with`] reads between progress reports: a few
+/// tenths of a second on an ordinary disk, so a progress bar moves
+/// smoothly and Cancel answers quickly.
+const READ_STEP_BYTES: u64 = 64 << 20;
+
+/// [`read_whole`], calling `going(read, size)` after each
+/// `READ_STEP_BYTES`; it returns false to stop (the read then fails with
+/// "canceled").
+pub fn read_whole_with(
+    path: &Path,
+    limit: u64,
+    going: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let file = File::open(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     let size = file
@@ -151,9 +167,19 @@ pub fn read_whole(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
         )
     })?;
     // `take` keeps a file that grows while it's read within the limit.
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut data)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let mut file = file.take(limit.saturating_add(1));
+    loop {
+        let got = (&mut file)
+            .take(READ_STEP_BYTES)
+            .read_to_end(&mut data)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        if got == 0 {
+            break;
+        }
+        if !going(data.len() as u64, size) {
+            return Err("canceled".into());
+        }
+    }
     if data.len() as u64 > limit {
         return Err(format!(
             "{} grew past {} while it was read",

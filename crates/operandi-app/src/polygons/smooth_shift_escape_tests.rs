@@ -354,23 +354,19 @@ fn unrelated_remap(tool: Tool) {
 }
 
 /// Escape assigned to an action that the existing map filters out while the
-/// tool is live (New Mesh and Grow by live availability). Delete Item is no
+/// tool is live (Detriangulate by live availability; Grow runs with a
+/// tool on since UIC-307, so it is no longer one). Delete Item is no
 /// longer one over a viewport: there it removes the selection (Jason,
 /// 2026-11-10). Pre-existing resolution invoked nothing, so the
 /// default Drop Cube fallback must not turn that no-action into a Drop.
 fn unavailable_action_on_escape(tool: Tool) {
-    let mut captured = Vec::new();
-    for action in ["New Mesh", "Grow"] {
-        let ctx = context();
-        let mut a = live_with(tool, &ctx, &[(action, "Escape")]);
-        let before = (outcome(&a), a.status.clone());
-        viewport_key(&mut a, &ctx, Key::Escape);
-        if (outcome(&a), a.status.clone()) != before {
-            captured.push(action);
-        }
-    }
+    const ACTION: &str = "Detriangulate";
+    let ctx = context();
+    let mut a = live_with(tool, &ctx, &[(ACTION, "Escape")]);
+    let before = (outcome(&a), a.status.clone());
+    viewport_key(&mut a, &ctx, Key::Escape);
     assert!(
-        captured.is_empty(),
-        "{tool:?}: Escape assigned to {captured:?} was captured by the fallback"
+        (outcome(&a), a.status.clone()) == before,
+        "{tool:?}: Escape assigned to {ACTION} was captured by the fallback"
     );
 }

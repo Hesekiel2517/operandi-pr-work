@@ -130,6 +130,83 @@ fn faster_drawing_makes_the_same_pictures() {
     }
 }
 
+/// A giant mesh's wire, kept one record per stroke and drawn as six-corner
+/// instances (gpu_scene.rs `ItemGeometry::strokes`), draws exactly the
+/// picture the six stored corners do: plain, selected whole, under a fade
+/// (a 200 × 200 grid is big enough for the fade's clusters) and with
+/// polygons selected.
+#[test]
+fn wire_kept_per_stroke_makes_the_same_pictures() {
+    type Setup = Box<dyn Fn(&mut Operandi)>;
+    let scenes: Vec<(&str, u32, bool, Setup)> = vec![
+        (
+            "polygon mode",
+            16,
+            false,
+            Box::new(|a| a.run(Command::Mode(Mode::Polygon))),
+        ),
+        (
+            "polygons selected",
+            16,
+            false,
+            Box::new(|a| {
+                a.run(Command::Mode(Mode::Polygon));
+                a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+            }),
+        ),
+        (
+            "item selected",
+            16,
+            false,
+            Box::new(|a| a.run(Command::Mode(Mode::Item))),
+        ),
+        (
+            "faded, item mode",
+            200,
+            true,
+            Box::new(|a| a.run(Command::Mode(Mode::Item))),
+        ),
+        (
+            "faded, polygon mode",
+            200,
+            true,
+            Box::new(|a| a.run(Command::Mode(Mode::Polygon))),
+        ),
+    ];
+    for (name, n, fade, setup) in &scenes {
+        let per_stroke = |a: &mut Operandi| {
+            crate::gpu_scene::set_per_stroke_from(Some(0));
+            setup(a);
+        };
+        // The wire from its point table (wire_pull.rs), then in pieces of
+        // a few strokes, then as instances.
+        let strokes = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_part(Some(1000));
+        let pieces = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_part(None);
+        crate::graphics::wire_pull::set_instanced(true);
+        let instanced = picture_of(*n, &per_stroke, false, *fade);
+        crate::graphics::wire_pull::set_instanced(false);
+        crate::gpu_scene::set_per_stroke_from(None);
+        let (Some(strokes), Some(corners)) =
+            (strokes, picture_of(*n, setup.as_ref(), false, *fade))
+        else {
+            println!("no graphics device");
+            return;
+        };
+        assert!(pieces.as_ref() == Some(&corners), "{name}: in pieces");
+        assert!(instanced.as_ref() == Some(&corners), "{name}: instanced");
+        assert_eq!(strokes.len(), corners.len(), "{name}");
+        let changed = strokes
+            .chunks(4)
+            .zip(corners.chunks(4))
+            .filter(|(p, q)| p != q)
+            .count();
+        assert_eq!(changed, 0, "{name}: {changed} pixels differ");
+        assert!(corners.chunks(4).any(|p| p[3] > 0), "{name}: nothing drawn");
+    }
+}
+
 /// Fade Wireframe on Small Polygons, seen square on: a coarse grid (edges
 /// far longer than the fade's few points) draws exactly as without it; a
 /// dense one loses most of its wire.

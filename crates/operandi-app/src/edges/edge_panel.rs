@@ -11,9 +11,10 @@
 //! the reference's pointer behaviour wasn't measured). One undo step.
 //! Tool audit Tier 1 adds the placement options (Split at the Middle, Both
 //! Sides, Absolute Distance, Preserve Curvature, Show Position/Distance) as
-//! Tool Properties while a tool is armed. Not built yet: repositioning the
-//! active one with later clicks, Keep Quads, and Split/Cap Sections/Gap
-//! (greyed). The tab is drawn from its form, `assets/forms/toolbox.edge.json`
+//! Tool Properties while a tool is armed. Add Loop's Split, Cap Sections
+//! and Gap reuse Loop Slice's engine (AL-Q02); its Keep Quads is a
+//! measured no-op (AL-Q01).
+//! Not built yet: repositioning the active one with later clicks. The tab is drawn from its form, `assets/forms/toolbox.edge.json`
 //! (layouts stage 3 batch 4); its Add Loop / Add Point rows run the
 //! `Add Loop` / `Add Point` commands.
 use crate::form::Unit;
@@ -175,12 +176,7 @@ impl ToolFields for EdgeInsertFields {
                 .tip("Show the distance from the edge's start point while placing"),
             );
         if is_loop {
-            let later = "Not built yet: its behaviour needs measuring first (tool audit Tier 1)";
-            f.separator()
-                .unbuilt("Keep Quads", "off", later)
-                .unbuilt("Split", "off", later)
-                .unbuilt("Cap Sections", "off", later)
-                .unbuilt("Gap", "0 m", later);
+            add_loop_split_fields(&mut f, o);
         }
         f.note("Click an edge to add; hold and drag to slide it. Ctrl: middle.");
         f
@@ -190,6 +186,60 @@ impl ToolFields for EdgeInsertFields {
         *app.insert_settings_mut(tool) = s;
         Ok(())
     }
+}
+
+/// Add Loop's Keep Quads, Split, Cap Sections and Gap: Split, Cap Sections
+/// and Gap are Loop Slice's, made by its engine (AL-Q02); Keep Quads
+/// changes nothing on Add Loop (AL-Q01). Cap
+/// Sections and Gap are greyed in place without Split (UIC-92).
+fn add_loop_split_fields(f: &mut ToolForm<InsertSettings>, o: &EdgeInsertOptions) {
+    const USED_WITH_SPLIT: &str = "Used with Split on";
+    f.separator()
+        .field(
+            tf::check(
+                "insert_keep_quads",
+                "Keep Quads",
+                |p: &InsertSettings| p.options.keep_quads,
+                |p, on| p.options.keep_quads = on,
+            )
+            .tip("Keeps quads where a cut turns a corner; Add Loop's loops run straight, so nothing changes"),
+        )
+        .field(
+            tf::check(
+                "insert_split",
+                "Split",
+                |p: &InsertSettings| p.options.split,
+                |p, on| p.options.split = on,
+            )
+            .tip("The mesh comes apart along the new loop"),
+        )
+        .field(
+            tf::check(
+                "insert_cap_sections",
+                "Cap Sections",
+                |p: &InsertSettings| p.options.cap_sections,
+                |p, on| p.options.cap_sections = on,
+            )
+            .tip("Close each side of a loop that runs all the way round with one polygon")
+            .enabled_if(o.split, USED_WITH_SPLIT),
+        )
+        .field(
+            tf::number(
+                "insert_gap",
+                "Gap",
+                Unit::Distance,
+                |p: &InsertSettings| p.options.gap,
+                |p, v| {
+                    if !v.is_finite() || v < 0. {
+                        return Err("Gap must be zero or more".into());
+                    }
+                    p.options.gap = v;
+                    Ok(())
+                },
+            )
+            .tip("Open a gap this wide along the loop, centred on it")
+            .enabled_if(o.split, USED_WITH_SPLIT),
+        );
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -283,7 +333,6 @@ impl Operandi {
                 "shape" => format!("{:?}", o.shape).to_ascii_lowercase(),
                 "depth" => format!("{} %", p.chamfer.depth),
                 "parallel" => (o.parallel as u8).to_string(),
-                "loopslide" => (o.loop_slide as u8).to_string(),
                 "miteringstyle" | "cornerpattern" => match o.corner {
                     operandi_core::CornerPattern::NoMitering => "neutral".into(),
                     operandi_core::CornerPattern::Balanced => "default".into(),
@@ -359,7 +408,9 @@ impl Operandi {
                 // Script units: 0–1, or a value with % (map percent).
                 "depth" => p.chamfer.depth = operandi_core::command_names::script_percent(value)?,
                 "parallel" if !bevel => o.parallel = flag()?,
-                "loopslide" if bevel => o.loop_slide = flag()?,
+                // Loop Slide was removed (Jason, 2026-12-03): old scripts
+                // that set it still run, and the bevel keeps its width.
+                "loopslide" if bevel => _ = flag()?,
                 // Mitering Style (Corner Pattern until 2026-11-25; the old
                 // attribute and value names still work).
                 "miteringstyle" | "cornerpattern" if bevel => {

@@ -926,7 +926,7 @@ impl Operandi {
             || native_menu::tracking()
             || self.pending.is_some()
             || self.show_bindings
-            || self.recovery.is_some()
+            || self.recovery_asking()
             || self.recovery_warning.is_some()
             || self.show_plane
             || self.show_diagnostics
@@ -1011,17 +1011,16 @@ impl Operandi {
                 else {
                     continue;
                 };
-                let digit = if *key == Key::Period {
-                    Some(10)
-                } else {
-                    key.name().parse::<u8>().ok().filter(|&d| d <= 9)
-                };
-                let location = digit.and_then(|digit| {
-                    self.native_numbers
-                        .iter()
-                        .find(|n| n.digit == digit && n.pressed)
-                        .map(|n| n.keypad)
-                });
+                let digit = input::physical_digit(*key);
+                let location = input::key_location(
+                    digit,
+                    digit.and_then(|digit| {
+                        self.native_numbers
+                            .iter()
+                            .find(|n| n.digit == digit && n.pressed)
+                            .map(|n| n.keypad)
+                    }),
+                );
                 let matching: Vec<&String> = self
                     .bindings
                     .iter()

@@ -224,16 +224,9 @@ struct NewFace {
     uv: Vec<Option<DVec2>>,
     cap: bool,
 }
-
-/// The swept surface of `profile` as its own mesh (local space, the
-/// first ring as new points), with the generated point standing for each
-/// reused profile point.
-pub fn sweep_geometry(
-    profile: &Profile,
-    world: DMat4,
-    lathe: &Lathe,
-    template: Face,
-) -> Result<(Mesh, Vec<(usize, u32)>)> {
+/// Refuses a sweep that can't be made: bad values, too many polygons, or
+/// a profile with branches.
+fn check_sweep(profile: &Profile, lathe: &Lathe) -> Result<()> {
     let c = &lathe.circle;
     c.axis_direction()?;
     if c.count == 0 || c.count > 100_000 {
@@ -246,8 +239,6 @@ pub fn sweep_geometry(
         return Err("Radial Sweep needs End Angle different from Start Angle".into());
     }
     let steps = c.count as usize;
-    let full = c.whole_turns() && c.offset == 0.;
-    let rings = if full { steps } else { steps + 1 };
     let segments: usize = profile
         .chains
         .iter()
@@ -271,125 +262,194 @@ pub fn sweep_geometry(
         // LT-13b.
         return Err("Radial Sweep needs a profile without branches.".into());
     }
-    let local = world.inverse();
-    let at_world = |p: DVec3| world.transform_point3(p);
-    let n = profile.points.len();
-    let pole: Vec<bool> = profile
-        .points
-        .iter()
-        .map(|&p| {
-            let w = at_world(p);
-            c.offset == 0. && w.distance(c.foot(w)) <= ON_AXIS
-        })
-        .collect();
-    let mut mesh = Mesh::default();
-    // Generated index of (ring, profile point).
-    let mut index = vec![u32::MAX; rings * n];
-    let mut pole_index = vec![u32::MAX; n];
-    for (i, &is_pole) in pole.iter().enumerate() {
-        if is_pole {
-            pole_index[i] = mesh.vertices.len() as u32;
-            mesh.vertices.push(profile.points[i]);
-        }
-    }
-    let turns: Vec<DMat4> = (0..rings)
-        .map(|k| {
-            let angle = c.start + (c.end - c.start) * k as f64 / steps as f64;
-            c.turn(angle, c.offset * k as f64)
-                .map(|t| local * t * world)
-        })
-        .collect::<Result<_>>()?;
-    for (k, turn) in turns.iter().enumerate() {
-        for i in 0..n {
-            index[k * n + i] = if pole[i] {
-                pole_index[i]
-            } else {
-                mesh.vertices.push(turn.transform_point3(profile.points[i]));
-                mesh.vertices.len() as u32 - 1
-            };
-        }
-    }
-    let ring = |k: usize, i: usize| index[(k % rings) * n + i];
-    let uv = |around: f64, along: f64| {
-        Some(match lathe.sweep.uvs_around {
-            UvsAround::U => DVec2::new(around, along),
-            UvsAround::V => DVec2::new(along, around),
-        })
-    };
-    let mut faces: Vec<NewFace> = Vec::new();
-    for (chain, closed) in &profile.chains {
-        if chain.len() < 2 {
-            continue;
-        }
-        let spans: Vec<(usize, usize)> = (0..chain.len() - usize::from(!closed))
-            .map(|j| (j, (j + 1) % chain.len()))
+    Ok(())
+}
+
+/// The swept points: which profile points sit on the axis, and the
+/// generated index of every (ring, profile point).
+struct Rings<'a> {
+    profile: &'a Profile,
+    world: DMat4,
+    local: DMat4,
+    lathe: &'a Lathe,
+    steps: usize,
+    rings: usize,
+    pole: Vec<bool>,
+    index: Vec<u32>,
+}
+
+impl<'a> Rings<'a> {
+    /// Adds every ring's points to `mesh`.
+    fn build(
+        profile: &'a Profile,
+        world: DMat4,
+        lathe: &'a Lathe,
+        mesh: &mut Mesh,
+    ) -> Result<Self> {
+        let c = &lathe.circle;
+        let steps = c.count as usize;
+        let full = c.whole_turns() && c.offset == 0.;
+        let rings = if full { steps } else { steps + 1 };
+        let local = world.inverse();
+        let at_world = |p: DVec3| world.transform_point3(p);
+        let n = profile.points.len();
+        let pole: Vec<bool> = profile
+            .points
+            .iter()
+            .map(|&p| {
+                let w = at_world(p);
+                c.offset == 0. && w.distance(c.foot(w)) <= ON_AXIS
+            })
             .collect();
-        // Arc length along the chain, for the UVs (LT-27).
-        let mut along = vec![0.; chain.len() + 1];
-        for (j, &(a, b)) in spans.iter().enumerate() {
-            along[j + 1] = along[j] + profile.points[chain[a]].distance(profile.points[chain[b]]);
-        }
-        let total = along[spans.len()].max(1e-12);
-        for (j, &(a, b)) in spans.iter().enumerate() {
-            let (pa, pb) = (chain[a], chain[b]);
-            if pole[pa] && pole[pb] {
-                continue; // LT-24: an edge along the axis makes nothing.
+        // Generated index of (ring, profile point).
+        let mut index = vec![u32::MAX; rings * n];
+        let mut pole_index = vec![u32::MAX; n];
+        for (i, &is_pole) in pole.iter().enumerate() {
+            if is_pole {
+                pole_index[i] = mesh.vertices.len() as u32;
+                mesh.vertices.push(profile.points[i]);
             }
-            let (sa, sb) = (along[j] / total, along[j + 1] / total);
-            for k in 0..steps {
-                let (u0, u1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
-                let corners = [
-                    (ring(k, pa), uv(u0, sa)),
-                    (ring(k, pb), uv(u0, sb)),
-                    (ring(k + 1, pb), uv(u1, sb)),
-                    (ring(k + 1, pa), uv(u1, sa)),
-                ];
-                let mut vertices = Vec::new();
-                let mut uvs = Vec::new();
-                for (v, t) in corners {
-                    if vertices.last() != Some(&v) && vertices.first() != Some(&v) {
-                        vertices.push(v);
-                        uvs.push(t);
+        }
+        let turns: Vec<DMat4> = (0..rings)
+            .map(|k| {
+                let angle = c.start + (c.end - c.start) * k as f64 / steps as f64;
+                c.turn(angle, c.offset * k as f64)
+                    .map(|t| local * t * world)
+            })
+            .collect::<Result<_>>()?;
+        for (k, turn) in turns.iter().enumerate() {
+            for i in 0..n {
+                index[k * n + i] = if pole[i] {
+                    pole_index[i]
+                } else {
+                    mesh.vertices.push(turn.transform_point3(profile.points[i]));
+                    mesh.vertices.len() as u32 - 1
+                };
+            }
+        }
+        Ok(Self {
+            profile,
+            world,
+            local,
+            lathe,
+            steps,
+            rings,
+            pole,
+            index,
+        })
+    }
+
+    fn ring(&self, k: usize, i: usize) -> u32 {
+        self.index[(k % self.rings) * self.profile.points.len() + i]
+    }
+
+    fn at_world(&self, p: DVec3) -> DVec3 {
+        self.world.transform_point3(p)
+    }
+
+    /// The polygons between neighbouring rings, with their UVs.
+    fn side_faces(&self, mesh: &Mesh) -> Vec<NewFace> {
+        let (profile, lathe, steps, pole) = (self.profile, self.lathe, self.steps, &self.pole);
+        let ring = |k: usize, i: usize| self.ring(k, i);
+        let at_world = |p: DVec3| self.at_world(p);
+        let uv = |around: f64, along: f64| {
+            Some(match lathe.sweep.uvs_around {
+                UvsAround::U => DVec2::new(around, along),
+                UvsAround::V => DVec2::new(along, around),
+            })
+        };
+        let mut faces: Vec<NewFace> = Vec::new();
+        for (chain, closed) in &profile.chains {
+            if chain.len() < 2 {
+                continue;
+            }
+            let spans: Vec<(usize, usize)> = (0..chain.len() - usize::from(!closed))
+                .map(|j| (j, (j + 1) % chain.len()))
+                .collect();
+            // Arc length along the chain, for the UVs (LT-27).
+            let mut along = vec![0.; chain.len() + 1];
+            for (j, &(a, b)) in spans.iter().enumerate() {
+                along[j + 1] =
+                    along[j] + profile.points[chain[a]].distance(profile.points[chain[b]]);
+            }
+            let total = along[spans.len()].max(1e-12);
+            for (j, &(a, b)) in spans.iter().enumerate() {
+                let (pa, pb) = (chain[a], chain[b]);
+                if pole[pa] && pole[pb] {
+                    continue; // LT-24: an edge along the axis makes nothing.
+                }
+                let (sa, sb) = (along[j] / total, along[j + 1] / total);
+                for k in 0..steps {
+                    let (u0, u1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
+                    let corners = [
+                        (ring(k, pa), uv(u0, sa)),
+                        (ring(k, pb), uv(u0, sb)),
+                        (ring(k + 1, pb), uv(u1, sb)),
+                        (ring(k + 1, pa), uv(u1, sa)),
+                    ];
+                    let mut vertices = Vec::new();
+                    let mut uvs = Vec::new();
+                    for (v, t) in corners {
+                        if vertices.last() != Some(&v) && vertices.first() != Some(&v) {
+                            vertices.push(v);
+                            uvs.push(t);
+                        }
+                    }
+                    // A span crossing the axis turns into a bow tie with no
+                    // area (LT-29); it is left out rather than made invalid.
+                    let area = newell(
+                        &vertices
+                            .iter()
+                            .map(|&v| at_world(mesh.vertices[v as usize]))
+                            .collect::<Vec<_>>(),
+                    );
+                    if vertices.len() >= 3 && area.length() > 1e-12 {
+                        faces.push(NewFace {
+                            vertices,
+                            uv: uvs,
+                            cap: false,
+                        });
                     }
                 }
-                // A span crossing the axis turns into a bow tie with no
-                // area (LT-29); it is left out rather than made invalid.
-                let area = newell(
-                    &vertices
-                        .iter()
-                        .map(|&v| at_world(mesh.vertices[v as usize]))
-                        .collect::<Vec<_>>(),
-                );
-                if vertices.len() >= 3 && area.length() > 1e-12 {
-                    faces.push(NewFace {
-                        vertices,
-                        uv: uvs,
-                        cap: false,
-                    });
-                }
             }
         }
+        faces
     }
-    // LT-26: face away from the axis on average.
-    let world_points: Vec<DVec3> = mesh.vertices.iter().map(|&p| at_world(p)).collect();
-    let vote: f64 = faces
-        .iter()
-        .map(|f| {
-            let pts: Vec<DVec3> = f
-                .vertices
-                .iter()
-                .map(|&v| world_points[v as usize])
-                .collect();
-            let centre = pts.iter().sum::<DVec3>() / pts.len() as f64;
-            newell(&pts).dot(centre - c.foot(centre))
-        })
-        .sum();
-    let outward = vote >= 0.;
-    // LT-25: caps close a part turn, one per profile chain. A cap uses
-    // each ring edge the other way round from the sweep polygon on it, so
-    // the surface stays one consistent piece: in chain order a start cap
-    // runs with the first step's polygons, an end cap against the last's.
-    if !full {
+
+    /// LT-26: whether the side polygons face away from the axis on average.
+    fn faces_outward(&self, faces: &[NewFace], world_points: &[DVec3]) -> bool {
+        let c = &self.lathe.circle;
+        let vote: f64 = faces
+            .iter()
+            .map(|f| {
+                let pts: Vec<DVec3> = f
+                    .vertices
+                    .iter()
+                    .map(|&v| world_points[v as usize])
+                    .collect();
+                let centre = pts.iter().sum::<DVec3>() / pts.len() as f64;
+                newell(&pts).dot(centre - c.foot(centre))
+            })
+            .sum();
+        vote >= 0.
+    }
+
+    /// LT-25: caps close a part turn, one per profile chain. A cap uses
+    /// each ring edge the other way round from the sweep polygon on it, so
+    /// the surface stays one consistent piece: in chain order a start cap
+    /// runs with the first step's polygons, an end cap against the last's.
+    fn caps(
+        &self,
+        mesh: &mut Mesh,
+        world_points: &[DVec3],
+        outward: bool,
+        faces: &mut Vec<NewFace>,
+    ) {
+        let (profile, lathe, rings, pole) = (self.profile, self.lathe, self.rings, &self.pole);
+        let local = self.local;
+        let c = &self.lathe.circle;
+        let ring = |k: usize, i: usize| self.ring(k, i);
+        let at_world = |p: DVec3| self.at_world(p);
         // GitHub #91: the start and end caps of an open profile meet the
         // axis at the same feet (with no Offset), so they share those
         // points and the edge between them, instead of each adding its own
@@ -453,6 +513,30 @@ pub fn sweep_geometry(
                 });
             }
         }
+    }
+}
+
+/// The swept surface of `profile` as its own mesh (local space, the
+/// first ring as new points), with the generated point standing for each
+/// reused profile point.
+pub fn sweep_geometry(
+    profile: &Profile,
+    world: DMat4,
+    lathe: &Lathe,
+    template: Face,
+) -> Result<(Mesh, Vec<(usize, u32)>)> {
+    check_sweep(profile, lathe)?;
+    let c = &lathe.circle;
+    let n = profile.points.len();
+    let mut mesh = Mesh::default();
+    let swept = Rings::build(profile, world, lathe, &mut mesh)?;
+    let (pole, index) = (&swept.pole, &swept.index);
+    let full = c.whole_turns() && c.offset == 0.;
+    let mut faces = swept.side_faces(&mesh);
+    let world_points: Vec<DVec3> = mesh.vertices.iter().map(|&p| swept.at_world(p)).collect();
+    let outward = swept.faces_outward(&faces, &world_points);
+    if !full {
+        swept.caps(&mut mesh, &world_points, outward, &mut faces);
     }
     let texture: Vec<Vec<Option<DVec2>>> = faces.iter().map(|f| f.uv.clone()).collect();
     for f in &faces {

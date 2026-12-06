@@ -702,7 +702,7 @@ pub(crate) fn append_face(out: &mut Mesh, vertices: Vec<u32>, template: Option<u
         map.push(vec![None; corners]);
     }
     for map in a.corner_normals.values_mut() {
-        map.push(vec![None; corners]);
+        map.push(crate::NormalRow::absent(corners));
     }
     for map in a.typed_maps.values_mut() {
         if !map.corners.is_empty() {
@@ -1811,7 +1811,8 @@ pub fn vertex_extrude_with(
 }
 
 /// Vertex Extrude with a falloff: each point's Extrude and Width scale by
-/// its weight, and a point of weight 0 isn't extruded (FAL-B3-02).
+/// its weight, and a point of weight 0 isn't extruded (FAL-B3-02) but stays
+/// selected, listed before the new tips (BF-03, FAL-O-F3-vertex-extrude-*).
 pub fn vertex_extrude_weighted(
     mesh: &Mesh,
     selected: &[u32],
@@ -1820,7 +1821,7 @@ pub fn vertex_extrude_weighted(
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let w = |v: u32| weights.map_or(1., |w| w[v as usize]);
-    let kept: Vec<u32> = selected.iter().copied().filter(|&v| w(v) > 0.).collect();
+    let (kept, unweighted): (Vec<u32>, Vec<u32>) = selected.iter().partition(|&&v| w(v) > 0.);
     if kept.is_empty() && !selected.is_empty() {
         return Ok((mesh.clone(), selected.to_vec()));
     }
@@ -1831,7 +1832,7 @@ pub fn vertex_extrude_weighted(
     }
     // Width creates the geometry: Width 0 changes nothing (VE01, VE06).
     if width == 0. {
-        return Ok((mesh.clone(), sel));
+        return Ok((mesh.clone(), [unweighted, sel].concat()));
     }
     let normals: BTreeMap<u32, DVec3> = sel
         .iter()
@@ -1880,9 +1881,11 @@ pub fn vertex_extrude_weighted(
         },
     )?;
     // The moved tips are selected afterwards, renumbered past any cut-off
-    // corner that was dropped; a cut-off corner isn't (VE04).
-    let tips = sel
+    // corner that was dropped; a cut-off corner isn't (VE04). Selected
+    // points of weight 0 stay selected, first (BF-03).
+    let tips = unweighted
         .iter()
+        .chain(&sel)
         .filter_map(|&v| survivors.binary_search(&(v as usize)).ok())
         .map(|i| i as u32)
         .collect();
@@ -1972,8 +1975,8 @@ pub struct SlideOptions {
 }
 
 /// MV-T07 Slide with options. Percent runs −1..1 (±100 %, VTO-T07); a
-/// Distance may not carry a point past its neighbour (provisional: the
-/// Distance range wasn't recorded). Returns the mesh and the selection
+/// Distance longer than the edge carries a point past its neighbour unless
+/// Stop is on (ES-05). Returns the mesh and the selection
 /// after, renumbered when points merge.
 pub fn vertex_slide_with(
     mesh: &Mesh,
@@ -2001,6 +2004,22 @@ pub fn vertex_slide_extra(
     amount: f64,
     options: SlideOptions,
     extras: &crate::SlideExtras,
+) -> Result<(Mesh, Vec<u32>)> {
+    vertex_slide_weighted(mesh, selected, direction, amount, options, extras, None)
+}
+
+/// Vertex Slide under a falloff (FOM-08, FOM-10): each point slides its
+/// weight's share of the amount, and merges only when that share lands it
+/// on the neighbour it slides toward. `weights` is one value per point;
+/// `None` slides every point the full amount.
+pub fn vertex_slide_weighted(
+    mesh: &Mesh,
+    selected: &[u32],
+    direction: DVec3,
+    amount: f64,
+    options: SlideOptions,
+    extras: &crate::SlideExtras,
+    weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let sel = ordered(mesh, selected, "Slide")?;
     extras.check()?;
@@ -2049,17 +2068,18 @@ pub fn vertex_slide_extra(
             })
             .ok_or("Slide needs points on edges")?;
         let target = mesh.vertices[rail as usize];
-        let mut fraction = if options.by_distance {
-            amount.abs() / pv.distance(target).max(f64::MIN_POSITIVE)
-        } else {
-            amount.abs()
-        };
+        let weight = weights.map_or(1., |w| w[v as usize]);
+        let mut fraction = weight
+            * if options.by_distance {
+                amount.abs() / pv.distance(target).max(f64::MIN_POSITIVE)
+            } else {
+                amount.abs()
+            };
+        // ES-05 / FOM-Q03: with Stop off nothing clamps, so a Distance
+        // longer than the edge carries the point past its neighbour (it may
+        // fold the end polygon) and nothing merges. Stop on halts it at the
+        // neighbour, where Merge welds it.
         if extras.stop_negative {
-            fraction = fraction.min(1.);
-        } else if extras.loop_slide && fraction > 1. + 1e-9 {
-            return Err("Slide Distance is longer than the edge to the next point".into());
-        }
-        if extras.loop_slide {
             fraction = fraction.min(1.);
         }
         out.vertices[v as usize] = extras.position(mesh, v, rail, fraction);
@@ -2070,6 +2090,9 @@ pub fn vertex_slide_extra(
     }
     if extras.slip_uvs {
         crate::edge_slide::slip_uvs(&mut out, mesh, &moves);
+    }
+    if moves.iter().any(|&(_, _, f)| f > 1. + 1e-9) {
+        mark_folded(&mut out, &moves);
     }
     if merges.is_empty() {
         return Ok((finish(out, "Slide")?, sel));
@@ -2084,6 +2107,25 @@ pub fn vertex_slide_extra(
         }
     }
     Ok((finish(merged, "Slide")?, after))
+}
+
+/// A point slid past its neighbour (ES-05) can fold a polygon so flat that
+/// it has no area left, as the reference keeps it. Mark those as deliberate
+/// degenerate polygons, as a scale to 0 does (GitHub #24), so the mesh check
+/// accepts them. Runs only after an overshoot, so plain drags skip the scan.
+fn mark_folded(mesh: &mut Mesh, moves: &[(u32, u32, f64)]) {
+    let mut moved = vec![false; mesh.vertices.len()];
+    for &(v, _, _) in moves {
+        moved[v as usize] = true;
+    }
+    for f in 0..mesh.faces.len() {
+        if !mesh.is_polyline(f)
+            && mesh.faces[f].vertices.iter().any(|&v| moved[v as usize])
+            && mesh.normal(f) == DVec3::ZERO
+        {
+            mesh.attributes.degenerate_faces.insert(f as u32);
+        }
+    }
 }
 
 /// The polygons a Vertex Bevel or Vertex Extrude made: both keep the
@@ -2102,6 +2144,86 @@ pub fn assign_material(mesh: &mut Mesh, faces: std::ops::Range<usize>, name: &st
             face.material_label = Some(name.to_string());
         }
     }
+}
+
+/// Vertex Slide's handle point (world), its world normal and its edges
+/// (world unit direction, world length); see [`vertex_slide_handle_edges`].
+pub type SlideHandleEdges = (DVec3, Option<DVec3>, Vec<(DVec3, f64)>);
+
+/// GitHub #586: Vertex Slide's edge arrows (VS-EDGE-11/12). The point its
+/// handle sits on, in world space, its world normal (the normal arrow's
+/// direction, if it has one), and each of its edges as a world unit
+/// direction (from the point to its neighbour) and world length.
+pub fn vertex_slide_handle_edges(
+    base: &crate::Scene,
+    symmetry: crate::Symmetry,
+    pick: crate::HandlePick,
+) -> Option<SlideHandleEdges> {
+    let item = base.active()?;
+    let v = crate::handle_vertex(base, symmetry, pick)?;
+    let world = base.world_matrix(item.id).ok()?;
+    let mesh = &item.mesh;
+    let at = world.transform_point3(*mesh.vertices.get(v as usize)?);
+    // The point's neighbours along its polygons' sides, from the shared
+    // per-topology memo (Fast drags: no scan of every edge per frame).
+    let mut neighbours = BTreeSet::new();
+    for &f in mesh.point_faces().of(v) {
+        let ring = &mesh.faces[f as usize].vertices;
+        let n = ring.len();
+        for (i, &w) in ring.iter().enumerate() {
+            if w == v && n > 1 {
+                neighbours.insert(ring[(i + 1) % n]);
+                neighbours.insert(ring[(i + n - 1) % n]);
+            }
+        }
+    }
+    let edges = neighbours
+        .into_iter()
+        .filter(|&w| w != v)
+        .filter_map(|w| {
+            let along = world.transform_point3(*mesh.vertices.get(w as usize)?) - at;
+            let length = along.length();
+            (length > f64::EPSILON).then(|| (along / length, length))
+        })
+        .collect();
+    let normal = point_normal(mesh, v).and_then(|n| world.transform_vector3(n).try_normalize());
+    Some((at, normal, edges))
+}
+
+/// The normal of point `v`: the sum of its polygons' normals, made unit
+/// (`None` where they cancel out or it has no polygon).
+pub fn point_normal(mesh: &Mesh, v: u32) -> Option<DVec3> {
+    let sum: DVec3 = mesh
+        .point_faces()
+        .of(v)
+        .iter()
+        .map(|&f| mesh.normal(f as usize))
+        .sum();
+    sum.try_normalize()
+}
+
+/// VS-EDGE-16, Vertex Slide's normal arrow: each selected point moves
+/// `distance` (scaled by its falloff weight) along its own point normal.
+/// A point with no normal (loose, or its polygons cancel out) stays.
+/// Several points each take their own normal (provisional, VS-Q9).
+pub fn vertex_slide_along_normals(
+    mesh: &Mesh,
+    selected: &[u32],
+    distance: f64,
+    weights: Option<&[f64]>,
+) -> Result<(Mesh, Vec<u32>)> {
+    let sel = ordered(mesh, selected, "Slide")?;
+    if !distance.is_finite() || distance.abs() > 1e6 {
+        return Err("Slide Distance is out of range".into());
+    }
+    let mut out = mesh.clone();
+    for &v in &sel {
+        let weight = weights.map_or(1., |w| w.get(v as usize).copied().unwrap_or(0.));
+        if let Some(normal) = point_normal(mesh, v) {
+            out.vertices[v as usize] += normal * distance * weight;
+        }
+    }
+    Ok((out, sel))
 }
 
 /// Slide rail direction for the first selected point: toward its first

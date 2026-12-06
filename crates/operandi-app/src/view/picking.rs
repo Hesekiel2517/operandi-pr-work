@@ -2,7 +2,6 @@
 //! Scene-equal snapshots may reuse triangulation and the bounds tree; camera
 //! and pointer are supplied to each query and are never stored in the cache.
 use crate::{Camera, DVec3, Pos2, Rect, Scene, camera};
-use std::collections::BTreeMap;
 
 type Hit = (u64, u32, f64);
 
@@ -49,13 +48,65 @@ impl Bounds {
         Some(near)
     }
 }
+/// One triangle of a part: its corners as indices into `Part::points`.
+/// Kept this small on purpose: a part holds one per drawn triangle, and
+/// with the corner points and bounds stored in each (136 bytes) the
+/// picking surface of a 48M-triangle scan took about 15 GB on the first
+/// hover (2026-12-03).
+#[derive(Clone, Copy)]
 struct Triangle {
-    points: [DVec3; 3],
-    bounds: Bounds,
+    corners: [u32; 3],
     face: u32,
     /// Position within its item's part, in build order: ties between
     /// equally near hits go to the earlier triangle (scene order).
-    order: usize,
+    order: u32,
+}
+/// A triangle while its part's bounds tree is built, with the bounds the
+/// tree sorts and groups by. Dropped once the tree is made.
+#[derive(Clone, Copy)]
+struct Built {
+    triangle: Triangle,
+    bounds: Bounds,
+}
+/// Each polygon's triangulation (`Part::corners`): corner indices into
+/// the polygon's own vertex list, as `Mesh::surface_triangles` gives
+/// them, all in one list rather than a list per polygon.
+#[derive(Default, Clone, PartialEq, Debug)]
+struct Corners {
+    /// Per polygon: where its triangles start in `list`, and how many
+    /// there are (`ABSENT`: the polygon has no entry, e.g. hidden).
+    spans: Vec<(u32, u32)>,
+    list: Vec<[u32; 3]>,
+    /// Whether any polygon has an entry.
+    any: bool,
+}
+/// `Corners::spans` count of a polygon without an entry.
+const ABSENT: u32 = u32::MAX;
+impl Corners {
+    fn new(faces: usize) -> Self {
+        Self {
+            spans: vec![(0, ABSENT); faces],
+            ..Self::default()
+        }
+    }
+    /// Polygon `face`'s triangles, `None` when it has no entry.
+    fn get(&self, face: usize) -> Option<&[[u32; 3]]> {
+        let &(start, count) = self.spans.get(face)?;
+        (count != ABSENT).then(|| &self.list[start as usize..(start + count) as usize])
+    }
+    fn is_empty(&self) -> bool {
+        !self.any
+    }
+    /// Adds a run's polygons (`face_run`): `(face, count)` in list order.
+    fn extend(&mut self, faces: &[(u32, u32)], list: &[[u32; 3]]) {
+        let mut start = self.list.len() as u32;
+        for &(face, count) in faces {
+            self.spans[face as usize] = (start, count);
+            start += count;
+        }
+        self.any |= !faces.is_empty();
+        self.list.extend_from_slice(list);
+    }
 }
 enum Children {
     Leaf(std::ops::Range<usize>),
@@ -70,10 +121,15 @@ struct Node {
 /// mesh's part, not every mesh in the scene (bug report "Lag after
 /// modeling operation on a large model": a 1-2 s pause after each tool
 /// drag in a 400-mesh scene).
+///
+/// A big mesh's part is in the mesh's own space instead (`Place`): every
+/// item showing the mesh shares it, and moving one builds nothing.
 #[derive(Default)]
 struct Part {
-    item: u64,
-    corners: BTreeMap<usize, Vec<[usize; 3]>>,
+    corners: Corners,
+    /// The points `triangles` index: the mesh's points, then any smooth
+    /// surface's.
+    points: Vec<DVec3>,
     triangles: Vec<Triangle>,
     lines: Vec<(u32, [DVec3; 2])>,
     nodes: Vec<Node>,
@@ -81,10 +137,128 @@ struct Part {
 /// Where a hit sits in scene order: (part, triangle), for stable ties.
 type Rank = (usize, usize);
 
+/// Where an item puts a part built in its mesh's own space
+/// (`own_space`): rays are taken into that space to be tested, with the
+/// same distances along them, so hits compare with the other parts'.
+#[derive(Clone, Copy)]
+struct Place {
+    to_world: glam::DMat4,
+    to_local: glam::DMat4,
+    /// `camera::TRIANGLE_HIT_LEAST` in the part's space: the edge-on
+    /// test is a volume, which the placement scales by its determinant.
+    least: f64,
+}
+impl Place {
+    fn at(matrix: glam::DMat4) -> Self {
+        let to_local = matrix.inverse();
+        Self {
+            to_world: matrix,
+            to_local,
+            least: camera::TRIANGLE_HIT_LEAST * to_local.determinant(),
+        }
+    }
+}
+/// One item's part of a surface.
+struct Placed {
+    item: u64,
+    part: std::sync::Arc<Part>,
+    /// `None`: the part is in world space.
+    place: Option<Place>,
+}
+impl Placed {
+    /// A world ray as the part's triangles see it, and the least
+    /// determinant a hit on them needs.
+    fn ray(&self, o: DVec3, d: DVec3) -> (DVec3, DVec3, f64) {
+        match &self.place {
+            Some(p) => (
+                p.to_local.transform_point3(o),
+                p.to_local.transform_vector3(d),
+                p.least,
+            ),
+            None => (o, d, camera::TRIANGLE_HIT_LEAST),
+        }
+    }
+    /// A point of the part in the world.
+    fn world(&self, p: DVec3) -> DVec3 {
+        self.place.map_or(p, |at| at.to_world.transform_point3(p))
+    }
+    /// The part's bounds in the world: the box round its own box's
+    /// placed corners.
+    fn bounds(&self) -> Bounds {
+        let own = self.part.bounds();
+        let Some(place) = &self.place else {
+            return own;
+        };
+        if own.min.cmpgt(own.max).any() {
+            return own;
+        }
+        (0..8).fold(Bounds::empty(), |b, k| {
+            let corner = DVec3::new(
+                if k & 1 == 0 { own.min.x } else { own.max.x },
+                if k & 2 == 0 { own.min.y } else { own.max.y },
+                if k & 4 == 0 { own.min.z } else { own.max.z },
+            );
+            let p = place.to_world.transform_point3(corner);
+            b.include(Bounds { min: p, max: p })
+        })
+    }
+}
+
+/// Whether `item` at `matrix` picks on a part in its mesh's own space,
+/// shared by every item showing the mesh: the meshes the viewport draws
+/// that way (gpu_scene.rs `OWN_SPACE_POLYGONS`). A part took 0.3 s to
+/// build for a 486k-quad mesh, per Mesh Instance and again after each
+/// move (forum report, 2026-12-02). Mirrored items keep parts at their
+/// places, as they keep their drawing.
+fn own_space(item: &operandi_core::Item, matrix: glam::DMat4) -> bool {
+    item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+        && matrix.is_finite()
+        && matrix.determinant() > OWN_SPACE_FLAT
+}
+/// The least determinant a placement may have for rays to be taken into
+/// the mesh's own space through its inverse.
+const OWN_SPACE_FLAT: f64 = 1e-12;
+
+/// What a part in a mesh's own space was built from: the mesh, its hidden
+/// polygons, and its subdivision when the smooth surface is asked for.
+struct SharedKey {
+    mesh: operandi_core::MeshSlot,
+    elements: operandi_core::ElementState,
+    subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
+    /// `None`: the mesh's own polygons (its cage; all a mesh without
+    /// smooth polygons has). `Some`: with its smooth surface where one
+    /// is held, and whether it was asked to be made.
+    drawn: Option<bool>,
+}
+impl SharedKey {
+    /// What a part of `item` shows when its smooth surface is asked for
+    /// (`Some(evaluates)`) or not (`None`, the cage).
+    fn drawn(item: &operandi_core::Item, smooth: Option<bool>) -> Option<bool> {
+        smooth.filter(|_| operandi_core::subdivision::slot_has_smooth(&item.mesh))
+    }
+    fn of(item: &operandi_core::Item, drawn: Option<bool>) -> Self {
+        Self {
+            mesh: item.mesh.clone(),
+            elements: item.elements.clone(),
+            subdivision: item.subdivision.clone(),
+            drawn,
+        }
+    }
+    fn fits(&self, item: &operandi_core::Item, drawn: Option<bool>) -> bool {
+        self.drawn == drawn
+            && operandi_core::MeshSlot::same(&self.mesh, &item.mesh)
+            && self.elements == item.elements
+            && self.subdivision == item.subdivision
+    }
+}
+/// A shared part, with the surface build (`SurfaceCache::builds`) that
+/// last used it.
+type SharedPart = (SharedKey, std::sync::Arc<Part>, u64);
+
 #[derive(Default)]
 pub(crate) struct Surface {
     /// Visible items' parts in scene order.
-    parts: Vec<std::sync::Arc<Part>>,
+    parts: Vec<Placed>,
     /// Item id -> index in `parts`.
     index: std::collections::HashMap<u64, usize>,
     /// A bounds tree over the parts (indices into `order`).
@@ -133,6 +307,10 @@ pub(crate) struct SurfaceCache {
     /// Each item's last parts by item id, the latest first: up to `KEPT`,
     /// the item as each kept scene shows it.
     parts: std::cell::RefCell<std::collections::HashMap<u64, Vec<KeptPart>>>,
+    /// Big meshes' parts in their own space (`own_space`), by the mesh's
+    /// address: one for every item that shows the mesh, wherever it is.
+    /// Kept while one of the last `KEPT` surfaces used them.
+    shared: std::cell::RefCell<std::collections::HashMap<usize, Vec<SharedPart>>>,
     /// The items the rollover last saw (`settled`).
     rollover_seen: std::cell::RefCell<Option<Vec<operandi_core::Item>>>,
     /// Surfaces built so far (speed guards, Window > Frame Time).
@@ -197,10 +375,16 @@ impl SurfaceCache {
             }
         }
         self.builds.set(self.builds.get() + 1);
+        let build = self.builds.get();
         let mut parts = self.parts.borrow_mut();
+        let mut shared = self.shared.borrow_mut();
         let mut kept = std::collections::HashMap::with_capacity(parts.len());
         let surface = std::sync::Arc::new(Surface::assemble(scene, |item, matrix| {
             let evaluates = smooth.evaluates(item);
+            if own_space(item, matrix) {
+                let part = self.shared_part(&mut shared, item, Some(smooth), build);
+                return (part, Some(Place::at(matrix)));
+            }
             let mut had = parts.remove(&item.id).unwrap_or_default();
             let entry = match had.iter().position(|(key, _)| {
                 key.matrix == matrix && key.smooth == evaluates && key.item == *item
@@ -223,14 +407,63 @@ impl SurfaceCache {
             had.insert(0, entry);
             had.truncate(KEPT);
             kept.insert(item.id, had);
-            part
+            (part, None)
         }));
         // Items gone or hidden drop their parts.
         *parts = kept;
+        shared.retain(|_, of_mesh| {
+            of_mesh.retain(|p| build - p.2 < KEPT as u64);
+            !of_mesh.is_empty()
+        });
         let mut entry = self.entry.borrow_mut();
         entry.insert(0, (picked_items(scene), surface.clone()));
         entry.truncate(KEPT);
         surface
+    }
+}
+
+impl SurfaceCache {
+    /// A big mesh's part in the mesh's own space, from the parts kept
+    /// (`shared`) or built now: with its smooth surface as `smooth` gives
+    /// it, or its cage with none. Marks it used by surface `build`.
+    fn shared_part(
+        &self,
+        shared: &mut std::collections::HashMap<usize, Vec<SharedPart>>,
+        item: &operandi_core::Item,
+        smooth: Option<&crate::subdivision_view::SubdivisionCache>,
+        build: u64,
+    ) -> std::sync::Arc<Part> {
+        let drawn = SharedKey::drawn(item, smooth.map(|s| s.evaluates(item)));
+        let of_mesh = shared.entry(item.mesh.cache_id()).or_default();
+        if let Some(found) = of_mesh.iter_mut().find(|p| p.0.fits(item, drawn)) {
+            found.2 = build;
+            return found.1.clone();
+        }
+        self.part_builds.set(self.part_builds.get() + 1);
+        let origin = glam::DMat4::IDENTITY;
+        let part = std::sync::Arc::new(Part::build(item, origin, smooth));
+        of_mesh.push((SharedKey::of(item, drawn), part.clone(), build));
+        part
+    }
+
+    /// `scene`'s cage surface: every polygon as modelled, no smooth
+    /// surfaces. Snapping hides targets behind it, and builds one (two,
+    /// with the surface that leaves out what moves) when a drag starts;
+    /// built whole in world space that took 5.8 s with nine items showing
+    /// a 486k-quad mesh (2026-12-02). Big meshes take their shared parts
+    /// (`own_space`), the ones picking already holds for a mesh without
+    /// smooth polygons.
+    pub fn cage(&self, scene: &Scene) -> Surface {
+        let build = self.builds.get();
+        let mut shared = self.shared.borrow_mut();
+        Surface::assemble(scene, |item, matrix| {
+            if own_space(item, matrix) {
+                let part = self.shared_part(&mut shared, item, None, build);
+                (part, Some(Place::at(matrix)))
+            } else {
+                (std::sync::Arc::new(Part::build(item, matrix, None)), None)
+            }
+        })
     }
 }
 
@@ -246,7 +479,7 @@ fn picks_from(scene: &Scene) -> Vec<bool> {
         .collect();
     let mut keep = vec![false; scene.items.len()];
     for (k, item) in scene.items.iter().enumerate() {
-        if item.mesh.vertices.is_empty() || keep[k] {
+        if item.mesh.point_count() == 0 || keep[k] {
             continue;
         }
         keep[k] = true;
@@ -343,6 +576,196 @@ fn longest_axis(bounds: Bounds) -> usize {
     }
 }
 
+/// Polygons from which a part's triangles are made on every core, and
+/// triangles from which the two halves of its bounds tree are built side
+/// by side: below these the threads cost more than they save.
+const PARALLEL_FACES: usize = 16_384;
+const PARALLEL_TREE: usize = 32_768;
+
+impl Built {
+    /// Triangle `corners` (indices into `points`) of polygon `face`.
+    fn of(points: &[DVec3], corners: [u32; 3], face: u32) -> Self {
+        let bounds = corners.iter().fold(Bounds::empty(), |b, &c| {
+            let p = points[c as usize];
+            b.include(Bounds { min: p, max: p })
+        });
+        Self {
+            triangle: Triangle {
+                corners,
+                face,
+                order: 0,
+            },
+            bounds,
+        }
+    }
+}
+
+/// A run of polygons' share of a part: their triangles (numbered when the
+/// runs are joined), each polygon's triangulation as `(face, count)` and
+/// the triangles of all of them in one list, and polyline spans.
+type FaceRun = (
+    Vec<Built>,
+    (Vec<(u32, u32)>, Vec<[u32; 3]>),
+    Vec<(u32, [DVec3; 2])>,
+);
+
+/// Polygons `range` of `item` for its part, at the points `world` (the
+/// mesh's points placed): `hidden` ones give nothing, `covered` ones
+/// (drawn as smooth surface) only their triangulation.
+fn face_run(
+    item: &operandi_core::Item,
+    world: &[DVec3],
+    hidden: &[bool],
+    covered: &[bool],
+    range: std::ops::Range<usize>,
+) -> FaceRun {
+    let (mut triangles, mut lines) = (Vec::new(), Vec::new());
+    let (mut faces, mut list) = (Vec::new(), Vec::new());
+    for fi in range {
+        let face = &item.mesh.faces[fi];
+        if hidden[fi] {
+            continue;
+        }
+        if item.mesh.is_polyline(fi) {
+            lines.extend(
+                item.mesh
+                    .element_spans(fi)
+                    .map(|(a, b)| (fi as u32, [world[a as usize], world[b as usize]])),
+            );
+            continue;
+        }
+        // A polygon the ear clipper refuses (a self-crossing outline
+        // kept from an import) still draws and picks, as a fan.
+        let of_face = item.mesh.surface_triangles(fi).unwrap_or_else(|_| {
+            (1..face.vertices.len().saturating_sub(1))
+                .map(|i| [0, i, i + 1])
+                .collect()
+        });
+        if !covered[fi] {
+            for triangle in &of_face {
+                let corners = triangle.map(|i| face.vertices[i]);
+                triangles.push(Built::of(world, corners, fi as u32));
+            }
+        }
+        faces.push((fi as u32, of_face.len() as u32));
+        list.extend(of_face.iter().map(|t| t.map(|i| i as u32)));
+    }
+    (triangles, (faces, list), lines)
+}
+
+/// The bounds tree over `triangles` (the part's list from `first` on), as
+/// `Part::nodes` holds it: a node, then its first half's nodes, then its
+/// second half's. The halves of a big list are built on two threads; the
+/// tree comes out the same.
+fn tree_of(triangles: &mut [Built], first: usize) -> Vec<Node> {
+    if triangles.len() < PARALLEL_TREE {
+        let mut nodes = Vec::new();
+        tree_into(&mut nodes, triangles, first);
+        return nodes;
+    }
+    let (bounds, mid) = halve(triangles);
+    let (a, b) = triangles.split_at_mut(mid);
+    let (left, right) = rayon::join(|| tree_of(a, first), || tree_of(b, first + mid));
+    let (left_at, right_at) = (1, 1 + left.len());
+    let mut nodes = Vec::with_capacity(right_at + right.len());
+    nodes.push(Node {
+        bounds,
+        children: Children::Branch(left_at, right_at),
+    });
+    for (at, half) in [(left_at, left), (right_at, right)] {
+        nodes.extend(half.into_iter().map(|mut node| {
+            if let Children::Branch(x, y) = &mut node.children {
+                *x += at;
+                *y += at;
+            }
+            node
+        }));
+    }
+    nodes
+}
+/// `tree_of` on this thread, onto the end of `nodes`; returns its node.
+fn tree_into(nodes: &mut Vec<Node>, triangles: &mut [Built], first: usize) -> usize {
+    let node = nodes.len();
+    if triangles.len() <= LEAF_TRIANGLES {
+        let bounds = triangles
+            .iter()
+            .fold(Bounds::empty(), |b, t| b.include(t.bounds));
+        nodes.push(Node {
+            bounds,
+            children: Children::Leaf(first..first + triangles.len()),
+        });
+        return node;
+    }
+    let (bounds, mid) = halve(triangles);
+    nodes.push(Node {
+        bounds,
+        children: Children::Leaf(first..first + triangles.len()),
+    });
+    let (a, b) = triangles.split_at_mut(mid);
+    let left = tree_into(nodes, a, first);
+    let right = tree_into(nodes, b, first + mid);
+    nodes[node].children = Children::Branch(left, right);
+    node
+}
+/// The most triangles a leaf of a part's bounds tree holds.
+const LEAF_TRIANGLES: usize = 8;
+/// Puts the half of `triangles` lying lower along their bounds' longest
+/// axis first; returns the bounds and where the second half starts.
+fn halve(triangles: &mut [Built]) -> (Bounds, usize) {
+    let bounds = triangles
+        .iter()
+        .fold(Bounds::empty(), |b, t| b.include(t.bounds));
+    let axis = longest_axis(bounds);
+    let mid = triangles.len() / 2;
+    triangles.select_nth_unstable_by(mid, |a, b| {
+        (a.bounds.min[axis] + a.bounds.max[axis])
+            .total_cmp(&(b.bounds.min[axis] + b.bounds.max[axis]))
+            .then(a.triangle.order.cmp(&b.triangle.order))
+    });
+    (bounds, mid)
+}
+
+/// The polygons of `item` a smooth surface covers (drawn as `evaluated`
+/// instead of their cage), and that surface's triangles: a fan per
+/// evaluated piece, so picking and hiding follow what is drawn. The
+/// pieces' points go on the end of `points` (the mesh's, placed), which
+/// their corners index.
+fn smooth_triangles(
+    item: &operandi_core::Item,
+    evaluated: &crate::subdivision_view::Evaluated,
+    matrix: glam::DMat4,
+    hidden: &[bool],
+    points: &mut Vec<DVec3>,
+) -> (Vec<bool>, Vec<Built>) {
+    let mut covered = hidden.to_vec();
+    let mut triangles = Vec::new();
+    let base = points.len() as u32;
+    points.extend(
+        evaluated
+            .mesh
+            .vertices
+            .iter()
+            .map(|&v| matrix.transform_point3(v)),
+    );
+    for (piece, face) in evaluated.mesh.faces.iter().enumerate() {
+        let Some(&source) = evaluated.sources.get(piece) else {
+            continue;
+        };
+        if source >= covered.len()
+            || hidden[source]
+            || !operandi_core::subdivision::is_smooth_polygon(&item.mesh, source)
+        {
+            continue;
+        }
+        covered[source] = true;
+        for i in 1..face.vertices.len().saturating_sub(1) {
+            let corners = [0, i, i + 1].map(|k| base + face.vertices[k]);
+            triangles.push(Built::of(points, corners, source as u32));
+        }
+    }
+    (covered, triangles)
+}
+
 impl Part {
     /// `item`'s triangles and polylines in world space (`matrix`).
     fn build(
@@ -351,96 +774,69 @@ impl Part {
         smooth: Option<&crate::subdivision_view::SubdivisionCache>,
     ) -> Self {
         let mut out = Self {
-            item: item.id,
-            ..Default::default()
-        };
-        let world: Vec<_> = item
-            .mesh
-            .vertices
-            .iter()
-            .map(|&v| matrix.transform_point3(v))
-            .collect();
-        // Cage polygons drawn as smooth surface: their triangles come
-        // from the evaluated pieces (a fan per piece), so picking and
-        // hiding follow what is drawn, not the invisible cage.
-        let evaluated = smooth.and_then(|cache| cache.smooth(item));
-        // HID-03: hidden polygons aren't drawn, so they don't pick or
-        // hide what is behind them. Marking them covered skips both
-        // loops below.
-        let mut covered = (!item.elements.hidden.is_empty())
-            .then(|| operandi_core::Protection::of(&item.mesh, &item.elements))
-            .flatten()
-            .map(|p| p.face_hidden)
-            .unwrap_or_else(|| vec![false; item.mesh.faces.len()]);
-        let hidden = covered.clone();
-        if let Some(surface) = &evaluated {
-            let piece_world: Vec<_> = surface
+            points: item
                 .mesh
                 .vertices
                 .iter()
                 .map(|&v| matrix.transform_point3(v))
-                .collect();
-            for (piece, face) in surface.mesh.faces.iter().enumerate() {
-                let Some(&source) = surface.sources.get(piece) else {
-                    continue;
-                };
-                if source >= covered.len()
-                    || hidden[source]
-                    || !operandi_core::subdivision::is_smooth_polygon(&item.mesh, source)
-                {
-                    continue;
-                }
-                covered[source] = true;
-                for i in 1..face.vertices.len().saturating_sub(1) {
-                    let points = [0, i, i + 1].map(|k| piece_world[face.vertices[k] as usize]);
-                    out.push(points, source as u32);
-                }
-            }
+                .collect(),
+            ..Self::default()
+        };
+        // HID-03: hidden polygons aren't drawn, so they don't pick or
+        // hide what is behind them. Marking them covered skips both
+        // loops below.
+        let faces = item.mesh.polygon_count();
+        let hidden = (!item.elements.hidden.is_empty())
+            .then(|| operandi_core::Protection::of(&item.mesh, &item.elements))
+            .flatten()
+            .map(|p| p.face_hidden)
+            .unwrap_or_else(|| vec![false; faces]);
+        // Cage polygons drawn as smooth surface pick on the evaluated
+        // surface, not the invisible cage.
+        let (covered, mut built) = match smooth.and_then(|cache| cache.smooth(item)) {
+            Some(evaluated) => smooth_triangles(item, &evaluated, matrix, &hidden, &mut out.points),
+            None => (hidden.clone(), Vec::new()),
+        };
+        // The polygons, a run at a time: on every core for a big mesh
+        // (its part was 0.3 s for 486k quads on one, at the first hover
+        // after every edit), joined in polygon order so the part is the
+        // same either way.
+        let world = &out.points[..item.mesh.vertices.len()];
+        let run = |range: std::ops::Range<usize>| face_run(item, world, &hidden, &covered, range);
+        let runs: Vec<FaceRun> = if faces >= PARALLEL_FACES {
+            use rayon::prelude::*;
+            let size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
+            (0..faces.div_ceil(size))
+                .into_par_iter()
+                .map(|r| run(r * size..((r + 1) * size).min(faces)))
+                .collect()
+        } else {
+            vec![run(0..faces)]
+        };
+        out.corners = Corners::new(faces);
+        built.reserve(runs.iter().map(|r| r.0.len()).sum());
+        for (triangles, (of_faces, list), lines) in runs {
+            built.extend(triangles);
+            out.corners.extend(&of_faces, &list);
+            out.lines.extend(lines);
         }
-        for (fi, face) in item.mesh.faces.iter().enumerate() {
-            if hidden[fi] {
-                continue;
-            }
-            if item.mesh.is_polyline(fi) {
-                out.lines.extend(
-                    item.mesh
-                        .element_spans(fi)
-                        .map(|(a, b)| (fi as u32, [world[a as usize], world[b as usize]])),
-                );
-                continue;
-            }
-            // A polygon the ear clipper refuses (a self-crossing outline
-            // kept from an import) still draws and picks, as a fan.
-            let corners = item.mesh.surface_triangles(fi).unwrap_or_else(|_| {
-                (1..face.vertices.len().saturating_sub(1))
-                    .map(|i| [0, i, i + 1])
-                    .collect()
-            });
-            if !covered[fi] {
-                for triangle in &corners {
-                    out.push(
-                        triangle.map(|i| world[face.vertices[i] as usize]),
-                        fi as u32,
-                    );
-                }
-            }
-            out.corners.insert(fi, corners);
-        }
-        if !out.triangles.is_empty() {
-            out.build_tree(0, out.triangles.len());
-        }
+        out.set_triangles(built);
         out
     }
-    fn push(&mut self, points: [DVec3; 3], face: u32) {
-        let bounds = points.iter().fold(Bounds::empty(), |b, &p| {
-            b.include(Bounds { min: p, max: p })
-        });
-        self.triangles.push(Triangle {
-            points,
-            bounds,
-            face,
-            order: self.triangles.len(),
-        });
+    /// Numbers `built` in order, builds the bounds tree over it, and keeps
+    /// the triangles without their bounds.
+    fn set_triangles(&mut self, mut built: Vec<Built>) {
+        for (order, b) in built.iter_mut().enumerate() {
+            b.triangle.order = order as u32;
+        }
+        if !built.is_empty() {
+            self.nodes = tree_of(&mut built, 0);
+        }
+        self.triangles = built.iter().map(|b| b.triangle).collect();
+    }
+    /// The corner points of `triangle`, one of this part's.
+    fn triangle_points(&self, triangle: &Triangle) -> [DVec3; 3] {
+        triangle.corners.map(|c| self.points[c as usize])
     }
     fn bounds(&self) -> Bounds {
         let lines = self
@@ -454,37 +850,15 @@ impl Part {
             .first()
             .map_or(lines, |root| root.bounds.include(lines))
     }
-    fn build_tree(&mut self, start: usize, end: usize) -> usize {
-        let bounds = self.triangles[start..end]
-            .iter()
-            .fold(Bounds::empty(), |b, t| b.include(t.bounds));
-        let node = self.nodes.len();
-        self.nodes.push(Node {
-            bounds,
-            children: Children::Leaf(start..end),
-        });
-        if end - start > 8 {
-            let axis = longest_axis(bounds);
-            let mid = start + (end - start) / 2;
-            self.triangles[start..end].select_nth_unstable_by(mid - start, |a, b| {
-                (a.bounds.min[axis] + a.bounds.max[axis])
-                    .total_cmp(&(b.bounds.min[axis] + b.bounds.max[axis]))
-                    .then(a.order.cmp(&b.order))
-            });
-            let left = self.build_tree(start, mid);
-            let right = self.build_tree(mid, end);
-            self.nodes[node].children = Children::Branch(left, right);
-        }
-        node
-    }
+    /// The nearest hit of ray `o`, `d` (in the part's space) on the
+    /// triangles under `node`, as item `of.0`'s at scene rank `of.1`.
     #[allow(clippy::too_many_arguments)] // recursive walk state
     fn visit(
         &self,
-        rank: usize,
+        of: (u64, usize),
         node: usize,
         entry: f64,
-        o: DVec3,
-        d: DVec3,
+        (o, d, least): (DVec3, DVec3, f64),
         hit: &mut Option<(Hit, Rank)>,
         tests: &mut usize,
     ) {
@@ -499,13 +873,13 @@ impl Part {
             Children::Leaf(range) => {
                 for triangle in &self.triangles[range.clone()] {
                     *tests += 1;
-                    let [a, b, c] = triangle.points;
-                    let at = (rank, triangle.order);
-                    if let Some(t) = camera::triangle_hit(o, d, a, b, c)
+                    let [a, b, c] = self.triangle_points(triangle);
+                    let at = (of.1, triangle.order as usize);
+                    if let Some(t) = camera::triangle_hit_over(o, d, a, b, c, least)
                         && hit
                             .is_none_or(|((_, _, old), order)| t < old || (t == old && at < order))
                     {
-                        *hit = Some(((self.item, triangle.face, t), at));
+                        *hit = Some(((of.0, triangle.face, t), at));
                     }
                 }
             }
@@ -520,7 +894,7 @@ impl Part {
                 };
                 for (child, entry) in children {
                     if let Some(entry) = entry {
-                        self.visit(rank, child, entry, o, d, hit, tests);
+                        self.visit(of, child, entry, (o, d, least), hit, tests);
                     }
                 }
             }
@@ -533,19 +907,35 @@ impl Surface {
     pub fn new(scene: &Scene) -> Self {
         Self::with_smooth(scene, None)
     }
+    /// A surface of `scene` built whole in world space (tests compare the
+    /// kept and shared parts against it).
+    #[cfg(test)]
     pub fn with_smooth(
         scene: &Scene,
         smooth: Option<&crate::subdivision_view::SubdivisionCache>,
     ) -> Self {
         Self::assemble(scene, |item, matrix| {
-            std::sync::Arc::new(Part::build(item, matrix, smooth))
+            (std::sync::Arc::new(Part::build(item, matrix, smooth)), None)
+        })
+    }
+    /// The surface of `scene`'s item `id` alone: MeshBlend strip picking
+    /// (meshblend_strip_pick.rs) picks on that item's drawn result.
+    pub fn of_item(scene: &Scene, id: u64) -> Self {
+        Self::assemble(scene, |item, matrix| {
+            let part = if item.id == id {
+                Part::build(item, matrix, None)
+            } else {
+                Part::default()
+            };
+            (std::sync::Arc::new(part), None)
         })
     }
     /// The surface of `scene`'s drawn items, each item's part from `part`
-    /// (built fresh, or reused by `SurfaceCache`).
+    /// (built fresh, or reused by `SurfaceCache`), with its placement when
+    /// the part is in the mesh's own space.
     fn assemble(
         scene: &Scene,
-        mut part: impl FnMut(&operandi_core::Item, glam::DMat4) -> std::sync::Arc<Part>,
+        mut part: impl FnMut(&operandi_core::Item, glam::DMat4) -> (std::sync::Arc<Part>, Option<Place>),
     ) -> Self {
         let mut out = Self::default();
         // CP-D01: items Display Visible hides aren't drawn, so they neither
@@ -559,18 +949,23 @@ impl Surface {
             let Ok(matrix) = scene.world_matrix(item.id) else {
                 continue;
             };
-            let part = part(item, matrix);
+            let (part, place) = part(item, matrix);
             if part.triangles.is_empty() && part.lines.is_empty() && part.corners.is_empty() {
                 continue;
             }
+            let placed = Placed {
+                item: item.id,
+                part,
+                place,
+            };
             out.index.insert(item.id, out.parts.len());
-            out.bounds.push(part.bounds());
-            out.parts.push(part);
+            out.bounds.push(placed.bounds());
+            out.parts.push(placed);
         }
         // Only parts with triangles go in the tree; lines are read by
         // `pick_in` directly.
         out.order = (0..out.parts.len())
-            .filter(|&k| !out.parts[k].triangles.is_empty())
+            .filter(|&k| !out.parts[k].part.triangles.is_empty())
             .collect();
         if !out.order.is_empty() {
             out.build_tree(0, out.order.len());
@@ -602,19 +997,18 @@ impl Surface {
         node
     }
     #[cfg(test)]
-    pub fn corners(&self, item: u64, face: usize) -> &[[usize; 3]] {
+    pub fn corners(&self, item: u64, face: usize) -> &[[u32; 3]] {
         self.visible_corners(item, face).unwrap_or_default()
     }
     /// Triangulation of a shown surface polygon, including a smooth cage
     /// polygon. Hidden polygons have no entry.
-    pub fn visible_corners(&self, item: u64, face: usize) -> Option<&[[usize; 3]]> {
+    pub fn visible_corners(&self, item: u64, face: usize) -> Option<&[[u32; 3]]> {
         self.index
             .get(&item)
-            .and_then(|&k| self.parts[k].corners.get(&face))
-            .map(Vec::as_slice)
+            .and_then(|&k| self.parts[k].part.corners.get(face))
     }
     fn triangle_count(&self) -> usize {
-        self.parts.iter().map(|p| p.triangles.len()).sum()
+        self.parts.iter().map(|p| p.part.triangles.len()).sum()
     }
     #[allow(clippy::too_many_arguments)] // recursive walk state
     fn visit(
@@ -634,15 +1028,18 @@ impl Surface {
         match &self.nodes[node].children {
             Children::Leaf(range) => {
                 for &k in &self.order[range.clone()] {
-                    let part = &self.parts[k];
+                    let placed = &self.parts[k];
                     // An item filter skips other items: the ray passes
                     // through them.
-                    if only.is_some_and(|only| !only.contains(&part.item)) {
+                    if only.is_some_and(|only| !only.contains(&placed.item)) {
                         continue;
                     }
                     let limit = hit.map_or(f64::INFINITY, |((_, _, t), _)| t);
-                    if let Some(entry) = part.nodes[0].bounds.entry(o, d, limit) {
-                        part.visit(k, 0, entry, o, d, hit, tests);
+                    let ray = placed.ray(o, d);
+                    if let Some(entry) = placed.part.nodes[0].bounds.entry(ray.0, ray.1, limit) {
+                        placed
+                            .part
+                            .visit((placed.item, k), 0, entry, ray, hit, tests);
                     }
                 }
             }
@@ -691,7 +1088,10 @@ impl Surface {
             return out;
         }
         let d = (b - a) / length;
-        for part in &self.parts {
+        for placed in &self.parts {
+            let part = &placed.part;
+            // The segment as the part sees it, the same distances along it.
+            let (a, d, least) = placed.ray(a, d);
             let mut stack = vec![0usize];
             while let Some(node) = stack.pop() {
                 let Some(n) = part.nodes.get(node) else {
@@ -703,15 +1103,15 @@ impl Surface {
                 match &n.children {
                     Children::Leaf(range) => {
                         for t in &part.triangles[range.clone()] {
-                            let [p, q, r] = t.points;
+                            let [p, q, r] = part.triangle_points(t);
                             // Either side: an edge may pass through from behind.
-                            let hit = camera::triangle_hit(a, d, p, q, r)
-                                .or_else(|| camera::triangle_hit(a, d, p, r, q));
+                            let hit = camera::triangle_hit_over(a, d, p, q, r, least)
+                                .or_else(|| camera::triangle_hit_over(a, d, p, r, q, least));
                             if let Some(at) = hit
                                 && at > length * 1e-6
                                 && at < length * (1. - 1e-6)
                             {
-                                out.push((part.item, t.face, at / length));
+                                out.push((placed.item, t.face, at / length));
                             }
                         }
                     }
@@ -738,12 +1138,14 @@ impl Surface {
         let (o, d) = camera.ray(p, r);
         let hit = self.query_in(o, d, only).0;
         let mut line: Option<(f32, Hit)> = None;
-        for part in &self.parts {
-            let item = part.item;
+        for placed in &self.parts {
+            let item = placed.item;
+            let part = &placed.part;
             if part.lines.is_empty() || only.is_some_and(|only| !only.contains(&item)) {
                 continue;
             }
-            for &(element, [a, b]) in &part.lines {
+            for &(element, ends) in &part.lines {
+                let [a, b] = ends.map(|p| placed.world(p));
                 if let (Some((qa, za)), Some((qb, zb))) =
                     (camera.project(a, r), camera.project(b, r))
                 {
@@ -812,9 +1214,10 @@ impl Surface {
             .iter()
             .enumerate()
             .flat_map(|(k, p)| {
-                p.triangles
-                    .iter()
-                    .map(move |t| ((k, t.order), p.item, t.face, t.points))
+                p.part.triangles.iter().map(move |t| {
+                    let points = p.part.triangle_points(t).map(|q| p.world(q));
+                    ((k, t.order as usize), p.item, t.face, points)
+                })
             })
             .collect();
         out.sort_by_key(|x| x.0);
@@ -825,7 +1228,12 @@ impl Surface {
     fn line_list(&self) -> Vec<(u64, u32, [DVec3; 2])> {
         self.parts
             .iter()
-            .flat_map(|p| p.lines.iter().map(move |&(e, s)| (p.item, e, s)))
+            .flat_map(|p| {
+                p.part
+                    .lines
+                    .iter()
+                    .map(move |&(e, s)| (p.item, e, s.map(|q| p.world(q))))
+            })
             .collect()
     }
 }
@@ -885,7 +1293,7 @@ mod tests {
     fn brute(triangles: &[(u64, u32, [DVec3; 3])], o: DVec3, d: DVec3) -> Option<Hit> {
         let mut hit = None;
         for &(item, face, [a, b, c]) in triangles {
-            if let Some(t) = camera::triangle_hit(o, d, a, b, c)
+            if let Some(t) = camera::triangle_hit_over(o, d, a, b, c, camera::TRIANGLE_HIT_LEAST)
                 && hit.is_none_or(|(_, _, old)| t < old)
             {
                 hit = Some((item, face, t));
@@ -899,7 +1307,7 @@ mod tests {
         let corners = |s: &Surface| {
             s.parts
                 .iter()
-                .map(|p| (p.item, p.corners.clone()))
+                .map(|p| (p.item, p.part.corners.clone()))
                 .collect::<Vec<_>>()
         };
         assert_eq!(corners(&actual), corners(&fresh));
@@ -968,6 +1376,171 @@ mod tests {
         assert_eq!(cache.part_builds(), before + 1);
         let mut cache = cache;
         assert_cached_matches_fresh(&mut cache, &scene);
+    }
+
+    /// `surface`'s hits against a surface of `scene` built whole in world
+    /// space, and against every triangle tested in turn: rays at each
+    /// item from all round, and segments through each.
+    fn assert_hits_as_in_world_space(surface: &Surface, scene: &Scene) {
+        let fresh = Surface::new(scene);
+        let triangles = reference(scene);
+        let same = |a: Option<Hit>, b: Option<Hit>, what: &str| match (a, b) {
+            (Some(a), Some(b)) => {
+                assert_eq!((a.0, a.1), (b.0, b.1), "{what}");
+                assert!((a.2 - b.2).abs() < 1e-9 * b.2.abs().max(1.), "{what}");
+            }
+            (a, b) => assert_eq!(a, b, "{what}"),
+        };
+        let mut rays = 0;
+        for item in &scene.items {
+            let centre = item.transform.translation;
+            for k in 0..24 {
+                let (turn, tilt) = (k as f64 * 1.37, (k as f64 * 0.61).sin());
+                let from = DVec3::new(turn.cos(), tilt, turn.sin()).normalize();
+                // Off the centre, so the ray meets the polygons at a slant.
+                let aim = centre + DVec3::new(0.21, -0.13, 0.17) * (1. + k as f64 * 0.05);
+                let (o, d) = (aim + from * 12., -from);
+                let hit = surface.query(o, d).0;
+                same(hit, fresh.query(o, d).0, "against a world-space surface");
+                if k % 6 == 0 {
+                    same(hit, brute(&triangles, o, d), "against every triangle");
+                }
+                rays += hit.is_some() as usize;
+                let (a, b) = (aim + from * 3., aim - from * 3.);
+                let (through, expected) = (surface.segment_hits(a, b), fresh.segment_hits(a, b));
+                assert_eq!(through.len(), expected.len());
+                for (x, y) in through.iter().zip(&expected) {
+                    assert_eq!((x.0, x.1), (y.0, y.1));
+                    assert!((x.2 - y.2).abs() < 1e-9);
+                }
+            }
+        }
+        assert!(rays > 12 * scene.items.len(), "most rays hit: {rays}");
+    }
+
+    /// A big mesh picks on one part, in the mesh's own space, for every
+    /// item that shows it; moving, turning or scaling one builds nothing
+    /// (forum report, 2026-12-02: 0.3 s per Mesh Instance of a 486k-quad
+    /// model, and again after each move).
+    #[test]
+    fn big_meshes_share_one_part_and_moving_them_builds_nothing() {
+        let mut scene = sphere(230, 115);
+        assert!(scene.items[0].mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS);
+        for k in 1..4 {
+            scene.new_mesh().unwrap();
+            scene.items[k].mesh = scene.items[0].mesh.clone();
+            scene.items[k].transform.translation.x = 4. * k as f64;
+        }
+        scene.items[1].transform.rotation = DVec3::new(0.3, 0.7, 0.1);
+        scene.items[1].transform.scale = DVec3::new(1.5, 0.5, 2.);
+        // Mirrored: a part at its own place, as before.
+        scene.items[2].transform.scale.x = -1.;
+        let cache = SurfaceCache::default();
+        let surface = cache.get(&scene, &Default::default());
+        assert_eq!(
+            cache.part_builds(),
+            2,
+            "the shared part and the mirrored item's"
+        );
+        assert_hits_as_in_world_space(&surface, &scene);
+        // Moved, turned and scaled: the same part, placed anew.
+        scene.items[1].transform.translation.y = 2.;
+        scene.items[3].transform.rotation.z = 1.;
+        scene.items[0].transform.scale = DVec3::splat(0.4);
+        let surface = cache.get(&scene, &Default::default());
+        assert_eq!(cache.part_builds(), 2);
+        assert_hits_as_in_world_space(&surface, &scene);
+        // Snapping's cage surface takes the same parts (these polygons
+        // have no smooth surface, so their cage is what picking holds):
+        // nothing is built for the three, and it hits as one built whole.
+        let cage = cache.cage(&scene);
+        assert_eq!(cache.part_builds(), 2);
+        assert_hits_as_in_world_space(&cage, &scene);
+        // The scene before the move is still kept, and costs nothing either.
+        scene.items[1].transform.translation.y = 0.;
+        let _ = cache.get(&scene, &Default::default());
+        assert_eq!(cache.part_builds(), 2);
+        // An edit of the mesh they share builds its part once for all.
+        let mut mesh = (*scene.items[0].mesh).clone();
+        mesh.vertices[0] *= 1.3;
+        let mesh: operandi_core::MeshSlot = mesh.into();
+        for k in [0, 1, 3] {
+            scene.items[k].mesh = mesh.clone();
+        }
+        let surface = cache.get(&scene, &Default::default());
+        assert_eq!(cache.part_builds(), 3);
+        assert_hits_as_in_world_space(&surface, &scene);
+        // Hidden polygons on one of them: a part of its own.
+        scene.items[3].elements.hidden.faces = (0..200).collect();
+        let surface = cache.get(&scene, &Default::default());
+        assert_eq!(cache.part_builds(), 4);
+        assert!(surface.visible_corners(scene.items[3].id, 0).is_none());
+        assert!(surface.visible_corners(scene.items[1].id, 0).is_some());
+    }
+
+    /// A part's triangle stays small: a part holds one per drawn
+    /// triangle, so its size is most of a big scene's picking memory
+    /// (136 bytes each made a 48M-triangle scan's surface about 15 GB).
+    #[test]
+    fn a_picking_triangle_takes_20_bytes() {
+        assert_eq!(std::mem::size_of::<Triangle>(), 20);
+    }
+
+    /// Hidden polygons have no triangulation entry, shown ones do (even
+    /// one drawn as smooth surface), and an item without any has none.
+    #[test]
+    fn corners_keep_entries_only_for_shown_polygons() {
+        let mut c = Corners::new(4);
+        assert!(c.is_empty() && c.get(0).is_none() && c.get(9).is_none());
+        c.extend(&[(1, 2), (3, 0)], &[[0, 1, 2], [0, 2, 3]]);
+        assert!(!c.is_empty());
+        assert_eq!(c.get(0), None);
+        assert_eq!(c.get(1), Some(&[[0, 1, 2], [0, 2, 3]][..]));
+        assert_eq!(c.get(2), None);
+        assert_eq!(c.get(3), Some(&[][..]));
+        c.extend(&[(2, 1)], &[[2, 1, 0]]);
+        assert_eq!(c.get(2), Some(&[[2, 1, 0]][..]));
+        assert_eq!(c.get(1).map(<[_]>::len), Some(2));
+    }
+
+    /// A big mesh's part, made on every core, is the part one thread
+    /// makes: the same triangles in the same order under the same tree.
+    #[test]
+    fn a_part_made_on_every_core_is_the_one_made_on_one() {
+        let scene = sphere(230, 115);
+        let item = &scene.items[0];
+        let faces = item.mesh.polygon_count();
+        let part = Part::build(item, glam::DMat4::IDENTITY, None);
+        assert!(faces >= PARALLEL_FACES && part.triangles.len() >= PARALLEL_TREE);
+        let none = vec![false; faces];
+        let (mut built, (of_faces, list), lines) =
+            face_run(item, &item.mesh.vertices, &none, &none, 0..faces);
+        for (order, b) in built.iter_mut().enumerate() {
+            b.triangle.order = order as u32;
+        }
+        let mut nodes = Vec::new();
+        tree_into(&mut nodes, &mut built, 0);
+        let triangles: Vec<Triangle> = built.iter().map(|b| b.triangle).collect();
+        let mut corners = Corners::new(faces);
+        corners.extend(&of_faces, &list);
+        let listed =
+            |t: &[Triangle]| -> Vec<_> { t.iter().map(|t| (t.corners, t.face, t.order)).collect() };
+        let tree = |n: &[Node]| -> Vec<_> {
+            n.iter()
+                .map(|n| {
+                    let children = match &n.children {
+                        Children::Leaf(r) => (true, r.start, r.end),
+                        Children::Branch(a, b) => (false, *a, *b),
+                    };
+                    (n.bounds.min.to_array(), n.bounds.max.to_array(), children)
+                })
+                .collect()
+        };
+        assert!(listed(&part.triangles) == listed(&triangles));
+        assert!(tree(&part.nodes) == tree(&nodes));
+        assert_eq!(part.corners, corners);
+        assert_eq!(part.points, item.mesh.vertices);
+        assert!(part.lines.is_empty() && lines.is_empty());
     }
 
     #[test]
@@ -1299,9 +1872,13 @@ mod tests {
         };
         let r = Rect::from_min_size(Pos2::ZERO, vec2(700., 700.));
         for item in &scene.items {
-            for fi in 0..item.mesh.faces.len() {
+            for fi in 0..item.mesh.polygon_count() {
                 assert_eq!(
-                    surface.corners(item.id, fi),
+                    surface
+                        .corners(item.id, fi)
+                        .iter()
+                        .map(|t| t.map(|i| i as usize))
+                        .collect::<Vec<_>>(),
                     item.mesh.surface_triangles(fi).unwrap()
                 );
             }

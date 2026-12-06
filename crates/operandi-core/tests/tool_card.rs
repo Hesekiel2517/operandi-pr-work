@@ -34,6 +34,16 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | UvBoxTransform
             | LinearAlign
             | Bend
+            // added 2026-12-02 (falloff-more-tools)
+            | Extrude
+            | SmoothShift
+            | Thicken
+            | Inset
+            | Shift
+            | EdgeExtend
+            | EdgeExtrude
+            | EdgeRelax
+            | VertexSlide
     )
 }
 
@@ -328,9 +338,10 @@ fn the_falloff_refusal_names_the_falloff_tools() {
     assert_eq!(
         tool_card::falloff_refusal(),
         "This tool doesn't work with a falloff yet; set Falloff to None, or use \
-         Cube, Sphere, Cylinder, Bevel, Twist Bevel, Transform, Move, Rotate, Scale, Slide, Edge Bevel, Edge Chamfer, \
-         Vertex Bevel, Vertex Extrude, Push, Smooth, Jitter, Quantize, Radial Align, \
-         Linear Align, Bend, UV Relax, Unwrap & Relax or Box Transform"
+         Cube, Sphere, Cylinder, Bevel, Twist Bevel, Extrude, Smooth Shift, Thicken, Transform, \
+         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
+         Vertex Bevel, Vertex Extrude, Vertex Slide, Push, Smooth, Jitter, Quantize, Radial Align, \
+         Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax or Box Transform"
     );
 }
 

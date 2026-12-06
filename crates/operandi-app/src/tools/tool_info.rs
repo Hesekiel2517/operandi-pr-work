@@ -42,7 +42,8 @@ pub(crate) const TOOLS: [ToolInfo; 64] = [
         icon: icons::Icon::Bevel,
         tooltip: "Offset and inset polygon regions; Group Polygons shares cap topology",
         command_id: "poly.bevel",
-        names: &["bevel"],
+        // KD-01: Shift+B's "Polygon Bevel" starts it in any mode.
+        names: &["bevel", "polygon bevel"],
     },
     ToolInfo {
         tool: Tool::TwistBevel,

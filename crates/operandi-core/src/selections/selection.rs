@@ -183,568 +183,46 @@ impl Scene {
             Mode::Polygon => mesh.faces.iter().map(|f| f.vertices.clone()).collect(),
             Mode::Item => unreachable!(),
         };
-        let (target, result): (Mode, Vec<usize>) = match operation {
-            SelectionOperation::More => (mode, continuation::more(mesh, mode, &ordered)?),
-            SelectionOperation::Less => (mode, continuation::less(&ordered)?),
-            SelectionOperation::Between => (mode, continuation::between(mesh, mode, &ordered)?),
+        let p = Picked {
+            mesh,
+            mode,
+            edges,
+            selected,
+            ordered,
+            members,
+        };
+        let (target, result): Picks = match operation {
+            SelectionOperation::More => (mode, continuation::more(mesh, mode, &p.ordered)?),
+            SelectionOperation::Less => (mode, continuation::less(&p.ordered)?),
+            SelectionOperation::Between => (mode, continuation::between(mesh, mode, &p.ordered)?),
             SelectionOperation::NextLoop | SelectionOperation::PreviousLoop => {
-                use crate::selection_neighbour_loop as neighbour;
-                let next = operation == SelectionOperation::NextLoop;
-                match mode {
-                    _ if ordered.is_empty() => {
-                        return Err("Select a loop first (Loop), then Next or Previous Loop".into());
-                    }
-                    Mode::Polygon => (mode, neighbour::polygons(mesh, &ordered, next)?),
-                    Mode::Edge => match neighbour::edges(mesh, edges[ordered[0]])? {
-                        neighbour::EdgeStep::Border(border) => (
-                            mode,
-                            border
-                                .iter()
-                                .filter_map(|e| edges.binary_search(e).ok())
-                                .collect(),
-                        ),
-                        neighbour::EdgeStep::Loop(seed) => {
-                            let mut probe = self.clone();
-                            probe.selection.edges = vec![seed];
-                            probe.selection_operation(SelectionOperation::Loop)?;
-                            let result = probe
-                                .selection
-                                .edges
-                                .iter()
-                                .filter_map(|e| edges.binary_search(e).ok())
-                                .collect();
-                            (mode, result)
-                        }
-                    },
-                    _ => (mode, self.next_point_loop(mesh, next)?),
-                }
+                self.next_loop(&p, operation == SelectionOperation::NextLoop)?
             }
             // PF-05: three or more polygons along a loop complete its ring.
             SelectionOperation::CloseLoop
                 if mode == Mode::Polygon && self.selection.faces.len() > 2 =>
             {
-                (mode, self.closed_polygon_ring(&edges)?)
+                (mode, self.closed_polygon_ring(&p.edges)?)
             }
-            SelectionOperation::CloseLoop => {
-                if mode != Mode::Polygon || self.selection.faces.len() != 2 {
-                    return Err("Close Loop requires two adjacent polygon direction seeds".into());
-                }
-                self.two_adjacent_seeds()?;
-                let mut probe = self.clone();
-                probe.selection_operation(SelectionOperation::Loop)?;
-                // Flood the polygons off the band through shared edges,
-                // once each: linear in the mesh size.
-                let incidence = LoopIncidence::new(mesh, &edges);
-                let mut visited = vec![false; mesh.faces.len()];
-                for &f in &probe.selection.faces {
-                    visited[f as usize] = true;
-                }
-                let mut regions = Vec::new();
-                for seed in 0..mesh.faces.len() {
-                    if visited[seed] {
-                        continue;
-                    }
-                    visited[seed] = true;
-                    let mut region = Vec::new();
-                    let mut pending = vec![seed];
-                    while let Some(face) = pending.pop() {
-                        region.push(face);
-                        for &edge in &incidence.faces[face] {
-                            for &other in &incidence.edge_faces[edge] {
-                                if !visited[other] {
-                                    visited[other] = true;
-                                    pending.push(other);
-                                }
-                            }
-                        }
-                    }
-                    regions.push(region);
-                    if regions.len() > 2 {
-                        break;
-                    }
-                }
-                if regions.len() != 2 || regions[0].len() == regions[1].len() {
-                    // PF-05: a loop that closes on itself is the answer;
-                    // otherwise, Spec: SEL-U06.
-                    let ring = self.closed_polygon_ring(&edges).map_err(|_| {
-                        "Close Loop needs the loop to split the mesh into two regions of different size"
-                            .to_string()
-                    })?;
-                    (mode, ring)
-                } else {
-                    let side = if regions[0].len() < regions[1].len() {
-                        0
-                    } else {
-                        1
-                    };
-                    let mut result: Vec<_> =
-                        probe.selection.faces.iter().map(|&f| f as usize).collect();
-                    result.extend(regions[side].iter().copied());
-                    (mode, result)
-                }
-            }
-            SelectionOperation::Grow | SelectionOperation::Shrink => {
-                // Any polygon mesh: adjacency is topological and needs no
-                // quads (SEL-054/055). Only the selection's neighbourhood is
-                // read, through the cached point → polygons map.
-                if selected.is_empty() {
-                    // Spec: SEL-U06
-                    return Err("Select something before Grow or Shrink".into());
-                }
-                let point_faces = mesh.point_faces();
-                let neighbours =
-                    |i: usize| neighbours(mesh, &point_faces, &edges, mode, &members[i], i);
-                if operation == SelectionOperation::Grow {
-                    let mut grown = selected.clone();
-                    for &index in &selected {
-                        grown.extend(neighbours(index));
-                    }
-                    (mode, grown.into_iter().collect())
-                } else {
-                    if selected.len() == members.len() && mesh.is_closed() {
-                        return Err(
-                            // Spec: SEL-U06
-                            "Can't shrink a selection that covers a whole closed mesh".into(),
-                        );
-                    }
-                    let counts = mesh.edge_counts();
-                    let open = |a: u32, b: u32| counts.get(&(a.min(b), a.max(b))) == Some(&1);
-                    let kept = selected
-                        .iter()
-                        .copied()
-                        .filter(|&i| {
-                            let at_boundary = match mode {
-                                Mode::Vertex => {
-                                    let v = members[i][0];
-                                    point_faces.of(v).iter().any(|&f| {
-                                        face_edges(&mesh.faces[f as usize].vertices)
-                                            .iter()
-                                            .any(|&(a, b)| (a == v || b == v) && open(a, b))
-                                    })
-                                }
-                                Mode::Edge => open(members[i][0], members[i][1]),
-                                Mode::Polygon => {
-                                    face_edges(&members[i]).iter().any(|&(a, b)| open(a, b))
-                                }
-                                Mode::Item => false,
-                            };
-                            // PF-02: the mesh's open border isn't
-                            // "unselected": points and polygons shrink only
-                            // from unselected neighbours (Edge mode keeps
-                            // its border rule; no case measured).
-                            let border_counts = mode == Mode::Edge && at_boundary;
-                            !border_counts && neighbours(i).iter().all(|j| selected.contains(j))
-                        })
-                        .collect();
-                    (mode, kept)
-                }
-            }
+            SelectionOperation::CloseLoop => self.close_loop(&p)?,
+            SelectionOperation::Grow | SelectionOperation::Shrink => grow_or_shrink(&p, operation)?,
             SelectionOperation::Loop | SelectionOperation::Ring => {
-                // Incidence is built once (linear in the mesh), so each walk
-                // step only reads its own neighbourhood: no size limit.
-                let incidence = LoopIncidence::new(mesh, &edges);
-                let faces = &incidence.faces;
-                let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
-                if operation == SelectionOperation::Ring {
-                    if mode != Mode::Edge || selected.is_empty() {
-                        // Spec: SEL-U05
-                        return Err("Ring needs selected edges".into());
-                    }
-                    if selected.len() > 2 {
-                        return Err(
-                            "Ring supports one seed or two seeds in the same regular quad strip"
-                                .into(),
-                        );
-                    }
-                    let first = *selected.first().ok_or("Select an edge")?;
-                    let mut reached = BTreeSet::from([first]);
-                    let mut pending = vec![first];
-                    while let Some(edge) = pending.pop() {
-                        // A ring stops where it reaches a non-quad, or an
-                        // edge shared by more than two polygons.
-                        if incident(edge).len() > 2 {
-                            continue;
-                        }
-                        for face in incident(edge)
-                            .iter()
-                            .copied()
-                            .filter(|&f| faces[f].len() == 4)
-                        {
-                            let index = faces[face]
-                                .iter()
-                                .position(|&e| e == edge)
-                                .ok_or("Invalid ring incidence")?;
-                            let next = faces[face][(index + 2) % 4];
-                            if reached.insert(next) {
-                                pending.push(next);
-                            }
-                        }
-                    }
-                    if !selected.is_subset(&reached) {
-                        // Spec: SEL-U05
-                        return Err(
-                            "The selected edges aren't in one quad strip; nothing changed".into(),
-                        );
-                    }
-                    (mode, reached.into_iter().collect())
-                } else if mode == Mode::Polygon {
-                    // Any number of polygons: runs, lone polygons and solid
-                    // blocks (selection_polygon_loop.rs).
-                    let result =
-                        crate::selection_polygon_loop::polygon_loops(&incidence, &ordered)?;
-                    (mode, result)
-                } else if mode == Mode::Vertex {
-                    if self.selection.vertices.len() != 2 {
-                        return Err(
-                            "Vertex Loop requires exactly two consecutive ordered vertices".into(),
-                        );
-                    }
-                    let a = self.selection.vertices[0];
-                    let b = self.selection.vertices[1];
-                    if !edges.contains(&(a.min(b), a.max(b))) {
-                        return Err("Vertex Loop seeds must be endpoints of one edge".into());
-                    }
-                    let mut probe = self.clone();
-                    probe.selection.mode = Mode::Edge;
-                    probe.selection.edges = vec![(a.min(b), a.max(b))];
-                    probe.selection_operation(SelectionOperation::Loop)?;
-                    let mut vertices = BTreeSet::new();
-                    for (a, b) in probe.selection.edges {
-                        vertices.extend([a, b]);
-                    }
-                    let mut result = vec![a as usize, b as usize];
-                    result.extend(
-                        vertices
-                            .into_iter()
-                            .filter(|&v| v != a && v != b)
-                            .map(|v| v as usize),
-                    );
-                    (mode, result)
-                } else if mode == Mode::Edge {
-                    if selected.is_empty() {
-                        // Spec: SEL-U05
-                        return Err("Edge Loop needs a selected edge".into());
-                    }
-                    // Walk one seed's loop. `None` means the walk met a
-                    // point where the direction is ambiguous.
-                    // LOOP-NGON-01 (provisional, to be confirmed): where
-                    // the straight walk can't go on at a point and the edge
-                    // borders one n-gon (more than four sides, such as a
-                    // cylinder cap), the loop follows that n-gon's perimeter
-                    // through the point, and from then on only goes on
-                    // around the same n-gon. Triangles are left out for now
-                    // so triangle fans keep their pole behaviour (the
-                    // existing fan test, SEL-058).
-                    let perimeter_step = |edge: usize, vertex: u32, around: Option<usize>| {
-                        // Only edges with a polygon on each side: open
-                        // borders keep their own rule.
-                        if incident(edge).len() != 2 {
-                            return None;
-                        }
-                        let polygon = match around {
-                            Some(p) => p,
-                            None => {
-                                let mut others = incident(edge)
-                                    .iter()
-                                    .copied()
-                                    .filter(|&f| faces[f].len() > 4);
-                                match (others.next(), others.next()) {
-                                    (Some(p), None) => p,
-                                    // None, or n-gons on both sides: no
-                                    // single perimeter to follow.
-                                    _ => return None,
-                                }
-                            }
-                        };
-                        if !incident(edge).contains(&polygon) {
-                            return None;
-                        }
-                        let mut next = faces[polygon].iter().copied().filter(|&e| {
-                            e != edge && (edges[e].0 == vertex || edges[e].1 == vertex)
-                        });
-                        match (next.next(), next.next()) {
-                            (Some(e), None) => Some((e, polygon)),
-                            _ => None,
-                        }
-                    };
-                    let walk = |seed: usize| -> Option<BTreeSet<usize>> {
-                        let mut reached = BTreeSet::from([seed]);
-                        // Each edge to walk on from, with the polygon whose
-                        // perimeter brought the walk there (LOOP-NGON-01).
-                        let mut pending: Vec<(usize, Option<usize>)> = vec![(seed, None)];
-                        while let Some((edge, around)) = pending.pop() {
-                            for vertex in [edges[edge].0, edges[edge].1] {
-                                if around.is_some() {
-                                    // Already going around an n-gon: keep
-                                    // to its perimeter (LOOP-NGON-01).
-                                    if let Some((next, polygon)) =
-                                        perimeter_step(edge, vertex, around)
-                                        && reached.insert(next)
-                                    {
-                                        pending.push((next, Some(polygon)));
-                                    }
-                                    continue;
-                                }
-                                let at_vertex = &incidence.vertex_edges[vertex as usize];
-                                if !incidence.fan_connected(vertex) {
-                                    // Polygons around this point don't join
-                                    // up (a non-manifold point): the loop
-                                    // stops here.
-                                    continue;
-                                }
-                                if at_vertex.len() != 4
-                                    && !at_vertex.iter().any(|&e| incident(e).len() == 1)
-                                {
-                                    // A pole or other non-four-edge point ends
-                                    // the loop on this side (SEL-058: stop at
-                                    // nonstandard junctions), unless the edge
-                                    // runs around a non-quad polygon
-                                    // (LOOP-NGON-01).
-                                    if let Some((next, polygon)) =
-                                        perimeter_step(edge, vertex, around)
-                                        && reached.insert(next)
-                                    {
-                                        pending.push((next, Some(polygon)));
-                                    }
-                                    continue;
-                                }
-                                let candidates: Vec<usize> = at_vertex
-                                    .iter()
-                                    .copied()
-                                    .filter(|&i| {
-                                        i != edge
-                                            && !incident(edge)
-                                                .iter()
-                                                .any(|&f| faces[f].contains(&i))
-                                    })
-                                    .collect();
-                                // N02 (provisional): a border edge that
-                                // reaches a corner of a hole (two spokes
-                                // and the next border edge) follows the
-                                // border, as the grid's outer border does
-                                // in SEL-LP-03, instead of giving up.
-                                let candidates =
-                                    if candidates.len() > 1 && incident(edge).len() == 1 {
-                                        let border: Vec<usize> = candidates
-                                            .iter()
-                                            .copied()
-                                            .filter(|&i| incident(i).len() == 1)
-                                            .collect();
-                                        if border.len() == 1 {
-                                            border
-                                        } else {
-                                            candidates
-                                        }
-                                    } else {
-                                        candidates
-                                    };
-                                // PF-03: a border edge at a corner of the
-                                // open border (only two border edges meet
-                                // there) turns the corner and goes on
-                                // along the border.
-                                let candidates =
-                                    if candidates.is_empty() && incident(edge).len() == 1 {
-                                        let border: Vec<usize> = at_vertex
-                                            .iter()
-                                            .copied()
-                                            .filter(|&i| i != edge && incident(i).len() == 1)
-                                            .collect();
-                                        if border.len() == 1 {
-                                            border
-                                        } else {
-                                            candidates
-                                        }
-                                    } else {
-                                        candidates
-                                    };
-                                if candidates.len() > 1 {
-                                    return None;
-                                }
-                                if let Some(&next) = candidates.first() {
-                                    if reached.insert(next) {
-                                        pending.push((next, None));
-                                    }
-                                } else if let Some((next, polygon)) =
-                                    perimeter_step(edge, vertex, around)
-                                    && reached.insert(next)
-                                {
-                                    // Nowhere straight to go: around a
-                                    // non-quad polygon (LOOP-NGON-01).
-                                    pending.push((next, Some(polygon)));
-                                }
-                            }
-                        }
-                        Some(reached)
-                    };
-                    if selected.len() == 1 {
-                        let Some(reached) = walk(ordered[0]) else {
-                            // Spec: SEL-U05
-                            return Err("Loop reached a point where the direction is ambiguous; nothing changed".into());
-                        };
-                        if reached == selected {
-                            // Spec: SEL-U05
-                            return Err("Edge Loop reached a point where it can't continue straight; nothing changed".into());
-                        }
-                        (mode, reached.into_iter().collect())
-                    } else {
-                        // Several seeds (Jason, 2026-11-06): the loop of each
-                        // seed not already reached, joined. The selection
-                        // keeps its order with the new edges after it; a
-                        // seed whose walk stops at once, or meets an
-                        // ambiguous point, just stays selected.
-                        let mut result: Vec<usize> = Vec::with_capacity(ordered.len());
-                        let mut reached = vec![false; edges.len()];
-                        for &edge in &ordered {
-                            if !reached[edge] {
-                                reached[edge] = true;
-                                result.push(edge);
-                            }
-                        }
-                        let kept = result.len();
-                        // Edges some seed's walk already covered: a seed on
-                        // an earlier loop adds nothing new.
-                        let mut walked_over = vec![false; edges.len()];
-                        for &seed in &ordered {
-                            if walked_over[seed] {
-                                continue;
-                            }
-                            let Some(walked) = walk(seed) else {
-                                continue;
-                            };
-                            for edge in walked {
-                                walked_over[edge] = true;
-                                if !reached[edge] {
-                                    reached[edge] = true;
-                                    result.push(edge);
-                                }
-                            }
-                        }
-                        if result.len() == kept {
-                            // Spec: SEL-U05
-                            return Err("Edge Loop reached a point where it can't continue straight; nothing changed".into());
-                        }
-                        (mode, result)
-                    }
-                } else {
-                    return Err("Vertex Loop directional continuation is not yet implemented; use edge or polygon seeds".into());
-                }
+                self.loop_or_ring(&p, operation)?
             }
-            SelectionOperation::All => (mode, (0..members.len()).collect()),
+            SelectionOperation::All => (mode, (0..p.members.len()).collect()),
             SelectionOperation::Invert => (
                 mode,
-                (0..members.len())
-                    .filter(|i| !selected.contains(i))
+                (0..p.members.len())
+                    .filter(|i| !p.selected.contains(i))
                     .collect(),
             ),
             SelectionOperation::Connected | SelectionOperation::InvertConnected => {
-                // Traverse actual vertex/edge incidence. Coincident disconnected points stay separate.
-                let mut adjacency = vec![Vec::new(); mesh.vertices.len()];
-                for &(a, b) in &edges {
-                    adjacency[a as usize].push(b);
-                    adjacency[b as usize].push(a);
-                }
-                let mut reached = BTreeSet::new();
-                let mut pending: Vec<u32> = selected
-                    .iter()
-                    .flat_map(|&i| members[i].iter().copied())
-                    .collect();
-                while let Some(v) = pending.pop() {
-                    if reached.insert(v) {
-                        pending.extend(adjacency[v as usize].iter().copied());
-                    }
-                }
-                let result = members
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, vs)| {
-                        (vs.iter().any(|v| reached.contains(v))
-                            && (operation != SelectionOperation::InvertConnected
-                                || !selected.contains(&i)))
-                        .then_some(i)
-                    })
-                    .collect();
-                (mode, result)
+                connected(&p, operation)
             }
-            SelectionOperation::Convert(target) => {
-                if target == Mode::Item {
-                    return Err(
-                        "Component-to-item conversion is outside this bounded command".into(),
-                    );
-                }
-                let vertices: BTreeSet<u32> = selected
-                    .iter()
-                    .flat_map(|&i| members[i].iter().copied())
-                    .collect();
-                let selected_edges: BTreeSet<_> = self.selection.edges.iter().copied().collect();
-                let result = match target {
-                    Mode::Vertex => vertices.iter().map(|&v| v as usize).collect(),
-                    Mode::Edge => edges
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, &(a, b))| {
-                            let include = if mode == Mode::Polygon {
-                                selected
-                                    .iter()
-                                    .any(|&f| face_edges(&mesh.faces[f].vertices).contains(&(a, b)))
-                            } else if mode == Mode::Edge {
-                                selected.contains(&i)
-                            } else {
-                                vertices.contains(&a) && vertices.contains(&b)
-                            };
-                            include.then_some(i)
-                        })
-                        .collect(),
-                    Mode::Polygon => mesh
-                        .faces
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, f)| {
-                            let include = if mode == Mode::Edge {
-                                face_edges(&f.vertices)
-                                    .iter()
-                                    .all(|e| selected_edges.contains(e))
-                            } else if mode == Mode::Polygon {
-                                selected.contains(&i)
-                            } else {
-                                f.vertices.iter().all(|v| vertices.contains(v))
-                            };
-                            include.then_some(i)
-                        })
-                        .collect(),
-                    Mode::Item => unreachable!(),
-                };
-                (target, result)
-            }
-            SelectionOperation::Boundary | SelectionOperation::BoundaryAdd => {
-                // PF-04: in Edge mode with nothing selected, every open
-                // border edge of the mesh (as with no polygons selected).
-                let whole_mesh = mode == Mode::Edge && selected.is_empty();
-                if mode != Mode::Polygon && !whole_mesh {
-                    return Err(
-                        "Boundary requires Polygon context; it is separate from Convert to Edges"
-                            .into(),
-                    );
-                }
-                let mut incidence = vec![0usize; edges.len()];
-                for (i, face) in mesh.faces.iter().enumerate() {
-                    if selected.is_empty() || selected.contains(&i) {
-                        for edge in face_edges(&face.vertices) {
-                            if let Ok(index) = edges.binary_search(&edge) {
-                                incidence[index] += 1;
-                            }
-                        }
-                    }
-                }
-                (
-                    Mode::Edge,
-                    incidence
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, n)| (n % 2 == 1).then_some(i))
-                        .collect(),
-                )
-            }
+            SelectionOperation::Convert(target) => self.convert(&p, target)?,
+            SelectionOperation::Boundary | SelectionOperation::BoundaryAdd => boundary(&p)?,
         };
+        let edges = p.edges;
         self.selection.mode = target;
         if operation == SelectionOperation::BoundaryAdd {
             // Keep the stored edges in their order; append new border edges.
@@ -766,7 +244,623 @@ impl Scene {
         }
         Ok(())
     }
+
+    /// Next / Previous Loop: the parallel loop beside the selected one.
+    fn next_loop(&self, p: &Picked, next: bool) -> Result<Picks> {
+        let (mesh, mode, edges, ordered) = (p.mesh, p.mode, &p.edges, &p.ordered);
+        use crate::selection_neighbour_loop as neighbour;
+        Ok(match mode {
+            _ if ordered.is_empty() => {
+                return Err("Select a loop first (Loop), then Next or Previous Loop".into());
+            }
+            Mode::Polygon => (mode, neighbour::polygons(mesh, ordered, next)?),
+            Mode::Edge => match neighbour::edges(mesh, edges[ordered[0]])? {
+                neighbour::EdgeStep::Border(border) => (
+                    mode,
+                    border
+                        .iter()
+                        .filter_map(|e| edges.binary_search(e).ok())
+                        .collect(),
+                ),
+                neighbour::EdgeStep::Loop(seed) => {
+                    let mut probe = self.clone();
+                    probe.selection.edges = vec![seed];
+                    probe.selection_operation(SelectionOperation::Loop)?;
+                    let result = probe
+                        .selection
+                        .edges
+                        .iter()
+                        .filter_map(|e| edges.binary_search(e).ok())
+                        .collect();
+                    (mode, result)
+                }
+            },
+            _ => (mode, self.next_point_loop(mesh, next)?),
+        })
+    }
+
+    /// Close Loop from two adjacent polygons: their loop plus the smaller
+    /// of the two regions it cuts the mesh into.
+    fn close_loop(&self, p: &Picked) -> Result<Picks> {
+        let (mesh, mode, edges) = (p.mesh, p.mode, &p.edges);
+        if mode != Mode::Polygon || self.selection.faces.len() != 2 {
+            return Err("Close Loop requires two adjacent polygon direction seeds".into());
+        }
+        self.two_adjacent_seeds()?;
+        let mut probe = self.clone();
+        probe.selection_operation(SelectionOperation::Loop)?;
+        // Flood the polygons off the band through shared edges,
+        // once each: linear in the mesh size.
+        let incidence = LoopIncidence::new(mesh, edges);
+        let mut visited = vec![false; mesh.faces.len()];
+        for &f in &probe.selection.faces {
+            visited[f as usize] = true;
+        }
+        let mut regions = Vec::new();
+        for seed in 0..mesh.faces.len() {
+            if visited[seed] {
+                continue;
+            }
+            visited[seed] = true;
+            let mut region = Vec::new();
+            let mut pending = vec![seed];
+            while let Some(face) = pending.pop() {
+                region.push(face);
+                for &edge in &incidence.faces[face] {
+                    for &other in &incidence.edge_faces[edge] {
+                        if !visited[other] {
+                            visited[other] = true;
+                            pending.push(other);
+                        }
+                    }
+                }
+            }
+            regions.push(region);
+            if regions.len() > 2 {
+                break;
+            }
+        }
+        Ok(
+            if regions.len() != 2 || regions[0].len() == regions[1].len() {
+                // PF-05: a loop that closes on itself is the answer;
+                // otherwise, Spec: SEL-U06.
+                let ring = self.closed_polygon_ring(edges).map_err(|_| {
+                    "Close Loop needs the loop to split the mesh into two regions of different size"
+                        .to_string()
+                })?;
+                (mode, ring)
+            } else {
+                let side = if regions[0].len() < regions[1].len() {
+                    0
+                } else {
+                    1
+                };
+                let mut result: Vec<_> =
+                    probe.selection.faces.iter().map(|&f| f as usize).collect();
+                result.extend(regions[side].iter().copied());
+                (mode, result)
+            },
+        )
+    }
+
+    /// Loop and Ring, by selection mode.
+    fn loop_or_ring(&self, p: &Picked, operation: SelectionOperation) -> Result<Picks> {
+        let mode = p.mode;
+        // Incidence is built once (linear in the mesh), so each walk
+        // step only reads its own neighbourhood: no size limit.
+        let incidence = LoopIncidence::new(p.mesh, &p.edges);
+        if operation == SelectionOperation::Ring {
+            ring(p, &incidence)
+        } else if mode == Mode::Polygon {
+            // Any number of polygons: runs, lone polygons and solid
+            // blocks (selection_polygon_loop.rs).
+            let result = crate::selection_polygon_loop::polygon_loops(&incidence, &p.ordered)?;
+            Ok((mode, result))
+        } else if mode == Mode::Vertex {
+            self.vertex_loop(p)
+        } else if mode == Mode::Edge {
+            edge_loop(p, &incidence)
+        } else {
+            Err("Vertex Loop directional continuation is not yet implemented; use edge or polygon seeds".into())
+        }
+    }
+
+    /// Vertex Loop: the edge loop through two picked points, as points.
+    fn vertex_loop(&self, p: &Picked) -> Result<Picks> {
+        let (mode, edges) = (p.mode, &p.edges);
+        if self.selection.vertices.len() != 2 {
+            return Err("Vertex Loop requires exactly two consecutive ordered vertices".into());
+        }
+        let a = self.selection.vertices[0];
+        let b = self.selection.vertices[1];
+        if !edges.contains(&(a.min(b), a.max(b))) {
+            return Err("Vertex Loop seeds must be endpoints of one edge".into());
+        }
+        let mut probe = self.clone();
+        probe.selection.mode = Mode::Edge;
+        probe.selection.edges = vec![(a.min(b), a.max(b))];
+        probe.selection_operation(SelectionOperation::Loop)?;
+        let mut vertices = BTreeSet::new();
+        for (a, b) in probe.selection.edges {
+            vertices.extend([a, b]);
+        }
+        let mut result = vec![a as usize, b as usize];
+        result.extend(
+            vertices
+                .into_iter()
+                .filter(|&v| v != a && v != b)
+                .map(|v| v as usize),
+        );
+        Ok((mode, result))
+    }
+
+    /// Convert the selection to another component type.
+    fn convert(&self, p: &Picked, target: Mode) -> Result<Picks> {
+        let (mesh, mode, edges) = (p.mesh, p.mode, &p.edges);
+        let (selected, members) = (&p.selected, &p.members);
+        if target == Mode::Item {
+            return Err("Component-to-item conversion is outside this bounded command".into());
+        }
+        let vertices: BTreeSet<u32> = selected
+            .iter()
+            .flat_map(|&i| members[i].iter().copied())
+            .collect();
+        let selected_edges: BTreeSet<_> = self.selection.edges.iter().copied().collect();
+        let result = match target {
+            Mode::Vertex => vertices.iter().map(|&v| v as usize).collect(),
+            Mode::Edge => edges
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &(a, b))| {
+                    let include = if mode == Mode::Polygon {
+                        selected
+                            .iter()
+                            .any(|&f| face_edges(&mesh.faces[f].vertices).contains(&(a, b)))
+                    } else if mode == Mode::Edge {
+                        selected.contains(&i)
+                    } else {
+                        vertices.contains(&a) && vertices.contains(&b)
+                    };
+                    include.then_some(i)
+                })
+                .collect(),
+            Mode::Polygon => mesh
+                .faces
+                .iter()
+                .enumerate()
+                .filter_map(|(i, f)| {
+                    let include = if mode == Mode::Edge {
+                        face_edges(&f.vertices)
+                            .iter()
+                            .all(|e| selected_edges.contains(e))
+                    } else if mode == Mode::Polygon {
+                        selected.contains(&i)
+                    } else {
+                        f.vertices.iter().all(|v| vertices.contains(v))
+                    };
+                    include.then_some(i)
+                })
+                .collect(),
+            Mode::Item => unreachable!(),
+        };
+        Ok((target, result))
+    }
 }
+
+/// The mode a selection command leaves the scene in and the components it
+/// selects (points, indices into the edge list, or polygons).
+type Picks = (Mode, Vec<usize>);
+
+/// What a selection command reads: the active mesh and its current
+/// selection in the current mode, as indices.
+struct Picked<'a> {
+    mesh: &'a crate::Mesh,
+    mode: Mode,
+    /// The mesh's sorted edge list; edges are indices into it.
+    edges: Vec<(u32, u32)>,
+    selected: BTreeSet<usize>,
+    /// The selection in pick order.
+    ordered: Vec<usize>,
+    /// The points of every component of this mode.
+    members: Vec<Vec<u32>>,
+}
+
+fn grow_or_shrink(p: &Picked, operation: SelectionOperation) -> Result<Picks> {
+    let (mesh, mode, edges) = (p.mesh, p.mode, &p.edges);
+    let (selected, members) = (&p.selected, &p.members);
+    // Any polygon mesh: adjacency is topological and needs no
+    // quads (SEL-054/055). Only the selection's neighbourhood is
+    // read, through the cached point → polygons map.
+    if selected.is_empty() {
+        // Spec: SEL-U06
+        return Err("Select something before Grow or Shrink".into());
+    }
+    let point_faces = mesh.point_faces();
+    let neighbours = |i: usize| neighbours(mesh, &point_faces, edges, mode, &members[i], i);
+    Ok(if operation == SelectionOperation::Grow {
+        let mut grown = selected.clone();
+        for &index in selected {
+            grown.extend(neighbours(index));
+        }
+        (mode, grown.into_iter().collect())
+    } else {
+        if selected.len() == members.len() && mesh.is_closed() {
+            return Err(
+                // Spec: SEL-U06
+                "Can't shrink a selection that covers a whole closed mesh".into(),
+            );
+        }
+        let counts = mesh.edge_counts();
+        let open = |a: u32, b: u32| counts.get(&(a.min(b), a.max(b))) == Some(&1);
+        let kept = selected
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let at_boundary = match mode {
+                    Mode::Vertex => {
+                        let v = members[i][0];
+                        point_faces.of(v).iter().any(|&f| {
+                            face_edges(&mesh.faces[f as usize].vertices)
+                                .iter()
+                                .any(|&(a, b)| (a == v || b == v) && open(a, b))
+                        })
+                    }
+                    Mode::Edge => open(members[i][0], members[i][1]),
+                    Mode::Polygon => face_edges(&members[i]).iter().any(|&(a, b)| open(a, b)),
+                    Mode::Item => false,
+                };
+                // PF-02: the mesh's open border isn't
+                // "unselected": points and polygons shrink only
+                // from unselected neighbours (Edge mode keeps
+                // its border rule; no case measured).
+                let border_counts = mode == Mode::Edge && at_boundary;
+                !border_counts && neighbours(i).iter().all(|j| selected.contains(j))
+            })
+            .collect();
+        (mode, kept)
+    })
+}
+
+/// Ring: the quad strip through one or two selected edges.
+fn ring(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
+    let (mode, selected) = (p.mode, &p.selected);
+    let faces = &incidence.faces;
+    let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
+    if mode != Mode::Edge || selected.is_empty() {
+        // Spec: SEL-U05
+        return Err("Ring needs selected edges".into());
+    }
+    if selected.len() > 2 {
+        return Err("Ring supports one seed or two seeds in the same regular quad strip".into());
+    }
+    let first = *selected.first().ok_or("Select an edge")?;
+    let mut reached = BTreeSet::from([first]);
+    let mut pending = vec![first];
+    while let Some(edge) = pending.pop() {
+        // A ring stops where it reaches a non-quad, or an
+        // edge shared by more than two polygons.
+        if incident(edge).len() > 2 {
+            continue;
+        }
+        for face in incident(edge)
+            .iter()
+            .copied()
+            .filter(|&f| faces[f].len() == 4)
+        {
+            let index = faces[face]
+                .iter()
+                .position(|&e| e == edge)
+                .ok_or("Invalid ring incidence")?;
+            let next = faces[face][(index + 2) % 4];
+            if reached.insert(next) {
+                pending.push(next);
+            }
+        }
+    }
+    if !selected.is_subset(&reached) {
+        // Spec: SEL-U05
+        return Err("The selected edges aren't in one quad strip; nothing changed".into());
+    }
+    Ok((mode, reached.into_iter().collect()))
+}
+
+/// Edge Loop: the loop of each selected edge.
+fn edge_loop(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
+    let (mode, edges) = (p.mode, &p.edges);
+    let (selected, ordered) = (&p.selected, &p.ordered);
+    if selected.is_empty() {
+        // Spec: SEL-U05
+        return Err("Edge Loop needs a selected edge".into());
+    }
+    let walk = |seed: usize| LoopWalk { incidence, edges }.walk(seed);
+    Ok(if selected.len() == 1 {
+        let Some(reached) = walk(ordered[0]) else {
+            // Spec: SEL-U05
+            return Err(
+                "Loop reached a point where the direction is ambiguous; nothing changed".into(),
+            );
+        };
+        if reached == *selected {
+            // Spec: SEL-U05
+            return Err(
+                "Edge Loop reached a point where it can't continue straight; nothing changed"
+                    .into(),
+            );
+        }
+        (mode, reached.into_iter().collect())
+    } else {
+        // Several seeds (Jason, 2026-11-06): the loop of each
+        // seed not already reached, joined. The selection
+        // keeps its order with the new edges after it; a
+        // seed whose walk stops at once, or meets an
+        // ambiguous point, just stays selected.
+        let mut result: Vec<usize> = Vec::with_capacity(ordered.len());
+        let mut reached = vec![false; edges.len()];
+        for &edge in ordered {
+            if !reached[edge] {
+                reached[edge] = true;
+                result.push(edge);
+            }
+        }
+        let kept = result.len();
+        // Edges some seed's walk already covered: a seed on
+        // an earlier loop adds nothing new.
+        let mut walked_over = vec![false; edges.len()];
+        for &seed in ordered {
+            if walked_over[seed] {
+                continue;
+            }
+            let Some(walked) = walk(seed) else {
+                continue;
+            };
+            for edge in walked {
+                walked_over[edge] = true;
+                if !reached[edge] {
+                    reached[edge] = true;
+                    result.push(edge);
+                }
+            }
+        }
+        if result.len() == kept {
+            // Spec: SEL-U05
+            return Err(
+                "Edge Loop reached a point where it can't continue straight; nothing changed"
+                    .into(),
+            );
+        }
+        (mode, result)
+    })
+}
+
+/// Walks an edge loop from a seed edge.
+struct LoopWalk<'a> {
+    incidence: &'a LoopIncidence,
+    edges: &'a [(u32, u32)],
+}
+
+impl LoopWalk<'_> {
+    // LOOP-NGON-01 (provisional, to be confirmed): where
+    // the straight walk can't go on at a point and the edge
+    // borders one n-gon (more than four sides, such as a
+    // cylinder cap), the loop follows that n-gon's perimeter
+    // through the point, and from then on only goes on
+    // around the same n-gon. Triangles are left out for now
+    // so triangle fans keep their pole behaviour (the
+    // existing fan test, SEL-058).
+    fn perimeter_step(
+        &self,
+        edge: usize,
+        vertex: u32,
+        around: Option<usize>,
+    ) -> Option<(usize, usize)> {
+        let (incidence, edges) = (self.incidence, self.edges);
+        let faces = &incidence.faces;
+        let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
+        // Only edges with a polygon on each side: open
+        // borders keep their own rule.
+        if incident(edge).len() != 2 {
+            return None;
+        }
+        let polygon = match around {
+            Some(p) => p,
+            None => {
+                let mut others = incident(edge)
+                    .iter()
+                    .copied()
+                    .filter(|&f| faces[f].len() > 4);
+                match (others.next(), others.next()) {
+                    (Some(p), None) => p,
+                    // None, or n-gons on both sides: no
+                    // single perimeter to follow.
+                    _ => return None,
+                }
+            }
+        };
+        if !incident(edge).contains(&polygon) {
+            return None;
+        }
+        let mut next = faces[polygon]
+            .iter()
+            .copied()
+            .filter(|&e| e != edge && (edges[e].0 == vertex || edges[e].1 == vertex));
+        match (next.next(), next.next()) {
+            (Some(e), None) => Some((e, polygon)),
+            _ => None,
+        }
+    }
+
+    /// Walk one seed's loop. `None` means the walk met a point where the
+    /// direction is ambiguous.
+    fn walk(&self, seed: usize) -> Option<BTreeSet<usize>> {
+        let (incidence, edges) = (self.incidence, self.edges);
+        let faces = &incidence.faces;
+        let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
+        let perimeter_step = |edge: usize, vertex: u32, around: Option<usize>| {
+            self.perimeter_step(edge, vertex, around)
+        };
+        let mut reached = BTreeSet::from([seed]);
+        // Each edge to walk on from, with the polygon whose
+        // perimeter brought the walk there (LOOP-NGON-01).
+        let mut pending: Vec<(usize, Option<usize>)> = vec![(seed, None)];
+        while let Some((edge, around)) = pending.pop() {
+            for vertex in [edges[edge].0, edges[edge].1] {
+                if around.is_some() {
+                    // Already going around an n-gon: keep
+                    // to its perimeter (LOOP-NGON-01).
+                    if let Some((next, polygon)) = perimeter_step(edge, vertex, around)
+                        && reached.insert(next)
+                    {
+                        pending.push((next, Some(polygon)));
+                    }
+                    continue;
+                }
+                let at_vertex = &incidence.vertex_edges[vertex as usize];
+                if !incidence.fan_connected(vertex) {
+                    // Polygons around this point don't join
+                    // up (a non-manifold point): the loop
+                    // stops here.
+                    continue;
+                }
+                if at_vertex.len() != 4 && !at_vertex.iter().any(|&e| incident(e).len() == 1) {
+                    // A pole or other non-four-edge point ends
+                    // the loop on this side (SEL-058: stop at
+                    // nonstandard junctions), unless the edge
+                    // runs around a non-quad polygon
+                    // (LOOP-NGON-01).
+                    if let Some((next, polygon)) = perimeter_step(edge, vertex, around)
+                        && reached.insert(next)
+                    {
+                        pending.push((next, Some(polygon)));
+                    }
+                    continue;
+                }
+                let candidates: Vec<usize> = at_vertex
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        i != edge && !incident(edge).iter().any(|&f| faces[f].contains(&i))
+                    })
+                    .collect();
+                // N02 (provisional): a border edge that
+                // reaches a corner of a hole (two spokes
+                // and the next border edge) follows the
+                // border, as the grid's outer border does
+                // in SEL-LP-03, instead of giving up.
+                let candidates = if candidates.len() > 1 && incident(edge).len() == 1 {
+                    let border: Vec<usize> = candidates
+                        .iter()
+                        .copied()
+                        .filter(|&i| incident(i).len() == 1)
+                        .collect();
+                    if border.len() == 1 {
+                        border
+                    } else {
+                        candidates
+                    }
+                } else {
+                    candidates
+                };
+                // PF-03: a border edge at a corner of the
+                // open border (only two border edges meet
+                // there) turns the corner and goes on
+                // along the border.
+                let candidates = if candidates.is_empty() && incident(edge).len() == 1 {
+                    let border: Vec<usize> = at_vertex
+                        .iter()
+                        .copied()
+                        .filter(|&i| i != edge && incident(i).len() == 1)
+                        .collect();
+                    if border.len() == 1 {
+                        border
+                    } else {
+                        candidates
+                    }
+                } else {
+                    candidates
+                };
+                if candidates.len() > 1 {
+                    return None;
+                }
+                if let Some(&next) = candidates.first() {
+                    if reached.insert(next) {
+                        pending.push((next, None));
+                    }
+                } else if let Some((next, polygon)) = perimeter_step(edge, vertex, around)
+                    && reached.insert(next)
+                {
+                    // Nowhere straight to go: around a
+                    // non-quad polygon (LOOP-NGON-01).
+                    pending.push((next, Some(polygon)));
+                }
+            }
+        }
+        Some(reached)
+    }
+}
+
+/// Connected and Invert Connected.
+fn connected(p: &Picked, operation: SelectionOperation) -> Picks {
+    let (mesh, mode, edges) = (p.mesh, p.mode, &p.edges);
+    let (selected, members) = (&p.selected, &p.members);
+    // Traverse actual vertex/edge incidence. Coincident disconnected points stay separate.
+    let mut adjacency = vec![Vec::new(); mesh.vertices.len()];
+    for &(a, b) in edges {
+        adjacency[a as usize].push(b);
+        adjacency[b as usize].push(a);
+    }
+    let mut reached = BTreeSet::new();
+    let mut pending: Vec<u32> = selected
+        .iter()
+        .flat_map(|&i| members[i].iter().copied())
+        .collect();
+    while let Some(v) = pending.pop() {
+        if reached.insert(v) {
+            pending.extend(adjacency[v as usize].iter().copied());
+        }
+    }
+    let result = members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, vs)| {
+            (vs.iter().any(|v| reached.contains(v))
+                && (operation != SelectionOperation::InvertConnected || !selected.contains(&i)))
+            .then_some(i)
+        })
+        .collect();
+    (mode, result)
+}
+
+/// Boundary: the border edges of the selected polygons.
+fn boundary(p: &Picked) -> Result<Picks> {
+    let (mesh, mode, edges, selected) = (p.mesh, p.mode, &p.edges, &p.selected);
+    // PF-04: in Edge mode with nothing selected, every open
+    // border edge of the mesh (as with no polygons selected).
+    let whole_mesh = mode == Mode::Edge && selected.is_empty();
+    if mode != Mode::Polygon && !whole_mesh {
+        return Err(
+            "Boundary requires Polygon context; it is separate from Convert to Edges".into(),
+        );
+    }
+    let mut incidence = vec![0usize; edges.len()];
+    for (i, face) in mesh.faces.iter().enumerate() {
+        if selected.is_empty() || selected.contains(&i) {
+            for edge in face_edges(&face.vertices) {
+                if let Ok(index) = edges.binary_search(&edge) {
+                    incidence[index] += 1;
+                }
+            }
+        }
+    }
+    Ok((
+        Mode::Edge,
+        incidence
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| (n % 2 == 1).then_some(i))
+            .collect(),
+    ))
+}
+
 impl Scene {
     /// Close Loop starts from the loop of its first two picks, which must
     /// share one edge (Loop itself takes any picks).

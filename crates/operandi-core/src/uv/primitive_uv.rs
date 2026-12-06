@@ -115,21 +115,26 @@ pub fn add_cylinder_uvs(mesh: &mut Mesh, sides: u32, segments: u32) -> crate::Re
 /// UVs for a Cube centered at `position` with `size`, any segmentation.
 /// Faces are placed by their normal, so it also covers the flat draft.
 pub fn add_cube_uvs(mesh: &mut Mesh, position: DVec3, size: DVec3) -> crate::Result<()> {
+    add_cube_uvs_with(mesh, position, size, false)
+}
+
+/// The Cube's UVs, with Distortion Compensation when asked (spec
+/// transform-parity-2026-12-03 PR-04): the same six tiles, but each sized
+/// by the real size of its face and all at one scale, fitted into the 0..1
+/// square by the layout's longer side and anchored at (0, 0).
+pub fn add_cube_uvs_with(
+    mesh: &mut Mesh,
+    position: DVec3,
+    size: DVec3,
+    compensation: bool,
+) -> crate::Result<()> {
+    let tiles = CubeTiles::new(size.abs(), compensation);
     let mut uvs = Vec::with_capacity(mesh.faces.len());
     for (fi, face) in mesh.faces.iter().enumerate() {
         let normal = mesh.normal(fi);
         let axis = normal.abs().max_position();
         let positive = normal[axis] > 0.;
-        // (right, up) as seen from outside the face.
-        let (right, up) = match (axis, positive) {
-            (0, true) => (DVec3::NEG_Z, DVec3::Y),
-            (0, false) => (DVec3::Z, DVec3::Y),
-            (1, true) => (DVec3::X, DVec3::NEG_Z),
-            (1, false) => (DVec3::X, DVec3::Z),
-            (_, true) => (DVec3::X, DVec3::Y),
-            (_, false) => (DVec3::NEG_X, DVec3::Y),
-        };
-        let tile = DVec2::new(axis as f64 / 3., if positive { 0.5 } else { 0. });
+        let (right, up) = cube_face_frame(axis, positive);
         let local = |p: DVec3, direction: DVec3| {
             (p - position).dot(direction) / size.dot(direction).abs() + 0.5
         };
@@ -139,10 +144,65 @@ pub fn add_cube_uvs(mesh: &mut Mesh, position: DVec3, size: DVec3) -> crate::Res
                 .map(|&v| {
                     let p = mesh.vertices[v as usize];
                     let st = DVec2::new(local(p, right), local(p, up));
-                    Some(tile + st * DVec2::new(1. / 3., 0.5))
+                    Some(tiles.place(axis, positive, st))
                 })
                 .collect(),
         );
     }
     insert(mesh, uvs)
+}
+
+/// (right, up) of a cube face seen from outside.
+fn cube_face_frame(axis: usize, positive: bool) -> (DVec3, DVec3) {
+    match (axis, positive) {
+        (0, true) => (DVec3::NEG_Z, DVec3::Y),
+        (0, false) => (DVec3::Z, DVec3::Y),
+        (1, true) => (DVec3::X, DVec3::NEG_Z),
+        (1, false) => (DVec3::X, DVec3::Z),
+        (_, true) => (DVec3::X, DVec3::Y),
+        (_, false) => (DVec3::NEG_X, DVec3::Y),
+    }
+}
+
+/// Where each of the six tiles sits: one column per axis, the negative
+/// faces on the bottom row. Plain tiles are equal thirds by halves; with
+/// compensation each tile has its face's real width and height.
+struct CubeTiles {
+    /// Each column's left edge and width.
+    columns: [(f64, f64); 3],
+    /// Each column's tile height, and the top row's bottom edge.
+    heights: [f64; 3],
+    row: f64,
+}
+impl CubeTiles {
+    fn new(size: DVec3, compensation: bool) -> Self {
+        // A face's (width, height): +X shows Z by Y, +Y X by Z, +Z X by Y.
+        let faces = [(size.z, size.y), (size.x, size.z), (size.x, size.y)];
+        if !compensation || size.min_element() <= 0. {
+            return Self {
+                columns: [(0., 1. / 3.), (1. / 3., 1. / 3.), (2. / 3., 1. / 3.)],
+                heights: [0.5; 3],
+                row: 0.5,
+            };
+        }
+        let row = faces.iter().map(|f| f.1).fold(0., f64::max);
+        let width: f64 = faces.iter().map(|f| f.0).sum();
+        let scale = 1. / width.max(2. * row);
+        let mut left = 0.;
+        let columns = faces.map(|(w, _)| {
+            let column = (left * scale, w * scale);
+            left += w;
+            column
+        });
+        Self {
+            columns,
+            heights: faces.map(|(_, h)| h * scale),
+            row: row * scale,
+        }
+    }
+    fn place(&self, axis: usize, positive: bool, st: DVec2) -> DVec2 {
+        let (left, width) = self.columns[axis];
+        let bottom = if positive { self.row } else { 0. };
+        DVec2::new(left + st.x * width, bottom + st.y * self.heights[axis])
+    }
 }

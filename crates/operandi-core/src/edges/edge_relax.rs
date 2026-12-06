@@ -8,13 +8,106 @@
 //! slide along their side edges so the outer edges move Offset in parallel
 //! (positive widens), and the points between are spread evenly along a round
 //! arc whose corner is where the two sides meet. Only positions change.
+//! A selection with no bevel strip is relaxed as plain chains of edges
+//! (see `edge_relax_chain`), which Tension, Depth and Propagate shape
+//! (ER-10, ER-11). The bevel-strip rebuild doesn't read them yet
+//! (provisional: not measured on a bevel).
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Relax the bevel described by the selected row `edges` by `offset`.
+/// Which side(s) of the chain Propagate relaxes (ER-11). Positive is the
+/// chain's right-hand side, looking down the face normal with the chain
+/// running from its lowest-numbered end (provisional).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PropagateSide {
+    #[default]
+    Both,
+    Positive,
+    Negative,
+}
+
+/// How the relax strength goes from the first propagated row (full) to
+/// the last (Propagate Scale) (ER-11, provisional).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PropagateShape {
+    #[default]
+    Smooth,
+    Linear,
+}
+
+/// Edge Relax's options besides Offset (ER-10, ER-11). Defaults are the
+/// reference's: Tension and Depth 100 %, Propagate 0 on both sides,
+/// Propagate Scale 100 %, Shape smooth. Convergence and Arc Approximation
+/// are stored only: nothing measured depends on them yet (ALQ-3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeRelaxOptions {
+    /// Handle length as a fraction (1.0 = 100 %); any value is allowed.
+    pub tension: f64,
+    /// Multiplies in like Tension in every measured case.
+    pub depth: f64,
+    /// Parallel rows on each side relaxed too, each as its own chain.
+    pub propagate: u32,
+    pub side: PropagateSide,
+    /// Strength of the last propagated row (1.0 = 100 %).
+    pub propagate_scale: f64,
+    pub shape: PropagateShape,
+    pub convergence: bool,
+    pub arc_approximation: bool,
+}
+
+impl Default for EdgeRelaxOptions {
+    fn default() -> Self {
+        Self {
+            tension: 1.,
+            depth: 1.,
+            propagate: 0,
+            side: PropagateSide::Both,
+            propagate_scale: 1.,
+            shape: PropagateShape::Smooth,
+            convergence: false,
+            arc_approximation: false,
+        }
+    }
+}
+
+impl EdgeRelaxOptions {
+    /// Tension times Depth: what scales the curve's handles.
+    pub fn strength(&self) -> f64 {
+        self.tension * self.depth
+    }
+}
+
+/// Relax the bevel described by the selected row `edges` by `offset`,
+/// with every other option at its default.
 pub fn edge_relax_geometry(mesh: &Mesh, edges: &[(u32, u32)], offset: f64) -> Result<Mesh> {
+    edge_relax_with(mesh, edges, offset, &EdgeRelaxOptions::default())
+}
+
+/// Relax the selected `edges` by `offset` with `options`.
+pub fn edge_relax_with(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    offset: f64,
+    options: &EdgeRelaxOptions,
+) -> Result<Mesh> {
+    if ![options.tension, options.depth, options.propagate_scale]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return Err("Edge Relax Tension, Depth and Propagate Scale must be finite".into());
+    }
+    relax(mesh, edges, offset, options)
+}
+
+/// The bevel-strip rebuild, or the chain relax when there's no strip.
+fn relax(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    offset: f64,
+    options: &EdgeRelaxOptions,
+) -> Result<Mesh> {
     mesh.validate()?;
     if !offset.is_finite() {
         return Err("Edge Relax Offset must be finite".into());
@@ -51,7 +144,8 @@ pub fn edge_relax_geometry(mesh: &Mesh, edges: &[(u32, u32)], offset: f64) -> Re
         }
     }
     if strips.is_empty() {
-        return Err("Edge Relax: select a bevel's edges, including the edge on either side".into());
+        // Not a bevel strip: relax the selected chains (AL2-04).
+        return super::edge_relax_chain::relax_chains(mesh, &chosen, offset, options);
     }
     if cross.values().any(|n| n.len() > 2) {
         return Err("Edge Relax basic supports simple strips".into());

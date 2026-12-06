@@ -247,3 +247,126 @@ fn lasso_around_nothing_deselects_but_shift_and_ctrl_keep_the_selection() {
     a.run(Command::Undo);
     assert_eq!(selected(&a), vec![0, 1], "one undo step brings it back");
 }
+
+/// Two cubes in Item mode with nothing selected (the tester, 2026-11-29):
+/// `ahead` side by side, else one straight behind the other.
+fn two_cubes(ahead: bool) -> (Operandi, Context, [u64; 2]) {
+    let (mut a, ctx) = front_app();
+    a.run(Command::NewMesh);
+    let ids: Vec<u64> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh())
+        .map(|i| i.id)
+        .collect();
+    let (first, second) = (ids[ids.len() - 2], ids[ids.len() - 1]);
+    for (k, id) in [first, second].into_iter().enumerate() {
+        let item = a
+            .editor
+            .scene
+            .items
+            .iter_mut()
+            .find(|i| i.id == id)
+            .unwrap();
+        *item.mesh =
+            operandi_core::primitive::cube_geometry(glam::DVec3::ZERO, glam::DVec3::ONE).unwrap();
+        item.transform.translation = if ahead {
+            glam::DVec3::new(if k == 0 { -1.5 } else { 1.5 }, 0., 0.)
+        } else {
+            glam::DVec3::new(0., 0., if k == 0 { 0. } else { -3. })
+        };
+    }
+    a.run(Command::Mode(Mode::Item));
+    a.run(Command::SelectItem(None));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    (a, ctx, [first, second])
+}
+
+fn items_selected(a: &Operandi) -> Vec<u64> {
+    let mut v = a.editor.scene.selected_items();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn item_mode_right_drag_lasso_selects_items_with_nothing_selected() {
+    let (mut a, ctx, ids) = two_cubes(true);
+    assert!(items_selected(&a).is_empty());
+    let c = a.viewport_rect.center();
+    lasso(
+        &mut a,
+        &ctx,
+        &around(c - vec2(300., 150.), c + vec2(300., 150.), 0.),
+        Modifiers::NONE,
+    );
+    let mut want = ids.to_vec();
+    want.sort_unstable();
+    assert_eq!(items_selected(&a), want, "{}", a.status);
+}
+
+#[test]
+fn item_mode_left_drag_paints_items_from_empty_space() {
+    let (mut a, ctx, ids) = two_cubes(true);
+    let r = a.viewport_rect;
+    let at = |id: u64| {
+        a.camera
+            .project(a.editor.scene.world_point(id, glam::DVec3::ZERO), r)
+            .unwrap()
+            .0
+    };
+    let (p0, p1) = (at(ids[0]), at(ids[1]));
+    // From empty space above, down onto the first, across to the second.
+    let start = p0 - vec2(0., 200.);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(start)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(start, true, Modifiers::NONE)],
+    );
+    for p in [p0, p0.lerp(p1, 0.5), p1] {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
+    }
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(p1, false, Modifiers::NONE)],
+    );
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let mut want = ids.to_vec();
+    want.sort_unstable();
+    assert_eq!(items_selected(&a), want, "{}", a.status);
+}
+
+#[test]
+fn item_mode_middle_drag_lasso_selects_through() {
+    let middle = |pos: Pos2, pressed: bool| Event::PointerButton {
+        pos,
+        button: PointerButton::Middle,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    // One cube hides the other: the plain lasso takes the front one, the
+    // middle-button lasso both.
+    let (mut a, ctx, ids) = two_cubes(false);
+    let c = a.viewport_rect.center();
+    let path = around(c - vec2(200., 200.), c + vec2(200., 200.), 0.);
+    lasso(&mut a, &ctx, &path, Modifiers::NONE);
+    assert_eq!(items_selected(&a).len(), 1, "plain: {}", a.status);
+    a.run(Command::SelectItem(None));
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(path[0])]);
+    draw(&mut a, &ctx, SIZE, vec![middle(path[0], true)]);
+    for &p in &path[1..] {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
+    }
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(path[0])]);
+    draw(&mut a, &ctx, SIZE, vec![middle(path[0], false)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let mut want = ids.to_vec();
+    want.sort_unstable();
+    assert_eq!(items_selected(&a), want, "through: {}", a.status);
+}

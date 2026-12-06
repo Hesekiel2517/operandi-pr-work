@@ -24,6 +24,7 @@
 //! at the switch frame) comes with the animation tools.
 use crate::character_rig::{CharacterRig, Side};
 use crate::rig_commands::evaluated_world;
+use crate::rigging::acs3_spaces::set_world_posed;
 use crate::scene::Scene;
 use crate::{Result, acs3_controllers::set_world, ik};
 use glam::DMat4;
@@ -206,7 +207,7 @@ pub fn match_ik_to_fk(scene: &mut Scene, rig: &CharacterRig, limb: Limb) -> Resu
             .ok_or("No hand IK controller")?;
         // The hand controller = goal × offset: the goal = hand × offset⁻¹.
         let off = rest_offset(scene, end_ctrl, hand);
-        set_world(scene, hand, ew * off.inverse())?;
+        set_world_posed(scene, hand, ew * off.inverse())?;
     } else {
         let heel = rig
             .controller(&limb.role("ikHeel"))
@@ -221,17 +222,20 @@ pub fn match_ik_to_fk(scene: &mut Scene, rig: &CharacterRig, limb: Limb) -> Resu
         // Posed worlds: the ball controller turns the pivots between them
         // through links (acs3_ik.rs).
         let heel_to_goal = evaluated_world(scene, heel).inverse() * evaluated_world(scene, goal);
-        set_world(scene, heel, want_goal * heel_to_goal.inverse())?;
+        set_world_posed(scene, heel, want_goal * heel_to_goal.inverse())?;
     }
     if let Some(pole) = rig.controller(&limb.role("pole")) {
-        let at = pos(scene.world_matrix(pole)?);
+        // Posed: a pole on another space (step 6) isn't where its
+        // hierarchy says.
+        let pole_world = evaluated_world(scene, pole);
+        let at = pos(pole_world);
         let dist = at.distance(pos(mw)).max(1e-3);
         let (a, b, c) = (pos(rw), pos(mw), pos(ew));
         let line = (c - a).normalize_or_zero();
         let off = (b - a) - line * (b - a).dot(line);
         if off.length() > 1e-6 {
-            let (_, q, _) = scene.world_matrix(pole)?.to_scale_rotation_translation();
-            set_world(
+            let (_, q, _) = pole_world.to_scale_rotation_translation();
+            set_world_posed(
                 scene,
                 pole,
                 DMat4::from_rotation_translation(q, b + off.normalize() * dist),

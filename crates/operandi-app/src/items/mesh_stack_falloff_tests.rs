@@ -59,12 +59,15 @@ fn rect_of(a: &Operandi, key: OpKey) -> Rect {
 fn the_tool_chain_opens_from_the_op_row_and_offers_add() {
     let (mut a, ctx, op) = stacked();
     assert!(!keys(&a).contains(&OpKey::Chain(op.item, op.op)));
-    a.mesh_stack_toggled.insert((op.item, op.op));
+    a.mesh_stack_toggled.toggled.insert((op.item, op.op));
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(
         keys(&a),
         [
             OpKey::Op(op.item, op.op),
+            // MSS-02: its Selection input comes first.
+            OpKey::SelSlot(op.item, op.op),
+            OpKey::AddSel(op.item, op.op),
             OpKey::Chain(op.item, op.op),
             OpKey::AddFalloff(op.item, op.op),
             OpKey::Base(op.item),

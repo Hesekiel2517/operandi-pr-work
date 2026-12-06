@@ -876,8 +876,8 @@ impl Operandi {
         let Some(map) = operandi_core::uv_maps::current_map(&item.mesh) else {
             return;
         };
-        let geometry = super::uv_geometry(&item.mesh, &map);
-        for (_, v, q) in &geometry.polygons {
+        let data = super::uv_cache::uv_data(item, &map);
+        for (_, v, q) in &data.geometry.polygons {
             for (p, w) in v.iter().zip(q) {
                 if uv.to_screen(r, *w).distance(at) <= b.size {
                     points.insert(*p);

@@ -105,7 +105,7 @@ at the top of `src/`.
 
 | Job | Start here |
 |---|---|
-| Tool list, tool enum, every `Command` | `operandi-core/src/editor/`: `tool.rs` (`enum Tool`), `command.rs` (`enum Command`), `dispatch.rs` (runs a `Command`), `activate.rs`, `finish.rs` (Apply/Drop/Cancel), `history.rs` (undo), `preview.rs` (`preview_one` = per-tool geometry arm); `editor.rs` holds the `Editor` struct |
+| Tool list, tool enum, every `Command` | `operandi-core/src/editor/`: `tool.rs` (`enum Tool`), `command.rs` (`enum Command`), `dispatch.rs` (runs a `Command`), `activate.rs`, `finish.rs` (Apply/Drop/Cancel), `history.rs` (undo), `preview.rs` (`preview_one` = one line per tool; each tool's geometry is in a `preview_*.rs` file); `editor.rs` holds the `Editor` struct |
 | What a tool is (family, modes, layers, handles) | `operandi-core/src/tools/tool_card.rs` |
 | Preset buttons (Soft Move, Flex, Flare, Flip It ...): pipe layers + tool | `operandi-core/presets/factory-tool-presets.toml` (data), `operandi-core/src/tools/tool_preset.rs` (activate / drop rules) |
 | Drag controls (hauls): which value each mouse button drags per tool | `operandi-core/presets/factory-hauls.toml` (data), `operandi-core/src/tools/haul.rs` (axis lock, steps, feel numbers), `operandi-app/src/view/haul_view.rs` (viewport) |

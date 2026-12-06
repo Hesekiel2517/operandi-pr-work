@@ -655,8 +655,8 @@ pub(crate) fn transformed_copy(src: &Mesh, m: DMat4, flip: bool) -> Mesh {
     let normals = linear.inverse().transpose();
     let sign = if flip { -1. } else { 1. };
     for rows in out.attributes.corner_normals.values_mut() {
-        for n in rows.iter_mut().flatten().flatten() {
-            *n = (normals * *n).normalize_or_zero() * sign;
+        for n in rows.iter_mut().flatten() {
+            *n = n.map(|n| (normals * n).normalize_or_zero() * sign);
         }
     }
     if (linear.determinant() < 0.) != flip {

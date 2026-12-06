@@ -383,8 +383,17 @@ fn ht18_weightmaps_and_distortion_grey_out_in_wireframe() {
 
 #[test]
 fn each_view_keeps_its_own_transparency_and_toggles() {
-    // XR-3 / HT-10: per view, like the other viewport properties.
-    let (mut a, ctx) = quad();
+    // XR-3 / HT-10: per view, like the other viewport properties. Two
+    // views side by side: each is wide enough for the button (four in a
+    // row leave only the first near that width, and views that hold
+    // their minimum width, #445, take it under).
+    let mut a = box_app();
+    a.camera.view = View::Perspective;
+    let ctx = Context::default();
+    a.split_view();
+    for _ in 0..3 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
     let other = *a
         .corner
         .areas
@@ -582,6 +591,59 @@ fn changes_made_while_maximised_stay_after_restore() {
         a.displays[&0].settings.active.style,
         view_display::Style::Default
     );
+}
+
+/// FK-4 (forum report 2026-12-02): the keypad's / sets the Wireframe
+/// Overlay (plain: none, Shift: uniform, Cmd/Ctrl: coloured); the main
+/// row's / stays Turn.
+#[test]
+fn keypad_slash_sets_the_wireframe_overlay() {
+    use view_display::Overlay;
+    let (mut a, ctx) = quad();
+    let over = a.corner.areas[&3].center();
+    let press = |a: &mut Operandi, keypad: Option<bool>, modifiers: Modifiers| {
+        a.native_numbers = keypad
+            .map(|keypad| native::NumberKey {
+                digit: input::SLASH_DIGIT,
+                keypad,
+                pressed: true,
+            })
+            .into_iter()
+            .collect();
+        let key = |pressed| Event::Key {
+            key: Key::Slash,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        draw(
+            a,
+            &ctx,
+            SIZE,
+            vec![Event::PointerMoved(over), key(true), key(false)],
+        );
+        draw(a, &ctx, SIZE, vec![]);
+    };
+    let overlay = |a: &Operandi| {
+        if a.active_view == 3 {
+            a.display.settings.active.overlay
+        } else {
+            a.displays[&3].settings.active.overlay
+        }
+    };
+    let cmd = input::chord("Cmd+NumpadDivide").unwrap().0;
+    press(&mut a, Some(true), cmd);
+    assert_eq!(overlay(&a), Overlay::Colored, "{}", a.status);
+    press(&mut a, Some(true), Modifiers::NONE);
+    assert_eq!(overlay(&a), Overlay::None, "{}", a.status);
+    press(&mut a, Some(true), Modifiers::SHIFT);
+    assert_eq!(overlay(&a), Overlay::Uniform, "{}", a.status);
+    // The main row's /, reported or not, doesn't touch the overlay.
+    for keypad in [Some(false), None] {
+        press(&mut a, keypad, Modifiers::NONE);
+        assert_eq!(overlay(&a), Overlay::Uniform, "{keypad:?}");
+    }
 }
 
 #[test]

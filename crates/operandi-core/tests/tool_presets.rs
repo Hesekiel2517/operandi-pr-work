@@ -25,6 +25,7 @@ fn live(e: &Editor) -> Parameters {
 }
 fn mine() -> Falloff {
     RadialFalloff {
+        solid_core: 0.,
         center: DVec3::new(5., 0., 0.),
         size: DVec3::splat(0.25),
         shape: FalloffShape::EaseIn,

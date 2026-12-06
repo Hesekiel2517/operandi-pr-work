@@ -47,6 +47,7 @@ fn case(preset: DeformPreset, mode: Mode, select: &[u32], user_falloff: bool) ->
     let mut e = column(mode, select);
     if user_falloff {
         let mine = RadialFalloff {
+            solid_core: 0.,
             center: DVec3::new(5., 0., 0.),
             size: DVec3::splat(0.25),
             shape: FalloffShape::EaseIn,

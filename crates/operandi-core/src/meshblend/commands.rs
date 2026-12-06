@@ -11,7 +11,7 @@
 //! | `meshblend.clearRole` | Takes a source out; it is an ordinary mesh again and shows (SB-12, #289) |
 //! | `meshblend.source` | Per-source settings: enabled, Subdivision, Keep cage points |
 //! | `meshblend.convert` | Freezes the result into an ordinary mesh, in place or as a copy (SB-53) |
-//! | `meshblend.strip` | One strip's own Width and Profile, by its stable id (SB-36, ST-07) |
+//! | `meshblend.strip` | One strip's own Width and Profile, or a taper from Start Width to End Width (#115), by its stable id (SB-36, ST-07) |
 //!
 //! Each names the MeshBlend Item with `item:<id>` or works on the selected
 //! one. Strip settings are set with `item.channel` on the op.
@@ -66,6 +66,11 @@ pub enum MeshBlendCommand {
         enabled: Option<bool>,
         width: Option<f64>,
         profile: Option<f64>,
+        /// Taper on or off (#115); turning it on fills Start and End
+        /// Width with the strip's current width unless they are set (B-4).
+        taper: Option<bool>,
+        start_width: Option<f64>,
+        end_width: Option<f64>,
         clear: bool,
     },
 }
@@ -190,46 +195,7 @@ impl Editor {
                 }
                 Ok(())
             }),
-            MeshBlendCommand::Strip {
-                blend,
-                id,
-                enabled,
-                width,
-                profile,
-                clear,
-            } => self.meshblend_edit(blend, "MeshBlend Strip", |_, _, r| {
-                if id.trim().is_empty() {
-                    return Err("Name the strip by its id, like 3-7-0".into());
-                }
-                if clear {
-                    r.strips.retain(|o| o.id != id);
-                    return Ok(());
-                }
-                let o = match r.strips.iter().position(|o| o.id == id) {
-                    Some(i) => &mut r.strips[i],
-                    None => {
-                        r.strips.push(super::recipe::StripOverride {
-                            id: id.clone(),
-                            enabled: true,
-                            width: None,
-                            profile: None,
-                        });
-                        r.strips.last_mut().expect("just pushed")
-                    }
-                };
-                if let Some(v) = enabled {
-                    o.enabled = v;
-                }
-                if let Some(v) = width {
-                    o.width = Some(v);
-                }
-                if let Some(v) = profile {
-                    o.profile = Some(v);
-                }
-                // Keep the list in id order so saved files repeat.
-                r.strips.sort_by(|a, b| a.id.cmp(&b.id));
-                Ok(())
-            }),
+            cmd @ MeshBlendCommand::Strip { .. } => self.meshblend_strip(cmd),
             MeshBlendCommand::Convert { blend, duplicate } => {
                 let id = self.blend_item(blend)?;
                 let top = self
@@ -242,6 +208,69 @@ impl Editor {
                 self.meshop_freeze(OpRef { item: id, op: top }, duplicate)
             }
         }
+    }
+
+    /// `meshblend.strip`: one strip's own settings (SB-36), as one undo
+    /// step. Takes only [`MeshBlendCommand::Strip`].
+    fn meshblend_strip(&mut self, cmd: MeshBlendCommand) -> Result<()> {
+        let MeshBlendCommand::Strip {
+            blend,
+            id,
+            enabled,
+            width,
+            profile,
+            taper,
+            start_width,
+            end_width,
+            clear,
+        } = cmd
+        else {
+            return Err("meshblend_strip takes a Strip command".into());
+        };
+        self.meshblend_edit(blend, "MeshBlend Strip", |_, _, r| {
+            if id.trim().is_empty() {
+                return Err("Name the strip by its id, like 3-7-0".into());
+            }
+            if clear {
+                r.strips.retain(|o| o.id != id);
+                return Ok(());
+            }
+            let default_width = r.strip_width;
+            let o = match r.strips.iter().position(|o| o.id == id) {
+                Some(i) => &mut r.strips[i],
+                None => {
+                    r.strips.push(super::recipe::StripOverride::new(&id));
+                    r.strips.last_mut().expect("just pushed")
+                }
+            };
+            if let Some(v) = enabled {
+                o.enabled = v;
+            }
+            if let Some(v) = width {
+                o.width = Some(v);
+            }
+            if let Some(v) = profile {
+                o.profile = Some(v);
+            }
+            if let Some(v) = taper {
+                if v && !o.taper {
+                    // B-4: both ends start at the strip's current width.
+                    let w = o.width.unwrap_or(default_width);
+                    o.start_width.get_or_insert(w);
+                    o.end_width.get_or_insert(w);
+                }
+                o.taper = v;
+            }
+            if let Some(v) = start_width {
+                o.start_width = Some(v);
+            }
+            if let Some(v) = end_width {
+                o.end_width = Some(v);
+            }
+            // Keep the list in id order so saved files repeat.
+            r.strips.sort_by(|a, b| a.id.cmp(&b.id));
+            Ok(())
+        })
     }
 
     /// The MeshBlend Item named by `blend`, or the selected one.
@@ -318,7 +347,7 @@ impl Editor {
     /// `meshblend.new`: a MeshBlend Item from the selected meshes, all
     /// Primaries (SB-01). The new item is selected (SB-60); nothing else
     /// is added to the scene (SB-42).
-    fn meshblend_new(&mut self) -> Result<()> {
+    pub(crate) fn meshblend_new(&mut self) -> Result<()> {
         let picked: Vec<u64> = self
             .scene
             .picked_items()
@@ -529,6 +558,15 @@ pub(crate) fn parse(
                 .map(crate::command_exec::num)
                 .transpose()?
                 .map(|p| p / 100.),
+            taper: opt_bool(a, "taper")?,
+            start_width: a
+                .get("startWidth")
+                .map(crate::command_exec::num)
+                .transpose()?,
+            end_width: a
+                .get("endWidth")
+                .map(crate::command_exec::num)
+                .transpose()?,
             clear: opt_bool(a, "clear")?.unwrap_or(false),
         },
         "meshblend.convert" => MeshBlendCommand::Convert {

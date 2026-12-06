@@ -130,6 +130,11 @@ fn wall_shadow(amount: f64, transparency_on: bool) -> Option<f64> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str| {
         a.editor.scene.new_mesh().unwrap();
@@ -221,6 +226,11 @@ fn refracted_wall(ior: f64) -> Option<Vec<u8>> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str, turn: f64| {
         a.editor.scene.new_mesh().unwrap();
@@ -312,10 +322,23 @@ fn glass_refracts_what_is_behind() {
     );
 }
 
+/// How a test cube's surface is drawn.
+#[derive(Clone, Copy, Debug)]
+enum Drawn {
+    /// The cage itself (no subdivision).
+    Cage,
+    /// A Subdivision surface refined on the CPU (the app's way for small
+    /// surfaces).
+    Stored,
+    /// A Subdivision surface drawn as patches on the graphics card.
+    Patches,
+}
+
 /// How many pixels a smooth cube covers in the Front view, Advanced, with
 /// a Displacement layer of `value` on its material (Displacement Distance
-/// 0.3 m). `None` without a graphics device.
-fn displaced_cube_pixels(value: f64) -> Option<usize> {
+/// 0.3 m), drawn `drawn`. `None` without a graphics device. With
+/// `OPERANDI_CAPTURE_DIR` set, the view is also saved there as a PNG.
+fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
     use crate::view_display::{Overlay, Style};
     use operandi_core::shader_tree::{
         Layer, Node, NodeKind, TextureEffect, TextureLayer, TextureSource,
@@ -329,6 +352,11 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     a.editor.scene.new_mesh().unwrap();
     let mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
@@ -371,6 +399,16 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
         },
     );
     tree.validate().unwrap();
+    if !matches!(drawn, Drawn::Cage) {
+        crate::subd_gpu::set_min_pieces(if matches!(drawn, Drawn::Patches) {
+            0
+        } else {
+            operandi_core::subdivision::PATCH_MIN_PIECES
+        });
+        a.run(Command::ToggleSubdivision(
+            operandi_core::subdivision::Toggle::Subdivision,
+        ));
+    }
     a.run(Command::Mode(Mode::Item));
     a.editor.scene.select_item(None);
     a.camera.view = crate::camera::View::Front;
@@ -381,8 +419,33 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
     for _ in 0..3 {
         crate::tests::draw(&mut a, &ctx, vec2(600., 600.), vec![]);
     }
-    let (_, _, rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
+    let gpu = a.viewport_gpu.as_ref().unwrap();
+    assert_eq!(
+        gpu.patched_items(),
+        usize::from(matches!(drawn, Drawn::Patches)),
+        "{drawn:?}"
+    );
+    let (_, [w, h], rgba) = gpu.read_views().remove(0);
+    if let Ok(dir) = std::env::var("OPERANDI_CAPTURE_DIR") {
+        let _ = image::save_buffer(
+            std::path::Path::new(&dir).join(format!("displaced-cube-{drawn:?}-{value}.png")),
+            &rgba,
+            w,
+            h,
+            image::ColorType::Rgba8,
+        );
+    }
     Some(rgba.chunks(4).filter(|p| p[3] > 200).count())
+}
+
+/// Whether pushing the cube out (`displaced_cube_pixels`) changes what it
+/// covers by more than a tenth. `None` without a graphics device.
+fn displacement_moves(drawn: Drawn) -> Option<(usize, usize, bool)> {
+    let flat = displaced_cube_pixels(0., drawn)?;
+    let pushed = displaced_cube_pixels(1., drawn).expect("graphics device");
+    let moved = (pushed as f64 - flat as f64).abs() > flat as f64 * 0.1;
+    Some((flat, pushed, moved))
 }
 
 /// VM-Q11: displacement moves the surface in the Advanced viewport. The
@@ -390,15 +453,26 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
 /// faces part (gaps between them): what it covers changes a lot.
 #[test]
 fn displacement_moves_the_surface_in_advanced() {
-    let Some(flat) = displaced_cube_pixels(0.) else {
+    let Some((flat, pushed, moved)) = displacement_moves(Drawn::Cage) else {
         println!("no graphics device; skipped");
         return;
     };
-    let pushed = displaced_cube_pixels(1.).expect("graphics device");
-    assert!(
-        (pushed as f64 - flat as f64).abs() > flat as f64 * 0.1,
-        "displaced {pushed} vs flat {flat}"
-    );
+    assert!(moved, "displaced {pushed} vs flat {flat}");
+}
+
+/// VM-Q11 on a Subdivision surface: the subdivided surface moves too,
+/// whether it is refined on the CPU or drawn as patches on the card
+/// (where displacement used to be ignored). Smooth all round, the cube
+/// swells by 0.3 m on every side.
+#[test]
+fn displacement_moves_a_subdivided_surface_in_advanced() {
+    for drawn in [Drawn::Stored, Drawn::Patches] {
+        let Some((flat, pushed, moved)) = displacement_moves(drawn) else {
+            println!("no graphics device; skipped");
+            return;
+        };
+        assert!(moved, "{drawn:?}: displaced {pushed} vs flat {flat}");
+    }
 }
 
 /// The empty perspective view's pixels with Draw Faded Grid on or off.
@@ -512,6 +586,11 @@ fn checker_cube(subdivided: bool) {
     ] {
         group.style = Style::Texture;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     if subdivided {
         crate::subd_gpu::set_min_pieces(0);

@@ -21,7 +21,9 @@ replaces the sharp crease with a round or a chamfer.
    appears, selected, showing the union of the meshes. The source meshes
    are hidden so only the result draws. They still shape it: show one
    again in the **Items list** to edit it. Hiding a source never takes it
-   out of the result.
+   out of the result. **MeshBlend** in a Mesh Stack's **Add Operator**
+   list does the same: it makes a new MeshBlend item from the selected
+   meshes rather than adding a step to the mesh you're on.
 3. A mesh you add later with **Add Primary** or a Trim button is hidden the
    same way.
 4. Select the **MeshBlend** row in the item's **Mesh Operations** list to
@@ -68,6 +70,59 @@ meshes it joins. Tick **Override Defaults** to give that strip its own
 (your values are kept). A strip keeps its name when you move the meshes,
 so its settings stay with it. Scripts use `meshblend.strip` with the id
 in the strip's tooltip.
+
+### Tapered strips
+
+A strip can get wider or narrower along its length. With **Override
+Defaults** ticked, tick **Taper**: the strip's width then runs evenly from
+**Start Width** at one end to **End Width** at the other, and the single
+**Width** field is greyed. When you first tick Taper, both ends start at
+the strip's current width, so nothing moves until you change one.
+
+While a tapered strip is selected, a small dot in the viewport marks its
+**Start** end. That end stays the same when you move the meshes. To taper
+the other way, click **Swap Widths**. Where a tapered strip meets a corner
+patch, the patch takes that end's width, so there are no gaps or steps.
+
+A strip that closes on itself, like the ring where two boxes overlap, has
+no ends, so Taper is greyed for it. Start Width and End Width are greyed
+until Taper is ticked.
+
+Scripts set a taper with `meshblend.strip` and `taper`, `startWidth` and
+`endWidth`.
+
+### Picking strips in the viewport
+
+Click **Pick Strips** at the top of **MeshBlend Strips** to pick strips by
+clicking them in the viewport. The button stays lit while it's on. Hover
+over a join and the whole strip lights up; click it to select it. Its row
+in the list is selected too and scrolls into view.
+
+- **Shift+click** adds a strip, and **Ctrl+click** adds or removes one.
+- **Double-click** a strip to select every strip of the MeshBlend.
+- Click anywhere else, including the result's other polygons and the
+  corner patches where strips meet, to clear the strip selection.
+
+A corner patch, where three strips meet, isn't a strip of its own, so it
+never lights up under the pointer. It shows selected once every strip
+that meets there is selected, for example after a double-click.
+
+Rows in **MeshBlend Strips** select the same strips, as in other lists:
+click one, Shift+click for a range, Ctrl+click to add or remove one.
+Selected strips show in the selection color in every 3D view.
+
+With several strips selected, changing **Override Defaults**, **Width**,
+**Taper**, **Start Width**, **End Width** or **Profile** on one of them
+changes them all, and one undo puts them all
+back. Changing Width or Profile also turns Override Defaults on for each.
+
+The selection is kept while you move or edit the meshes. A strip that
+goes away leaves the selection, and isn't selected again if it comes back.
+Picking strips isn't an undo step. While Pick Strips is on, clicks in the
+viewport only pick strips, and the result's polygons are never selected
+for editing: change the shape through its sources. Pick Strips turns off
+when you select something other than the MeshBlend. In **Draft** output
+there are no strips, so it finds nothing.
 
 If a strip is too wide to fit on the meshes, MeshBlend narrows it and the
 **MeshBlend** row's tooltip says the width it used. If no strip fits at all,

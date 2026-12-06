@@ -109,7 +109,11 @@ fn vertex_mode_and_authored_normal_refuse_atomically() {
     let m = &mut e.scene.active_mut().unwrap().mesh;
     m.attributes.corner_normals.insert(
         "n".into(),
-        vec![vec![Some(DVec3::Z); 4], vec![None; 4], vec![None; 4]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![Some(DVec3::Z); 4],
+            vec![None; 4],
+            vec![None; 4],
+        ]),
     );
     let before = e.scene.clone();
     assert!(e.dispatch(Command::FlipPolygons).is_err());
@@ -138,7 +142,11 @@ fn flip_keeps_corner_data_attached_to_vertices() {
     );
     m.attributes.corner_normals.insert(
         "normals".into(),
-        vec![vec![None; 4], vec![Some(DVec3::Z); 4], vec![None; 4]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![None; 4],
+            vec![Some(DVec3::Z); 4],
+            vec![None; 4],
+        ]),
     );
     m.attributes.creases.push(MeshCrease {
         a: 0,
@@ -283,6 +291,7 @@ fn disjoint_smooth_shift_and_extrude_preserve_exception_island() {
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
             None,
+            None,
         )
         .unwrap();
         result.mesh.validate().unwrap();
@@ -293,6 +302,7 @@ fn disjoint_smooth_shift_and_extrude_preserve_exception_island() {
             1,
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
+            None,
             None,
         )
         .unwrap();
@@ -602,6 +612,7 @@ fn disjoint_consumers_preserve_the_exception_island_in_both_face_orders() {
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
             None,
+            None,
         )
         .unwrap();
         assert_exception_island(&source, &extrude.mesh, island);
@@ -682,9 +693,10 @@ fn bridge_disjoint_ordered_faces_preserves_exception_island() {
             .insert("island weights".into(), weights);
         let mut normals = vec![vec![None; 4]; 4];
         normals[island[1]] = vec![Some(DVec3::Z); 4];
-        mesh.attributes
-            .corner_normals
-            .insert("island normals".into(), normals);
+        mesh.attributes.corner_normals.insert(
+            "island normals".into(),
+            operandi_core::normal_rows_from_options(normals),
+        );
         mesh.attributes
             .point_weights
             .insert("island points".into(), [(0, 0.25), (2, 0.75)].into());
@@ -751,11 +763,11 @@ fn attributed_island_is_preserved_or_existing_profile_refuses() {
         );
         m.attributes.corner_normals.insert(
             "n".into(),
-            vec![
+            operandi_core::normal_rows_from_options(vec![
                 vec![None; 4],
                 vec![Some(DVec3::Z); 4],
                 vec![Some(DVec3::Z); 4],
-            ],
+            ]),
         );
         m.attributes
             .point_weights
@@ -811,6 +823,7 @@ fn attributed_island_is_preserved_or_existing_profile_refuses() {
                     1,
                     ExtrudeMode::Shift,
                     ExtrudeUvs::None,
+                    None,
                     None,
                 )
                 .map(|r| r.mesh)
@@ -955,7 +968,7 @@ fn extrude_and_spike_preserve_supported_point_and_normal_profiles() {
         );
         m.attributes
             .corner_normals
-            .insert("normals".into(), vec![vec![Some(DVec3::Z); 4]; 3]);
+            .insert("normals".into(), vec![vec![Some(DVec3::Z); 4].into(); 3]);
         m.attributes.creases.push(MeshCrease {
             a: 1,
             b: 2,
@@ -974,6 +987,7 @@ fn extrude_and_spike_preserve_supported_point_and_normal_profiles() {
             1,
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
+            None,
             None,
         )
         .unwrap();

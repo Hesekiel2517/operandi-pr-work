@@ -6,8 +6,9 @@
 //! Operandi's Edge Slide works on edges, so the op picks edges. With no
 //! Selection every edge is chosen, which slides nothing on a closed mesh
 //! that has no rails, so pick edges for it. Interpolation is stored by
-//! position (0 Distance, 1 Percent, the reference's order; MPA-04). The handle, inset, profile
-//! and point-adding channels are saved and kept, not used.
+//! position (0 Distance, 1 Percent, the reference's order; MPA-04). Duplicate
+//! slides a copy with Segments rows (SL-05). The handle, inset, profile and point-adding
+//! channels are saved and kept, not used.
 use crate::mesh_stack_builtin::{check, choice, distance, finite};
 use crate::mesh_stack_tools::{chosen_edges, hidden};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
@@ -34,6 +35,9 @@ pub struct EdgeSlideOp {
     /// Slip UVs.
     #[serde(rename = "lockUV")]
     pub lock_uv: bool,
+    /// Slide a copy, leaving the edges (SL-05), with this many extra rows.
+    pub duplicate: bool,
+    pub segs: u32,
     // Saved and kept, not used.
     pub mode: u32,
     pub vert_mode: u32,
@@ -42,9 +46,7 @@ pub struct EdgeSlideOp {
     pub dir_y: f64,
     pub dir_z: f64,
     pub merge: bool,
-    pub duplicate: bool,
     pub snap: bool,
-    pub segs: u32,
     pub inset: f64,
     pub reversex: bool,
     pub reversey: bool,
@@ -83,7 +85,7 @@ impl Default for EdgeSlideOp {
             dir_y: 0.,
             dir_z: 0.,
             merge: true,
-            duplicate: false,
+            duplicate: x.duplicate,
             snap: false,
             segs: 0,
             inset: 0.,
@@ -126,6 +128,10 @@ impl TypedOp for EdgeSlideOp {
             preserve_curvature: self.curvature,
             tension: self.tension,
             slip_uvs: self.lock_uv,
+            duplicate: self.duplicate,
+            segments: self.segs,
+            // Mode and Direction stay saved, not used (Radial).
+            ..SlideExtras::default()
         };
         let (mesh, _) = crate::edge_slide_extra(
             ctx.input,
@@ -149,6 +155,15 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         check("curvature", "Preserve Curvature"),
         Field::new("tension", "Tension", FieldKind::Percent),
         check("lockUV", "Slip UVs"),
+        check("duplicate", "Duplicate"),
+        Field::new(
+            "segs",
+            "Segments",
+            FieldKind::Count {
+                min: 0,
+                max: crate::edge_slide::MAX_SEGMENTS,
+            },
+        ),
     ];
     fields.extend(
         [
@@ -159,9 +174,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             "dirY",
             "dirZ",
             "merge",
-            "duplicate",
             "snap",
-            "segs",
             "inset",
             "reversex",
             "reversey",

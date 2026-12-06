@@ -84,7 +84,8 @@ fn a_drag_away_from_the_handle_changes_the_distance() {
             viewport::OFF_HANDLE,
             base,
             start,
-            start + vec2(-40., -40.),
+            // DT-18: Inset grows to the right; Shift follows up.
+            start + vec2(40., -40.),
             tool,
             rect(),
         );

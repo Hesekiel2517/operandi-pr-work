@@ -1,0 +1,35 @@
+# Checks Cargo.lock against the RustSec advisory database (known security
+# holes in the crates we use). Runs when Cargo.lock or this file changes,
+# weekly (new advisories appear without our code changing), and by hand.
+#
+# Only real vulnerabilities fail the job. "Unmaintained", "unsound" and
+# "yanked" notices are printed as warnings.
+#
+# Runs on GitHub's Linux machine: it builds nothing and takes about a
+# minute, so it costs very few Actions minutes.
+name: Security audit
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/Cargo.lock", "**/Cargo.toml", ".github/workflows/security.yml"]
+  pull_request:
+    paths: ["**/Cargo.lock", "**/Cargo.toml", ".github/workflows/security.yml"]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit

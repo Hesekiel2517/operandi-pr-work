@@ -10,15 +10,21 @@ pub(crate) mod click_start_tests;
 #[cfg(test)]
 pub(crate) mod component_transform_tests;
 #[cfg(test)]
+pub(crate) mod creation_repeat_tests;
+#[cfg(test)]
 pub(crate) mod ctrl_constrain_tests;
 #[cfg(test)]
 pub(crate) mod drag_anywhere_tests;
+#[cfg(test)]
+pub(crate) mod drag_parity_tests;
 pub(crate) mod drag_readout;
 #[cfg(test)]
 pub(crate) mod drag_undo_guard_tests;
 #[cfg(test)]
 pub(crate) mod drop_action_tests;
 pub(crate) mod drop_action_ui;
+pub(crate) mod edge_relax_panel;
+pub(crate) mod edge_slide_panel;
 pub(crate) mod empty_expand;
 #[cfg(test)]
 pub(crate) mod empty_expand_tests;
@@ -63,4 +69,7 @@ pub(crate) mod tool_info;
 pub(crate) mod tool_properties_header_tests;
 #[cfg(test)]
 pub(crate) mod tool_speed_guard_tests;
+pub(crate) mod transform_options_ui;
+#[cfg(test)]
+pub(crate) mod transform_options_ui_tests;
 pub(crate) mod weld_drag;

@@ -80,7 +80,8 @@ pub struct LinearFalloff {
     pub symmetric: FalloffSymmetric,
     /// FO-35 Use World Transforms: on, Start and End are world positions
     /// and weights read world positions; off (factory), both are in each
-    /// mesh's own space, so copies of a mesh deform alike.
+    /// mesh's [`own_space`]: its own axes and scale, at its world position
+    /// (BF-02).
     #[serde(default)]
     pub world: bool,
 }
@@ -141,6 +142,10 @@ pub struct RadialFalloff {
     /// FO-35, as for Linear.
     #[serde(default)]
     pub world: bool,
+    /// Solid Core (GitHub #214): the share of the radius, 0 to 1, that
+    /// stays at full weight; Shape eases over the rest.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub solid_core: f64,
 }
 impl Default for RadialFalloff {
     fn default() -> Self {
@@ -149,6 +154,7 @@ impl Default for RadialFalloff {
             size: DVec3::ONE,
             shape: FalloffShape::Linear,
             world: false,
+            solid_core: 0.,
         }
     }
 }
@@ -157,6 +163,7 @@ impl RadialFalloff {
         if !self.center.is_finite() || !self.size.is_finite() {
             return Err("Radial falloff needs a finite Center and Size".into());
         }
+        validate_core(self.solid_core)?;
         self.shape.validate()
     }
     /// FAL-R-01; a zero Size axis doesn't limit the weight (FAL-B2-05).
@@ -170,8 +177,7 @@ impl RadialFalloff {
                 sum += (offset / size).powi(2);
             }
         }
-        let d = sum.sqrt();
-        if d >= 1. { 0. } else { self.shape.weight(d) }
+        cored_weight(self.shape, self.solid_core, sum.sqrt())
     }
 }
 
@@ -187,6 +193,9 @@ pub struct CylinderFalloff {
     pub axis: usize,
     pub shape: FalloffShape,
     pub world: bool,
+    /// Solid Core (GitHub #214), as Radial's.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub solid_core: f64,
 }
 impl Default for CylinderFalloff {
     /// FO-42 (measured): Center 0,0,0, Size 1,1,1, Axis Y, Linear, World
@@ -198,6 +207,7 @@ impl Default for CylinderFalloff {
             axis: 1,
             shape: FalloffShape::Linear,
             world: false,
+            solid_core: 0.,
         }
     }
 }
@@ -209,6 +219,7 @@ impl CylinderFalloff {
         if self.axis > 2 {
             return Err("Cylinder Axis must be X, Y or Z".into());
         }
+        validate_core(self.solid_core)?;
         self.shape.validate()
     }
     /// d = length of the two non-Axis components of (p − Center) / Size;
@@ -221,9 +232,35 @@ impl CylinderFalloff {
                 sum += ((point[axis] - self.center[axis]) / size).powi(2);
             }
         }
-        let d = sum.sqrt();
-        if d >= 1. { 0. } else { self.shape.weight(d) }
+        cored_weight(self.shape, self.solid_core, sum.sqrt())
     }
+}
+
+/// The weight at normalised distance `d` (0 at the centre, 1 at the edge)
+/// with a Solid Core (GitHub #214): full weight out to `core`, then
+/// `shape` eases over what is left of the radius, 0 from the edge on.
+/// A core of 0 is the plain shape.
+fn cored_weight(shape: FalloffShape, core: f64, d: f64) -> f64 {
+    if d >= 1. {
+        return 0.;
+    }
+    let core = core.clamp(0., 1.);
+    if d <= core {
+        return shape.weight(0.);
+    }
+    shape.weight((d - core) / (1. - core))
+}
+
+fn validate_core(core: f64) -> Result<()> {
+    if core.is_finite() && (0. ..=1.).contains(&core) {
+        Ok(())
+    } else {
+        Err("Solid Core must be between 0 and 100%".into())
+    }
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.
 }
 
 // Which tools a falloff scales is each tool's card (`ToolCard::layers`,
@@ -632,6 +669,28 @@ impl ActiveFalloff {
         point: u32,
         inputs: PointInputs<'_>,
     ) -> f64 {
+        self.weight_at_mirrored(world, local, point, point, inputs)
+    }
+    /// [`Self::weight_at_local`] for a point whose weight is read across
+    /// the Symmetry plane (AC-RULES v6 section 6): `world` and `local` are
+    /// its mirror position, and `map_point` is its mirror partner, whose
+    /// vertex map value it takes (its own id when it has no partner,
+    /// ACR-Q42).
+    ///
+    /// Only the Vertex Map layers read `map_point`. The layers worked out
+    /// from the selection or drawn over the mesh (Selection, Soft
+    /// Selection, Element, Coplanar, Screen, Lasso, Airbrush, Image, Path,
+    /// Curvature, Random) keep the point's own value: Symmetry doesn't
+    /// mirror the selection (S-06), so a partner that isn't selected would
+    /// hand a selected point no weight at all.
+    pub fn weight_at_mirrored(
+        &self,
+        world: DVec3,
+        local: DVec3,
+        point: u32,
+        map_point: u32,
+        inputs: PointInputs<'_>,
+    ) -> f64 {
         let at = |on: bool| if on { world } else { local };
         let layer = |i: usize, f: Falloff| -> f64 {
             match f {
@@ -644,11 +703,11 @@ impl ActiveFalloff {
                 Falloff::VertexMap(_)
                     if let Some(w) = inputs.layers.get(i).and_then(Option::as_ref) =>
                 {
-                    w.get(point as usize).copied().unwrap_or(0.)
+                    w.get(map_point as usize).copied().unwrap_or(0.)
                 }
                 Falloff::VertexMap(_) => match (&self.weight_map, inputs.map) {
                     (None, _) => 1.,
-                    (Some(_), Some(m)) => m.get(&point).copied().unwrap_or(0.),
+                    (Some(_), Some(m)) => m.get(&map_point).copied().unwrap_or(0.),
                     (Some(_), None) => 0.,
                 },
                 Falloff::Selection(s) => s.weight(inputs.rings.map_or(RING_INNER, |r| {
@@ -784,6 +843,7 @@ impl ActiveFalloff {
     /// from `scene`).
     pub fn weights(&self, scene: &Scene, id: u64) -> Result<Vec<f64>> {
         let world = scene.world_matrix(id)?;
+        let own = own_space(world);
         let item = scene.item(id).ok_or("Missing falloff item")?;
         let prepared = self.prepare(scene, id)?;
         let inputs = prepared.inputs();
@@ -792,7 +852,14 @@ impl ActiveFalloff {
             .vertices
             .iter()
             .enumerate()
-            .map(|(v, &p)| self.weight_at_local(world.transform_point3(p), p, v as u32, inputs))
+            .map(|(v, &p)| {
+                self.weight_at_local(
+                    world.transform_point3(p),
+                    own.transform_point3(p),
+                    v as u32,
+                    inputs,
+                )
+            })
             .collect())
     }
 }
@@ -935,6 +1002,15 @@ impl Falloff {
     }
 }
 
+/// FO-35 / BF-02: the space a falloff with Use World Transforms off reads
+/// a mesh's points in, from the mesh item's world matrix `world`. The
+/// item's position counts (a moved item is measured where it now sits,
+/// FAL-O-F2-08); its rotation and scale don't (not measured, so left as
+/// they were). Maps the mesh's own positions into that space.
+pub fn own_space(world: glam::DMat4) -> glam::DMat4 {
+    glam::DMat4::from_translation(world.w_axis.truncate())
+}
+
 /// World bounding box of the selection's points, or the whole active mesh
 /// with nothing selected (FAL-M-06).
 pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
@@ -942,7 +1018,7 @@ pub fn selection_bounds(scene: &Scene) -> Result<(DVec3, DVec3)> {
 }
 
 /// [`selection_bounds`] in world space, or with `world` false in the active
-/// mesh's own space (FO-35: a falloff without Use World Transforms fits
+/// mesh's [`own_space`] (FO-35: a falloff without Use World Transforms fits
 /// there).
 pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, DVec3)> {
     let item = scene.active().ok_or("Select a mesh for Auto Size")?;
@@ -950,11 +1026,8 @@ pub fn selection_bounds_in(scene: &Scene, world_space: bool) -> Result<(DVec3, D
         return Err("Auto Size works on a component selection".into());
     }
     let vertices = crate::transform_vertices(scene)?;
-    let world = if world_space {
-        scene.world_matrix(item.id)?
-    } else {
-        glam::DMat4::IDENTITY
-    };
+    let world = scene.world_matrix(item.id)?;
+    let world = if world_space { world } else { own_space(world) };
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     for v in vertices {

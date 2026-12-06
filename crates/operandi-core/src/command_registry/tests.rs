@@ -220,8 +220,20 @@ fn headless_entries_carry_their_arguments() {
     // operandi.groups.* (4), operandi.scene.snapshot and
     // operandi.scene.sample and operandi.itemGroup.add/remove (exporters),
     // operandi.curveDeformer.setCurve / clearCurve / query (curve items),
-    // operandi.cage.add / bind / query (Cage Deformer).
-    assert_eq!(crate::command_exec::specs().count(), 433);
+    // operandi.cage.add / bind / query (Cage Deformer),
+    // operandi.acs.animSpace and the five operandi.acs.space* commands
+    // (ACS3 space switching).
+    // operandi.acs.meshAssign / meshUnassign / unbind / bindFromMap /
+    // bindMap / bindCopy / bindTransfer / mirrorWeights / optimize /
+    // selectDeforming (ACS3 bind tools), operandi.acs.rigidAttach /
+    // detach / proxyAutoSetup / boxProxyAutoSetup / resolutionAdd /
+    // resolutionRemove / resolutionRename / resolutionSet /
+    // resolutionAssign / resolutionUnassign (ACS3 attachments),
+    // operandi.acs.retarget* (9) and presetSave / presetLoad (ACS3 phase 3).
+    // operandi.shader.create (kit materials). operandi.acs.mergeRigid
+    // (ACS3 leftovers batch 3). selop.group / ungroup and
+    // meshop.falloffGroup / falloffUngroup (group rows from scripts).
+    assert_eq!(crate::command_exec::specs().count(), 476);
 }
 
 #[test]

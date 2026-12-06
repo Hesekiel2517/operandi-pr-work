@@ -73,7 +73,7 @@ fn attributed_chamfer_source() -> Mesh {
     source
         .attributes
         .corner_normals
-        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8]]);
+        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8].into()]);
     source.attributes.normal_map_order = vec!["Normals".into()];
     source.attributes.smoothing_labels = vec![Some("Source smoothing".into())];
     source.attributes.creases.push(MeshCrease {
@@ -145,7 +145,7 @@ fn bv_valid_planar_repair_survivors_history_context_and_native_roundtrip() {
         );
         assert!(
             a.corner_normals["Normals"][f].len() == n
-                && a.corner_normals["Normals"][f].iter().all(Option::is_some)
+                && a.corner_normals["Normals"][f].iter().all(|n| n.is_some())
         );
     }
     assert_eq!(
@@ -350,4 +350,107 @@ fn grouped_bevel_of_a_whole_closed_box_grows_it() {
     // One polygon alone still has its border and builds walls.
     let one = bevel_geometry(&cube, &[0], 0.1, 0.05, true, &o, None).unwrap();
     assert!(one.mesh.faces.len() > 6);
+}
+
+/// PB-CT-01..06 (was PB2-11): two polygons that touch at only one corner
+/// are neither refused nor grouped. Each bevels on its own, so Group
+/// Polygons on gives what Group Polygons off gives: the shared corner
+/// point stays, used by both side walls, and each cap has its own corner.
+#[test]
+fn corner_touching_polygons_bevel_separately_with_group_on() {
+    use glam::DVec3;
+    use operandi_core::*;
+    // A 2 x 2 grid of unit quads in XZ facing +Y; point 4 is the middle.
+    let mut grid = Mesh::default();
+    for z in 0..3 {
+        for x in 0..3 {
+            grid.vertices.push(DVec3::new(x as f64, 0., z as f64));
+        }
+    }
+    for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let a = z * 3 + x;
+        grid.faces.push(Face {
+            vertices: vec![a, a + 3, a + 4, a + 1],
+            uv: None,
+            material: "Default".into(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+    }
+    grid.validate().unwrap();
+    // Opposite quads: they share only the middle point.
+    let diagonal = [0u32, 3];
+    let o = BevelOptions::default();
+    for (shift, inset) in [(0.2, 0.1), (0.2, -0.1), (0., 0.1)] {
+        let on = bevel_geometry(&grid, &diagonal, shift, inset, true, &o, None).unwrap();
+        let off = bevel_geometry(&grid, &diagonal, shift, inset, false, &o, None).unwrap();
+        assert_eq!(on.mesh.vertices, off.mesh.vertices, "{shift} {inset}");
+        assert_eq!(on.mesh.faces.len(), off.mesh.faces.len());
+        on.mesh.validate().unwrap();
+        // 9 points + 4 per cap; 2 untouched quads + 2 caps + 4 walls each.
+        assert_eq!((on.mesh.vertices.len(), on.mesh.faces.len()), (17, 12));
+        // The middle point hasn't moved and both regions' walls use it.
+        assert_eq!(on.mesh.vertices[4], DVec3::new(1., 0., 1.));
+        let walls_on_middle = on
+            .mesh
+            .faces
+            .iter()
+            .filter(|f| f.vertices.contains(&4))
+            .count();
+        // The two untouched quads and two walls from each bevelled one.
+        assert_eq!(walls_on_middle, 6);
+        // Each cap is flat at the shift height, inset in its own plane,
+        // and the two caps share no point.
+        let caps: Vec<&Face> = on
+            .mesh
+            .faces
+            .iter()
+            .filter(|f| f.vertices.iter().all(|&v| v >= 9))
+            .collect();
+        assert_eq!(caps.len(), 2);
+        assert!(
+            caps[0]
+                .vertices
+                .iter()
+                .all(|v| !caps[1].vertices.contains(v))
+        );
+        for cap in &caps {
+            for &v in &cap.vertices {
+                assert!((on.mesh.vertices[v as usize].y - shift).abs() < 1e-9);
+            }
+        }
+        // The caps' corners nearest the middle sit `inset` away from it on
+        // each axis: pulled apart for a positive Inset, overlapping for a
+        // negative one (no clipping).
+        let near = |cap: &Face| {
+            cap.vertices
+                .iter()
+                .map(|&v| on.mesh.vertices[v as usize])
+                .min_by(|a, b| {
+                    let d = |p: &DVec3| (p.x - 1.).abs() + (p.z - 1.).abs();
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap()
+        };
+        for cap in &caps {
+            let centre = cap
+                .vertices
+                .iter()
+                .map(|&v| on.mesh.vertices[v as usize])
+                .sum::<DVec3>()
+                / 4.;
+            // Towards its own quad's middle for a positive Inset.
+            let own_side = if centre.x < 1. { -1. } else { 1. };
+            let corner = near(cap);
+            assert!(
+                (corner.x - (1. + own_side * inset)).abs() < 1e-9,
+                "{corner:?}"
+            );
+            assert!(
+                (corner.z - (1. + own_side * inset)).abs() < 1e-9,
+                "{corner:?}"
+            );
+        }
+    }
 }

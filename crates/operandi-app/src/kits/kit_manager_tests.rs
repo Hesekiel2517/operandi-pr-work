@@ -684,3 +684,59 @@ fn the_kit_manager_counts_what_a_kit_adds() {
         ["2 menu entries", "1 panel"]
     );
 }
+
+/// A package whose kit.toml says `min_operandi = "<min>"`.
+fn package_needing(root: &Path, id: &str, min: &str) -> PathBuf {
+    let dir = root.join(format!("src-{id}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = manifest(id, "1.0.0").replace(
+        "api_version = 2",
+        &format!("api_version = 2\nmin_operandi = \"{min}\""),
+    );
+    std::fs::write(dir.join("kit.toml"), text).unwrap();
+    let out = root.join(format!("{id}-1.0.0-any.opkit"));
+    kit_folder::write_package(&dir, &out).unwrap();
+    out
+}
+
+// A kit for a later Operandi is refused by Package::read, the same way as
+// a newer kit API (core tests/kits.rs, min_operandi_says_which_operandi_a_kit_needs),
+// so the drop shows a_package_that_cant_be_read_says_why's notice.
+#[test]
+fn the_install_dialog_says_which_operandi_a_kit_works_with() {
+    let _turn = kit_table_turn();
+    let root = temp("works_with");
+    let (mut a, _data) = app(&root);
+    a.request_open_path(package_needing(&root, "toy_works", "0.0.1"));
+    let message = a.kit_manager.install_message().unwrap().to_owned();
+    assert!(
+        message.contains("Works with Operandi 0.0.1 or newer"),
+        "{message}"
+    );
+}
+
+/// A kit's `notice` (a known issue) shows in the install and Turn On Kit
+/// dialogs, before the trust step; a kit without one shows no note.
+#[test]
+fn a_kit_s_notice_shows_before_it_is_turned_on() {
+    use operandi_core::kit_manifest::KitManifest;
+    let toml = |notice: &str| {
+        format!(
+            "[kit]\nid = \"noted\"\nname = \"Noted\"\nversion = \"0.1.1\"\napi_version = 1\n\
+             licence = \"MIT\"\n{notice}"
+        )
+    };
+    let noted =
+        KitManifest::parse(&toml("notice = \"Renders materials too shiny for now.\"\n")).unwrap();
+    for message in [
+        crate::kit_manager::install_message(&noted, None),
+        crate::kit_manager::turn_on_message(&noted),
+    ] {
+        let note = message
+            .find("Note: Renders materials too shiny for now.")
+            .unwrap_or_else(|| panic!("{message}"));
+        assert!(note < message.find("run programs").unwrap(), "{message}");
+    }
+    let plain = KitManifest::parse(&toml("")).unwrap();
+    assert!(!crate::kit_manager::install_message(&plain, None).contains("Note:"));
+}

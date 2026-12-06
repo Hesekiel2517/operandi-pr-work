@@ -18,14 +18,28 @@ on the left. Every tool page in this guide lists its rows.
   them. In the **3D view**, a falloff's points (a **Linear** falloff's
   start and end, a **Radial** or **Cylinder** falloff's center) snap to
   points, edges and polygons as you drag them while **Snapping** is on.
+  A **Radial** or **Cylinder** falloff's **Solid Core** keeps that share
+  of its radius at full strength; **Shape** eases over the rest (0%, the
+  default, eases from the centre).
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
-  where the tool has one, **Reset**.
+  where the tool has one, **Reset**. On a tool that waits for a click or a
+  drag (the Cube, Sphere and Cylinder, Bend, Twist), **Apply** works while
+  the tool is picked and not started yet: it runs the tool once with the
+  values shown, as one undo step, and the tool stays ready for another.
+  The Cube, Sphere and Cylinder each start from the size and position
+  they finished with last time, so **Apply** makes the same one in the
+  same spot; **Reset Tool Attributes** puts back the starting size at the
+  origin. The copy tools (Mirror, Clone, Array, Radial Array, Scatter
+  Clone, Radial Sweep) make their copies once and stay ready, so
+  **Apply** again makes a second set; click in the view when you want to
+  adjust the copies live. Polygon Slice cuts once along its **Start** to
+  **End** line, which starts as the last cut you made. Once you have
+  started the tool, **Apply** turns grey.
 - Notes under the rows on how to use the tool.
 
 Rows in grey aren't available right now; rest the pointer on one to see
-why. With no tool active, the panel says so, and **Apply Last ...** runs
-the last tool again with its last values.
+why. With no tool active, the panel says so and shows nothing else.
 
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values.

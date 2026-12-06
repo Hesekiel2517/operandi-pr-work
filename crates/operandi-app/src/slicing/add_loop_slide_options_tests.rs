@@ -65,6 +65,35 @@ fn both_sides_click_and_slide_stay_one_undo_step() {
 }
 
 #[test]
+fn split_with_caps_click_and_slide_make_two_closed_boxes_in_one_step() {
+    // AL-Q02: Add Loop's Split and Cap Sections, from the panel settings.
+    let (mut a, _, [pa, pb]) = armed(edge_panel::EdgeClick::AddLoop);
+    a.add_loop_settings.options.split = true;
+    a.add_loop_settings.options.cap_sections = true;
+    let before = points(&a);
+    let undo = a.editor.history.undo.len();
+    let (_, slide) = a.edge_click_at(pa.lerp(pb, 0.25), rect(), false);
+    // The loop's four points are doubled, and each side gets a cap.
+    assert_eq!(points(&a), before + 8, "{}", a.status);
+    let faces = || a.editor.scene.active().unwrap().mesh.faces.len();
+    assert_eq!(faces(), 12);
+    let Some(input::GestureKind::EdgeInsert {
+        tool,
+        a: x,
+        b: y,
+        ends,
+    }) = slide
+    else {
+        panic!("no slide gesture: {}", a.status);
+    };
+    a.edge_insert_slide(tool, x, y, ends, ends[0].0.lerp(ends[1].0, 0.6));
+    assert_eq!(points(&a), before + 8);
+    assert_eq!(a.editor.history.undo.len(), undo + 1);
+    let mesh = a.editor.scene.active().unwrap().mesh.to_owned_value();
+    assert!(mesh.edge_counts().values().all(|&n| n == 2));
+}
+
+#[test]
 fn absolute_distance_ignores_the_pointer_and_shows_metres() {
     let (mut a, _, [pa, pb]) = armed(edge_panel::EdgeClick::AddPoint);
     let s = &mut a.add_point_settings;

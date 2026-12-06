@@ -1,6 +1,6 @@
-//! Preferences > Rendering (spec preferences-2026-11-06, Tier 2): final
-//! render threads, Block System Sleep While Rendering, and the Preview's
-//! Start Paused and max samples. Saved per user in
+//! Preferences > Rendering (spec preferences-2026-11-06, Tier 2): Render
+//! Device, final render threads, Block System Sleep While Rendering, and the
+//! Preview's Start Paused and max samples. Saved per user in
 //! `render-preferences.json` (the Preview's samples stay in its own file).
 use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
@@ -9,10 +9,50 @@ use serde::{Deserialize, Serialize};
 
 pub const THREAD_RANGE: std::ops::RangeInclusive<u32> = 1..=256;
 
+/// Render Device: what Cycles renders on, on this machine (every render:
+/// final, Preview and material thumbnails). Not a scene setting, since the
+/// same scene opens on machines with different cards.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RenderDevice {
+    /// The best graphics card, skipping ones built into the processor
+    /// (often slower than the processor); the CPU when there is none.
+    #[default]
+    Automatic,
+    /// Always the processor.
+    Cpu,
+    /// The best graphics card, built-in ones included.
+    GraphicsCard,
+}
+impl RenderDevice {
+    pub const ALL: [RenderDevice; 3] = [
+        RenderDevice::Automatic,
+        RenderDevice::Cpu,
+        RenderDevice::GraphicsCard,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            RenderDevice::Automatic => "Automatic",
+            RenderDevice::Cpu => "CPU",
+            RenderDevice::GraphicsCard => "Graphics Card",
+        }
+    }
+    fn cycles(self) -> operandi_cycles::render_device::DeviceChoice {
+        use operandi_cycles::render_device::DeviceChoice;
+        match self {
+            RenderDevice::Automatic => DeviceChoice::Auto,
+            RenderDevice::Cpu => DeviceChoice::Cpu,
+            RenderDevice::GraphicsCard => DeviceChoice::Gpu,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RenderPreferences {
     version: u8,
+    /// Render Device. Default Automatic (what every render did before,
+    /// except that it now skips built-in cards and picks the best card).
+    pub render_device: RenderDevice,
     /// Automatic Render Threads: every core. Provisional: on.
     pub automatic_threads: bool,
     /// Render Threads when not automatic. Provisional: 4.
@@ -26,6 +66,7 @@ impl Default for RenderPreferences {
     fn default() -> Self {
         Self {
             version: 1,
+            render_device: RenderDevice::Automatic,
             automatic_threads: true,
             threads: 4,
             block_sleep: true,
@@ -194,11 +235,28 @@ impl crate::Operandi {
         self.render.texture_stale = true;
     }
 
-    /// Once per frame: keep the Mac awake while a final render runs.
-    pub(crate) fn keep_awake_while_rendering(&mut self) {
+    /// Once per frame: apply the Rendering preferences that act outside
+    /// the page (sleep blocking, the Render Device).
+    pub(crate) fn apply_render_preferences(&mut self) {
+        self.keep_awake_while_rendering();
+        self.hand_cycles_render_device();
+    }
+
+    /// Keep the Mac awake while a final render runs.
+    fn keep_awake_while_rendering(&mut self) {
         let wanted = self.render_preferences.block_sleep && self.render.busy();
         self.awake.hold(wanted);
     }
+
+    /// Tell Cycles the Render Device. One cheap store each frame, so a
+    /// change from the page, a reset or a script reaches the next render
+    /// whichever way it came.
+    fn hand_cycles_render_device(&self) {
+        operandi_cycles::render_device::set_device_choice(
+            self.render_preferences.render_device.cycles(),
+        );
+    }
+
     /// Preferences > Rendering.
     pub(crate) fn rendering_page(&mut self, ui: &mut egui::Ui) {
         let before = self.render_preferences;
@@ -208,7 +266,19 @@ impl crate::Operandi {
         let d = RenderPreferences::default();
         let samples = &mut self.preview.saved.samples;
         let samples_default = crate::preview::Saved::default().samples;
+        let devices: Vec<_> = RenderDevice::ALL.iter().map(|&d| (d, d.label())).collect();
         rows::section(ui, "Final Rendering", false, |ui| {
+            // UIC-88 / UIC-113: a choice row with its status circle.
+            rows::choice_d(
+                ui,
+                "Render Device",
+                &mut p.render_device,
+                &d.render_device,
+                &devices,
+                "What Cycles renders on, Preview included. Automatic: the best graphics card, \
+                 skipping ones built into the processor. CPU: always the processor. \
+                 Graphics Card: the best card, built-in ones included.",
+            );
             rows::check_d(
                 ui,
                 "Automatic Render Threads",
@@ -260,6 +330,7 @@ impl crate::Operandi {
             );
         });
         self.render_window_preferences(ui);
+        self.kit_library_preferences_ui(ui);
         crate::form::rows::note(
             ui,
             "Network rendering, the geometry cache and the other renderers' panels are \
@@ -298,6 +369,42 @@ mod tests {
         assert_eq!(RenderPreferences::load(&path), p);
         assert!(RenderPreferences { threads: 0, ..p }.save(&path).is_err());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn render_device_saves_and_old_files_load_as_automatic() {
+        let p = RenderPreferences {
+            render_device: RenderDevice::Cpu,
+            ..RenderPreferences::default()
+        };
+        let path = std::env::temp_dir().join(format!(
+            "operandi-render-device-{}.json",
+            std::process::id()
+        ));
+        p.save(&path).unwrap();
+        assert_eq!(
+            RenderPreferences::load(&path).render_device,
+            RenderDevice::Cpu
+        );
+        // A file saved before Render Device existed.
+        std::fs::write(
+            &path,
+            r#"{"version":1,"automatic_threads":true,"threads":4,"block_sleep":true,"preview_start_paused":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            RenderPreferences::load(&path).render_device,
+            RenderDevice::Automatic
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn render_device_reaches_cycles() {
+        use operandi_cycles::render_device::DeviceChoice;
+        assert_eq!(RenderDevice::Automatic.cycles(), DeviceChoice::Auto);
+        assert_eq!(RenderDevice::Cpu.cycles(), DeviceChoice::Cpu);
+        assert_eq!(RenderDevice::GraphicsCard.cycles(), DeviceChoice::Gpu);
     }
 
     #[test]

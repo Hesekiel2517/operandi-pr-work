@@ -194,6 +194,7 @@ pub fn part_clusters(
                 center: back.transform_point3(part.position.point(lo, hi)),
                 axes: None,
                 line: None,
+                voted: false,
             });
             out.pieces.len() - 1
         });

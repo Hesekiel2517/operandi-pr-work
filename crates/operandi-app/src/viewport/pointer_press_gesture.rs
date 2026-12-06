@@ -95,6 +95,11 @@ impl Operandi {
             self.begin_solid_draw(true, pos, r)
         } else if let Some(l) = self.editor.session.live.clone() {
             self.live_tool_press(l, press, continues, screen_rule)
+        } else if let Some(kind) =
+            self.strip_press(pos, r, modifiers, press_time, double_click_delay)
+        {
+            // MeshBlend Pick Strips takes the press (#114).
+            kind
         } else if let Some(kind) = self.fill_press(pos, r, modifiers) {
             kind
         } else if modeling_menu::wants_menu(modifiers) {
@@ -201,60 +206,179 @@ impl Operandi {
             }
             input::GestureKind::Blocked
         } else if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
-            // First click creates the extrusion in place
-            // (zero distance); the gizmo appears afterwards.
-            if self.editor.i2_begin_source_supported() {
-                self.run(Command::BeginExtrude);
-            } else {
-                self.run(Command::StartExtrude);
-            }
-            input::GestureKind::Blocked
+            self.fresh_extrude_press()
         } else if l.tool.is_smooth_shift() && !l.applied {
             self.run(Command::Preview(l.params));
             input::GestureKind::Blocked
-        } else if modifiers.ctrl
-            && modifiers.shift
-            && !modifiers.alt
-            && l.tool.transforms_items()
-            && let Some(axis) = self.handle_hit(pos, r)
-        {
-            // IT-PHY-04: Ctrl+Shift on a handle duplicates the
-            // selected items and drags the copies, leaving the
-            // originals. Duplicate Mode (#184) picks plain
-            // copies or Mesh Instances.
-            // HM-06: in Vertex/Edge/Polygon mode it copies the
-            // whole selected polygons into the same mesh.
-            let tool = l.tool;
-            let mode = l.params.transform_duplicate;
-            let component = self.editor.scene.selection.mode != Mode::Item;
-            self.run(Command::Drop);
-            let copied = if component {
-                self.run_ok(Command::DuplicateSelectedPolygons)
-            } else {
-                self.run_ok(Command::DuplicateForDrag(mode))
-            };
-            let status = self.status.clone();
-            self.activate(tool);
-            let captured = if copied {
-                i2_route::capture(&mut self.editor, axis, false)
-            } else {
-                // Nothing to copy: the tool comes back and the
-                // refusal stays on the status line.
-                Err(status)
-            };
-            match captured {
-                Ok((params, ticket)) => {
-                    self.i2_gesture_ticket = ticket;
-                    self.clear_fields();
-                    input::GestureKind::Handle(axis, params, tool)
-                }
-                Err(e) => {
-                    self.status = e;
-                    input::GestureKind::Blocked
-                }
-            }
+        } else if modifiers.ctrl && modifiers.shift && !modifiers.alt && l.tool.transforms_items() {
+            self.copy_drag_press(&l, press, screen_rule)
         } else {
             self.live_handle_press(&l, press, continues, screen_rule)
+        }
+    }
+
+    /// A left press on an Extrude that has made nothing yet: the press
+    /// makes the extrusion in place (zero distance) and the gizmo appears;
+    /// a drag then moves it freely in the view plane, 1:1 with the pointer,
+    /// like any later drag off the gizmo (DT-Q10, measured: the first drag
+    /// extrudes). A click without moving leaves the zero extrusion.
+    fn fresh_extrude_press(&mut self) -> input::GestureKind {
+        let started = if self.editor.i2_begin_source_supported() {
+            self.run_ok(Command::BeginExtrude)
+        } else {
+            self.run_ok(Command::StartExtrude)
+        };
+        if !started {
+            return input::GestureKind::Blocked;
+        }
+        match i2_route::capture(&mut self.editor, EXTRUDE_FREE_HANDLE, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(EXTRUDE_FREE_HANDLE, params, Tool::Extrude)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// IT-PHY-04 / HM-06: Ctrl+Shift with a transform tool copies the
+    /// selection and drags the copy, leaving the original. On a handle the
+    /// copy follows that handle; anywhere else it follows the plain drag in
+    /// empty space (DT-08, drag-tool parity v0.1, measured: Move in Polygon
+    /// mode copies the faces and moves the copy 1:1 with the pointer).
+    /// Duplicate Mode (#184) picks plain copies or Mesh Instances in Item
+    /// mode; in Vertex/Edge/Polygon mode the whole selected polygons are
+    /// copied into the same mesh.
+    fn copy_drag_press(
+        &mut self,
+        l: &operandi_core::Live,
+        press: Press,
+        screen_rule: bool,
+    ) -> input::GestureKind {
+        let axis = self.handle_hit(press.pos, press.r);
+        let tool = l.tool;
+        let selection_mode = self.editor.scene.selection.mode;
+        if selection_mode == Mode::Edge
+            && matches!(
+                tool,
+                Tool::Move | Tool::Rotate | Tool::Scale | Tool::Transform
+            )
+        {
+            return self.edge_extend_drag_press(tool, axis);
+        }
+        if selection_mode == Mode::Vertex && tool == Tool::Move {
+            return self.vertex_edge_move_press();
+        }
+        let mode = l.params.transform_duplicate;
+        let component = self.editor.scene.selection.mode != Mode::Item;
+        self.run(Command::Drop);
+        let copied = if component {
+            self.run_ok(Command::DuplicateSelectedPolygons)
+        } else {
+            self.run_ok(Command::DuplicateForDrag(mode))
+        };
+        let status = self.status.clone();
+        self.activate(tool);
+        if !copied {
+            // Nothing to copy: the tool comes back and the refusal stays
+            // on the status line.
+            self.status = status;
+            return input::GestureKind::Blocked;
+        }
+        let Some(axis) = axis else {
+            // Off the handles: the plain drag's own rule (the Action
+            // Center's press, then a free drag in the view plane).
+            let Some(live) = self.editor.session.live.clone() else {
+                return input::GestureKind::Blocked;
+            };
+            let plain = Press {
+                modifiers: egui::Modifiers::NONE,
+                ..press
+            };
+            return self.live_transform_press(&live, plain, false, screen_rule);
+        };
+        match i2_route::capture(&mut self.editor, axis, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(axis, params, tool)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// DT-11 / DT-20 (measured): Ctrl+Shift drag with Move, Rotate, Scale
+    /// or Transform in Edge mode extrudes the selected edges: a copy of
+    /// each follows the tool's drag (along the handle pressed, or the
+    /// tool's free drag off the handles), joined to the original by a new
+    /// quad. Built on Edge Extend's own drag; the release brings the tool
+    /// back (`finish_edge_extend_drag`).
+    fn edge_extend_drag_press(&mut self, tool: Tool, axis: Option<usize>) -> input::GestureKind {
+        self.run(Command::Drop);
+        self.activate(Tool::EdgeExtend);
+        self.editor.session.extend_drag_return = Some(tool);
+        let handle = ctrl_shift_drags::extend_handle_for(tool, axis);
+        let captured =
+            if self.editor.session.live.as_ref().map(|l| l.tool) == Some(Tool::EdgeExtend) {
+                i2_route::capture(&mut self.editor, handle, false)
+            } else {
+                Err(self.status.clone())
+            };
+        match captured {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(handle, params, Tool::EdgeExtend)
+            }
+            Err(e) => {
+                self.editor.session.extend_drag_return = None;
+                self.activate(tool);
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// DT-23 (measured): Ctrl+Shift drag with Move in Vertex mode copies
+    /// nothing; the points slide along an edge (`update_vertex_edge_move`).
+    fn vertex_edge_move_press(&mut self) -> input::GestureKind {
+        let axis = ctrl_shift_drags::VERTEX_EDGE_MOVE;
+        match i2_route::capture(&mut self.editor, axis, false) {
+            Ok((params, ticket)) => {
+                self.i2_gesture_ticket = ticket;
+                self.clear_fields();
+                input::GestureKind::Handle(axis, params, Tool::Move)
+            }
+            Err(e) => {
+                self.status = e;
+                input::GestureKind::Blocked
+            }
+        }
+    }
+
+    /// The release of a DT-11 edge-extend drag (an Edge Extend handle drag
+    /// pressed with Ctrl+Shift, which only `edge_extend_drag_press`
+    /// starts): keep the extension and bring the transform tool back, with
+    /// the new edges selected.
+    pub(super) fn finish_edge_extend_drag(&mut self, g: &input::Navigation) {
+        let input::GestureKind::Handle(_, _, Tool::EdgeExtend) = g.kind else {
+            return;
+        };
+        if g.button == PointerButton::Primary && g.modifiers.ctrl && g.modifiers.shift {
+            let tool = self
+                .editor
+                .session
+                .extend_drag_return
+                .take()
+                .unwrap_or(Tool::Move);
+            self.run(Command::Drop);
+            self.activate(tool);
         }
     }
 
@@ -271,6 +395,9 @@ impl Operandi {
         let r = press.r;
         let modifiers = press.modifiers;
         if let Some(axis) = self.handle_hit(pos, r) {
+            if super::vertex_slide_drag::is_vertex_slide_handle(axis) {
+                self.vertex_slide_press(l);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag
@@ -355,12 +482,19 @@ impl Operandi {
             // reset) on the current polygon selection; a drag
             // then shapes it like a plain drag anywhere. The
             // selection stays as it is (provisional, TA-Q02).
+            // DT-10 (measured, one case): Polygon Bevel's new step
+            // starts from zero and hauls ten times faster.
             self.run(Command::Continue);
-            match i2_route::capture(&mut self.editor, OFF_HANDLE, false) {
+            let kind = if l.tool == Tool::Bevel {
+                OFF_HANDLE_NEW_STEP
+            } else {
+                OFF_HANDLE
+            };
+            match i2_route::capture(&mut self.editor, kind, false) {
                 Ok((params, ticket)) => {
                     self.i2_gesture_ticket = ticket;
                     self.clear_fields();
-                    input::GestureKind::Handle(OFF_HANDLE, params, l.tool)
+                    input::GestureKind::Handle(kind, params, l.tool)
                 }
                 Err(e) => {
                     self.status = e;
@@ -449,7 +583,9 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
-        } else if (modifiers.is_none() || (screen_rule && modifiers.shift_only()))
+        } else if (modifiers.is_none()
+            || (screen_rule && modifiers.shift_only())
+            || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))
             && off_handle_drag(l.tool)
         {
             // Element Push (FO-45): with an Element falloff a
@@ -486,4 +622,19 @@ impl Operandi {
             input::GestureKind::Blocked
         }
     }
+}
+
+/// Ctrl alone, no other modifier.
+fn ctrl_only(m: egui::Modifiers) -> bool {
+    m.ctrl && !m.shift && !m.alt && !m.mac_cmd
+}
+
+/// DT-09 (measured on Polygon Bevel): Ctrl + drag off the handles hauls
+/// the tool's values ten times finer (`off_handle_speed`). Not for the
+/// drags that move elements freely or along rails, which aren't hauls.
+pub(super) fn ctrl_hauls_off_handle(tool: Tool) -> bool {
+    !matches!(
+        tool,
+        Tool::EdgeSlide | Tool::VertexSlide | Tool::EdgeExtend | Tool::VertexTear
+    )
 }

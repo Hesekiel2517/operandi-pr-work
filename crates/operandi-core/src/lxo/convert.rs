@@ -778,23 +778,40 @@ pub(super) const MODELED: [&str; 6] = [
     "transform",
 ];
 
-pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    c.check("reference resolution")?;
-    // Formats 2.x, 3.x and 4.x share the lenient reader.
-    let legacy = raw.profile.starts_with("Legacy");
-    let old = matches!(raw.profile.as_str(), "Legacy 2" | "Legacy 3");
-    if legacy {
-        apply_action_precedence(&mut raw);
-    }
-    let mut report = raw.report.clone();
-    report.envelope_records = raw.envelopes.len();
-    report.active_envelope_references = raw.envelope_references.len();
-    report.static_envelope_fields = raw.static_envelope_fields;
+/// What the item inventory learns about the file's modelling graph.
+#[derive(Default)]
+struct Graph {
+    /// Why an item can't be imported, by item.
+    bad: BTreeMap<u32, Vec<String>>,
+    /// Items linked to each item, both ways.
+    neighbors: BTreeMap<u32, Vec<u32>>,
+    /// Each item's core transform stack: ordinal to transform item.
+    transforms: BTreeMap<u32, BTreeMap<i32, u32>>,
+    parents: BTreeMap<u32, u32>,
+    // Track this diagnostic separately from the user-facing omission text.
+    static_conflicts: BTreeSet<u32>,
+    // Format 4.x procedural modelling (deformers, mesh ops, channel
+    // modifiers) linked to a modeled item, by that item: its group is left
+    // out with a plain reason, and a file with nothing else to import is
+    // refused with a plain message naming them (Jason, 2026-11-12).
+    procedural: BTreeMap<u32, BTreeSet<String>>,
+}
+
+/// Reads every layer: the ones a mesh item owns, by that item, and a
+/// preset's loose ones.
+fn read_layers(
+    raw: &Raw<'_>,
+    legacy: bool,
+    old: bool,
+    preset: bool,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<(BTreeMap<u32, Layer>, Vec<Layer>)> {
     let mut counts = Counts::default();
     let mut layers = BTreeMap::new();
     let mut loose = Vec::new();
     for chunks in &raw.layers {
-        let l = layer(legacy, old, chunks, &raw.tags, &mut counts, &mut report, c)?;
+        let l = layer(legacy, old, chunks, &raw.tags, &mut counts, report, c)?;
         // MC-11 / LEG-OLD-07 (provisional): a preset's layer whose item id
         // names no mesh item is a mesh of its own, as in the phase-1 reader.
         if preset && legacy && raw.items.get(&l.id).is_none_or(|i| i.kind != "mesh") {
@@ -814,18 +831,20 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             counts.subdivision
         ));
     }
+    Ok((layers, loose))
+}
+
+/// Classifies every item and its links into `g`.
+fn inventory(
+    raw: &Raw<'_>,
+    layers: &BTreeMap<u32, Layer>,
+    legacy: bool,
+    preset: bool,
+    g: &mut Graph,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<()> {
     let nonmodel = NONMODEL;
-    let mut bad: BTreeMap<u32, Vec<String>> = BTreeMap::new();
-    let mut neighbors: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    let mut transforms: BTreeMap<u32, BTreeMap<i32, u32>> = BTreeMap::new();
-    let mut parents = BTreeMap::new();
-    // Track this diagnostic separately from the user-facing omission text.
-    let mut static_conflicts = BTreeSet::new();
-    // Format 4.x procedural modelling (deformers, mesh ops, channel
-    // modifiers) linked to a modeled item, by that item: its group is left
-    // out with a plain reason, and a file with nothing else to import is
-    // refused with a plain message naming them (Jason, 2026-11-12).
-    let mut procedural: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
     for item in raw.items.values() {
         c.check("dependency inventory")?;
         let modeled = matches!(
@@ -854,145 +873,198 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         }
         if modeled {
             for reason in &item.unsupported {
-                bad.entry(item.id)
+                g.bad
+                    .entry(item.id)
                     .or_default()
                     .push(format!("{}: {reason}", item.name));
             }
         }
         if item.kind == "meshInst" || item.kind == "transform" && !legacy {
-            bad.entry(item.id).or_default().push(format!(
+            g.bad.entry(item.id).or_default().push(format!(
                 "{}: unsupported shared geometry/pivot stack",
                 item.name
             ));
         }
-        for (graph, target, ordinal) in &item.links {
-            let target_item = &raw.items[target];
-            if legacy {
-                let target_modeled = matches!(
-                    target_item.kind.as_str(),
-                    "mesh" | "translation" | "rotation" | "scale" | "meshInst" | "transform"
-                );
-                // Item-group membership never changes geometry or placement.
-                if graph == "itemGroups" {
-                    report.omit("item group memberships (groups not imported)");
-                    continue;
-                }
-                if matches!(graph.as_str(), "deformers" | "chanMods") && modeled != target_modeled {
-                    let (op, model) = if modeled {
-                        (target_item, item)
-                    } else {
-                        (item, target_item)
-                    };
-                    procedural
-                        .entry(model.id)
-                        .or_default()
-                        .insert(op.kind.clone());
-                    continue;
-                }
-                if !modeled {
-                    // LEG-12: a shader-tree item limited to a mesh (a mask's
-                    // shadeLoc) shades it but doesn't move or shape it.
-                    if target_modeled && graph == "shadeLoc" {
-                        report.omit("shader items limited to a mesh (shading not imported)");
-                        continue;
-                    }
-                    // A non-modelling item that drives a modeled one (a
-                    // constraint, deformer or channel modifier) refuses it.
-                    if target_modeled && graph != "parent" {
-                        bad.entry(*target).or_default().push(format!(
-                            "depends on {} '{}' ({graph})",
-                            item.kind, item.name
-                        ));
-                    }
-                    continue;
-                }
-                if !matches!(
-                    graph.as_str(),
-                    "parent" | "xfrmCore" | "xfrmLocal" | "source"
-                ) {
-                    bad.entry(item.id)
-                        .or_default()
-                        .push(format!("unsupported {graph} relationship"));
-                    continue;
-                }
+        item_links(raw, item, legacy, modeled, g, report)?;
+        mesh_item_check(item, layers, legacy, preset, &mut g.bad, report)?;
+    }
+    Ok(())
+}
+
+/// One item's links: which it depends on, its parent and its transform stack.
+fn item_links(
+    raw: &Raw<'_>,
+    item: &super::decode::Item,
+    legacy: bool,
+    modeled: bool,
+    g: &mut Graph,
+    report: &mut Report,
+) -> Result<()> {
+    let nonmodel = NONMODEL;
+    let Graph {
+        bad,
+        neighbors,
+        transforms,
+        parents,
+        procedural,
+        ..
+    } = g;
+    for (graph, target, ordinal) in &item.links {
+        let target_item = &raw.items[target];
+        if legacy {
+            let target_modeled = matches!(
+                target_item.kind.as_str(),
+                "mesh" | "translation" | "rotation" | "scale" | "meshInst" | "transform"
+            );
+            // Item-group membership never changes geometry or placement.
+            if graph == "itemGroups" {
+                report.omit("item group memberships (groups not imported)");
+                continue;
             }
-            let known_nonmodel = nonmodel.contains(&item.kind.as_str())
-                && nonmodel.contains(&target_item.kind.as_str())
-                && matches!(graph.as_str(), "parent" | "localShader");
-            if known_nonmodel {
+            if matches!(graph.as_str(), "deformers" | "chanMods") && modeled != target_modeled {
+                let (op, model) = if modeled {
+                    (target_item, item)
+                } else {
+                    (item, target_item)
+                };
+                procedural
+                    .entry(model.id)
+                    .or_default()
+                    .insert(op.kind.clone());
+                continue;
+            }
+            if !modeled {
+                // LEG-12: a shader-tree item limited to a mesh (a mask's
+                // shadeLoc) shades it but doesn't move or shape it.
+                if target_modeled && graph == "shadeLoc" {
+                    report.omit("shader items limited to a mesh (shading not imported)");
+                    continue;
+                }
+                // A non-modelling item that drives a modeled one (a
+                // constraint, deformer or channel modifier) refuses it.
+                if target_modeled && graph != "parent" {
+                    bad.entry(*target).or_default().push(format!(
+                        "depends on {} '{}' ({graph})",
+                        item.kind, item.name
+                    ));
+                }
                 continue;
             }
             if !matches!(
                 graph.as_str(),
                 "parent" | "xfrmCore" | "xfrmLocal" | "source"
             ) {
-                return Err(err(
-                    "unknown_dependencies",
-                    &format!("Unknown graph {graph} on '{}'", item.name),
-                ));
-            }
-            neighbors.entry(item.id).or_default().push(*target);
-            neighbors.entry(*target).or_default().push(item.id);
-            match graph.as_str() {
-                "parent" => {
-                    if parents.insert(item.id, *target).is_some() {
-                        return Err(err("ambiguous_parent", "Multiple parent links"));
-                    }
-                    if item.kind != "mesh" || target_item.kind != "mesh" {
-                        bad.entry(item.id)
-                            .or_default()
-                            .push("unsupported non-mesh parent".into());
-                    }
-                }
-                "xfrmCore" => {
-                    if transforms
-                        .entry(*target)
-                        .or_default()
-                        .insert(*ordinal, item.id)
-                        .is_some()
-                    {
-                        return Err(err(
-                            "ambiguous_transform_stack",
-                            "Duplicate xfrmCore ordinal",
-                        ));
-                    }
-                }
-                _ => bad
-                    .entry(item.id)
+                bad.entry(item.id)
                     .or_default()
-                    .push(format!("unsupported {graph} relationship")),
-            }
-        }
-        if item.kind == "mesh" {
-            if preset && legacy && !layers.contains_key(&item.id) {
-                // No geometry to import for it; its layer, if any, came in
-                // as a loose layer above.
-                report.omit("mesh items with no layer, left out");
+                    .push(format!("unsupported {graph} relationship"));
                 continue;
             }
-            if !item.has_layer || !layers.contains_key(&item.id) {
-                return Err(err(
-                    "invalid_layer_item_reference",
-                    "Mesh ITEM lacks exactly one LAYR",
-                ));
-            }
-            if legacy {
-                // No verified format 4.x mesh channel profile: only the
-                // visibility channel changes what Operandi imports.
-                if item
-                    .channels
-                    .get("visible")
-                    .is_some_and(|v| !matches!(v.text(), Some("default" | "off")))
-                {
+        }
+        let known_nonmodel = nonmodel.contains(&item.kind.as_str())
+            && nonmodel.contains(&target_item.kind.as_str())
+            && matches!(graph.as_str(), "parent" | "localShader");
+        if known_nonmodel {
+            continue;
+        }
+        if !matches!(
+            graph.as_str(),
+            "parent" | "xfrmCore" | "xfrmLocal" | "source"
+        ) {
+            return Err(err(
+                "unknown_dependencies",
+                &format!("Unknown graph {graph} on '{}'", item.name),
+            ));
+        }
+        neighbors.entry(item.id).or_default().push(*target);
+        neighbors.entry(*target).or_default().push(item.id);
+        match graph.as_str() {
+            "parent" => {
+                if parents.insert(item.id, *target).is_some() {
+                    return Err(err("ambiguous_parent", "Multiple parent links"));
+                }
+                if item.kind != "mesh" || target_item.kind != "mesh" {
                     bad.entry(item.id)
                         .or_default()
-                        .push("unsupported visibility".into());
+                        .push("unsupported non-mesh parent".into());
                 }
-                continue;
             }
+            "xfrmCore" => {
+                if transforms
+                    .entry(*target)
+                    .or_default()
+                    .insert(*ordinal, item.id)
+                    .is_some()
+                {
+                    return Err(err(
+                        "ambiguous_transform_stack",
+                        "Duplicate xfrmCore ordinal",
+                    ));
+                }
+            }
+            _ => bad
+                .entry(item.id)
+                .or_default()
+                .push(format!("unsupported {graph} relationship")),
         }
     }
-    for (id, kinds) in &procedural {
+    Ok(())
+}
+
+/// A mesh item needs its one layer; format 4.x also checks its visibility.
+fn mesh_item_check(
+    item: &super::decode::Item,
+    layers: &BTreeMap<u32, Layer>,
+    legacy: bool,
+    preset: bool,
+    bad: &mut BTreeMap<u32, Vec<String>>,
+    report: &mut Report,
+) -> Result<()> {
+    if item.kind != "mesh" {
+        return Ok(());
+    }
+    if preset && legacy && !layers.contains_key(&item.id) {
+        // No geometry to import for it; its layer, if any, came in
+        // as a loose layer above.
+        report.omit("mesh items with no layer, left out");
+        return Ok(());
+    }
+    if !item.has_layer || !layers.contains_key(&item.id) {
+        return Err(err(
+            "invalid_layer_item_reference",
+            "Mesh ITEM lacks exactly one LAYR",
+        ));
+    }
+    if legacy {
+        // No verified format 4.x mesh channel profile: only the
+        // visibility channel changes what Operandi imports.
+        if item
+            .channels
+            .get("visible")
+            .is_some_and(|v| !matches!(v.text(), Some("default" | "off")))
+        {
+            bad.entry(item.id)
+                .or_default()
+                .push("unsupported visibility".into());
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+
+/// Procedural reasons, layer owners and the parent hierarchy.
+fn check_layers(
+    raw: &Raw<'_>,
+    layers: &BTreeMap<u32, Layer>,
+    g: &mut Graph,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    let Graph {
+        bad,
+        parents,
+        procedural,
+        ..
+    } = g;
+    for (id, kinds) in procedural.iter() {
         bad.entry(*id)
             .or_default()
             .push(format!("uses {}", procedural_phrase(kinds)));
@@ -1020,6 +1092,17 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             next = parents.get(&id).copied();
         }
     }
+    Ok(())
+}
+
+/// Action values on modeled items must be static and (outside format 4.x)
+/// agree with the item's own.
+fn action_agreement(raw: &Raw<'_>, legacy: bool, g: &mut Graph, c: &mut Control<'_>) -> Result<()> {
+    let Graph {
+        bad,
+        static_conflicts,
+        ..
+    } = g;
     for a in &raw.actions {
         let mut keys = BTreeSet::new();
         for (owner, key, kind, _env, v) in &a.values {
@@ -1057,6 +1140,31 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             }
         }
     }
+    Ok(())
+}
+
+/// Where each mesh goes.
+struct Placement {
+    /// Each mesh's local transform.
+    local: BTreeMap<u32, Transform>,
+    // Format 4.x stack remainders that aren't a plain transform, baked into
+    // the mesh points (LXO-LEG-Q02).
+    baked: BTreeMap<u32, glam::DMat4>,
+}
+
+/// Reads each mesh's transform stack into its local transform.
+fn local_transforms(
+    raw: &Raw<'_>,
+    legacy: bool,
+    g: &mut Graph,
+    report: &mut Report,
+) -> Result<Placement> {
+    let Graph {
+        bad,
+        transforms,
+        parents,
+        ..
+    } = g;
     // Every ordinary mesh has one exact core stack. All transform channels are whitelisted.
     let mut local = BTreeMap::new();
     // Format 4.x stack remainders that aren't a plain transform, baked into
@@ -1083,7 +1191,7 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         // layers included.
         let mut legacy_tr = None;
         if legacy {
-            match legacy_local(&raw, stack) {
+            match legacy_local(raw, stack) {
                 Ok(placed) => {
                     for note in placed.notes {
                         report.notes.push(format!("Mesh '{}': {note}", item.name));
@@ -1115,59 +1223,7 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
                 parts.push((ordinal, expected, base, stack[&ordinal]));
             }
         }
-        let mut tr = Transform {
-            zxy: true,
-            order: None,
-            ..Default::default()
-        };
-        for (ordinal, expected, base, id) in parts {
-            let transform = &raw.items[&id];
-            let kind = transform.channels.get("type").and_then(Value::text);
-            if transform.kind != expected || kind != Some("core") {
-                bad.entry(item.id)
-                    .or_default()
-                    .push("unsupported transform type/order".into());
-                continue;
-            }
-            let order = transform.channels.get("order").and_then(Value::text);
-            if expected == "rotation" && order != Some("zxy") {
-                bad.entry(item.id)
-                    .or_default()
-                    .push("unsupported rotation order".into());
-            }
-            for name in transform.channels.keys() {
-                if ![
-                    format!("{base}.X"),
-                    format!("{base}.Y"),
-                    format!("{base}.Z"),
-                    "type".into(),
-                    "order".into(),
-                ]
-                .contains(name)
-                {
-                    bad.entry(item.id)
-                        .or_default()
-                        .push(format!("unknown transform channel {name}"));
-                }
-            }
-            let absent = if ordinal == 0 { 1.0 } else { 0.0 };
-            let mut xyz = [absent; 3];
-            for (axis, component) in ["X", "Y", "Z"].iter().enumerate() {
-                let value = transform
-                    .channels
-                    .get(&format!("{base}.{component}"))
-                    .and_then(Value::number);
-                xyz[axis] = match value {
-                    Some(v) => v,
-                    None => return Err(err("missing_transform_component", expected)),
-                };
-            }
-            match ordinal {
-                0 => tr.scale = DVec3::from_array(xyz),
-                1 => tr.rotation = DVec3::from_array(xyz),
-                _ => tr.translation = DVec3::from_array(xyz),
-            }
-        }
+        let tr = core_transform(raw, item, parts, bad)?;
         if let Some(parent) = parents.get(&item.id)
             && (item.channels.get("visible").and_then(Value::text) == Some("off")
                 || raw.items[parent]
@@ -1182,8 +1238,83 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         }
         local.insert(item.id, legacy_tr.unwrap_or(tr));
     }
+    Ok(Placement { local, baked })
+}
+
+/// The transform a 16/17 core stack (scale, rotation, translation) gives
+/// `item`; anything unexpected in it goes to `bad`.
+fn core_transform(
+    raw: &Raw<'_>,
+    item: &super::decode::Item,
+    parts: Vec<(i32, &str, &str, u32)>,
+    bad: &mut BTreeMap<u32, Vec<String>>,
+) -> Result<Transform> {
+    let mut tr = Transform {
+        zxy: true,
+        order: None,
+        ..Default::default()
+    };
+    for (ordinal, expected, base, id) in parts {
+        let transform = &raw.items[&id];
+        let kind = transform.channels.get("type").and_then(Value::text);
+        if transform.kind != expected || kind != Some("core") {
+            bad.entry(item.id)
+                .or_default()
+                .push("unsupported transform type/order".into());
+            continue;
+        }
+        let order = transform.channels.get("order").and_then(Value::text);
+        if expected == "rotation" && order != Some("zxy") {
+            bad.entry(item.id)
+                .or_default()
+                .push("unsupported rotation order".into());
+        }
+        for name in transform.channels.keys() {
+            if ![
+                format!("{base}.X"),
+                format!("{base}.Y"),
+                format!("{base}.Z"),
+                "type".into(),
+                "order".into(),
+            ]
+            .contains(name)
+            {
+                bad.entry(item.id)
+                    .or_default()
+                    .push(format!("unknown transform channel {name}"));
+            }
+        }
+        let absent = if ordinal == 0 { 1.0 } else { 0.0 };
+        let mut xyz = [absent; 3];
+        for (axis, component) in ["X", "Y", "Z"].iter().enumerate() {
+            let value = transform
+                .channels
+                .get(&format!("{base}.{component}"))
+                .and_then(Value::number);
+            xyz[axis] = match value {
+                Some(v) => v,
+                None => return Err(err("missing_transform_component", expected)),
+            };
+        }
+        match ordinal {
+            0 => tr.scale = DVec3::from_array(xyz),
+            1 => tr.rotation = DVec3::from_array(xyz),
+            _ => tr.translation = DVec3::from_array(xyz),
+        }
+    }
+    Ok(tr)
+}
+
+/// Envelope, size and unreadable-value checks; they differ by format.
+fn value_checks(
+    raw: &Raw<'_>,
+    legacy: bool,
+    bad: &mut BTreeMap<u32, Vec<String>>,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<()> {
     if legacy {
-        legacy_envelopes(&raw, &mut bad);
+        legacy_envelopes(raw, bad);
         for (owner, reason) in &raw.unreadable {
             let modeled = raw.items.get(owner).is_some_and(|i| {
                 matches!(
@@ -1198,9 +1329,26 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             }
         }
     } else {
-        super::metadata::validate_sizes(&raw, &mut bad, c)?;
-        report.unreferenced_envelopes = super::q001::validate(&raw, &mut bad, c)?;
+        super::metadata::validate_sizes(raw, bad, c)?;
+        report.unreferenced_envelopes = super::q001::validate(raw, bad, c)?;
     }
+    Ok(())
+}
+
+/// The items left out (every item connected to a bad one), reported per
+/// mesh, and whether any such mesh had a static action disagreement.
+fn rejected_groups(
+    raw: &Raw<'_>,
+    g: &Graph,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<(BTreeSet<u32>, bool)> {
+    let Graph {
+        bad,
+        neighbors,
+        static_conflicts,
+        ..
+    } = g;
     // Connected groups are atomic, including a mesh's ancestors and transforms.
     let mut rejected = BTreeSet::new();
     for id in bad.keys() {
@@ -1236,11 +1384,21 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             reasons.into_iter().collect::<Vec<_>>().join("; ")
         ));
     }
-    if !legacy {
-        super::q001::account(&raw, &rejected, &mut report, c)?;
-    }
-    super::metadata::account(&raw, &rejected, &mut report);
-    let mut scene = Scene::default();
+    Ok((rejected, rejected_mesh_has_static_conflict))
+}
+
+/// The scene items of the layers that mesh items own.
+fn layer_items(
+    raw: &Raw<'_>,
+    layers: BTreeMap<u32, Layer>,
+    rejected: &BTreeSet<u32>,
+    placement: Placement,
+    parents: &BTreeMap<u32, u32>,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<Vec<Item>> {
+    let Placement { mut local, baked } = placement;
+    let mut items = Vec::new();
     for (id, l) in layers {
         c.check("scene conversion")?;
         if rejected.contains(&id) {
@@ -1263,7 +1421,7 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         // points and polygons were charged when they were read, so they
         // aren't charged a second time here (that doubled an old file's
         // cost against the 16/17 reader's).
-        scene.items.push(Item {
+        items.push(Item {
             id: u64::from(id) + 1,
             name: source.name.clone(),
             source_id: Some(id),
@@ -1303,6 +1461,16 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
             mesh: l.mesh.into(),
         });
     }
+    Ok(items)
+}
+
+fn loose_items(
+    raw: &Raw<'_>,
+    loose: Vec<Layer>,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<Vec<Item>> {
+    let mut items = Vec::new();
     // Loose preset layers: meshes in place at the root, named after the
     // layer. One with problems is left out with its reasons.
     let mut next = raw.items.keys().max().map_or(1, |m| u64::from(*m) + 2);
@@ -1322,7 +1490,7 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         if let Some(note) = l.pivot.and_then(|p| layer_pivot_note(&name, p)) {
             report.notes.push(note);
         }
-        scene.items.push(Item {
+        items.push(Item {
             id: next,
             name,
             source_id: None,
@@ -1357,6 +1525,17 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         });
         next += 1;
     }
+    Ok(items)
+}
+
+/// A file that leaves nothing to import is refused, saying why.
+fn refuse_if_empty(
+    raw: &Raw<'_>,
+    scene: &Scene,
+    procedural: &BTreeMap<u32, BTreeSet<String>>,
+    report: &Report,
+    rejected_mesh_has_static_conflict: bool,
+) -> Result<()> {
     if scene.items.is_empty() && !procedural.is_empty() {
         let kinds = procedural.values().flatten().cloned().collect();
         return Err(err(
@@ -1374,20 +1553,11 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
         };
         return Err(err(category, &sample(&report.rejected_groups)));
     }
-    scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
-    // Like the other importers, the first visible mesh starts out as the
-    // active item, so it draws in the view's active display style.
-    let first = scene
-        .items
-        .iter()
-        .find(|i| i.visible)
-        .or(scene.items.first())
-        .map(|i| i.id);
-    scene.select_item(first);
-    c.check("candidate validation")?;
-    scene
-        .validate_for_import()
-        .map_err(candidate_validation_error)?;
+    Ok(())
+}
+
+/// Counts what was imported into the report.
+fn count_imported(scene: &Scene, report: &mut Report) {
     let mut uv = Vec::new();
     let mut materials = BTreeSet::new();
     let mut parts = BTreeSet::new();
@@ -1414,6 +1584,68 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
     report.uv_maps = uv;
     report.materials = materials.into_iter().collect();
     report.parts = parts.into_iter().collect();
+}
+
+pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
+    c.check("reference resolution")?;
+    // Formats 2.x, 3.x and 4.x share the lenient reader.
+    let legacy = raw.profile.starts_with("Legacy");
+    let old = matches!(raw.profile.as_str(), "Legacy 2" | "Legacy 3");
+    if legacy {
+        apply_action_precedence(&mut raw);
+    }
+    let mut report = raw.report.clone();
+    report.envelope_records = raw.envelopes.len();
+    report.active_envelope_references = raw.envelope_references.len();
+    report.static_envelope_fields = raw.static_envelope_fields;
+    let (layers, loose) = read_layers(&raw, legacy, old, preset, &mut report, c)?;
+    let mut g = Graph::default();
+    inventory(&raw, &layers, legacy, preset, &mut g, &mut report, c)?;
+    check_layers(&raw, &layers, &mut g, c)?;
+    action_agreement(&raw, legacy, &mut g, c)?;
+    // Every ordinary mesh has one exact core stack.
+    let placement = local_transforms(&raw, legacy, &mut g, &mut report)?;
+    value_checks(&raw, legacy, &mut g.bad, &mut report, c)?;
+    let (rejected, rejected_mesh_has_static_conflict) = rejected_groups(&raw, &g, &mut report, c)?;
+    if !legacy {
+        super::q001::account(&raw, &rejected, &mut report, c)?;
+    }
+    super::metadata::account(&raw, &rejected, &mut report);
+    let mut scene = Scene::default();
+    scene.items.extend(layer_items(
+        &raw,
+        layers,
+        &rejected,
+        placement,
+        &g.parents,
+        &mut report,
+        c,
+    )?);
+    scene
+        .items
+        .extend(loose_items(&raw, loose, &mut report, c)?);
+    refuse_if_empty(
+        &raw,
+        &scene,
+        &g.procedural,
+        &report,
+        rejected_mesh_has_static_conflict,
+    )?;
+    scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+    // Like the other importers, the first visible mesh starts out as the
+    // active item, so it draws in the view's active display style.
+    let first = scene
+        .items
+        .iter()
+        .find(|i| i.visible)
+        .or(scene.items.first())
+        .map(|i| i.id);
+    scene.select_item(first);
+    c.check("candidate validation")?;
+    scene
+        .validate_for_import()
+        .map_err(candidate_validation_error)?;
+    count_imported(&scene, &mut report);
     for name in std::mem::take(&mut c.ansi_decoded) {
         report
             .notes

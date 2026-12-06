@@ -56,6 +56,36 @@ pub struct StripParams {
     pub width: f64,
     /// Profile in percent (0 chamfer, 100 round).
     pub profile: f64,
+    /// A taper (#115): (width at the Start end, width at the other end),
+    /// used instead of `width`, which changes linearly along the join in
+    /// between. Ignored on a join that closes on itself (B-6).
+    pub taper: Option<(f64, f64)>,
+}
+
+impl StripParams {
+    /// One width all along.
+    pub fn even(width: f64, profile: f64) -> Self {
+        Self {
+            width,
+            profile,
+            taper: None,
+        }
+    }
+    /// The widest the strip gets anywhere.
+    fn widest(&self) -> f64 {
+        self.taper.map_or(self.width, |(a, b)| a.max(b))
+    }
+    /// The narrowest the strip gets anywhere.
+    fn narrowest(&self) -> f64 {
+        self.taper.map_or(self.width, |(a, b)| a.min(b))
+    }
+    /// The width `along` of the way from the Start end (0..1) to the other.
+    fn width_at(&self, along: f64) -> f64 {
+        match self.taper {
+            Some((start, end)) => start + (end - start) * along.clamp(0., 1.),
+            None => self.width,
+        }
+    }
 }
 
 /// A strip the builder laid, for the panel's list and per-strip edits.
@@ -68,6 +98,10 @@ pub struct StripInfo {
     pub items: (u64, u64),
     /// Length of the join line.
     pub length: f64,
+    /// Where the strip's Start end is (#115 B-5: a tapered strip's Start
+    /// Width applies there), in the result's space; `None` for a strip
+    /// that closes on itself, which has no ends (B-6).
+    pub start: Option<DVec3>,
 }
 
 /// What the builder made.
@@ -264,7 +298,32 @@ fn chains(sharp: &Joined, problems: &mut Vec<String>) -> Vec<Chain> {
 
 /// Strips of one width and profile on every join.
 pub fn build(sharp: &Joined, width: f64, profile: f64, rows: u32) -> Strips {
-    build_with(sharp, rows, |_| StripParams { width, profile })
+    build_with(sharp, rows, |_| StripParams::even(width, profile))
+}
+
+/// The order strip ids sort points in, lowest first: Y, then X, then Z.
+fn lower(a: &DVec3, b: &DVec3) -> std::cmp::Ordering {
+    a.y.total_cmp(&b.y)
+        .then(a.x.total_cmp(&b.x))
+        .then(a.z.total_cmp(&b.z))
+}
+
+/// Which end of an open chain is its Start (#115 Q2, provisional): the
+/// end nearer, along the join, to the join's lowest point (the order strip
+/// ids use), so it doesn't flip as sources move; on a tie, the lower end.
+/// `Some(true)` when it is `verts[0]`, `None` for a closed chain (B-6).
+fn starts_at_first(pos: &[DVec3], ch: &Chain) -> Option<bool> {
+    if ch.closed {
+        return None;
+    }
+    let at = |i: usize| pos[ch.verts[i] as usize];
+    let low = (0..ch.verts.len()).min_by(|&i, &j| lower(&at(i), &at(j)))?;
+    let (from_first, from_last) = (ch.cum[low], ch.length() - ch.cum[low]);
+    Some(match from_first.total_cmp(&from_last) {
+        std::cmp::Ordering::Less => true,
+        std::cmp::Ordering::Greater => false,
+        std::cmp::Ordering::Equal => lower(&at(0), &at(ch.verts.len() - 1)).is_le(),
+    })
 }
 
 /// The stable id of every chain (ST-07).
@@ -275,11 +334,7 @@ fn strip_ids(sharp: &Joined, chains: &[Chain]) -> Vec<StripInfo> {
             .verts
             .iter()
             .map(|&v| sharp.pos[v as usize])
-            .min_by(|a, b| {
-                a.y.total_cmp(&b.y)
-                    .then(a.x.total_cmp(&b.x))
-                    .then(a.z.total_cmp(&b.z))
-            })
+            .min_by(lower)
             .unwrap_or_default();
         (low.y, low.x, low.z, ch.length())
     };
@@ -297,10 +352,20 @@ fn strip_ids(sharp: &Joined, chains: &[Chain]) -> Vec<StripInfo> {
         let (x, y) = (item(chains[c].sides.0), item(chains[c].sides.1));
         let pair = (x.min(y), x.max(y));
         let n = seen.entry(pair).or_default();
+        let ch = &chains[c];
+        let start = starts_at_first(&sharp.pos, ch).map(|first| {
+            let v = if first {
+                ch.verts[0]
+            } else {
+                *ch.verts.last().expect("a chain has points")
+            };
+            sharp.pos[v as usize]
+        });
         out[c] = Some(StripInfo {
             id: format!("{}-{}-{}", pair.0, pair.1, *n),
             items: pair,
-            length: chains[c].length(),
+            length: ch.length(),
+            start,
         });
         *n += 1;
     }
@@ -314,36 +379,122 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
     let mut problems = Vec::new();
     let chains = chains(sharp, &mut problems);
     let infos = strip_ids(sharp, &chains);
-    let chain_params: Vec<StripParams> = infos.iter().map(&params).collect();
-    let widest = chain_params.iter().map(|p| p.width).fold(0., f64::max);
+    // A closed join has no ends to taper between (#115 B-6).
+    let chain_params: Vec<StripParams> = infos
+        .iter()
+        .zip(&chains)
+        .map(|(info, ch)| {
+            let p = params(info);
+            StripParams {
+                taper: p.taper.filter(|_| !ch.closed),
+                ..p
+            }
+        })
+        .collect();
+    let widest = chain_params
+        .iter()
+        .map(StripParams::widest)
+        .fold(0., f64::max);
     let narrowest = chain_params
         .iter()
-        .map(|p| p.width)
+        .map(StripParams::narrowest)
         .fold(f64::INFINITY, f64::min);
-    let pos = &sharp.pos;
-    let nv = pos.len();
 
-    // ── Step 2: distance to the nearest bordering join ────────────────
-    // Segments, numbered across chains.
-    let mut segs: Vec<(usize, usize)> = Vec::new();
-    for (c, ch) in chains.iter().enumerate() {
-        for i in 0..ch.segments() {
-            segs.push((c, i));
-        }
+    // Step 2: distance to the nearest bordering join.
+    let segs = Segments::new(&chains);
+    let best = nearest_joins(sharp, &chains, &segs, 3. * widest);
+    let f = cut_field(sharp, &chains, &best, &segs, &chain_params);
+
+    // Step 3: cut, then the rim of what's kept and its runs along joins.
+    let (mut b, pieces) = cut(sharp, &f);
+    let mut rim = trace_rim(&pieces, &mut b, narrowest, &mut problems);
+    let (runs, corner_points) = cut_runs(sharp, &chains, &pieces, &mut rim, &mut b, &mut problems);
+    if std::env::var("OPERANDI_B0_DEBUG").is_ok() {
+        debug_dump(&chains, &rim.loops, &runs);
     }
-    let seg_dist = |s: usize, p: DVec3| {
-        let (c, i) = segs[s];
+    let rim_dir = rim_directions(&mut rim);
+    let vnormal = vertex_normals(sharp, &pieces, &mut rim);
+
+    // Steps 4–5: stations and loft, per chain.
+    let loft = Loft {
+        sharp,
+        runs: &runs,
+        rim_dir: &rim_dir,
+        vnormal: &vnormal,
+        rows,
+    };
+    let mut inserts: Inserts = HashMap::new();
+    for (c, ch) in chains.iter().enumerate() {
+        loft_chain(
+            &loft,
+            c,
+            ch,
+            chain_params[c],
+            &mut b,
+            &mut inserts,
+            &mut problems,
+        );
+    }
+
+    emit_surface(
+        sharp,
+        &pieces,
+        &mut rim,
+        &corner_points,
+        &mut inserts,
+        &mut b,
+    );
+
+    // Step 6: corners.
+    fill_corners(&mut b, &corner_points, rows.max(1) as usize);
+    problems.append(&mut b.problems);
+    finish(b, problems, infos)
+}
+
+/// Join segments numbered across chains: step 2 measures to these.
+struct Segments {
+    /// (chain, segment within it), in chain order.
+    list: Vec<(usize, usize)>,
+    /// Per chain, the number of its first segment (plus one past the end).
+    first: Vec<usize>,
+}
+
+impl Segments {
+    fn new(chains: &[Chain]) -> Self {
+        let mut list: Vec<(usize, usize)> = Vec::new();
+        for (c, ch) in chains.iter().enumerate() {
+            for i in 0..ch.segments() {
+                list.push((c, i));
+            }
+        }
+        let mut first = vec![0usize];
+        for ch in chains {
+            first.push(first.last().unwrap() + ch.segments());
+        }
+        Self { list, first }
+    }
+
+    /// Straight-line distance from `p` to segment `s`.
+    fn dist(&self, chains: &[Chain], pos: &[DVec3], s: usize, p: DVec3) -> f64 {
+        let (c, i) = self.list[s];
         let (a, b) = chains[c].ends(pos, i);
         closest_on_segment(p, a, b).1.distance(p)
-    };
-    let mut first_seg = vec![0usize];
-    for ch in &chains {
-        first_seg.push(first_seg.last().unwrap() + ch.segments());
     }
-    let seg_near = |s: usize| -> [usize; 3] {
-        let (c, i) = segs[s];
+
+    /// How far along its chain (arc length from `verts[0]`) the point of
+    /// segment `s` nearest `p` is.
+    fn along(&self, chains: &[Chain], pos: &[DVec3], s: usize, p: DVec3) -> f64 {
+        let (c, i) = self.list[s];
+        let (a, b) = chains[c].ends(pos, i);
+        chains[c].cum[i] + closest_on_segment(p, a, b).0 * a.distance(b)
+    }
+
+    /// Segment `s` and its neighbours along its chain (itself again at an
+    /// open chain's end).
+    fn near(&self, chains: &[Chain], s: usize) -> [usize; 3] {
+        let (c, i) = self.list[s];
         let n = chains[c].segments();
-        let wrap = |j: usize| first_seg[c] + j;
+        let wrap = |j: usize| self.first[c] + j;
         let prev = if i > 0 {
             i - 1
         } else if chains[c].closed {
@@ -359,10 +510,23 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             i
         };
         [wrap(prev), s, wrap(next)]
-    };
+    }
+}
+
+/// Step 2: per point, (distance to the nearest join its surface borders,
+/// that join's segment), spread out from the joins along the surface up
+/// to `reach`. Points out of reach keep (infinity, `usize::MAX`).
+fn nearest_joins(
+    sharp: &Joined,
+    chains: &[Chain],
+    segs: &Segments,
+    reach: f64,
+) -> Vec<(f64, usize)> {
+    let pos = &sharp.pos;
+    let nv = pos.len();
     let mut on_join = vec![false; nv];
     let mut join_segs: HashMap<u32, Vec<usize>> = HashMap::new();
-    for (s, &(c, i)) in segs.iter().enumerate() {
+    for (s, &(c, i)) in segs.list.iter().enumerate() {
         let ch = &chains[c];
         for v in [ch.verts[i], ch.verts[(i + 1) % ch.verts.len()]] {
             on_join[v as usize] = true;
@@ -392,7 +556,6 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         best[v as usize] = (0., join_segs[&v][0]);
         heap.push(Reverse((0u64, v)));
     }
-    let reach = 3. * widest;
     while let Some(Reverse((dbits, v))) = heap.pop() {
         let d = f64::from_bits(dbits);
         if d > best[v as usize].0 || d > reach {
@@ -401,7 +564,7 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         let candidates: Vec<usize> = if on_join[v as usize] {
             join_segs[&v].clone()
         } else {
-            seg_near(best[v as usize].1).to_vec()
+            segs.near(chains, best[v as usize].1).to_vec()
         };
         for &u in &adj[v as usize] {
             if on_join[u as usize] {
@@ -409,11 +572,11 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             }
             let su = vsource[u as usize];
             for &s in &candidates {
-                let sides = chains[segs[s].0].sides;
+                let sides = chains[segs.list[s].0].sides;
                 if su != sides.0 && su != sides.1 {
                     continue;
                 }
-                let du = seg_dist(s, pos[u as usize]);
+                let du = segs.dist(chains, pos, s, pos[u as usize]);
                 if du < best[u as usize].0 {
                     best[u as usize] = (du, s);
                     heap.push(Reverse((du.to_bits(), u)));
@@ -421,29 +584,58 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             }
         }
     }
-    // f = distance - width of the nearest join's strip, snapped to 0 near
-    // the cut line.
-    let f: Vec<f64> = (0..nv)
-        .map(|v| {
-            let (d, seg) = best[v];
+    best
+}
+
+/// Per point: distance minus the width of the nearest join's strip there
+/// (a tapered strip's width at the point's place along its join, #115
+/// B-3), snapped to 0 near the cut line. The cut runs where this is 0.
+fn cut_field(
+    sharp: &Joined,
+    chains: &[Chain],
+    best: &[(f64, usize)],
+    segs: &Segments,
+    chain_params: &[StripParams],
+) -> Vec<f64> {
+    let pos = &sharp.pos;
+    let starts: Vec<Option<bool>> = chains.iter().map(|ch| starts_at_first(pos, ch)).collect();
+    best.iter()
+        .enumerate()
+        .map(|(v, &(d, seg))| {
             if seg == usize::MAX {
                 return d;
             }
-            let width = chain_params[segs[seg].0].width;
+            let c = segs.list[seg].0;
+            let p = chain_params[c];
+            let width = match (p.taper, starts[c]) {
+                (Some(_), Some(first)) => {
+                    let len = chains[c].length().max(1e-300);
+                    let s = segs.along(chains, pos, seg, pos[v]) / len;
+                    p.width_at(if first { s } else { 1. - s })
+                }
+                _ => p.width,
+            };
             let x = d - width;
             if x.abs() < 0.02 * width { 0. } else { x }
         })
-        .collect();
+        .collect()
+}
 
-    // ── Step 3: cut ────────────────────────────────────────────────────
+/// A kept piece of a sharp triangle: (corners, the sharp triangle,
+/// whether it is that whole triangle untouched).
+type Piece = (Vec<u32>, usize, bool);
+
+/// Step 3: every sharp triangle clipped to where `f >= 0`. New points on
+/// the cut line are shared by the two triangles of their edge.
+fn cut(sharp: &Joined, f: &[f64]) -> (Build, Vec<Piece>) {
+    let pos = &sharp.pos;
     let mut b = Build {
         pos: pos.clone(),
         faces: Vec::new(),
         problems: Vec::new(),
     };
     let mut crossing: HashMap<(u32, u32), u32> = HashMap::new();
-    // Kept pieces: corners, sharp triangle, untouched.
-    let mut pieces: Vec<(Vec<u32>, usize, bool)> = Vec::new();
+    let mut pieces: Vec<Piece> = Vec::new();
     for (t, tri) in sharp.tris.iter().enumerate() {
         let fv = tri.map(|v| f[v as usize]);
         if fv.iter().all(|&x| x >= 0.) {
@@ -476,25 +668,42 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
     for p in &mut pieces {
         p.2 = p.0.len() == 3 && sharp.tris[p.1].to_vec() == p.0;
     }
+    (b, pieces)
+}
 
-    // ── Rim: edges of the kept surface with nothing on the other side ──
-    let mut alias: Vec<u32> = (0..b.pos.len() as u32).collect();
-    fn root(a: &mut [u32], mut i: u32) -> u32 {
-        while a[i as usize] != i {
-            i = a[i as usize];
-        }
-        i
+/// The rim: edges of the kept surface with nothing on the other side.
+struct Rim {
+    /// Point merges: follow with [`root`].
+    alias: Vec<u32>,
+    /// The rim's closed loops (merged points).
+    loops: Vec<Vec<u32>>,
+    /// Each rim point's next point along the rim.
+    next: BTreeMap<u32, u32>,
+    /// Each rim edge's piece.
+    piece: HashMap<(u32, u32), usize>,
+    /// Points merged away or into (ST-10 tiny edges).
+    merged: HashSet<u32>,
+}
+
+/// The point `i` was merged into.
+fn root(a: &mut [u32], mut i: u32) -> u32 {
+    while a[i as usize] != i {
+        i = a[i as usize];
     }
-    let directed = |pieces: &[(Vec<u32>, usize, bool)]| {
-        let mut d: HashMap<(u32, u32), usize> = HashMap::new();
-        for (pi, (v, _, _)) in pieces.iter().enumerate() {
-            for k in 0..v.len() {
-                d.insert((v[k], v[(k + 1) % v.len()]), pi);
-            }
+    i
+}
+
+/// Finds the rim's loops and merges rim points closer than 1 % of the
+/// narrowest width (ST-10: no tiny edges); the polygons around them follow
+/// through the rim's `alias`.
+fn trace_rim(pieces: &[Piece], b: &mut Build, narrowest: f64, problems: &mut Vec<String>) -> Rim {
+    let mut alias: Vec<u32> = (0..b.pos.len() as u32).collect();
+    let mut dmap: HashMap<(u32, u32), usize> = HashMap::new();
+    for (pi, (v, _, _)) in pieces.iter().enumerate() {
+        for k in 0..v.len() {
+            dmap.insert((v[k], v[(k + 1) % v.len()]), pi);
         }
-        d
-    };
-    let dmap = directed(&pieces);
+    }
     let mut rim_next: BTreeMap<u32, u32> = BTreeMap::new();
     let mut rim_piece: HashMap<(u32, u32), usize> = HashMap::new();
     for (&(a, c), &pi) in &dmap {
@@ -505,10 +714,6 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             rim_piece.insert((a, c), pi);
         }
     }
-    let normal_of = |t: usize| {
-        let [x, y, z] = sharp.tris[t].map(|v| pos[v as usize]);
-        (y - x).cross(z - x).normalize_or_zero()
-    };
     let mut loops: Vec<Vec<u32>> = Vec::new();
     let mut seen: HashSet<u32> = HashSet::new();
     for &s in rim_next.keys() {
@@ -530,8 +735,6 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         }
         loops.push(l);
     }
-    // Rim points closer than 1 % of the width merge (ST-10: no tiny
-    // edges); the polygons around them follow through `alias`.
     let mut merged: HashSet<u32> = HashSet::new();
     for l in &mut loops {
         let n = l.len();
@@ -553,34 +756,56 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         }
         *l = v;
     }
-    let rim_next: BTreeMap<u32, u32> = rim_next
+    let next: BTreeMap<u32, u32> = rim_next
         .iter()
         .map(|(&a, &c)| (root(&mut alias, a), root(&mut alias, c)))
         .filter(|(a, c)| a != c)
         .collect();
-    let rim_piece: HashMap<(u32, u32), usize> = rim_piece
+    let piece: HashMap<(u32, u32), usize> = rim_piece
         .iter()
         .map(|(&(a, c), &pi)| ((root(&mut alias, a), root(&mut alias, c)), pi))
         .filter(|((a, c), _)| a != c)
         .collect();
+    Rim {
+        alias,
+        loops,
+        next,
+        piece,
+        merged,
+    }
+}
 
-    // ── Feet on joins, runs, corners ───────────────────────────────────
+/// A stretch of one side's cut line that follows one join.
+struct Run {
+    verts: Vec<u32>,
+    closed: bool,
+    side: u32,
+    chain: usize,
+}
+
+/// Splits each rim loop into runs, one per join it follows; where two
+/// runs meet, their end points merge into one corner point. Returns the
+/// runs and those corner points.
+fn cut_runs(
+    sharp: &Joined,
+    chains: &[Chain],
+    pieces: &[Piece],
+    rim: &mut Rim,
+    b: &mut Build,
+    problems: &mut Vec<String>,
+) -> (Vec<Run>, HashSet<u32>) {
+    let pos = &sharp.pos;
     // Chains each source borders.
     let mut borders: HashMap<u32, Vec<usize>> = HashMap::new();
     for (c, ch) in chains.iter().enumerate() {
         borders.entry(ch.sides.0).or_default().push(c);
         borders.entry(ch.sides.1).or_default().push(c);
     }
-    struct Run {
-        verts: Vec<u32>,
-        closed: bool,
-        side: u32,
-        chain: usize,
-    }
     let mut runs: Vec<Run> = Vec::new();
     let mut corner_points: HashSet<u32> = HashSet::new();
-    for l in &loops {
-        let side = sharp.source[pieces[rim_piece[&(l[0], rim_next[&l[0]])]].1];
+    let alias = &mut rim.alias;
+    for l in &rim.loops {
+        let side = sharp.source[pieces[rim.piece[&(l[0], rim.next[&l[0]])]].1];
         let near = borders.get(&side).cloned().unwrap_or_default();
         if near.is_empty() {
             problems.push("a cut line with no join near it".into());
@@ -639,7 +864,7 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         for r in 0..m {
             let x = *pending[r].verts.last().unwrap();
             let y = pending[(r + 1) % m].verts[0];
-            let (rx, ry) = (root(&mut alias, x), root(&mut alias, y));
+            let (rx, ry) = (root(alias, x), root(alias, y));
             if rx != ry {
                 let mid = (b.pos[rx as usize] + b.pos[ry as usize]) * 0.5;
                 let (keep, gone) = (rx.min(ry), rx.max(ry));
@@ -652,334 +877,462 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             pending[r].verts.push(y);
         }
         for r in pending {
-            let mut v: Vec<u32> = r.verts.iter().map(|&x| root(&mut alias, x)).collect();
+            let mut v: Vec<u32> = r.verts.iter().map(|&x| root(alias, x)).collect();
             v.dedup();
             corner_points.insert(v[0]);
             corner_points.insert(*v.last().unwrap());
             runs.push(Run { verts: v, ..r });
         }
     }
-    if std::env::var("OPERANDI_B0_DEBUG").is_ok() {
-        for (c, ch) in chains.iter().enumerate() {
-            eprintln!(
-                "chain {c}: closed {} verts {} sides {:?} len {:.3}",
-                ch.closed,
-                ch.verts.len(),
-                ch.sides,
-                ch.length()
-            );
-        }
-        for l in &loops {
-            eprintln!("rim loop of {}", l.len());
-        }
-        for r in &runs {
-            eprintln!(
-                "run chain {} side {} closed {} verts {}",
-                r.chain,
-                r.side,
-                r.closed,
-                r.verts.len()
-            );
-        }
+    (runs, corner_points)
+}
+
+/// `OPERANDI_B0_DEBUG`: the chains, rim loops and runs, on stderr.
+fn debug_dump(chains: &[Chain], loops: &[Vec<u32>], runs: &[Run]) {
+    for (c, ch) in chains.iter().enumerate() {
+        eprintln!(
+            "chain {c}: closed {} verts {} sides {:?} len {:.3}",
+            ch.closed,
+            ch.verts.len(),
+            ch.sides,
+            ch.length()
+        );
     }
-    // Rim direction (after the collapses).
+    for l in loops {
+        eprintln!("rim loop of {}", l.len());
+    }
+    for r in runs {
+        eprintln!(
+            "run chain {} side {} closed {} verts {}",
+            r.chain,
+            r.side,
+            r.closed,
+            r.verts.len()
+        );
+    }
+}
+
+/// The rim's edges, after the corner collapses, in the direction they run
+/// in the kept surface.
+fn rim_directions(rim: &mut Rim) -> HashSet<(u32, u32)> {
     let mut rim_dir: HashSet<(u32, u32)> = HashSet::new();
-    for (&a, &c) in &rim_next {
-        let (ra, rc) = (root(&mut alias, a), root(&mut alias, c));
+    for (&a, &c) in &rim.next {
+        let (ra, rc) = (root(&mut rim.alias, a), root(&mut rim.alias, c));
         if ra != rc {
             rim_dir.insert((ra, rc));
         }
     }
-    let vnormal = {
-        let mut n: HashMap<u32, DVec3> = HashMap::new();
-        let mut rims: Vec<_> = rim_piece.iter().map(|(&e, &pi)| (e, pi)).collect();
-        rims.sort();
-        for ((a, c), pi) in rims {
-            let nn = normal_of(pieces[pi].1);
-            for v in [a, c] {
-                *n.entry(root(&mut alias, v)).or_default() += nn;
-            }
-        }
-        n
-    };
+    rim_dir
+}
 
-    // ── Steps 4–5: stations and loft, per chain ────────────────────────
-    let mut inserts: HashMap<(u32, u32), Vec<(f64, u32)>> = HashMap::new();
-    for (c, ch) in chains.iter().enumerate() {
-        let on = |side: u32| -> Vec<&Run> {
-            runs.iter()
-                .filter(|r| r.chain == c && r.side == side)
-                .collect()
-        };
-        let (sa, sb) = (on(ch.sides.0), on(ch.sides.1));
-        if sa.len() != 1 || sb.len() != 1 {
-            problems.push(format!(
-                "a join between {} and {} got {} and {} cut lines instead of one each",
-                sharp.names[ch.sides.0 as usize],
-                sharp.names[ch.sides.1 as usize],
-                sa.len(),
-                sb.len()
-            ));
-            continue;
+/// Per rim point, the sum of the normals of the sharp triangles its rim
+/// edges lie on (unnormalised).
+fn vertex_normals(sharp: &Joined, pieces: &[Piece], rim: &mut Rim) -> HashMap<u32, DVec3> {
+    let pos = &sharp.pos;
+    let normal_of = |t: usize| {
+        let [x, y, z] = sharp.tris[t].map(|v| pos[v as usize]);
+        (y - x).cross(z - x).normalize_or_zero()
+    };
+    let mut n: HashMap<u32, DVec3> = HashMap::new();
+    let mut rims: Vec<_> = rim.piece.iter().map(|(&e, &pi)| (e, pi)).collect();
+    rims.sort();
+    for ((a, c), pi) in rims {
+        let nn = normal_of(pieces[pi].1);
+        for v in [a, c] {
+            *n.entry(root(&mut rim.alias, v)).or_default() += nn;
         }
-        let len = ch.length().max(1e-300);
-        // Each side: its points with their place along the join, 0..1.
-        let side_params = |r: &Run| -> Option<Vec<f64>> {
-            let raw: Vec<f64> = r
-                .verts
-                .iter()
-                .map(|&v| ch.foot(pos, b.pos[v as usize]).1 / len)
-                .collect();
-            if ch.closed {
-                Some(raw)
+    }
+    n
+}
+
+/// Points added on rim edges, keyed by the edge as it runs in the kept
+/// surface: (place along it, 0..1, point).
+type Inserts = HashMap<(u32, u32), Vec<(f64, u32)>>;
+
+/// What lofting every chain reads.
+struct Loft<'a> {
+    sharp: &'a Joined,
+    runs: &'a [Run],
+    rim_dir: &'a HashSet<(u32, u32)>,
+    vnormal: &'a HashMap<u32, DVec3>,
+    rows: u32,
+}
+
+/// Steps 4–5 for chain `c`: match its two cut lines' points into stations
+/// and loft the strip's quads between them. A chain that can't be lofted
+/// gets a problem note and no strip.
+fn loft_chain(
+    lo: &Loft,
+    c: usize,
+    ch: &Chain,
+    params: StripParams,
+    b: &mut Build,
+    inserts: &mut Inserts,
+    problems: &mut Vec<String>,
+) {
+    let sharp = lo.sharp;
+    let pos = &sharp.pos;
+    let on = |side: u32| -> Vec<&Run> {
+        lo.runs
+            .iter()
+            .filter(|r| r.chain == c && r.side == side)
+            .collect()
+    };
+    let (sa, sb) = (on(ch.sides.0), on(ch.sides.1));
+    if sa.len() != 1 || sb.len() != 1 {
+        problems.push(format!(
+            "a join between {} and {} got {} and {} cut lines instead of one each",
+            sharp.names[ch.sides.0 as usize],
+            sharp.names[ch.sides.1 as usize],
+            sa.len(),
+            sb.len()
+        ));
+        return;
+    }
+    let len = ch.length().max(1e-300);
+    let (Some(ua), Some(ub)) = (
+        run_places(ch, pos, &b.pos, sa[0], len),
+        run_places(ch, pos, &b.pos, sb[0], len),
+    ) else {
+        problems.push("a join too short to place a strip on".into());
+        return;
+    };
+    // Station spacing tolerances follow the narrowest place (a taper's
+    // narrow end), so nothing merges that the narrow end keeps apart.
+    let width = params.narrowest();
+    let tie = 0.02 * width / len;
+    let (Some((va, ua, fa)), Some((vb, ub, fb))) = (
+        order_run(ch, &b.pos, sa[0], &ua, tie),
+        order_run(ch, &b.pos, sb[0], &ub, tie),
+    ) else {
+        problems.push(format!(
+            "the strip between {} and {} folds over (cut line runs backwards)",
+            sharp.names[ch.sides.0 as usize], sharp.names[ch.sides.1 as usize]
+        ));
+        return;
+    };
+    let (groups, gu) = match_stations(&ua, &ub, 0.15 * width / len, ch.closed);
+    let st = Stations {
+        groups: &groups,
+        gu: &gu,
+        closed: ch.closed,
+        rim_dir: lo.rim_dir,
+    };
+    let pa = st.place(&va, &ua, 0, b, inserts);
+    let pb = st.place(&vb, &ub, 1, b, inserts);
+    let ns = pa.len();
+    if ns < 2 {
+        return;
+    }
+    let segs_across = (2 * lo.rows.max(1)) as usize;
+    let grid = profile_grid(
+        ch,
+        pos,
+        lo.vnormal,
+        b,
+        (&pa, &pb),
+        params.profile,
+        segs_across,
+    );
+    // Winding: side A's surface runs a_i -> a_{i+1} or the reverse.
+    // Runs are in rim order, so stations rising along the join run
+    // with side A's rim when that side went forwards; side B's rim
+    // must then run the other way.
+    let along = fa;
+    if fa == fb {
+        problems.push("a strip's two cut lines run the same way".into());
+        return;
+    }
+    let spans = if ch.closed { ns } else { ns - 1 };
+    for i in 0..spans {
+        let j = (i + 1) % ns;
+        for k in 0..segs_across {
+            let q = if along {
+                vec![grid[j][k], grid[i][k], grid[i][k + 1], grid[j][k + 1]]
             } else {
-                let (lo, hi) = (raw[0].min(*raw.last()?), raw[0].max(*raw.last()?));
-                if hi - lo <= 0. {
-                    return None;
-                }
-                let u: Vec<f64> = raw
-                    .iter()
-                    .map(|x| ((x - lo) / (hi - lo)).clamp(0., 1.))
-                    .collect();
-                Some(u)
-            }
-        };
-        let (Some(ua), Some(ub)) = (side_params(sa[0]), side_params(sb[0])) else {
-            problems.push("a join too short to place a strip on".into());
-            continue;
-        };
-        // Rim order with the join's direction: increasing along it. Rim
-        // points whose feet land on the same place (round a bend in the
-        // join) are spread out along the rim, so no two stations coincide.
-        let positions = &b.pos;
-        let width = chain_params[c].width;
-        let profile = chain_params[c].profile;
-        let tie = 0.02 * width / len;
-        let ordered = |r: &Run, u: &[f64]| -> Option<(Vec<u32>, Vec<f64>, bool)> {
-            let n = u.len();
-            if n < 2 {
-                return None;
-            }
-            let step = |i: usize, j: usize| {
-                let d = u[j] - u[i];
-                if ch.closed { d - d.round() } else { d }
+                vec![grid[i][k], grid[j][k], grid[j][k + 1], grid[i][k + 1]]
             };
-            let rise: f64 = (0..n - 1).map(|i| step(i, i + 1)).sum();
-            let forward = rise >= 0.;
-            let (mut v, mut uu) = (r.verts.clone(), u.to_vec());
-            if !forward {
-                v.reverse();
-                uu.reverse();
-            }
-            if r.closed {
-                // Start just after the biggest drop (where it wraps).
-                let k = (0..n)
-                    .max_by(|&i, &j| {
-                        let di = uu[(i + n - 1) % n] - uu[i];
-                        let dj = uu[(j + n - 1) % n] - uu[j];
-                        di.total_cmp(&dj).then(j.cmp(&i))
-                    })
-                    .unwrap();
-                v.rotate_left(k);
-                uu.rotate_left(k);
-            }
-            if uu.windows(2).any(|w| w[1] < w[0] - tie) {
-                return None;
-            }
-            // Arc length along the rim.
-            let mut s = vec![0.];
-            for i in 0..n - 1 {
-                let d = positions[v[i] as usize].distance(positions[v[i + 1] as usize]);
-                s.push(s[i] + d);
-            }
-            let s_end = s[n - 1]
-                + if ch.closed {
-                    positions[v[n - 1] as usize].distance(positions[v[0] as usize])
-                } else {
-                    0.
-                };
-            let mut i = 0;
-            while i < n {
-                let mut j = i;
-                while j + 1 < n && uu[j + 1] - uu[i] <= tie {
-                    j += 1;
-                }
-                if j > i {
-                    if j + 1 < n || ch.closed {
-                        // Spread i..=j over [u_i, u_next).
-                        let (lo, hi) = (uu[i], if j + 1 < n { uu[j + 1] } else { uu[0] + 1. });
-                        let (s0, s1) = (s[i], if j + 1 < n { s[j + 1] } else { s_end });
-                        for k in i + 1..=j {
-                            uu[k] = lo + (hi - lo) * (s[k] - s0) / (s1 - s0).max(1e-300);
-                        }
-                    } else if i > 0 {
-                        // A tie at the open end: spread from the point before.
-                        let (lo, hi) = (uu[i - 1], uu[j]);
-                        let (s0, s1) = (s[i - 1], s[j]);
-                        for k in i..j {
-                            uu[k] = lo + (hi - lo) * (s[k] - s0) / (s1 - s0).max(1e-300);
-                        }
-                    }
-                }
-                i = j + 1;
-            }
-            Some((v, uu, forward))
-        };
-        let (Some((va, ua, fa)), Some((vb, ub, fb))) = (ordered(sa[0], &ua), ordered(sb[0], &ub))
-        else {
-            problems.push(format!(
-                "the strip between {} and {} folds over (cut line runs backwards)",
-                sharp.names[ch.sides.0 as usize], sharp.names[ch.sides.1 as usize]
-            ));
-            continue;
-        };
-        // Merge the two sides' places into stations.
-        let tol = 0.15 * width / len;
-        let mut entries: Vec<(f64, usize, usize)> = Vec::new(); // (u, side, index)
-        entries.extend(ua.iter().enumerate().map(|(i, &u)| (u, 0, i)));
-        entries.extend(ub.iter().enumerate().map(|(i, &u)| (u, 1, i)));
-        entries.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-        let mut groups: Vec<[Option<usize>; 2]> = Vec::new();
-        let mut gu: Vec<f64> = Vec::new();
-        for &(u, side, i) in &entries {
-            if let Some(g) = groups.last_mut()
-                && g[side].is_none()
-                && (u - gu.last().unwrap()).abs() <= tol
-            {
-                g[side] = Some(i);
-                continue;
-            }
-            let mut g = [None, None];
-            g[side] = Some(i);
-            groups.push(g);
-            gu.push(u);
+            // Chain `c` is strip `c`: `infos` is in chain order.
+            b.faces.push((q, 1, ch.sides.0, u32::MAX, Some(c as u32)));
         }
-        if ch.closed
-            && groups.len() > 1
-            && (gu[0] + 1. - gu.last().unwrap()) <= tol
-            && groups[0][0].is_none() != groups.last().unwrap()[0].is_none()
+    }
+}
+
+/// Each point of run `r` with its place along the join, 0..1 (an open
+/// join's run is stretched to fill 0..1). `None` when the run has no
+/// length along the join.
+fn run_places(ch: &Chain, pos: &[DVec3], points: &[DVec3], r: &Run, len: f64) -> Option<Vec<f64>> {
+    let raw: Vec<f64> = r
+        .verts
+        .iter()
+        .map(|&v| ch.foot(pos, points[v as usize]).1 / len)
+        .collect();
+    if ch.closed {
+        Some(raw)
+    } else {
+        let (lo, hi) = (raw[0].min(*raw.last()?), raw[0].max(*raw.last()?));
+        if hi - lo <= 0. {
+            return None;
+        }
+        let u: Vec<f64> = raw
+            .iter()
+            .map(|x| ((x - lo) / (hi - lo)).clamp(0., 1.))
+            .collect();
+        Some(u)
+    }
+}
+
+/// Run `r`'s points and places `u` in the join's direction (increasing
+/// along it), and whether that is the rim's own order. Points whose places
+/// fall within `tie` of each other (round a bend in the join) are spread
+/// out along the rim, so no two stations coincide. `None` when the run
+/// goes backwards along the join (the strip would fold).
+fn order_run(
+    ch: &Chain,
+    positions: &[DVec3],
+    r: &Run,
+    u: &[f64],
+    tie: f64,
+) -> Option<(Vec<u32>, Vec<f64>, bool)> {
+    let n = u.len();
+    if n < 2 {
+        return None;
+    }
+    let step = |i: usize, j: usize| {
+        let d = u[j] - u[i];
+        if ch.closed { d - d.round() } else { d }
+    };
+    let rise: f64 = (0..n - 1).map(|i| step(i, i + 1)).sum();
+    let forward = rise >= 0.;
+    let (mut v, mut uu) = (r.verts.clone(), u.to_vec());
+    if !forward {
+        v.reverse();
+        uu.reverse();
+    }
+    if r.closed {
+        // Start just after the biggest drop (where it wraps).
+        let k = (0..n)
+            .max_by(|&i, &j| {
+                let di = uu[(i + n - 1) % n] - uu[i];
+                let dj = uu[(j + n - 1) % n] - uu[j];
+                di.total_cmp(&dj).then(j.cmp(&i))
+            })
+            .unwrap();
+        v.rotate_left(k);
+        uu.rotate_left(k);
+    }
+    if uu.windows(2).any(|w| w[1] < w[0] - tie) {
+        return None;
+    }
+    // Arc length along the rim.
+    let mut s = vec![0.];
+    for i in 0..n - 1 {
+        let d = positions[v[i] as usize].distance(positions[v[i + 1] as usize]);
+        s.push(s[i] + d);
+    }
+    let s_end = s[n - 1]
+        + if ch.closed {
+            positions[v[n - 1] as usize].distance(positions[v[0] as usize])
+        } else {
+            0.
+        };
+    let mut i = 0;
+    while i < n {
+        let mut j = i;
+        while j + 1 < n && uu[j + 1] - uu[i] <= tie {
+            j += 1;
+        }
+        if j > i {
+            if j + 1 < n || ch.closed {
+                // Spread i..=j over [u_i, u_next).
+                let (lo, hi) = (uu[i], if j + 1 < n { uu[j + 1] } else { uu[0] + 1. });
+                let (s0, s1) = (s[i], if j + 1 < n { s[j + 1] } else { s_end });
+                for k in i + 1..=j {
+                    uu[k] = lo + (hi - lo) * (s[k] - s0) / (s1 - s0).max(1e-300);
+                }
+            } else if i > 0 {
+                // A tie at the open end: spread from the point before.
+                let (lo, hi) = (uu[i - 1], uu[j]);
+                let (s0, s1) = (s[i - 1], s[j]);
+                for k in i..j {
+                    uu[k] = lo + (hi - lo) * (s[k] - s0) / (s1 - s0).max(1e-300);
+                }
+            }
+        }
+        i = j + 1;
+    }
+    Some((v, uu, forward))
+}
+
+/// Merges the two sides' places into stations: per station, the point
+/// index on each side that sits there (if any), and its place. Places
+/// within `tol` pair up; a closed join's last station may wrap onto its
+/// first.
+fn match_stations(
+    ua: &[f64],
+    ub: &[f64],
+    tol: f64,
+    closed: bool,
+) -> (Vec<[Option<usize>; 2]>, Vec<f64>) {
+    let mut entries: Vec<(f64, usize, usize)> = Vec::new(); // (u, side, index)
+    entries.extend(ua.iter().enumerate().map(|(i, &u)| (u, 0, i)));
+    entries.extend(ub.iter().enumerate().map(|(i, &u)| (u, 1, i)));
+    entries.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let mut groups: Vec<[Option<usize>; 2]> = Vec::new();
+    let mut gu: Vec<f64> = Vec::new();
+    for &(u, side, i) in &entries {
+        if let Some(g) = groups.last_mut()
+            && g[side].is_none()
+            && (u - gu.last().unwrap()).abs() <= tol
         {
-            let last = groups.pop().unwrap();
-            gu.pop();
-            for s in 0..2 {
-                if groups[0][s].is_none() {
-                    groups[0][s] = last[s];
-                }
-            }
-        }
-        // Points for each station on each side: an existing rim point, or
-        // a new one splitting a rim edge. New points on one edge keep at
-        // least half their even share of it apart from each other and its
-        // ends, so none lands on an existing point (ST-10 tiny edges).
-        let mut station = |verts: &[u32], us: &[f64], side: usize, b: &mut Build| -> Vec<u32> {
-            let n = verts.len();
-            let mut out = vec![u32::MAX; groups.len()];
-            let mut on_edge: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
-            for (gi, (g, &u)) in groups.iter().zip(&gu).enumerate() {
-                if let Some(i) = g[side] {
-                    out[gi] = verts[i];
-                    continue;
-                }
-                let j = us.partition_point(|&x| x <= u);
-                let (i0, u0, u1) = if j == 0 {
-                    if !ch.closed {
-                        out[gi] = verts[0];
-                        continue;
-                    }
-                    (n - 1, us[n - 1] - 1., us[0])
-                } else if j == n {
-                    if !ch.closed {
-                        out[gi] = verts[n - 1];
-                        continue;
-                    }
-                    (n - 1, us[n - 1], us[0] + 1.)
-                } else {
-                    (j - 1, us[j - 1], us[j])
-                };
-                let s = if u1 > u0 { (u - u0) / (u1 - u0) } else { 0.5 };
-                on_edge.entry(i0).or_default().push((s.clamp(0., 1.), gi));
-            }
-            for (i0, mut list) in on_edge {
-                list.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-                let m = list.len();
-                let (p, q) = (verts[i0], verts[(i0 + 1) % n]);
-                for (k, (raw, gi)) in list.into_iter().enumerate() {
-                    let s = 0.5 * raw + 0.5 * (k + 1) as f64 / (m + 1) as f64;
-                    let at = b.pos[p as usize].lerp(b.pos[q as usize], s);
-                    let x = b.point(at);
-                    // Keyed by the rim edge as it runs in the surface.
-                    let (key, t) = if rim_dir.contains(&(p, q)) {
-                        ((p, q), s)
-                    } else {
-                        ((q, p), 1. - s)
-                    };
-                    inserts.entry(key).or_default().push((t, x));
-                    out[gi] = x;
-                }
-            }
-            out
-        };
-        let pa = station(&va, &ua, 0, &mut b);
-        let pb = station(&vb, &ub, 1, &mut b);
-        let ns = pa.len();
-        if ns < 2 {
+            g[side] = Some(i);
             continue;
         }
-        // Profile rows.
-        let segs_across = (2 * rows.max(1)) as usize;
-        let mut grid: Vec<Vec<u32>> = Vec::with_capacity(ns);
-        for i in 0..ns {
-            let (a, z) = (b.pos[pa[i] as usize], b.pos[pb[i] as usize]);
-            let fa_ = ch.foot(pos, a).2;
-            let fz = ch.foot(pos, z).2;
-            let crease = (fa_ + fz) * 0.5;
-            let tangent = |p: DVec3, v: u32| {
-                let n = vnormal
-                    .get(&v)
-                    .copied()
-                    .unwrap_or(DVec3::ZERO)
-                    .normalize_or_zero();
-                let d = crease - p;
-                (d - n * d.dot(n)).normalize_or_zero()
-            };
-            let (ta, tz) = (tangent(a, pa[i]), tangent(z, pb[i]));
-            let pts = profile_points(a, ta, z, tz, crease, profile, segs_across);
-            let mut col = vec![pa[i]];
-            for p in &pts[1..segs_across] {
-                col.push(b.point(*p));
-            }
-            col.push(pb[i]);
-            grid.push(col);
-        }
-        // Winding: side A's surface runs a_i -> a_{i+1} or the reverse.
-        // Runs are in rim order, so stations rising along the join run
-        // with side A's rim when that side went forwards; side B's rim
-        // must then run the other way.
-        let along = fa;
-        if fa == fb {
-            problems.push("a strip's two cut lines run the same way".into());
-            continue;
-        }
-        let spans = if ch.closed { ns } else { ns - 1 };
-        for i in 0..spans {
-            let j = (i + 1) % ns;
-            for k in 0..segs_across {
-                let q = if along {
-                    vec![grid[j][k], grid[i][k], grid[i][k + 1], grid[j][k + 1]]
-                } else {
-                    vec![grid[i][k], grid[j][k], grid[j][k + 1], grid[i][k + 1]]
-                };
-                // Chain `c` is strip `c`: `infos` is in chain order.
-                b.faces.push((q, 1, ch.sides.0, u32::MAX, Some(c as u32)));
+        let mut g = [None, None];
+        g[side] = Some(i);
+        groups.push(g);
+        gu.push(u);
+    }
+    if closed
+        && groups.len() > 1
+        && (gu[0] + 1. - gu.last().unwrap()) <= tol
+        && groups[0][0].is_none() != groups.last().unwrap()[0].is_none()
+    {
+        let last = groups.pop().unwrap();
+        gu.pop();
+        for s in 0..2 {
+            if groups[0][s].is_none() {
+                groups[0][s] = last[s];
             }
         }
     }
+    (groups, gu)
+}
 
-    // ── Emit the surface pieces (with aliases and inserted points) ─────
+/// One chain's stations, for placing their points on each side.
+struct Stations<'a> {
+    groups: &'a [[Option<usize>; 2]],
+    gu: &'a [f64],
+    closed: bool,
+    rim_dir: &'a HashSet<(u32, u32)>,
+}
+
+impl Stations<'_> {
+    /// Points for each station on side `side` (rim points `verts` at
+    /// places `us`): an existing rim point, or a new one splitting a rim
+    /// edge (recorded in `inserts`). New points on one edge keep at least
+    /// half their even share of it apart from each other and its ends, so
+    /// none lands on an existing point (ST-10 tiny edges).
+    fn place(
+        &self,
+        verts: &[u32],
+        us: &[f64],
+        side: usize,
+        b: &mut Build,
+        inserts: &mut Inserts,
+    ) -> Vec<u32> {
+        let n = verts.len();
+        let mut out = vec![u32::MAX; self.groups.len()];
+        let mut on_edge: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
+        for (gi, (g, &u)) in self.groups.iter().zip(self.gu).enumerate() {
+            if let Some(i) = g[side] {
+                out[gi] = verts[i];
+                continue;
+            }
+            let j = us.partition_point(|&x| x <= u);
+            let (i0, u0, u1) = if j == 0 {
+                if !self.closed {
+                    out[gi] = verts[0];
+                    continue;
+                }
+                (n - 1, us[n - 1] - 1., us[0])
+            } else if j == n {
+                if !self.closed {
+                    out[gi] = verts[n - 1];
+                    continue;
+                }
+                (n - 1, us[n - 1], us[0] + 1.)
+            } else {
+                (j - 1, us[j - 1], us[j])
+            };
+            let s = if u1 > u0 { (u - u0) / (u1 - u0) } else { 0.5 };
+            on_edge.entry(i0).or_default().push((s.clamp(0., 1.), gi));
+        }
+        for (i0, mut list) in on_edge {
+            list.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+            let m = list.len();
+            let (p, q) = (verts[i0], verts[(i0 + 1) % n]);
+            for (k, (raw, gi)) in list.into_iter().enumerate() {
+                let s = 0.5 * raw + 0.5 * (k + 1) as f64 / (m + 1) as f64;
+                let at = b.pos[p as usize].lerp(b.pos[q as usize], s);
+                let x = b.point(at);
+                // Keyed by the rim edge as it runs in the surface.
+                let (key, t) = if self.rim_dir.contains(&(p, q)) {
+                    ((p, q), s)
+                } else {
+                    ((q, p), 1. - s)
+                };
+                inserts.entry(key).or_default().push((t, x));
+                out[gi] = x;
+            }
+        }
+        out
+    }
+}
+
+/// The profile rows: per station, its point on side A, the new points
+/// across, and its point on side B (`stations` = (A's, B's)).
+fn profile_grid(
+    ch: &Chain,
+    pos: &[DVec3],
+    vnormal: &HashMap<u32, DVec3>,
+    b: &mut Build,
+    stations: (&[u32], &[u32]),
+    profile: f64,
+    segs_across: usize,
+) -> Vec<Vec<u32>> {
+    let (pa, pb) = stations;
+    let mut grid: Vec<Vec<u32>> = Vec::with_capacity(pa.len());
+    for i in 0..pa.len() {
+        let (a, z) = (b.pos[pa[i] as usize], b.pos[pb[i] as usize]);
+        let fa_ = ch.foot(pos, a).2;
+        let fz = ch.foot(pos, z).2;
+        let crease = (fa_ + fz) * 0.5;
+        let tangent = |p: DVec3, v: u32| {
+            let n = vnormal
+                .get(&v)
+                .copied()
+                .unwrap_or(DVec3::ZERO)
+                .normalize_or_zero();
+            let d = crease - p;
+            (d - n * d.dot(n)).normalize_or_zero()
+        };
+        let (ta, tz) = (tangent(a, pa[i]), tangent(z, pb[i]));
+        let pts = profile_points(a, ta, z, tz, crease, profile, segs_across);
+        let mut col = vec![pa[i]];
+        for p in &pts[1..segs_across] {
+            col.push(b.point(*p));
+        }
+        col.push(pb[i]);
+        grid.push(col);
+    }
+    grid
+}
+
+/// Emits the kept surface pieces, with merged points followed and the
+/// station points added on their rim edges. Untouched triangle pairs of
+/// one source polygon rejoin into quads.
+fn emit_surface(
+    sharp: &Joined,
+    pieces: &[Piece],
+    rim: &mut Rim,
+    corner_points: &HashSet<u32>,
+    inserts: &mut Inserts,
+    b: &mut Build,
+) {
     for list in inserts.values_mut() {
         list.sort_by(|x, y| x.0.total_cmp(&y.0));
     }
-    // Rejoin untouched triangle pairs of one source polygon into quads.
     let mut whole: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     let mut per_face: HashMap<(u32, u32), usize> = HashMap::new();
     for t in 0..sharp.tris.len() {
@@ -1003,7 +1356,7 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         let (x, y) = (&pieces[list[0]].0, &pieces[list[1]].0);
         if x.iter()
             .chain(y)
-            .any(|v| corner_points.contains(v) || merged.contains(v))
+            .any(|v| corner_points.contains(v) || rim.merged.contains(v))
         {
             continue;
         }
@@ -1016,6 +1369,7 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             emitted[list[1]] = true;
         }
     }
+    let alias = &mut rim.alias;
     for (pi, (v, t, _)) in pieces.iter().enumerate() {
         if emitted[pi] {
             continue;
@@ -1025,8 +1379,8 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
         let n = v.len();
         for k in 0..n {
             let (p, q) = (v[k], v[(k + 1) % n]);
-            ring.push(root(&mut alias, p));
-            let (rp, rq) = (root(&mut alias, p), root(&mut alias, q));
+            ring.push(root(alias, p));
+            let (rp, rq) = (root(alias, p), root(alias, q));
             if let Some(list) = inserts.get(&(rp, rq)) {
                 split_edges += 1;
                 ring.extend(list.iter().map(|x| x.1));
@@ -1049,11 +1403,10 @@ pub fn build_with(sharp: &Joined, rows: u32, params: impl Fn(&StripInfo) -> Stri
             }
         }
     }
+}
 
-    // ── Step 6: corners ────────────────────────────────────────────────
-    fill_corners(&mut b, &corner_points, rows.max(1) as usize);
-    problems.append(&mut b.problems);
-
+/// The finished mesh and its per-polygon tags.
+fn finish(b: Build, mut problems: Vec<String>, infos: Vec<StripInfo>) -> Strips {
     let mut mesh = Mesh {
         vertices: b.pos,
         ..Default::default()

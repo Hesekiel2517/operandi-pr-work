@@ -12,6 +12,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("path", ArgType::Path, N, None), opt("replace", BOOL, N, Some("false"))])
         .example("operandi.kit.install path:/nonexistent/off_import-1.0.0.zip")
         .side_effect(),
+    script("operandi.kit.get", Files, "Downloads the newest release of a renderer kit Operandi knows (id:, such as arnold) for this computer from its GitHub releases, checks its SHA-256 and shows the Install Kit dialog; install:true installs it and turns it on without asking. Gets only the kit: the renderer itself (Arnold) comes from its maker. Not undoable.")
+        .operandi()
+        .args(&[arg("id", TEXT, N), opt("install", BOOL, N, Some("false"))])
+        .example("operandi.kit.get id:arnold")
+        .side_effect(),
+    script("operandi.kit.libraryFolder", Files, "Sets the folder of a library a renderer kit needs you to install yourself (pref:, such as arnold_folder for Arnold): path:<folder>, or auto:true to find it in the usual install places again. With neither it asks for the folder. Saved in Preferences > Rendering; the kits load again. Not undoable.")
+        .operandi()
+        .args(&[arg("pref", TEXT, N), opt("path", ArgType::Path, N, None), opt("auto", BOOL, N, Some("false"))])
+        .example("operandi.kit.libraryFolder pref:arnold_folder auto:true")
+        .side_effect(),
     script("operandi.kit.enable", Files, "Turns a kit on (id:). A kit can run programs on this computer: only turn on kits you trust. Its file types join File > Import. Not undoable.")
         .operandi()
         .args(&[arg("id", TEXT, N)])

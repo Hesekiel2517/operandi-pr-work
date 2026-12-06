@@ -14,6 +14,9 @@ possible.
 - `component_modes.rs`: vertex, edge, polygon, item modes.
 - `mesh_attributes.rs`: sparse authored attributes (missing entries stay
   missing, never zero).
+- `normal_rows.rs`: compact vertex normal maps (`NormalRow`, 12 bytes a
+  corner, no heap block for a triangle or quad) and `CornerRow`, the trait
+  the corner-map helpers share.
 - `topology_cache.rs`: the per-topology memo of `edges`, `edge_counts` and
   `validate`. Drag frames depend on it.
 - `shared.rs`: copy-on-write sharing of big payloads between undo steps,

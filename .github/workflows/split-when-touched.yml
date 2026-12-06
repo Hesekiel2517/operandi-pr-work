@@ -1,0 +1,39 @@
+# Split when touched (Jason, 2026-12-02): a pull request that edits a
+# function listed in scripts/function-size-allowlist.txt must split that
+# function first, in a pull request of its own, then make its change on
+# top (CONTRIBUTING.md, "Code style"). This check fails when a listed
+# function's code changed but its allowlist line didn't drop (a split
+# lowers it with `scripts/function-size.py --update`).
+#
+# Urgent fixes (crashes, data loss, regressions blocking testing) get the
+# "urgent-fix" label: the check then only warns, and the split follows in a
+# later pull request. Adding or removing the label re-runs just this check.
+#
+# Separate from ci.yml so the label can re-run it without rebuilding
+# everything. Runs on GitHub's Linux machine (a few seconds, like DCO),
+# needs only git and Python.
+name: Split when touched
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  touched:
+    name: Split when touched
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The default checkout is the pull request merged into its target, so
+      # comparing with the target's tip shows exactly this PR's changes.
+      - uses: actions/checkout@v4
+      - name: Allowlisted functions are split before they're edited
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          URGENT: ${{ contains(github.event.pull_request.labels.*.name, 'urgent-fix') && '--urgent' || '' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          python3 scripts/function-size.py --touched --base FETCH_HEAD $URGENT

@@ -35,16 +35,16 @@ right = { sideways = "extrude_sides" }
 
 [[tool]]
 tool = "EdgeBevel"
-# Edge Bevel's Segments (0 is flat; Round Level until 2026-11-25). A right
-# drag either way changes them: right or up for more (the tester's
-# up/down drag did nothing, 2026-11-25).
+# Edge Bevel's Segments. DT-04 (measured): a right drag changes them
+# sideways only; up/down does nothing (the tester's up/down request of
+# 2026-11-25 is set aside: the research wins).
 middle = { sideways = "chamfer_depth" }
-right = { sideways = "chamfer_segments", up = "chamfer_segments" }
+right = { sideways = "chamfer_segments" }
 
 [[tool]]
 tool = "EdgeChamfer"
 middle = { sideways = "chamfer_depth" }
-right = { sideways = "chamfer_segments", up = "chamfer_segments" }
+right = { sideways = "chamfer_segments" }
 
 [[tool]]
 tool = "Chamfer"

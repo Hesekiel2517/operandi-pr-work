@@ -125,17 +125,7 @@ fn check(case: &Value) -> std::result::Result<(), String> {
         .map_err(|err| format!("{id}: {err}"))?;
     let out = &e.scene.active().unwrap().mesh;
     let got_points = &out.vertices;
-    let mut want_points = points(&case["expected"]["points"]);
-    // W3-AX-Q1: Operandi wraps each cut round the box's length (Jason's
-    // hands-on check), so Offset 2.5 on this 4 m quad puts the cut at
-    // -1.5, where the recording has 0.5. Same cut, other place.
-    if id == "quad_numX1_off25" {
-        for p in &mut want_points {
-            if (p.x - 0.5).abs() < 1e-9 {
-                p.x = -1.5;
-            }
-        }
-    }
+    let want_points = points(&case["expected"]["points"]);
     if got_points.len() != want_points.len()
         || !want_points
             .iter()

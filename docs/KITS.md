@@ -20,9 +20,16 @@ The user guide's page for people installing kits is
 | 2 | run a Python part: commands, timers, mesh operations, permissions (`[python]`, `[[python.command]]`) | [Kit API 2: a Python part](#kit-api-2-a-python-part) |
 | 2 | add entries to a Kits menu, panels with values, buttons and pictures, and views (`[[menu]]`, `[[panel]]`, `[[view]]`) | [Kit menus and panels](guide/src/kits/ui.md), [Kit UI](#kit-ui-menu-and-panel-api-2) |
 | 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot | [Renderers](guide/src/kits/renderers.md), [The render snapshot](guide/src/kits/ors.md) |
+| 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
+| 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
 Kits written for an older API keep working unchanged: an
 `api_version = 1` or `2` kit loads and behaves exactly as it always did.
+A kit that needs something from a later Operandi release without a new
+kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
+in `[kit]`; an older Operandi refuses it with "needs Operandi 0.2.0 or
+newer", and the install dialog shows "Works with Operandi 0.2.0 or newer"
+([kit.toml reference](guide/src/kits/manifest.md#which-operandi-min_operandi)).
 
 ## Kit reach
 
@@ -44,14 +51,16 @@ when it has a command: kit commands and Python run any command line.
 | Panels | Yes | `[[panel]]` | `kits/kit_manifest.rs` |
 | Views | Yes | `[[view]]` | `kits/kit_manifest.rs` |
 | Outside renderers | Yes | `[[renderer]]` | `kits/kit_render.rs` |
+| Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
+| Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
+| Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
-| Item kinds | Planned | - | `scene_items/kit_item.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
 | Key bindings | Planned | - | app `window_layout/layout_keys.rs` |
 | Preferences of its own | No | - | app `settings/prefs_commands.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
-| Shader tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
+| Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 
@@ -306,7 +315,21 @@ corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
 `revision` changed. `time:<seconds>` (Python `time=`) reads the scene
 at another moment, posed and evaluated, without moving the document's
-time; the answer's `time` gives current, fps, start and end. The Octane Live Bridge kit (its own repository) uses it. Code:
+time; the answer's `time` gives current, fps, start and end. `lxo:true`
+(Python `lxo=True`) adds `lxo`: the records an LXO import kept because
+Operandi has no item for them, as the file had them (plug-in materials,
+node graphs and settings, the shader tree, the render item, and the
+extra channels plug-ins add to cameras, lights and meshes). Each has the
+file's `id` and `kind`, its `name`, the Operandi `item` it became (if
+any), `channels` (vectors as `name.X`), `links` (`graph`, `to`,
+`ordinal`), `channel_links` leaving it (`from` channel into `to`'s
+`to_channel`), `gradients` (keys `[position, value]`) and `keys` (a
+keyed channel's keys `[seconds, value]`). Values from the file's setup
+and scene action layers override the item's own. They are saved
+with the scene, don't follow edits in Operandi, and LXO export doesn't
+write them back. Without `lxo:true` a scene that has them answers only
+`lxo_kept` {source (the file's name), items (how many)}, so a polling
+kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
 
 **Following the viewport.** `operandi.view.camera`, in Python
@@ -455,8 +478,7 @@ through all of them:
 
 - exporters through the same helper route;
 - kit panels docked into layouts, kit entries in Operandi's own menus
-  where the UI bible allows them, keys kits bind themselves, kit item
-  kinds;
+  where the UI bible allows them, keys kits bind themselves;
 - Modo-style kits, step by step, each step flipping rows of `PART_RULES`
   (and the port report) to works: help, script aliases, key mappings and
   icons (step 3), forms such as menus, toolbars and pies (step 4), Python
@@ -464,7 +486,8 @@ through all of them:
   access;
 - renderer kits slice B (live, progressive frames in the Preview, a
   change feed, renderer settings declared as data) and slice C
-  (renderer-owned materials, items, nodes and outputs), then USD
+  (renderer-owned nodes and outputs; kit item kinds and materials are
+  done), then USD
   snapshots;
 - an in-app list of kits to download.
 

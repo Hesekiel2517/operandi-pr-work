@@ -420,7 +420,7 @@ fn ca_gt05_gt06_sparse_identity_preservation_apply_history_and_disk_roundtrip() 
         "OriginalNormals".into(),
         mesh.faces
             .iter()
-            .map(|f| vec![Some(DVec3::X); f.vertices.len()])
+            .map(|f| operandi_core::NormalRow::filled(f.vertices.len(), DVec3::X))
             .collect(),
     );
     mesh.attributes

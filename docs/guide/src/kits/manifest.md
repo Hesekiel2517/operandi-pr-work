@@ -15,7 +15,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
 | 2 | `[[command]]` and `[[command.arg]]`; `[[menu]]`, `[[panel]]`, `[[panel.field]]`, `[[panel.button]]` | kit commands; the Kits menu and kit panels |
-| 3 | `[[renderer]]`, helper protocol 2 | renderer kits |
+| 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 
 - A kit for a **newer** API than the running Operandi is refused with
   "This kit needs kit API N; this Operandi has API M. Update Operandi to
@@ -25,6 +25,27 @@ written for. A newer Operandi keeps loading older kits unchanged.
 - Write the **lowest** version that has every table you use, so the kit
   runs on as many Operandi versions as possible.
 - The version a build speaks is `KIT_API_VERSION` in `kit_manifest.rs`.
+
+### Which Operandi: `min_operandi`
+
+The kit API only changes when a table's meaning changes, so a kit can
+also need something that came in a later Operandi without a new API (a
+command, a panel feature). Say so with `min_operandi` in `[kit]`:
+
+```toml
+[kit]
+api_version = 2
+min_operandi = "0.2.0"
+```
+
+- An older Operandi refuses the kit with "This kit needs Operandi 0.2.0
+  or newer; this is Operandi 0.1.1. Update Operandi to use it." Nothing
+  is installed or loaded.
+- The install dialog shows "Works with Operandi 0.2.0 or newer".
+- Leave it out and only `api_version` is checked.
+- Operandi releases before this field existed don't know it and refuse
+  the kit with `unknown field`. That's still a refusal, just a less
+  helpful one.
 
 ## General rules
 
@@ -51,6 +72,8 @@ Required, once.
 | `authors` | list of text | 1 | no | `["Ada Lovelace <ada@example.org>"]`. |
 | `description` | text | 1 | no | One or two sentences. |
 | `homepage` | text | 1 | no | Where people find updates and report problems. |
+| `notice` | text | any | no | A known issue people should read before they turn the kit on, in one or two sentences. The install and Turn On Kit dialogs show it as "Note: ...". Operandi releases before December 2026 refuse a kit with it (`unknown field`). |
+| `min_operandi` | text | any | no | The oldest Operandi release the kit works with (`"0.2.0"`); see [Which Operandi](#which-operandi-min_operandi). |
 
 ## [[importer]]
 
@@ -158,7 +181,81 @@ is in [renderers](renderers.md); the scene format the helper reads is
 | `outputs` | list of text | no | From the [output names](ors.md#outputs); `combined` is always implied. |
 | `timeout_seconds` | integer | no | Per frame; default 86400, at most 7 days. |
 | `cancel_grace_seconds` | integer | no | Default 5, at most 60. |
+| `discover` | true/false | no | The helper lists its renderers (`<helper> list`). |
+| `live` | true/false | no | The helper runs live sessions; the Preview window draws with it. |
 | `[renderer.helper]` | table | yes | Platform keys and paths as for `[importer.helper]`. |
+
+## [[item]]
+
+API 3. One table per item kind, its fields first and `[[item.field]]`
+tables last. The full behaviour is on [item kinds](items.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | text | yes | Letters and digits, starting lower case; the item type is `<kit id>.<name>`. |
+| `label` | text | yes | The new item's name and its Properties tab heading. |
+| `version` | integer | no | Default 1; saved on each item. |
+| `size` | three numbers | no | Its box in metres, centred on its origin; default `[1.0, 1.0, 1.0]`. |
+| `[[item.field]]` | tables | no | As `[[meshop.field]]`. |
+
+## [[material]]
+
+API 3. One table per material kind, its fields first and
+`[[material.field]]` tables last. The full behaviour is on [kit
+materials](materials.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | text | yes | Letters and digits, starting lower case; the material type is `<kit id>.<name>`. |
+| `label` | text | yes | The new layer's name and its Properties heading. |
+| `version` | integer | no | Default 1; saved on each layer. |
+| `color` | three numbers | no | The stand-in colour Cycles shows, linear RGB 0 to 1; default `[0.5, 0.5, 0.5]`. |
+| `[[material.field]]` | tables | no | As `[[meshop.field]]`. |
+
+## [hydra]
+
+API 3. Hydra render-delegate plug-ins for Operandi's bundled Hydra kit,
+from a kit of their own (the Arnold kit is one). Operandi hands the
+Hydra kit's helper the plug-in folders of the kits that are on
+(`OPERANDI_HYDRA_PLUGIN_PATHS`) and the libraries they need
+(`OPERANDI_HYDRA_LIBRARIES`, loaded first and globally), so a plug-in
+needs no path to its library baked in. The helper then lists the new
+renderers like its own ("Arnold (Hydra)"); turning the kit off removes
+them. The code is `crates/operandi-core/src/kits/kit_hydra.rs`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `plugins` | text | yes | A folder inside the kit with OpenUSD plug-in descriptions (a `plugInfo.json` at its top). |
+| `[[hydra.library]]` | tables | no | Libraries the user installs separately. |
+
+Each `[[hydra.library]]`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | text | yes | What users know it as; Preferences > Rendering shows "<name> Folder". |
+| `pref` | text | yes | The saved preference holding its folder (`arnold_folder`): lower-case letters, digits and `_`. Kits naming the same key share the folder. |
+| `file` | table | yes | The library inside its folder per system: keys `macos`, `linux`, `windows` (`macos = "bin/libai.dylib"`). A folder is valid when it has this file. |
+| `search` | table | no | Folders to try when the preference is empty, per system, as lists. `~` is the home folder; `*` matches within one folder name. A folder whose version matches `built_for` wins, else the newest by name. |
+| `version_marker` | text | no | Text just before the version number inside the library file (`"core-"`), so Preferences can show the version. |
+| `built_for` | text | no | The version the plug-ins were built for (`"7.5"`); another version gets a warning but is still used. |
+
+A kit whose library isn't found adds no plug-ins, and kit loading
+reports why ("Kit arnold: Arnold wasn't found…").
+
+```toml
+[hydra]
+plugins = "usd-plugins"
+
+[[hydra.library]]
+name = "Arnold"
+pref = "arnold_folder"
+file = { macos = "bin/libai.dylib", linux = "bin/libai.so", windows = "bin/ai.dll" }
+version_marker = "core-"
+built_for = "7.5"
+
+[hydra.library.search]
+macos = ["/Applications/Arnold*", "~/Developer/Arnold-*-darwin"]
+```
 
 ## A full example
 

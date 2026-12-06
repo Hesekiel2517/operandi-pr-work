@@ -386,7 +386,6 @@ impl Operandi {
         capture::report_link(
             &parts,
             o,
-            capture::platform(),
             capture::home_folder().as_deref(),
             bug_report::MAX_URL,
         )

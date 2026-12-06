@@ -48,7 +48,23 @@ extern "C" {
 /* v29 (node editing, NE-03): OC_EXPR_NODE and, at the end of OcSurface,
  * expr_sockets / expr_socket_count. Surfaces without free nodes render
  * exactly as in v28. */
-#define OC_ABI_VERSION 29
+/* v30 (render progress): OcControl.on_tile, the tile Cycles is rendering
+ * when it splits a big picture into tiles. NULL = not told, as in v29. */
+/* v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO / GPU,
+ * and Auto picks the best graphics card instead of the first one found. */
+#define OC_ABI_VERSION 31
+
+/* OcSettings.use_gpu: which device renders. */
+enum {
+  /* The processor. */
+  OC_DEVICE_CPU = 0,
+  /* The best graphics card, skipping ones built into the processor; the
+   * CPU when none is left. */
+  OC_DEVICE_AUTO = 1,
+  /* The best graphics card, built-in ones included; the CPU when there is
+   * none. */
+  OC_DEVICE_GPU = 2,
+};
 
 /* Structs shared with Rust, for oc_struct_size. */
 enum {
@@ -565,7 +581,7 @@ typedef struct OcSettings {
   /* Default material: a plain principled surface. */
   float base_color[3];
   float roughness;
-  /* 1 = use the GPU (Metal on macOS) when there is one; 0 = CPU. */
+  /* OC_DEVICE_*: the CPU, or which graphics card (Metal on macOS). */
   uint32_t use_gpu;
   /* 1 = clean up noise with OpenImageDenoise after the last sample. */
   uint32_t denoise;
@@ -746,6 +762,10 @@ typedef struct OcControl {
    * first, covering the region only (the whole picture without one).
    * Borrowed for the call. */
   void (*on_preview)(void *user, const float *rgba, uint32_t width, uint32_t height);
+  /* The tile being rendered when Cycles splits the picture into tiles (a
+   * big picture): x, y, width, height in pixels from the whole picture's
+   * top-left. width 0: no tile (it finished, or the picture is one tile). */
+  void (*on_tile)(void *user, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 } OcControl;
 
 /* Renders and fills rgba_out (width * height * 4 linear floats,

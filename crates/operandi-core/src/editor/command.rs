@@ -206,6 +206,10 @@ pub enum Command {
     /// before it has been applied (Jason, 2026-11-03: a click away from the
     /// model puts the handle there; provisional, VAC-Q02).
     SetActionCenter(DVec3),
+    /// RBQ-2: Automatic's main axis for the live transform tool (0 X, 1 Y,
+    /// 2 Z of its frame), as a placement press in a Perspective view sets
+    /// it: the axis that points most along the view (ACR-Q46).
+    SetActionMainAxis(u8),
     /// A click in a 3D view that places the live tool's centre (CS-20,
     /// BN-24/30a/30b): `point` is where the click landed (snapped point,
     /// mesh surface or work plane) and `plane` the view's work plane
@@ -303,7 +307,7 @@ pub enum Command {
     /// New Mesh Item: an empty top-level mesh, the only selected item.
     NewMesh,
     /// The item list's New: like New Mesh, but beside the selected item
-    /// (same parent; spec new-mesh NM08).
+    /// (same parent; spec new-mesh NM08), just above it in the list.
     NewMeshBeside,
     NewNamedMesh(String),
     /// BD-01 Create Backdrop: a new Backdrop item at the origin, selected.
@@ -352,6 +356,22 @@ pub enum Command {
     /// the origin, alone selected, placed directly after the selected item
     /// as its sibling (end of the root list with nothing selected).
     AddItem(crate::item_list::AddItemKind),
+    /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
+    /// (kits::kit_items), placed like Add Item's, alone selected.
+    AddKitItem(String),
+    /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
+    /// Shader Tree, placed as Add Layer places a Material relative to
+    /// `selected` (kits::kit_materials).
+    AddKitMaterial {
+        kind: String,
+        selected: Option<u64>,
+    },
+    /// Set value `key` of kit item `item` (checked against its kind).
+    SetKitItemValue {
+        item: u64,
+        key: String,
+        value: serde_json::Value,
+    },
     /// IL-05 Select popover action on the items `query` matches.
     ItemPattern {
         query: crate::item_list::PatternQuery,
@@ -374,6 +394,12 @@ pub enum Command {
     MakeSplatProxy {
         item: u64,
         points: Vec<glam::DVec3>,
+    },
+    /// A Locator's or Group Locator's Display Size and Shape settings
+    /// (locator_shape.rs, LS-08), replaced whole, one undo step.
+    EditLocatorShape {
+        item: u64,
+        shape: Box<crate::render::locator_shape::LocatorShape>,
     },
     /// A VDB Volume's settings (volume.rs), replaced whole, one undo step.
     EditVolume {
@@ -498,6 +524,9 @@ pub enum Command {
         item: u64,
         transform: crate::scene::Transform,
         target_distance: f64,
+        /// Frame in Camera view also focuses the camera on what it framed
+        /// (FK-2); navigation leaves the Focus Distance alone (`None`).
+        focus_distance: Option<f64>,
     },
     DeleteItem,
     /// Delete every selected item, deleting their children too or moving
@@ -537,6 +566,13 @@ pub enum Command {
         transform: crate::scene::Transform,
     },
     Rename(String),
+    /// #447: rename `items` (the Items list menu on a multi-selection);
+    /// the first gets `name`, the others numbered copies of it
+    /// (`Scene::rename_items`).
+    RenameItems {
+        items: Vec<u64>,
+        name: String,
+    },
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as
@@ -558,6 +594,13 @@ pub enum Command {
     /// transform changes; without it the transform is kept and it moves.
     SetParent {
         item: u64,
+        parent: Option<u64>,
+        keep_position: bool,
+    },
+    /// #447: SetParent on each of `items` in one undo step (the Items
+    /// list menu on a multi-selection).
+    SetParents {
+        items: Vec<u64>,
         parent: Option<u64>,
         keep_position: bool,
     },
@@ -662,6 +705,11 @@ pub enum Command {
     LoadPreset {
         preset: Box<crate::preset::Preset>,
         group: Option<crate::shader_tree::NodeId>,
+    },
+    /// File > Import: add another file's items to the scene, shown but not
+    /// selected (preset/import_scene.rs). One undo step.
+    ImportScene {
+        scene: Box<crate::Scene>,
     },
     /// Add a material preset's layers to the shader tree without replacing
     /// anything (`operandi.materialx.import`): directly above `beside`, in

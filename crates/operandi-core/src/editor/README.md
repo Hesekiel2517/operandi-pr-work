@@ -10,15 +10,25 @@ tool) and `Checkpoint` (undo step) structs.
 ## Start here
 
 - `command.rs`: `enum Command`, every edit the editor takes.
-- `dispatch.rs`: `dispatch_inner`, one big match that runs a `Command`.
+- `dispatch.rs`: `dispatch_inner` runs a `Command`. The Mesh Stack's
+  commands first, then `dispatch_after_mesh_stack`, which asks, in order:
+  the routes in `dispatch_routes.rs` (edits that ignore the open tool,
+  tool switches, modes and drafts, UV and scene settings), the tool
+  sessions' input guard, the command groups in `dispatch_commands.rs`
+  (each hands what it doesn't know to the next), and last the scene item
+  commands in `dispatch_items.rs`. The order matters: put a new command's
+  arm in the group it belongs to, not at the end.
   The public `Editor::dispatch` wraps it in
   `scene_items/identity_editor.rs` (identity tracking).
 - `tool.rs`: `enum Tool`, the tool list, with ids, names and families.
 - `activate.rs`: starting a tool (`handle_activate`) and continuing one.
 - `live_tool.rs`: the session between activate and drop.
-- `preview.rs`: `preview` and `preview_one`, the per-tool geometry arm
-  that recomputes the result from the tool's start scene on every drag
-  frame.
+- `preview.rs`: `preview` and `preview_one`, which recompute the result
+  from the tool's start scene on every drag frame. `preview_one` is a
+  table: one line per tool, calling that tool's function in
+  `preview_primitives.rs`, `preview_edges.rs`, `preview_vertices.rs`,
+  `preview_polygons.rs`, `preview_extrude.rs`, `preview_deform.rs` or
+  `preview_transform.rs`.
 - `finish.rs`: Apply, Drop and Cancel.
 - `history.rs`: undo, redo, marks and the memory budget.
 - `parameters.rs`: every tool's live settings and their Reset values.
@@ -46,7 +56,7 @@ Almost every core test drives an `Editor`. Ones about the editor itself:
   why nearly every area depends on `editor` and the reverse
   ([AREA_DEPENDENCIES.md](../../../../docs/AREA_DEPENDENCIES.md)). It's
   the current design; don't add new cross-area links you don't need.
-- Adding a tool touches `tool.rs`, `command.rs`, `preview.rs` and the tool
-  card; `docs/CODEMAP.md` "Adding a tool" has the full list.
+- Adding a tool touches `tool.rs`, `command.rs`, `preview.rs` (one line,
+  plus its function in the matching `preview_*.rs`) and the tool card; `docs/CODEMAP.md` "Adding a tool" has the full list.
 - Preview, drop, undo/redo and save/reopen must give the same geometry.
   Cancel and errors leave the scene exactly as it was.

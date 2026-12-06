@@ -990,6 +990,43 @@ fn closest_barycentric(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
     DVec3::new(1. - v - w, v, w)
 }
 
+/// Sets vertex normal map `map` to `n` at every polygon corner of
+/// `target` that uses point `v` (curves keep none); the map is made, and
+/// drawn first, when the mesh doesn't have it yet.
+fn set_point_normal(target: &mut Mesh, map: &str, v: u32, n: DVec3) {
+    let faces: Vec<(usize, usize)> = target
+        .faces
+        .iter()
+        .enumerate()
+        .flat_map(|(g, face)| {
+            face.vertices
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| **x == v)
+                .map(move |(c, _)| (g, c))
+        })
+        .collect();
+    let shapes: Vec<usize> = target.faces.iter().map(|f| f.vertices.len()).collect();
+    let polylines: Vec<bool> = (0..target.faces.len())
+        .map(|g| target.is_polyline(g))
+        .collect();
+    let ta = &mut target.attributes;
+    let rows = ta.corner_normals.entry(map.into()).or_insert_with(|| {
+        shapes
+            .iter()
+            .map(|&k| crate::NormalRow::absent(k))
+            .collect()
+    });
+    for (g, c) in faces {
+        if !polylines[g] {
+            rows[g][c] = n.into();
+        }
+    }
+    if !ta.normal_map_order.iter().any(|m| m == map) {
+        ta.normal_map_order.insert(0, map.into());
+    }
+}
+
 /// GO-30..35: for each of `points` of `target`, its spot on the source
 /// surface (`sampling`; both meshes already in the space the Sampling
 /// Space asks for), and the source map's value there, interpolated across
@@ -1112,35 +1149,7 @@ pub fn transfer_vertex_map(
                 if n == DVec3::ZERO {
                     continue;
                 }
-                let faces: Vec<(usize, usize)> = target
-                    .faces
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(g, face)| {
-                        face.vertices
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, x)| **x == v)
-                            .map(move |(c, _)| (g, c))
-                    })
-                    .collect();
-                let shapes: Vec<usize> = target.faces.iter().map(|f| f.vertices.len()).collect();
-                let polylines: Vec<bool> = (0..target.faces.len())
-                    .map(|g| target.is_polyline(g))
-                    .collect();
-                let ta = &mut target.attributes;
-                let rows = ta
-                    .corner_normals
-                    .entry(map.into())
-                    .or_insert_with(|| shapes.iter().map(|&k| vec![None; k]).collect());
-                for (g, c) in faces {
-                    if !polylines[g] {
-                        rows[g][c] = Some(n);
-                    }
-                }
-                if !ta.normal_map_order.iter().any(|m| m == map) {
-                    ta.normal_map_order.insert(0, map.into());
-                }
+                set_point_normal(target, map, v, n);
             }
             TransferType::Uv => {
                 let rows = &source.uv_maps[map];

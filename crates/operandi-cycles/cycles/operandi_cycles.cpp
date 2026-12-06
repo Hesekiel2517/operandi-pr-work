@@ -12,11 +12,13 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <map>
 #include <string>
 #include <thread>
+#include <tuple>
 
 #include "device/device.h"
 #include "scene/attribute.h"
@@ -37,6 +39,8 @@
 #include "scene/integrator.h"
 #include "util/colorspace.h"
 #include "util/path.h"
+
+#include <filesystem>
 #include "util/set.h"
 #include "util/transform.h"
 #include "util/version.h"
@@ -122,6 +126,7 @@ class BufferOutputDriver : public OutputDriver {
 
   bool update_render_tile(const Tile &tile) override
   {
+    report_tile(tile);
     if (control_ == nullptr || control_->on_preview == nullptr || !gather(tile)) {
       return false;
     }
@@ -155,6 +160,9 @@ class BufferOutputDriver : public OutputDriver {
     if (control_ != nullptr && control_->on_preview != nullptr) {
       control_->on_preview(control_->user, area_.data(), uint32_t(width_), uint32_t(height_));
     }
+    if (control_ != nullptr && control_->on_tile != nullptr) {
+      control_->on_tile(control_->user, 0, 0, 0, 0);
+    }
     written = true;
   }
 
@@ -163,6 +171,26 @@ class BufferOutputDriver : public OutputDriver {
   vector<std::pair<std::string, float *>> groups;
 
  private:
+  /* Tells the caller which tile is rendering, in the whole picture's
+   * top-left pixels, when the rendered area is split into tiles. */
+  void report_tile(const Tile &tile)
+  {
+    if (control_ == nullptr || control_->on_tile == nullptr) {
+      return;
+    }
+    const bool whole = tile.size.x >= width_ && tile.size.y >= height_;
+    if (whole) {
+      control_->on_tile(control_->user, 0, 0, 0, 0);
+      return;
+    }
+    const int top = height_ - (tile.offset.y + tile.size.y);
+    control_->on_tile(control_->user,
+                      uint32_t(x_ + tile.offset.x),
+                      uint32_t(y_ + top),
+                      uint32_t(tile.size.x),
+                      uint32_t(tile.size.y));
+  }
+
   bool gather(const Tile &tile)
   {
     return gather_pass(tile, "combined", area_);
@@ -3375,19 +3403,142 @@ void sync_scene(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_co
   sync_meshes(kept, scene, meshes, mesh_count, s);
 }
 
-/* The GPU when asked for and present, otherwise the CPU. */
+/* Set once a GPU render fails (no kernel for this card, a driver or HIP
+ * runtime too old, out of graphics memory...): the rest of this run renders
+ * on the CPU instead of failing every time. */
+std::atomic<bool> gpu_failed{false};
+
+/* What ranks one graphics card above another. Cycles' DeviceInfo has no
+ * size or "built in" flag, so these come from the driver's own attribute
+ * list (Device::device_capabilities). */
+struct GpuTraits {
+  /* NVIDIA streaming multiprocessors / AMD compute units: the card's size. */
+  int compute_units = 0;
+  /* Built into the processor (an AMD APU, say), so often slower than it. */
+  bool integrated = false;
+};
+
+/* Driver ("CUDA" or "HIP") and device number -> its traits. */
+using GpuTraitsMap = std::map<std::pair<std::string, int>, GpuTraits>;
+
+/* Reads Device::device_capabilities' text. Each driver has a section
+ * ("CUDA device capabilities:"), each device in it a "\t<name>" line in
+ * device-number order, then "\t\t<attribute>\t\t\t<value>" lines. Anything
+ * it doesn't recognise is skipped, so a changed layout only loses the
+ * ranking (Auto then falls back to the drivers' own order). */
+GpuTraitsMap parse_gpu_traits(const std::string &text)
+{
+  GpuTraitsMap traits;
+  std::string driver;
+  int num = -1;
+  size_t start = 0;
+  while (start <= text.size()) {
+    size_t end = text.find('\n', start);
+    if (end == std::string::npos) {
+      end = text.size();
+    }
+    const std::string line = text.substr(start, end - start);
+    start = end + 1;
+    if (line.rfind("CUDA device capabilities", 0) == 0) {
+      driver = "CUDA";
+      num = -1;
+    }
+    else if (line.rfind("HIP device capabilities", 0) == 0) {
+      driver = "HIP";
+      num = -1;
+    }
+    else if (!driver.empty() && line.size() > 1 && line[0] == '\t' && line[1] != '\t') {
+      num++;
+    }
+    else if (!driver.empty() && num >= 0 && line.rfind("\t\t", 0) == 0) {
+      const size_t tab = line.find('\t', 2);
+      if (tab == std::string::npos) {
+        continue;
+      }
+      const std::string attribute = line.substr(2, tab - 2);
+      const int value = std::atoi(line.c_str() + line.find_last_of('\t') + 1);
+      GpuTraits &t = traits[{driver, num}];
+      if (attribute == "CU_DEVICE_ATTRIBUTE_INTEGRATED" ||
+          attribute == "hipDeviceAttributeIntegrated")
+      {
+        t.integrated = value != 0;
+      }
+      else if (attribute == "CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT" ||
+               attribute == "hipDeviceAttributeMultiprocessorCount")
+      {
+        t.compute_units = value;
+      }
+    }
+  }
+  return traits;
+}
+
+/* The traits of every CUDA and HIP card, read once per run (the cards
+ * don't change while Operandi runs). Metal lists one GPU, so it needs none. */
+const GpuTraitsMap &gpu_traits()
+{
+  static const GpuTraitsMap traits = parse_gpu_traits(
+      Device::device_capabilities(DEVICE_MASK_CUDA | DEVICE_MASK_HIP));
+  return traits;
+}
+
+GpuTraits traits_of(const DeviceInfo &gpu)
+{
+  /* OptiX runs on a CUDA card and keeps its CUDA device number. */
+  const char *driver = gpu.type == DEVICE_HIP ? "HIP" : "CUDA";
+  const auto found = gpu_traits().find({driver, gpu.num});
+  return found == gpu_traits().end() ? GpuTraits() : found->second;
+}
+
+/* True when `a` should render rather than `b`: a card of its own before a
+ * built-in one, then OptiX (an NVIDIA RTX card's ray tracing cores), then
+ * the bigger card, then one that isn't also driving a display. Ties keep
+ * the drivers' order (CUDA lists the fastest first). */
+bool better_gpu(const DeviceInfo &a, const DeviceInfo &b)
+{
+  const GpuTraits ta = traits_of(a), tb = traits_of(b);
+  const auto rank = [](const DeviceInfo &d, const GpuTraits &t) {
+    return std::make_tuple(!t.integrated, d.type == DEVICE_OPTIX, t.compute_units, !d.display_device);
+  };
+  return rank(a, ta) > rank(b, tb);
+}
+
+/* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card
+ * that is present, allowed and hasn't failed this run, otherwise the CPU. */
 DeviceInfo pick_device(const OcSettings &s)
 {
-  if (s.use_gpu) {
+  if (s.use_gpu != OC_DEVICE_CPU && !gpu_failed) {
     const vector<DeviceInfo> gpus = Device::available_devices(DEVICE_MASK_METAL | DEVICE_MASK_CUDA |
                                                               DEVICE_MASK_OPTIX | DEVICE_MASK_HIP |
                                                               DEVICE_MASK_ONEAPI);
-    if (!gpus.empty()) {
-      return gpus.front();
+    const DeviceInfo *best = nullptr;
+    for (const DeviceInfo &gpu : gpus) {
+      /* Auto leaves built-in cards to the CPU; Graphics Card takes them. */
+      if (s.use_gpu == OC_DEVICE_AUTO && traits_of(gpu).integrated) {
+        continue;
+      }
+      if (best == nullptr || better_gpu(gpu, *best)) {
+        best = &gpu;
+      }
+    }
+    if (best != nullptr) {
+      return *best;
     }
   }
   const vector<DeviceInfo> cpus = Device::available_devices(DEVICE_MASK_CPU);
   return cpus.empty() ? DeviceInfo() : cpus.front();
+}
+
+/* The render device when it can denoise itself, otherwise the CPU: a GPU
+ * without OpenImageDenoise's back end for it (OIDN loads those at run time)
+ * still gets a denoised picture. */
+DeviceInfo pick_denoise_device(const DeviceInfo &device)
+{
+  if (device.denoisers & DENOISER_OPENIMAGEDENOISE) {
+    return device;
+  }
+  const vector<DeviceInfo> cpus = Device::available_devices(DEVICE_MASK_CPU);
+  return cpus.empty() ? device : cpus.front();
 }
 
 }  // namespace
@@ -3438,16 +3589,27 @@ int render(OcSession &state,
     return 1;
   }
   const bool on_gpu = device.type != DEVICE_CPU;
-  const bool denoise = s.denoise && device.denoisers != 0;
+  const DeviceInfo denoiser = pick_denoise_device(device);
+  const bool denoise = s.denoise && denoiser.denoisers != 0;
 
   SessionParams session_params;
   session_params.device = device;
-  session_params.denoise_device = device;
+  session_params.denoise_device = denoiser;
   session_params.background = true;
   /* Not headless, so Cycles hands over the picture while it renders. */
   session_params.headless = false;
   session_params.samples = int(s.samples == 0 ? 1 : s.samples);
   session_params.threads = int(s.threads); /* 0 = all cores */
+  /* A picture bigger than one tile (over 2048 x 2048 pixels) renders tile
+   * by tile into a file; keep that file in the system's temporary folder,
+   * not whatever folder Operandi was started from. */
+  {
+    std::error_code ec;
+    const std::filesystem::path temp = std::filesystem::temp_directory_path(ec);
+    if (!ec) {
+      session_params.temp_dir = temp.string();
+    }
+  }
   session_params.time_limit = s.time_limit > 0.0f ? double(s.time_limit) : 0.0;
 
   SceneParams scene_params;
@@ -3461,6 +3623,15 @@ int render(OcSession &state,
     state.session.reset();
     state.kept = Kept();
     state.session = make_unique<Session>(session_params, scene_params);
+    /* A tiled render's tiles go to a file; once it's full, read it back
+     * through the output driver (the whole picture arrives as one tile)
+     * and delete it, as Cycles' own apps do. Without this a picture over
+     * 2048 x 2048 pixels never arrives. */
+    Session *tiled = state.session.get();
+    state.session->full_buffer_written_cb = [tiled](string_view filename) {
+      tiled->process_full_buffer_from_disk(filename);
+      path_remove(string(filename));
+    };
     auto driver = make_unique<BufferOutputDriver>(
         rgba_out, int(s.width), int(rx), int(ry), int(rw), int(rh), control);
     state.driver = driver.get();
@@ -3520,7 +3691,7 @@ int render(OcSession &state,
     }
     if (denoise) {
       integrator->set_denoiser_type(DENOISER_OPENIMAGEDENOISE);
-      integrator->set_denoise_use_gpu(on_gpu);
+      integrator->set_denoise_use_gpu(denoiser.type != DEVICE_CPU);
       integrator->set_denoiser_quality(DENOISER_QUALITY_HIGH);
     }
     /* Passes stay while the same ones are asked for; only where their
@@ -3774,6 +3945,22 @@ extern "C" void oc_session_free(OcSession *session)
   }
 }
 
+namespace {
+
+/* True when `error` came from Cycles itself (a device, kernel or render
+ * failure), not from Operandi's input checks or a cancel; only those are
+ * worth retrying on the CPU. */
+bool failed_in_cycles(const char *error)
+{
+  if (error == nullptr) {
+    return false;
+  }
+  const std::string message(error);
+  return message.rfind("Cycles", 0) == 0 && message != "Cycles found no render device";
+}
+
+}  // namespace
+
 extern "C" int oc_session_render(OcSession *session,
                                  const OcMesh *meshes,
                                  uint32_t mesh_count,
@@ -3792,6 +3979,16 @@ extern "C" int oc_session_render(OcSession *session,
   }
   /* Exceptions must not cross into Rust. */
   try {
+    const bool on_gpu = pick_device(*settings).type != DEVICE_CPU;
+    const int result = render(
+        *session, meshes, mesh_count, *settings, rgba_out, control, report, error, error_len);
+    if (result == 0 || !on_gpu || !failed_in_cycles(error)) {
+      return result;
+    }
+    /* The GPU couldn't render it: say why on the console, then render this
+     * and every later picture on the CPU (pick_device). */
+    std::fprintf(stderr, "Operandi: GPU render failed (%s); using the CPU from now on\n", error);
+    gpu_failed = true;
     return render(*session, meshes, mesh_count, *settings, rgba_out, control, report, error, error_len);
   }
   catch (const std::exception &e) {

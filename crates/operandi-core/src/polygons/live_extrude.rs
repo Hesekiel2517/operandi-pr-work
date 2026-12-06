@@ -202,6 +202,7 @@ impl Editor {
                 applied: true,
                 action_frame: stage.frame,
                 placed_centre: None,
+                main_axis: None,
                 preview_error: None,
                 pivots: Default::default(),
             })
@@ -291,6 +292,7 @@ impl Editor {
             ExtrudeMode::Shift,
             ExtrudeUvs::None,
             Some("Texture"),
+            None,
         )?;
         Ok(())
     }
@@ -604,6 +606,7 @@ impl Editor {
                 pivots: Default::default(),
                 action_frame: Some(self.pivot_request(&self.scene, Tool::Extrude).frame()?),
                 placed_centre: None,
+                main_axis: None,
             });
         }
         Ok(())
@@ -675,6 +678,7 @@ impl Editor {
                         pivots: Default::default(),
                         action_frame: s.frame,
                         placed_centre: None,
+                        main_axis: None,
                     });
                     self.i2.selected = if s.ever_parked {
                         None

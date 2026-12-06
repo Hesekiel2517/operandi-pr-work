@@ -10,6 +10,10 @@ pub use super::action_center_modes::{
     AxisRule, CentreRule, MODES as ACTION_CENTER_MODES, MenuRow as ActionCenterMenuRow, NamedMode,
     PHRASES as ACTION_CENTER_PHRASES, ViewAnswers, menu as action_center_menu,
 };
+// The placement press (`center_placement.rs`).
+pub use super::center_placement::{
+    AXIS_NAMES as ACTION_AXIS_NAMES, PLACED_CENTRE_STEP, PressPlane, PressView, on_placed_step,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CenterMode {
@@ -480,17 +484,7 @@ pub fn local_clusters(
                 (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
                 |(lo, hi), &p| (lo.min(p), hi.max(p)),
             );
-            let up = normals.get_mut(&r).and_then(|list| {
-                // Sorted, so the sum doesn't depend on storage order.
-                list.sort_by(|a, b| {
-                    a.x.total_cmp(&b.x)
-                        .then(a.y.total_cmp(&b.y))
-                        .then(a.z.total_cmp(&b.z))
-                });
-                let sum: DVec3 = list.iter().copied().sum();
-                (sum.is_finite() && sum.length() > list.len() as f64 * LOCAL_CANCELLED)
-                    .then(|| sum.normalize())
-            });
+            let up = normals.get_mut(&r).and_then(|list| normal_vote(list));
             let center = (lo + hi) / 2.;
             let line = is_line(&cloud).then(|| line_direction(&cloud));
             let axes = if line.is_some() {
@@ -498,7 +492,15 @@ pub fn local_clusters(
             } else {
                 piece_axes(&cloud, up)
             };
-            (r, LocalPiece { center, axes, line })
+            (
+                r,
+                LocalPiece {
+                    center,
+                    axes,
+                    line,
+                    voted: up.is_some(),
+                },
+            )
         })
         .collect();
     // Clusters are numbered in the order of their lowest point, so a
@@ -551,6 +553,10 @@ pub struct LocalPiece {
     /// A straight line (one edge, or edges in a row): its direction, item
     /// space. Its frame is the tool's axes turned onto it (AC-73).
     pub line: Option<DVec3>,
+    /// Whether Z is pointed by its polygons' normal vote; without one (a
+    /// wire, or normals that cancel as round a tunnel) Z is pointed by the
+    /// fixed order of `unvoted_z`.
+    pub voted: bool,
 }
 impl LocalPiece {
     /// The piece's world frame for an item with world matrix `world`;
@@ -579,21 +585,24 @@ impl LocalPiece {
             basis,
         }
     }
-    /// Its mirror image across `symmetry` (the frame a point brought over
-    /// from the other side is transformed in, SYM-TR-02 / S-09): the frame
-    /// the mirrored cluster would get by `piece_axes`. Z is the mirrored
-    /// normal and X the mirrored X, pointed by `local_x_sign`, so a
-    /// mirrored cluster's frame is its partner's; Y = Z × X keeps it
-    /// right-handed.
+    /// Its twin's piece across `symmetry` (S-09, SYM-TR-02): exactly what
+    /// `piece_axes` gives the cluster's mirror image, so a point brought
+    /// over from the other side is transformed in the frame its twin has
+    /// and, mirrored back, moves as the twin's mirror image. Z is the
+    /// mirrored normal (pointed again by `unvoted_z` when no normal vote
+    /// points it: that order doesn't mirror) and X the mirrored X, pointed
+    /// by `local_x_sign`; Y = Z × X keeps it right-handed.
     pub fn mirrored(self, symmetry: crate::Symmetry) -> Self {
         Self {
             center: symmetry.mirror(self.center),
             axes: self.axes.map(|a| {
                 let z = symmetry.mirror_vector(a.z_axis);
+                let z = if self.voted { z } else { unvoted_z(z) };
                 let x = local_x_sign(symmetry.mirror_vector(a.x_axis));
                 DMat3::from_cols(x, z.cross(x), z)
             }),
             line: self.line.map(|d| symmetry.mirror_vector(d)),
+            voted: self.voted,
         }
     }
 }
@@ -666,17 +675,12 @@ fn piece_axes(points: &[DVec3], up: Option<DVec3>) -> Option<DMat3> {
             .unwrap_or(2),
         None => 2,
     };
-    let mut z = axes[z_at].1;
-    let toward = match up {
-        Some(n) => z.dot(n),
-        None => [z.y, z.z, z.x]
-            .into_iter()
-            .find(|c| c.abs() > 1e-9)
-            .unwrap_or(1.),
+    let z = axes[z_at].1;
+    let z = match up {
+        Some(n) if z.dot(n) < 0. => -z,
+        Some(_) => z,
+        None => unvoted_z(z),
     };
-    if toward < 0. {
-        z = -z;
-    }
     let rest: Vec<usize> = (0..3).filter(|&k| k != z_at).collect();
     let (first, second) = (axes[rest[0]], axes[rest[1]]);
     if (first.0 - second.0).abs() <= LOCAL_TIE * most {
@@ -702,6 +706,29 @@ fn piece_axes(points: &[DVec3], up: Option<DVec3>) -> Option<DMat3> {
         return from_normal();
     }
     Some(DMat3::from_cols(x, z.cross(x), z))
+}
+
+/// A cluster's normal vote: the direction its polygons' normals add up
+/// to, or `None` when they cancel (as round a tunnel) and point nowhere.
+fn normal_vote(normals: &mut [DVec3]) -> Option<DVec3> {
+    // Sorted, so the sum doesn't depend on storage order.
+    normals.sort_by(|a, b| {
+        a.x.total_cmp(&b.x)
+            .then(a.y.total_cmp(&b.y))
+            .then(a.z.total_cmp(&b.z))
+    });
+    let sum: DVec3 = normals.iter().copied().sum();
+    (sum.is_finite() && sum.length() > normals.len() as f64 * LOCAL_CANCELLED)
+        .then(|| sum.normalize())
+}
+
+/// Local Z's sign without a normal vote: along the item's +Y; with no Y
+/// part, along +Z, then +X.
+fn unvoted_z(z: DVec3) -> DVec3 {
+    match [z.y, z.z, z.x].into_iter().find(|c| c.abs() > 1e-9) {
+        Some(c) if c < 0. => -z,
+        _ => z,
+    }
 }
 
 /// Local X's sign: along the item's +X; with no X part, along +Z, then
@@ -988,13 +1015,17 @@ pub fn edge_slide_handle_frame(
     };
     let world = base.world_matrix(item.id).ok()?;
     let mesh = &item.mesh;
-    // Half way, so the probe never merges points (ES-04) and keeps ids.
-    let probe = crate::edge_slide_geometry(mesh, &base.selection.edges, 0.5).ok()?;
+    // A quarter of the way, so the probe never merges points (ES-04) and
+    // keeps ids, and two selected loops sliding toward each other along a
+    // shared rail (SL-02) don't meet half way.
+    const PROBE: f64 = 0.25;
+    let probe = crate::edge_slide_geometry(mesh, &base.selection.edges, PROBE).ok()?;
     let pa = world.transform_point3(mesh.vertices[a as usize]);
     let pb = world.transform_point3(mesh.vertices[b as usize]);
     let qa = world.transform_point3(probe.vertices[a as usize]);
     let qb = world.transform_point3(probe.vertices[b as usize]);
-    let rail = (qa - pa) + (qb - pb);
+    // The average of the two rails, whole.
+    let rail = ((qa - pa) + (qb - pb)) * (0.5 / PROBE);
     Some(((pa + pb) / 2., rail.normalize_or_zero(), rail.length()))
 }
 

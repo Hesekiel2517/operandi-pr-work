@@ -31,6 +31,12 @@ pub struct FileIoPreferences {
     version: u8,
     pub obj_import_units: FileUnit,
     pub obj_groups_as_meshes: bool,
+    /// HS-15: OBJ imports that don't ask (scripts, the dialog suppressed)
+    /// make Static Mesh items. Off; files saved before it had no entry.
+    pub obj_static_mesh: bool,
+    /// OI-11: interactive OBJ imports skip the Import OBJ dialog and use
+    /// these preferences. Off; files saved before it had no entry.
+    pub obj_suppress_dialog: bool,
     pub obj_export_units: FileUnit,
     pub obj_save_groups: bool,
     pub obj_save_mtl: bool,
@@ -62,6 +68,8 @@ impl Default for FileIoPreferences {
             version: 1,
             obj_import_units: o.obj_import_units,
             obj_groups_as_meshes: o.obj_groups_as_meshes,
+            obj_static_mesh: o.obj_static_mesh,
+            obj_suppress_dialog: false,
             obj_export_units: o.obj_export_units,
             obj_save_groups: o.obj_save_groups,
             obj_save_mtl: o.obj_save_mtl,
@@ -86,6 +94,7 @@ impl FileIoPreferences {
         operandi_core::interchange::set_io_options(IoOptions {
             obj_import_units: self.obj_import_units,
             obj_groups_as_meshes: self.obj_groups_as_meshes,
+            obj_static_mesh: self.obj_static_mesh,
             obj_export_units: self.obj_export_units,
             obj_save_groups: self.obj_save_groups,
             obj_save_mtl: self.obj_save_mtl,
@@ -170,6 +179,70 @@ pub fn save_rgba(
     }
 }
 
+/// Preferences > File I/O > Wavefront OBJ (`f`; `d` the defaults).
+fn obj_section(
+    ui: &mut egui::Ui,
+    f: &mut FileIoPreferences,
+    d: &FileIoPreferences,
+    units: &[(FileUnit, &'static str)],
+) {
+    use crate::form::rows;
+    rows::section(ui, "Wavefront OBJ", false, |ui| {
+        rows::check_d(
+            ui,
+            "Import as Static Mesh",
+            &mut f.obj_static_mesh,
+            d.obj_static_mesh,
+            "OBJ files come in as Static Mesh items: triangles that can be placed \
+             but not edited, for very dense models. Groups then don't split",
+        );
+        rows::check_d(
+            ui,
+            "Import Groups as Separate Meshes",
+            &mut f.obj_groups_as_meshes,
+            d.obj_groups_as_meshes,
+            "Each OBJ group becomes its own mesh item",
+        );
+        rows::check_d(
+            ui,
+            "Suppress Import Options Dialog",
+            &mut f.obj_suppress_dialog,
+            d.obj_suppress_dialog,
+            "Import OBJ files without asking their options: these preferences are used",
+        );
+        rows::choice_d(
+            ui,
+            "Import Units",
+            &mut f.obj_import_units,
+            &d.obj_import_units,
+            units,
+            "The unit an OBJ file's numbers are read in",
+        );
+        rows::check_d(
+            ui,
+            "Save Meshes as Groups",
+            &mut f.obj_save_groups,
+            d.obj_save_groups,
+            "Each mesh item is written as an OBJ group",
+        );
+        rows::check_d(
+            ui,
+            "Save Material File",
+            &mut f.obj_save_mtl,
+            d.obj_save_mtl,
+            "Write a .mtl file beside the OBJ",
+        );
+        rows::choice_d(
+            ui,
+            "Export Units",
+            &mut f.obj_export_units,
+            &d.obj_export_units,
+            units,
+            "The unit an OBJ file's numbers are written in",
+        );
+    });
+}
+
 impl crate::Operandi {
     /// Preferences > File I/O.
     pub(crate) fn file_io_page(&mut self, ui: &mut egui::Ui) {
@@ -183,45 +256,7 @@ impl crate::Operandi {
                 let d = FileIoPreferences::default();
                 use crate::form::{Unit, rows};
                 let units: Vec<_> = FileUnit::ALL.iter().map(|&u| (u, u.label())).collect();
-                rows::section(ui, "Wavefront OBJ", false, |ui| {
-                    rows::check_d(
-                        ui,
-                        "Import Groups as Separate Meshes",
-                        &mut f.obj_groups_as_meshes,
-                        d.obj_groups_as_meshes,
-                        "Each OBJ group becomes its own mesh item",
-                    );
-                    rows::choice_d(
-                        ui,
-                        "Import Units",
-                        &mut f.obj_import_units,
-                        &d.obj_import_units,
-                        &units,
-                        "The unit an OBJ file's numbers are read in",
-                    );
-                    rows::check_d(
-                        ui,
-                        "Save Meshes as Groups",
-                        &mut f.obj_save_groups,
-                        d.obj_save_groups,
-                        "Each mesh item is written as an OBJ group",
-                    );
-                    rows::check_d(
-                        ui,
-                        "Save Material File",
-                        &mut f.obj_save_mtl,
-                        d.obj_save_mtl,
-                        "Write a .mtl file beside the OBJ",
-                    );
-                    rows::choice_d(
-                        ui,
-                        "Export Units",
-                        &mut f.obj_export_units,
-                        &d.obj_export_units,
-                        &units,
-                        "The unit an OBJ file's numbers are written in",
-                    );
-                });
+                obj_section(ui, f, &d, &units);
                 rows::section(ui, "STL", false, |ui| {
                     rows::choice_d(
                         ui,
@@ -343,8 +378,8 @@ impl crate::Operandi {
                 rows::note(
                     ui,
                     "STL's ASCII or binary is the choice in File > Export. Not built: \
-                     JPEG Sub-Sampling (the encoder has one setting), OBJ static meshes \
-                     and deformed geometry, glTF animation, and the EXR and image cache \
+                     JPEG Sub-Sampling (the encoder has one setting), OBJ \
+                     deformed geometry, glTF animation, and the EXR and image cache \
                      options (those features come later).",
                 );
             });

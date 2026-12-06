@@ -308,7 +308,7 @@ impl PresetRow {
                 center: (lo + hi) / 2.,
                 size: extent / 2.,
                 shape,
-                world: false,
+                ..Default::default()
             })))
         }
     }

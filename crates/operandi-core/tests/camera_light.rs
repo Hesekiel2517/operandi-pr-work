@@ -229,6 +229,7 @@ fn camera_view_navigation_is_one_undo_step() {
         item: id,
         transform: transform.clone(),
         target_distance: 14f64.sqrt(),
+        focus_distance: None,
     })
     .unwrap();
     assert_eq!(e.history.undo.len(), undo + 1);

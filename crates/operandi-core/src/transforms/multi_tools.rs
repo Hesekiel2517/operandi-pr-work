@@ -280,24 +280,38 @@ impl Editor {
         }
         base.mesh_edit_targets()
     }
-    /// Activate `tool` across several meshes: each target must be able to
-    /// start it on its own (the same checks and messages as one mesh), and
-    /// the session then works on the whole scene with one handle at the
-    /// combined centre. Starting values that come from a mesh (Edge
-    /// Weight's current weight, Extrude's starting Width, Vertex Slide's
-    /// rail) come from the first target (MAM-Q13).
+    /// Activate `tool` across several meshes: each target is checked on
+    /// its own (the same checks and messages as one mesh), and the session
+    /// then works on the whole scene with one handle at the combined
+    /// centre. A mesh that can't start the tool is named in
+    /// `skipped_meshes_note` and left as it was (Jason, 2026-12-02); only
+    /// when no mesh can start it is it refused. Starting values that come
+    /// from a mesh (Edge Weight's current weight, Extrude's starting Width,
+    /// Vertex Slide's rail) come from the first mesh that starts (MAM-Q13).
     pub(crate) fn activate_on_meshes(&mut self, tool: Tool, targets: &[u64]) -> Result<()> {
         let mut first = None;
+        let mut skipped: Vec<String> = Vec::new();
         for &id in targets {
             let mut sole = self.clone();
             sole.scene.selection = self.scene.selection.sole(id);
-            sole.handle_activate(tool)
-                .map_err(|e| format!("{}: {e}", self.scene.mesh_name(id)))?;
+            if let Err(e) = sole.handle_activate(tool) {
+                skipped.push(format!("{}: {e}", self.scene.mesh_name(id)));
+                continue;
+            }
             if first.is_none() {
                 first = sole.session.live.take();
             }
         }
-        let mut live = first.ok_or("Select a mesh")?;
+        let Some(mut live) = first else {
+            return Err(if skipped.is_empty() {
+                "Select a mesh".into()
+            } else {
+                skipped.join("; ")
+            });
+        };
+        // The preview checks each mesh again and keeps this note current;
+        // a tool that waits for a drag shows it from the start.
+        self.skipped_meshes_note = skipped_note(&skipped);
         live.base = self.scene.clone();
         live.identity_base = Some(self.identities.current.clone());
         live.identity_preview = None;
@@ -350,6 +364,11 @@ impl Editor {
                 .unwrap_or_default(),
             ..Default::default()
         };
+        // One mesh's trouble never stops the others (the tester, 2026-11-29:
+        // one shape that couldn't take the bevel cancelled it on all 16):
+        // that mesh stays as it was and the rest go ahead. Only when no mesh
+        // takes it is it refused.
+        let mut skipped: Vec<String> = Vec::new();
         let result: Result<()> = (|| {
             for &id in targets {
                 // Built on the meshes already done, so each run's scene
@@ -361,8 +380,13 @@ impl Editor {
                 if extrude {
                     live.identity_preview = caps.previews.remove(&id).flatten();
                 }
-                self.preview_one(p.clone(), apply)
-                    .map_err(|e| format!("{}: {e}", base.mesh_name(id)))?;
+                if let Err(e) = self.preview_one(p.clone(), apply) {
+                    skipped.push(format!("{}: {e}", base.mesh_name(id)));
+                    if skipped.len() == targets.len() {
+                        return Err(skipped.join("; "));
+                    }
+                    continue;
+                }
                 if extrude {
                     let faces = &self.scene.selection.faces;
                     let live = self.session.live.as_ref().ok_or("No active tool")?;
@@ -383,9 +407,18 @@ impl Editor {
         scene.validate()?;
         self.scene = scene;
         self.multi_fresh.extend(targets.iter().copied());
+        // Never a silent skip (Jason, 2026-12-02): each mesh left as it
+        // was is named on the status line, with why.
+        self.skipped_meshes_note = skipped_note(&skipped);
         if extrude {
             self.multi_extrude = Some(Box::new(caps));
         }
         Ok(())
     }
+}
+
+/// The status-line note naming the meshes a several-mesh tool left as they
+/// were, each with why; `None` when every mesh took it.
+fn skipped_note(skipped: &[String]) -> Option<String> {
+    (!skipped.is_empty()).then(|| format!("Left as they were: {}", skipped.join("; ")))
 }

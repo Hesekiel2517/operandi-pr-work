@@ -372,7 +372,10 @@ fn bd_62_pen_points_get_the_picture_uvs_under_them() {
 
 #[test]
 fn bd_62_without_a_backdrop_in_the_view_uvs_stay_world_x_and_y() {
-    let world = [(-1., -0.5), (3., -0.5), (3., 0.5), (-1., 0.5)].map(|(u, v)| DVec2::new(u, v));
+    // World X and Y, divided by the drawn line's larger extent (4 here)
+    // since the planar layout was measured (PC-13, pen-curves-2026-12-02).
+    let world =
+        [(-1., -0.5), (3., -0.5), (3., 0.5), (-1., 0.5)].map(|(u, v)| DVec2::new(u, v) / 4.);
     for (backdrop, view) in [
         // No Backdrop at all.
         (None, Some(ViewKind::Axis(Projection::Front))),

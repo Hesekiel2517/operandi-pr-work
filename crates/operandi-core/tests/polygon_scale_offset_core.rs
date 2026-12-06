@@ -268,7 +268,10 @@ fn rich() -> Editor {
     );
     a.corner_normals.insert(
         "n".into(),
-        vec![vec![None, None, Some(DVec3::Z), None], vec![None; 3]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![None, None, Some(DVec3::Z), None],
+            vec![None; 3],
+        ]),
     );
     a.typed_maps.insert(
         "vectors".into(),

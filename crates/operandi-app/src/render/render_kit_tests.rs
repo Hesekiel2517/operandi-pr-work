@@ -59,6 +59,8 @@ fn stand_in(dir: &Path) -> KitRenderer {
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
         cache_dir: dir.join("cache"),
+        env: Vec::new(),
+        live: false,
     }
 }
 

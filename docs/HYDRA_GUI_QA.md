@@ -154,12 +154,14 @@ software OpenGL:
 
 # Hydra H6 (Arnold, Mac) — checks (about 10 minutes)
 
-Needs the Arnold SDK unpacked (the guide's "Arnold" steps 1-2), then
-`scripts/build-hydra-helper.sh` and
-`ARNOLD_SDK=<sdk> scripts/build-hydra-arnold.sh` in the branch's
-checkout. Run Operandi with
-`OPERANDI_BUNDLED_KITS=$PWD/development/hydra/kit` and its own
-`OPERANDI_DEV_DATA`.
+Needs the Arnold SDK unpacked (the guide's "Arnold" step 1), the QA app
+of branch hydra-arnold-kit (`scripts/bundle-dev.sh`) with its own
+`OPERANDI_DEV_DATA`, and the Arnold kit's `.opkit`
+(`operandi-kit-arnold/dist/arnold-0.1.0-macos-aarch64.opkit`, from its
+`scripts/release.sh`). Open the `.opkit` in Operandi and choose **Install
+and Turn On**; **Preferences > Rendering > Renderer Libraries** shows
+**Arnold Folder** with the SDK's folder and "Arnold 7.5.4.2, found
+automatically".
 
 1. **Choice.** Select the Render item: **Renderer** lists **Arnold
    (Hydra)** after Storm. Pick it: **Renderer Settings** shows Arnold's
@@ -170,3 +172,33 @@ checkout. Run Operandi with
 3. **Settings.** Set AA Samples to 1, F9 again: noisier. Back to 3.
 4. **Outputs.** Add a Depth output: F9 fills it.
 5. **Live view.** The Display menu still offers only **Storm**.
+6. **Kit off.** `operandi.kit.disable id:arnold`: **Renderer** no longer
+   lists Arnold (Hydra). `operandi.kit.enable id:arnold` brings it back.
+7. **Folder.** Preferences > Rendering > Arnold Folder > **Choose...**,
+   pick your home folder: the note says it has no bin/libai.dylib and
+   Arnold leaves the Renderer choice. **Automatic** brings it back.
+8. **Filling in** (branch render-progress). F9 with Arnold at 640 × 480:
+   the Render window shows the picture coming in, getting sharper about
+   twice a second, before the final one. Cycles at 4096 × 3000: a thin
+   white outline round the tile Cycles is rendering moves across the
+   picture, and the finished picture arrives (it used to fail with
+   "Cycles finished without producing an image"); at 1920 × 1080 (one
+   tile) there is no outline.
+
+# 3Delight kit (Mac) — checks (about 5 minutes)
+
+Needs 3Delight 2.9 installed (`/Applications/3Delight`), the QA app of
+branch hydra-3delight with its own `OPERANDI_DEV_DATA`, and the kit's
+`.opkit` (`operandi-kit-3delight/dist/delight-0.1.0-macos-aarch64.opkit`).
+
+1. **Get.** Preferences > Rendering > Renderer Libraries shows **Get
+   3Delight Kit…** under Get Arnold Kit…, with a tooltip naming
+   operandi3d/operandi-kit-3delight. (Until that repository has a release,
+   open the `.opkit` instead.) After **Install and Turn On** the button
+   goes and **3Delight Folder** reads "3Delight 2.9.220, found
+   automatically".
+2. **F9.** Renderer > **3Delight (Hydra)**; a red cube with a light
+   renders red and lit (not black), close to Storm's picture.
+3. **Folder.** 3Delight Folder > **Choose...** your home folder: the note
+   says it has no lib/lib3delight.dylib and 3Delight leaves the Renderer
+   choice; **Automatic** brings it back.

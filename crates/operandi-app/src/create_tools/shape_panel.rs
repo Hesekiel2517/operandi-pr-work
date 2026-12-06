@@ -102,6 +102,93 @@ fn make_uvs(key: &str) -> tf::Field<P> {
     )
 }
 
+/// The Torus's or Capsule's shared options (spec transform-parity-2026-12-03).
+fn common(p: &P) -> crate::PrimitiveCommon {
+    match p {
+        ShapeParameters::Torus(t) => t.common,
+        ShapeParameters::Capsule(c) => c.common,
+        _ => Default::default(),
+    }
+}
+fn set_common(p: &mut P, edit: impl FnOnce(&mut crate::PrimitiveCommon)) {
+    match p {
+        ShapeParameters::Torus(t) => edit(&mut t.common),
+        ShapeParameters::Capsule(c) => edit(&mut c.common),
+        _ => {}
+    }
+}
+fn makes_uvs(p: &P) -> bool {
+    match p {
+        ShapeParameters::Torus(t) => t.make_uvs,
+        ShapeParameters::Capsule(c) => c.make_uvs,
+        _ => false,
+    }
+}
+
+/// The Torus and Capsule rows after Make UVs: Distortion Compensation and
+/// Gaps (PR-03/04, greyed while Make UVs is off, UIC-117), Flip Plane
+/// (PR-02), then Min and Max (PR-01: another view of Position and Size;
+/// typing one keeps the other where it is).
+fn round_shape_extras(f: &mut ToolForm<P>, p: &P, prefix: &str) {
+    const NEEDS_UVS: &str = "Turn Make UVs on first";
+    f.field(
+        tf::check(
+            &format!("{prefix}uv_compensation"),
+            "Distortion Compensation",
+            |p: &P| common(p).uv_compensation,
+            |p, on| set_common(p, |c| c.uv_compensation = on),
+        )
+        .tip("Give U and V the same scale, so the texture keeps the shape's real proportions")
+        .enabled_if(makes_uvs(p), NEEDS_UVS),
+    )
+    .field(
+        tf::percent(
+            &format!("{prefix}uv_gaps"),
+            "Gaps",
+            "%",
+            |p: &P| common(p).uv_gaps / 100.,
+            |p, v| {
+                let mut c = common(p);
+                c.uv_gaps = v;
+                c.validate()?;
+                set_common(p, |own| *own = c);
+                Ok(())
+            },
+        )
+        .tip("Shrinks the UV layout so it stays clear of the square's edges")
+        .enabled_if(makes_uvs(p), NEEDS_UVS),
+    )
+    .field(
+        tf::check(
+            &format!("{prefix}flip_plane"),
+            "Flip Plane",
+            |p: &P| common(p).flip_plane,
+            |p, on| set_common(p, |c| c.flip_plane = on),
+        )
+        .tip("Which side of the work plane a drawn shape grows to; typed values aren't affected"),
+    )
+    .separator();
+    for (key, label, max) in [("min", "Min", false), ("max", "Max", true)] {
+        f.fields_from(tf::vector(
+            &format!("{prefix}{key}"),
+            label,
+            Unit::Distance,
+            move |p: &P| match p {
+                ShapeParameters::Torus(t) if max => t.max(),
+                ShapeParameters::Torus(t) => t.min(),
+                ShapeParameters::Capsule(c) if max => c.max(),
+                ShapeParameters::Capsule(c) => c.min(),
+                _ => DVec3::ZERO,
+            },
+            move |p, a, v| match p {
+                ShapeParameters::Torus(t) => t.set_bound(a, max, v),
+                ShapeParameters::Capsule(c) => c.set_bound(a, max, v),
+                _ => Ok(()),
+            },
+        ));
+    }
+}
+
 fn axis() -> tf::Field<P> {
     tf::axis(
         |p: &P| match p {
@@ -142,7 +229,7 @@ fn teapot(f: &mut ToolForm<P>) {
     .field(make_uvs("tea-uvs"));
 }
 
-fn torus(f: &mut ToolForm<P>) {
+fn torus(f: &mut ToolForm<P>, p: &P) {
     f.fields_from(plain_vector(
         "tor_position",
         "Position",
@@ -214,9 +301,10 @@ fn torus(f: &mut ToolForm<P>) {
     .separator()
     .field(axis())
     .field(make_uvs("tor-uvs"));
+    round_shape_extras(f, p, "tor_");
 }
 
-fn capsule(f: &mut ToolForm<P>) {
+fn capsule(f: &mut ToolForm<P>, p: &P) {
     f.fields_from(plain_vector(
         "cap_position",
         "Position",
@@ -282,6 +370,7 @@ fn capsule(f: &mut ToolForm<P>) {
     .separator()
     .field(axis())
     .field(make_uvs("cap-uvs"));
+    round_shape_extras(f, p, "cap_");
 }
 
 fn arc(f: &mut ToolForm<P>) {
@@ -413,6 +502,26 @@ fn text(f: &mut ToolForm<P>) {
         },
         put!(Text, |t, j| t.justification = j),
     ))
+    // LO-04 Split (UIC-89 joined segments in tool properties). Operandi's
+    // letters are already separate polygons, so every choice gives the same
+    // result (provisional, LO-Q3).
+    .field(
+        tf::segments(
+            "txt-split",
+            "Split",
+            &[
+                (TextSplit::Line, "Line"),
+                (TextSplit::Word, "Word"),
+                (TextSplit::Character, "Char"),
+            ],
+            |p: &P| match p {
+                ShapeParameters::Text(t) => t.split,
+                _ => TextSplit::Line,
+            },
+            put!(Text, |t, s| t.split = s),
+        )
+        .tip("How the text is cut into pieces: by line, word or character. Letters are already separate polygons, so the shape is the same"),
+    )
     .field(axis())
     .field(tf::check(
         "txt-flip",
@@ -420,7 +529,22 @@ fn text(f: &mut ToolForm<P>) {
         get!(Text, |t| t.flip),
         put!(Text, |t, b| t.flip = b),
     ))
-    .field(make_uvs("txt-uvs"));
+    .field(make_uvs("txt-uvs"))
+    // LO-04 Output Type: filled polygons, or the letters' outlines as
+    // closed Bezier curves (one per outline; no UVs).
+    .field(
+        tf::segments(
+            "txt-output",
+            "Output Type",
+            &[(TextOutput::Polygon, "Polygon"), (TextOutput::Bezier, "Bezier")],
+            |p: &P| match p {
+                ShapeParameters::Text(t) => t.output,
+                _ => TextOutput::Polygon,
+            },
+            put!(Text, |t, o| t.output = o),
+        )
+        .tip("Polygon fills the letters; Bezier writes each letter outline as a closed Bezier curve"),
+    );
 }
 
 fn tube(f: &mut ToolForm<P>, t: &TubeParameters, current: Option<usize>) {
@@ -547,8 +671,8 @@ impl ToolFields for ShapeFields {
         let kind = p.kind();
         f.title(format!("{} · numeric construction", kind.label()));
         match p {
-            ShapeParameters::Torus(_) => torus(&mut f),
-            ShapeParameters::Capsule(_) => capsule(&mut f),
+            ShapeParameters::Torus(_) => torus(&mut f, p),
+            ShapeParameters::Capsule(_) => capsule(&mut f, p),
             ShapeParameters::Arc(_) => arc(&mut f),
             ShapeParameters::Tube(t) => tube(&mut f, t, app.point_modes.tube_current),
             ShapeParameters::Text(_) => text(&mut f),
@@ -609,7 +733,7 @@ impl ToolFields for ShapeFields {
         }
         // Spec: NPR-Q01, NPR-Q02
         f.note(match kind {
-            ShapeKind::Torus | ShapeKind::Capsule => "Set the values here; drawing and handles in the viewport, Polygon Type, Flip, Distortion Compensation and Gaps aren't available yet.",
+            ShapeKind::Torus | ShapeKind::Capsule => "Set the values here; drawing and handles in the viewport and Polygon Type aren't available yet.",
             ShapeKind::Arc => "Set the values here; Arc's viewport handles aren't available yet.",
             ShapeKind::Text => "Type the text, then Drop to keep it as polygons. Drag in the viewport to move it. Dropped text can't be edited as text again yet.",
             // MT6-06: the shape's credit, as the data asks.

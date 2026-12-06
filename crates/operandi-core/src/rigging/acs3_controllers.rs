@@ -50,6 +50,12 @@ pub enum Shape {
     /// A cylinder along the local Z (ACS3's stretch controllers): `size.x`
     /// the radius, `size.z` the height.
     Cylinder,
+    /// A flat rectangle in the local XY plane (ACS3's target controllers),
+    /// `size.x` by `size.y` across.
+    Plane,
+    /// A pyramid pointing along the local Z (ACS3's EyesController),
+    /// `size.x` the half base, `size.z` the height.
+    Pyramid,
 }
 
 /// How one controller is drawn: shape, size and offset in the
@@ -321,6 +327,12 @@ pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
     if crate::rigging::acs3_panels::is_role(role) {
         return crate::rigging::acs3_panels::look(role);
     }
+    if crate::rigging::acs3_aim::is_role(role) {
+        return crate::rigging::acs3_aim::look(role);
+    }
+    if crate::rigging::acs3_base::is_role(role) {
+        return Some(crate::rigging::acs3_base::look());
+    }
     plan(rig)
         .into_iter()
         .find(|p| p.role == role)
@@ -334,6 +346,9 @@ pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
 /// are deleted. Run at the end of Build Skeleton, in Setup.
 pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let rig = scene.character_rig(root).ok_or("No such rig")?.clone();
+    // Space switchers back on Default before anything is placed (step 6).
+    crate::rigging::acs3_spaces::reset(scene, root)?;
+    let before: Vec<String> = rig.controllers.iter().map(|p| p.role.clone()).collect();
     let plan = plan(&rig);
     let group = match rig.controllers_group.filter(|g| scene.item(*g).is_some()) {
         Some(g) => g,
@@ -445,17 +460,23 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers = made;
     c.controllers_group = Some(group);
+    crate::rigging::acs3_base::build(scene, root)?;
     crate::acs3_spline_spine::build(scene, root)?;
     crate::acs3_ik::build(scene, root)?;
     crate::rigging::acs3_stretch::build(scene, root)?;
-    crate::rigging::acs3_panels::build(scene, root)
+    crate::rigging::acs3_panels::build(scene, root)?;
+    crate::rigging::acs3_aim::build(scene, root)?;
+    crate::rigging::acs3_spaces::build(scene, root, &before)
 }
 
-/// Controllers another module makes and keeps (IK, stretch, panels).
-fn built_elsewhere(role: &str) -> bool {
+/// Controllers another module makes and keeps (IK, stretch, panels,
+/// aim targets, the Base): they drive no joint of their own role.
+pub fn built_elsewhere(role: &str) -> bool {
     crate::acs3_ik::is_ik_role(role)
         || crate::rigging::acs3_stretch::is_role(role)
         || crate::rigging::acs3_panels::is_role(role)
+        || crate::rigging::acs3_aim::is_role(role)
+        || crate::rigging::acs3_base::is_role(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).
@@ -568,6 +589,18 @@ pub fn lines(world: DMat4, look: Look, size: f64) -> Vec<[DVec3; 2]> {
                 let r = side * s.x;
                 out.push([p(r - h), p(r + h)]);
             }
+            out
+        }
+        Shape::Plane => {
+            let (x, y) = (DVec3::X * (s.x / 2.), DVec3::Y * (s.y / 2.));
+            let c = [x + y, -x + y, -x - y, x - y];
+            (0..4).map(|i| [p(c[i]), p(c[(i + 1) % 4])]).collect()
+        }
+        Shape::Pyramid => {
+            let (x, y, tip) = (DVec3::X * s.x, DVec3::Y * s.x, DVec3::Z * s.z);
+            let c = [x + y, -x + y, -x - y, x - y];
+            let mut out: Vec<[DVec3; 2]> = (0..4).map(|i| [p(c[i]), p(c[(i + 1) % 4])]).collect();
+            out.extend(c.iter().map(|&v| [p(v), p(tip)]));
             out
         }
         Shape::Box => {

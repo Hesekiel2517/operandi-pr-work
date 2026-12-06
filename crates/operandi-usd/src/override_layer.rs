@@ -803,7 +803,7 @@ impl Writer<'_> {
         taken: &mut BTreeSet<String>,
     ) -> Option<String> {
         let referenced = item.reference.as_ref().map(|r| r.file.clone());
-        if lens(item) || !(item.is_mesh() || item.is_group_locator() || referenced.is_some()) {
+        if lens(item) || !(item.is_mesh() || item.is_transform_locator() || referenced.is_some()) {
             self.report.not_written.push(format!(
                 "{}: new items of this kind aren't written to an override layer yet",
                 item.name

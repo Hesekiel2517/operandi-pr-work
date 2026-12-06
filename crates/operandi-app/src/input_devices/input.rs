@@ -285,11 +285,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Shaded View", "Numpad4"),
     ("Wireframe View", "Numpad7"),
     // VP-30..34: the active meshes' Wireframe Overlay in the view under the
-    // pointer. Unbound for now: / and Shift+/ are Turn and Turn Upright
-    // (VP-Q01).
-    ("Wireframe Overlay None", ""),
-    ("Wireframe Overlay Uniform", ""),
-    ("Wireframe Overlay Colored", ""),
+    // pointer, on the keypad's / (FK-4, forum report 2026-12-02); the main
+    // row's / and Shift+/ stay Turn and Turn Upright (VP-Q01).
+    ("Wireframe Overlay None", "NumpadDivide"),
+    ("Wireframe Overlay Uniform", "Shift+NumpadDivide"),
+    ("Wireframe Overlay Colored", "Cmd+NumpadDivide"),
     // XR-2: the view's Transparency Mode, active then inactive meshes, and
     // the Normal/X-Ray toggle. Unbound (XR-Q1).
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[0], ""),
@@ -341,11 +341,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Vertex Map Smooth", ""),
     ("Vertex Map Scale Down", ""),
     ("Vertex Map Erase", ""),
-    ("Vertex Map Set Value", ""),
+    // KD-01 (key defaults 2026-12-02): the reference's Set Weight tool key,
+    // component modes only (Items mode keeps Shift+W = Key Position).
+    ("Vertex Map Set Value", "Shift+W"),
     ("Polygon Pen", ""),
     // KEY-01/02: plain B is Polygon Bevel in Polygon mode (Shift+B stays
     // in the reference's key map but isn't needed here).
     ("Bevel", "B"),
+    // KD-01: Shift+B opens the polygon Bevel in any selection mode.
+    ("Polygon Bevel", "Shift+B"),
     // Twist Bevel: no default chord (spec gives none); bind it in
     // Preferences > Input.
     ("Twist Bevel", ""),
@@ -410,6 +414,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Transform", "Y"),
     ("Flex", "Shift+Y"),
     ("Flare", ""),
+    // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (Bend).
+    ("Soft Drag", "Ctrl+T"),
     ("Bend", "Ctrl+E"),
     ("Move", "W"),
     // TWK-01 / KEY-O-KEY-P06: plain T is Tweak (Element Move).
@@ -449,10 +455,20 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Bezier Curve", ""),
     ("Sketch", ""),
     ("Draw Patch", ""),
+    // KD-01: Curve tab's Make Closed/Open Curve, component modes only
+    // ("Ctrl" is the real Control key on macOS; Items-mode Ctrl+P is the
+    // reference's Parent, not built yet).
+    ("Make Closed Curve", "Ctrl+P"),
+    ("Make Open Curve", "Shift+O"),
     ("Redo", "Shift+Cmd+Z"),
     ("Preferences", "Cmd+,"),
     // MN-05.3 / SC-083: Ctrl+D (Cmd+D on a Mac) while a tool is active.
     ("Reset Tool Attributes", "Cmd+D"),
+    // KD-03: in Items mode with no tool on, the same chord duplicates the
+    // selected items with their children; Ctrl+Alt+D (the real Control
+    // key: Cmd+Option+D is the Dock's) copies the items alone.
+    ("Items: Duplicate Hierarchy", "Cmd+D"),
+    ("Items: Duplicate", "Ctrl+Alt+D"),
     ("Flip", "F"),
     // SDV-01/02 (subdivision-2026-11-03).
     ("Toggle Subdivision", "Tab"),
@@ -477,6 +493,18 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // N11 (Jason, 2026-11-16, provisional): Ctrl+G groups the selected
     // items under a new Group Locator.
     ("Parent to Group Locator", "Ctrl+G"),
+    // KD-03 (key defaults 2026-12-02), Items mode with no tool on: P and
+    // Shift+P parent and unparent keeping world position, Ctrl+P and
+    // Ctrl+Shift+P without ("Ctrl" is the real Control key on macOS, like
+    // the component modes' Ctrl+P Make Closed Curve). L adds a locator, Z
+    // selects the selected items' channels, Shift+Z the animated items.
+    ("Parent in Place", "P"),
+    ("Unparent in Place", "Shift+P"),
+    ("Parent", "Ctrl+P"),
+    ("Unparent", "Ctrl+Shift+P"),
+    ("Add Locator", "L"),
+    ("Select Item Channels", "Z"),
+    ("Select Animated Items", "Shift+Z"),
     // SN-01/SN-04 (snapping-2026-11-05).
     ("Snapping Toggle", "X"),
     ("Snapping Options", "F11"),
@@ -501,6 +529,19 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::image_viewer_ui::FIT, "Cmd+A"),
     (crate::image_viewer_ui::SAVE, "Cmd+S"),
     ("Frame Selection", "Shift+A"),
+    // KD-03: F frames the selected items in Items mode (F is Flip in
+    // Polygon mode).
+    ("Items: Frame Selection", "F"),
+    // KD-04: handle size (step provisional, KD-Q2), the main row's 0 for
+    // the handle style and Ctrl+0 to hide or show them, in every mode.
+    ("Smaller Handles", "Minus"),
+    ("Larger Handles", "Equals"),
+    ("Toggle Handle Style", "0"),
+    ("Toggle Handles", "Ctrl+0"),
+    // KD-05: repeat the last command; Ctrl+R skips interface and
+    // selection commands.
+    ("Repeat Last Command", "Alt+R"),
+    ("Repeat Last Edit", "Ctrl+R"),
     // NAV-10..18 (nav-lock-hide-2026-11-07). Re-centre is unbound: G stays
     // Edge Slice (Jason, 2026-11-07).
     ("Zoom In", "Period"),
@@ -597,8 +638,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Topology tab Contour (missing-tools-g4): no shortcut given.
     ("Contour", ""),
     // Duplicate tab: the spec gives no shortcuts (assign in the Input Map).
-    ("Mirror", ""),
-    ("Radial Sweep", ""),
+    // KD-01 (key defaults 2026-12-02).
+    ("Mirror", "Shift+V"),
+    ("Radial Sweep", "Shift+L"),
     ("Clone", ""),
     ("Array", ""),
     ("Radial Array", ""),
@@ -628,6 +670,13 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Action Center Automatic", "Alt+A"),
     ("Action Center Origin", "Alt+W"),
     ("Action Center Selection", "Alt+S"),
+    // KD-02 (key defaults 2026-12-02): the other six reference keys.
+    ("Action Center Selection Center Auto Axis", "Alt+D"),
+    ("Action Center Pivot", "Alt+E"),
+    ("Action Center Screen", "Alt+F"),
+    ("Action Center Pivot Center Parent Axis", "Alt+G"),
+    ("Action Center Local", "Alt+X"),
+    ("Action Center Element", "Alt+Z"),
     (crate::pie_menu::MODELING_LINE, ""),
     // Jason, 2026-11-27: its own key; Alt+Space stays for UIC-63.
     (crate::pie_menu::PANELS_LINE, "Ctrl+3"),
@@ -744,9 +793,63 @@ const M3_VERTEX_ACTIONS: &[&str] = &[
     "Vertex Collapse",
     "Vertex Remove",
 ];
+/// The input map saved at `path`: a version 2 diff (keymap_file.rs) on
+/// today's factory keys, or a version 1 whole map brought up to date by
+/// the migrations below. A missing or damaged file is the factory map.
+#[cfg(test)]
 pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
-    let mut stored: std::collections::BTreeMap<String, String> = std::fs::read(path)
-        .ok()
+    load_keys(path).actions
+}
+
+/// Same chord, including the keypad/main-row distinction.
+pub fn same_chord(a: &str, b: &str) -> bool {
+    match (chord(a), chord(b)) {
+        (Some(x), Some(y)) => {
+            use crate::input_devices::custom_modifiers::named;
+            format!("{x:?}") == format!("{y:?}")
+                && a.contains("Numpad") == b.contains("Numpad")
+                && named(a) == named(b)
+        }
+        _ => false,
+    }
+}
+
+/// Every key saved at `path`: the rows' chords (as `load_bindings`) and
+/// the extra keys. A version 1 file had no extra keys: the factory's.
+/// A version 2 file is a diff on the factory keys plus the key maps in
+/// the Key Maps folder beside it (G9, key_map_files.rs).
+pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
+    use crate::input_devices::{key_map_files, keymap_file};
+    let Some(bytes) = std::fs::read(path).ok() else {
+        // No map of the user's own yet: the factory and Key Maps folder.
+        return key_map_files::base_beside(path);
+    };
+    if let Some(file) = keymap_file::read(&bytes) {
+        return keymap_file::apply_onto(key_map_files::base_beside(path), &file);
+    }
+    let bytes = Some(bytes);
+    keymap_file::Keys {
+        actions: migrate_version_1(bytes),
+        extras: crate::input_devices::keymap::default_extra_keys(),
+        modifiers: vec![],
+    }
+}
+
+/// `keys` as the bytes of the input map file at `path`: only what differs
+/// from the factory keys and the Key Maps folder beside it
+/// (keymap_file.rs, key_map_files.rs). Other areas save maps through this.
+pub fn keymap_json(
+    path: &std::path::Path,
+    keys: &crate::input_devices::keymap_file::Keys,
+) -> Result<Vec<u8>, String> {
+    use crate::input_devices::{key_map_files, keymap_file};
+    keymap_file::to_json_from(&key_map_files::base_beside(path), keys)
+}
+
+/// A version 1 file's whole map (`bytes`, if any), with the keys added
+/// since it was saved.
+fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<String, String> {
+    let mut stored: std::collections::BTreeMap<String, String> = bytes
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     // Pies became forms (UIC-311): a map saved before then names the
@@ -785,42 +888,23 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
             }
         }
     }
-    if !stored.contains_key("Set Material")
-        && stored
-            .values()
-            .any(|binding| matches_chord(binding, eframe::egui::Key::M, Modifiers::NONE))
-    {
-        bindings.insert("Set Material".into(), String::new());
-    }
-    if !stored.contains_key("Split")
-        && stored
-            .values()
-            .any(|binding| matches_chord(binding, eframe::egui::Key::L, Modifiers::CTRL))
-    {
-        bindings.insert("Split".into(), String::new());
-    }
-    if !stored.contains_key("Spin Quad")
-        && stored
-            .values()
-            .any(|binding| matches_chord(binding, eframe::egui::Key::V, Modifiers::ALT))
-    {
-        bindings.insert("Spin Quad".into(), String::new());
-    }
-    // Tweak gained plain T later: a saved map that already uses T for
-    // another action keeps it, and Tweak starts unassigned there.
-    if !stored.contains_key("Element Move")
-        && stored
-            .values()
-            .any(|binding| matches_chord(binding, eframe::egui::Key::T, Modifiers::NONE))
-    {
-        bindings.insert("Element Move".into(), String::new());
-    }
-    if !stored.contains_key("Make")
-        && stored
-            .values()
-            .any(|binding| matches_chord(binding, eframe::egui::Key::P, Modifiers::NONE))
-    {
-        bindings.insert("Make".into(), String::new());
+    // Set Material, Split, Spin Quad, Tweak (Element Move) and Make gained
+    // their keys later: a saved map that already uses the key for another
+    // action keeps it, and the newcomer starts unassigned there.
+    for (action, key, mods) in [
+        ("Set Material", eframe::egui::Key::M, Modifiers::NONE),
+        ("Split", eframe::egui::Key::L, Modifiers::CTRL),
+        ("Spin Quad", eframe::egui::Key::V, Modifiers::ALT),
+        ("Element Move", eframe::egui::Key::T, Modifiers::NONE),
+        ("Make", eframe::egui::Key::P, Modifiers::NONE),
+    ] {
+        if !stored.contains_key(action)
+            && stored
+                .values()
+                .any(|binding| matches_chord(binding, key, mods))
+        {
+            bindings.insert(action.into(), String::new());
+        }
     }
     if !stored.contains_key("Polygon Collapse")
         && stored.iter().any(|(action, binding)| {
@@ -929,6 +1013,7 @@ pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<Strin
     {
         stored.remove("Edge Chamfer");
     }
+    crate::input_devices::parity_keys::migrate(&mut stored, &mut bindings);
     bindings.extend(stored);
     bindings
 }
@@ -971,6 +1056,8 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
             let key = if let Some(suffix) = part.strip_prefix("Numpad") {
                 if suffix == "Decimal" {
                     eframe::egui::Key::Period
+                } else if suffix == "Divide" {
+                    eframe::egui::Key::Slash
                 } else if suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() {
                     eframe::egui::Key::from_name(suffix)?
                 } else {
@@ -993,10 +1080,33 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                 mods.mac_cmd = true;
                 mods.command = true;
             }
+            // A custom modifier key (G13); `matches_chord` checks it's held.
+            _ if crate::input_devices::custom_modifiers::is_key_name(part) => {}
             _ => return None,
         }
     }
     None
+}
+/// `NumberKey::digit` for the keypad's / and the main row's (FK-4): like
+/// the digits and the decimal point, the native layer says which it was.
+pub const SLASH_DIGIT: u8 = 11;
+/// The keys that come in a main-row and a keypad twin, as the native
+/// layer numbers them: digits 0-9, 10 the decimal point, `SLASH_DIGIT`.
+/// Shift+/ arrives as "?".
+pub fn physical_digit(key: eframe::egui::Key) -> Option<u8> {
+    use eframe::egui::Key;
+    match key {
+        Key::Period => Some(10),
+        Key::Slash | Key::Questionmark => Some(SLASH_DIGIT),
+        k => k.name().parse::<u8>().ok().filter(|&d| d <= 9),
+    }
+}
+/// Whether `digit`'s key came from the keypad, from the native layer's
+/// report (`reported`). A / it didn't report counts as the main row's, so
+/// Turn keeps working where nothing reports (a keyboard without a keypad,
+/// synthetic events); an unreported digit stays unknown.
+pub fn key_location(digit: Option<u8>, reported: Option<bool>) -> Option<bool> {
+    reported.or_else(|| (digit == Some(SLASH_DIGIT)).then_some(false))
 }
 /// The key a shifted symbol is typed on (US layout). With Shift held the
 /// window reports the symbol it types, so Shift+] arrives as "}" and
@@ -1029,7 +1139,7 @@ pub fn matches_chord(text: &str, key: eframe::egui::Key, mods: Modifiers) -> boo
             && expected.shift == mods.shift
             && expected.ctrl == mods.ctrl
             && expected.mac_cmd == mods.mac_cmd
-    })
+    }) && crate::input_devices::custom_modifiers::agree(text, key)
 }
 /// The macOS app menu's Preferences… key equivalent (#67), from the input
 /// map's Preferences binding: "," (shown as ⌘, and handled by the menu)
@@ -1046,9 +1156,30 @@ pub fn preferences_key_equivalent(binding: Option<&str>) -> &'static str {
     if cmd_comma { "," } else { "" }
 }
 /// Actions that keep a live Move, Rotate, Scale or Transform tool and
-/// re-target it instead of needing Drop first (UIC-306).
+/// re-target it instead of needing Drop first (UIC-306): every selection
+/// operation (`Command::Selection`; UIC-307, Jason 2026-11-21). Select Symmetrical
+/// isn't one and still waits for Drop.
 pub fn keeps_transform(action: &str) -> bool {
-    matches!(action, "Grow" | "Shrink")
+    matches!(
+        action,
+        "Grow"
+            | "Shrink"
+            | "Loop"
+            | "Ring"
+            | "Select All"
+            | "Invert"
+            | "Connected"
+            | "Invert Connected"
+            | "Convert to Vertices"
+            | "Convert to Edges"
+            | "Convert to Polygons"
+            | "Boundary"
+            | "Select More"
+            | "Select Less"
+            | "Select Between"
+            | "Next Loop"
+            | "Previous Loop"
+    )
 }
 
 pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
@@ -1070,11 +1201,14 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Between"
         | "Next Loop"
         | "Previous Loop"
-        | "Select Symmetrical" => mode != operandi_core::Mode::Item && !live,
+        // UIC-307: with a tool on too (the maintainer, 2026-12-05). The
+        // command settles the tool's work and starts it again, as the
+        // menus and buttons for these do.
+        | "Select Symmetrical" => mode != operandi_core::Mode::Item,
         "Symmetrize Positive"
         | "Symmetrize Negative"
         | "Symmetrize Polygons Positive"
-        | "Symmetrize Polygons Negative" => !live,
+        | "Symmetrize Polygons Negative" => true,
         "Flip" => mode == operandi_core::Mode::Polygon && !live,
         // Like Flip: Polygon mode, nothing live (Item mode runs from the
         // command line on the whole mesh).
@@ -1093,8 +1227,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Detriangulate" => !live,
         "Boolean" | "Solid Drill" | "Axis Drill" => !live,
         "Remesh" | "Automatic Retopology" => !live,
-        // UIC-307: N works with a tool on; the editor settles the tool and
-        // starts it again on the new mesh (tool_yield.rs).
+        // UIC-307: N works with a tool on. New Mesh drops the tool first,
+        // as Q does (`new_mesh_here`, the tester 2026-11-27).
         "New Mesh" => true,
         // Polygon context only; an active tool is refused by the shared
         // operation with feedback rather than silently ignored here.
@@ -1148,6 +1282,27 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
             operandi_core::Mode::Edge | operandi_core::Mode::Vertex
         ),
         "Drop" | "Drop Cube" => live,
+        // KD-01: component-mode keys (Items mode has its own Shift+W and
+        // Ctrl+P meanings); the commands refuse a live tool with feedback.
+        "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
+            mode != operandi_core::Mode::Item
+        }
+        // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on
+        // it duplicates instead (MN-05.3: with no tool the reset is a no-op).
+        "Reset Tool Attributes" => live || mode != operandi_core::Mode::Item,
+        "Items: Duplicate Hierarchy" | "Items: Duplicate" => {
+            mode == operandi_core::Mode::Item && !live
+        }
+        "Items: Frame Selection" => mode == operandi_core::Mode::Item,
+        // KD-03: Items-mode keys; P is Make in Edge and Vertex mode, L
+        // Loop and Z Extend in component modes.
+        "Parent"
+        | "Parent in Place"
+        | "Unparent"
+        | "Unparent in Place"
+        | "Add Locator"
+        | "Select Item Channels"
+        | "Select Animated Items" => mode == operandi_core::Mode::Item && !live,
         // TK-65 / UIC-201: the animation keys are Items-mode keys.
         a if crate::anim_keys::is_animation_action(a) => crate::anim_keys::available(a, mode, live),
         "Drop Selection" => !live,
@@ -1214,27 +1369,37 @@ pub fn unavailable_reason(action: &str, mode: operandi_core::Mode, live: bool) -
     })
 }
 
-/// Whether two actions can both be available in some selection mode and tool
-/// state. Actions that never overlap (for example Edge Extrude and polygon
-/// Extrude) may share a chord, as context shortcuts do.
+/// Whether some key press could reach keys for both actions: their
+/// default scopes overlap (a selection mode, tool state and panel in
+/// both). A saved map's key is kept from a newcomer that would shadow it
+/// there (`load_bindings`, `parity_keys`).
 pub fn contexts_overlap(a: &str, b: &str) -> bool {
-    use operandi_core::Mode;
-    // Render window keys never apply in the main window, and back.
-    let viewer = crate::image_viewer_ui::is_viewer_action;
-    if viewer(a) != viewer(b) {
-        return false;
-    }
-    [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item]
-        .into_iter()
-        .any(|mode| {
-            [false, true]
-                .into_iter()
-                .any(|live| available(a, mode, live) && available(b, mode, live))
-        })
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).overlaps(&Scope::of_action(b))
 }
 
-/// Input-map validity: every chord parses, and actions sharing a chord never
-/// overlap in context.
+/// Whether keys for two actions clash: they overlap and neither is more
+/// specific (a more specific key simply wins where both apply, IM-22).
+/// Actions that never clash (Edge Extrude and polygon Extrude, a view key
+/// and a global one) may share a chord.
+pub fn keys_clash(a: &str, b: &str) -> bool {
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).clashes(&Scope::of_action(b))
+}
+
+/// Whether every chord parses and none takes a File-menu key: what Save
+/// Input Map needs. Clashing keys are allowed (Jason 2026-12-04, "warn
+/// and keep both", IM-35); the Input Map warns about them.
+pub fn chords_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
+    bindings
+        .iter()
+        .filter(|(_, b)| !b.is_empty())
+        .all(|(action, binding)| chord(binding).is_some() && !reserved_file_chord(action, binding))
+}
+
+/// No clashes at all: every chord parses, and actions sharing a chord
+/// never clash ([`keys_clash`]). The factory map always is.
+#[cfg(test)]
 pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
     let mut by_chord: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
     for (action, binding) in bindings.iter().filter(|(_, b)| !b.is_empty()) {
@@ -1253,7 +1418,7 @@ pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> 
         actions
             .iter()
             .enumerate()
-            .all(|(i, a)| actions[i + 1..].iter().all(|b| !contexts_overlap(a, b)))
+            .all(|(i, a)| actions[i + 1..].iter().all(|b| !keys_clash(a, b)))
     })
 }
 
@@ -1266,8 +1431,11 @@ impl GestureKind {
             axis, maximum, params, jump,
         ))
     }
-    pub fn segments(params: operandi_core::Parameters, plane: u8) -> Self {
-        Self::Primitive(crate::primitive_input::Gesture::Segments(params, plane))
+    pub fn segments(
+        params: operandi_core::Parameters,
+        mode: crate::primitive_input::SegmentsDrag,
+    ) -> Self {
+        Self::Primitive(crate::primitive_input::Gesture::Segments(params, mode))
     }
 }
 #[cfg(test)]
@@ -1380,7 +1548,7 @@ mod platform_tests {
         for (i, (a, x)) in parsed.iter().enumerate() {
             for (b, y) in &parsed[i + 1..] {
                 assert!(
-                    format!("{x:?}") != format!("{y:?}") || !contexts_overlap(a, b),
+                    format!("{x:?}") != format!("{y:?}") || !keys_clash(a, b),
                     "{a} and {b} share a chord off macOS"
                 );
             }
@@ -1414,7 +1582,7 @@ mod unavailable_reason_tests {
             "Switch to Polygons mode first"
         );
         assert_eq!(
-            why("Grow", Mode::Polygon, true),
+            why("Detriangulate", Mode::Polygon, true),
             crate::unavailable::TOOL_ACTIVE
         );
         assert_eq!(

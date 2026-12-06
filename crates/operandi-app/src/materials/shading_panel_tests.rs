@@ -670,3 +670,70 @@ fn renaming_a_material_group_renames_the_material() {
         "renamed mat"
     );
 }
+
+/// #279: a light under the Shader Tree's Lights section selects that light
+/// on a click (Shift extends, Ctrl toggles), as an Environment row does,
+/// and its row shows selected while the light is.
+#[test]
+fn a_click_on_a_light_row_selects_the_light() {
+    use crate::materials::shading_panel::ShaderKey;
+    use crate::tree_list::{ClickHow, Selected};
+    let mut a = box_app();
+    a.execute("item.create light.directional");
+    a.execute("item.create light.directional");
+    let lights: Vec<u64> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.light.is_some())
+        .map(|i| i.id)
+        .collect();
+    assert!(lights.len() >= 2, "{lights:?}");
+    a.shading.open_sections.insert("Lights");
+    let row = |a: &Operandi, id: u64| {
+        a.shading_tree_rows()
+            .into_iter()
+            .find(|r| r.key == ShaderKey::Light(id))
+            .unwrap_or_else(|| panic!("no row for light {id}"))
+    };
+    a.run(Command::SelectItem(None));
+    assert_eq!(row(&a, lights[0]).selected, Selected::No);
+    a.click_light_row(lights[0], ClickHow::Only);
+    assert_eq!(a.editor.scene.selected_items(), vec![lights[0]]);
+    assert_eq!(row(&a, lights[0]).selected, Selected::Primary);
+    a.click_light_row(lights[1], ClickHow::Toggle);
+    assert_eq!(a.editor.scene.selected_items().len(), 2);
+    assert_eq!(row(&a, lights[1]).selected, Selected::Yes);
+    // A plain click selects that light alone.
+    a.click_light_row(lights[1], ClickHow::Only);
+    assert_eq!(a.editor.scene.selected_items(), vec![lights[1]]);
+}
+
+/// #279: with the Shader Tree in front, a light clicked in its Lights
+/// section shows the light's own Properties tabs, as the Items list does;
+/// a layer clicked after it takes Properties back.
+#[test]
+fn a_light_clicked_in_the_shader_tree_shows_its_properties() {
+    use crate::item_common_ui::DISPLAY_TAB;
+    use crate::tree_list::ClickHow;
+    let mut a = box_app();
+    a.execute("item.create light.directional");
+    let light = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .find(|i| i.light.is_some())
+        .unwrap()
+        .id;
+    a.upper_frame.show_page(1);
+    assert!(a.shading_tab());
+    a.click_light_row(light, ClickHow::Only);
+    assert!(a.shading_light_selected());
+    let tabs = a.property_tabs();
+    assert!(tabs.contains(&DISPLAY_TAB), "{tabs:?}");
+    a.shading.selected = vec![1];
+    assert!(!a.shading_light_selected());
+    assert_eq!(a.property_tabs(), vec!["Render Output"]);
+}

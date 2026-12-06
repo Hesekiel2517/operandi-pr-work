@@ -78,6 +78,11 @@ rayon), to write OpenEXR multilayer files with Cryptomatte metadata.
 operandi-cycles now uses serde_json (workspace version) to read Cycles'
 Cryptomatte manifests. No new crate.
 
+The Windows allocator (2026-12-05, branch windows-allocator) makes
+operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
+MIT; Microsoft's mimalloc, built from the source the crate carries), on
+Windows only, default features off.
+
 Heavy meshes on every core (2026-11-24, branch heavy-mesh-speed) make
 operandi-core and operandi-app depend directly on rayon 1.12.0 (MIT OR
 Apache-2.0), already in the tree through the vendored craft-psd, with its
@@ -298,6 +303,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | libc | 0.2.191 | MIT OR Apache-2.0 | [source](https://github.com/rust-lang/libc) |
 | libloading | 0.8.9 | ISC | [source](https://github.com/nagisa/rust_libloading/) |
 | libm | 0.2.16 | MIT | [source](https://github.com/rust-lang/compiler-builtins) |
+| libmimalloc-sys | 0.1.49 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | libredox | 0.1.25 | MIT | [source](https://gitlab.redox-os.org/redox-os/libredox.git) |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
@@ -310,6 +316,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | [source](https://github.com/RazrFalcon/memmap2-rs) |
 | memoffset | 0.9.1 | MIT | [source](https://github.com/Gilnaa/memoffset) |
 | metal | 0.32.0 | MIT OR Apache-2.0 | [source](https://github.com/gfx-rs/metal-rs) |
+| mimalloc | 0.1.52 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | [source](https://github.com/awxkee/moxcms.git) |
@@ -819,6 +826,28 @@ none of it. Its licence, contributor list and the licences of the parts
 inside it (MikkTSpace, sky model, OSL shader code) are in
 `docs/licenses/cycles/`.
 
+**GPU kernels on Linux and Windows** (2026-12-01): when the build machine
+has the compilers, `scripts/build-cycles.sh` compiles Cycles' own
+(Apache-2.0) kernel sources for NVIDIA cards with nvcc from NVIDIA's CUDA
+Toolkit, and for AMD cards with hipcc from AMD's ROCm / HIP SDK (MIT and
+Apache-2.0 LLVM), and ships the results in `share/cycles/lib`. Only that
+compiled output ships; no CUDA or ROCm file is copied in. NVIDIA's CUDA
+licence lets programs distribute what nvcc compiles. At run time Cycles
+loads the graphics driver's own libraries (`libcuda` / `nvcuda.dll`,
+`libamdhip64` / `amdhip64.dll`) from the user's system, the way Blender
+does, as GPL v3's system library rule allows.
+
+**OptiX** (NVIDIA's ray tracing API, same date): the CUDA build also
+compiles Cycles' OptiX kernels against NVIDIA's OptiX 8.0 headers
+(<https://github.com/NVIDIA/optix-dev>, downloaded at build time, never
+committed or shipped as files). Those headers come under NVIDIA's "Software
+Developer Kits, Samples and Tools License Agreement", which lets their
+compiled form ship inside a product but also says they mustn't be used in a
+way that makes them subject to an open source licence. Blender ships OptiX
+the same way; the maintainer chose to follow it (2026-12-01).
+`OPERANDI_CYCLES_OPTIX=0` builds without it. The OptiX runtime itself is
+part of NVIDIA's driver on the user's machine.
+
 The viewport's drawing of node graph layers (MaterialX stage 5,
 2026-11-20) rewrites some of Cycles' kernel sums in Operandi's own
 source, in every build: `operandi-core/src/materials/cycles_noise.rs` (hashes,
@@ -962,16 +991,18 @@ OpenUSD's plugin descriptions for Storm and its image readers and writers
 library (`materialx/libraries/`, Apache-2.0, text in
 `docs/licenses/native/materialx-1.39.4/`).
 
-## Arnold's Hydra plug-in (optional, never shipped; 2026-12-01)
+## Arnold (its own kit, never shipped with Operandi; 2026-12-01)
 
-`scripts/build-hydra-arnold.sh` downloads and builds Autodesk's
+Arnold support is a separate kit, **operandi-kit-arnold** (its own
+repository, Apache-2.0), not part of Operandi. That kit builds Autodesk's
 **arnold-usd** (github.com/Autodesk/arnold-usd, tag Arnold-7.5.4.0,
-**Apache-2.0**) on the user's own machine: only its Hydra render delegate
-(`hdArnold`) and shader registry (`nodeRegistryArnold`), into the Hydra
-kit's `usd-plugins/` under `development/` (git-ignored), with its licence
-beside them. It links the user's own **Arnold SDK** (closed source,
-Autodesk's licence; each user downloads it from Autodesk). Neither is in
-Operandi's repository, releases or test builds.
+**Apache-2.0**): only its Hydra render delegate (`hdArnold`) and shader
+registry (`nodeRegistryArnold`), with its licence beside them. The user
+installs **Arnold** itself (closed source, Autodesk's licence) from
+Autodesk; the Hydra kit's helper loads it from the folder in Preferences
+> Rendering. Neither arnold-usd nor Arnold is in Operandi's repository,
+releases or test builds; `scripts/bundle-dev.sh` copies nothing of
+Arnold's.
 
 ## Booleans (2026-11-11, `operandi-core/src/slicing/boolean.rs`)
 

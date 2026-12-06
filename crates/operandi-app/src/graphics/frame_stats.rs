@@ -252,7 +252,7 @@ impl Operandi {
             "frames": bench.samples.len(),
             "polygons": polygons,
             "subdivided_items": self.editor.scene.items.iter()
-                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::has_smooth(&i.mesh)).count(),
+                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::slot_has_smooth(&i.mesh)).count(),
             "viewport": [self.viewport_rect.width(), self.viewport_rect.height()],
             "interval": stats(&mut intervals),
             "work": stats(&mut work),
@@ -298,7 +298,7 @@ impl Operandi {
             .unwrap_or(360);
         let output = parts.next().map(PathBuf::from);
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_orbit_bench(frames, output, true);
     }
@@ -361,7 +361,7 @@ impl Operandi {
         let output = parts.next().filter(|p| !p.is_empty()).map(PathBuf::from);
         let anywhere = parts.next() == Some("anywhere");
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_drag_bench(frames, anywhere, output, true);
     }
@@ -591,6 +591,9 @@ mod tests {
             (titles, root.repaint_delay)
         };
         assert_eq!(frame(&mut a).0, 1, "the first frame sets the title");
+        // The build shows in the title on every platform.
+        let named = crate::bug_report::titled(a.environment.title());
+        assert!(a.window_title.starts_with(&named), "{}", a.window_title);
         // Let egui's own first-frame repaints settle.
         frame(&mut a);
         frame(&mut a);

@@ -309,946 +309,1069 @@ fn set_layer(app: &mut Operandi, i: usize, next: Falloff) {
         Err(e) => app.status = e,
     }
 }
+/// One layer's rows while they are gathered: fields first, then buttons,
+/// then a note.
+#[derive(Default)]
+struct LayerRows {
+    fields: Vec<tf::Field<FalloffP>>,
+    buttons: Vec<tf::Button<FalloffP>>,
+    note: Option<String>,
+}
+
+/// FO-35.
+fn world_check(i: usize) -> tf::Field<FalloffP> {
+    tf::check(
+        &format!("falloff{i}_world"),
+        "Use World Transforms",
+        move |p: &FalloffP| match layer(p, i) {
+            Falloff::Image(m) => m.world,
+            f => f.uses_world(),
+        },
+        move |p, on| match layer_mut(p, i) {
+            Some(Falloff::Linear(l)) => l.world = on,
+            Some(Falloff::Radial(r)) => r.world = on,
+            Some(Falloff::Cylinder(c)) => c.world = on,
+            Some(Falloff::Noise(n)) => n.world = on,
+            Some(Falloff::Path(n)) => n.world = on,
+            Some(Falloff::Image(m)) => m.world = on,
+            _ => {}
+        },
+    )
+    .tip("On: positions and weights are in world space, so touching meshes deform as one. Off: each mesh uses its own axes and scale, measured where the mesh sits")
+}
+
+/// FO-05: the next press in the view draws this falloff.
+fn draw_button() -> tf::Button<FalloffP> {
+    tf::Button::run("Draw in View", |app: &mut Operandi| {
+        app.falloff_draw_armed = true;
+        app.status = "Press and drag in the view to draw the falloff".into();
+    })
+    .tip("The next press in the view sets the falloff's origin; drag to size it")
+}
+
+/// FO-40.
+fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let draw = draw_button;
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    fields.extend(layer_vector(
+        i,
+        "start",
+        "Start",
+        |x| match x {
+            Falloff::Linear(l) => Some(l.start),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Linear(l) = x {
+                l.start[a] = v;
+            }
+        },
+    ));
+    fields.extend(layer_vector(
+        i,
+        "end",
+        "End",
+        |x| match x {
+            Falloff::Linear(l) => Some(l.end),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Linear(l) = x {
+                l.end[a] = v;
+            }
+        },
+    ));
+    for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+        buttons.push(
+            tf::Button::run(format!("Auto Size {name}"), move |app: &mut Operandi| {
+                let Some(Falloff::Linear(l)) = FalloffP::of(&app.editor).map(|p| layer(&p, i))
+                else {
+                    return;
+                };
+                match l.auto_size(&app.editor.scene, axis) {
+                    Ok(sized) => set_layer(app, i, Falloff::Linear(sized)),
+                    Err(e) => app.status = e,
+                }
+            })
+            .tip(format!(
+                "Fit Start and End to the selection's bounds along {name}"
+            )),
+        );
+    }
+    buttons.push(
+        tf::Button::change("Reverse", move |p: &mut FalloffP| {
+            if let Some(Falloff::Linear(l)) = layer_mut(p, i) {
+                *l = l.reversed();
+            }
+        })
+        .tip("Swap Start and End"),
+    );
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_symmetric"),
+            "Symmetric",
+            &[
+                (FalloffSymmetric::None, "None"),
+                (FalloffSymmetric::Start, "Start"),
+                (FalloffSymmetric::End, "End"),
+            ],
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Linear(l) => l.symmetric,
+                _ => FalloffSymmetric::None,
+            },
+            move |p, s| {
+                if let Some(Falloff::Linear(l)) = layer_mut(p, i) {
+                    l.symmetric = s;
+                }
+            },
+        )
+        .tip("Mirror the ramp about Start or End"),
+    );
+    fields.push(world());
+    if i == 0 {
+        buttons.push(draw());
+    }
+    fields.extend(layer_shape(i, SHAPE, l.shape));
+}
+
+/// Solid Core (GitHub #214) of a Radial or Cylinder layer: the share of
+/// the radius at full weight before Shape eases the rest.
+fn solid_core_field(i: usize) -> tf::Field<FalloffP> {
+    fn core(f: &mut Falloff) -> Option<&mut f64> {
+        match f {
+            Falloff::Radial(r) => Some(&mut r.solid_core),
+            Falloff::Cylinder(c) => Some(&mut c.solid_core),
+            _ => None,
+        }
+    }
+    tf::percent(
+        &format!("falloff{i}_solidCore"),
+        "Solid Core",
+        " %",
+        move |p: &FalloffP| core(&mut layer(p, i)).map_or(0., |c| *c),
+        move |p, v| {
+            if !v.is_finite() || !(0. ..=100.).contains(&v) {
+                return Err("Solid Core must be between 0 and 100%".into());
+            }
+            if let Some(c) = layer_mut(p, i).and_then(core) {
+                *c = v / 100.;
+            }
+            Ok(())
+        },
+    )
+    .tip("How much of the radius stays at full weight; Shape eases over the rest")
+}
+
+/// FO-41.
+fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let draw = draw_button;
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    fields.extend(layer_vector(
+        i,
+        "center",
+        "Center",
+        |x| match x {
+            Falloff::Radial(r) => Some(r.center),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Radial(r) = x {
+                r.center[a] = v;
+            }
+        },
+    ));
+    fields.extend(layer_vector(
+        i,
+        "size",
+        "Size",
+        |x| match x {
+            Falloff::Radial(r) => Some(r.size),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Radial(r) = x {
+                r.size[a] = v;
+            }
+        },
+    ));
+    buttons.push(
+        tf::Button::run("Auto Size", move |app: &mut Operandi| {
+            let Some(Falloff::Radial(r)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
+                return;
+            };
+            match r.auto_size(&app.editor.scene) {
+                Ok(sized) => set_layer(app, i, Falloff::Radial(sized)),
+                Err(e) => app.status = e,
+            }
+        })
+        .tip("Fit the falloff to the selection's bounds"),
+    );
+    fields.push(world());
+    if i == 0 {
+        buttons.push(draw());
+    }
+    fields.extend(layer_shape(i, SHAPE, r.shape));
+    fields.push(solid_core_field(i));
+}
+
+/// FO-42.
+fn cylinder_rows(i: usize, c: CylinderFalloff, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let draw = draw_button;
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    fields.extend(layer_vector(
+        i,
+        "center",
+        "Center",
+        |x| match x {
+            Falloff::Cylinder(c) => Some(c.center),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Cylinder(c) = x {
+                c.center[a] = v;
+            }
+        },
+    ));
+    fields.extend(layer_vector(
+        i,
+        "size",
+        "Size",
+        |x| match x {
+            Falloff::Cylinder(c) => Some(c.size),
+            _ => None,
+        },
+        |x, a, v| {
+            if let Falloff::Cylinder(c) = x {
+                c.size[a] = v;
+            }
+        },
+    ));
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_axis"),
+            "Axis",
+            &[(0usize, "X"), (1, "Y"), (2, "Z")],
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Cylinder(c) => c.axis,
+                _ => 1,
+            },
+            move |p, a| {
+                if let Some(Falloff::Cylinder(c)) = layer_mut(p, i) {
+                    c.axis = a;
+                }
+            },
+        )
+        .tip("The direction the tube runs; Size along it is unused"),
+    );
+    buttons.push(
+        tf::Button::run("Auto Size", move |app: &mut Operandi| {
+            let Some(Falloff::Cylinder(c)) = FalloffP::of(&app.editor).map(|p| layer(&p, i)) else {
+                return;
+            };
+            match c.auto_size(&app.editor.scene) {
+                Ok(sized) => set_layer(app, i, Falloff::Cylinder(sized)),
+                Err(e) => app.status = e,
+            }
+        })
+        .tip("Fit the falloff to the selection's bounds"),
+    );
+    fields.push(world());
+    if i == 0 {
+        buttons.push(draw());
+    }
+    fields.extend(layer_shape(i, SHAPE, c.shape));
+    fields.push(solid_core_field(i));
+}
+
+/// FO-49 (weight maps; colour and morph maps are batch 5).
+fn vertex_map_rows(i: usize, v: VertexMapFalloff, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_vm_mode"),
+            "Mode",
+            &[
+                (VertexMapMode::Magnitude, "Magnitude"),
+                (VertexMapMode::Component, "Component"),
+            ],
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::VertexMap(v) => v.mode,
+                _ => VertexMapMode::Magnitude,
+            },
+            move |p, mode| {
+                if let Some(Falloff::VertexMap(v)) = layer_mut(p, i) {
+                    v.mode = mode;
+                    if mode == VertexMapMode::Magnitude {
+                        v.index = 0;
+                    }
+                }
+            },
+        )
+        .tip("Reads the selected weight map (Weight Map in the Falloff menu)"),
+    );
+    fields.push(
+        tf::count(
+            &format!("falloff{i}_vm_index"),
+            "Index",
+            (0., 3.),
+            "Index must be a whole number from 0 to 3",
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::VertexMap(v) => v.index as f64,
+                _ => 0.,
+            },
+            move |p, n| {
+                if let Some(Falloff::VertexMap(v)) = layer_mut(p, i) {
+                    v.index = n;
+                }
+            },
+        )
+        .tip("Which channel Component mode reads")
+        .enabled_if(
+            v.mode == VertexMapMode::Component,
+            "Index applies in Component mode",
+        ),
+    );
+}
+
+/// FO-46.
+fn selection_rows(i: usize, s: SelectionFalloff, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::count(
+            &format!("falloff{i}_steps"),
+            "Steps",
+            (1., operandi_core::falloff::MAX_SELECTION_STEPS as f64),
+            "Steps must be a whole number from 1 to 1000",
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Selection(s) => s.steps as f64,
+                _ => 1.,
+            },
+            move |p, n| {
+                if let Some(Falloff::Selection(s)) = layer_mut(p, i) {
+                    s.steps = n.max(1);
+                }
+            },
+        )
+        .tip("Rings the weight takes to rise from 0 on the selection's border to full. With a tool open, right-click in the view adds one; right-drag right for more, left for fewer"),
+    );
+    fields.extend(layer_shape(i, SHAPE, s.shape));
+}
+
+/// FO-47.
+fn soft_selection_rows(i: usize, s: SoftSelectionFalloff, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_soft_radius"),
+            "Radius",
+            Unit::Distance,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::SoftSelection(s) => s.radius,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v >= 0.) {
+                    return Err("Radius must be zero or more".into());
+                }
+                if let Some(Falloff::SoftSelection(s)) = layer_mut(p, i) {
+                    s.radius = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("How far beyond the selection the effect reaches. With a tool open, right-drag in the view: right for more, left for less"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_soft_connect"),
+            "Use Connectivity",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::SoftSelection(s) if s.connectivity),
+            move |p, on| {
+                if let Some(Falloff::SoftSelection(s)) = layer_mut(p, i) {
+                    s.connectivity = on;
+                }
+            },
+        )
+        .tip("Only points joined to the selection count, measured along the surface; off: straight-line distance"),
+    );
+    fields.extend(layer_shape(i, SHAPE, s.shape));
+    fields.extend(show_checks(i));
+}
+
+/// FO-45.
+fn element_rows(i: usize, e: ElementFalloff, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    let modes: Vec<(TweakMode, &str)> = TweakMode::ALL.iter().map(|&m| (m, m.label())).collect();
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_el_mode"),
+            "Element Mode",
+            &modes,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Element(e) => e.mode,
+                _ => TweakMode::Auto,
+            },
+            move |p, m| {
+                if let Some(Falloff::Element(e)) = layer_mut(p, i) {
+                    e.mode = m;
+                }
+            },
+        )
+        .tip("Which kind of element a press picks; Auto takes the nearest"),
+    );
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_el_range"),
+            "Range",
+            Unit::Distance,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Element(e) => e.range,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v >= 0.) {
+                    return Err("Range must be zero or more".into());
+                }
+                if let Some(Falloff::Element(e)) = layer_mut(p, i) {
+                    e.range = v;
+                }
+                Ok(())
+            },
+        )
+        .tip(
+            "Points within this distance of the picked element move too, less the farther they are",
+        )
+        .enabled_if(
+            e.connect.uses_range(),
+            "Rigid Connections moves the whole piece; Range is unused",
+        ),
+    );
+    let connects: Vec<(TweakConnect, &str)> =
+        TweakConnect::ALL.iter().map(|&c| (c, c.label())).collect();
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_el_connect"),
+            "Connected Elements",
+            &connects,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Element(e) => e.connect,
+                _ => TweakConnect::Ignore,
+            },
+            move |p, c| {
+                if let Some(Falloff::Element(e)) = layer_mut(p, i) {
+                    e.connect = c;
+                }
+            },
+        )
+        .tip("Ignore: by distance only. Use Connectivity: only the picked piece. Rigid Connections: the whole piece. Edge Loops: the loop through a picked edge"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_el_raycast"),
+            "Always Raycast",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Element(e) if e.always_raycast),
+            move |p, on| {
+                if let Some(Falloff::Element(e)) = layer_mut(p, i) {
+                    e.always_raycast = on;
+                }
+            },
+        )
+        .tip("Pick on the surface even in wireframe views. Operandi always picks on the surface it draws, so this is stored only (provisional)"),
+    );
+    fields.extend(layer_shape(i, SHAPE, e.shape));
+}
+
+/// FO-48.
+fn coplanar_rows(i: usize, c: CoplanarFalloff, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_cop_angle"),
+            "Angle",
+            Unit::Angle,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Coplanar(c) => c.angle,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && (0. ..=180.).contains(&v)) {
+                    return Err("Angle must be from 0° to 180°".into());
+                }
+                if let Some(Falloff::Coplanar(c)) = layer_mut(p, i) {
+                    c.angle = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("Neighbouring polygons facing within this angle of the selection take part; 0° takes only those facing exactly the same way"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_cop_connect"),
+            "Use Connectivity",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Coplanar(c) if c.connectivity),
+            move |p, on| {
+                if let Some(Falloff::Coplanar(c)) = layer_mut(p, i) {
+                    c.connectivity = on;
+                }
+            },
+        )
+        .tip("Spread only across polygons joined to the selection; off: any polygon facing the same way"),
+    );
+    fields.extend(layer_shape(i, SHAPE, c.shape));
+    fields.extend(show_checks(i));
+}
+
+/// FO-43.
+fn screen_rows(i: usize, rows: &mut LayerRows) {
+    let draw = draw_button;
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    let px = |key: &'static str,
+              label: &'static str,
+              get: fn(ScreenFalloff) -> f64,
+              set: fn(&mut ScreenFalloff, f64)| {
+        tf::number(
+            &format!("falloff{i}_{key}"),
+            label,
+            Unit::Suffix(" px"),
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Screen(s) => get(s),
+                _ => 0.,
+            },
+            move |p, v| {
+                if !v.is_finite() {
+                    return Err(format!("{label} must be a number"));
+                }
+                if let Some(Falloff::Screen(s)) = layer_mut(p, i) {
+                    set(s, v);
+                }
+                Ok(())
+            },
+        )
+    };
+    fields.push(
+        px("scr_cx", "Center X", |s| s.center.x, |s, v| s.center.x = v)
+            .tip("Pixels from the view's left edge"),
+    );
+    fields.push(
+        px("scr_cy", "Center Y", |s| s.center.y, |s, v| s.center.y = v)
+            .tip("Pixels from the view's top edge"),
+    );
+    fields.push(
+        px("scr_size", "Size", |s| s.size, |s, v| s.size = v.max(0.))
+            .tip("Radius of the circle on screen"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_scr_transparent"),
+            "Transparent",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Screen(s) if s.transparent),
+            move |p, on| {
+                if let Some(Falloff::Screen(s)) = layer_mut(p, i) {
+                    s.transparent = on;
+                }
+            },
+        )
+        .tip("Off: only points on polygons facing the view are affected"),
+    );
+    buttons.push(draw());
+}
+
+/// FO-52.
+fn lasso_rows(i: usize, rows: &mut LayerRows) {
+    let draw = draw_button;
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    let styles: Vec<(LassoStyle, &str)> = LassoStyle::ALL.iter().map(|&s| (s, s.label())).collect();
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_lasso_style"),
+            "Style",
+            &styles,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Lasso(l) => l.style,
+                _ => LassoStyle::Rectangle,
+            },
+            move |p, s| {
+                if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
+                    l.style = s;
+                }
+            },
+        )
+        .tip("The shape a drag draws: freehand, corner to corner, from the centre, or an ellipse in a box"),
+    );
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_lasso_soft"),
+            "Soft Border",
+            Unit::Suffix(" px"),
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Lasso(l) => l.soft_border,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v >= 0.) {
+                    return Err("Soft Border must be zero or more".into());
+                }
+                if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
+                    l.soft_border = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("Pixels over which the weight fades outside the shape"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_world"),
+            "Use World Transforms",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Lasso(l) if l.world),
+            move |p, on| {
+                if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
+                    l.world = on;
+                }
+            },
+        )
+        .tip("Stored. The shape's weights are fixed when it is drawn, so moving meshes afterwards changes nothing (provisional)"),
+    );
+    buttons.push(draw());
+}
+
+/// FO-44.
+fn airbrush_rows(i: usize, rows: &mut LayerRows) {
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_air_size"),
+            "Size",
+            Unit::Suffix(" px"),
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Airbrush(a) => a.size,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v >= 0.) {
+                    return Err("Size must be zero or more".into());
+                }
+                if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
+                    a.size = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("Brush radius on screen. Right-drag in the view: right for more, left for less"),
+    );
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_air_strength"),
+            "Strength",
+            Unit::Percent,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Airbrush(a) => a.strength * 100.,
+                _ => 0.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && (0. ..=100.).contains(&v)) {
+                    return Err("Strength must be from 0 % to 100 %".into());
+                }
+                if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
+                    a.strength = v / 100.;
+                }
+                Ok(())
+            },
+        )
+        .tip("Weight each brush pass adds"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_air_transparent"),
+            "Transparent",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Airbrush(a) if a.transparent),
+            move |p, on| {
+                if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
+                    a.transparent = on;
+                }
+            },
+        )
+        .tip("Off: only points on polygons facing the view are painted"),
+    );
+    buttons.push(
+        tf::Button::run("Clear Paint", move |app: &mut Operandi| {
+            let kept = app
+                .editor
+                .falloff_stamps
+                .iter()
+                .filter(|((l, _), _)| *l != i)
+                .map(|(k, v)| (*k, v.as_ref().clone()))
+                .collect();
+            app.run(Command::FalloffStamps(kept));
+        })
+        .tip("Start the painted weights again from nothing"),
+    );
+}
+
+/// FO-50.
+fn noise_rows(i: usize, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_noise_scale"),
+            "Scale",
+            Unit::Distance,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Noise(n) => n.scale,
+                _ => 1.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v != 0.) {
+                    return Err("Scale must be a number other than 0".into());
+                }
+                if let Some(Falloff::Noise(n)) = layer_mut(p, i) {
+                    n.scale = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("Size of the noise blobs"),
+    );
+    fields.push(world());
+}
+
+/// FO-54.
+fn image_rows(app: &Operandi, i: usize, m: ImageFalloff, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let LayerRows {
+        fields, buttons, ..
+    } = rows;
+    let name = app
+        .falloff_image
+        .as_ref()
+        .and_then(|(p, _)| std::path::Path::new(p).file_name())
+        .map_or("(none)".to_owned(), |n| n.to_string_lossy().into_owned());
+    fields.push(
+        tf::value(&format!("falloff{i}_image_name"), "Image", name)
+            .tip("The picture whose brightness is the weight"),
+    );
+    buttons.push(
+        tf::Button::run("Browse…", |app: &mut Operandi| app.choose_falloff_image())
+            .tip("Choose the picture"),
+    );
+    let flag = |key: &'static str,
+                label: &'static str,
+                tip: &'static str,
+                get: fn(ImageFalloff) -> bool,
+                set: fn(&mut ImageFalloff, bool)| {
+        tf::check(
+            &format!("falloff{i}_{key}"),
+            label,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Image(m) => get(m),
+                _ => false,
+            },
+            move |p, on| {
+                if let Some(Falloff::Image(m)) = layer_mut(p, i) {
+                    set(m, on);
+                }
+            },
+        )
+        .tip(tip)
+    };
+    let num = |key: &'static str,
+               label: &'static str,
+               unit: Unit,
+               tip: &'static str,
+               get: fn(ImageFalloff) -> f64,
+               set: fn(&mut ImageFalloff, f64)| {
+        tf::number(
+            &format!("falloff{i}_{key}"),
+            label,
+            unit,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Image(m) => get(m),
+                _ => 0.,
+            },
+            move |p, v| {
+                if !v.is_finite() {
+                    return Err(format!("{label} must be a number"));
+                }
+                if let Some(Falloff::Image(m)) = layer_mut(p, i) {
+                    set(m, v);
+                }
+                Ok(())
+            },
+        )
+        .tip(tip)
+    };
+    fields.push(
+        flag(
+            "img_repeat",
+            "Repeat",
+            "Tile the picture; off, outside it weighs 0",
+            |m| m.repeat,
+            |m, v| m.repeat = v,
+        )
+        .enabled_if(!m.use_uv, "Repeat has no effect through a UV map"),
+    );
+    fields.push(num(
+        "img_soft",
+        "Soft Border",
+        Unit::Percent,
+        "Fade the picture's edges toward its centre",
+        |m| m.soft_border,
+        |m, v| m.soft_border = v.clamp(0., 100.),
+    ));
+    fields.push(flag(
+        "img_uv",
+        "Use Selected UV Map",
+        "Look the picture up through the mesh's selected UV map instead of laying it over the view",
+        |m| m.use_uv,
+        |m, v| m.use_uv = v,
+    ));
+    fields.push(num(
+        "img_scale",
+        "Scale",
+        Unit::Percent,
+        "Size of the picture",
+        |m| m.scale,
+        |m, v| m.scale = v.max(0.01),
+    ));
+    fields.push(num(
+        "img_px",
+        "Pos X",
+        Unit::Scalar,
+        "Offset across, in picture widths",
+        |m| m.pos.x,
+        |m, v| m.pos.x = v,
+    ));
+    fields.push(num(
+        "img_py",
+        "Pos Y",
+        Unit::Scalar,
+        "Offset down, in picture heights",
+        |m| m.pos.y,
+        |m, v| m.pos.y = v,
+    ));
+    fields.push(num(
+        "img_rot",
+        "Rotation",
+        Unit::Angle,
+        "Turn the picture",
+        |m| m.rotation,
+        |m, v| m.rotation = v,
+    ));
+    fields.push(world());
+}
+
+/// FO-53.
+fn path_rows(app: &Operandi, i: usize, rows: &mut LayerRows) {
+    let world = || world_check(i);
+    let LayerRows {
+        fields,
+        buttons,
+        note: items_note,
+    } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_path_size"),
+            "Size",
+            Unit::Distance,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Path(f) => f.size,
+                _ => 1.,
+            },
+            move |p, v| {
+                if !(v.is_finite() && v >= 0.) {
+                    return Err("Size must be zero or more".into());
+                }
+                if let Some(Falloff::Path(f)) = layer_mut(p, i) {
+                    f.size = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("Radius of the tube around the curve"),
+    );
+    fields.push(world());
+    let editing = app.falloff_path_editing;
+    buttons.push(
+        tf::Button::run(
+            if editing {
+                "Stop Adding Points"
+            } else {
+                "Add Points"
+            },
+            |app: &mut Operandi| {
+                app.falloff_path_editing = !app.falloff_path_editing;
+                app.status = if app.falloff_path_editing {
+                    "Click in the view to add path points; drag a point to move it".into()
+                } else {
+                    "Path editing off".into()
+                };
+            },
+        )
+        .tip("While on, each click in the view adds a point to the curve"),
+    );
+    buttons.push(
+        tf::Button::run("Clear Path", |app: &mut Operandi| {
+            app.run(Command::FalloffPath(Vec::new()))
+        })
+        .tip("Remove every path point"),
+    );
+    *items_note = Some(format!(
+        "{} path point(s). Drag a point to move it.",
+        app.editor.falloff_path.len()
+    ));
+}
+
+/// FO-51.
+fn curvature_rows(i: usize, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    fields.push(
+        tf::number(
+            &format!("falloff{i}_curv_scale"),
+            "Scale",
+            Unit::Scalar,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Curvature(f) => f.scale,
+                _ => 1.,
+            },
+            move |p, v| {
+                if !v.is_finite() {
+                    return Err("Scale must be a number".into());
+                }
+                if let Some(Falloff::Curvature(f)) = layer_mut(p, i) {
+                    f.scale = v;
+                }
+                Ok(())
+            },
+        )
+        .tip("How strongly bumps (up) and dips (down) move away from half weight; negative swaps them"),
+    );
+}
+
+/// Beyond Modo: Taz's RandomFalloff kit.
+fn random_rows(i: usize, rows: &mut LayerRows) {
+    let LayerRows { fields, .. } = rows;
+    let sources: Vec<(RandomSource, &str)> =
+        RandomSource::ALL.iter().map(|&s| (s, s.label())).collect();
+    fields.push(
+        tf::choice(
+            &format!("falloff{i}_random_source"),
+            "Source",
+            &sources,
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Random(f) => f.source,
+                _ => RandomSource::Element,
+            },
+            move |p, s| {
+                if let Some(Falloff::Random(f)) = layer_mut(p, i) {
+                    f.source = s;
+                }
+            },
+        )
+        .tip("What shares one random weight: each selected element, each connected piece, or each Part tag"),
+    );
+    fields.push(
+        tf::count(
+            &format!("falloff{i}_random_seed"),
+            "Seed",
+            (0., u32::MAX as f64),
+            "Seed must be a whole number, 0 or more",
+            move |p: &FalloffP| match layer(p, i) {
+                Falloff::Random(f) => f.seed as f64,
+                _ => 0.,
+            },
+            move |p, v| {
+                if let Some(Falloff::Random(f)) = layer_mut(p, i) {
+                    f.seed = v;
+                }
+            },
+        )
+        .tip("Another seed draws other weights; the same seed draws the same ones"),
+    );
+    fields.push(
+        tf::check(
+            &format!("falloff{i}_random_bipolar"),
+            "Bipolar",
+            move |p: &FalloffP| matches!(layer(p, i), Falloff::Random(f) if f.bipolar),
+            move |p, on| {
+                if let Some(Falloff::Random(f)) = layer_mut(p, i) {
+                    f.bipolar = on;
+                }
+            },
+        )
+        .tip("Weights from -1 to 1 instead of 0 to 1, so some points move the other way"),
+    );
+}
+
+/// Mix Mode, every layer's last field (FO-11).
+fn mix_mode_field(i: usize) -> tf::Field<FalloffP> {
+    let tip = if i == 0 {
+        "How this falloff combines with the ones below it. On the first falloff it has no effect (FO-32)"
+    } else {
+        "How this falloff combines with the result of the ones before it"
+    };
+    let mixes: Vec<(MixMode, &str)> = MixMode::ALL.iter().map(|&m| (m, m.label())).collect();
+    tf::choice(
+        &format!("falloff{i}_mix"),
+        "Mix Mode",
+        &mixes,
+        move |p: &FalloffP| p.layers.get(i).map_or(MixMode::Multiply, |l| l.1),
+        move |p, m| {
+            if let Some(l) = p.layers.get_mut(i) {
+                l.1 = m;
+            }
+        },
+    )
+    .tip(tip)
+}
 
 /// One layer's section rows, in the spec's order with Mix Mode last
 /// (FO-11, §4).
 fn layer_items(app: &Operandi, i: usize, f: Falloff) -> Vec<tf::Item<FalloffP>> {
-    let mut fields: Vec<tf::Field<FalloffP>> = Vec::new();
-    let mut buttons: Vec<tf::Button<FalloffP>> = Vec::new();
-    let mut items_note: Option<String> = None;
-    // FO-35.
-    let world = || {
-        tf::check(
-            &format!("falloff{i}_world"),
-            "Use World Transforms",
-            move |p: &FalloffP| match layer(p, i) {
-                Falloff::Image(m) => m.world,
-                f => f.uses_world(),
-            },
-            move |p, on| match layer_mut(p, i) {
-                Some(Falloff::Linear(l)) => l.world = on,
-                Some(Falloff::Radial(r)) => r.world = on,
-                Some(Falloff::Cylinder(c)) => c.world = on,
-                Some(Falloff::Noise(n)) => n.world = on,
-                Some(Falloff::Path(n)) => n.world = on,
-                Some(Falloff::Image(m)) => m.world = on,
-                _ => {}
-            },
-        )
-        .tip("On: positions and weights are in world space, so touching meshes deform as one. Off: each mesh uses its own space, so copies deform alike")
-    };
-    // FO-05: the next press in the view draws this falloff.
-    let draw = || {
-        tf::Button::run("Draw in View", |app: &mut Operandi| {
-            app.falloff_draw_armed = true;
-            app.status = "Press and drag in the view to draw the falloff".into();
-        })
-        .tip("The next press in the view sets the falloff's origin; drag to size it")
-    };
+    let mut rows = LayerRows::default();
     match f {
-        // FO-40.
-        Falloff::Linear(l) => {
-            fields.extend(layer_vector(
-                i,
-                "start",
-                "Start",
-                |x| match x {
-                    Falloff::Linear(l) => Some(l.start),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Linear(l) = x {
-                        l.start[a] = v;
-                    }
-                },
-            ));
-            fields.extend(layer_vector(
-                i,
-                "end",
-                "End",
-                |x| match x {
-                    Falloff::Linear(l) => Some(l.end),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Linear(l) = x {
-                        l.end[a] = v;
-                    }
-                },
-            ));
-            for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-                buttons.push(
-                    tf::Button::run(format!("Auto Size {name}"), move |app: &mut Operandi| {
-                        let Some(Falloff::Linear(l)) =
-                            FalloffP::of(&app.editor).map(|p| layer(&p, i))
-                        else {
-                            return;
-                        };
-                        match l.auto_size(&app.editor.scene, axis) {
-                            Ok(sized) => set_layer(app, i, Falloff::Linear(sized)),
-                            Err(e) => app.status = e,
-                        }
-                    })
-                    .tip(format!(
-                        "Fit Start and End to the selection's bounds along {name}"
-                    )),
-                );
-            }
-            buttons.push(
-                tf::Button::change("Reverse", move |p: &mut FalloffP| {
-                    if let Some(Falloff::Linear(l)) = layer_mut(p, i) {
-                        *l = l.reversed();
-                    }
-                })
-                .tip("Swap Start and End"),
-            );
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_symmetric"),
-                    "Symmetric",
-                    &[
-                        (FalloffSymmetric::None, "None"),
-                        (FalloffSymmetric::Start, "Start"),
-                        (FalloffSymmetric::End, "End"),
-                    ],
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Linear(l) => l.symmetric,
-                        _ => FalloffSymmetric::None,
-                    },
-                    move |p, s| {
-                        if let Some(Falloff::Linear(l)) = layer_mut(p, i) {
-                            l.symmetric = s;
-                        }
-                    },
-                )
-                .tip("Mirror the ramp about Start or End"),
-            );
-            fields.push(world());
-            if i == 0 {
-                buttons.push(draw());
-            }
-            fields.extend(layer_shape(i, SHAPE, l.shape));
-        }
-        // FO-41.
-        Falloff::Radial(r) => {
-            fields.extend(layer_vector(
-                i,
-                "center",
-                "Center",
-                |x| match x {
-                    Falloff::Radial(r) => Some(r.center),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Radial(r) = x {
-                        r.center[a] = v;
-                    }
-                },
-            ));
-            fields.extend(layer_vector(
-                i,
-                "size",
-                "Size",
-                |x| match x {
-                    Falloff::Radial(r) => Some(r.size),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Radial(r) = x {
-                        r.size[a] = v;
-                    }
-                },
-            ));
-            buttons.push(
-                tf::Button::run("Auto Size", move |app: &mut Operandi| {
-                    let Some(Falloff::Radial(r)) = FalloffP::of(&app.editor).map(|p| layer(&p, i))
-                    else {
-                        return;
-                    };
-                    match r.auto_size(&app.editor.scene) {
-                        Ok(sized) => set_layer(app, i, Falloff::Radial(sized)),
-                        Err(e) => app.status = e,
-                    }
-                })
-                .tip("Fit the falloff to the selection's bounds"),
-            );
-            fields.push(world());
-            if i == 0 {
-                buttons.push(draw());
-            }
-            fields.extend(layer_shape(i, SHAPE, r.shape));
-        }
-        // FO-42.
-        Falloff::Cylinder(c) => {
-            fields.extend(layer_vector(
-                i,
-                "center",
-                "Center",
-                |x| match x {
-                    Falloff::Cylinder(c) => Some(c.center),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Cylinder(c) = x {
-                        c.center[a] = v;
-                    }
-                },
-            ));
-            fields.extend(layer_vector(
-                i,
-                "size",
-                "Size",
-                |x| match x {
-                    Falloff::Cylinder(c) => Some(c.size),
-                    _ => None,
-                },
-                |x, a, v| {
-                    if let Falloff::Cylinder(c) = x {
-                        c.size[a] = v;
-                    }
-                },
-            ));
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_axis"),
-                    "Axis",
-                    &[(0usize, "X"), (1, "Y"), (2, "Z")],
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Cylinder(c) => c.axis,
-                        _ => 1,
-                    },
-                    move |p, a| {
-                        if let Some(Falloff::Cylinder(c)) = layer_mut(p, i) {
-                            c.axis = a;
-                        }
-                    },
-                )
-                .tip("The direction the tube runs; Size along it is unused"),
-            );
-            buttons.push(
-                tf::Button::run("Auto Size", move |app: &mut Operandi| {
-                    let Some(Falloff::Cylinder(c)) =
-                        FalloffP::of(&app.editor).map(|p| layer(&p, i))
-                    else {
-                        return;
-                    };
-                    match c.auto_size(&app.editor.scene) {
-                        Ok(sized) => set_layer(app, i, Falloff::Cylinder(sized)),
-                        Err(e) => app.status = e,
-                    }
-                })
-                .tip("Fit the falloff to the selection's bounds"),
-            );
-            fields.push(world());
-            if i == 0 {
-                buttons.push(draw());
-            }
-            fields.extend(layer_shape(i, SHAPE, c.shape));
-        }
-        // FO-49 (weight maps; colour and morph maps are batch 5).
-        Falloff::VertexMap(v) => {
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_vm_mode"),
-                    "Mode",
-                    &[
-                        (VertexMapMode::Magnitude, "Magnitude"),
-                        (VertexMapMode::Component, "Component"),
-                    ],
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::VertexMap(v) => v.mode,
-                        _ => VertexMapMode::Magnitude,
-                    },
-                    move |p, mode| {
-                        if let Some(Falloff::VertexMap(v)) = layer_mut(p, i) {
-                            v.mode = mode;
-                            if mode == VertexMapMode::Magnitude {
-                                v.index = 0;
-                            }
-                        }
-                    },
-                )
-                .tip("Reads the selected weight map (Weight Map in the Falloff menu)"),
-            );
-            fields.push(
-                tf::count(
-                    &format!("falloff{i}_vm_index"),
-                    "Index",
-                    (0., 3.),
-                    "Index must be a whole number from 0 to 3",
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::VertexMap(v) => v.index as f64,
-                        _ => 0.,
-                    },
-                    move |p, n| {
-                        if let Some(Falloff::VertexMap(v)) = layer_mut(p, i) {
-                            v.index = n;
-                        }
-                    },
-                )
-                .tip("Which channel Component mode reads")
-                .enabled_if(
-                    v.mode == VertexMapMode::Component,
-                    "Index applies in Component mode",
-                ),
-            );
-        }
-        // FO-46.
-        Falloff::Selection(s) => {
-            fields.push(
-                tf::count(
-                    &format!("falloff{i}_steps"),
-                    "Steps",
-                    (1., operandi_core::falloff::MAX_SELECTION_STEPS as f64),
-                    "Steps must be a whole number from 1 to 1000",
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Selection(s) => s.steps as f64,
-                        _ => 1.,
-                    },
-                    move |p, n| {
-                        if let Some(Falloff::Selection(s)) = layer_mut(p, i) {
-                            s.steps = n.max(1);
-                        }
-                    },
-                )
-                .tip("Rings the weight takes to rise from 0 on the selection's border to full. With a tool open, right-click in the view adds one; right-drag right for more, left for fewer"),
-            );
-            fields.extend(layer_shape(i, SHAPE, s.shape));
-        }
-        // FO-47.
-        Falloff::SoftSelection(s) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_soft_radius"),
-                    "Radius",
-                    Unit::Distance,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::SoftSelection(s) => s.radius,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v >= 0.) {
-                            return Err("Radius must be zero or more".into());
-                        }
-                        if let Some(Falloff::SoftSelection(s)) = layer_mut(p, i) {
-                            s.radius = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("How far beyond the selection the effect reaches. With a tool open, right-drag in the view: right for more, left for less"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_soft_connect"),
-                    "Use Connectivity",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::SoftSelection(s) if s.connectivity),
-                    move |p, on| {
-                        if let Some(Falloff::SoftSelection(s)) = layer_mut(p, i) {
-                            s.connectivity = on;
-                        }
-                    },
-                )
-                .tip("Only points joined to the selection count, measured along the surface; off: straight-line distance"),
-            );
-            fields.extend(layer_shape(i, SHAPE, s.shape));
-            fields.extend(show_checks(i));
-        }
-        // FO-45.
-        Falloff::Element(e) => {
-            let modes: Vec<(TweakMode, &str)> =
-                TweakMode::ALL.iter().map(|&m| (m, m.label())).collect();
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_el_mode"),
-                    "Element Mode",
-                    &modes,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Element(e) => e.mode,
-                        _ => TweakMode::Auto,
-                    },
-                    move |p, m| {
-                        if let Some(Falloff::Element(e)) = layer_mut(p, i) {
-                            e.mode = m;
-                        }
-                    },
-                )
-                .tip("Which kind of element a press picks; Auto takes the nearest"),
-            );
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_el_range"),
-                    "Range",
-                    Unit::Distance,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Element(e) => e.range,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v >= 0.) {
-                            return Err("Range must be zero or more".into());
-                        }
-                        if let Some(Falloff::Element(e)) = layer_mut(p, i) {
-                            e.range = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Points within this distance of the picked element move too, less the farther they are")
-                .enabled_if(
-                    e.connect.uses_range(),
-                    "Rigid Connections moves the whole piece; Range is unused",
-                ),
-            );
-            let connects: Vec<(TweakConnect, &str)> =
-                TweakConnect::ALL.iter().map(|&c| (c, c.label())).collect();
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_el_connect"),
-                    "Connected Elements",
-                    &connects,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Element(e) => e.connect,
-                        _ => TweakConnect::Ignore,
-                    },
-                    move |p, c| {
-                        if let Some(Falloff::Element(e)) = layer_mut(p, i) {
-                            e.connect = c;
-                        }
-                    },
-                )
-                .tip("Ignore: by distance only. Use Connectivity: only the picked piece. Rigid Connections: the whole piece. Edge Loops: the loop through a picked edge"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_el_raycast"),
-                    "Always Raycast",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Element(e) if e.always_raycast),
-                    move |p, on| {
-                        if let Some(Falloff::Element(e)) = layer_mut(p, i) {
-                            e.always_raycast = on;
-                        }
-                    },
-                )
-                .tip("Pick on the surface even in wireframe views. Operandi always picks on the surface it draws, so this is stored only (provisional)"),
-            );
-            fields.extend(layer_shape(i, SHAPE, e.shape));
-        }
-        // FO-48.
-        Falloff::Coplanar(c) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_cop_angle"),
-                    "Angle",
-                    Unit::Angle,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Coplanar(c) => c.angle,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && (0. ..=180.).contains(&v)) {
-                            return Err("Angle must be from 0° to 180°".into());
-                        }
-                        if let Some(Falloff::Coplanar(c)) = layer_mut(p, i) {
-                            c.angle = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Neighbouring polygons facing within this angle of the selection take part; 0° takes only those facing exactly the same way"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_cop_connect"),
-                    "Use Connectivity",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Coplanar(c) if c.connectivity),
-                    move |p, on| {
-                        if let Some(Falloff::Coplanar(c)) = layer_mut(p, i) {
-                            c.connectivity = on;
-                        }
-                    },
-                )
-                .tip("Spread only across polygons joined to the selection; off: any polygon facing the same way"),
-            );
-            fields.extend(layer_shape(i, SHAPE, c.shape));
-            fields.extend(show_checks(i));
-        }
-        // FO-43.
-        Falloff::Screen(_) => {
-            let px = |key: &'static str,
-                      label: &'static str,
-                      get: fn(ScreenFalloff) -> f64,
-                      set: fn(&mut ScreenFalloff, f64)| {
-                tf::number(
-                    &format!("falloff{i}_{key}"),
-                    label,
-                    Unit::Suffix(" px"),
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Screen(s) => get(s),
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !v.is_finite() {
-                            return Err(format!("{label} must be a number"));
-                        }
-                        if let Some(Falloff::Screen(s)) = layer_mut(p, i) {
-                            set(s, v);
-                        }
-                        Ok(())
-                    },
-                )
-            };
-            fields.push(
-                px("scr_cx", "Center X", |s| s.center.x, |s, v| s.center.x = v)
-                    .tip("Pixels from the view's left edge"),
-            );
-            fields.push(
-                px("scr_cy", "Center Y", |s| s.center.y, |s, v| s.center.y = v)
-                    .tip("Pixels from the view's top edge"),
-            );
-            fields.push(
-                px("scr_size", "Size", |s| s.size, |s, v| s.size = v.max(0.))
-                    .tip("Radius of the circle on screen"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_scr_transparent"),
-                    "Transparent",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Screen(s) if s.transparent),
-                    move |p, on| {
-                        if let Some(Falloff::Screen(s)) = layer_mut(p, i) {
-                            s.transparent = on;
-                        }
-                    },
-                )
-                .tip("Off: only points on polygons facing the view are affected"),
-            );
-            buttons.push(draw());
-        }
-        // FO-52.
-        Falloff::Lasso(_) => {
-            let styles: Vec<(LassoStyle, &str)> =
-                LassoStyle::ALL.iter().map(|&s| (s, s.label())).collect();
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_lasso_style"),
-                    "Style",
-                    &styles,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Lasso(l) => l.style,
-                        _ => LassoStyle::Rectangle,
-                    },
-                    move |p, s| {
-                        if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
-                            l.style = s;
-                        }
-                    },
-                )
-                .tip("The shape a drag draws: freehand, corner to corner, from the centre, or an ellipse in a box"),
-            );
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_lasso_soft"),
-                    "Soft Border",
-                    Unit::Suffix(" px"),
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Lasso(l) => l.soft_border,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v >= 0.) {
-                            return Err("Soft Border must be zero or more".into());
-                        }
-                        if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
-                            l.soft_border = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Pixels over which the weight fades outside the shape"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_world"),
-                    "Use World Transforms",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Lasso(l) if l.world),
-                    move |p, on| {
-                        if let Some(Falloff::Lasso(l)) = layer_mut(p, i) {
-                            l.world = on;
-                        }
-                    },
-                )
-                .tip("Stored. The shape's weights are fixed when it is drawn, so moving meshes afterwards changes nothing (provisional)"),
-            );
-            buttons.push(draw());
-        }
-        // FO-44.
-        Falloff::Airbrush(_) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_air_size"),
-                    "Size",
-                    Unit::Suffix(" px"),
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Airbrush(a) => a.size,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v >= 0.) {
-                            return Err("Size must be zero or more".into());
-                        }
-                        if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
-                            a.size = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip(
-                    "Brush radius on screen. Right-drag in the view: right for more, left for less",
-                ),
-            );
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_air_strength"),
-                    "Strength",
-                    Unit::Percent,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Airbrush(a) => a.strength * 100.,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && (0. ..=100.).contains(&v)) {
-                            return Err("Strength must be from 0 % to 100 %".into());
-                        }
-                        if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
-                            a.strength = v / 100.;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Weight each brush pass adds"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_air_transparent"),
-                    "Transparent",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Airbrush(a) if a.transparent),
-                    move |p, on| {
-                        if let Some(Falloff::Airbrush(a)) = layer_mut(p, i) {
-                            a.transparent = on;
-                        }
-                    },
-                )
-                .tip("Off: only points on polygons facing the view are painted"),
-            );
-            buttons.push(
-                tf::Button::run("Clear Paint", move |app: &mut Operandi| {
-                    let kept = app
-                        .editor
-                        .falloff_stamps
-                        .iter()
-                        .filter(|((l, _), _)| *l != i)
-                        .map(|(k, v)| (*k, v.as_ref().clone()))
-                        .collect();
-                    app.run(Command::FalloffStamps(kept));
-                })
-                .tip("Start the painted weights again from nothing"),
-            );
-        }
-        // FO-50.
-        Falloff::Noise(_) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_noise_scale"),
-                    "Scale",
-                    Unit::Distance,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Noise(n) => n.scale,
-                        _ => 1.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v != 0.) {
-                            return Err("Scale must be a number other than 0".into());
-                        }
-                        if let Some(Falloff::Noise(n)) = layer_mut(p, i) {
-                            n.scale = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Size of the noise blobs"),
-            );
-            fields.push(world());
-        }
-        // FO-54.
-        Falloff::Image(m) => {
-            let name = app
-                .falloff_image
-                .as_ref()
-                .and_then(|(p, _)| std::path::Path::new(p).file_name())
-                .map_or("(none)".to_owned(), |n| n.to_string_lossy().into_owned());
-            fields.push(
-                tf::value(&format!("falloff{i}_image_name"), "Image", name)
-                    .tip("The picture whose brightness is the weight"),
-            );
-            buttons.push(
-                tf::Button::run("Browse…", |app: &mut Operandi| app.choose_falloff_image())
-                    .tip("Choose the picture"),
-            );
-            let flag = |key: &'static str,
-                        label: &'static str,
-                        tip: &'static str,
-                        get: fn(ImageFalloff) -> bool,
-                        set: fn(&mut ImageFalloff, bool)| {
-                tf::check(
-                    &format!("falloff{i}_{key}"),
-                    label,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Image(m) => get(m),
-                        _ => false,
-                    },
-                    move |p, on| {
-                        if let Some(Falloff::Image(m)) = layer_mut(p, i) {
-                            set(m, on);
-                        }
-                    },
-                )
-                .tip(tip)
-            };
-            let num = |key: &'static str,
-                       label: &'static str,
-                       unit: Unit,
-                       tip: &'static str,
-                       get: fn(ImageFalloff) -> f64,
-                       set: fn(&mut ImageFalloff, f64)| {
-                tf::number(
-                    &format!("falloff{i}_{key}"),
-                    label,
-                    unit,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Image(m) => get(m),
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if !v.is_finite() {
-                            return Err(format!("{label} must be a number"));
-                        }
-                        if let Some(Falloff::Image(m)) = layer_mut(p, i) {
-                            set(m, v);
-                        }
-                        Ok(())
-                    },
-                )
-                .tip(tip)
-            };
-            fields.push(
-                flag(
-                    "img_repeat",
-                    "Repeat",
-                    "Tile the picture; off, outside it weighs 0",
-                    |m| m.repeat,
-                    |m, v| m.repeat = v,
-                )
-                .enabled_if(!m.use_uv, "Repeat has no effect through a UV map"),
-            );
-            fields.push(num(
-                "img_soft",
-                "Soft Border",
-                Unit::Percent,
-                "Fade the picture's edges toward its centre",
-                |m| m.soft_border,
-                |m, v| m.soft_border = v.clamp(0., 100.),
-            ));
-            fields.push(flag("img_uv", "Use Selected UV Map", "Look the picture up through the mesh's selected UV map instead of laying it over the view", |m| m.use_uv, |m, v| m.use_uv = v));
-            fields.push(num(
-                "img_scale",
-                "Scale",
-                Unit::Percent,
-                "Size of the picture",
-                |m| m.scale,
-                |m, v| m.scale = v.max(0.01),
-            ));
-            fields.push(num(
-                "img_px",
-                "Pos X",
-                Unit::Scalar,
-                "Offset across, in picture widths",
-                |m| m.pos.x,
-                |m, v| m.pos.x = v,
-            ));
-            fields.push(num(
-                "img_py",
-                "Pos Y",
-                Unit::Scalar,
-                "Offset down, in picture heights",
-                |m| m.pos.y,
-                |m, v| m.pos.y = v,
-            ));
-            fields.push(num(
-                "img_rot",
-                "Rotation",
-                Unit::Angle,
-                "Turn the picture",
-                |m| m.rotation,
-                |m, v| m.rotation = v,
-            ));
-            fields.push(world());
-        }
-        // FO-53.
-        Falloff::Path(_) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_path_size"),
-                    "Size",
-                    Unit::Distance,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Path(f) => f.size,
-                        _ => 1.,
-                    },
-                    move |p, v| {
-                        if !(v.is_finite() && v >= 0.) {
-                            return Err("Size must be zero or more".into());
-                        }
-                        if let Some(Falloff::Path(f)) = layer_mut(p, i) {
-                            f.size = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("Radius of the tube around the curve"),
-            );
-            fields.push(world());
-            let editing = app.falloff_path_editing;
-            buttons.push(
-                tf::Button::run(
-                    if editing {
-                        "Stop Adding Points"
-                    } else {
-                        "Add Points"
-                    },
-                    |app: &mut Operandi| {
-                        app.falloff_path_editing = !app.falloff_path_editing;
-                        app.status = if app.falloff_path_editing {
-                            "Click in the view to add path points; drag a point to move it".into()
-                        } else {
-                            "Path editing off".into()
-                        };
-                    },
-                )
-                .tip("While on, each click in the view adds a point to the curve"),
-            );
-            buttons.push(
-                tf::Button::run("Clear Path", |app: &mut Operandi| {
-                    app.run(Command::FalloffPath(Vec::new()))
-                })
-                .tip("Remove every path point"),
-            );
-            items_note = Some(format!(
-                "{} path point(s). Drag a point to move it.",
-                app.editor.falloff_path.len()
-            ));
-        }
-        // FO-51.
-        Falloff::Curvature(_) => {
-            fields.push(
-                tf::number(
-                    &format!("falloff{i}_curv_scale"),
-                    "Scale",
-                    Unit::Scalar,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Curvature(f) => f.scale,
-                        _ => 1.,
-                    },
-                    move |p, v| {
-                        if !v.is_finite() {
-                            return Err("Scale must be a number".into());
-                        }
-                        if let Some(Falloff::Curvature(f)) = layer_mut(p, i) {
-                            f.scale = v;
-                        }
-                        Ok(())
-                    },
-                )
-                .tip("How strongly bumps (up) and dips (down) move away from half weight; negative swaps them"),
-            );
-        }
-        // Beyond Modo: Taz's RandomFalloff kit.
-        Falloff::Random(_) => {
-            let sources: Vec<(RandomSource, &str)> =
-                RandomSource::ALL.iter().map(|&s| (s, s.label())).collect();
-            fields.push(
-                tf::choice(
-                    &format!("falloff{i}_random_source"),
-                    "Source",
-                    &sources,
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Random(f) => f.source,
-                        _ => RandomSource::Element,
-                    },
-                    move |p, s| {
-                        if let Some(Falloff::Random(f)) = layer_mut(p, i) {
-                            f.source = s;
-                        }
-                    },
-                )
-                .tip("What shares one random weight: each selected element, each connected piece, or each Part tag"),
-            );
-            fields.push(
-                tf::count(
-                    &format!("falloff{i}_random_seed"),
-                    "Seed",
-                    (0., u32::MAX as f64),
-                    "Seed must be a whole number, 0 or more",
-                    move |p: &FalloffP| match layer(p, i) {
-                        Falloff::Random(f) => f.seed as f64,
-                        _ => 0.,
-                    },
-                    move |p, v| {
-                        if let Some(Falloff::Random(f)) = layer_mut(p, i) {
-                            f.seed = v;
-                        }
-                    },
-                )
-                .tip("Another seed draws other weights; the same seed draws the same ones"),
-            );
-            fields.push(
-                tf::check(
-                    &format!("falloff{i}_random_bipolar"),
-                    "Bipolar",
-                    move |p: &FalloffP| matches!(layer(p, i), Falloff::Random(f) if f.bipolar),
-                    move |p, on| {
-                        if let Some(Falloff::Random(f)) = layer_mut(p, i) {
-                            f.bipolar = on;
-                        }
-                    },
-                )
-                .tip("Weights from -1 to 1 instead of 0 to 1, so some points move the other way"),
-            );
-        }
+        Falloff::Linear(l) => linear_rows(i, l, &mut rows),
+        Falloff::Radial(r) => radial_rows(i, r, &mut rows),
+        Falloff::Cylinder(c) => cylinder_rows(i, c, &mut rows),
+        Falloff::VertexMap(v) => vertex_map_rows(i, v, &mut rows),
+        Falloff::Selection(s) => selection_rows(i, s, &mut rows),
+        Falloff::SoftSelection(s) => soft_selection_rows(i, s, &mut rows),
+        Falloff::Element(e) => element_rows(i, e, &mut rows),
+        Falloff::Coplanar(c) => coplanar_rows(i, c, &mut rows),
+        Falloff::Screen(_) => screen_rows(i, &mut rows),
+        Falloff::Lasso(_) => lasso_rows(i, &mut rows),
+        Falloff::Airbrush(_) => airbrush_rows(i, &mut rows),
+        Falloff::Noise(_) => noise_rows(i, &mut rows),
+        Falloff::Image(m) => image_rows(app, i, m, &mut rows),
+        Falloff::Path(_) => path_rows(app, i, &mut rows),
+        Falloff::Curvature(_) => curvature_rows(i, &mut rows),
+        Falloff::Random(_) => random_rows(i, &mut rows),
         // FO-33: no options and no Mix Mode.
         Falloff::Invert => {}
     }
+    let LayerRows {
+        mut fields,
+        buttons,
+        note: items_note,
+    } = rows;
     if !matches!(f, Falloff::Invert) {
-        let tip = if i == 0 {
-            "How this falloff combines with the ones below it. On the first falloff it has no effect (FO-32)"
-        } else {
-            "How this falloff combines with the result of the ones before it"
-        };
-        let mixes: Vec<(MixMode, &str)> = MixMode::ALL.iter().map(|&m| (m, m.label())).collect();
-        fields.push(
-            tf::choice(
-                &format!("falloff{i}_mix"),
-                "Mix Mode",
-                &mixes,
-                move |p: &FalloffP| p.layers.get(i).map_or(MixMode::Multiply, |l| l.1),
-                move |p, m| {
-                    if let Some(l) = p.layers.get_mut(i) {
-                        l.1 = m;
-                    }
-                },
-            )
-            .tip(tip),
-        );
+        fields.push(mix_mode_field(i));
     }
     let mut items: Vec<tf::Item<FalloffP>> = fields
         .into_iter()

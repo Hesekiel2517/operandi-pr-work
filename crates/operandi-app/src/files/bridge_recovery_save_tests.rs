@@ -28,6 +28,7 @@ fn s1_parameters() -> BridgeParameters {
         flip: false,
         reverse: false,
         tension: 1.,
+        ..Default::default()
     }
 }
 

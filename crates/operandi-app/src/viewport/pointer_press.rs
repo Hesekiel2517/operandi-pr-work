@@ -151,11 +151,12 @@ impl Operandi {
             self.status="This tool/navigation context owns non-primary hauling; selection lasso is unavailable".into();
             return;
         }
-        if self.editor.scene.selection.mode == Mode::Item {
-            if button == PointerButton::Secondary && self.mouse_region_click(pos, r) {
-                return;
-            }
-            self.status = "Lasso can't select items yet; select them in the Scenes list".into();
+        // Items lasso too (the tester, 2026-11-29): right drag the items
+        // it touches, middle drag through.
+        if self.editor.scene.selection.mode == Mode::Item
+            && button == PointerButton::Secondary
+            && self.mouse_region_click(pos, r)
+        {
             return;
         }
         self.run(Command::BeginSelection);
@@ -287,6 +288,20 @@ impl Operandi {
             });
             return true;
         }
+        // MR-01: with a geometry creation tool (Bevel, Extrude, Inset,
+        // Edge Bevel...), a middle press keeps the step and repeats it
+        // as a new one; a drag shapes the new step (creation_repeat.rs).
+        if self.creation_repeat_applies(button, modifiers) {
+            let kind = self.creation_repeat_press(pos, r);
+            self.navigation = Some(input::Navigation {
+                kind,
+                start: pos,
+                last: pos,
+                modifiers,
+                button,
+            });
+            return true;
+        }
         // HM-04: with a transform tool, a middle press repeats the
         // previous drag's amounts and a drag goes on from there; a
         // click without moving keeps the repeat. Navigation
@@ -407,7 +422,7 @@ impl Operandi {
                         && self.haul_tool(operandi_core::haul::Button::Right).is_none()
         {
             self.navigation = Some(input::Navigation {
-                kind: self.begin_primitive_alternate(live.clone(), self.actual_plane()),
+                kind: self.begin_primitive_alternate(live.clone(), pos, r),
                 start: pos,
                 last: pos,
                 modifiers,

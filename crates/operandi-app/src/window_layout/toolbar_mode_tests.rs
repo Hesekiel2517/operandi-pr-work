@@ -2,7 +2,7 @@
 //! TMB-29): Open and Compact, the hover strip on the viewport side, and
 //! the top row of tabs gone.
 use crate::tests::draw;
-use crate::toolbar_mode::{STRIP_HIDE_SECONDS, ToolbarMode};
+use crate::toolbar_mode::ToolbarMode;
 use crate::toolbox::Category;
 use crate::*;
 use operandi_layout::{Pane, WindowLayout};
@@ -44,7 +44,8 @@ fn hover(a: &mut Operandi, ctx: &Context, at: Pos2) {
 #[test]
 fn the_model_layout_has_no_top_row_of_tabs_and_the_strip_sits_on_the_viewport_side() {
     // TMB-02: the row of tabs along the top is gone; the toolbox's own
-    // vertical strip replaces it, between the tools and the view.
+    // vertical strip replaces it, on the viewport side of the tools,
+    // inside the bar (Sylvain, 2026-12-02).
     let (a, _ctx) = model();
     assert!(!a.views.panes().contains(&Pane::ToolTabs));
     assert_eq!(a.layouts.tool_tabs_horizontal, None);
@@ -54,20 +55,60 @@ fn the_model_layout_has_no_top_row_of_tabs_and_the_strip_sits_on_the_viewport_si
         "TMB-01: Open is the default"
     );
     let tools = leaf(&a, Pane::Toolbox);
-    let view = leaf(&a, Pane::Viewport(a.active_view));
     let create = a.toolbox_rects["Category Create"];
     let select = a.toolbox_rects["Category Select"];
     assert!(
-        create.left() >= tools.right(),
-        "{create:?} beside {tools:?}"
+        tools.expand(0.01).contains_rect(create),
+        "{create:?} inside {tools:?}"
     );
-    // Flush with the view's left edge (Sylvain, 2026-11-30).
-    assert!(
-        view.expand(0.01).contains_rect(create),
-        "TMB-08: it floats over the view: {create:?} {view:?}"
-    );
+    assert!(create.right() > tools.right() - crate::toolbar_mode::INNER_STRIP_WIDTH - 0.5);
     assert_eq!(create.left(), select.left());
     assert!(create.bottom() < select.top());
+}
+
+#[test]
+fn a_layout_with_the_tabs_docked_on_their_own_opens_with_them_inside() {
+    // Sylvain, 2026-12-02: the tabs are part of the Toolbox; a file that
+    // docked them as a strip of their own (UI build mode) opens with them
+    // inside the bar, and the bar's sizing works again.
+    let mut old: serde_json::Value =
+        serde_json::from_str(include_str!("../../assets/layouts/model.json")).unwrap();
+    let frame = old["frame"].take();
+    old["frame"] = serde_json::json!({
+        "type": "split",
+        "dir": "row",
+        "children": [
+            { "fraction": 0.97, "frame": frame },
+            {
+                "fraction": 0.03,
+                "frame": {
+                    "type": "dock_panel",
+                    "pane": "tool_tabs",
+                    "frame": {
+                        "type": "panel",
+                        "kind": "Tool Tabs",
+                        "settings": { "horizontal": false }
+                    }
+                }
+            }
+        ]
+    });
+    let doc = WindowLayout::from_json(&old.to_string()).expect("the layout reads");
+    let (mut a, ctx) = model();
+    a.apply_layout_doc(&doc).unwrap();
+    idle(&mut a, &ctx);
+    assert!(!a.views.panes().contains(&Pane::ToolTabs));
+    assert_eq!(a.layouts.tool_tabs_horizontal, None);
+    let tools = leaf(&a, Pane::Toolbox);
+    assert!(
+        tools
+            .expand(0.5)
+            .contains_rect(a.toolbox_rects["Category Create"])
+    );
+    assert!(
+        crate::toolbar_mode::bar_column(&a.views.main).is_some(),
+        "the bar sizes again"
+    );
 }
 
 #[test]
@@ -135,23 +176,31 @@ fn compact_is_one_column_of_icons_with_tool_properties_beside_it() {
     let tools = leaf(&a, Pane::Toolbox);
     let view = leaf(&a, Pane::Viewport(a.active_view));
     assert!(
-        (tools.width() - crate::toolbar_mode::compact_width()).abs() < 1.5,
+        (tools.width()
+            - (crate::toolbar_mode::compact_width() + crate::toolbar_mode::INNER_STRIP_WIDTH))
+            .abs()
+            < 1.5,
         "{tools:?}"
     );
     assert_eq!(tools.top(), open_tools.top());
     assert_eq!(tools.bottom(), open_props.bottom(), "the bar's full height");
     assert!(view.left() < open_tools.right());
     assert!(a.toolbar.popout_rect.is_none());
-    // TMB-04: one icon wide, never two buttons on a row.
+    // TMB-04: one icon wide, never two buttons on a row. The icon column
+    // is the bar less its tab strip.
+    let icons = a.toolbox_rects[crate::tool_tab_cycle::DRAWER].expand2(vec2(0.5, 0.));
     let buttons: Vec<Rect> = a
         .form_rects
         .values()
         .copied()
-        .filter(|r| tools.contains_rect(*r))
+        .filter(|r| icons.contains_rect(*r))
         .collect();
     assert!(buttons.len() > 5, "{} buttons", buttons.len());
     for (i, r) in buttons.iter().enumerate() {
-        assert!(r.width() <= crate::toolbox::cell_height() + 0.5, "{r:?}");
+        assert!(
+            r.width() <= crate::toolbox::cell_height() + 0.5,
+            "{r:?} in {icons:?}, {tools:?}"
+        );
         for other in &buttons[i + 1..] {
             assert!(
                 r == other || !r.y_range().intersects(other.y_range()) || r.left() == other.left(),
@@ -159,9 +208,9 @@ fn compact_is_one_column_of_icons_with_tool_properties_beside_it() {
             );
         }
     }
-    // The strip sits between the icons and the view.
+    // The strip sits between the icons and the view, inside the bar.
     let create = a.toolbox_rects["Category Create"];
-    assert!(create.left() >= tools.right());
+    assert!(create.left() >= icons.right() && create.right() <= tools.right() + 0.5);
     // A tool opens Tool Properties as a popover beside the icons, as wide
     // as the bar in Open, over the view; it never moves the strip or the
     // view, and stays until the tool is dropped.
@@ -357,34 +406,52 @@ fn the_mode_is_saved_with_the_layout_and_old_files_open_in_open() {
 }
 
 #[test]
-fn the_strip_shows_while_the_pointer_is_over_the_bar_and_hides_after_the_delay() {
-    // TMB-06..08.
+fn the_tabs_sit_inside_the_bar_beside_the_tools_only() {
+    // TMB-06 (Sylvain, 2026-12-02): the strip is part of the tool bar,
+    // down the right of the tools it switches, always showing; Tool
+    // Properties below keeps the bar's full width.
     let (mut a, ctx) = model();
-    crate::toolbar_mode::set_hide_delay(Some(STRIP_HIDE_SECONDS));
     let tools = leaf(&a, Pane::Toolbox);
     let view = leaf(&a, Pane::Viewport(a.active_view));
     let far = view.center();
     for _ in 0..40 {
         hover(&mut a, &ctx, far);
     }
-    assert!(a.toolbar.strip_rect.is_none(), "hidden away from the bar");
-    let grip = a
-        .toolbar
-        .grip_rect
-        .expect("TMB-07: a grip line marks the edge");
-    assert!((grip.right() - tools.right()).abs() < 1.5);
-    assert!(a.toolbox_rects.keys().all(|k| !k.starts_with("Category C")));
-    hover(&mut a, &ctx, tools.center());
-    let strip = a.toolbar.strip_rect.expect("shown over the bar");
-    assert!(strip.left() > tools.right() && view.contains_rect(strip));
-    assert!(a.toolbar.grip_rect.is_none());
-    // TMB-08: showing it never moves the view.
-    assert_eq!(leaf(&a, Pane::Viewport(a.active_view)), view);
-    // Moving onto the strip keeps it; a tab click there changes the tab
-    // only, never the view under it.
+    let strip = a.toolbar.strip_rect.expect("shown with the pointer away");
+    assert!(
+        (strip.right() - tools.right()).abs() < 1.5,
+        "flush with the bar's edge"
+    );
+    assert!(
+        tools.contains_rect(strip),
+        "inside the bar, not over the view"
+    );
+    let drawer = a.toolbox_rects[crate::tool_tab_cycle::DRAWER];
+    assert!(
+        drawer.right() <= strip.left() + 0.5,
+        "the tools end at the tabs"
+    );
+    assert!(
+        (strip.bottom() - drawer.bottom()).abs() < 0.5,
+        "only as tall as the tools"
+    );
+    let props = a.toolbox_rects["Tool Properties"];
+    assert!(
+        props.top() >= strip.bottom(),
+        "Tool Properties is below the tabs"
+    );
+    assert!(
+        props.right() > strip.left(),
+        "and runs under them, full width"
+    );
+    // TMB-13: the bar's grip runs down its whole right edge.
+    let edge = a.toolbox_rects["Tool bar grip"];
+    assert!(
+        edge.top() <= drawer.top() && edge.bottom() >= props.bottom() - 0.5,
+        "{edge:?} {drawer:?} {props:?} {tools:?}"
+    );
+    // A tab click changes the tab only.
     let tab = a.toolbox_rects["Category Polygon"];
-    hover(&mut a, &ctx, tab.center());
-    assert!(a.toolbar.strip_rect.is_some());
     let scene = a.editor.scene.clone();
     for pressed in [true, false] {
         draw(
@@ -400,65 +467,28 @@ fn the_strip_shows_while_the_pointer_is_over_the_bar_and_hides_after_the_delay()
     }
     assert_eq!(a.category, Category::Polygon);
     assert_eq!(a.editor.scene, scene);
-    // It stays for the delay after the pointer leaves, then hides.
-    hover(&mut a, &ctx, far);
-    assert!(
-        a.toolbar.strip_rect.is_some(),
-        "still there just after leaving"
-    );
-    for _ in 0..((STRIP_HIDE_SECONDS * 60.) as usize + 10) {
-        hover(&mut a, &ctx, far);
-    }
-    assert!(a.toolbar.strip_rect.is_none());
-    // The tab keys work while it hides (tool_tab_cycle.rs).
-    assert!(a.step_tool_tab(None, 1));
-    assert_eq!(a.category, Category::Topology);
+    assert_eq!(leaf(&a, Pane::Viewport(a.active_view)), view);
 }
 
 #[test]
-fn never_keeps_the_tabs_showing() {
-    // TMB-25, TMB-32: a hide delay of Never.
+fn compact_makes_room_for_the_tabs_beside_its_icons() {
+    // TMB-04, TMB-06: Compact's column is its icons plus the strip.
     let (mut a, ctx) = model();
-    crate::toolbar_mode::set_hide_delay(None);
-    let far = leaf(&a, Pane::Viewport(a.active_view)).center();
-    for _ in 0..40 {
-        hover(&mut a, &ctx, far);
+    a.execute("operandi.toolbox.mode compact");
+    for _ in 0..4 {
+        idle(&mut a, &ctx);
     }
-    assert!(a.toolbar.strip_rect.is_some());
-}
-
-#[test]
-fn a_tap_on_the_bar_edge_shows_the_strip_for_a_few_seconds() {
-    // TMB-07: touch and pen.
-    let (mut a, ctx) = model();
-    crate::toolbar_mode::set_hide_delay(Some(STRIP_HIDE_SECONDS));
     let tools = leaf(&a, Pane::Toolbox);
-    let far = leaf(&a, Pane::Viewport(a.active_view)).center();
-    for _ in 0..40 {
-        hover(&mut a, &ctx, far);
-    }
-    assert!(a.toolbar.strip_rect.is_none());
-    let edge = pos2(tools.right() - 2., tools.center().y);
-    draw(
-        &mut a,
-        &ctx,
-        SIZE,
-        vec![Event::Touch {
-            device_id: egui::TouchDeviceId(1),
-            id: egui::TouchId(1),
-            phase: egui::TouchPhase::Start,
-            pos: edge,
-            force: None,
-        }],
+    let strip = a.toolbar.strip_rect.expect("Compact shows the tabs");
+    assert!((strip.right() - tools.right()).abs() < 1.5);
+    assert!(tools.contains_rect(strip));
+    let drawer = a.toolbox_rects[crate::tool_tab_cycle::DRAWER];
+    assert!(drawer.right() <= strip.left() + 0.5);
+    assert!(
+        drawer.width()
+            >= crate::toolbar_mode::compact_width() - 2. * crate::toolbox::DOCK_PANEL_INSET - 0.5,
+        "the icons keep their cell"
     );
-    for _ in 0..60 {
-        hover(&mut a, &ctx, far);
-    }
-    assert!(a.toolbar.strip_rect.is_some(), "a second after the tap");
-    for _ in 0..(crate::toolbar_mode::TOUCH_SHOW_SECONDS as usize * 60) {
-        hover(&mut a, &ctx, far);
-    }
-    assert!(a.toolbar.strip_rect.is_none(), "gone after a few seconds");
 }
 
 #[test]

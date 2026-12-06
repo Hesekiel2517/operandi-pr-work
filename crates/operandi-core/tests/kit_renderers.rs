@@ -277,6 +277,8 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         timeout: Duration::from_secs(20),
         cancel_grace: Duration::from_secs(5),
         cache_dir: root.join("cache"),
+        env: Vec::new(),
+        live: false,
     };
     (r, snapshot, output)
 }
@@ -426,6 +428,27 @@ fn only_lines_with_known_keys_are_read() {
         Some(HelperLine::Status("Pass 12/64".into()))
     );
     assert_eq!(parse_line("Rendering tile 4"), None);
+    // In-progress pictures and tiles (additive; older helpers never print them).
+    assert_eq!(
+        parse_line("partial: partial-1.exr"),
+        Some(HelperLine::Partial("partial-1.exr".into()))
+    );
+    for bad in [
+        "partial:",
+        "partial: ../x.exr",
+        "partial: /tmp/x.exr",
+        "partial: .cancel",
+        "partial: a\\b.exr",
+    ] {
+        assert_eq!(parse_line(bad), None, "{bad}");
+    }
+    assert_eq!(
+        parse_line("tiles: 0,0,64,64; 64,0,64,32"),
+        Some(HelperLine::Tiles(vec![[0, 0, 64, 64], [64, 0, 64, 32]]))
+    );
+    assert_eq!(parse_line("tiles:"), Some(HelperLine::Tiles(Vec::new())));
+    assert_eq!(parse_line("tiles: 0,0,64"), None);
+    assert_eq!(parse_line("tiles: 0,0,0,8"), None);
 }
 
 // ------------------------------------------------- listed renderers (H2)

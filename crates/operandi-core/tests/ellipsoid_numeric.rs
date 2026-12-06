@@ -313,7 +313,7 @@ fn mapped_fixture() -> Editor {
     );
     mesh.attributes
         .corner_normals
-        .insert("original".into(), vec![vec![Some(DVec3::Z); 4]; 6]);
+        .insert("original".into(), vec![vec![Some(DVec3::Z); 4].into(); 6]);
     mesh.attributes
         .point_weights
         .entry("weights".into())

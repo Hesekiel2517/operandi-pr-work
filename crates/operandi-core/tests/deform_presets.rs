@@ -68,6 +68,7 @@ fn twist_turns_each_point_by_weight_times_angle() {
 fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     let mut e = column();
     let mine = RadialFalloff {
+        solid_core: 0.,
         center: DVec3::new(5., 0., 0.),
         size: DVec3::splat(0.25),
         shape: FalloffShape::EaseIn,

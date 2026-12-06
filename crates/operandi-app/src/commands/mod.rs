@@ -18,6 +18,7 @@ pub(crate) mod command_names_tests;
 pub(crate) mod command_registry_gaps;
 #[cfg(test)]
 pub(crate) mod command_registry_tests;
+pub(crate) mod default_key_commands;
 #[cfg(test)]
 pub(crate) mod doors_tests;
 #[cfg(test)]
@@ -40,7 +41,11 @@ pub(crate) mod python_ui_tests;
 #[cfg(feature = "qa")]
 pub(crate) mod qa;
 #[cfg(test)]
+pub(crate) mod selection_with_tool_tests;
+#[cfg(test)]
 pub(crate) mod ui_inventory;
+#[cfg(test)]
+pub(crate) mod uv_with_tool_tests;
 pub(crate) mod view_camera;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;

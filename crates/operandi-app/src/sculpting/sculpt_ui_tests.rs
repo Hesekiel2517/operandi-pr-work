@@ -373,7 +373,9 @@ fn symmetry_strokes_both_sides_in_one_step() {
         .project(DVec3::new(0.5, 0., 0.), a.viewport_rect)
         .unwrap()
         .0;
-    stroke(&mut a, &ctx, at, vec2(1., 0.), 1, Modifiers::NONE);
+    // SF-04: the first dab lands one spacing (4 px for a 40 px brush)
+    // along.
+    stroke(&mut a, &ctx, at, vec2(5., 0.), 2, Modifiers::NONE);
     let mesh = &a.editor.scene.active().unwrap().mesh;
     let row = (N / 2) * (N + 1);
     let (right, left) = (
@@ -1333,7 +1335,6 @@ fn push_smooth_and_move_use_the_row_list_form() {
             &[
                 "Sculpt Mode",
                 "Move Mode",
-                "Move Back Faces",
                 "Offset Amount",
                 "Smooth Amount",
                 "Rigid UVs",

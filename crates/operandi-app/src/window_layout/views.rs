@@ -52,7 +52,7 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
     fn pane_ui(
         &mut self,
         ui: &mut Ui,
-        _tile: egui_tiles::TileId,
+        tile: egui_tiles::TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
         // A viewport zone and the views beside one wear a strip of content
@@ -110,7 +110,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
             );
             self.app.content_arrow(ui, key, arrow);
         } else {
-            self.app.draw_docked_side(ui, *pane);
+            let at = crate::panel_dot::TabSource::Tree {
+                window: self.window,
+                row: tile,
+                tile,
+            };
+            self.app.draw_docked_side(ui, *pane, at);
         }
         egui_tiles::UiResponse::None
     }
@@ -911,41 +916,14 @@ impl Operandi {
             self.layouts.shares_at_press = Some(shares_before.clone());
         }
         let collapsed_before = left || right;
-        // The bar's column takes its mode's width when the mode changes
-        // and keeps it (toolbar_mode.rs). For the frame, Tool Properties
-        // hides in Compact and Collapsed, and Collapsed hides the column:
-        // its strip floats over the views instead.
-        // TMB-13: the strip edge's drag, whichever mode is showing.
-        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
-        let mode = self.toolbar_mode();
-        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
-            !matches!(
-                self.panel_maximized,
-                Some(Pane::Toolbox | Pane::ToolProperties)
-            )
-        });
-        let mut hid = Vec::new();
-        if let Some(bar) = &bar {
-            self.lay_bar(tree, bar);
-            use crate::toolbar_mode::ToolbarMode;
-            if mode != ToolbarMode::Open && tree.tiles.is_visible(bar.props) {
-                tree.tiles.set_visible(bar.props, false);
-                hid.push(bar.props);
-            }
-            if mode == ToolbarMode::Collapsed && tree.tiles.is_visible(bar.split) {
-                tree.tiles.set_visible(bar.split, false);
-                hid.push(bar.split);
-            }
-        }
-        self.toolbar.narrow_frame = !hid.is_empty();
-        let laid = bar.is_some();
+        let (hid, laid) = self.lay_bar_for_frame(ui, tree, collapsed_bar);
         self.draw_tree(ui, tree, requests, count, None, true);
         for id in hid {
             tree.tiles.set_visible(id, true);
         }
-        // Collapsed: the strip floats over the views' left edge.
-        // (When the column couldn't be hidden, the bar's own pane shows
-        // the strip instead.)
+        // Collapsed: the strip is drawn in its own column, on its own
+        // layer so its pop-out can open over the views. (Without a laid
+        // column, the bar's own pane shows the strip instead.)
         if collapsed_bar && laid {
             self.collapsed_float(ui);
         } else if tree.tiles.find_pane(&Pane::Toolbox).is_some()
@@ -1002,7 +980,51 @@ impl Operandi {
         }
     }
 
-    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane) {
+    /// The bar's column for this frame (toolbar_mode.rs): it takes its
+    /// mode's width when the mode changes and keeps it, and Tool
+    /// Properties hides while the bar is narrow. TMB-13: the strip edge's
+    /// drag runs first, whichever mode is showing. Returns the tiles
+    /// hidden for the frame (shown again after drawing) and whether the
+    /// bar has a column of its own.
+    fn lay_bar_for_frame(
+        &mut self,
+        ui: &Ui,
+        tree: &mut egui_tiles::Tree<Pane>,
+        collapsed_bar: bool,
+    ) -> (Vec<egui_tiles::TileId>, bool) {
+        self.strip_edge_gesture(ui.ctx(), ui.max_rect().left());
+        let bar = crate::toolbar_mode::bar_column(tree).filter(|_| {
+            !matches!(
+                self.panel_maximized,
+                Some(Pane::Toolbox | Pane::ToolProperties)
+            )
+        });
+        let mut hid = Vec::new();
+        if let Some(bar) = &bar {
+            self.lay_bar(tree, bar, ui.available_size());
+            // Tool Properties, and any panel docked into the bar's column
+            // (#398), hide while the bar is narrow.
+            if self.bar_props_away() {
+                for id in std::iter::once(bar.props).chain(bar.extras.iter().copied()) {
+                    if tree.tiles.is_visible(id) {
+                        tree.tiles.set_visible(id, false);
+                        hid.push(id);
+                    }
+                }
+            }
+            // Collapsed keeps its column, the strip's width, so the views
+            // start after it and nothing of theirs sits under the tabs
+            // (Sylvain, 2026-12-02).
+        }
+        self.toolbar.narrow_frame = !hid.is_empty();
+        let laid = bar.is_some();
+        self.toolbar.collapsed_column = collapsed_bar && laid;
+        (hid, laid)
+    }
+
+    /// A side panel's or registry panel's pane; `at` is where it sits in
+    /// its tree, so its header can be dragged out as a tab (#391).
+    fn draw_docked_side(&mut self, ui: &mut Ui, pane: Pane, at: crate::panel_dot::TabSource) {
         let area = ui.max_rect();
         let left = matches!(pane, Pane::Toolbox | Pane::ToolProperties | Pane::ToolTabs);
         let fill = if left {
@@ -1022,7 +1044,7 @@ impl Operandi {
             Pane::Toolbox => self.toolbox(&mut child),
             Pane::ToolTabs => self.tool_tabs_panel(&mut child, area),
             Pane::ToolProperties => self.tool_properties_panel(&mut child, body, true),
-            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body),
+            Pane::DockTab(key) => self.draw_registry_dock_tab(&mut child, key, area, body, at),
             Pane::Items | Pane::Properties => {
                 let lower = pane == Pane::Properties;
                 let history = self.dock_source_in_main(Self::dot_for_pane(pane))
@@ -1045,7 +1067,14 @@ impl Operandi {
         }
     }
 
-    fn draw_registry_dock_tab(&mut self, ui: &mut Ui, key: u32, area: Rect, body: Rect) {
+    fn draw_registry_dock_tab(
+        &mut self,
+        ui: &mut Ui,
+        key: u32,
+        area: Rect,
+        body: Rect,
+        at: crate::panel_dot::TabSource,
+    ) {
         let pane = Pane::DockTab(key);
         let name = self.views.title_of(pane);
         let kind = layouts::kind_named(&name).unwrap_or(panel_registry::PanelKind::Missing(0));
@@ -1078,6 +1107,12 @@ impl Operandi {
             ui.ctx()
                 .data_mut(|data| data.insert_temp(Id::new(("dock-title-test", source)), header));
             self.track_dock_title(&handle, source);
+        } else {
+            // #391 (astnll): docked on its own, the header is the panel's
+            // only tab, so it drags out and docks again as any tab does
+            // (UIC-156), in or out of UI build mode.
+            let handle = ui.interact(header, Id::new(("docked-tab-handle", key)), Sense::drag());
+            self.track_tab_drag(&handle, at, header, area.size());
         }
         self.registry_tab_close(ui, kind, pane, header, area);
         self.panel_dot(
@@ -1113,6 +1148,12 @@ impl Operandi {
             .tool_tabs_horizontal
             .filter(|_| window.is_none())
             .and_then(|_| FixedToolTabs::size_row(tree, ui.available_size()));
+        // #445: a window that got narrower takes the room from the views;
+        // a panel at its minimum size keeps it. For this frame only: the
+        // splits get their own sizes back below, so a window made small
+        // and then big again has its panels as wide as they were.
+        let least = self.least_widths(tree, ui.available_size());
+        let held = operandi_layout::hold_minimums(tree, ui.available_size().into(), &least);
         let before = tree.clone();
         if dock_tabs && tree.dragged_id(ui.ctx()).is_some() {
             ui.ctx().stop_dragging();
@@ -1137,8 +1178,9 @@ impl Operandi {
         if self.layout_blocked(ui.ctx()) {
             operandi_layout::restore_dividers(&before, tree);
         } else {
-            operandi_layout::clamp_dividers(&before, tree);
+            operandi_layout::clamp_dividers(&before, tree, &least);
         }
+        operandi_layout::release_minimums(tree, held);
         if let Some(fixed) = fixed {
             fixed.restore_shares(&before, tree);
         }

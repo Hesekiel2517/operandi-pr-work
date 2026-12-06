@@ -138,18 +138,24 @@ fn dev_source_usable(manifest_dir: &str) -> bool {
         && std::fs::metadata(&development).is_ok_and(|m| !m.permissions().readonly())
 }
 
-/// The bundled kits folder for the program at `exe`: `kits` beside it (the
-/// Windows zip, where `Operandi.exe` sits at the top of its folder), else
-/// `../Resources/kits` (a macOS app's `Contents/MacOS/<exe>`). The first
-/// one that exists.
+/// The bundled kits folder for the program at `exe`, the first of these
+/// that exists: `kits` beside it (the Windows zip, where `Operandi.exe`
+/// sits at the top of its folder), `../Resources/kits` (a macOS app's
+/// `Contents/MacOS/<exe>`), or `../lib/operandi/kits` (the Linux AppImage's
+/// `usr/bin/operandi`).
 fn bundled_kits_for_exe(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let beside = dir.join("kits");
     if beside.is_dir() {
         return Some(beside);
     }
-    let resources = dir.parent()?.join("Resources").join("kits");
-    resources.is_dir().then_some(resources)
+    let parent = dir.parent()?;
+    [
+        parent.join("Resources").join("kits"),
+        parent.join("lib").join("operandi").join("kits"),
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_dir())
 }
 
 /// The default library folder: `OPERANDI_LIBRARY_FOLDER` when set, else
@@ -264,7 +270,8 @@ impl AppPaths {
         self.data_root.join("Kits")
     }
     /// The kits shipped inside the app (Hydra): `Contents/Resources/kits`
-    /// in a macOS app, `kits` beside `Operandi.exe` in a Windows build, or
+    /// in a macOS app, `kits` beside `Operandi.exe` in a Windows build,
+    /// `usr/lib/operandi/kits` in the Linux AppImage, or
     /// `OPERANDI_BUNDLED_KITS` (development runs). On until the user turns
     /// one off.
     pub fn bundled_kits(&self) -> Option<PathBuf> {
@@ -338,6 +345,10 @@ impl AppPaths {
     /// Saved values behind numeric fields' preset arrows (value_presets.rs).
     pub fn value_presets(&self) -> PathBuf {
         self.data_root.join("value-presets.json")
+    }
+    /// Rendering > Renderer Libraries (kit_library_preferences.rs).
+    pub fn kit_library_preferences(&self) -> PathBuf {
+        self.data_root.join("kit-library-preferences.json")
     }
     /// Rendering (render_preferences.rs).
     pub fn render_preferences(&self) -> PathBuf {
@@ -508,7 +519,8 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
     /// A Windows build keeps its bundled kits (Hydra) in `kits` beside
-    /// `Operandi.exe`; a macOS app in `Contents/Resources/kits`.
+    /// `Operandi.exe`; a macOS app in `Contents/Resources/kits`; the Linux
+    /// AppImage in `usr/lib/operandi/kits`.
     #[test]
     fn bundled_kits_beside_a_windows_exe_or_in_mac_resources() {
         let root =
@@ -526,6 +538,14 @@ mod tests {
         assert_eq!(
             bundled_kits_for_exe(&mac.join("MacOS/operandi-app")),
             Some(mac.join("Resources").join("kits"))
+        );
+        let appimage = root.join("squashfs-root/usr");
+        std::fs::create_dir_all(appimage.join("bin")).unwrap();
+        assert_eq!(bundled_kits_for_exe(&appimage.join("bin/operandi")), None);
+        std::fs::create_dir_all(appimage.join("lib/operandi/kits/hydra")).unwrap();
+        assert_eq!(
+            bundled_kits_for_exe(&appimage.join("bin/operandi")),
+            Some(appimage.join("lib").join("operandi").join("kits"))
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

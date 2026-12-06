@@ -2,6 +2,8 @@ use super::*;
 use theme::viewport as palette;
 mod base_memo;
 mod center_drag;
+pub(crate) mod creation_repeat;
+mod ctrl_shift_drags;
 mod dense_box;
 mod extend_handles;
 mod falloff_drag;
@@ -11,6 +13,8 @@ mod handles;
 mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
+pub(crate) mod out_of_view;
+pub(crate) mod pen_merge;
 mod pick;
 mod pick_glyphs;
 pub(super) mod plane_handles;
@@ -21,6 +25,7 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 mod select_click;
 mod sketch_pen;
+mod stack_ghost;
 mod view_components;
 mod view_grids;
 mod view_overlays;
@@ -34,8 +39,8 @@ mod work_plane;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
 use dense_box::{
-    DENSE_BOX_POLYGONS, box_corner_strokes, box_strokes, muscle_wire_color, too_dense_for_wire,
-    wire_strokes,
+    DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
+    too_dense_for_wire, wire_strokes,
 };
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
@@ -57,9 +62,16 @@ pub(crate) mod meshop_handles;
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
+pub(crate) mod press_placement;
 pub(crate) mod right_press_center;
+pub(crate) mod ring_depth;
+#[cfg(test)]
+pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+pub(crate) mod vertex_slide_drag;
+#[cfg(test)]
+pub(crate) mod vertex_slide_drag_tests;
 #[cfg(test)]
 pub(crate) mod work_plane_tests;
 
@@ -122,6 +134,35 @@ pub(super) const EDGE_DOUBLE_CLICK_DISTANCE: f32 = 6.;
 /// up/down acts like the tool's move arrow (its first handle), left/right
 /// like its scale widget (its second handle). See `update_off_handle`.
 pub(super) const OFF_HANDLE: usize = 12;
+/// The same drag off the handles after Shift kept the last step and
+/// started a new one from zero: the haul runs ten times faster (DT-10,
+/// measured on Polygon Bevel, provisional: one case).
+pub(super) const OFF_HANDLE_NEW_STEP: usize = 30;
+/// The same drag off the handles after a middle press repeated the last
+/// step: it adds to the repeat's values at `REPEAT_HAUL_SPEED` (DT-07).
+pub(super) const OFF_HANDLE_REPEAT: usize = 31;
+/// Whether `axis` is one of the drags off the handles.
+pub(super) fn is_off_handle(axis: usize) -> bool {
+    matches!(axis, OFF_HANDLE | OFF_HANDLE_NEW_STEP | OFF_HANDLE_REPEAT)
+}
+/// DT-03 (measured): the bevel family's distance hauls (Polygon Bevel
+/// Inset and Shift, Edge Bevel Width and Mitering Offset) move 0.28 of the
+/// pointer's travel at the view's scale: exact at a fitted framing, about
+/// 25 % high far zoomed out (DT-Q1).
+pub(super) const BEVEL_HAUL_RATE: f64 = 0.28;
+/// DT-20 (measured, one case; DT-Q18): Rotate's free drag (off the handles
+/// or its centre) turns 30 degrees per 100 px.
+pub(super) const FREE_ROTATE_DEG_PER_PX: f64 = 0.3;
+/// DT-20 (measured, one case; DT-Q18): Scale's uniform drag (off the
+/// handles or its centre) grows 32 % per 100 px (100 % -> 132 %).
+pub(super) const FREE_SCALE_PER_PX: f64 = 0.0032;
+/// DT-09 (measured): Ctrl makes a drag off the handles ten times finer.
+pub(super) const FINE_HAUL_SPEED: f32 = 0.1;
+/// DT-10 (measured, one case): Shift's new step hauls ten times faster.
+pub(super) const NEW_STEP_HAUL_SPEED: f32 = 10.;
+/// DT-07 (measured, one case per direction; provisional DT-Q2): a middle
+/// drag after a Polygon Bevel step adds at 0.64 of the plain rate.
+pub(super) const REPEAT_HAUL_SPEED: f32 = 0.64;
 /// Edge Extend's Local handles (Inset, Shift); only Edge Extend uses these
 /// ids, as Extrude and Vertex Bevel use 9 and 10 for theirs.
 pub(super) const EXTEND_INSET_HANDLE: usize = 9;
@@ -210,7 +251,9 @@ pub(crate) const FALLOFF_CLICK_PIXELS: f32 = 4.;
 /// of their own (transforms, primitives, Extrude, Vertex Bevel, Tweak, Poly
 /// Haul, Sketch Extrude) or place points by clicking (Create).
 pub(super) fn off_handle_drag(tool: Tool) -> bool {
-    tool.card().handles.drag_anywhere
+    // #586 (VS-EDGE-17): Vertex Slide slides only from its edge arrows; a
+    // press off them doesn't slide.
+    tool.card().handles.drag_anywhere && tool != Tool::VertexSlide
 }
 
 fn selected_vertex_mask(count: usize, selected: &[u32]) -> Vec<bool> {

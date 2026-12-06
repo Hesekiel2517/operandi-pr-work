@@ -31,6 +31,11 @@ and by hand from the repo's Actions tab.
   main: it fails when a function passes 150 code lines, when an
   allowlisted long function grows, or when a branch adds or raises a line
   in `scripts/function-size-allowlist.txt` (CONTRIBUTING.md, "Code style").
+- `split-when-touched.yml` ("Split when touched") fails a pull request that
+  edits an allowlisted function without splitting it first (its allowlist
+  line didn't drop). The `urgent-fix` label turns it into a warning; adding
+  or removing the label re-runs only this check. GitHub's Linux machine, a
+  few seconds.
 
 ## The merge check: cloud half and Mac half
 
@@ -134,3 +139,11 @@ step, failing tests, and failures that are new since the night before),
   `scripts/nightly.sh` in a Terminal.
 - The first night builds from cold; later nights reuse the worktree's
   build folder.
+- Last, it runs the wiring sweep (`scripts/nightly-wiring-sweep.sh`, about
+  10 minutes): the three `wiring_sweep_*` report tests, then
+  `scripts/wiring-sweep-diff.py` compares with the night before.
+  `latest-wiring-sweep.md` lists controls and Tool Properties settings that
+  newly crash or do nothing, and what got fixed; the full output is in
+  `wiring-sweep/<date>/` (pictures kept for 7 nights). A macOS
+  notification appears only when something new broke. It never fails the
+  night; `OPERANDI_NIGHTLY_WIRING=0` leaves it out.

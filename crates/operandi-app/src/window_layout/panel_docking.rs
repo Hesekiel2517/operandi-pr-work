@@ -1115,9 +1115,6 @@ impl Operandi {
         source: TileId,
         target: DockTarget,
     ) -> Result<Option<(Panel, usize, operandi_layout::Slot)>> {
-        if target.targets_tool_tabs() {
-            Self::materialize_tool_tabs(next)?;
-        }
         if let (Some((panel, index)), Some(&Pane::DockTab(key))) = (
             Self::sidebar_tab_target(target),
             next.main.tiles.get_pane(&source),
@@ -1191,9 +1188,6 @@ impl Operandi {
                     self.set_floating(panel, false);
                     return Ok(());
                 }
-                if panel == Panel::Toolbox {
-                    Self::materialize_tool_tabs(&mut next)?;
-                }
                 next.dock_slot(self.dock_pane(dot))
                     .ok_or("The source panel moved")?
             }
@@ -1254,13 +1248,6 @@ impl Operandi {
         Err("The source panel moved".into())
     }
 
-    pub(super) fn materialize_tool_tabs(next: &mut operandi_layout::Layout) -> Result<()> {
-        if next.dock_slot(Pane::ToolTabs).is_none() && next.window_of(Pane::ToolTabs).is_none() {
-            next.insert_beside(Pane::ToolTabs, Pane::Toolbox, Side::Right)?;
-        }
-        Ok(())
-    }
-
     fn orient_tool_tabs(&mut self, moved: bool, target: DockTarget) {
         if moved && let Some(side) = target.side() {
             // TMB-02: always a vertical strip.
@@ -1304,15 +1291,17 @@ impl Operandi {
             self.activate_dot(Dot::Side(panel));
             return Ok(());
         }
+        // Sylvain, 2026-12-02: the tool tabs are part of the Toolbox, as a
+        // panel's side tabs are; they never move on their own.
+        if from == Dot::ToolTabs {
+            return Err("The tool tabs are part of the Toolbox; move the Toolbox instead".into());
+        }
         if from == Dot::ToolTabs || target.targets_tool_tabs() {
             if target == DockTarget::Compass(from, Zone::Center) {
                 return Ok(());
             }
             let mut next = self.views.clone();
             self.attach_dock_columns(&mut next)?;
-            if target.targets_tool_tabs() {
-                Self::materialize_tool_tabs(&mut next)?;
-            }
             let source = Self::stage_dock_source(&mut next, self.dock_pane(from))?;
             // Beside a stacked panel (the Toolbox over Tool Properties):
             // the column widens by the strip, so neither panel shrinks.
@@ -1350,9 +1339,6 @@ impl Operandi {
         let mut next = self.views.clone();
         self.attach_dock_columns(&mut next)?;
         let source = self.dock_pane(from);
-        if source == Pane::Toolbox {
-            Self::materialize_tool_tabs(&mut next)?;
-        }
         let tab_hit = match target {
             DockTarget::PanelTabs(dot, index) => Some((dot, index)),
             DockTarget::Compass(dot, Zone::Center) => Some((dot, usize::MAX)),

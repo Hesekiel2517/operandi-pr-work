@@ -152,6 +152,7 @@ pub fn poly_haul_mode_geometry(
                 ExtrudeMode::Auto,
                 ExtrudeUvs::default(),
                 None,
+                None,
             )?;
             Ok(HaulOutcome {
                 mesh: r.mesh,

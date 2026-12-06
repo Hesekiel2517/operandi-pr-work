@@ -1,4 +1,4 @@
-<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: meshop.falloffAdd, meshop.falloffLink, meshop.falloffLinkSet, meshop.falloffMove, meshop.falloffUnlink, meshop.falloffSet, meshop.falloffGroup, meshop.falloffUngroup, Falloffs, Add Falloff, Falloff Row ; template: concept ; since: 0.1.2 -->
 # Falloffs in the Mesh Stack
 
 A falloff fades a Mesh Stack step in and out across the mesh: full
@@ -14,9 +14,11 @@ steps it's plugged into.
 3. Under **New**, pick **Linear**, **Radial**, **Cylinder** or **Noise**.
 
 The new falloff is fitted to the step's shape: a Linear falloff runs along
-a primitive's axis, from full at its top to nothing at its base. It also
-shows in the **Items** list as an item of its own, named after its type
-(**Linear Falloff**).
+a primitive's axis, from full at its top to nothing at its base. It is
+an item of its own, named after its type (**Linear Falloff**). While only
+this mesh's steps use it, the **Items** list shows it under the mesh's
+**Stack Helpers** row; once steps on another mesh use it too, it is
+listed at the top level like any other item.
 
 ## Stack several falloffs on one step
 
@@ -68,6 +70,12 @@ a tab named after its falloff, with the falloff's **Falloff Type** and its
 values (**Start** and **End**, or **Center** and **Size**, and **Shape**).
 Clicking the falloff's row in the list brings that tab up.
 
+A **Radial** or **Cylinder** falloff also has **Solid Core**: the share
+of its radius, from 0 to 100%, that stays at full strength. **Shape**
+then eases the weight over the rest of the radius, so 50% gives a
+constant middle and a soft edge over the outer half. At 0% (the default)
+the shape runs from the centre; at 100% the falloff has a hard edge.
+
 With the step selected you can also drag the falloff's points in the view.
 
 A falloff is read in its item's own space. To move, turn or scale it as a
@@ -79,6 +87,28 @@ whole, click **Select Falloff Item** and change its **Position**,
 Click **(Add Falloff)** under another step and pick the falloff under
 **Existing**. Both steps now follow the same falloff item: change it once
 and both update. The falloff's tab says how many steps use it.
+
+## Group falloffs
+
+To blend some falloffs together before they meet the rest, put them in a
+group. Pick **(Add Falloff)**, then **New > Falloff Group**. The group's
+row has an arrow. Under it are its own rows and its own
+**(Add Falloff)** row. The rows in a group blend bottom first, the same
+way a step's falloffs do. The group's weight then blends in as one row,
+using the group row's own **Enable**, **Invert** and **Blend**. A group
+with no rows on is skipped.
+
+Groups can hold groups. You can share a group from **Existing**. A group
+can't hold itself, either directly or through another group. Click a row
+inside a group to set its **Enable**, **Invert** and **Blend** in the
+**Group Row** section of the tab. Use **Select Falloff Item** to change
+its shape. Drag rows to reorder them within their group.
+
+To group falloff rows you already have, click one, **Ctrl+click** the
+others in the same list, then right-click and pick **Group**. They move
+into a new group in their place. **Ungroup** on a group row puts its rows
+back. Drag rows onto a group's row to move them in, or onto a row of the
+step (or its **Falloffs** row, for the top) to move them out.
 
 ## Remove a falloff
 
@@ -129,6 +159,12 @@ turned on, not inverted, and blending as it did, so they look the same.
   bottom.
 - `meshop.falloffUnlink falloff:<id>` takes it out.
 - `meshop.falloffSet falloff:<id> layers:<json>` sets its values.
+- `meshop.falloffAdd type:group` adds a new, empty falloff group.
+  Add `group:<id>` (the group's item id) to `meshop.falloffAdd`,
+  `meshop.falloffLink`, `meshop.falloffLinkSet`, `meshop.falloffMove` or
+  `meshop.falloffUnlink` to work on that group's rows.
+- `meshop.falloffGroup falloffs:<id>,<id>` groups rows in place and
+  `meshop.falloffUngroup falloff:<group id>` puts a group's rows back.
 
 ## Related
 

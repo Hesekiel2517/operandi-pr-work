@@ -273,7 +273,7 @@ nothing from reverse engineering Modo or copied from it, and no Foundry
 material.
 
 **Making a kit** (an optional add-on, such as an importer for a new file
-type) doesn't need a change to Operandi at all: a kit lives in its own
+type, a renderer, a new kind of item or a renderer's own material) doesn't need a change to Operandi at all: a kit lives in its own
 repository and people install it from a zip.
 [docs/KITS.md](docs/KITS.md) leads to the kit developer guide (published in the User Guide as "Making kits"); its
 [getting-started tutorial](docs/guide/src/kits/getting-started.md) builds a kit end
@@ -310,6 +310,22 @@ CI.
    `python3 scripts/function-size.py --update` and commit the file, so it
    can't grow back. Moving a function to another file is fine: the check
    follows it by name.
+
+   **Split when touched.** If your change edits one of those listed
+   functions, split it first, in a small pull request of its own: break it
+   into named steps, change no behaviour, show an old-vs-new check (tests
+   or before/after output that match), and run
+   `python3 scripts/function-size.py --update` so its allowlist line drops.
+   Then make your actual change on top of the split. Keeping the two apart
+   means a split never hides inside a feature change, and a reviewer can
+   check each on its own. The "Split when touched" check fails a pull
+   request that edits a listed function's code (comment and indent changes
+   don't count) without lowering its line; run
+   `python3 scripts/function-size.py --touched --base origin/main` to see
+   it locally. Urgent fixes (a crash, lost work, or a regression that
+   blocks testing) are the exception: a maintainer adds the `urgent-fix`
+   label, the check only warns, and the split follows in the next pull
+   request.
 
    Why 150: about two screens of code. Long enough for a panel or a
    command's big `match`, short enough to hold in your head while you

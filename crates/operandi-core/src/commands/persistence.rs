@@ -2,7 +2,7 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{BufReader, Read},
+    io::{BufReader, Read, Write},
     path::Path,
 };
 /// Largest scene file read. Writing has no limit. This was a fixed 64 MiB
@@ -19,7 +19,88 @@ const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = USD_VARIANTS_VERSION;
+const CURRENT_VERSION: u32 = TIGHT_CONVERT_VERSION;
+/// Version 92: Tight Conversion on Mesh Stack selection rows
+/// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
+/// field; a scene with no tight row keeps its older number.
+const TIGHT_CONVERT_VERSION: u32 = 92;
+fn has_v92_tight_convert(scene: &Scene) -> bool {
+    use crate::meshop_selection::SelKind;
+    let op_rows = scene
+        .items
+        .iter()
+        .flat_map(|i| &i.mesh_stack)
+        .flat_map(|s| &s.ops)
+        .flat_map(|o| &o.selection);
+    let group_rows = scene
+        .selection_items
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            SelKind::Group { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten();
+    op_rows.chain(group_rows).any(|l| l.tight)
+}
+/// Version 91: Static Mesh items (`ItemCommon::static_mesh`,
+/// static_mesh.rs, HS-14). A v90 build would refuse the unknown field; a
+/// scene with none keeps its older number.
+const STATIC_MESH_VERSION: u32 = 91;
+fn has_v91_static_mesh(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| i.is_static_mesh())
+}
+/// Version 90: plain Locators (`LocatorKind::Plain`) and locator Display
+/// Size / Shape settings (`ItemCommon::locator_shape`, locator_shape.rs,
+/// LS-08). A v89 build would refuse both; a scene with neither keeps its
+/// older number.
+const LOCATOR_SHAPE_VERSION: u32 = 90;
+fn has_v90_locator_shapes(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.is_plain_locator() || i.common.locator_shape.is_some())
+}
+/// Version 89: kit materials in the Shader Tree (`LayerExtras::kit`,
+/// kit_materials.rs). A v88 build would refuse the unknown field; a scene
+/// with none keeps its older number.
+const KIT_MATERIAL_VERSION: u32 = 89;
+fn has_v89_kit_material(scene: &Scene) -> bool {
+    scene
+        .shader_tree
+        .nodes
+        .iter()
+        .any(|n| n.extras.kit.is_some())
+}
+/// Version 88: an imported LXO's records kept for kits (`Scene::lxo_kept`,
+/// lxo/kept.rs). A v87 build would refuse the unknown field; a scene
+/// without them keeps its older number.
+const LXO_KEPT_VERSION: u32 = 88;
+fn has_v88_lxo_kept(scene: &Scene) -> bool {
+    !scene.lxo_kept.is_empty()
+}
+/// Version 87: the Auto Rig's retargeting (`CharacterRig::retarget`,
+/// acs3_retarget.rs). A v86 build would refuse the unknown field; a scene
+/// with no retargeting keeps its older number.
+const RETARGET_VERSION: u32 = 87;
+fn has_v87_retarget(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .characters
+        .iter()
+        .any(|c| c.retarget.is_some())
+}
+/// Version 86: the Auto Rig's bind meshes, attachments and resolutions
+/// (`CharacterRig::bind_meshes`, `attachments`, `resolutions`; acs3_bind.rs,
+/// acs3_attach.rs). A v85 build would refuse the unknown field; a scene
+/// whose rigs have none keeps its older number.
+const BIND_MESHES_VERSION: u32 = 86;
+fn has_v86_bind_meshes(scene: &Scene) -> bool {
+    scene.animation.rig.characters.iter().any(|c| {
+        !c.bind_meshes.is_empty() || !c.attachments.is_empty() || !c.resolutions.is_empty()
+    })
+}
 /// Version 85: variant selections and payload state on items from USD
 /// (`UsdOrigin::selections`, `payload`, `unloaded`; usd_variant_switch.rs). A v84 build would
 /// refuse the unknown field; a scene with none keeps its older number.
@@ -806,7 +887,245 @@ fn has_cameras_lights(scene: &Scene) -> bool {
 pub fn encode(scene: &Scene) -> Result<Vec<u8>> {
     encode_document(scene, None)
 }
-fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+/// The oldest native version that can hold everything `scene` (saved
+/// with `preset`, and material graphs when `has_graphs`) carries.
+fn native_version(
+    scene: &Scene,
+    preset: Option<&crate::preset::PresetHeader>,
+    has_graphs: bool,
+) -> u32 {
+    if has_v92_tight_convert(scene) {
+        TIGHT_CONVERT_VERSION
+    } else if has_v91_static_mesh(scene) {
+        STATIC_MESH_VERSION
+    } else if has_v90_locator_shapes(scene) {
+        LOCATOR_SHAPE_VERSION
+    } else if has_v89_kit_material(scene) {
+        KIT_MATERIAL_VERSION
+    } else if has_v88_lxo_kept(scene) {
+        LXO_KEPT_VERSION
+    } else if has_v87_retarget(scene) {
+        RETARGET_VERSION
+    } else if has_v86_bind_meshes(scene) {
+        BIND_MESHES_VERSION
+    } else if has_v85_variant_selections(scene) {
+        USD_VARIANTS_VERSION
+    } else if has_v84_reference(scene) {
+        REFERENCE_VERSION
+    } else if has_v83_usd_origin(scene) {
+        USD_ORIGIN_VERSION
+    } else if has_v82_shear(scene) {
+        ITEM_SHEAR_VERSION
+    } else if has_v81_volume_deformers(scene) {
+        VOLUME_DEFORMERS_VERSION
+    } else if has_v80_spline_spine(scene) {
+        SPLINE_SPINE_VERSION
+    } else if has_v79_port_gaps(scene) {
+        PORT_GAPS_VERSION
+    } else if has_v78_pass_items(scene) {
+        PASS_GROUP_ITEMS_VERSION
+    } else if has_v77_renderer_settings(scene) {
+        RENDERER_SETTINGS_VERSION
+    } else if has_v76_controllers(scene) {
+        RIG_CONTROLLERS_VERSION
+    } else if has_v75_selection_items(scene) {
+        SELECTION_ITEMS_VERSION
+    } else if has_v74_falloff_rows(scene) {
+        FALLOFF_ROWS_VERSION
+    } else if has_v73_render_passes(scene) {
+        RENDER_PASSES_VERSION
+    } else if has_v72_splats(scene) {
+        SPLATS_VERSION
+    } else if has_v71_volumes(scene) {
+        VOLUME_VERSION
+    } else if has_v70_renderer(scene) {
+        RENDERER_VERSION
+    } else if has_v69_falloffs(scene) {
+        FALLOFF_ITEMS_VERSION
+    } else if has_v68_post_effects(scene) {
+        POST_EFFECTS_VERSION
+    } else if has_v67_workspaces(scene) {
+        SCHEMATIC_PAGES_VERSION
+    } else if has_v66_channel_sets(scene) {
+        CHANNEL_SETS_VERSION
+    } else if has_graphs {
+        SAVED_GRAPHS_VERSION
+    } else if has_v64_multires(scene) {
+        MULTIRES_VERSION
+    } else if has_v63_characters(scene) {
+        CHARACTER_RIG_VERSION
+    } else if has_v62_rig(scene) {
+        RIG_VERSION
+    } else if has_v61_graph(scene) {
+        GRAPH_EDITOR_VERSION
+    } else if has_v60_animation(scene) {
+        ANIMATION_VERSION
+    } else if has_v59_guides(scene) {
+        GUIDES_VERSION
+    } else if has_v58_replicators(scene) {
+        REPLICATOR_VERSION
+    } else if has_v57_patches(scene) {
+        PATCH_POLYGON_VERSION
+    } else if has_v56_node_views(scene) {
+        NODE_VIEW_VERSION
+    } else if has_v55_outputs(scene) {
+        RENDER_OUTPUTS_D_VERSION
+    } else if has_v54_materialx_graphs(scene) {
+        MATERIALX_GRAPH_VERSION
+    } else if has_v53_outputs(scene) {
+        RENDER_OUTPUTS_V2_VERSION
+    } else if has_v52_material_values(scene) {
+        MATERIAL_VALUE_OUTPUTS_VERSION
+    } else if has_v51_instances(scene) {
+        MESH_INSTANCE_VERSION
+    } else if has_v50_selops(scene) {
+        SELECTION_OPS_VERSION
+    } else if has_v49_doors(scene) {
+        DOORS_VERSION
+    } else if crate::project_paths::has_project_paths(scene) {
+        PROJECT_PATHS_VERSION
+    } else if has_v47_current_uv_map(scene) {
+        UV_MAP_CURRENT_VERSION
+    } else if has_v46_direct_caustics(scene) {
+        DIRECT_CAUSTICS_VERSION
+    } else if has_v45_solid_sketch(scene) {
+        SOLID_SKETCH_VERSION
+    } else if has_v44_xyz_first(scene) {
+        XYZ_FIRST_VERSION
+    } else if has_v43_env_locators(scene) {
+        ENV_LOCATOR_VERSION
+    } else if has_v42_from_preset(scene) {
+        FROM_PRESET_VERSION
+    } else if has_v41_openpbr(scene) {
+        OPENPBR_VERSION
+    } else if has_v40_clone_effectors(scene) {
+        CLONE_EFFECTOR_VERSION
+    } else if has_v39_mesh_stack(scene) {
+        MESH_STACK_VERSION
+    } else if has_v38_node_graphs(scene) {
+        NODE_GRAPH_VERSION
+    } else if preset.is_some_and(|p| p.source.is_some()) {
+        PRESET_CREDIT_VERSION
+    } else if has_v36_render_item(scene) {
+        RENDER_ITEM_VERSION
+    } else if has_v35_eyes(scene) {
+        EYE_HIDES_CHILDREN_VERSION
+    } else if has_v34_packed(scene) {
+        PACKED_MESH_VERSION
+    } else if has_v33_environments(scene) {
+        ENVIRONMENT_VERSION
+    } else if has_v32_shader_menu(scene) {
+        SHADER_MENU_VERSION
+    } else if has_v31_editor_colors(scene) {
+        EDITOR_COLOR_VERSION
+    } else if has_v30_locators(scene) {
+        GROUP_LOCATOR_VERSION
+    } else if has_v29_others(scene) {
+        MULTI_ACTIVE_VERSION
+    } else if has_v28_locks(scene) {
+        GEOMETRY_LOCK_VERSION
+    } else {
+        early_native_version(scene)
+    }
+}
+
+/// [`native_version`] for scenes nothing newer than version 27 needs.
+fn early_native_version(scene: &Scene) -> u32 {
+    if !scene.render.is_default() {
+        RENDER_SETTINGS_VERSION
+    } else if has_v26_gradients(scene) {
+        GRADIENT_VERSION
+    } else if has_v25_textures(scene) {
+        TEXTURES5_VERSION
+    } else if has_v24_procedurals(scene) {
+        MORE_PROCEDURALS_VERSION
+    } else if has_v23_locator_options(scene) {
+        LOCATOR_OPTIONS_VERSION
+    } else if has_v22_procedurals(scene) {
+        PROCEDURAL_VERSION
+    } else if has_v21_shaders(scene) {
+        SHADER_SETTINGS_VERSION
+    } else if has_v20_cameras(scene) {
+        CAMERA_PROPS_VERSION
+    } else if has_v19_locators(scene) {
+        TEXTURE_LOCATOR_VERSION
+    } else if has_v18_groups(scene) {
+        GROUPS_VERSION
+    } else if has_v17_materials(scene) {
+        SHADING_MODEL_VERSION
+    } else if has_v16_items(scene) {
+        ITEM_COMMON_VERSION
+    } else if !scene.shader_tree.is_default() || !scene.materials.is_empty() {
+        SPECULAR_AMOUNT_VERSION
+    } else if scene.items.iter().any(|i| has_v13_sets(&i.mesh)) || has_cameras_lights(scene) {
+        13
+    } else if scene.smoothing != crate::shading::SmoothingSettings::default() {
+        12
+    } else if !scene.images.is_empty() || scene.items.iter().any(|i| i.backdrop.is_some()) {
+        11
+    } else if scene.items.iter().any(|i| i.subdivision.is_some()) {
+        10
+    } else if scene.items.iter().any(|i| i.mesh.has_polylines()) {
+        9
+    } else if scene
+        .items
+        .iter()
+        .any(|i| !i.mesh.attributes.normal_map_order.is_empty())
+    {
+        8
+    } else if scene
+        .items
+        .iter()
+        .any(|i| i.mesh.attributes.has_typed_data())
+    {
+        7
+    } else if scene.items.iter().any(|i| {
+        !i.mesh.attributes.point_uvs.is_empty()
+            || !i.mesh.attributes.corner_weights.is_empty()
+            || !i.mesh.attributes.corner_colors.is_empty()
+            || !i.mesh.attributes.extrude_edge_uses.is_empty()
+    }) {
+        6
+    } else if scene.items.iter().any(|i| {
+        !i.mesh.attributes.relative_morphs.is_empty()
+            || !i.mesh.attributes.smoothing_labels.is_empty()
+    }) {
+        5
+    } else {
+        4
+    }
+}
+
+/// [`Document`] as it is written: the same fields in the same order, with
+/// the scene borrowed, so encoding takes no copy of it.
+#[derive(Serialize)]
+struct DocumentOut<'a> {
+    format: &'static str,
+    version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset: Option<&'a crate::preset::PresetHeader>,
+    scene: &'a Scene,
+    #[serde(skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty")]
+    material_graphs: crate::materialx::saved::SavedGraphs,
+}
+
+/// How a scene file's JSON is laid out. Both read back the same.
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// A value a line, indented: scene and preset files, which people
+    /// compare and keep under version control.
+    Lines,
+    /// No spaces or line ends: the recovery journal, which only Operandi
+    /// reads. Under half the size of `Lines` for a mesh's long lists of
+    /// numbers, so under half the time to write.
+    Tight,
+}
+
+/// Checks `scene` and gives the document to write for it.
+fn document_out<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+) -> Result<DocumentOut<'a>> {
     scene.validate()?;
     scene.render.validate()?;
     for item in &scene.items {
@@ -819,193 +1138,82 @@ fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) 
     } else {
         Default::default()
     };
-    let data = serde_json::to_vec_pretty(&Document {
-        format: "Operandi".into(),
-        preset: preset.cloned(),
-        version: if has_v85_variant_selections(scene) {
-            USD_VARIANTS_VERSION
-        } else if has_v84_reference(scene) {
-            REFERENCE_VERSION
-        } else if has_v83_usd_origin(scene) {
-            USD_ORIGIN_VERSION
-        } else if has_v82_shear(scene) {
-            ITEM_SHEAR_VERSION
-        } else if has_v81_volume_deformers(scene) {
-            VOLUME_DEFORMERS_VERSION
-        } else if has_v80_spline_spine(scene) {
-            SPLINE_SPINE_VERSION
-        } else if has_v79_port_gaps(scene) {
-            PORT_GAPS_VERSION
-        } else if has_v78_pass_items(scene) {
-            PASS_GROUP_ITEMS_VERSION
-        } else if has_v77_renderer_settings(scene) {
-            RENDERER_SETTINGS_VERSION
-        } else if has_v76_controllers(scene) {
-            RIG_CONTROLLERS_VERSION
-        } else if has_v75_selection_items(scene) {
-            SELECTION_ITEMS_VERSION
-        } else if has_v74_falloff_rows(scene) {
-            FALLOFF_ROWS_VERSION
-        } else if has_v73_render_passes(scene) {
-            RENDER_PASSES_VERSION
-        } else if has_v72_splats(scene) {
-            SPLATS_VERSION
-        } else if has_v71_volumes(scene) {
-            VOLUME_VERSION
-        } else if has_v70_renderer(scene) {
-            RENDERER_VERSION
-        } else if has_v69_falloffs(scene) {
-            FALLOFF_ITEMS_VERSION
-        } else if has_v68_post_effects(scene) {
-            POST_EFFECTS_VERSION
-        } else if has_v67_workspaces(scene) {
-            SCHEMATIC_PAGES_VERSION
-        } else if has_v66_channel_sets(scene) {
-            CHANNEL_SETS_VERSION
-        } else if !material_graphs.is_empty() {
-            SAVED_GRAPHS_VERSION
-        } else if has_v64_multires(scene) {
-            MULTIRES_VERSION
-        } else if has_v63_characters(scene) {
-            CHARACTER_RIG_VERSION
-        } else if has_v62_rig(scene) {
-            RIG_VERSION
-        } else if has_v61_graph(scene) {
-            GRAPH_EDITOR_VERSION
-        } else if has_v60_animation(scene) {
-            ANIMATION_VERSION
-        } else if has_v59_guides(scene) {
-            GUIDES_VERSION
-        } else if has_v58_replicators(scene) {
-            REPLICATOR_VERSION
-        } else if has_v57_patches(scene) {
-            PATCH_POLYGON_VERSION
-        } else if has_v56_node_views(scene) {
-            NODE_VIEW_VERSION
-        } else if has_v55_outputs(scene) {
-            RENDER_OUTPUTS_D_VERSION
-        } else if has_v54_materialx_graphs(scene) {
-            MATERIALX_GRAPH_VERSION
-        } else if has_v53_outputs(scene) {
-            RENDER_OUTPUTS_V2_VERSION
-        } else if has_v52_material_values(scene) {
-            MATERIAL_VALUE_OUTPUTS_VERSION
-        } else if has_v51_instances(scene) {
-            MESH_INSTANCE_VERSION
-        } else if has_v50_selops(scene) {
-            SELECTION_OPS_VERSION
-        } else if has_v49_doors(scene) {
-            DOORS_VERSION
-        } else if crate::project_paths::has_project_paths(scene) {
-            PROJECT_PATHS_VERSION
-        } else if has_v47_current_uv_map(scene) {
-            UV_MAP_CURRENT_VERSION
-        } else if has_v46_direct_caustics(scene) {
-            DIRECT_CAUSTICS_VERSION
-        } else if has_v45_solid_sketch(scene) {
-            SOLID_SKETCH_VERSION
-        } else if has_v44_xyz_first(scene) {
-            XYZ_FIRST_VERSION
-        } else if has_v43_env_locators(scene) {
-            ENV_LOCATOR_VERSION
-        } else if has_v42_from_preset(scene) {
-            FROM_PRESET_VERSION
-        } else if has_v41_openpbr(scene) {
-            OPENPBR_VERSION
-        } else if has_v40_clone_effectors(scene) {
-            CLONE_EFFECTOR_VERSION
-        } else if has_v39_mesh_stack(scene) {
-            MESH_STACK_VERSION
-        } else if has_v38_node_graphs(scene) {
-            NODE_GRAPH_VERSION
-        } else if preset.is_some_and(|p| p.source.is_some()) {
-            PRESET_CREDIT_VERSION
-        } else if has_v36_render_item(scene) {
-            RENDER_ITEM_VERSION
-        } else if has_v35_eyes(scene) {
-            EYE_HIDES_CHILDREN_VERSION
-        } else if has_v34_packed(scene) {
-            PACKED_MESH_VERSION
-        } else if has_v33_environments(scene) {
-            ENVIRONMENT_VERSION
-        } else if has_v32_shader_menu(scene) {
-            SHADER_MENU_VERSION
-        } else if has_v31_editor_colors(scene) {
-            EDITOR_COLOR_VERSION
-        } else if has_v30_locators(scene) {
-            GROUP_LOCATOR_VERSION
-        } else if has_v29_others(scene) {
-            MULTI_ACTIVE_VERSION
-        } else if has_v28_locks(scene) {
-            GEOMETRY_LOCK_VERSION
-        } else if !scene.render.is_default() {
-            RENDER_SETTINGS_VERSION
-        } else if has_v26_gradients(scene) {
-            GRADIENT_VERSION
-        } else if has_v25_textures(scene) {
-            TEXTURES5_VERSION
-        } else if has_v24_procedurals(scene) {
-            MORE_PROCEDURALS_VERSION
-        } else if has_v23_locator_options(scene) {
-            LOCATOR_OPTIONS_VERSION
-        } else if has_v22_procedurals(scene) {
-            PROCEDURAL_VERSION
-        } else if has_v21_shaders(scene) {
-            SHADER_SETTINGS_VERSION
-        } else if has_v20_cameras(scene) {
-            CAMERA_PROPS_VERSION
-        } else if has_v19_locators(scene) {
-            TEXTURE_LOCATOR_VERSION
-        } else if has_v18_groups(scene) {
-            GROUPS_VERSION
-        } else if has_v17_materials(scene) {
-            SHADING_MODEL_VERSION
-        } else if has_v16_items(scene) {
-            ITEM_COMMON_VERSION
-        } else if !scene.shader_tree.is_default() || !scene.materials.is_empty() {
-            SPECULAR_AMOUNT_VERSION
-        } else if scene.items.iter().any(|i| has_v13_sets(&i.mesh)) || has_cameras_lights(scene) {
-            13
-        } else if scene.smoothing != crate::shading::SmoothingSettings::default() {
-            12
-        } else if !scene.images.is_empty() || scene.items.iter().any(|i| i.backdrop.is_some()) {
-            11
-        } else if scene.items.iter().any(|i| i.subdivision.is_some()) {
-            10
-        } else if scene.items.iter().any(|i| i.mesh.has_polylines()) {
-            9
-        } else if scene
-            .items
-            .iter()
-            .any(|i| !i.mesh.attributes.normal_map_order.is_empty())
-        {
-            8
-        } else if scene
-            .items
-            .iter()
-            .any(|i| i.mesh.attributes.has_typed_data())
-        {
-            7
-        } else if scene.items.iter().any(|i| {
-            !i.mesh.attributes.point_uvs.is_empty()
-                || !i.mesh.attributes.corner_weights.is_empty()
-                || !i.mesh.attributes.corner_colors.is_empty()
-                || !i.mesh.attributes.extrude_edge_uses.is_empty()
-        }) {
-            6
-        } else if scene.items.iter().any(|i| {
-            !i.mesh.attributes.relative_morphs.is_empty()
-                || !i.mesh.attributes.smoothing_labels.is_empty()
-        }) {
-            5
-        } else {
-            4
-        },
-        scene: scene.clone(),
+    Ok(DocumentOut {
+        format: "Operandi",
+        version: native_version(scene, preset, !material_graphs.is_empty()),
+        preset,
+        scene,
         material_graphs,
     })
-    .map_err(|e| e.to_string())?;
-    Ok(data)
+}
+
+fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&document_out(scene, preset)?).map_err(|e| e.to_string())
+}
+
+/// Encodes `scene` into `out` as it goes, so the encoded file never sits
+/// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
+/// scene itself).
+fn write_document(scene: &Scene, layout: Layout, out: &mut impl Write) -> Result<()> {
+    let doc = document_out(scene, None)?;
+    match layout {
+        Layout::Lines => serde_json::to_writer_pretty(out, &doc),
+        Layout::Tight => serde_json::to_writer(out, &doc),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// How much of a streamed save is gathered before it goes to the file
+/// and the save asks whether to go on: big enough that the disk is
+/// written in few calls, small enough that a quit is answered at once.
+const SAVE_PIECE: usize = 4 << 20;
+
+/// Passes what is written on to `file`, and stops with an error once
+/// `go_on` says no (asked before every piece that reaches the file).
+struct CalledOff<W: Write, F: Fn() -> bool> {
+    file: W,
+    go_on: F,
+    stopped: bool,
+}
+
+impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
+    fn write(&mut self, piece: &[u8]) -> std::io::Result<usize> {
+        if self.stopped || !(self.go_on)() {
+            self.stopped = true;
+            return Err(std::io::Error::other("the save was called off"));
+        }
+        self.file.write(piece)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Streams `scene` into the file at `temp`; `Ok(false)` when `go_on`
+/// called it off part way (the caller removes the file).
+fn stream_scene(
+    temp: &Path,
+    scene: &Scene,
+    layout: Layout,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(temp)
+        .map_err(|e| e.to_string())?;
+    let guarded = CalledOff {
+        file,
+        go_on,
+        stopped: false,
+    };
+    let mut out = std::io::BufWriter::with_capacity(SAVE_PIECE, guarded);
+    let written = write_document(scene, layout, &mut out)
+        .and_then(|()| out.flush().map_err(|e| e.to_string()));
+    match (written, out.get_ref().stopped) {
+        (_, true) => Ok(false),
+        (written, false) => written.map(|()| true),
+    }
 }
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
     match decode_document(bytes, false)? {
@@ -1027,42 +1235,7 @@ fn decode_document(
     if doc.format != "Operandi" || !(1..=CURRENT_VERSION).contains(&doc.version) {
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
-    if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
-        return Err("Material-value Render Outputs require native version 52".into());
-    }
-    if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
-        return Err("These Render Outputs require native version 55".into());
-    }
-    if doc.version < USD_VARIANTS_VERSION && has_v85_variant_selections(&doc.scene) {
-        return Err("USD variant selections and payloads require native version 85".into());
-    }
-    if doc.version < REFERENCE_VERSION && has_v84_reference(&doc.scene) {
-        return Err("Reference items require native version 84".into());
-    }
-    if doc.version < USD_ORIGIN_VERSION && has_v83_usd_origin(&doc.scene) {
-        return Err("USD origins require native version 83".into());
-    }
-    if doc.version < ITEM_SHEAR_VERSION && has_v82_shear(&doc.scene) {
-        return Err("Item shear requires native version 82".into());
-    }
-    if doc.version < VOLUME_DEFORMERS_VERSION && has_v81_volume_deformers(&doc.scene) {
-        return Err("Deformers on VDB Volumes require native version 81".into());
-    }
-    if doc.version < SPLINE_SPINE_VERSION && has_v80_spline_spine(&doc.scene) {
-        return Err("The Auto Rig's spline spine requires native version 80".into());
-    }
-    if doc.version < PORT_GAPS_VERSION && has_v79_port_gaps(&doc.scene) {
-        return Err("These settings require native version 79".into());
-    }
-    if doc.version < PASS_GROUP_ITEMS_VERSION && has_v78_pass_items(&doc.scene) {
-        return Err("Items in render pass groups require native version 78".into());
-    }
-    if doc.version < RENDERER_SETTINGS_VERSION && has_v77_renderer_settings(&doc.scene) {
-        return Err("Renderer settings require native version 77".into());
-    }
-    if doc.version < RIG_CONTROLLERS_VERSION && has_v76_controllers(&doc.scene) {
-        return Err("Auto Rig controllers require native version 76".into());
-    }
+    check_newer_features(&doc)?;
     if doc.version < SELECTION_ITEMS_VERSION && !doc.scene.selection_items.is_empty() {
         return Err("Mesh Stack selection items require native version 75".into());
     }
@@ -1353,12 +1526,76 @@ fn decode_document(
     crate::materialx::saved::open(&mut scene, &doc.material_graphs)?;
     Ok((scene, doc.preset))
 }
+
+/// Refuses a file that says it is older than the features it holds
+/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
+fn check_newer_features(doc: &Document) -> Result<()> {
+    if doc.version < MATERIAL_VALUE_OUTPUTS_VERSION && has_v52_material_values(&doc.scene) {
+        return Err("Material-value Render Outputs require native version 52".into());
+    }
+    if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
+        return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < TIGHT_CONVERT_VERSION && has_v92_tight_convert(&doc.scene) {
+        return Err("Tight Conversion on selection rows requires native version 92".into());
+    }
+    if doc.version < STATIC_MESH_VERSION && has_v91_static_mesh(&doc.scene) {
+        return Err("Static Mesh items require native version 91".into());
+    }
+    if doc.version < LOCATOR_SHAPE_VERSION && has_v90_locator_shapes(&doc.scene) {
+        return Err("Locators and locator shapes require native version 90".into());
+    }
+    if doc.version < LXO_KEPT_VERSION && has_v88_lxo_kept(&doc.scene) {
+        return Err("Records kept from an LXO import require native version 88".into());
+    }
+    if doc.version < RETARGET_VERSION && has_v87_retarget(&doc.scene) {
+        return Err("The Auto Rig's retargeting requires native version 87".into());
+    }
+    if doc.version < BIND_MESHES_VERSION && has_v86_bind_meshes(&doc.scene) {
+        return Err(
+            "The Auto Rig's bind meshes, attachments and resolutions require native version 86"
+                .into(),
+        );
+    }
+    if doc.version < USD_VARIANTS_VERSION && has_v85_variant_selections(&doc.scene) {
+        return Err("USD variant selections and payloads require native version 85".into());
+    }
+    if doc.version < REFERENCE_VERSION && has_v84_reference(&doc.scene) {
+        return Err("Reference items require native version 84".into());
+    }
+    if doc.version < USD_ORIGIN_VERSION && has_v83_usd_origin(&doc.scene) {
+        return Err("USD origins require native version 83".into());
+    }
+    if doc.version < ITEM_SHEAR_VERSION && has_v82_shear(&doc.scene) {
+        return Err("Item shear requires native version 82".into());
+    }
+    if doc.version < VOLUME_DEFORMERS_VERSION && has_v81_volume_deformers(&doc.scene) {
+        return Err("Deformers on VDB Volumes require native version 81".into());
+    }
+    if doc.version < SPLINE_SPINE_VERSION && has_v80_spline_spine(&doc.scene) {
+        return Err("The Auto Rig's spline spine requires native version 80".into());
+    }
+    if doc.version < PORT_GAPS_VERSION && has_v79_port_gaps(&doc.scene) {
+        return Err("These settings require native version 79".into());
+    }
+    if doc.version < PASS_GROUP_ITEMS_VERSION && has_v78_pass_items(&doc.scene) {
+        return Err("Items in render pass groups require native version 78".into());
+    }
+    if doc.version < RENDERER_SETTINGS_VERSION && has_v77_renderer_settings(&doc.scene) {
+        return Err("Renderer settings require native version 77".into());
+    }
+    if doc.version < RIG_CONTROLLERS_VERSION && has_v76_controllers(&doc.scene) {
+        return Err("Auto Rig controllers require native version 76".into());
+    }
+    Ok(())
+}
 /// Read a scene file. `project:` references are resolved against the
 /// project the file is in (`project_paths::resolve`), so in memory every
 /// path is absolute again.
 pub fn load(path: &Path) -> Result<Scene> {
     let mut scene = decode(&read_limited(path)?)?;
     crate::project_paths::resolve(&mut scene, path);
+    scene.pack_static();
     Ok(scene)
 }
 /// `load` for the MCP test bridge (BRQ-60 checks): a scene whose meshes
@@ -1380,6 +1617,11 @@ pub fn load_for_bridge(path: &Path) -> Result<Scene> {
 }
 fn read_limited(path: &Path) -> Result<Vec<u8>> {
     operandi_files::read_whole(path, MAX_LOAD_BYTES)
+}
+/// A file size as people read it ("5.6 GB"), for messages about scene
+/// files.
+pub fn size_text(bytes: u64) -> String {
+    operandi_files::size_text(bytes)
 }
 fn too_big() -> String {
     format!(
@@ -1574,11 +1816,51 @@ fn relative_preset_images(path: &Path, preset: &crate::preset::Preset) -> Option
 /// Files inside the project enclosing `path` are written project-relative
 /// (`project_paths`); the scene in memory is left as it is.
 pub fn save(path: &Path, scene: &Scene) -> Result<()> {
+    save_streamed(path, scene, Layout::Lines, || true).map(|_| ())
+}
+/// `save` for background writes a quit may call off (the app's recovery
+/// journal): `go_on` is asked before the write starts and again before
+/// every piece of it; once it says no the write stops, nothing is left
+/// behind and this returns false. The file is written without spaces or
+/// line ends ([`Layout::Tight`]); `load` reads it like any scene file.
+pub fn save_unless_called_off(
+    path: &Path,
+    scene: &Scene,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
+    save_streamed(path, scene, Layout::Tight, go_on)
+}
+/// The error `save_streamed` hands the safe file writer to make it drop
+/// its temporary after a call-off; never shown.
+const CALLED_OFF: &str = "called off";
+
+/// Encodes `scene` straight into a temporary beside `path` and renames
+/// it over `path` when it is whole (the one safe file writer).
+fn save_streamed(
+    path: &Path,
+    scene: &Scene,
+    layout: Layout,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
     guard_destination(path, scene)?;
+    path.file_name().ok_or("Choose a scene file path")?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
-    let data = encode(relative.as_ref().unwrap_or(scene))?;
-    write_atomic(path, &data)
+    let scene = relative.as_ref().unwrap_or(scene);
+    if !go_on() {
+        return Ok(false);
+    }
+    let written = operandi_files::write_atomic_with(path, |temp| {
+        match stream_scene(temp, scene, layout, &go_on)? {
+            true => Ok(()),
+            false => Err(CALLED_OFF.into()),
+        }
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) if e == CALLED_OFF => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 /// Tests: the next save on this thread fails before writing anything
 /// (`operandi_files::refuse_next_write_on_this_thread`).
@@ -1681,4 +1963,75 @@ fn save_guards_newer_native_destinations_even_after_large_nested_values() {
         }
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "operandi-save-stream-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn cube_scene() -> Scene {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh =
+            crate::primitives::primitive::cube_geometry(glam::DVec3::ZERO, glam::DVec3::ONE)
+                .unwrap()
+                .into();
+        scene
+    }
+
+    /// A streamed save writes the bytes `encode` gives, so files keep
+    /// their shape.
+    #[test]
+    fn a_streamed_save_is_what_encode_gives() {
+        let dir = folder("same");
+        let scene = cube_scene();
+        let path = dir.join("a.opscene");
+        save(&path, &scene).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), encode(&scene).unwrap());
+        assert_eq!(load(&path).unwrap(), scene);
+    }
+
+    /// The journal's tight layout is smaller and reads back the same.
+    #[test]
+    fn a_tight_save_is_smaller_and_reads_back() {
+        let dir = folder("tight");
+        let scene = cube_scene();
+        let (lines, tight) = (dir.join("lines.opscene"), dir.join("tight.opscene"));
+        save(&lines, &scene).unwrap();
+        assert!(save_unless_called_off(&tight, &scene, || true).unwrap());
+        let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+        assert!(size(&tight) < size(&lines));
+        assert_eq!(load(&tight).unwrap(), scene);
+    }
+
+    /// Called off before it starts or part way: nothing written, no
+    /// temporary left, and an earlier file is kept.
+    #[test]
+    fn a_save_called_off_leaves_nothing_behind() {
+        let dir = folder("off");
+        let scene = cube_scene();
+        let path = dir.join("j.opscene");
+        assert!(!save_unless_called_off(&path, &scene, || false).unwrap());
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        save(&path, &scene).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
 }

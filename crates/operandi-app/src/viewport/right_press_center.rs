@@ -1,5 +1,5 @@
 //! Right-button Action Center placement with a transform tool (UIC-320,
-//! RB-01..RB-11, Jason 2026-12-01; thanks to Christian, GitHub #191).
+//! RB-01..RB-11, Jason 2026-12-01; see GitHub #191).
 //!
 //! With Move, Rotate, Scale or Transform live, a right press in the 3D view
 //! places the Action Center the way a left press off the handle does
@@ -136,7 +136,7 @@ impl Operandi {
 
     /// RB-08: End at the press; in Automatic the centre goes there too.
     fn begin_right_linear(&mut self, tool: Tool, pos: Pos2, r: Rect) -> input::GestureKind {
-        let height_from = self.transform_handle_center();
+        let height_from = self.press_depth_from(pos, r);
         let Some(end) = self.center_press_point(height_from, pos, r) else {
             return input::GestureKind::Blocked;
         };

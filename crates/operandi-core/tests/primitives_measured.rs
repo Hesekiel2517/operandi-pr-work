@@ -28,9 +28,9 @@ fn shape(points: &[DVec3], polygon: &[u32]) -> Vec<[i64; 3]> {
     let start = (0..q.len()).min_by_key(|&i| q[i]).unwrap_or(0);
     (0..q.len()).map(|k| q[(start + k) % q.len()]).collect()
 }
-/// Options not built yet: rounded/bulged Cube, UV Gaps and Compensation on
-/// the Cube, Quad Ball, compensated Ellipsoid UVs.
-const MISSING: usize = 12;
+/// Options not built yet: UV Gaps and Compensation on the Cube,
+/// compensated Ellipsoid UVs.
+const MISSING: usize = 4;
 
 #[test]
 #[cfg(operandi_specs)]
@@ -74,6 +74,38 @@ fn primitive_measured_cases() {
                     ],
                 )
             }
+            // PRIM-C-06/07 (spec rounded-cube-quad-ball RC-02..RC-05).
+            "Cube"
+                if s.as_object().unwrap().keys().all(|k| {
+                    ["radius", "segmentsR", "sharp", "axis", "bulge"].contains(&k.as_str())
+                        || k.starts_with("segments")
+                }) =>
+            {
+                CubeShape {
+                    segments: [
+                        f("segmentsX", 1.) as u32,
+                        f("segmentsY", 1.) as u32,
+                        f("segmentsZ", 1.) as u32,
+                    ],
+                    rounding: CubeRounding {
+                        radius: f("radius", 0.),
+                        segments: f("segmentsR", 3.) as u32,
+                        sharp: f("sharp", 1.) != 0.,
+                        bulge: f("bulge", 0.),
+                    },
+                    axis: f("axis", 1.) as usize,
+                    make_uvs: false,
+                    ..Default::default()
+                }
+                .mesh()
+            }
+            "Sphere" if s["method"] == "qball" => SphereShape {
+                level: Some(f("order", 0.) as u32),
+                quad_ball: true,
+                make_uvs: false,
+                ..Default::default()
+            }
+            .mesh(),
             "Sphere" if s["method"] == "tess" => tessellated_sphere(
                 DVec3::ZERO,
                 DVec3::splat(0.5),
@@ -172,7 +204,7 @@ fn primitive_measured_cases() {
     assert!(failures.is_empty(), "{failures:?}");
     assert_eq!(
         (matched.len(), missing),
-        (20, MISSING),
+        (28, MISSING),
         "{matched:?} {missing}"
     );
 }
@@ -248,4 +280,103 @@ fn tessellated_sphere_through_the_editor() {
     e.dispatch(Command::Activate(Tool::Sphere)).unwrap();
     let p = &e.session.live.as_ref().unwrap().params;
     assert_eq!((p.sphere_level, p.radial_axis), (Some(1), 2));
+}
+
+/// Batch 3 (PRIM-B3-01/02): Quad Ball Level 0 at Size 0.5, 1 and 2 match
+/// point for point; the bulged rounded boxes match in counts and polygon
+/// sizes (Bulge's curve is provisional, RCQ-Q02).
+#[test]
+#[cfg(operandi_specs)]
+fn quad_ball_sizes_and_bulged_cubes_measured() {
+    let doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("OPERANDI_SPECS_DIR"),
+            "/specifications/primitives-2026-11-02/ORACLES.json"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let case = |id: &str| {
+        doc["oracles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == id)
+            .unwrap()["expected"]
+            .clone()
+    };
+    let shapes = |mesh: &Mesh| {
+        let mut a: Vec<_> = mesh
+            .faces
+            .iter()
+            .map(|f| shape(&mesh.vertices, &f.vertices))
+            .collect();
+        a.sort();
+        a
+    };
+    let measured = |x: &Value| {
+        let pts: Vec<DVec3> = x["points"].as_array().unwrap().iter().map(vec3).collect();
+        let mut b: Vec<_> = x["polygons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let p: Vec<u32> = p
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as u32)
+                    .collect();
+                shape(&pts, &p)
+            })
+            .collect();
+        b.sort();
+        b
+    };
+    for size in ["0.5", "1", "2"] {
+        let x = case(&format!("PRIM-O-PR3-qball-size{size}"));
+        let mesh = SphereShape {
+            radius: DVec3::splat(size.parse().unwrap()),
+            level: Some(0),
+            quad_ball: true,
+            make_uvs: false,
+            ..Default::default()
+        }
+        .mesh()
+        .unwrap();
+        assert_eq!(shapes(&mesh), measured(&x), "Quad Ball size {size}");
+    }
+    for radius in [0.1, 0.2] {
+        let x = case(&format!("PRIM-O-PR3-cube-bulge-radius{radius}"));
+        let mesh = CubeShape {
+            segments: [2; 3],
+            rounding: CubeRounding {
+                radius,
+                bulge: 0.2,
+                ..Default::default()
+            },
+            make_uvs: false,
+            ..Default::default()
+        }
+        .mesh()
+        .unwrap();
+        let sizes = |faces: Vec<usize>| {
+            let mut faces = faces;
+            faces.sort();
+            faces
+        };
+        assert_eq!(mesh.vertices.len(), x["points"].as_array().unwrap().len());
+        assert_eq!(
+            sizes(mesh.faces.iter().map(|f| f.vertices.len()).collect()),
+            sizes(
+                x["polygons"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p.as_array().unwrap().len())
+                    .collect()
+            ),
+            "bulged radius {radius}"
+        );
+    }
 }

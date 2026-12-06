@@ -29,8 +29,14 @@
 //! scale lengthens both of its bones (ACS3's leg wiring lengthens the
 //! thigh); the stretch controllers hang from the controller of the part
 //! they stretch (Root_Stretch follows the Root by Position and Rotation
-//! constraints); the shoulder, hand, finger, jaw and eye stretch
-//! controllers aren't made yet.
+//! constraints).
+//!
+//! Leftovers batch 1 adds `Shoulder_Stretch`, `Arm_HandStretch`, each
+//! finger's `Stretch`, `Jaw_Stretch` and `Eyeball_Stretch`: the shoulder
+//! and fingers work like the neck (Z lengthens the chain, X and Y squash
+//! it), the hand, jaw and eyeballs like the head (their joint takes the
+//! whole scale). PROVISIONAL (ACSF-Q50): their sizes are ours (the
+//! preset's radii are drawn at a scale this port doesn't copy).
 use crate::Result;
 use crate::acs3_controllers::{Look, Shape, set_world};
 use crate::character_rig::{CharacterRig, Part, Side, add_locator};
@@ -54,7 +60,10 @@ const fn cylinder(r: f64, h: f64) -> Look {
 /// Whether `role` is one of the stretch controllers.
 pub fn is_role(role: &str) -> bool {
     let piece = role.rsplit('.').next().unwrap_or("");
-    matches!(piece, "stretch" | "hipsStretch" | "chestStretch")
+    matches!(
+        piece,
+        "stretch" | "hipsStretch" | "chestStretch" | "handStretch"
+    )
 }
 
 /// How a stretch controller is drawn: ACS3's cylinder sizes, halved.
@@ -68,6 +77,14 @@ pub fn look(role: &str) -> Option<Look> {
         ("root", "stretch") => cylinder(0.045, 0.02),
         ("spine", "hipsStretch") => cylinder(0.077, 0.05),
         ("spine", "chestStretch") => cylinder(0.082, 0.05),
+        ("shoulder", "stretch") => cylinder(0.03, 0.02),
+        ("arm", "handStretch") => cylinder(0.025, 0.015),
+        ("jaw", "stretch") => cylinder(0.02, 0.012),
+        ("eyeball", "stretch") => cylinder(0.016, 0.008),
+        ("thumb", "stretch") => cylinder(0.01, 0.006),
+        (f, "stretch") if crate::rigging::acs3_panels::FINGERS.contains(&f) => {
+            cylinder(0.008, 0.006)
+        }
         _ => return None,
     })
 }
@@ -85,15 +102,18 @@ fn name(module: &str, side: Side, piece: &str) -> String {
     let p = match piece {
         "hipsStretch" => "HipsStretch",
         "chestStretch" => "ChestStretch",
+        "handStretch" => "HandStretch",
         _ => "Stretch",
     };
     let m = match module {
-        "leg" => "Leg",
-        "arm" => "Arm",
-        "neck" => "Neck",
-        "head" => "Head",
-        "root" => "Root",
-        _ => "Spine",
+        "spine" => "Spine".to_string(),
+        other => {
+            let mut t = other.to_string();
+            if let Some(f) = t.get_mut(0..1) {
+                f.make_ascii_uppercase();
+            }
+            t
+        }
     };
     format!("{side}{m}_{p} (Ctrl)")
 }
@@ -281,6 +301,8 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
         squash(scene, &tag, id, joint, true)?;
     }
 
+    extras(scene, &rig, &tag, &mut made)?;
+
     // ---- the root: scales the whole rig. It follows the Root controller
     // without taking its scale (it drives it).
     let r = role("root", c, "stretch");
@@ -302,5 +324,148 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers.retain(|p| !is_role(&p.role));
     c.controllers.extend(made);
+    Ok(())
+}
+
+/// A chain's stretch controller (shoulder, fingers): it sits mid first
+/// bone turned like the first controller; Z lengthens the chain (the
+/// next controllers move out) and X and Y squash its joints.
+fn chain_stretch(
+    scene: &mut Scene,
+    rig: &CharacterRig,
+    tag: &str,
+    (module, side): (&str, Side),
+    ctrls: &[u64],
+    joints: &[u64],
+    next: &[u64],
+) -> Result<Option<Part>> {
+    let world = |s: &Scene, id: u64| s.world_matrix(id).unwrap_or(DMat4::IDENTITY);
+    let (Some(&first), Some(&first_j)) = (ctrls.first(), joints.first()) else {
+        return Ok(None);
+    };
+    let Some(&tip) = joints.get(1) else {
+        return Ok(None);
+    };
+    let mid = (world(scene, first_j).w_axis + world(scene, tip).w_axis).truncate() / 2.;
+    let (_, q, _) = world(scene, first).to_scale_rotation_translation();
+    let r = role(module, side, "stretch");
+    let id = place(
+        scene,
+        rig,
+        &r,
+        &name(module, side, "stretch"),
+        Some(first),
+        DMat4::from_rotation_translation(q, mid),
+    )?;
+    for &c in ctrls.iter().skip(1).chain(next) {
+        lengthen(scene, tag, id, c)?;
+    }
+    // The last joint is the chain's tip.
+    for &j in &joints[..joints.len() - 1] {
+        squash(scene, tag, id, j, false)?;
+    }
+    Ok(Some(Part { role: r, item: id }))
+}
+
+/// A part's stretch controller (hand, jaw, eyeballs): it sits on the
+/// joint, turned like its controller, and the joint takes its whole scale.
+fn part_stretch(
+    scene: &mut Scene,
+    rig: &CharacterRig,
+    tag: &str,
+    (module, side, piece): (&str, Side, &str),
+    ctrl: u64,
+    joint: u64,
+) -> Result<Part> {
+    let world = |s: &Scene, id: u64| s.world_matrix(id).unwrap_or(DMat4::IDENTITY);
+    let (_, q, _) = world(scene, ctrl).to_scale_rotation_translation();
+    let at = world(scene, joint).w_axis.truncate();
+    let r = role(module, side, piece);
+    let id = place(
+        scene,
+        rig,
+        &r,
+        &name(module, side, piece),
+        Some(ctrl),
+        DMat4::from_rotation_translation(q, at),
+    )?;
+    squash(scene, tag, id, joint, true)?;
+    Ok(Part { role: r, item: id })
+}
+
+/// The shoulder, hand, finger, jaw and eyeball stretch controllers
+/// (leftovers batch 1).
+fn extras(scene: &mut Scene, rig: &CharacterRig, tag: &str, made: &mut Vec<Part>) -> Result<()> {
+    let c = Side::Centre;
+    for side in [Side::Left, Side::Right] {
+        let k = |m: &str, p: &str| rig.controller(&role(m, side, p));
+        let j = |m: &str, p: &str| rig.joint(&role(m, side, p));
+        // Shoulder: lengthens towards the arm.
+        if let (Some(sc), Some(sj), Some(st), Some(ac)) = (
+            k("shoulder", "base"),
+            j("shoulder", "base"),
+            j("shoulder", "tip"),
+            k("arm", "arm"),
+        ) {
+            made.extend(chain_stretch(
+                scene,
+                rig,
+                tag,
+                ("shoulder", side),
+                &[sc],
+                &[sj, st],
+                &[ac],
+            )?);
+        }
+        if let (Some(hc), Some(hj)) = (k("arm", "hand"), j("arm", "hand")) {
+            made.push(part_stretch(
+                scene,
+                rig,
+                tag,
+                ("arm", side, "handStretch"),
+                hc,
+                hj,
+            )?);
+        }
+        for f in crate::rigging::acs3_panels::FINGERS {
+            let ctrls: Vec<u64> = (1..).map_while(|i| k(f, &format!("seg{i}"))).collect();
+            let mut joints: Vec<u64> = (1..).map_while(|i| j(f, &format!("seg{i}"))).collect();
+            if let Some(t) = j(f, "tip") {
+                joints.push(t);
+            }
+            made.extend(chain_stretch(
+                scene,
+                rig,
+                tag,
+                (f, side),
+                &ctrls,
+                &joints,
+                &[],
+            )?);
+        }
+        if let (Some(ec), Some(ej)) = (k("eyeball", "main"), j("eyeball", "main")) {
+            made.push(part_stretch(
+                scene,
+                rig,
+                tag,
+                ("eyeball", side, "stretch"),
+                ec,
+                ej,
+            )?);
+        }
+    }
+    if let (Some(jc), Some(jj)) = (
+        rig.controller(&role("jaw", c, "main")),
+        rig.joint(&role("jaw", c, "main")),
+    ) {
+        made.push(part_stretch(
+            scene,
+            rig,
+            tag,
+            ("jaw", c, "stretch"),
+            jc,
+            jj,
+        )?);
+    }
     Ok(())
 }

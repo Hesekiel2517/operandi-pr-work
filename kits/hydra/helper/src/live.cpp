@@ -297,6 +297,8 @@ struct Inbox {
     std::condition_variable wake;
     std::deque<JsObject> edits;
     std::optional<JsObject> view;
+    // `pause` / `resume`: the newest one counts.
+    std::optional<bool> paused;
     bool closed = false;
 };
 
@@ -322,6 +324,10 @@ void read_commands(Inbox* inbox) {
             inbox->edits.push_back(std::move(command));
         } else if (cmd == "update") {
             inbox->edits.push_back(std::move(command));
+        } else if (cmd == "pause" || cmd == "resume") {
+            // The Preview window's Pause: hold the picture (and a path
+            // tracer's samples) until `resume`.
+            inbox->paused = cmd == "pause";
         } else {
             say("error", "unknown command " + cmd);
             continue;
@@ -450,6 +456,7 @@ public:
     Session(fs::path folder, Delegate delegate)
         : folder_(std::move(folder)), delegate_(std::move(delegate)), frames_(folder_) {
         if (const char* cache = std::getenv("OPERANDI_KIT_CACHE")) options_.cache_dir = cache;
+        options_.preview_surface_for_textures = delegate_.name == "storm";
     }
 
     int run() {
@@ -480,11 +487,13 @@ public:
                 // wasn't finished (textures still loading).
                 inbox.wake.wait(lock, [&] {
                     return inbox.closed || !inbox.edits.empty() || inbox.view ||
-                           (!converged && stage_ready_ && view_ready_);
+                           inbox.paused || (!converged && !paused_ && stage_ready_ && view_ready_);
                 });
                 if (inbox.closed) return 0;
                 edits.swap(inbox.edits);
                 view.swap(inbox.view);
+                if (inbox.paused) set_paused(*inbox.paused);
+                inbox.paused.reset();
             }
             std::string error;
             for (const JsObject& edit : edits) {
@@ -502,7 +511,7 @@ public:
                     say("error", error);
                 }
             }
-            if (!stage_ready_ || !view_ready_) continue;
+            if (!stage_ready_ || !view_ready_ || paused_) continue;
             // Path tracers (Arnold...) restart in the background after a
             // change and can say "converged" before their first pass of
             // the new scene or view lands: keep drawing for a moment after
@@ -525,6 +534,20 @@ public:
     }
 
 private:
+    // Pause or resume drawing. A renderer that can pause itself (Arnold
+    // and other path tracers) keeps its samples; Storm just stops drawing.
+    void set_paused(bool paused) {
+        if (paused == paused_) return;
+        paused_ = paused;
+        if (engine_ && engine_->IsPauseRendererSupported()) {
+            if (paused) {
+                engine_->PauseRenderer();
+            } else {
+                engine_->ResumeRenderer();
+            }
+        }
+    }
+
     bool apply(const JsObject& edit, std::string* error) {
         const std::string cmd = string_at(edit, "cmd");
         const uint64_t seq = uint64_t(number_at(edit, "seq", 0));
@@ -810,6 +833,7 @@ private:
     BuildOptions options_;
     HgiUniquePtr hgi_;
     std::unique_ptr<UsdImagingGLEngine> engine_;
+    bool paused_ = false;
     BuiltScene scene_;
     bool stage_ready_ = false;
     bool view_ready_ = false;

@@ -10,7 +10,13 @@
 1. Press **2** for Edges and select the edges.
 2. Press **B** (Edge Bevel), or click **Edge Bevel** or **Edge Chamfer**. The handles show at once on the selection.
 3. Drag the arrow, drag in the view, or type the **Inset**.
-4. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
+4. Middle-click to bevel again, with the same values, on the edges the
+   bevel selected (its whole strip, ends included). A middle drag changes
+   **Depth** of the bevel you just made instead. When the same bevel can't be made on
+   those edges, the status line says why and nothing changes. Edge Chamfer
+   selects nothing after a chamfer, so its middle-click chamfers every edge
+   of the mesh.
+5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
 ![The same edge cut flat with Edge Chamfer, 0.15 m](../images/edge-chamfer.png)
 
@@ -18,7 +24,8 @@
 
 - **Inset** (Edge Bevel): the arrow along the selection's average normal. Drag it to widen the bevel.
 - **Mitering Offset** (Edge Bevel): the second arrow, across the strip. Drag it to add an edge beside the bevel on each side.
-- A right-drag anywhere in the view changes **Segments**: right or up for more, left or down for fewer. A middle drag changes **Depth**.
+- A left drag away from the handles changes **Inset** sideways and (Edge Bevel) **Mitering Offset** up or down, at about a quarter of the pointer's distance; the direction it starts in picks the value. **Control**+drag is ten times finer.
+- A right-drag anywhere in the view changes **Segments** by one every 20 pixels, sideways only: right for more, left for fewer. A middle drag changes **Depth** of the current bevel, 32 % per 100 pixels. With **Edge Shape** Round it does so at any **Segments**, even 1, where **Depth** stays greyed and takes effect once **Segments** goes up.
 
 ## Properties
 
@@ -32,8 +39,7 @@
 | **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md) instead of **Edge Shape**. With **Segments** 1 the strip follows the profile's own points. | None |
 | **Reverse Direction** | Reads the profile from the other side of the strip. Needs a **Profile**. | Off |
 | **Reverse Depth** | Flips the profile's bulge: a round becomes a cove. Needs a **Profile**. | Off |
-| **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer. Needs **Segments** 2 or more, or a **Profile**. | 100% |
-| **Loop Slide** | Edge Bevel. Off: points of the polygons around the bevel move out of its way, so it keeps its full width. On: nothing around it moves, and the bevel slides along the edges beside it and narrows where it has to, as at a corner that isn't square. | On |
+| **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer, higher ones bulge it further out, and negative ones bend it inward. There is no limit either way. Takes effect with **Segments** 2 or more, or a **Profile**. | 100% |
 | **Mitering Style** | Edge Bevel: how strips meet where three or more come together. **Default**: a rounded corner, its rows wrapping around in an even grid. **Neutral**: a rounded corner whose lines run straight up into it. **Uniform**: rows nest as smooth arches under a pointed arch. **Pinch**: rows meet in V seams under an arch pinched to a point. Needs **Segments** 2 or more. | Default |
 | **Parallel** | Edge Chamfer: keeps each new edge the offset away from the original edge. | — |
 | **Stop At Edge** | Edge Chamfer: side points stop at the far end of their edge instead of running past it. | — |
@@ -45,7 +51,9 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 
 ## Tips
 
-- With **Loop Slide** off, the bevel keeps its full width round corners that aren't square, and a wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
+- Where a bevelled loop turns a corner, every row turns it mitred, like a picture frame, whether the corner points out or in. A gentle turn makes the bevel a little narrower there; a square turn keeps the full width.
+- Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
+- A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
 - Small rounded corners that a wide bevel would fold over close to a single point instead.
 
 ## Related

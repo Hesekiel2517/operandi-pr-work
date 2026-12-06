@@ -236,6 +236,13 @@ debug builds.
 - Each tool category has its own lifecycle (activate, drag, handles, live
   properties, drop, cancel, undo). Reuse shared services where the semantics
   match; keep tool-specific code local.
+- **Keep the door open for scene meaning** (the maintainer, 2026-12-03):
+  every change is a command whose result depends only on the scene and its
+  recorded arguments; item ids are never reused; new polygons keep their
+  source's material and part tags; new saved data is optional and
+  versioned; core runs headless on a copy of the scene. Check your work
+  against "Keep the door open for scene meaning" in
+  [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md) before calling it done.
 - Previews, committed edits, undo/redo and save/reopen must agree. Cancel and
   errors leave the scene as it was.
 - Buttons, menus, shortcuts and commands go through the same operations.
@@ -323,6 +330,13 @@ details and reasons are in "Code style" in
   older giants in `scripts/function-size-allowlist.txt` may only shrink:
   never add a line or raise a number there. When you shorten one, run
   `python3 scripts/function-size.py --update` and commit the file.
+- **Split when touched:** before editing a function on that allowlist,
+  split it in its own small PR (no behaviour change, old-vs-new check,
+  `--update` so its line drops), then make the change on top. The "Split
+  when touched" check (`scripts/function-size.py --touched --base <main>`)
+  fails otherwise. Only urgent fixes (crash, lost work, regression blocking
+  testing) skip it, via the maintainer's `urgent-fix` label; the split then
+  follows in the next PR.
 - **Named constants instead of magic numbers:** a tuning value, tolerance,
   pixel size or limit gets a `const` with a comment on where it comes from.
 - **One job per function:** working something out, changing the scene and

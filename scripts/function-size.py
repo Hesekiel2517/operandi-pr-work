@@ -17,9 +17,21 @@ a function can grow without bound. This script remembers each giant's size.
     scripts/function-size.py --check --base origin/main
                                               # ...and on an allowlist line that
                                               # was added or raised against main
+    scripts/function-size.py --touched --base origin/main
+                                              # fail when a PR edits an allowlisted
+                                              # function without splitting it first
+                                              # (add --urgent to only warn)
     scripts/function-size.py --update         # shrink the allowlist to today's
                                               # sizes (never adds or raises a line)
     scripts/function-size.py --self-test      # check the scanner on small samples
+
+Split when touched (2026-12-02): editing an allowlisted function? Split it
+first in a pull request of its own (no behaviour change), then make the
+change on top. `--touched` compares each listed function's code (comments,
+blank lines and indentation ignored) with the base's copy and fails when it
+changed while its allowlist line didn't drop. Urgent fixes (crashes, data
+loss, regressions blocking testing) get the "urgent-fix" label, which makes
+CI pass `--urgent`: a warning, and the split follows after.
 
 Shrinking a giant? Run `--update` and commit the allowlist with it, so the
 function can't grow back. Moving a function to another file (a split) is
@@ -186,17 +198,10 @@ def is_test_file(rel: str) -> bool:
     return "tests" in parts[:-1] or name.endswith("_tests.rs") or name == "tests.rs"
 
 
-def measure_text(text: str) -> list:
-    """(name, code lines, first line number) for every non-test fn with a body."""
-    comments, lits = blank_spans(text)
-    code = blanked(text, comments + lits)
-    no_comments = blanked(text, comments)
-    line_starts = [0] + [m.end() for m in NEWLINE_RE.finditer(text)]
-    # running count of lines with code on them, by line index
-    counted = [0]
-    for line in no_comments.split("\n"):
-        counted.append(counted[-1] + (1 if line.strip() else 0))
-
+def fn_spans(code: str) -> list:
+    """(name, start, end) for every non-test fn with a body in `code` (text
+    with comments and literals blanked). `start` is the `fn` keyword, `end`
+    is just past the closing brace."""
     test_spans = []
     for m in CFG_TEST_MOD_RE.finditer(code):
         test_spans.append((m.start(), match_brace(code, m.end() - 1)))
@@ -211,11 +216,42 @@ def measure_text(text: str) -> list:
         open_at = body_start(code, m.end())
         if open_at < 0:
             continue
-        end = match_brace(code, open_at)
-        first = bisect_right(line_starts, m.start()) - 1
-        last = bisect_right(line_starts, end - 1) - 1
-        out.append((m.group(1), counted[last + 1] - counted[first], first + 1))
+        out.append((m.group(1), m.start(), match_brace(code, open_at)))
     return out
+
+
+def measure_text(text: str) -> list:
+    """(name, code lines, first line number) for every non-test fn with a body."""
+    comments, lits = blank_spans(text)
+    code = blanked(text, comments + lits)
+    no_comments = blanked(text, comments)
+    line_starts = [0] + [m.end() for m in NEWLINE_RE.finditer(text)]
+    # running count of lines with code on them, by line index
+    counted = [0]
+    for line in no_comments.split("\n"):
+        counted.append(counted[-1] + (1 if line.strip() else 0))
+
+    out = []
+    for name, start, end in fn_spans(code):
+        first = bisect_right(line_starts, start) - 1
+        last = bisect_right(line_starts, end - 1) - 1
+        out.append((name, counted[last + 1] - counted[first], first + 1))
+    return out
+
+
+def fn_bodies(text: str) -> dict:
+    """{name: sorted list of bodies} for every non-test fn, each body with
+    comments, blank lines and indentation dropped, so that only a change to
+    the code itself counts as an edit (rewording a comment or rustfmt
+    re-indenting doesn't)."""
+    comments, lits = blank_spans(text)
+    code = blanked(text, comments + lits)
+    no_comments = blanked(text, comments)
+    out = {}
+    for name, start, end in fn_spans(code):
+        lines = (ln.strip() for ln in no_comments[start:end].split("\n"))
+        out.setdefault(name, []).append("\n".join(ln for ln in lines if ln))
+    return {name: sorted(bodies) for name, bodies in out.items()}
 
 
 def scan(root: Path = REPO) -> list:
@@ -316,17 +352,19 @@ def shrunk(found: list, allow: dict) -> dict:
     return out
 
 
-def check_against_base(allow: dict, base: str) -> list:
-    """Allowlist lines added or raised compared with `base`'s copy."""
+def git_show(base: str, rel: str):
+    """`rel` as it is at `base`, or None if it isn't there."""
     try:
-        old_text = subprocess.run(
-            ["git", "show", f"{base}:{ALLOWLIST_REL}"], cwd=REPO,
+        return subprocess.run(
+            ["git", "show", f"{base}:{rel}"], cwd=REPO,
             capture_output=True, text=True, check=True,
         ).stdout
     except (subprocess.CalledProcessError, FileNotFoundError):
-        print(f"note: no allowlist at {base}; skipping the added-or-raised check")
-        return []
-    old = parse_allowlist(old_text)
+        return None
+
+
+def check_against_base(allow: dict, old: dict) -> list:
+    """Allowlist lines added or raised compared with the base's copy `old`."""
     # Lines that left their file may reappear once under another file
     # (a split moved the function); each old line covers one move.
     moved_from = [k for k in old if k not in allow]
@@ -344,6 +382,57 @@ def check_against_base(allow: dict, base: str) -> list:
         elif size > before:
             problems.append(f"allowlist line raised from {before} to {size}: {key[0]} {key[1]}.")
     return problems
+
+
+def check_touched(allow: dict, old: dict, head_bodies, base_bodies) -> list:
+    """Split when touched (Jason, 2026-12-02): a pull request that edits an
+    allowlisted function must first split it in a PR of its own. So fail
+    when a listed function's code differs from the base's but its allowlist
+    line wasn't lowered, removed or moved (a split lowers it, via --update).
+    `head_bodies(rel)` and `base_bodies(rel)` return fn_bodies() of that
+    file now and at the base (None if the file isn't there)."""
+    problems = []
+    for key, size in sorted(allow.items()):
+        rel, name = key
+        if old.get(key) is None or size < old[key]:
+            continue  # moved or shrunk: this is the split itself
+        before, now = base_bodies(rel), head_bodies(rel)
+        if before is None or now is None or before.get(name) == now.get(name):
+            continue
+        problems.append(
+            f"{rel} fn {name} is on the function-size allowlist ({size} code lines) and this "
+            "pull request edits it. Split when touched: first split it in its own small pull "
+            "request (no behaviour change, old-vs-new check), then make your change on top "
+            "(CONTRIBUTING.md, \"Code style\"). If this pull request IS the split, run "
+            "scripts/function-size.py --update and commit the allowlist so its line drops.")
+    return problems
+
+
+def base_allowlist(base: str):
+    """The allowlist as it is at `base`, or None (with a note) if it isn't there."""
+    old_text = git_show(base, ALLOWLIST_REL)
+    if old_text is None:
+        print(f"note: no allowlist at {base}; skipping the checks against it")
+        return None
+    return parse_allowlist(old_text)
+
+
+def touched_against_base(allow: dict, base: str) -> list:
+    """check_touched() for this checkout against `base`."""
+    old = base_allowlist(base)
+    if old is None:
+        return []
+    cache = {}
+
+    def bodies(rev, rel):
+        if (rev, rel) not in cache:
+            text = git_show(rev, rel) if rev else None
+            if not rev and (REPO / rel).exists():
+                text = (REPO / rel).read_text(encoding="utf-8", errors="replace")
+            cache[(rev, rel)] = None if text is None else fn_bodies(text)
+        return cache[(rev, rel)]
+
+    return check_touched(allow, old, lambda rel: bodies(None, rel), lambda rel: bodies(base, rel))
 
 
 # --------------------------------------------------------------------------
@@ -388,6 +477,17 @@ fn generic<'a, T: Fn(u8) -> [u8; 2]>(x: &'a T) -> Vec<u8> where T: Copy {
     assert shrunk(found, allow) == {("a.rs", "big"): LIMIT + 10, ("b.rs", "moved"): LIMIT + 5}, shrunk(found, allow)
     grew = check([("a.rs", "big", LIMIT + 30, 1)], allow)
     assert len(grew) == 1 and "grew" in grew[0], grew
+    # split when touched: a comment or indent change isn't an edit, code is
+    before = fn_bodies("fn big() {\n    a();\n}\n")
+    assert fn_bodies("fn big() {\n        a(); // why\n\n}\n") == before
+    edited = fn_bodies("fn big() {\n    a();\n    b();\n}\n")
+    files = {"base": {"a.rs": before}, "head": {"a.rs": edited}}
+    listed = {("a.rs", "big"): LIMIT + 20}
+    touched = check_touched(listed, listed, files["head"].get, files["base"].get)
+    assert len(touched) == 1 and "Split when touched" in touched[0], touched
+    lowered = {("a.rs", "big"): LIMIT + 10}
+    assert check_touched(lowered, listed, files["head"].get, files["base"].get) == []
+    assert check_touched(listed, listed, files["base"].get, files["base"].get) == []
     print("function-size self-test: ok")
     return 0
 
@@ -396,6 +496,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="fail on a new or grown long function")
     ap.add_argument("--base", metavar="REV", help="with --check: also fail on allowlist lines added or raised since REV")
+    ap.add_argument("--touched", action="store_true",
+                    help="with --base: fail when an allowlisted function was edited without being split "
+                         "first (split when touched)")
+    ap.add_argument("--urgent", action="store_true",
+                    help="with --touched: warn instead of failing (an urgent fix; the split follows after)")
     ap.add_argument("--update", action="store_true", help="lower the allowlist to today's sizes")
     ap.add_argument("--write-allowlist", action="store_true",
                     help="list every long function as it is today (one-time setup; the maintainer's call)")
@@ -414,6 +519,19 @@ def main() -> int:
         print(f"wrote {ALLOWLIST_REL}")
         return 0
 
+    if args.touched:
+        if not args.base:
+            ap.error("--touched needs --base REV")
+        problems = touched_against_base(allow, args.base)
+        kind = "warning" if args.urgent else "error"
+        for p in problems:
+            print(f"{kind}: {p}")
+        if problems and args.urgent:
+            print("note: marked as an urgent fix, so this passes. Split the function(s) above in a "
+                  "follow-up pull request.")
+        print(f"split when touched: {len(problems)} allowlisted function(s) edited without a split.")
+        return 1 if problems and not args.urgent else 0
+
     if args.update:
         new = shrunk(found, allow)
         write_allowlist(new)
@@ -425,7 +543,8 @@ def main() -> int:
     if args.check:
         problems = check(found, allow)
         if args.base:
-            problems += check_against_base(allow, args.base)
+            old = base_allowlist(args.base)
+            problems += check_against_base(allow, old) if old is not None else []
         for p in problems:
             print(f"error: {p}")
         tighter = shrunk(found, allow)

@@ -63,6 +63,7 @@ fn literal_decoded_sources_and_full_zero_moved_graphs() {
                 ExtrudeMode::Shift,
                 ExtrudeUvs::None,
                 None,
+                None,
             )
             .unwrap();
             out.correspondence
@@ -96,6 +97,7 @@ fn sparse_corner_holes_and_empty_definitions_are_not_assigned_zero() {
         1,
         ExtrudeMode::Shift,
         ExtrudeUvs::None,
+        None,
         None,
     )
     .unwrap();
@@ -167,6 +169,7 @@ fn known_selected_owner_assignment_split_is_deferred_without_stripping() {
         1,
         ExtrudeMode::Shift,
         ExtrudeUvs::None,
+        None,
         None,
     )
     .unwrap_err();
@@ -353,6 +356,7 @@ fn malformed_correspondence_and_identity_coverage_refuse() {
         1,
         ExtrudeMode::Shift,
         ExtrudeUvs::None,
+        None,
         None,
     )
     .unwrap();

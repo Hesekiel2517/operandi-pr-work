@@ -1,50 +1,106 @@
-//! Arnold through the Hydra kit (Hydra H6): the kit offers Arnold when
-//! Autodesk's Arnold Hydra plug-in is installed on its plugin path, and
-//! a snapshot of a red, lit cube renders with it. Arnold is closed source
-//! and each user installs it, so these need the plug-in built
-//! (`ARNOLD_SDK=<sdk> scripts/build-hydra-arnold.sh`, after
-//! `scripts/build-hydra-helper.sh`); without it they say so and pass.
-//! Without an Arnold licence Arnold draws a watermark, which these allow.
+//! Arnold through the Hydra kit (Hydra H6): with the Arnold kit installed
+//! and on, the Hydra kit offers Arnold, and a snapshot of a red, lit cube
+//! renders with it. Arnold is closed source and each user installs it;
+//! the Arnold kit (its own repository, operandi-kit-arnold) carries only
+//! the Hydra plug-in, and Operandi hands the Hydra helper the plug-in
+//! folder and Arnold's library (`kit_hydra`). These need the Hydra kit
+//! built (`scripts/build-hydra-helper.sh`), the Arnold kit built (its
+//! `scripts/build.sh`; found in `OPERANDI_ARNOLD_KIT`, else in
+//! `operandi-kit-arnold/kit/arnold` next to this checkout) and Arnold
+//! installed (found where the kit looks, or in `ARNOLD_SDK`); without
+//! them they say so and pass. Without an Arnold licence Arnold draws a
+//! watermark, which these allow.
 use super::*;
 use operandi_core::camera_light::{LightKind, LightSettings};
 use operandi_core::kit_folder::{self, KitState};
 use operandi_core::kit_render::{self, KitRenderer};
+use operandi_core::kits::kit_hydra;
 use operandi_core::shader_tree::NodeKind;
 use operandi_core::{Command, Editor, Mesh, Transform};
 use std::path::PathBuf;
 
-/// The built Hydra kit folder, when Arnold's plug-in is installed in it.
+/// The Arnold kit's folder, when it is built.
+fn arnold_kit() -> Option<PathBuf> {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let kit = std::env::var_os("OPERANDI_ARNOLD_KIT")
+        .map(PathBuf::from)
+        .or_else(|| {
+            // Next to this checkout (~/Developer/operandi-kit-arnold).
+            let parent = std::fs::canonicalize(&repo).ok()?.parent()?.to_path_buf();
+            Some(parent.join("operandi-kit-arnold/kit/arnold"))
+        })?;
+    kit.join("usd-plugins/hdArnold/resources/plugInfo.json")
+        .is_file()
+        .then_some(kit)
+}
+
+/// A Kits folder with the built Hydra kit and the Arnold kit, when both
+/// are built.
 fn kit_with_arnold() -> Option<PathBuf> {
-    let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
-    let plugin = kits
-        .join("hydra/usd-plugins/hdArnold")
-        .join("resources/plugInfo.json");
-    let helper = kits.join(format!(
-        "hydra/bin/{}/operandi-hydra{}",
+    let hydra = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit/hydra");
+    let helper = hydra.join(format!(
+        "bin/{}/operandi-hydra{}",
         operandi_core::kit_manifest::this_platform(),
         std::env::consts::EXE_SUFFIX
     ));
-    if helper.is_file() && plugin.is_file() {
-        Some(kits)
-    } else {
+    let (Some(arnold), true) = (arnold_kit(), helper.is_file()) else {
         eprintln!(
-            "skipped: Arnold's Hydra plug-in isn't built \
-             (ARNOLD_SDK=<sdk> scripts/build-hydra-arnold.sh)"
+            "skipped: needs the Hydra kit (scripts/build-hydra-helper.sh) and the \
+             Arnold kit (operandi-kit-arnold's scripts/build.sh, or OPERANDI_ARNOLD_KIT)"
         );
-        None
+        return None;
+    };
+    let kits = std::env::temp_dir().join(format!("oc-arnold-kits-{}", std::process::id()));
+    if !kits.is_dir() {
+        std::fs::create_dir_all(&kits).unwrap();
+        link(&std::fs::canonicalize(hydra).unwrap(), &kits.join("hydra"));
+        link(
+            &std::fs::canonicalize(arnold).unwrap(),
+            &kits.join("arnold"),
+        );
     }
+    if let Some(sdk) = std::env::var_os("ARNOLD_SDK") {
+        kit_hydra::set_library_folders([("arnold_folder".to_owned(), PathBuf::from(sdk))].into());
+    }
+    Some(kits)
+}
+
+#[cfg(unix)]
+fn link(from: &std::path::Path, to: &std::path::Path) {
+    let _ = std::os::unix::fs::symlink(from, to);
+}
+#[cfg(windows)]
+fn link(from: &std::path::Path, to: &std::path::Path) {
+    let _ = std::os::windows::fs::symlink_dir(from, to);
 }
 
 fn arnold(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     let mut state = KitState::default();
     state.enabled.insert("hydra".into());
+    state.enabled.insert("arnold".into());
     let report = kit_render::load(&kit_folder::discover(kits), &state, caches);
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     report
         .renderers
         .into_iter()
         .find(|r| r.id == "hydra.arnold")
-        .expect("the kit offers Arnold once its plug-in is installed")
+        .expect("the Hydra kit offers Arnold once the Arnold kit is on")
+}
+
+/// Turning the Arnold kit off takes Arnold out of the Hydra kit's list.
+#[test]
+fn turning_the_arnold_kit_off_removes_arnold() {
+    let Some(kits) = kit_with_arnold() else {
+        return;
+    };
+    let caches = temp("off");
+    let mut state = KitState::default();
+    state.enabled.insert("hydra".into());
+    let report = kit_render::load(&kit_folder::discover(&kits), &state, &caches);
+    let ids: Vec<&str> = report.renderers.iter().map(|r| r.id.as_str()).collect();
+    assert!(ids.contains(&"hydra.storm"), "{ids:?}");
+    assert!(!ids.contains(&"hydra.arnold"), "{ids:?}");
+    let _ = std::fs::remove_dir_all(&caches);
 }
 
 fn temp(tag: &str) -> PathBuf {

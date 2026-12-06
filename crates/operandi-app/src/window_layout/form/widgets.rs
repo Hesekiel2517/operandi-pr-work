@@ -871,6 +871,20 @@ pub(super) fn paint_button(
     hint: Option<&str>,
     default: bool,
 ) {
+    paint_button_lit(ui, rect, response, text, hint, default, false);
+}
+
+/// `paint_button`, outlined and labelled in the accent colour while `lit`
+/// (an active toggle, UIC-23).
+pub(super) fn paint_button_lit(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    text: &str,
+    hint: Option<&str>,
+    default: bool,
+    lit: bool,
+) {
     let enabled = ui.is_enabled() && response.enabled();
     let fill = if !enabled {
         theme::control().gamma_multiply(0.7)
@@ -883,7 +897,9 @@ pub(super) fn paint_button(
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
-    let edge = if default && enabled {
+    let edge = if lit && enabled {
+        theme::chrome::active()
+    } else if default && enabled {
         theme::hover_outline()
     } else {
         theme::border()
@@ -894,10 +910,12 @@ pub(super) fn paint_button(
         Stroke::new(1.0f32, edge),
         StrokeKind::Inside,
     );
-    let color = if enabled {
-        theme::text()
-    } else {
+    let color = if !enabled {
         theme::disabled_text()
+    } else if lit {
+        theme::chrome::active()
+    } else {
+        theme::text()
     };
     let font = body(ui);
     painter.text(

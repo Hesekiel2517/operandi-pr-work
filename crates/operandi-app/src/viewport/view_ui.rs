@@ -156,18 +156,7 @@ impl Operandi {
             };
             let faces = self.projected_faces(&items);
             let hover = self.view_hover(response.hover_pos(), &items);
-            // A material dragged from the preset browser highlights the
-            // material group it would land on (PB-110).
-            let drop_flags = self.preset_browser.drop_hover.as_ref().and_then(|h| {
-                let item = display_scene.item(h.item)?;
-                let mut flags = vec![false; item.mesh.faces.len()];
-                for &f in &h.faces {
-                    if let Some(flag) = flags.get_mut(f) {
-                        *flag = true;
-                    }
-                }
-                Some((h.item, flags))
-            });
+            let drop_flags = self.material_drop_flags(display_scene);
             // Polygons pre-highlight in Polygon and Item modes, and in every
             // component mode with Closest rollovers.
             let polygon_rollovers =
@@ -193,6 +182,7 @@ impl Operandi {
             let item_outline = self.selection_preferences.item_highlight.outline();
             let polygon_rollovers =
                 polygon_rollovers && self.editor.scene.selection.mode != Mode::Item;
+            let strips = self.view_strip_marks(display_scene, response.hover_pos(), r);
             let (triangles, outlines) = self.projected_geometry(
                 &items,
                 &faces,
@@ -204,6 +194,7 @@ impl Operandi {
                     item_style,
                     item_picked: &item_picked,
                     whole_rollover,
+                    strips: &strips,
                 },
             );
             let wide_wire = self.wireframe_view();
@@ -320,6 +311,7 @@ impl Operandi {
                     item_style,
                     item_outline,
                     whole_rollover,
+                    strips: &strips,
                     selections_drawn,
                     wide_wire,
                     radii,
@@ -493,7 +485,7 @@ impl Operandi {
     }
     /// What the views' HT-5/HT-6 tints need baked into the geometry: the
     /// selected weight map when some 3D view shows weights, and whether
-    /// some view shows UV distortion.
+    /// some view shows UV distortion or the Checker.
     pub(crate) fn view_tints(&self) -> crate::gpu_scene::Tints {
         let drawings = || {
             std::iter::once(&self.display.settings.drawing)
@@ -505,6 +497,26 @@ impl Operandi {
                 .then(|| self.editor.selected_weight_map.clone())
                 .flatten(),
             distortion: drawings().any(|d| d.distortion),
+            checker: drawings().any(|d| d.checker),
         }
+    }
+}
+
+impl Operandi {
+    /// A material dragged from the preset browser highlights the material
+    /// group it would land on (PB-110): that item's polygons, flagged.
+    fn material_drop_flags(
+        &self,
+        display_scene: &operandi_core::Scene,
+    ) -> Option<(u64, Vec<bool>)> {
+        let h = self.preset_browser.drop_hover.as_ref()?;
+        let item = display_scene.item(h.item)?;
+        let mut flags = vec![false; item.mesh.faces.len()];
+        for &f in &h.faces {
+            if let Some(flag) = flags.get_mut(f) {
+                *flag = true;
+            }
+        }
+        Some((h.item, flags))
     }
 }

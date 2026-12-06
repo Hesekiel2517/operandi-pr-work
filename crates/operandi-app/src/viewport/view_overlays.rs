@@ -485,6 +485,7 @@ impl Operandi {
         response: &Response,
         r: Rect,
     ) {
+        self.draw_stack_ghost(painter, r);
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
@@ -514,6 +515,8 @@ impl Operandi {
         self.draw_duplicate(painter, r);
         // G9 GD-1: guide lines draw with any tool.
         self.draw_guides(painter, r);
+        // #115 B-5: the Start end of each selected tapered MeshBlend strip.
+        self.draw_strip_starts(painter, r);
         // #42: the footprint of a radius being dragged out.
         self.draw_radius_feedback(painter, r);
         self.draw_utility(painter, r, response.hover_pos());

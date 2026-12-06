@@ -254,9 +254,9 @@ fn checked_edges(mesh: &Mesh, edges: &[(u32, u32)], what: &str) -> Result<Vec<(u
 
 /// Surface polygons using each undirected edge, with their direction.
 /// Directed uses `(polygon, from, to)` of each undirected edge.
-type EdgeUses = BTreeMap<(u32, u32), Vec<(usize, u32, u32)>>;
+pub(crate) type EdgeUses = BTreeMap<(u32, u32), Vec<(usize, u32, u32)>>;
 
-fn edge_uses(mesh: &Mesh) -> EdgeUses {
+pub(crate) fn edge_uses(mesh: &Mesh) -> EdgeUses {
     let mut uses: EdgeUses = BTreeMap::new();
     for (fi, f) in mesh.faces.iter().enumerate() {
         if mesh.is_polyline(fi) {
@@ -284,6 +284,9 @@ pub(crate) struct OutFace {
 
 /// Weighted source corners `((face, corner), weight)`; weights sum to 1.
 pub(crate) type CornerBlend = Vec<((usize, usize), f64)>;
+
+/// The source corner `(face, corner)` a new corner copies, if any.
+type Donor = Option<(usize, usize)>;
 
 /// Provisional UV rule for new corners (Jason, 2026-11-01): within one
 /// source polygon, blend the UVs of the corners the new point was cut
@@ -440,8 +443,9 @@ pub(crate) fn rebuild(
             .insert(name.clone(), remap_rows(rows, &faces, what)?);
     }
     for (name, rows) in &at.corner_normals {
+        let rows = remap_rows(&crate::normal_rows_to_options(rows), &faces, what)?;
         o.corner_normals
-            .insert(name.clone(), remap_rows(rows, &faces, what)?);
+            .insert(name.clone(), crate::normal_rows_from_options(rows));
     }
     for (name, map) in &at.typed_maps {
         if !map.corners.is_empty() {
@@ -604,25 +608,35 @@ fn weld_options(
             vs.pop();
             donors.pop();
         }
-        let distinct: BTreeSet<_> = vs.iter().collect();
-        if distinct.len() != vs.len() {
-            return Err(format!(
-                "{what} would fold a polygon onto itself; nothing changed"
-            ));
-        }
-        let small = !polyline && vs.len() < 3;
-        // Operandi has no one-point polygons yet: a polygon squashed to one
-        // corner goes even when kept (provisional, VXM-Q2).
-        if vs.len() >= if polyline { 2 } else { 3 } || (keep_small && vs.len() == 2) {
-            if small {
-                squashed.push(faces.len());
+        let pieces = if polyline {
+            let distinct: BTreeSet<_> = vs.iter().collect();
+            if distinct.len() != vs.len() {
+                return Err(format!(
+                    "{what} would fold a curve onto itself; nothing changed"
+                ));
             }
-            faces.push(OutFace {
-                template: fi,
-                vertices: vs,
-                donors,
-                blends: Vec::new(),
-            });
+            vec![(vs, donors)]
+        } else {
+            // Two corners of one polygon merged: it pinches at the merged
+            // point into separate loops (no keyholes), and loops too small
+            // to be polygons go like any squashed polygon.
+            split_at_repeats(vs, donors)
+        };
+        for (vs, donors) in pieces {
+            let small = !polyline && vs.len() < 3;
+            // Operandi has no one-point polygons yet: a polygon squashed to one
+            // corner goes even when kept (provisional, VXM-Q2).
+            if vs.len() >= if polyline { 2 } else { 3 } || (keep_small && vs.len() == 2) {
+                if small {
+                    squashed.push(faces.len());
+                }
+                faces.push(OutFace {
+                    template: fi,
+                    vertices: vs,
+                    donors,
+                    blends: Vec::new(),
+                });
+            }
         }
     }
     let mut healed = rebuild(mesh, vertices, faces, &[], what)?;
@@ -662,6 +676,24 @@ fn weld_options(
         *slot = new_of_old[to[old] as usize];
     }
     Ok((cleaned.mesh, remap))
+}
+
+/// Cut a closed corner loop wherever a point repeats into simple loops, in
+/// the same winding: `[m, x, m, y]` becomes `[m, x]` and `[m, y]`, and
+/// `[m, x, y, m, z, w]` becomes `[m, x, y]` and `[m, z, w]`. The loop has
+/// no neighbouring repeats and doesn't end on its first point.
+fn split_at_repeats(vs: Vec<u32>, donors: Vec<Donor>) -> Vec<(Vec<u32>, Vec<Donor>)> {
+    let mut pieces = Vec::new();
+    let mut stack: Vec<(u32, Donor)> = Vec::with_capacity(vs.len());
+    for (v, d) in vs.into_iter().zip(donors) {
+        if let Some(at) = stack.iter().position(|&(s, _)| s == v) {
+            let piece: Vec<(u32, Donor)> = stack.drain(at..).collect();
+            pieces.push(piece.into_iter().unzip());
+        }
+        stack.push((v, d));
+    }
+    pieces.push(stack.into_iter().unzip());
+    pieces
 }
 
 pub(crate) fn finish(out: Mesh, what: &str) -> Result<Mesh> {
@@ -1292,7 +1324,12 @@ fn corner_in(mesh: &Mesh, face: usize, v: u32) -> Option<(usize, usize)> {
 
 /// The corner of point `v` in whichever of `faces` faces most like
 /// `normal` (so a point shared with other sides takes this side's UVs).
-fn corner_among(mesh: &Mesh, faces: &[usize], v: u32, normal: DVec3) -> Option<(usize, usize)> {
+pub(crate) fn corner_among(
+    mesh: &Mesh,
+    faces: &[usize],
+    v: u32,
+    normal: DVec3,
+) -> Option<(usize, usize)> {
     faces
         .iter()
         .filter_map(|&f| Some((corner_in(mesh, f, v)?, mesh.normal(f).dot(normal))))
@@ -1778,7 +1815,7 @@ fn to_curves(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
             rows.push(vec![None; k]);
         }
         for rows in at.corner_normals.values_mut() {
-            rows.push(vec![None; k]);
+            rows.push(crate::NormalRow::absent(k));
         }
         for m in at.typed_maps.values_mut() {
             if !m.corners.is_empty() {
@@ -1917,7 +1954,7 @@ fn split_normals(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u
             let n = mesh.normal(f);
             for (c, &v) in mesh.faces[f].vertices.iter().enumerate() {
                 if v == a || v == b {
-                    rows[f][c] = Some(n);
+                    rows[f][c] = n.into();
                 }
             }
         }
@@ -2015,318 +2052,15 @@ pub fn edge_bridge_geometry(
     edge_bridge(mesh, edges, p)
 }
 
-/// One selected border run for Bridge: its points in its border polygons'
-/// corner order, whether it closes into a loop, and per span the border
-/// polygon it borrows tags and UVs from.
-struct EdgeRun {
-    points: Vec<u32>,
-    closed: bool,
-    faces: Vec<usize>,
-}
-
-/// Split selected border edges into simple runs (paths or loops), each in
-/// its border polygons' corner order. Edges inside the surface are refused:
-/// they already have polygons on both sides, so a bridge there would give
-/// an edge three polygons, which meshes here don't allow.
-fn edge_runs(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<Vec<EdgeRun>> {
-    let uses = edge_uses(mesh);
-    let keys: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
-    let mut next: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for &(a, b) in &keys {
-        match uses.get(&(a, b)).map(Vec::len) {
-            Some(1) => {}
-            Some(_) => {
-                return Err(
-                    "Bridge needs border edges (one polygon each); edges inside the surface already have polygons on both sides"
-                        .into(),
-                );
-            }
-            None => return Err("Bridge needs edges of the mesh's polygons".into()),
-        }
-        next.entry(a).or_default().push(b);
-        next.entry(b).or_default().push(a);
-    }
-    if next.values().any(|n| n.len() > 2) {
-        return Err("Bridge needs simple edge runs (no point joins three selected edges)".into());
-    }
-    let mut seen = BTreeSet::new();
-    let ends: Vec<u32> = next
-        .iter()
-        .filter(|(_, n)| n.len() == 1)
-        .map(|(&v, _)| v)
-        .chain(next.keys().copied())
-        .collect();
-    let mut runs = Vec::new();
-    for start in ends {
-        if !seen.insert(start) {
-            continue;
-        }
-        let mut points = vec![start];
-        let (mut prev, mut v) = (u32::MAX, start);
-        let mut closed = false;
-        while let Some(&w) = next[&v].iter().find(|&&w| w != prev) {
-            if w == start {
-                closed = points.len() > 2;
-                break;
-            }
-            if !seen.insert(w) {
-                break;
-            }
-            points.push(w);
-            (prev, v) = (v, w);
-        }
-        // Turn the run to its border polygons' corner order (the mesh is
-        // consistently wound, so every span agrees with the first).
-        let n = points.len();
-        let spans = if closed { n } else { n - 1 };
-        if uses[&edge_key(points[0], points[1])][0].1 != points[0] {
-            points.reverse();
-            if closed {
-                // Keep the same starting point after turning the loop.
-                points.rotate_right(1);
-            }
-        }
-        let faces = (0..spans)
-            .map(|i| {
-                let (x, y) = (points[i], points[(i + 1) % n]);
-                uses[&edge_key(x, y)][0].0
-            })
-            .collect();
-        runs.push(EdgeRun {
-            points,
-            closed,
-            faces,
-        });
-    }
-    Ok(runs)
-}
-
-/// The direction a bridge leaves `run` at chain position `i`: in the plane
-/// of the run's polygon(s) at that point, across the edge, turned towards
-/// `d` (the bridge's way across). Falls back to `d` itself.
-fn edge_departure(mesh: &Mesh, run: &EdgeRun, i: usize, d: DVec3) -> DVec3 {
-    let n = run.points.len();
-    let spans = run.faces.len();
-    // The one or two spans that meet at point i.
-    let adjacent: Vec<usize> = if run.closed {
-        vec![(i + n - 1) % n, i]
-    } else {
-        [i.checked_sub(1), (i < spans).then_some(i)]
-            .into_iter()
-            .flatten()
-            .collect()
-    };
-    let mut sum = DVec3::ZERO;
-    for s in adjacent {
-        let (x, y) = (run.points[s], run.points[(s + 1) % n]);
-        let edge = mesh.vertices[y as usize] - mesh.vertices[x as usize];
-        let mut u = mesh.normal(run.faces[s]).cross(edge).normalize_or_zero();
-        if u.dot(d) < 0. {
-            u = -u;
-        }
-        sum += u;
-    }
-    if sum.length() < 1e-12 {
-        d.normalize_or_zero()
-    } else {
-        sum.normalize()
-    }
-}
-
-/// ME-T04 Bridge for edge selections: join two selected border runs (or
-/// loops) with equal point counts by `segments` rows of quads (0 behaves
-/// like 1). Mode, Tension and Twist (loops) apply as in polygon mode.
-///
-/// The bridge always runs against both borders' corner order, so its
-/// polygons face the same way as the polygons it joins and the surface
-/// stays one consistently wound piece. That leaves nothing for Reverse
-/// Direction or Flip Polygons to change (either would give an invalid,
-/// inside-out join), and Remove Polygons has nothing to remove, so all
-/// three are ignored here and greyed in the panel (BRI-Q08, provisional).
-/// When the two sides face opposite ways the only valid bridge would cross
-/// itself, so it is refused with a reason instead.
-///
-/// Returns the mesh and the selected edges, which stay the source edges
-/// (bridge-2026-11-05, BR16/BR17).
+/// ME-T04 / BR2-06 Bridge for edge selections (`bridge_runs.rs`): join
+/// the selected border runs or loops, in selection order. Returns the mesh
+/// and the selected edges, which stay the source edges.
 pub fn edge_bridge(
     mesh: &Mesh,
     edges: &[(u32, u32)],
     p: crate::BridgeParameters,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    use crate::BridgeMode;
-    mesh.validate()?;
-    if p.segments > 256 {
-        return Err("Bridge Segments must be 0–256 for edge bridges".into());
-    }
-    if !p.tension.is_finite() || p.twist == i32::MIN {
-        return Err("Bridge requires finite Tension and normalized Twist".into());
-    }
-    let runs = edge_runs(mesh, edges)?;
-    let [ra, rb] = &runs[..] else {
-        return Err("Bridge needs two separate selected edge runs".into());
-    };
-    let (a, b) = (&ra.points, &rb.points);
-    if a.len() != b.len() || ra.closed != rb.closed {
-        return Err(
-            "Bridge needs two edge runs with the same number of edges (both open or both closed)"
-                .into(),
-        );
-    }
-    let n = a.len();
-    let p_of = |v: u32| mesh.vertices[v as usize];
-    // Pair a_i with b at (shift - i) ("against": the reverse of B's own
-    // order, which closes the surface when both are borders) or at
-    // (shift + i) ("along").
-    // "Along" is never built (it can't be wound validly); it is only
-    // measured, to catch sides that face opposite ways.
-    let partner = |against: bool, shift: usize, i: usize| {
-        if against {
-            b[(shift + n - i % n) % n]
-        } else {
-            b[(shift + i) % n]
-        }
-    };
-    let cost = |against: bool, s: usize| -> f64 {
-        (0..n)
-            .map(|i| p_of(a[i]).distance(p_of(partner(against, s, i))))
-            .sum()
-    };
-    let best = |against: bool| -> (f64, usize) {
-        if ra.closed {
-            (0..n)
-                .map(|s| (cost(against, s), s))
-                .min_by(|x, y| x.0.total_cmp(&y.0))
-                .unwrap_or((0., 0))
-        } else {
-            let s = if against { n - 1 } else { 0 };
-            (cost(against, s), s)
-        }
-    };
-    let (against_cost, against_shift) = best(true);
-    let (along_cost, _) = best(false);
-    if along_cost < against_cost * (1. - 1e-6) {
-        return Err(
-            "Bridge would cross itself: the two sides' polygons face opposite ways. Flip one side's polygons, then bridge"
-                .into(),
-        );
-    }
-    let mut shift = against_shift;
-    if ra.closed {
-        shift = (shift as i64 + p.twist as i64).rem_euclid(n as i64) as usize;
-    }
-    let to = |i: usize| partner(true, shift, i);
-    let rows = p.segments.max(1) as usize;
-    // Curve leaves each run in one shared direction (its points' average
-    // departure); Smooth leaves each point in its own (provisional,
-    // BRI-Q07).
-    let b_index: BTreeMap<u32, usize> = b.iter().enumerate().map(|(k, &v)| (v, k)).collect();
-    let mut departures = Vec::with_capacity(n);
-    let (mut curve_a, mut curve_b) = (DVec3::ZERO, DVec3::ZERO);
-    for (i, &from) in a.iter().enumerate() {
-        let d = p_of(to(i)) - p_of(from);
-        let pair = (
-            edge_departure(mesh, ra, i, d),
-            edge_departure(mesh, rb, b_index[&to(i)], d),
-        );
-        curve_a += pair.0;
-        curve_b += pair.1;
-        departures.push(pair);
-    }
-    // Departures that cancel out (round a loop) give no shared direction.
-    let average = |sum: DVec3| {
-        if sum.length() > 1e-9 * n as f64 {
-            sum.normalize()
-        } else {
-            DVec3::ZERO
-        }
-    };
-    let (curve_a, curve_b) = (average(curve_a), average(curve_b));
-    let mut vertices = mesh.vertices.clone();
-    let mut grid: Vec<Vec<u32>> = Vec::with_capacity(n);
-    // Provisional UVs (SQ-UV-01): each column blends from its A point's UV
-    // to its B point's UV, each taken from that run's own polygons.
-    let mut uv_grid: Vec<Vec<Option<CornerBlend>>> = Vec::with_capacity(n);
-    for (i, &from) in a.iter().enumerate() {
-        let target = to(i);
-        let (x, y) = (p_of(from), p_of(target));
-        let d = y - x;
-        let (m0, m1) = match p.mode {
-            BridgeMode::Linear => (d, d),
-            BridgeMode::Curve | BridgeMode::Smooth => {
-                let (u, v) = if p.mode == BridgeMode::Curve {
-                    let flip = |u: DVec3| if u.dot(d) < 0. { -u } else { u };
-                    (flip(curve_a), flip(curve_b))
-                } else {
-                    departures[i]
-                };
-                // A side whose polygons don't lead towards the other side
-                // (a lid's rim, say, seen from straight below) leaves
-                // straight across instead of bulging sideways.
-                let across = d.normalize_or_zero();
-                let lead = |w: DVec3| if w.dot(across) < 0.1 { across } else { w };
-                hermite_derivatives(d, lead(u), lead(v))
-            }
-        };
-        let (ua, ub) = (
-            corner_among(mesh, &ra.faces, from, mesh.normal(ra.faces[0])),
-            corner_among(mesh, &rb.faces, target, mesh.normal(rb.faces[0])),
-        );
-        let mut column = vec![from];
-        let mut uv_column = vec![ua.map(|c| vec![(c, 1.)])];
-        for r in 1..rows {
-            let t = r as f64 / rows as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            let point = x * (2. * t3 - 3. * t2 + 1.)
-                + y * (-2. * t3 + 3. * t2)
-                + p.tension * ((t3 - 2. * t2 + t) * m0 + (t3 - t2) * m1);
-            if !point.is_finite() || point.abs().max_element() > 1e9 {
-                return Err("Bridge candidate exceeds finite coordinate limits".into());
-            }
-            let id = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-            vertices.push(point);
-            column.push(id);
-            uv_column.push(ua.zip(ub).map(|(c0, c1)| vec![(c0, 1. - t), (c1, t)]));
-        }
-        column.push(target);
-        uv_column.push(ub.map(|c| vec![(c, 1.)]));
-        grid.push(column);
-        uv_grid.push(uv_column);
-    }
-    let mut faces: Vec<OutFace> = (0..mesh.faces.len())
-        .map(|f| OutFace::copy(mesh, f, mesh.faces[f].vertices.clone()))
-        .collect();
-    let spans = if ra.closed { n } else { n - 1 };
-    for i in 0..spans {
-        let j = (i + 1) % n;
-        for r in 0..rows {
-            let corners = [(j, r), (i, r), (i, r + 1), (j, r + 1)];
-            faces.push(OutFace {
-                template: ra.faces[i],
-                vertices: corners.iter().map(|&(c, k)| grid[c][k]).collect(),
-                donors: vec![None; 4],
-                blends: corners
-                    .iter()
-                    .map(|&(c, k)| uv_grid[c][k].clone())
-                    .collect(),
-            });
-        }
-    }
-    let out = rebuild(mesh, vertices, faces, &[], "Bridge")?;
-    Ok((
-        finish(out, "Bridge")?,
-        edges.iter().map(|&(x, y)| edge_key(x, y)).collect(),
-    ))
-}
-
-/// End tangents of a cubic Hermite span `d` long whose ends leave along
-/// unit `u` and arrive along unit `v`, sized so the curve stays as even as
-/// it can (the polygon Bridge's rule, `bridge.rs`).
-fn hermite_derivatives(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
-    let c = u.dot(v);
-    let a = 3. * d.dot(u);
-    let b = 3. * d.dot(v);
-    let den = 4. - c * c;
-    (u * ((2. * a - c * b) / den), v * ((2. * b - c * a) / den))
+    crate::edges::bridge_runs::bridge_edge_runs(mesh, edges, p)
 }
 
 /// The constant UV shift from polygon `t` to a lower-numbered polygon

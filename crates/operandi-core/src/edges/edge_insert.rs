@@ -50,6 +50,18 @@ pub struct EdgeInsertOptions {
     pub preserve_curvature: bool,
     /// Curve tangent scale, 1.0 = 100 %.
     pub tension: f64,
+    /// Add Loop only: kept for scripts and the panel; it changes nothing,
+    /// as measured (AL-Q01): Add Loop's ring never turns a corner, and its
+    /// stops are the same with it on or off.
+    pub keep_quads: bool,
+    /// Add Loop only: the mesh comes apart along the new loop (Loop
+    /// Slice's Split, LS-33; provisional, AL-Q02).
+    pub split: bool,
+    /// With Split: close each side of a loop that runs all the way round
+    /// with one polygon.
+    pub cap_sections: bool,
+    /// With Split: the width between the two sides, centred on the loop.
+    pub gap: f64,
 }
 impl Default for EdgeInsertOptions {
     fn default() -> Self {
@@ -61,6 +73,10 @@ impl Default for EdgeInsertOptions {
             distance2: 0.,
             preserve_curvature: false,
             tension: 1.,
+            keep_quads: false,
+            split: false,
+            cap_sections: false,
+            gap: 0.,
         }
     }
 }
@@ -132,7 +148,7 @@ fn clamp_t(t: f64) -> f64 {
 
 /// First and (Both Sides) second placement on the oriented ring edge
 /// `p`→`q`, where `p` is on the target edge's `a` side.
-fn placements(mesh: &Mesh, p: u32, q: u32, t: f64, o: &EdgeInsertOptions) -> (f64, f64) {
+pub(crate) fn placements(mesh: &Mesh, p: u32, q: u32, t: f64, o: &EdgeInsertOptions) -> (f64, f64) {
     if !o.absolute {
         return (t, 1. - t);
     }
@@ -170,12 +186,44 @@ fn check_options(o: &EdgeInsertOptions) -> Result<()> {
     {
         return Err("Distances must be zero or positive".into());
     }
+    if !o.gap.is_finite() || o.gap < 0. {
+        return Err("Gap must be zero or more".into());
+    }
     Ok(())
 }
 
 /// One output corner: source corner, optional interpolation toward another
 /// source corner (index, weight), and the output point.
 type OutCorner = (usize, Option<(usize, f64)>, u32);
+
+/// Polygon `fi`'s rows of the maps with no meaningful interpolation (vertex
+/// normals, UV records, typed corner maps), rebuilt for its new corners:
+/// a kept corner keeps its value and an inserted one stays unassigned.
+fn leave_new_corners_unassigned(out: &mut Mesh, fi: usize, corners: &[OutCorner]) {
+    for map in out.attributes.corner_normals.values_mut() {
+        let old = map[fi].clone();
+        map[fi] = corners
+            .iter()
+            .map(|&(i, w, _)| w.map_or(old[i], |_| crate::CornerNormal::NONE))
+            .collect();
+    }
+    for map in out.attributes.uv_records.values_mut() {
+        let old = map[fi].clone();
+        map[fi] = corners
+            .iter()
+            .map(|&(i, w, _)| w.map_or(old[i], |_| None))
+            .collect();
+    }
+    for map in out.attributes.typed_maps.values_mut() {
+        if !map.corners.is_empty() {
+            let old = map.corners[fi].clone();
+            map.corners[fi] = corners
+                .iter()
+                .map(|&(i, w, _)| w.map_or(old[i].clone(), |_| None))
+                .collect();
+        }
+    }
+}
 
 fn check_position(t: f64) -> Result<()> {
     if !t.is_finite() || t <= 0. || t >= 1. {
@@ -315,30 +363,7 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
                 })
                 .collect();
         }
-        // Classes without a meaningful interpolation stay unassigned.
-        for map in out.attributes.corner_normals.values_mut() {
-            let old = map[fi].clone();
-            map[fi] = corners
-                .iter()
-                .map(|&(i, w, _)| w.map_or(old[i], |_| None))
-                .collect();
-        }
-        for map in out.attributes.uv_records.values_mut() {
-            let old = map[fi].clone();
-            map[fi] = corners
-                .iter()
-                .map(|&(i, w, _)| w.map_or(old[i], |_| None))
-                .collect();
-        }
-        for map in out.attributes.typed_maps.values_mut() {
-            if !map.corners.is_empty() {
-                let old = map.corners[fi].clone();
-                map.corners[fi] = corners
-                    .iter()
-                    .map(|&(i, w, _)| w.map_or(old[i].clone(), |_| None))
-                    .collect();
-            }
-        }
+        leave_new_corners_unassigned(&mut out, fi, &corners);
     }
     // Cut polygons between their two inserted points.
     for &(fi, [first, second]) in splits {
@@ -425,7 +450,12 @@ fn split_face(mesh: &mut Mesh, fi: usize, i: usize, j: usize) -> Result<()> {
         map[fi] = pick_rows(&row, &first);
         map.push(pick_rows(&row, &second));
     }
-    fn split_rows<T: Clone>(rows: &mut Vec<Vec<T>>, fi: usize, first: &[usize], second: &[usize]) {
+    fn split_rows<R: crate::CornerRow>(
+        rows: &mut Vec<R>,
+        fi: usize,
+        first: &[usize],
+        second: &[usize],
+    ) {
         let row = rows[fi].clone();
         rows[fi] = first.iter().map(|&c| row[c].clone()).collect();
         rows.push(second.iter().map(|&c| row[c].clone()).collect());
@@ -503,6 +533,24 @@ pub fn split_edges(
     Ok((out, per_edge))
 }
 
+/// Slide's Duplicate (SL-05): cut each rail `(a, b, t, at)` at `t` from
+/// `a` (at `at` when given) and split each listed polygon between two of
+/// the cuts (indices into `rails`). Returns the mesh and each cut's new
+/// point.
+pub(crate) fn cut_rails(
+    mesh: &Mesh,
+    rails: &[(u32, u32, f64, Option<DVec3>)],
+    splits: &[(usize, [usize; 2])],
+) -> Result<(Mesh, Vec<u32>)> {
+    let mut cuts = Vec::with_capacity(rails.len());
+    for &(a, b, t, at) in rails {
+        require_edge(mesh, a, b)?;
+        check_position(t)?;
+        cuts.push(Cut { a, b, t, at });
+    }
+    apply(mesh, &cuts, splits)
+}
+
 /// Add one point on edge `a`–`b` at `t` (0..1 from `a`). Returns the mesh and
 /// the new point index.
 pub fn add_point(mesh: &Mesh, a: u32, b: u32, t: f64) -> Result<(Mesh, u32)> {
@@ -533,7 +581,7 @@ pub fn add_point_with(
 /// edge of the band at `t` (0..1, measured from the `a` side of the band).
 /// Returns the mesh and the new edges of the loop.
 pub fn add_loop(mesh: &Mesh, a: u32, b: u32, t: f64) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    add_loop_with(mesh, a, b, t, &EdgeInsertOptions::default())
+    add_loop_placed(mesh, a, b, t, &EdgeInsertOptions::default())
 }
 
 /// Crossed edges and the pairs of them new edges join.
@@ -622,23 +670,38 @@ fn walk_ring(mesh: &Mesh, a: u32, b: u32, allowed: Option<&BTreeSet<usize>>) -> 
     Ok(Ring { edges, splits })
 }
 
-/// Add Loop with placement options. With Both Sides a second loop is cut
-/// at the mirrored place (`1 - t`, or Distance 2 from the far end) through
-/// the same band, in the same edit; at the middle the two coincide and one
-/// loop is made (AL-05). Returns the mesh and the new edges of every loop.
-pub fn add_loop_with(
+/// Add Loop's checks before any cut: a valid mesh and options, and a
+/// quad band crossing `a`–`b`.
+pub(crate) fn add_loop_preflight(
     mesh: &Mesh,
     a: u32,
     b: u32,
     t: f64,
     options: &EdgeInsertOptions,
-) -> Result<(Mesh, Vec<(u32, u32)>)> {
+) -> Result<()> {
     mesh.validate()?;
     check_options(options)?;
     if !options.absolute {
         check_position(t)?;
     }
     require_edge(mesh, a, b)?;
+    walk_ring(mesh, a, b, None).map(|_| ())
+}
+
+/// Add Loop with placement options. With Both Sides a second loop is cut
+/// at the mirrored place (`1 - t`, or Distance 2 from the far end) through
+/// the same band, in the same edit; at the middle the two coincide and one
+/// loop is made (AL-05). Returns the mesh and the new edges of every loop.
+/// Split, Cap Sections and Gap are ignored here: the public
+/// `add_loop_with` (slicing area) handles them with Loop Slice's engine.
+pub(crate) fn add_loop_placed(
+    mesh: &Mesh,
+    a: u32,
+    b: u32,
+    t: f64,
+    options: &EdgeInsertOptions,
+) -> Result<(Mesh, Vec<(u32, u32)>)> {
+    add_loop_preflight(mesh, a, b, t, options)?;
     let ring = walk_ring(mesh, a, b, None)?;
     let places: Vec<(f64, f64)> = ring
         .edges
@@ -768,7 +831,11 @@ impl crate::Editor {
 
     /// Options with world-metre distances converted to the active item's
     /// own units (uniform scale assumed, as for the vertex tools).
-    fn local_insert_options(&self, item: u64, options: &EdgeInsertOptions) -> EdgeInsertOptions {
+    pub(crate) fn local_insert_options(
+        &self,
+        item: u64,
+        options: &EdgeInsertOptions,
+    ) -> EdgeInsertOptions {
         let scale = self
             .scene
             .world_matrix(item)
@@ -777,6 +844,7 @@ impl crate::Editor {
         EdgeInsertOptions {
             distance1: options.distance1 / scale,
             distance2: options.distance2 / scale,
+            gap: options.gap / scale,
             ..options.clone()
         }
     }
@@ -793,19 +861,5 @@ impl crate::Editor {
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
         let (out, _) = add_point_with(mesh, a, b, t, &options)?;
         self.publish_edge_edit(item, out, "Add Point", None)
-    }
-
-    pub(crate) fn add_edge_loop(
-        &mut self,
-        a: u32,
-        b: u32,
-        t: f64,
-        options: &EdgeInsertOptions,
-    ) -> Result<()> {
-        let item = self.edge_insert_target("Add Loop")?;
-        let options = self.local_insert_options(item, options);
-        let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
-        let (out, edges) = add_loop_with(mesh, a, b, t, &options)?;
-        self.publish_edge_edit(item, out, "Add Loop", Some(edges))
     }
 }

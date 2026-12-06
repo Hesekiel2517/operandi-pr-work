@@ -70,9 +70,9 @@ The item's tag of type kind ("" when it has none).
 
 Sets the item's tag of type kind; "" removes it (one undo step).
 
-### `operandi.scene_snapshot(geometry=None, time=None)`
+### `operandi.scene_snapshot(geometry=None, time=None, lxo=False)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move).
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings).
 
 ### `operandi.view_camera()`
 
@@ -101,7 +101,8 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | Command | What it answers | Example |
 |---|---|---|
 | `item.channel` | Sets (or with ? reads) one channel of an item or shader layer; one undo step. Channel names are Operandi's own for now. | `item.channel intensity ?` |
-| `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items and bound meshes. | `operandi.acs.query` |
+| `operandi.acs.bindMap` | Reads a mesh's bind map as JSON: each joint of the rig and the weight map Bind from Maps would give it. | `operandi.acs.bindMap` |
+| `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting. | `operandi.acs.query` |
 | `operandi.anim.query` | Reads the scene's time settings, playback, pending edits, markers and animated channels with their keys and values, as JSON. | `operandi.anim.query frames:0,12,24` |
 | `operandi.cage.query` | Reads every Cage Deformer step as JSON: its cage, strength and binding. | `operandi.cage.query` |
 | `operandi.channel.state` | Reads keyable channels' values and states (static, animated, key, edited, driven, driver), as JSON: an item's, a shader layer's or the listed ones. | `operandi.channel.state item:3` |

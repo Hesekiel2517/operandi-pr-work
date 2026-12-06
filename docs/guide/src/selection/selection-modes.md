@@ -46,6 +46,15 @@ Locators** in the view's options (**O**) to see them.
 **Esc** with no tool active also clears the selection. Each change to the
 selection is one undo step.
 
+In **Items** mode the drags pick whole items, and they reach every item in
+the view, selected or not:
+
+- Drag from empty space across items to select each one you pass over.
+  (Pressing on an item and dragging carries the selection to the
+  **Items** list instead.)
+- Right-drag a lasso to select the items it touches that you can see.
+- Middle-drag a lasso to select the items it touches, hidden ones too.
+
 ## Lasso within the selection
 
 Turn on **Select > Lasso Style > Within Selection** (or **Within Selection** in the lasso menu in the view) to narrow a selection down. A lasso then deselects every selected element outside it and keeps the ones inside, whether they face you or not, in shaded and wireframe views alike. Nothing new is added. **Shift** and **Control** lassos still add and remove as usual. Turn it off again for ordinary lassos.

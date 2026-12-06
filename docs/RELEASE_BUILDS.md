@@ -79,8 +79,56 @@ The result is `~/Developer/Operandi-Builds/Operandi <branch> <commit> Windows.zi
 - Both machines need about 40 GB free, 16 GB of RAM, and 4+ cores.
 - `development/cycles` holds the Cycles download and build; deleting it is
   safe and makes the next build start from scratch.
-- Rendering is CPU only on Windows and Linux for now (GPU back ends are
-  switched off in `scripts/build-cycles.sh`).
+- Both builds carry the Hydra renderer kit (Storm) from
+  `scripts/build-hydra-helper.sh`; `OPERANDI_HYDRA=0` leaves it out. The
+  container build keeps its kit build in `development/hydra-rocky8`.
+- GPU rendering: see below.
+
+## GPU rendering
+
+Cycles renders on the GPU when the build has the GPU's back end and the
+computer has a card it supports; otherwise on the CPU. If a GPU render
+fails (no kernel for that card, an old driver, out of graphics memory),
+that render and the rest of the run fall back to the CPU, with the reason
+printed on the console.
+
+| Platform | Back ends | What users need |
+|---|---|---|
+| macOS | Metal | Apple silicon (nothing to install) |
+| Linux | NVIDIA (CUDA; OptiX on RTX), AMD (HIP) | NVIDIA: the proprietary driver (R535 or newer for OptiX). AMD: the driver plus AMD's HIP runtime (ROCm 6.x, `libamdhip64`), as for Blender. |
+| Windows | NVIDIA (CUDA; OptiX on RTX), AMD (HIP) | The normal NVIDIA or AMD (Adrenalin) driver |
+
+`scripts/build-cycles.sh` switches CUDA and HIP on only when it finds
+their compilers on the build machine, because it compiles the GPU
+programs ("kernels") ahead of time for every supported card and ships
+them in `share/cycles/lib` (the packages carry that folder: `usr/share/cycles`
+in the AppImage, `cycles\` next to `Operandi.exe`). A back end whose
+compiler is missing stays off, so a build never offers a GPU it can't
+render on. `OPERANDI_CYCLES_GPU=require` makes a missing compiler an
+error; the Linux container build sets it. Compiling the kernels takes a
+long while the first time (roughly an hour per back end) and again only
+when the pinned Cycles version changes.
+
+- **Linux container build**: nothing to install; the container
+  (`scripts/linux-build-container/`) carries nvcc (CUDA 12.9) and hipcc
+  (ROCm 6.4).
+- **Linux without the container**: install the CUDA Toolkit 12.x (nvcc)
+  and ROCm's HIP SDK 6.x (hipcc), or leave them out for a CPU-only build.
+- **Windows**: install NVIDIA's **CUDA Toolkit 12.9** (developer.nvidia.com,
+  the compiler and headers are enough) and AMD's **HIP SDK for Windows 6.x**
+  (the "AMD HIP SDK" page on amd.com). Both installers set `CUDA_PATH` and
+  `HIP_PATH`, which the script uses.
+
+No GPU is needed on the build machine: the compilers build kernels for
+cards they don't see.
+
+OptiX (NVIDIA's ray tracing cores on RTX cards) comes with CUDA: the
+script downloads NVIDIA's OptiX headers (`optix-dev`, pinned to 8.0) into
+`development/cycles/optix` once and compiles OptiX kernels with nvcc; the
+driver supplies OptiX itself. When a card offers both, OptiX is used.
+`OPERANDI_CYCLES_OPTIX=0` leaves it out.
+
+Not built yet: HIP RT (AMD hardware ray tracing) and oneAPI (Intel Arc).
 
 ## Animation in test builds
 

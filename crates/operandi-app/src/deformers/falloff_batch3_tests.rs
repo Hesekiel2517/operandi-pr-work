@@ -59,6 +59,7 @@ fn cylinder_section_rows() {
             "Shape",
             "In",
             "Out",
+            "Solid Core",
             "Mix Mode"
         ]
     );

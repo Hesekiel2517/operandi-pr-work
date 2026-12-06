@@ -620,6 +620,53 @@ fn allocate(ui: &mut Ui, label_width: f32, status: bool) -> (RowRects, Id) {
     (rects, scope)
 }
 
+/// #611: the first row of a vector ("Rotation (degrees) X", UIC-114) as
+/// its name and axis letter, when the whole label is too wide for the
+/// label column.
+fn vector_head(label: &str) -> Option<(&str, &str)> {
+    let name = label.strip_suffix(" X")?;
+    (!name.trim().is_empty()).then_some((name, "X"))
+}
+
+/// Allocates the first row of a vector whose full label (`full` wide)
+/// would go above its field (UIC-319): only the name (`name` wide) goes on
+/// the line above, and the axis letter stays in the label column beside
+/// the field, so every component keeps its letter (UIC-114) and the three
+/// fields line up. The status light keeps its place beside the field.
+/// `None` when the full label fits the column.
+fn allocate_vector_head(ui: &mut Ui, full: f32, name: f32, axis: f32) -> Option<(RowRects, Rect)> {
+    let width = ui.available_width().max(0.);
+    let cap = layout::label_cap(width);
+    if full <= cap {
+        return None;
+    }
+    let (longest, _) = label_column(axis, width, cap);
+    let cols = layout::panel_layout(width, longest, false, 0.);
+    let height = LABEL_LINE + ROW_HEIGHT + take_extra();
+    let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let x = row.left();
+    let right = (cols.content_width - RIGHT_MARGIN).max(cols.label_x);
+    // Drawn right-aligned in a rect its own width, so it reads left-aligned.
+    let name_rect = Rect::from_min_size(
+        pos2(x + cols.label_x, row.top()),
+        vec2(name.min(right - cols.label_x), LABEL_LINE),
+    );
+    let top = row.top() + LABEL_LINE;
+    let rects = RowRects {
+        row,
+        label: Rect::from_min_size(
+            pos2(x + cols.label_x, top),
+            vec2(cols.label_width, ROW_HEIGHT),
+        ),
+        circle: pos2(x + cols.circle_x, top + ROW_HEIGHT / 2.),
+        field: Rect::from_min_size(
+            pos2(x + cols.field_x, top),
+            vec2(cols.field_width, ROW_HEIGHT),
+        ),
+    };
+    Some((rects, name_rect))
+}
+
 /// Paints the status light, if the row is a channel (UIC-110/112).
 fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
     if let Some(status) = status {
@@ -632,7 +679,23 @@ fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
 pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
     let status = take_status();
     let width = label.map_or(0., |l| widgets::text_width(ui, l).ceil());
-    let (rects, _) = allocate(ui, width, status.is_some());
+    // #611: a vector's first row keeps its axis letter beside its field.
+    let head = label
+        .filter(|l| !is_overridden(l))
+        .and_then(vector_head)
+        .and_then(|(name, axis)| {
+            let name_width = widgets::text_width(ui, name).ceil();
+            let axis_width = widgets::text_width(ui, axis).ceil();
+            allocate_vector_head(ui, width, name_width, axis_width)
+                .map(|(rects, name_rect)| (rects, name_rect, name, axis))
+        });
+    let (rects, label) = match head {
+        Some((rects, name_rect, name, axis)) => {
+            widgets::label(ui, name_rect, name, tooltip);
+            (rects, Some(axis))
+        }
+        None => (allocate(ui, width, status.is_some()).0, label),
+    };
     let response = match label {
         Some(text) if is_overridden(text) => {
             let tip = if tooltip.is_empty() {
@@ -854,6 +917,19 @@ pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
     field(ui, rects.field, &row, &mut v, false)
 }
 
+/// A full-width toggle button (UIC-116) that stays lit in the accent
+/// colour while `on` (UIC-23). The caller flips the state on a click.
+pub(crate) fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
+    let (rects, _) = frame(ui, None, "");
+    let response = ui.interact(
+        rects.field,
+        ui.id().with(("toggle-button", label)),
+        Sense::click(),
+    );
+    widgets::paint_button_lit(ui, rects.field, &response, label, None, false, on);
+    response
+}
+
 /// A pop-up button (UIC-116, UIC-25): no left label, `shown` across the
 /// field column with ▾ at its right end; `contents` draws its list. The
 /// inner value is `contents`' result, or `R::default()` while closed.
@@ -915,6 +991,53 @@ pub(crate) fn value(ui: &mut Ui, label: &str, text: &str) -> Response {
         field
     };
     response | field
+}
+
+/// A read-only value row that is also a list row: a click selects it
+/// (the caller reads the modifiers, UIC-30..32). Selected, it draws a
+/// darker band with its text in the accent colour (UIC-33), the primary a
+/// shade darker still (UIC-34).
+pub(crate) fn selectable_value(
+    ui: &mut Ui,
+    label: &str,
+    text: &str,
+    selected: bool,
+    primary: bool,
+    tooltip: &str,
+) -> Response {
+    // The band goes under the row, which isn't laid out yet.
+    let band = ui.painter().add(egui::Shape::Noop);
+    let (rects, label_response) = frame(ui, Some(label), tooltip);
+    if selected {
+        let fill = if primary {
+            theme::workspace::primary()
+        } else {
+            theme::workspace::selected()
+        };
+        ui.painter()
+            .set(band, egui::Shape::rect_filled(rects.row, 0., fill));
+    }
+    let colour = if !ui.is_enabled() {
+        theme::disabled_text()
+    } else if selected {
+        theme::workspace::selected_text()
+    } else {
+        theme::text()
+    };
+    let (galley, _) = widgets::fitted(ui, text, rects.field.width(), colour);
+    let at = pos2(
+        rects.field.left(),
+        rects.field.center().y - galley.size().y / 2.,
+    );
+    ui.painter().galley(at, galley, colour);
+    let row = ui
+        .interact(
+            rects.row,
+            ui.id().with(("selectable-value", label, text)),
+            Sense::click(),
+        )
+        .on_hover_text(tooltip);
+    row | label_response
 }
 
 /// A checkbox row with its status circle against `default` (UIC-110,

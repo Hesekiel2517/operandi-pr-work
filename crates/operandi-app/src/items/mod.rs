@@ -17,13 +17,34 @@ pub(crate) mod item_extras_ui;
 pub(crate) mod item_list_header_tests;
 pub(crate) mod item_list_ui;
 pub(crate) mod item_transform_ui;
+pub(crate) mod items_rows_cache;
 pub(crate) mod items_tree;
+pub(crate) mod kit_item_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_falloff_groups_tests;
+pub(crate) mod mesh_stack_falloff_groups_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_falloff_tests;
 pub(crate) mod mesh_stack_falloff_ui;
 #[cfg(test)]
+pub(crate) mod mesh_stack_group_rows_tests;
+pub(crate) mod mesh_stack_group_rows_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_helpers_tests;
+pub(crate) mod mesh_stack_helpers_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_selection_groups_tests;
+pub(crate) mod mesh_stack_selection_groups_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_selection_tests;
+pub(crate) mod mesh_stack_selection_ui;
+#[cfg(test)]
 pub(crate) mod mesh_stack_tests;
 pub(crate) mod mesh_stack_ui;
+pub(crate) mod meshblend_strip_pick;
+#[cfg(test)]
+pub(crate) mod meshblend_strip_pick_tests;
+pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;
@@ -36,6 +57,7 @@ pub(crate) mod rich_text_editor_ui;
 #[cfg(test)]
 pub(crate) mod scene_panel_tests;
 pub(crate) mod splat_ui;
+pub(crate) mod static_mesh_ui;
 pub(crate) mod statistics_ui;
 #[cfg(test)]
 pub(crate) mod statistics_ui_tests;

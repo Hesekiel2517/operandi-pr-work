@@ -353,7 +353,9 @@ fn t11_006_025_dismissing_one_modal_never_replays_keys_into_another_owner() {
     a.activate(Tool::Move);
     a.bindings.insert("Move".into(), "g".into());
     a.show_bindings = true;
-    a.bindings_draft.insert("Move".into(), "x".into());
+    a.input_map_ui
+        .bindings_draft
+        .insert("Move".into(), "x".into());
     a.file_dialog = Some(FileDialog {
         action: FileAction::SaveAs,
         path: "/tmp/unused.opscene".into(),
@@ -371,7 +373,7 @@ fn t11_006_025_dismissing_one_modal_never_replays_keys_into_another_owner() {
         a.show_bindings,
         "the resumed Input Map must not see the same Escape"
     );
-    assert_eq!(a.bindings_draft["Move"], "x");
+    assert_eq!(a.input_map_ui.bindings_draft["Move"], "x");
     assert_eq!(a.editor.scene, scene);
     assert!(a.editor.session.live.is_some());
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![]);

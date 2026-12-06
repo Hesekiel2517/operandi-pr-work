@@ -459,6 +459,11 @@ pub struct Scene {
     /// save writes the graphs themselves.
     #[serde(skip)]
     pub material_pins: crate::materialx::saved::Pins,
+    /// An imported LXO's records Operandi has no item for (plug-in
+    /// materials and settings), kept for kits (lxo/kept.rs). Saved only
+    /// when there are any.
+    #[serde(default, skip_serializing_if = "crate::kept_records::Kept::is_empty")]
+    pub lxo_kept: crate::kept_records::Kept,
 }
 fn unit_draw_size() -> f64 {
     1.
@@ -497,6 +502,7 @@ impl Default for Scene {
             last_mesh: Default::default(),
             index: Default::default(),
             material_pins: Default::default(),
+            lxo_kept: Default::default(),
         }
     }
 }
@@ -781,7 +787,7 @@ impl Scene {
             // The farthest point from the origin bounds every world point
             // (remembered per mesh allocation), so a drag frame skips placing
             // each point unless the bound comes near the budget.
-            let reach = i.mesh.shared().reach();
+            let reach = i.mesh.reach();
             let within = (0..3).all(|row| {
                 let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
                 let far = linear * reach + world_matrix.col(3)[row].abs();
@@ -814,12 +820,19 @@ impl Scene {
         }
         if let Some(id) = self.selection.item {
             let item = self.item(id).ok_or("Invalid selected item")?;
-            crate::multi_active::check_components(
-                &item.mesh,
-                &self.selection.vertices,
-                &self.selection.edges,
-                &self.selection.faces,
-            )?;
+            // (Nothing selected: nothing to check, and a packed mesh
+            // stays packed.)
+            let none = self.selection.vertices.is_empty()
+                && self.selection.edges.is_empty()
+                && self.selection.faces.is_empty();
+            if !none {
+                crate::multi_active::check_components(
+                    &item.mesh,
+                    &self.selection.vertices,
+                    &self.selection.edges,
+                    &self.selection.faces,
+                )?;
+            }
         } else if !self.selection.vertices.is_empty()
             || !self.selection.edges.is_empty()
             || !self.selection.faces.is_empty()
@@ -989,6 +1002,21 @@ impl Scene {
             }
         }
         Ok(mesh)
+    }
+    /// Moves item `copy` to just after `source` in the item order, so a copy
+    /// shows right under its original in the Items list (the tester,
+    /// 2026-11-27). Nothing moves if either
+    /// is missing.
+    pub fn place_after(&mut self, source: u64, copy: u64) {
+        if source == copy || self.item(source).is_none() {
+            return;
+        }
+        let Some(from) = self.item_index(copy) else {
+            return;
+        };
+        let item = self.items.remove(from);
+        let at = self.item_index(source).map_or(self.items.len(), |i| i + 1);
+        self.items.insert(at, item);
     }
     /// `world_matrix`, `aim_depth` levels deep into targets being looked
     /// up (item_target.rs bounds it so targets aiming at each other end).

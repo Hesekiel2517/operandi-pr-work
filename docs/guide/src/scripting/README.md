@@ -13,6 +13,10 @@ There are three ways in:
 | **Forms** | Buttons and menu entries that run any command line, your scripts included | [Kits and extensions](kits.md) |
 | **The test bridge** | Lets another program drive Operandi over a local connection, using the Model Context Protocol | **Window > MCP Bridge** |
 
+With two copies of Operandi open, each gets its own test bridge
+connection. The second copy's title bar ends in **MCP 2**, the third's in
+**MCP 3**, and so on, so you can tell an agent which copy to drive.
+
 Because every way in runs the same commands, a script, a button and a
 click do exactly the same thing: the same checks, the same undo steps,
 the same refusals.

@@ -193,6 +193,12 @@ impl Operandi {
             }
             input::GestureKind::PolyHaul(drag) => self.poly_haul_drag(drag, g.start, pos, r),
             input::GestureKind::Handle(axis, params, tool) => {
+                // DT-06: a middle press standing in for a left drag acts
+                // only once the pointer has moved (a click stays MR-06's
+                // no-op).
+                if self.middle_drag_waiting(g, *tool, pos) {
+                    return;
+                }
                 self.update_handle(*axis, params.clone(), g.start, pos, *tool, r);
                 self.note_drag_readout(*axis, *tool);
             }
@@ -232,7 +238,11 @@ impl Operandi {
             } => self.falloff_radius_drag(*layer, *start, *metres_per_pixel, g.start, pos),
             input::GestureKind::Primitive(gesture) => self.update_primitive(gesture, g, pos, r),
             input::GestureKind::Select => {
-                if self.editor.scene.selection.mode == Mode::Item {
+                // Items paint too (the tester, 2026-11-29: a drag from empty
+                // space selects the objects it passes over). A press on an
+                // item drags the selection out to the Items list instead
+                // (#55).
+                if self.editor.scene.selection.mode == Mode::Item && self.select_press_hit {
                     return;
                 }
                 let steps = g.last.distance(pos).ceil().clamp(1., 8192.) as usize;

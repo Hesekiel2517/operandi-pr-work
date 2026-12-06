@@ -4,12 +4,22 @@
 
 pub(crate) mod backdrop_gpu;
 #[cfg(test)]
+pub(crate) mod close_zoom_shading_tests;
+#[cfg(test)]
 pub(crate) mod drag_patch_tests;
 #[cfg(test)]
 pub(crate) mod draw_depth_tests;
 #[cfg(test)]
 pub(crate) mod drawing_equivalence_tests;
 pub(crate) mod environment_gpu;
+pub(crate) mod fill_cone;
+pub(crate) mod fill_index;
+pub(crate) mod fill_slim;
+#[cfg(test)]
+pub(crate) mod fill_slim_tests;
+pub(crate) mod frame_key;
+#[cfg(test)]
+pub(crate) mod frame_reuse_tests;
 pub(crate) mod frame_stats;
 pub(crate) mod free_memory;
 #[cfg(test)]
@@ -42,11 +52,15 @@ pub(crate) mod session_handles;
 #[cfg(test)]
 pub(crate) mod session_handles_tests;
 #[cfg(test)]
+pub(crate) mod shared_geometry_tests;
+#[cfg(test)]
 pub(crate) mod small_patches_tests;
 pub(crate) mod splat_cache;
 #[cfg(test)]
 pub(crate) mod splat_draw_tests;
 pub(crate) mod splat_gpu;
+#[cfg(test)]
+pub(crate) mod static_mesh_view_tests;
 pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]
@@ -56,3 +70,4 @@ pub(crate) mod volume_deform_cache;
 #[cfg(test)]
 pub(crate) mod volume_draw_tests;
 pub(crate) mod volume_gpu;
+pub(crate) mod wire_pull;

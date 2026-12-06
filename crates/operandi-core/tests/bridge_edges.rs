@@ -277,11 +277,13 @@ fn loops_bridge_and_twist_turns_the_pairing() {
 fn refusals_leave_the_scene_as_it_was() {
     let m = gap_runs();
     let p = BridgeParameters::default();
-    // One run, unequal runs, a shared point, a branch.
+    // One run, a shared point, a branch.
     assert!(edge_bridge(&m, &[(2, 5), (5, 8)], p).is_err());
-    assert!(edge_bridge(&m, &[(2, 5), (5, 8), (9, 12)], p).is_err());
     assert!(edge_bridge(&m, &[(2, 5), (5, 8), (4, 5), (9, 12)], p).is_err());
-    let mut e = editor(m, vec![(2, 5), (9, 12), (12, 15)]);
+    // Unequal runs fan out at the shorter one (BR2-06).
+    let (fanned, _) = edge_bridge(&m, &[(2, 5), (5, 8), (9, 12)], p).unwrap();
+    fanned.validate().unwrap();
+    let mut e = editor(m, vec![(2, 5), (5, 8), (4, 5), (9, 12)]);
     e.dispatch(Command::ArmBridge).unwrap();
     let before = e.scene.clone();
     assert!(e.bridge_eligibility().is_ok());

@@ -26,24 +26,43 @@ const SHIN: Bone = ("leg.{s}.shin", "leg.{s}.foot");
 const FOOT: Bone = ("leg.{s}.foot", "leg.{s}.footToes");
 /// From the chest joint out to the shoulder.
 const CHEST: Bone = ("spine.C.chest", "shoulder.{s}.base");
+/// The collarbone, from the chest out to the top of the arm.
+const SHOULDER: Bone = ("shoulder.{s}.base", "shoulder.{s}.tip");
+/// The bottom of the spine (the hips) and the middle of the back.
+const HIPS: Bone = ("spine.C.root", "spine.C.vertebra1");
+const BACK: Bone = ("spine.C.vertebra1", "spine.C.chest");
+/// The top of the chest, up to the base of the neck.
+const UPPER_CHEST: Bone = ("spine.C.chest", "spine.C.chestTip");
+const NECK: Bone = ("neck.C.seg1", "head.C.base");
+const HEAD: Bone = ("head.C.base", "head.C.tip");
+const JAW: Bone = ("jaw.C.main", "jaw.C.tip");
 
 /// Where one end of a muscle sits: a fraction `along` a bone from its
-/// first joint (negative is back past that joint), then `front` and `up`
-/// of the bone, in character heights (negative is behind, below). The
-/// anchor rides the bone's first joint.
+/// first joint (negative is back past that joint), then `front`, `up`
+/// and `out` (away from the body's middle, towards the muscle's side) of
+/// the bone, in character heights (negative is behind, below, inward).
+/// The anchor rides the bone's first joint.
 struct Anchor {
     bone: Bone,
     along: f64,
     front: f64,
     up: f64,
+    out: f64,
 }
 
 const fn anchor(bone: Bone, along: f64, front: f64, up: f64) -> Anchor {
+    out_anchor(bone, along, front, up, 0.)
+}
+
+/// An [`Anchor`] that also sits `out` from the middle (MU-100: the
+/// torso's muscles hang off bones that run down the middle).
+const fn out_anchor(bone: Bone, along: f64, front: f64, up: f64, out: f64) -> Anchor {
     Anchor {
         bone,
         along,
         front,
         up,
+        out,
     }
 }
 
@@ -62,11 +81,11 @@ struct RigMuscle {
 /// pulls the tricep's apart.
 const ARM_MUSCLES: usize = 2;
 
-/// MU-80: every muscle Add Body Muscles makes, per side; the first
-/// [`ARM_MUSCLES`] are Add Arm Muscles' two. Each ends past the next
-/// joint, on the side that joint folds towards or away from, so folding
-/// it changes the muscle's length.
-const BODY_MUSCLES: [RigMuscle; 8] = [
+/// MU-80, MU-100: every muscle Add Body Muscles makes, per side; the
+/// first [`ARM_MUSCLES`] are Add Arm Muscles' two. Each ends past the
+/// next joint, on the side that joint folds towards or away from, so
+/// folding it changes the muscle's length (MU-103).
+const BODY_MUSCLES: [RigMuscle; 15] = [
     RigMuscle {
         name: "Bicep",
         start: anchor(UPPER_ARM, 0.12, 0.014, 0.),
@@ -127,6 +146,63 @@ const BODY_MUSCLES: [RigMuscle; 8] = [
         end: anchor(UPPER_ARM, 0.2, 0.01, 0.),
         radius: 0.02,
     },
+    // MU-100 (stage 3), torso, neck and jaw. Over the top of the
+    // shoulder to the outside of the upper arm: raising the arm shortens
+    // it.
+    RigMuscle {
+        name: "Deltoid",
+        start: anchor(SHOULDER, 0.6, 0., 0.02),
+        end: anchor(UPPER_ARM, 0.4, 0., 0.008),
+        radius: 0.018,
+    },
+    // Back of the neck to the top of the shoulder: shrugging shortens it.
+    RigMuscle {
+        name: "Trapezius",
+        start: out_anchor(NECK, 0.3, -0.015, 0., 0.012),
+        end: anchor(SHOULDER, 0.75, -0.006, 0.014),
+        radius: 0.014,
+    },
+    // Middle of the back to under the upper arm: raising the arm
+    // stretches it.
+    RigMuscle {
+        name: "Lat",
+        start: out_anchor(BACK, 0.3, -0.045, 0., 0.04),
+        end: anchor(UPPER_ARM, 0.15, -0.006, -0.012),
+        radius: 0.022,
+    },
+    // Back of the hips to the back of the thigh: swinging the leg back
+    // shortens it.
+    RigMuscle {
+        name: "Glute",
+        start: out_anchor(HIPS, 0.5, -0.045, 0., 0.03),
+        end: anchor(THIGH, 0.3, -0.02, 0.),
+        radius: 0.026,
+    },
+    // Front of the chest to the front of the hips, either side of the
+    // middle: bending forward shortens it.
+    RigMuscle {
+        name: "Abs",
+        start: out_anchor(UPPER_CHEST, 0., 0.065, 0., 0.022),
+        end: out_anchor(HIPS, 0.3, 0.06, 0., 0.02),
+        radius: 0.016,
+    },
+    // The top of the breastbone to behind the ear: turning or tipping
+    // the head changes it. The head's bone points forward, from its base
+    // to the face, so "behind" is back along it.
+    RigMuscle {
+        name: "Neck",
+        start: out_anchor(UPPER_CHEST, 1., 0.05, 0., 0.014),
+        end: out_anchor(HEAD, -0.05, 0., 0., 0.03),
+        radius: 0.009,
+    },
+    // The cheekbone down to the back corner of the jaw: opening the
+    // mouth stretches it. The jaw's bone points forward too.
+    RigMuscle {
+        name: "Jaw",
+        start: out_anchor(HEAD, 0.4, 0., -0.005, 0.035),
+        end: out_anchor(JAW, -0.1, 0., -0.015, 0.03),
+        radius: 0.007,
+    },
 ];
 
 /// Where item `id` sits in the setup (rest) pose: muscles are placed and
@@ -177,10 +253,15 @@ fn rest_length_from_setup(scene: &mut Scene, item: u64) -> Result<()> {
     write_op(scene, item, op, MUSCLE_OP, to_value(&v)?)
 }
 
-/// `dir` with its part along `along` removed, unit length; `None` when
-/// nothing is left.
+/// How much of a unit direction must be left across a bone for "across"
+/// to mean anything: less is rounding error, which would point anywhere.
+const ACROSS_MIN: f64 = 1e-3;
+
+/// `dir` (unit length) with its part along `along` removed, unit length;
+/// `None` when (next to) nothing is left.
 fn across(dir: DVec3, along: DVec3) -> Option<DVec3> {
-    (dir - along * dir.dot(along)).try_normalize()
+    let left = dir - along * dir.dot(along);
+    (left.length() > ACROSS_MIN).then(|| left.normalize())
 }
 
 /// The rig's joint with `role` (`{s}` filled in), if it is built.
@@ -190,6 +271,19 @@ fn joint(scene: &Scene, rig: &CharacterRig, role: &str, side: &str) -> Result<u6
         .ok_or_else(|| "Build the skeleton first (Rig tab ▸ Build Skeleton)".to_string())
 }
 
+/// Away from the body's middle towards `side`: the rig's own X, turned
+/// to whichever way that side's shoulder lies.
+fn outward(scene: &Scene, rig: &CharacterRig, side: &str, root_world: &DMat4) -> Result<DVec3> {
+    let x = root_world.x_axis.truncate().normalize_or(DVec3::X);
+    let shoulder = rest_pos(scene, joint(scene, rig, "shoulder.{s}.base", side)?);
+    let middle = rest_pos(scene, joint(scene, rig, "spine.C.chest", side)?);
+    Ok(if (shoulder - middle).dot(x) < 0. {
+        -x
+    } else {
+        x
+    })
+}
+
 /// The joint an anchor rides and its place in the world.
 fn place(
     scene: &Scene,
@@ -197,6 +291,7 @@ fn place(
     a: &Anchor,
     side: &str,
     root_world: &DMat4,
+    outward: DVec3,
 ) -> Result<(u64, DVec3)> {
     let from = joint(scene, rig, a.bone.0, side)?;
     let to = joint(scene, rig, a.bone.1, side)?;
@@ -208,9 +303,13 @@ fn place(
     let mut at = p + d * ((q - p).length() * a.along);
     // "In front" of a bone: the rig's forward (its own +Z,
     // operandi.acs.rigAdd), square to the bone; "up" likewise.
-    for (amount, axis) in [(a.front, root_world.z_axis), (a.up, root_world.y_axis)] {
+    for (amount, axis) in [
+        (a.front, root_world.z_axis.truncate()),
+        (a.up, root_world.y_axis.truncate()),
+        (a.out, outward),
+    ] {
         if amount != 0. {
-            let Some(side) = across(axis.truncate().normalize_or(DVec3::Z), d) else {
+            let Some(side) = across(axis.normalize_or(DVec3::Z), d) else {
                 return Err(
                     "A limb points straight forward or up, so its front can't be told".into(),
                 );
@@ -236,9 +335,10 @@ fn add_muscles(scene: &mut Scene, root: u64, count: usize, what: &str) -> Result
     // Everything is worked out before anything is added.
     let mut plan = Vec::new();
     for (side, suffix) in [("L", "_L"), ("R", "_R")] {
+        let outward = outward(scene, &rig, side, &root_world)?;
         for m in &BODY_MUSCLES[..count] {
-            let start = place(scene, &rig, &m.start, side, &root_world)?;
-            let end = place(scene, &rig, &m.end, side, &root_world)?;
+            let start = place(scene, &rig, &m.start, side, &root_world, outward)?;
+            let end = place(scene, &rig, &m.end, side, &root_world, outward)?;
             plan.push((format!("{}{suffix}", m.name), start, end, height * m.radius));
         }
     }
@@ -284,6 +384,8 @@ fn add_muscles(scene: &mut Scene, root: u64, count: usize, what: &str) -> Result
                 start,
                 end,
                 radius,
+                // MU-110: a rig's muscles sit close together.
+                collide: true,
                 ..Default::default()
             },
         )?;

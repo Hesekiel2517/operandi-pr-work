@@ -1,6 +1,7 @@
 //! The live tool's handles: which ones it shows, where they sit and point
 //! (their frames), and which one the pointer is over.
 use super::*;
+use operandi_core::editor::transform_options::TransformParts;
 
 /// Segments in a rotation ring (closed: the last point is the first).
 const RING_POINTS: usize = 48;
@@ -8,6 +9,50 @@ const RING_POINTS: usize = 48;
 /// tooltip spot and press target), five sixths of the way round, clear of
 /// the arrows and the other rings, where the open ring used to end.
 const RING_HANDLE_AT: usize = RING_POINTS * 5 / 6;
+/// The rotation rings' radius on screen at Handle Scale 1 (#156).
+const RING_PIXELS: f64 = 72.;
+/// Transform's rings sit outside its 72 px arrows.
+const COMBINED_RING_PIXELS: f64 = 96.;
+
+/// Where a rotation ring lies in the world: its centre, radius and the
+/// two directions spanning its plane (turned with a ring drag, #156).
+#[derive(Clone, Copy)]
+pub(crate) struct RingFrame {
+    pub center: DVec3,
+    pub radius: f64,
+    pub u: DVec3,
+    pub v: DVec3,
+}
+
+impl RingFrame {
+    /// The ring's point at `angle` radians from `u` towards `v`.
+    pub(crate) fn point(&self, angle: f64) -> DVec3 {
+        self.center + (self.u * angle.cos() + self.v * angle.sin()) * self.radius
+    }
+    /// The angle of the ring's `i`th drawn point.
+    pub(crate) fn angle_of(i: usize) -> f64 {
+        i as f64 * std::f64::consts::TAU / RING_POINTS as f64
+    }
+    /// How many points a closed ring is drawn with, the first repeated.
+    pub(crate) fn points() -> usize {
+        RING_POINTS + 1
+    }
+}
+
+/// Whether Transform handle `id` shows with these switches (TX-03,
+/// TX-Q6 measured in research 9791660): the move arrows and plane circles
+/// belong to Translate, the rings (3..6) to Rotate and the scale boxes
+/// (6..9) to Scale. The centre stays with Translate off, drawn as a pale
+/// disc: a drag there, like one in empty space, still moves (Haul).
+pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
+    match id {
+        0..3 => parts.translate,
+        3..6 => parts.rotate,
+        6..9 => parts.scale,
+        _ if is_plane_handle(id) => parts.translate,
+        _ => true,
+    }
+}
 
 impl Operandi {
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
@@ -20,11 +65,41 @@ impl Operandi {
         Some([1, 0, 2][self.actual_plane().min(2) as usize])
     }
     pub(crate) fn handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
-        let all = self.all_handles(r);
-        match self.axis_rotate_axis() {
+        let mut all = self.all_handles(r);
+        // #586 (VS-EDGE-11): Vertex Slide shows an arrow per edge of its
+        // point in place of its one rail arrow.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::VertexSlide)
+        {
+            all.retain(|h| h.0 != 0);
+            all.extend(self.vertex_slide_edge_handles(r));
+        }
+        let all = match self.axis_rotate_axis() {
             Some(axis) => all.into_iter().filter(|h| h.0 == axis).collect(),
             None => all,
+        };
+        // TX-03: the Transform tool hides the handles of a part that's
+        // switched off. Drawing and every press test read this list, so a
+        // hidden handle can't be grabbed either.
+        match self.transform_parts_shown() {
+            Some(parts) => all
+                .into_iter()
+                .filter(|h| transform_handle_shown(parts, h.0))
+                .collect(),
+            None => all,
         }
+    }
+    /// The Transform tool's Translate / Rotate / Scale switches while it's
+    /// live in a 3D view, when any is off (TX-03).
+    pub(crate) fn transform_parts_shown(&self) -> Option<TransformParts> {
+        let l = self.editor.session.live.as_ref()?;
+        let parts = l.params.transform_parts;
+        let all_on = parts.translate && parts.rotate && parts.scale;
+        (l.tool == Tool::Transform && !all_on).then_some(parts)
     }
     pub(super) fn all_handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
         self.handle_origin.set(None);
@@ -700,6 +775,24 @@ impl Operandi {
             basis: frame.basis,
         })
     }
+    /// 1, or −1 when the handle's frame is a mirror image (S-09: under
+    /// Local with Symmetry, the handle on a cluster across the plane from
+    /// the primary side). A ring dragged one way round on screen turns
+    /// that cluster the same way; its twin on the primary side, which
+    /// takes the angle as entered, turns the other way.
+    pub(crate) fn handle_handedness(&self) -> f64 {
+        match self.transform_handle_frame() {
+            Some(frame) if frame.basis.determinant() < 0. => -1.,
+            _ => 1.,
+        }
+    }
+    /// The sign a ring drag's on-screen angle takes about `direction`,
+    /// the ring's axis: by which side of the ring faces the camera, and
+    /// the other way round on a mirror-image frame
+    /// (`handle_handedness`).
+    pub(crate) fn ring_turn_sign(&self, direction: DVec3) -> f64 {
+        direction.dot(self.camera.basis().3).signum() * self.handle_handedness()
+    }
     pub(crate) fn transform_handle_center(&self) -> DVec3 {
         let Some(l) = self.editor.session.live.as_ref() else {
             return DVec3::ZERO;
@@ -715,42 +808,91 @@ impl Operandi {
             })
             .unwrap_or(DVec3::ZERO)
     }
-    pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
-        let center = self.transform_handle_center();
-        let Some((_, depth)) = self.camera.project(center, r) else {
-            return vec![];
-        };
-        let radius = if self
+    /// The rings' radius on screen at Handle Scale 1: Transform's sit
+    /// outside its arrows.
+    pub(crate) fn ring_pixels(&self) -> f64 {
+        let combined = self
             .editor
             .session
             .live
             .as_ref()
-            .is_some_and(|l| combined_handles(l.tool))
-        {
-            96.
+            .is_some_and(|l| combined_handles(l.tool));
+        if combined {
+            COMBINED_RING_PIXELS
         } else {
-            72.
-        } * self.handle_scale_at(center) as f64;
-        let world_radius = radius
+            RING_PIXELS
+        }
+    }
+    /// Ring `axis` in the world: a fixed size on screen at the handle's
+    /// centre, turned with a ring drag (#156). `None` when the centre is
+    /// out of view.
+    pub(crate) fn ring_frame(&self, axis: usize, r: Rect) -> Option<RingFrame> {
+        let center = self.transform_handle_center();
+        let (_, depth) = self.camera.project(center, r)?;
+        let radius = self.ring_pixels() * self.handle_scale_at(center) as f64;
+        let radius = radius
             * if self.camera.view == View::Perspective {
                 depth
             } else {
                 self.camera.distance
             }
             / (r.height() as f64 * 0.9);
+        if let Some((u, v)) = self.gimbal_ring_plane(axis) {
+            return Some(RingFrame {
+                center,
+                radius,
+                u,
+                v,
+            });
+        }
         // #156: while a ring is dragged the rings turn with the rotation.
         let turn = self.ring_drag_turn();
-        let u = turn * self.handle_axis((axis + 1) % 3);
-        let v = turn * self.handle_axis((axis + 2) % 3);
+        Some(RingFrame {
+            center,
+            radius,
+            u: turn * self.handle_axis((axis + 1) % 3),
+            v: turn * self.handle_axis((axis + 2) % 3),
+        })
+    }
+    /// The axis ring `axis` of the live Rotate or Transform tool turns
+    /// about: an item's gimbal axis in Item mode under the default Action
+    /// Center (IRS-02, GitHub #610), else the handle frame's.
+    pub(crate) fn ring_axis(&self, axis: usize) -> DVec3 {
+        match self.editor.item_ring_axes() {
+            Some(gimbal) => gimbal.col(axis % 3),
+            None => self.handle_axis(axis),
+        }
+    }
+    /// The two directions spanning gimbal ring `axis` (IRS-02): square to
+    /// the ring's own axis, and turned about it by the tool's angle on
+    /// that axis so the ring's marker travels with the item (#156).
+    /// `None` when the rings aren't an item's gimbal.
+    fn gimbal_ring_plane(&self, axis: usize) -> Option<(DVec3, DVec3)> {
+        let gimbal = self.editor.item_ring_axes()?;
+        let l = self.editor.session.live.as_ref()?;
+        let normal = gimbal.col(axis).try_normalize()?;
+        let start = gimbal
+            .col((axis + 1) % 3)
+            .reject_from(normal)
+            .try_normalize()
+            .unwrap_or_else(|| normal.any_orthonormal_vector());
+        let angles = if l.tool == Tool::Transform {
+            l.params.rotation_delta
+        } else {
+            l.params.delta
+        };
+        let u = glam::DQuat::from_axis_angle(normal, angles[axis].to_radians()) * start;
+        Some((u, normal.cross(u)))
+    }
+    pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
+        let Some(ring) = self.ring_frame(axis, r) else {
+            return vec![];
+        };
         // #156 (Leo, 2026-11-29): closed rings, no arrowhead.
-        (0..=RING_POINTS)
+        (0..RingFrame::points())
             .filter_map(|i| {
-                let angle = i as f64 * std::f64::consts::TAU / RING_POINTS as f64;
                 self.camera
-                    .project(
-                        center + (u * angle.cos() + v * angle.sin()) * world_radius,
-                        r,
-                    )
+                    .project(ring.point(RingFrame::angle_of(i)), r)
                     .map(|p| p.0)
             })
             .collect()

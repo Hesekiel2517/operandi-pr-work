@@ -82,7 +82,9 @@ fn has_set(mesh: &Mesh, kind: SetKind, name: &str) -> bool {
 /// sets are untouched.
 pub(crate) fn prune_edge_sets(scene: &mut Scene) {
     for item in &mut scene.items {
-        if item.mesh.attributes.edge_sets.is_empty() {
+        // (Asked without opening a packed mesh: this runs for every
+        // item after every command.)
+        if item.mesh.read().as_read().attributes().edge_sets.is_empty() {
             continue;
         }
         let edges = item.mesh.edges();

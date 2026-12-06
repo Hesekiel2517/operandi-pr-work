@@ -1,5 +1,6 @@
 ## empty: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -32,6 +33,7 @@ Freeze Instancer
   Plane in New Mesh
 ## mesh: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -64,6 +66,7 @@ Freeze Instancer
   Plane in New Mesh
 ## scenes: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -96,6 +99,7 @@ Freeze Instancer
   Plane in New Mesh
 ## tool: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -128,6 +132,7 @@ Freeze Instancer
   Plane in New Mesh
 ## item: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -160,6 +165,7 @@ Freeze Instancer
   Plane in New Mesh
 ## session: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform
@@ -192,6 +198,7 @@ Freeze Instancer
   Plane in New Mesh
 ## modal: Item
 Create Environment (greyed: Finish the open dialog, menu or drag first)
+Create Locator (greyed: Finish the open dialog, menu or drag first)
 Add Reference… (greyed: Finish the open dialog, menu or drag first)
 Freeze Instancer (greyed: Finish the open dialog, menu or drag first)
 > Transform
@@ -224,6 +231,7 @@ Freeze Instancer (greyed: Finish the open dialog, menu or drag first)
   Plane in New Mesh (greyed: Finish the open dialog, menu or drag first)
 ## bound: Item
 Create Environment
+Create Locator
 Add Reference…
 Freeze Instancer
 > Transform

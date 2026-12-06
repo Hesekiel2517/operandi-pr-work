@@ -75,7 +75,7 @@ fn hard_edges() -> Vec<(u32, u32)> {
     e
 }
 
-fn bevel(rows: u32, loop_slide: bool, corner: CornerPattern) -> Mesh {
+fn bevel(rows: u32, corner: CornerPattern) -> Mesh {
     let settings = EdgeBevelSettings {
         width: W,
         rows,
@@ -85,7 +85,6 @@ fn bevel(rows: u32, loop_slide: bool, corner: CornerPattern) -> Mesh {
             shape: EdgeBevelShape::Round,
             mode: EdgeBevelMode::Inset,
             support: 0.,
-            loop_slide,
             corner,
             ..Default::default()
         },
@@ -98,73 +97,71 @@ fn bevel(rows: u32, loop_slide: bool, corner: CornerPattern) -> Mesh {
 #[test]
 fn the_end_face_sweeps_around_each_inside_corner() {
     for rows in [2u32, 3, 4, 6] {
-        for loop_slide in [false, true] {
-            let m = bevel(rows, loop_slide, CornerPattern::Balanced);
-            let what = format!("rows {rows}, loop slide {loop_slide}");
-            // The front end face: the polygon flat at z = 1 with the most
-            // corners.
-            let cap = m
-                .faces
+        let m = bevel(rows, CornerPattern::Balanced);
+        let what = format!("rows {rows}");
+        // The front end face: the polygon flat at z = 1 with the most
+        // corners.
+        let cap = m
+            .faces
+            .iter()
+            .filter(|f| f.vertices.iter().all(|&v| m.vertices[v as usize].z == 1.))
+            .max_by_key(|f| f.vertices.len())
+            .unwrap();
+        for (cx, cy) in [(2., 1.), (1., 2.)] {
+            // The cove's axis is a width out from each wall; the end
+            // face's corner is rounded about it at twice the width
+            // (the cove's outline, offset by the strips' width).
+            let axis = DVec3::new(cx + W, cy + W, 1.);
+            let near: Vec<DVec3> = cap
+                .vertices
                 .iter()
-                .filter(|f| f.vertices.iter().all(|&v| m.vertices[v as usize].z == 1.))
-                .max_by_key(|f| f.vertices.len())
-                .unwrap();
-            for (cx, cy) in [(2., 1.), (1., 2.)] {
-                // The cove's axis is a width out from each wall; the end
-                // face's corner is rounded about it at twice the width
-                // (the cove's outline, offset by the strips' width).
-                let axis = DVec3::new(cx + W, cy + W, 1.);
-                let near: Vec<DVec3> = cap
-                    .vertices
-                    .iter()
-                    .map(|&v| m.vertices[v as usize])
-                    .filter(|p| p.distance(DVec3::new(cx, cy, 1.)) < 3. * W)
-                    .collect();
-                assert_eq!(
-                    near.len(),
-                    rows as usize + 1,
-                    "{what}: the end face's corner at ({cx}, {cy}) isn't a round of {rows} segments: {near:?}"
-                );
-                for p in &near {
-                    assert!(
-                        (p.distance(axis) - 2. * W).abs() < 1e-9,
-                        "{what}: {p} is off the round about {axis}"
-                    );
-                }
-                // The old mitre point (where the pinch was) is gone.
-                let mitre = DVec3::new(cx - W, cy - W, 1.);
+                .map(|&v| m.vertices[v as usize])
+                .filter(|p| p.distance(DVec3::new(cx, cy, 1.)) < 3. * W)
+                .collect();
+            assert_eq!(
+                near.len(),
+                rows as usize + 1,
+                "{what}: the end face's corner at ({cx}, {cy}) isn't a round of {rows} segments: {near:?}"
+            );
+            for p in &near {
                 assert!(
-                    m.vertices.iter().all(|p| p.distance(mitre) > 1e-6),
-                    "{what}: the end face still meets at the mitre point {mitre}"
+                    (p.distance(axis) - 2. * W).abs() < 1e-9,
+                    "{what}: {p} is off the round about {axis}"
                 );
             }
-            // Each strip keeps its width to its end: along the tread at
-            // y = 1, the end face's side and the tread's side end level
-            // with the cove (x = 2 + W).
-            for p in [
-                DVec3::new(2. + W, 1. - W, 1.),
-                DVec3::new(2. + W, 1., 1. - W),
-            ] {
-                assert!(
-                    m.vertices.iter().any(|q| q.distance(p) < 1e-9),
-                    "{what}: no strip end at {p}"
-                );
-            }
-            // The corner between the end face, the tread and the riser is
-            // filled with quads only.
-            let corner = DVec3::new(2., 1., 1.);
-            for f in m.faces.iter().filter(|f| {
-                f.vertices
-                    .iter()
-                    .all(|&v| m.vertices[v as usize].distance(corner) < 2.5 * W)
-            }) {
-                assert_eq!(
-                    f.vertices.len(),
-                    4,
-                    "{what}: a {}-sided polygon at the corner",
-                    f.vertices.len()
-                );
-            }
+            // The old mitre point (where the pinch was) is gone.
+            let mitre = DVec3::new(cx - W, cy - W, 1.);
+            assert!(
+                m.vertices.iter().all(|p| p.distance(mitre) > 1e-6),
+                "{what}: the end face still meets at the mitre point {mitre}"
+            );
+        }
+        // Each strip keeps its width to its end: along the tread at
+        // y = 1, the end face's side and the tread's side end level
+        // with the cove (x = 2 + W).
+        for p in [
+            DVec3::new(2. + W, 1. - W, 1.),
+            DVec3::new(2. + W, 1., 1. - W),
+        ] {
+            assert!(
+                m.vertices.iter().any(|q| q.distance(p) < 1e-9),
+                "{what}: no strip end at {p}"
+            );
+        }
+        // The corner between the end face, the tread and the riser is
+        // filled with quads only.
+        let corner = DVec3::new(2., 1., 1.);
+        for f in m.faces.iter().filter(|f| {
+            f.vertices
+                .iter()
+                .all(|&v| m.vertices[v as usize].distance(corner) < 2.5 * W)
+        }) {
+            assert_eq!(
+                f.vertices.len(),
+                4,
+                "{what}: a {}-sided polygon at the corner",
+                f.vertices.len()
+            );
         }
     }
 }
@@ -182,10 +179,7 @@ fn the_outline_alone_keeps_its_mitre() {
         rows: 4,
         depth: 100.,
         chamfer: false,
-        options: EdgeBevelOptions {
-            loop_slide: false,
-            ..Default::default()
-        },
+        options: EdgeBevelOptions::default(),
     };
     let m = edge_bevel_with(&stairs(), &front, &settings, None)
         .unwrap()
@@ -204,17 +198,15 @@ fn the_outline_alone_keeps_its_mitre() {
 #[test]
 fn every_pattern_closes_the_stairs() {
     for rows in [1u32, 2, 3, 4] {
-        for loop_slide in [false, true] {
-            for corner in [
-                CornerPattern::NoMitering,
-                CornerPattern::Balanced,
-                CornerPattern::Patch,
-                CornerPattern::Uniform,
-                CornerPattern::Pinch,
-                CornerPattern::Radial,
-            ] {
-                bevel(rows, loop_slide, corner);
-            }
+        for corner in [
+            CornerPattern::NoMitering,
+            CornerPattern::Balanced,
+            CornerPattern::Patch,
+            CornerPattern::Uniform,
+            CornerPattern::Pinch,
+            CornerPattern::Radial,
+        ] {
+            bevel(rows, corner);
         }
     }
 }

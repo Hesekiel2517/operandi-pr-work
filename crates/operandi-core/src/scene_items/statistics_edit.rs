@@ -847,7 +847,19 @@ fn paste_map(m: &mut crate::Mesh, kind: MapKind, src: &str, to: &str) -> Result<
             points(&mut a.point_uvs, src, to);
             corners(&mut m.uv_maps, src, to);
         }
-        MapKind::Normal => corners(&mut a.corner_normals, src, to),
+        MapKind::Normal => {
+            if let Some(s) = a.corner_normals.get(src).cloned()
+                && let Some(t) = a.corner_normals.get_mut(to)
+            {
+                for (tf, sf) in t.iter_mut().zip(&s) {
+                    for (tc, sc) in tf.iter_mut().zip(sf) {
+                        if sc.is_some() {
+                            *tc = *sc;
+                        }
+                    }
+                }
+            }
+        }
         MapKind::Other => {
             return Err("Paste works on weight, UV, morph, colour and normal maps".into());
         }

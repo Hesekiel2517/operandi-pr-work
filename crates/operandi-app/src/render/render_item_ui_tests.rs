@@ -297,6 +297,8 @@ fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
         timeout: std::time::Duration::from_secs(1),
         cancel_grace: std::time::Duration::from_secs(1),
         cache_dir: std::env::temp_dir(),
+        env: Vec::new(),
+        live: false,
     };
     let _turn = crate::render_kit_tests::TABLE
         .lock()

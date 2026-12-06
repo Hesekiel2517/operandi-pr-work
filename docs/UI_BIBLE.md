@@ -317,6 +317,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   The mode bar shows only the top and bottom arrows. Press Esc to cancel.
   The panel menu's **Dock at Left/Right/Top/Bottom** entries use the same
   outer-edge targets as the drag. [ref] [Owner-approved, 2026-11-20]
+- **UIC-323** When the mode bar is too narrow for all its parts, the ones
+  that don't fit move, from the end, into a **»** button at the bar's end.
+  Its menu lists them one per line, and they work there as in the bar;
+  widening the window puts them back. Nothing in the bar is ever clipped
+  out of reach (#445; same idea as the tab row's ▾, UIC-155).
+  [The maintainer's OK, 2026-12-03]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -413,6 +419,19 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   right press does nothing. With a linear falloff the right drag sets its
   end (press) and start (release); with a radial falloff it sets the
   radii. Shift and Alt keep their own meanings. [OP] (Jason 2026-12-01.)
+- **UIC-321** Rotate rings, on every tool that draws them, show their
+  depth: the part of a ring nearer the camera than the handle's centre is
+  drawn thicker and brighter, the part behind it thinner and fainter, so
+  a ring's tilt reads in a perspective view. While a ring is dragged, a
+  5° piece of it is drawn thick and turns with the rotation, showing how
+  far it has gone; it isn't drawn at rest. The widths, fade and marker
+  length are named constants (`ring_depth.rs`). [OP] (Sylvain's proposal,
+  approved by the maintainer 2026-12-02, GitHub #392.)
+- **UIC-322** On Move and Transform the plane circles (plane-handle spec
+  PH-07) sit at the corner of the square the rotation ring fills in their
+  plane, on the side of the plane's two positive axes, outside the ring,
+  so a press on a circle never lands on a ring. Scale's circles and
+  centre circle keep their place. [OP] (Same approval, GitHub #392.)
 
 ## 8. Dialogs (command option boxes)
 
@@ -605,6 +624,10 @@ small header row at the top holds the preset pop-ups.
   and the field spans the row; rows whose labels fit keep the three
   columns. Any label or button text cut off with "…" shows its full text
   in the tooltip. (The maintainer, 2026-11-30.)
+  A vector row's first label (UIC-114) splits instead: only the name
+  goes on the line above, and the axis letter stays in the label column
+  beside its field, lined up with the next rows (the maintainer,
+  2026-12-05, #611).
 - **UIC-112** **Channel status light:** a small circle sits between label
   and field on every row whose value is a channel (something that can be
   keyed, linked or driven). It is the channel's status light, the same
@@ -950,7 +973,9 @@ Added 2026-11-14, the maintainer's OK.
   picker). It sits inside the main window, not its own OS window, and has no
   title bar, and never tears off (UIC-187). It closes when the pointer leaves (UIC-62), on Esc, on a click
   outside, or when its key or button is pressed again. One unpinned popover
-  at a time: opening another closes the first. [OP]
+  at a time: opening another closes the first. [OP] Viewport Properties
+  opened with O is centred on the pointer, not hung by its corner near it
+  (the maintainer 2026-12-02, #427 for GitHub #212).
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1097,9 +1122,14 @@ TMB-32, TMB-43..45.
   of icons, Tool Properties as a popover) and **Collapsed** (the tabs
   only).
 - **TMB-02** No row of tabs along the top of the tool bar, anywhere: the
-  vertical tab strip replaces it. A strip of its own docks only at a side
-  of a panel; layouts saved with the top row open with the toolbox's own
-  strip. Updates UIC-197 (the set buttons stay in the tool set bar).
+  vertical tab strip replaces it. The strip is part of the Toolbox, like
+  a panel's side tabs: it has no drag pad of its own (UIC-193) and never
+  docks or floats on its own; it moves with the Toolbox (revised
+  2026-12-02, Sylvain's proposal, the maintainer's OK 2026-12-02; before,
+  it could dock at a side of a panel). Layouts saved with the tabs as a
+  panel of their own (the old top row, or a docked or floating strip)
+  open with them inside the Toolbox. Updates UIC-197 (the set buttons
+  stay in the tool set bar).
 - **TMB-03 / TMB-04** Compact keeps Open's order and grouping (groups split
   by a gap instead of a label), never two buttons on a row. Its buttons
   are icons by default, one icon wide; a button without an icon shows its
@@ -1109,47 +1139,62 @@ TMB-32, TMB-43..45.
   the set's tabs, and keys stay off unless the form's "Keys in Compact" is
   on (the maintainer, 2026-11-30).
 - **TMB-05** Changing mode never changes the active tool or the shown tab.
-- **TMB-06..08** The strip sits on the viewport side and shows while the
-  pointer is over the tool bar or the strip, hiding 0.35 s after it leaves
-  both. While hidden a thin grip line marks the bar's edge; a tap there on
-  a touch screen shows it for 4 s. It floats over the view's edge, below
-  the view's header row, and never moves the view; presses on it never
-  reach the view.
-- **TMB-09..11** Collapsed: only the tab strip, always shown, floating
-  over the view's left edge under its header row; the view slides all the
-  way over (revised 2026-11-29). Hovering or clicking a tab opens its
+- **TMB-06..08** (revised 2026-12-02, Sylvain's proposal, the
+  maintainer's OK 2026-12-02) In Open and Compact the strip is part of the tool bar:
+  it runs down the right side of the tools it switches, from under the
+  rows every tab shares (the Transform row) to where Tool Properties
+  starts, and Tool Properties takes the bar's full width below it. It
+  always shows; Compact's column is its icons plus the strip. (Before:
+  the strip floated over the view's edge and hid when the pointer left.)
+- **TMB-09..11** Collapsed: only the tab strip, always shown, in a column
+  of its own as wide as the strip, from the top; the views start after it,
+  so nothing of a view (its header, axes, info text) sits under the tabs
+  (revised 2026-12-02, Sylvain's proposal, the maintainer's OK 2026-12-02;
+  before, it floated over the view's left edge). Hovering or clicking a tab opens its
   tools in front of that tab, one tool per row under the group headers,
   never two to a row, with icon and name by default (the button style of
   TMB-03 / TMB-04, set for Collapsed on its own: Icons only makes it one
-  icon wide, still one per row); with names the pop-out is about a
-  quarter narrower than the bar in Open; it shows no keys on its buttons
+  icon wide, still one per row); with names the pop-out is as wide as
+  the longest tool name in the set's tabs needs, as Compact's column
+  with names (was a quarter narrower than the bar in Open; Sylvain,
+  2026-12-02, the maintainer's OK 2026-12-02); it shows no keys on its buttons
   (they stay in the tooltips). The pop-out is centred on the hovered tab
   but stays inside the view, below its header row, is only as tall as its
   tools (taller than the view, it scrolls) and opens in place without a
   jump; the tab's own tooltip doesn't show while its pop-out is open, and
   with no pop-out open no tab shows the open tab's edge; moving away
   closes it (the maintainer, 2026-11-30, from Sylvain's proposal). In
-  every mode the tab strip sits flush against the view's left edge and
-  runs the view's full height; its right edge carries a visible 3 pt
+  Collapsed the tab strip runs the column's full height, flush against
+  the view's left edge (2026-12-02). In every mode the bar's right edge carries a visible 3 pt
   grip, darker than the strip and lighter under the pointer, which is the
   bar's drag handle (TMB-13) and sits beside the tabs so the open tab's
-  edge shows; nothing of the strip draws over the view's header row. A held button's list (a hold cell's, a stacked button's)
+  edge shows; in Open and Compact it runs the bar's full height, beside
+  Tool Properties too (2026-12-02). A held button's list (a hold cell's, a stacked button's)
   closes when the pointer leaves both the button and the list (the
   maintainer, 2026-11-30, from Sylvain's proposal).
-- **TMB-13** Modes switch only by dragging the tool bar's edge, which is
-  the tab strip's right edge in every mode, with the resize cursor over it
-  (the maintainer, 2026-11-29): inward past Open's narrowest width snaps
-  to Compact, further to Collapsed, outward reverses; in Open it also
-  sizes the bar. No side tab, arrows, pin dot or double-click toggle
+- **TMB-13** Modes switch only by dragging the tool bar's edge (its grip,
+  beside the tabs), with the resize cursor over it
+  (the maintainer, 2026-11-29): in Open it sizes the bar smoothly down
+  to Compact's single-icon width, where the bar is Compact; further in
+  snaps to Collapsed, outward reverses, and out of Compact the bar is
+  Open at once at the pointer (revised 2026-12-02, Sylvain's proposal,
+  the maintainer's OK 2026-12-02). Narrowing Open, rows of buttons wrap
+  (never narrower than one icon cell), names shorten with "…" and then
+  leave the icon, headings shorten, the Transform row wraps two to a row
+  and hides under two cells, and under 150 pt (grip-set) Tool
+  Properties is Compact's popover. Dragging outward stops at the width
+  where every button of the set's tabs shows whole (full name and key,
+  each row on one line; the maintainer's OK 2026-12-02). Resizing the window never changes the bar's
+  width. No side tab, arrows, pin dot or double-click toggle
   (removed 2026-11-29, the maintainer). Mode commands stay for scripts
   and keys. One drag passes every mode and can turn back without a
   release; each snap takes the same travel; a drag passing through holds
   in Compact for a moment; the divider between the bar and the views
   doesn't drag or light up (the maintainer, 2026-11-29). Compact's
   buttons show no keys unless the form's "Keys in Compact" is on.
-- **TMB-15 / TMB-32** Preferences > Defaults > UI: Tool Tab Hide Delay
-  (0.35 s), Compact Tool Name Delay (0.25 s), Button Stack Hold Time
-  (0.35 s).
+- **TMB-15 / TMB-32** Preferences > Defaults > UI: Compact Tool Name Delay
+  (0.25 s), Button Stack Hold Time (0.35 s). (Tool Tab Hide Delay went
+  with TMB-25, 2026-12-02.)
 - **TMB-21 / TMB-22 / TMB-24** The mode is saved per layout; files without
   one open in Open. The button styles for Compact and Collapsed are saved
   next to it; files without them get the defaults (Compact Icons only,
@@ -1157,9 +1202,10 @@ TMB-32, TMB-43..45.
 - **TMB-23 / TMB-26** No "tool bar style" preference and no second code
   path for an old style. (The button style of TMB-03 / TMB-04 is a
   per-layout setting, not a preference.)
-- **TMB-25** Preferences has an "Auto-hide tool tabs" switch, on by
-  default; off keeps the tabs always visible (revised 2026-11-29, the
-  maintainer).
+- **TMB-25** (retired 2026-12-02 with TMB-06's revision, the
+  maintainer's OK 2026-12-02) The tabs always show, so Preferences has no
+  "Auto-hide tool tabs" switch or hide delay; `operandi.toolbox.pinTabs`
+  stays for old scripts and changes nothing.
 - **TMB-28** The Transform row, Mesh Cleanup and New Mesh show only in
   Open; their keys work in every mode.
 - **TMB-29 / TMB-30** In Compact the tool bar is its icon column only and

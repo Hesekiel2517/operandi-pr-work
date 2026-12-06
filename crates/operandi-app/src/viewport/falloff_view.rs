@@ -13,8 +13,8 @@ pub(crate) use crate::handle_ids::FalloffHandle;
 
 impl Operandi {
     /// FO-35: where the active falloff's positions live. With Use World
-    /// Transforms off they are in the active mesh's own space, drawn and
-    /// dragged through its world matrix.
+    /// Transforms off they are in the active mesh's own space at its world
+    /// position (BF-02, `own_space`), drawn and dragged through that.
     pub(crate) fn falloff_space(&self) -> DMat4 {
         let world = self.editor.spatial_falloff.is_none_or(|f| f.uses_world());
         if world {
@@ -25,7 +25,7 @@ impl Operandi {
             .active()
             .and_then(|i| self.editor.scene.world_matrix(i.id).ok())
             .filter(|m| m.determinant().is_finite() && m.determinant() != 0.)
-            .unwrap_or(DMat4::IDENTITY)
+            .map_or(DMat4::IDENTITY, operandi_core::falloff::own_space)
     }
 
     /// The falloff's handle points in world space: Linear Start and End;

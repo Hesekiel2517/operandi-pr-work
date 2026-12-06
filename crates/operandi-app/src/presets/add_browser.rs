@@ -146,6 +146,11 @@ pub(crate) struct State {
     shown: bool,
     /// The search field takes the keyboard on the next draw.
     focus_search: bool,
+    /// #280: it takes the keyboard (its Esc and Enter, and no shortcuts
+    /// reach the app). Unpinned, it's a passing popover and always does
+    /// (UIC-181); pinned, it stays beside the work (UIC-64/185), so only
+    /// while the pointer is over it.
+    pub owns_keys: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -170,6 +175,7 @@ impl Default for State {
             place: None,
             shown: false,
             focus_search: false,
+            owns_keys: true,
         }
     }
 }
@@ -233,6 +239,10 @@ impl State {
         self.open = false;
         self.shown = false;
         self.focus_search = false;
+        // #280 QA: closed, it reopens unpinned beside its button, as a
+        // panel popover does; otherwise it could never be unpinned.
+        self.pinned = false;
+        self.place = None;
         let s = std::mem::take(&mut self.search);
         if !s.trim().is_empty() {
             self.recent.retain(|r| r != &s);
@@ -348,6 +358,8 @@ pub(crate) fn show(
         }
         crate::popup_title::TitleAction::None => {}
     }
+    let hovered = ctx.pointer_hover_pos().is_some_and(|p| rect.contains(p));
+    state.owns_keys = !state.pinned || hovered;
     let (click, escape) = ctx.input(|i| {
         (
             i.pointer
@@ -359,7 +371,7 @@ pub(crate) fn show(
     });
     // AB-10: unpinned, it closes when focus leaves it.
     let outside = click.is_some_and(|p| !rect.contains(p) && !anchor.contains(p));
-    if escape || (outside && !state.pinned) {
+    if (escape && state.owns_keys) || (outside && !state.pinned) {
         state.close();
     }
     if out.added.is_some() && !state.pinned {
@@ -550,8 +562,14 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
             }
         });
     });
-    // Enter on a selected row adds it (AB-22).
-    if ui.input(|i| i.key_pressed(egui::Key::Enter))
+    enter_adds(ui, s, out);
+}
+
+/// Enter on a selected row adds it (AB-22), while the browser has the
+/// keys (#280: a pinned one only with the pointer over it).
+fn enter_adds(ui: &Ui, s: &State, out: &mut Outcome) {
+    if s.owns_keys
+        && ui.input(|i| i.key_pressed(egui::Key::Enter))
         && let Some(sel) = s.selected.clone()
     {
         out.added = Some(sel);

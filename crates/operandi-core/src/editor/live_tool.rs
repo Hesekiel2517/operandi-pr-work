@@ -122,6 +122,7 @@ impl Editor {
             params: live.params.clone(),
             action_frame: live.action_frame,
             placed_centre: live.placed_centre,
+            main_axis: live.main_axis,
             identity_base: live.identity_base.clone(),
             applied: live.applied,
             after: self.scene.clone(),
@@ -207,6 +208,7 @@ impl Editor {
             .live
             .as_ref()
             .and_then(|live| live.placed_centre);
+        let previous_main_axis = self.session.live.as_ref().and_then(|live| live.main_axis);
         let previous_bend_center = self.session.live.as_ref().map(|live| live.params.bend.base);
         let parameters = self
             .session
@@ -228,6 +230,7 @@ impl Editor {
         if let Some(live) = &mut self.session.live {
             live.action_frame = frame;
             live.placed_centre = None;
+            live.main_axis = None;
         }
         // Bend: its centre is the action centre, so a new centre mode moves
         // it (and re-bends from there once applied).
@@ -253,6 +256,7 @@ impl Editor {
             if let Some(live) = &mut self.session.live {
                 live.action_frame = previous_frame;
                 live.placed_centre = previous_placed;
+                live.main_axis = previous_main_axis;
                 if let Some(center) = previous_bend_center {
                     live.params.bend.base = center;
                 }

@@ -393,8 +393,9 @@ fn next_and_previous_loop_rows_step_a_band() {
     assert!(a.status.contains("Select a loop first"), "{}", a.status);
 }
 
-/// UIC-223: the rows grey from their commands' answers, not UI logic: a
-/// live tool greys every selection row; Symmetrical also needs Symmetry.
+/// UIC-223: the rows grey from their commands' answers, not UI logic.
+/// UIC-307: a live tool greys none of them. Select Symmetrical needs
+/// Symmetry on.
 #[test]
 fn rows_grey_from_their_commands() {
     let mut a = box_app();
@@ -408,18 +409,28 @@ fn rows_grey_from_their_commands() {
         a.line_state("Select Symmetrical").unwrap().unavailable,
         None
     );
-    a.activate(Tool::Move);
-    for line in [
-        "Select All",
-        "Ring",
-        "Convert to Polygons",
-        "Select Symmetrical",
-    ] {
-        assert_eq!(
-            a.line_state(line).unwrap().unavailable.as_deref(),
-            Some(crate::unavailable::TOOL_ACTIVE),
-            "{line}"
-        );
+    // UIC-307 (replaces Jason 2026-11-21, when Lock and Hide waited for
+    // Drop and tools other than the transforms greyed every row): with any
+    // tool on, the selection operations, Lock and Hide stay lit; the tool
+    // settles and comes back around the ones it can't follow.
+    a.editor.scene.selection.mode = operandi_core::Mode::Polygon;
+    a.editor.scene.selection.faces = vec![0];
+    for tool in [Tool::Move, Tool::Bevel] {
+        a.activate(tool);
+        assert!(a.editor.session.live.is_some());
+        for line in [
+            "Select All",
+            "Ring",
+            "Convert to Polygons",
+            "Select Less",
+            "Hide Selected",
+            "Lock Selected",
+            "Select Symmetrical",
+        ] {
+            let state = a.line_state(line).unwrap();
+            assert_eq!(state.unavailable, None, "{line} with {tool:?}");
+        }
+        a.run(Command::Drop);
     }
 }
 
@@ -453,12 +464,27 @@ fn convert_flyout_runs_its_line() {
     click(&mut a, &ctx, size, "Convert to Edges");
     assert_eq!(a.editor.scene.selection.mode, Mode::Edge, "{}", a.status);
     assert_eq!(a.editor.scene.selection.edges.len(), 4);
-    // With a tool live the flyout is greyed with the commands' reason.
+    // With Move live the flyout still works and the tool stays on
+    // (UIC-307, Jason 2026-11-21).
     a.activate(Tool::Move);
     draw(&mut a, &ctx, size, vec![]);
     let at = button_by_line(&a, "menu:Convert").center();
     click_at(&mut a, &ctx, size, at);
-    assert!(!a.form_rects.contains_key("Convert to Vertices"));
+    draw(&mut a, &ctx, size, vec![]);
+    click(&mut a, &ctx, size, "Convert to Polygons");
+    assert_eq!(a.editor.scene.selection.mode, Mode::Polygon, "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+    // The same with any other tool (UIC-307): the flyout opens.
+    a.run(Command::Drop);
+    a.activate(Tool::Bevel);
+    draw(&mut a, &ctx, size, vec![]);
+    let at = button_by_line(&a, "menu:Convert").center();
+    click_at(&mut a, &ctx, size, at);
+    draw(&mut a, &ctx, size, vec![]);
+    assert!(a.form_rects.contains_key("Convert to Vertices"));
 }
 
 /// A tooltip's `{shortcut}` follows the editable input map.

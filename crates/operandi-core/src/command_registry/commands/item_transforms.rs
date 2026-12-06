@@ -59,15 +59,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             )],
         )
         .example("transform.freeze scale"),
-    script("item.setType", Items, "Changes a light's type, keeping what both types share.")
+    script("item.setType", Items, "Changes a light's type, keeping what both types share; or a mesh item's, to a Static Mesh and back.")
         .undo()
         .headless(
-            "Change a light's type, keeping what both types share (Light Properties > Type).",
+            "Change a light's type, keeping what both types share (Light Properties > Type), or a mesh item's type (Items list > Change Type).",
             &[
             jreq(
                 "type",
                 "string",
-                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal.",
+                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal. On a mesh item: staticMesh (triangles that can be placed but not edited) or mesh (editable again).",
             ),
             jopt(
                 "mask",
@@ -125,6 +125,18 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("layer", "integer", "The Image Map layer's id."),
         ],
         ),
+    script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). One undo step.")
+        .operandi()
+        .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None)])
+        .undo()
+        .headless(
+            "Add a kit's material (a renderer-owned material) to the Shader Tree.",
+            &[
+                jreq("type", "string", "The kit material type, <kit id>.<name>."),
+                jopt("layer", "integer", "The selected layer it is placed relative to."),
+            ],
+        )
+        .example("operandi.shader.create studio.paint"),
     script("texture.delete", Shading, "Deletes texture layer item: (a layer id) from the Shader Tree or an environment, with the Texture Locator no other layer uses (Clear Image on an environment). One undo step.")
         .args(&[arg("item", INT, N)])
         .undo()

@@ -49,7 +49,7 @@ typed line / MCP / button → command_names (resolve) → registry row
 ## Gotchas
 
 - **File versions.** `persistence.rs` keeps one constant per native
-  version (`CURRENT_VERSION`, now 82). A new saved field gets a new
+  version (`CURRENT_VERSION`, now 86). A new saved field gets a new
   version, but a scene that doesn't use the field keeps its older number
   so older builds can still open it. Each version has a `has_vNN_...`
   check. Two branches that both bump the version have to renumber when

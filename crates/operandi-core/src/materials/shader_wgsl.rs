@@ -286,6 +286,54 @@ impl Gen<'_> {
         if self.failed {
             return "vec3<f32>(0.0)".into();
         }
+        // Every kind of expression is listed here, so a new one fails to
+        // compile until it is routed.
+        match e {
+            Expr::Nodes(..)
+            | Expr::Const(..)
+            | Expr::ImageColor(..)
+            | Expr::ImageAlpha(..)
+            | Expr::Locator(..)
+            | Expr::Planar { .. }
+            | Expr::Wrap { .. }
+            | Expr::Probe { .. }
+            | Expr::Normal(..) => self.emit_place(e, s),
+            Expr::FaceWeight { .. }
+            | Expr::Facing(..)
+            | Expr::Falloff { .. }
+            | Expr::MeshUv { .. }
+            | Expr::Tile(..)
+            | Expr::Inside(..) => self.emit_mask(e, s),
+            Expr::Pattern(..)
+            | Expr::CellRandom(..)
+            | Expr::BiasGain(..)
+            | Expr::HsvVary { .. }
+            | Expr::Luma(..)
+            | Expr::Channel(..)
+            | Expr::Gamma(..)
+            | Expr::Mix { .. } => self.emit_colour(e, s),
+            Expr::Geometry(..)
+            | Expr::Attribute { .. }
+            | Expr::Occlusion { .. }
+            | Expr::LocatorIncidence(..)
+            | Expr::DistanceTo(..)
+            | Expr::Hsv { .. }
+            | Expr::Ramp { .. }
+            | Expr::Func(..) => self.emit_shading(e, s),
+        }
+    }
+
+    /// A group function was handed an expression `emit` routes elsewhere:
+    /// a slip in `emit`'s table. The program is given up, as for anything
+    /// else it can't draw.
+    fn misrouted(&mut self, e: &Expr) -> String {
+        debug_assert!(false, "shader_wgsl: {e:?} reached the wrong group");
+        self.failed = true;
+        "vec3<f32>(0.0)".into()
+    }
+
+    /// Constants, image lookups and the places textures are read at: locators, projections and normals.
+    fn emit_place(&mut self, e: &Expr, s: u8) -> String {
         let sp = format!("s{s}");
         match e {
             // A free node's output draws as its lowered expression (NE-03).
@@ -386,6 +434,14 @@ impl Gen<'_> {
                     code,
                 )
             }
+            _ => self.misrouted(e),
+        }
+    }
+
+    /// Face and falloff weights, mesh UVs, tiling and clipping.
+    fn emit_mask(&mut self, e: &Expr, s: u8) -> String {
+        let sp = format!("s{s}");
+        match e {
             Expr::FaceWeight { normal, face, kind } => {
                 let n = self.emit(normal, s);
                 let code = match kind {
@@ -472,6 +528,13 @@ impl Gen<'_> {
                 let code = format!("vec3<f32>(select(0.0, 1.0, {} && {}))", test(0), test(1));
                 self.bind(format!("in|{clip:?}|{v}"), "vec3<f32>", code)
             }
+            _ => self.misrouted(e),
+        }
+    }
+
+    /// Patterns and colour corrections.
+    fn emit_colour(&mut self, e: &Expr, s: u8) -> String {
+        match e {
             // Per pixel (VM-Q11): pattern.wgsl, from Pattern::packed.
             Expr::Pattern(l) | Expr::CellRandom(l) => {
                 self.reads_pattern = true;
@@ -561,6 +624,14 @@ impl Gen<'_> {
                     format!("op_mix_{m}({x}, {y}, clamp({f}.x, 0.0, 1.0))"),
                 )
             }
+            _ => self.misrouted(e),
+        }
+    }
+
+    /// View-dependent inputs, HSV, gradients and node functions.
+    fn emit_shading(&mut self, e: &Expr, s: u8) -> String {
+        let sp = format!("s{s}");
+        match e {
             // The viewport passes the angle to the eye per pixel
             // (`OpSp::inc`, degrees), so Incidence gradients shade across
             // a surface as they render (LXP stage A).
@@ -654,6 +725,7 @@ impl Gen<'_> {
                     code,
                 )
             }
+            _ => self.misrouted(e),
         }
     }
     /// An image's RGBA at a lookup (a `vec4<f32>` name).

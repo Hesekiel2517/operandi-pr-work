@@ -1,0 +1,35 @@
+# Weekly dependency updates, grouped so each ecosystem opens at most one
+# PR a week (security fixes still arrive as their own PRs straight away).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Major bumps need a human; Dependabot security alerts still cover them.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /tools/operandi-icons
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      icon-tools:
+        patterns: ["*"]

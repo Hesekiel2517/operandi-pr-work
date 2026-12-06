@@ -713,3 +713,55 @@ fn partial_updates_match_full_rebuilds() {
         }
     }
 }
+
+#[test]
+fn carried_corner_values_follow_the_surface_like_uvs() {
+    // #446: vertex map values reach a subdivided surface the way UVs do,
+    // polygon for polygon, with Face polygons kept as they are.
+    let mut cube = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+    let uv = |f: usize, c: usize| glam::DVec2::new(f as f64 + c as f64 * 0.25, (c * c) as f64);
+    let uvs = (0..cube.faces.len())
+        .map(|f| (0..4).map(|c| Some(uv(f, c))).collect())
+        .collect();
+    cube.uv_maps.insert("Texture".into(), uvs);
+    for (kind, level) in [(Toggle::CatmullClark, 2), (Toggle::Subdivision, 3)] {
+        // Every polygon but the first goes smooth.
+        let smooth = toggle(&cube, &[1, 2, 3, 4, 5], kind).unwrap();
+        let settings = SubdivisionSettings {
+            catmull_clark_level: level,
+            subdivision_level: level,
+            ..Default::default()
+        };
+        let (surface, sources, _) = display_surface_edges(&smooth, &settings).unwrap();
+        let carried = carry_corner_values(&smooth, &settings, &sources, |f| {
+            (0..smooth.faces[f].vertices.len())
+                .map(|c| uv(f, c).extend(0.0).extend(1.0))
+                .collect()
+        })
+        .unwrap();
+        assert_eq!(carried.len(), surface.faces.len());
+        let map = &surface.uv_maps["Texture"];
+        for (p, corners) in carried.iter().enumerate() {
+            let want: Vec<glam::DVec4> = map[p]
+                .iter()
+                .map(|u| u.unwrap().extend(0.0).extend(1.0))
+                .collect();
+            let close = corners.len() == want.len()
+                && corners
+                    .iter()
+                    .zip(&want)
+                    .all(|(a, b)| a.abs_diff_eq(*b, 1e-12));
+            assert!(close, "{kind:?} polygon {p}: {corners:?} vs {want:?}");
+        }
+        // Sources from other settings don't match.
+        let other = SubdivisionSettings {
+            catmull_clark_level: level + 1,
+            subdivision_level: level + 1,
+            ..Default::default()
+        };
+        assert!(
+            carry_corner_values(&smooth, &other, &sources, |_| vec![glam::DVec4::ZERO; 4])
+                .is_none()
+        );
+    }
+}

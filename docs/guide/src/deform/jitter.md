@@ -20,10 +20,11 @@ The same **Seed** always gives the same result, so you can undo, change
 | Name | What it does | Default |
 |---|---|---|
 | **Range** | The largest move along X, Y and Z. | 0 m |
-| **Seed** | Picks the random pattern. | 666 |
+| **Seed** | Picks the random pattern. | 137 |
 | **Enable X**, **Y**, **Z** | Which axes points may move along. | On |
 | **Rigid Translate** | Moves each connected piece as one block instead of each point. | Off |
 | **Rigid Rotate**, **Rigid Scale** | Turns or resizes each connected piece about its centre. | Off |
+| **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
 
 ## Related
 

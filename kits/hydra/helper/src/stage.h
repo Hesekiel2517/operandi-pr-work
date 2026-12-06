@@ -26,6 +26,12 @@ struct BuildOptions {
     // Live sessions: build into this stage (its root layer cleared first)
     // instead of a new one, so the Hydra engine drawing it keeps going.
     pxr::UsdStageRefPtr reuse;
+    // Textured materials keep only their UsdPreviewSurface network: Storm's
+    // MaterialX image reads draw black. Only for Storm: other delegates
+    // (3Delight) have no MaterialX shader for UsdPreviewSurface's primvar
+    // reader, so that network fails there and the surface renders black;
+    // they get the OpenPBR MaterialX network, image reads included.
+    bool preview_surface_for_textures = true;
 };
 
 struct BuiltScene {

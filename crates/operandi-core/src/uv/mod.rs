@@ -5,6 +5,7 @@
 pub(crate) mod corner_uv;
 pub mod planar_texture;
 pub mod primitive_uv;
+pub(crate) mod slip_uvs;
 pub mod uv_atlas;
 pub mod uv_box;
 pub mod uv_charts;

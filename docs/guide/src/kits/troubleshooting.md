@@ -10,6 +10,8 @@ quoted as Operandi prints them; `<...>` stands for your kit's values.
 | Message | Cause | Fix |
 |---|---|---|
 | `This kit needs kit API N; this Operandi has API M. Update Operandi to use it.` | `api_version` is newer than this Operandi. | Update Operandi, or lower `api_version` if you don't use the newer tables. |
+| `This kit needs Operandi X or newer; this is Operandi Y. Update Operandi to use it.` | `min_operandi` is a later release than this Operandi. | Update Operandi, or lower `min_operandi` if the kit doesn't use anything newer. |
+| `min_operandi = ... must be an Operandi version in quotes, like "0.2.0"` | `min_operandi` isn't a version. | Write it as text: `min_operandi = "0.2.0"`. |
 | `kit.toml: unknown field ...` | A typo, or a field from a newer API, or a key that landed in the wrong table. | Check the spelling against the [manifest reference](manifest.md). If the field is right, it's probably below a sub-table header (see the next row). |
 | `unknown field 'run'` (or `help`, `name` ...) on an argument | `run` was written below a `[[command.arg]]` table, so TOML gave it to the argument. | Move the command's keys above its first `[[command.arg]]`. |
 | `[[command]]: commands need kit API 2 (this kit says api_version = 1)` | Commands came in API 2. | Set `api_version = 2`. |

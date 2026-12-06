@@ -16,6 +16,8 @@ pub struct TransformStep {
     /// The centre a press had placed for that drag, if any (Item mode
     /// reads it: one centre for every item).
     pub placed_centre: Option<glam::DVec3>,
+    /// Automatic's main axis as that press set it (RBQ-2).
+    pub main_axis: Option<u8>,
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
     /// The scene right after the drag; the step only counts while the scene
@@ -54,6 +56,7 @@ impl Editor {
         next.params = step.params.clone();
         next.action_frame = step.action_frame;
         next.placed_centre = step.placed_centre;
+        next.main_axis = step.main_axis;
         next.identity_base = step.identity_base.clone();
         next.identity_preview = None;
         next.applied = step.applied;

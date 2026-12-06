@@ -404,6 +404,7 @@ fn draw_patch_fills_four_curves_that_meet() {
             points: vec![corners[k], corners[(k + 1) % 4]],
             closed: false,
             kind: CurveKind::Line,
+            fill: Default::default(),
             label: "Line".into(),
         })));
     }
@@ -432,6 +433,7 @@ fn draw_patch_refuses_a_curve_that_does_not_join() {
             points: vec![p, q],
             closed: false,
             kind: CurveKind::Line,
+            fill: Default::default(),
             label: "Line".into(),
         })));
     }
@@ -756,6 +758,7 @@ fn add_curve(a: &mut Operandi, points: &[DVec3], kind: CurveKind) {
         points: points.to_vec(),
         closed: false,
         kind,
+        fill: Default::default(),
         label: "Line".into(),
     })));
 }
@@ -1201,4 +1204,16 @@ fn issue150_a_plain_curve_opens_the_curve_tool() {
     click(&mut a, &ctx, middle + vec2(0., 0.5));
     let t = a.draw.as_ref().expect("the Curve tool came on");
     assert_eq!(t.kind, DrawKind::Curve, "{}", a.status);
+}
+
+#[test]
+fn pc_q1_every_curve_type_follows_make_uvs() {
+    // Jason, 2026-12-02: a B-Spline writes no UV map with Make UVs off.
+    for kind in [DrawKind::Curve, DrawKind::BSpline, DrawKind::Bezier] {
+        let mut t = crate::draw_tools::DrawTool::new(kind);
+        for on in [false, true] {
+            t.make_uvs = on;
+            assert_eq!(t.curve_fill().make_uvs, on, "{kind:?}");
+        }
+    }
 }

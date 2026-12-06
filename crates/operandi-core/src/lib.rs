@@ -78,6 +78,7 @@ pub(crate) use commands::{
     undo_history, undo_memory,
 };
 mod slicing;
+pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
@@ -127,16 +128,16 @@ pub use clipboard::{Clipboard, PastePlacement};
 pub use scene_items::{
     background_constraint, guides, identity, identity_block, item_common, item_common_channels,
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
-    item_reference, item_shear, item_target, item_transform_ops, kit_item, last_mesh,
+    item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
-    scene_time, splat_bake_sequence, splat_item, statistics, statistics_edit, usd_origin, volume,
-    volume_bricks, volume_sequence,
+    scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
+    usd_origin, volume, volume_bricks, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
 mod typeop;
 pub use curve_edit::{AddGeometry, CurveEdit};
-pub use text::{TextJustification, TextLocation, TextParameters};
+pub use text::{TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};
 #[allow(unused_imports)]
 pub use typeop::{
     typeop_document, typeop_docx, typeop_effect, typeop_fonts, typeop_hyphen, typeop_layout,
@@ -158,8 +159,8 @@ pub(crate) use render::environment_channels;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, per_light_outputs, photometry, physical_sun, post_effects,
-    render_outputs, render_passes, render_settings,
+    light_path_expressions, locator, locator_shape, per_light_outputs, photometry, physical_sun,
+    post_effects, render_outputs, render_passes, render_settings,
 };
 mod tools;
 #[allow(unused_imports)]
@@ -215,7 +216,7 @@ pub use deformers::{
 pub mod interchange;
 pub mod lxo;
 pub use component_modes::{Mode, SetKind, SetRef};
-pub use keyholes::{KeyholeSplit, repeats_a_point, split_keyholes};
+pub use keyholes::{KeyholeSplit, has_keyholes, repeats_a_point, split_keyholes};
 pub use polygon_kind::{CurveKind, PolygonRepresentation};
 mod materials;
 #[allow(unused_imports)]
@@ -300,9 +301,7 @@ pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,
 };
-pub use edge_extrude::{
-    edge_extrude_geometry, edge_extrude_start_width, edge_extrude_with, vertex_extrude_start_width,
-};
+pub use edge_extrude::{edge_extrude_geometry, edge_extrude_with};
 pub use edge_relax::edge_relax_geometry;
 pub use edge_slide::{
     SlideExtras, edge_slide_extra, edge_slide_geometry, edge_slide_weighted, edge_slide_with,
@@ -319,7 +318,7 @@ pub use polygon_subdivide::{
 pub use polygon_triple::*;
 pub use set_position::*;
 pub use skeleton_tool::{SkeletonMode, SkeletonOptions, SkeletonOutcome, skeleton_geometry};
-mod kits;
+pub mod kits;
 #[allow(unused_imports)]
 pub use kits::kit_fields;
 #[allow(unused_imports)]
@@ -343,9 +342,7 @@ pub use duplicate::{
     Array, Circle, CloneLine, Copies, DuplicateParameters, Lathe, Mirror, MirrorMode, RadialArray,
     Sweep, UvsAround,
 };
-pub use edge_insert::{
-    EdgeInsertOptions, add_loop, add_loop_ring, add_loop_with, add_point, add_point_with,
-};
+pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
 pub use mesh_slot::{MeshSlot, MeshView};
 pub use packed_mesh::{MeshRead, PackedMesh};
 pub use path_slice::{
@@ -358,8 +355,8 @@ pub use profile::{
     ProfileShape, ProfileSource,
 };
 pub use slice::{
-    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PolygonSlice,
-    SliceParameters, SlicePoint, SliceShow,
+    EdgeSlice, LoopSlice, LoopSliceEdit, LoopSliceMode, OffsetSide, PlaneCut, PlaneSliceAxis,
+    PolygonSlice, SliceParameters, SlicePoint, SliceShow,
 };
 pub use tweak::{
     TweakConnect, TweakElement, TweakGrab, TweakMirror, TweakMode, TweakOptions, TweakPlan,

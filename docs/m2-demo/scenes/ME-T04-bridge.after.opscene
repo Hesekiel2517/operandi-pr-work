@@ -106,10 +106,10 @@
             },
             {
               "vertices": [
-                2,
                 1,
                 4,
-                7
+                7,
+                2
               ],
               "uv": null,
               "material": "Default",

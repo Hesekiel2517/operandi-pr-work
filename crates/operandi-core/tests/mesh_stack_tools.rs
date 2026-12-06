@@ -628,8 +628,8 @@ pub(crate) fn quad() -> Mesh {
 }
 
 /// Bevel ops saved with Round Level `level` (before 2026-11-26) load as
-/// 2 x level Segments, and an old Edge Bevel op keeps Loop Slide on, as it
-/// was built, so a saved scene reopens unchanged.
+/// 2 x level Segments. Ops saved with Edge Bevel's Loop Slide (removed
+/// 2026-12-03) still load; the setting is dropped.
 #[test]
 fn bevel_ops_saved_with_round_level_load_as_segments() {
     use operandi_core::mesh_stack_tools::{EdgeBevelOp, VertexBevelOp};
@@ -639,13 +639,19 @@ fn bevel_ops_saved_with_round_level_load_as_segments() {
         "depth": 1.0, "boundExtend": true
     });
     let op: EdgeBevelOp = serde_json::from_value(old).unwrap();
-    assert_eq!((op.segments, op.loop_slide), (4, true));
+    assert_eq!(op.segments, 4);
     let saved = serde_json::to_value(&op).unwrap();
     assert!(saved.get("level").is_none(), "{saved}");
+    assert!(saved.get("loopSlide").is_none(), "{saved}");
     assert_eq!(serde_json::from_value::<EdgeBevelOp>(saved).unwrap(), op);
-    // A new op starts flat with Loop Slide on, as the tool does.
-    let new = EdgeBevelOp::default();
-    assert_eq!((new.segments, new.loop_slide), (1, true));
+    let mut with_slide = serde_json::to_value(&op).unwrap();
+    with_slide["loopSlide"] = json!(true);
+    assert_eq!(
+        serde_json::from_value::<EdgeBevelOp>(with_slide).unwrap(),
+        op
+    );
+    // A new op starts flat, as the tool does.
+    assert_eq!(EdgeBevelOp::default().segments, 1);
     let old = json!({ "inset": 0.1, "useMat": false, "matName": "", "level": 0 });
     let op: VertexBevelOp = serde_json::from_value(old).unwrap();
     assert_eq!(op.segments, 1);

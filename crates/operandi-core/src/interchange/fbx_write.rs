@@ -192,6 +192,251 @@ fn p_color(name: &str, c: [f64; 3]) -> Node {
 fn single(name: &'static str, v: Prop) -> Node {
     Node::with(name, vec![v])
 }
+fn connect(c: &mut Node, child: i64, parent: i64) {
+    c.add(Node::with(
+        "C",
+        vec![Prop::str("OO"), Prop::I64(child), Prop::I64(parent)],
+    ));
+}
+
+/// One mesh's `Geometry` node (points, polygons, normals, smoothing, UVs,
+/// material slots), and its material slots in order.
+fn geometry_node(m: &WorldMesh, faces: &[usize], geometry_id: i64) -> Result<(Node, Vec<String>)> {
+    let normals = corner_normals(m);
+    let mut vertices = Vec::with_capacity(m.mesh.vertices.len() * 3);
+    for v in &m.mesh.vertices {
+        vertices.extend([v.x, v.y, v.z]);
+    }
+    let mut index = Vec::new();
+    let mut corner_normal = Vec::new();
+    let mut uv_values = Vec::new();
+    let mut uv_index = Vec::new();
+    let mut smoothing = Vec::new();
+    let mut slots: Vec<String> = Vec::new();
+    let mut face_slot = Vec::new();
+    for &f in faces {
+        let face = &m.mesh.faces[f];
+        let n = face.vertices.len();
+        for (c, &v) in face.vertices.iter().enumerate() {
+            let v = i32::try_from(v).map_err(|_| "Too many points for FBX")?;
+            index.push(if c + 1 == n { -v - 1 } else { v });
+            let nn = normals
+                .get(f)
+                .and_then(|c2| c2.get(c))
+                .copied()
+                .unwrap_or_default();
+            corner_normal.extend([nn.x, nn.y, nn.z]);
+            if let Some(uvs) = &m.uvs {
+                let uv = uvs
+                    .get(f)
+                    .and_then(|u| u.get(c).copied().flatten())
+                    .unwrap_or_default();
+                uv_index.push((uv_values.len() / 2) as i32);
+                uv_values.extend([uv.x, uv.y]);
+            }
+        }
+        smoothing.push(i32::from(face.smooth));
+        let slot = match slots.iter().position(|s| *s == face.material) {
+            Some(i) => i,
+            None => {
+                slots.push(face.material.clone());
+                slots.len() - 1
+            }
+        };
+        face_slot.push(slot as i32);
+    }
+    let mut geometry = Node::with(
+        "Geometry",
+        vec![
+            Prop::I64(geometry_id),
+            Prop::object_name(&m.name, "Geometry"),
+            Prop::str("Mesh"),
+        ],
+    );
+    geometry.add(Node::new("Properties70"));
+    geometry.add(single("GeometryVersion", Prop::I32(124)));
+    geometry.add(single("Vertices", Prop::F64s(vertices)));
+    geometry.add(single("PolygonVertexIndex", Prop::I32s(index)));
+    geometry.add(
+        Node::with("LayerElementNormal", vec![Prop::I32(0)])
+            .child(single("Version", Prop::I32(102)))
+            .child(single("Name", Prop::str("")))
+            .child(single(
+                "MappingInformationType",
+                Prop::str("ByPolygonVertex"),
+            ))
+            .child(single("ReferenceInformationType", Prop::str("Direct")))
+            .child(single("Normals", Prop::F64s(corner_normal))),
+    );
+    geometry.add(
+        Node::with("LayerElementSmoothing", vec![Prop::I32(0)])
+            .child(single("Version", Prop::I32(102)))
+            .child(single("Name", Prop::str("")))
+            .child(single("MappingInformationType", Prop::str("ByPolygon")))
+            .child(single("ReferenceInformationType", Prop::str("Direct")))
+            .child(single("Smoothing", Prop::I32s(smoothing))),
+    );
+    let has_uv = m.uvs.is_some();
+    if has_uv {
+        geometry.add(
+            Node::with("LayerElementUV", vec![Prop::I32(0)])
+                .child(single("Version", Prop::I32(101)))
+                .child(single("Name", Prop::str(super::UV_MAP)))
+                .child(single(
+                    "MappingInformationType",
+                    Prop::str("ByPolygonVertex"),
+                ))
+                .child(single(
+                    "ReferenceInformationType",
+                    Prop::str("IndexToDirect"),
+                ))
+                .child(single("UV", Prop::F64s(uv_values)))
+                .child(single("UVIndex", Prop::I32s(uv_index))),
+        );
+    }
+    geometry.add(
+        Node::with("LayerElementMaterial", vec![Prop::I32(0)])
+            .child(single("Version", Prop::I32(101)))
+            .child(single("Name", Prop::str("")))
+            .child(single("MappingInformationType", Prop::str("ByPolygon")))
+            .child(single(
+                "ReferenceInformationType",
+                Prop::str("IndexToDirect"),
+            ))
+            .child(single("Materials", Prop::I32s(face_slot))),
+    );
+    let element = |kind: &str| {
+        Node::new("LayerElement")
+            .child(single("Type", Prop::str(kind)))
+            .child(single("TypedIndex", Prop::I32(0)))
+    };
+    let mut layer = Node::with("Layer", vec![Prop::I32(0)])
+        .child(single("Version", Prop::I32(100)))
+        .child(element("LayerElementNormal"))
+        .child(element("LayerElementSmoothing"));
+    if has_uv {
+        layer = layer.child(element("LayerElementUV"));
+    }
+    layer = layer.child(element("LayerElementMaterial"));
+    geometry.add(layer);
+    Ok((geometry, slots))
+}
+
+fn model_node(m: &WorldMesh, model_id: i64) -> Node {
+    Node::with(
+        "Model",
+        vec![
+            Prop::I64(model_id),
+            Prop::object_name(&m.name, "Model"),
+            Prop::str("Mesh"),
+        ],
+    )
+    .child(single("Version", Prop::I32(232)))
+    .child(Node::new("Properties70").child(p_int("DefaultAttributeIndex", 0)))
+    .child(single("Shading", Prop::Bool(true)))
+    .child(single("Culling", Prop::str("CullingOff")))
+}
+
+fn material_node(m: &WorldMesh, name: &str, mid: i64) -> Node {
+    let settings = m.materials.get(name).cloned().unwrap_or_default();
+    let label = if name.is_empty() { "Default" } else { name };
+    Node::with(
+        "Material",
+        vec![
+            Prop::I64(mid),
+            Prop::object_name(label, "Material"),
+            Prop::str(""),
+        ],
+    )
+    .child(single("Version", Prop::I32(102)))
+    .child(single("ShadingModel", Prop::str("phong")))
+    .child(single("MultiLayer", Prop::I32(0)))
+    .child(
+        Node::new("Properties70")
+            .child(p_color("DiffuseColor", settings.color))
+            .child(p_double("DiffuseFactor", settings.diffuse))
+            .child(p_color("SpecularColor", [1.0; 3]))
+            .child(p_double("SpecularFactor", settings.specular)),
+    )
+}
+
+/// How many objects of each kind the file holds.
+fn definitions_node(models: usize, geometries: usize, materials: usize) -> Node {
+    let count = |kind: &str, n: usize| {
+        Node::with("ObjectType", vec![Prop::str(kind)]).child(single("Count", Prop::I32(n as i32)))
+    };
+    let total = 1 + models + geometries + materials;
+    Node::new("Definitions")
+        .child(single("Version", Prop::I32(100)))
+        .child(single("Count", Prop::I32(total as i32)))
+        .child(count("GlobalSettings", 1))
+        .child(count("Model", models))
+        .child(count("Geometry", geometries))
+        .child(count("Material", materials))
+}
+
+fn header_node(creator: &str) -> Node {
+    Node::new("FBXHeaderExtension")
+        .child(single("FBXHeaderVersion", Prop::I32(1003)))
+        .child(single("FBXVersion", Prop::I32(VERSION as i32)))
+        .child(single("EncryptionType", Prop::I32(0)))
+        .child(single("Creator", Prop::str(creator)))
+}
+
+/// Y up, Z front, X right (right-handed), metres as 100 cm.
+fn settings_node() -> Node {
+    Node::new("GlobalSettings")
+        .child(single("Version", Prop::I32(1000)))
+        .child(
+            Node::new("Properties70")
+                .child(p_int("UpAxis", 1))
+                .child(p_int("UpAxisSign", 1))
+                .child(p_int("FrontAxis", 2))
+                .child(p_int("FrontAxisSign", 1))
+                .child(p_int("CoordAxis", 0))
+                .child(p_int("CoordAxisSign", 1))
+                .child(p_int("OriginalUpAxis", 1))
+                .child(p_int("OriginalUpAxisSign", 1))
+                .child(p_double("UnitScaleFactor", 100.0))
+                .child(p_double("OriginalUnitScaleFactor", 100.0)),
+        )
+}
+
+fn documents_node(document_id: i64) -> Node {
+    Node::new("Documents")
+        .child(single("Count", Prop::I32(1)))
+        .child(
+            Node::with(
+                "Document",
+                vec![
+                    Prop::I64(document_id),
+                    Prop::str("Scene"),
+                    Prop::str("Scene"),
+                ],
+            )
+            .child(Node::new("Properties70"))
+            .child(single("RootNode", Prop::I64(0))),
+        )
+}
+
+/// The file's bytes: header, the node tree, footer.
+fn file_bytes(root: &[Node]) -> Result<Vec<u8>> {
+    let mut out = HEAD_MAGIC.to_vec();
+    out.extend(VERSION.to_le_bytes());
+    write_list(root, &mut out)?;
+    out.extend(SENTINEL);
+    out.extend(FOOT_ID);
+    out.extend([0u8; 4]);
+    let pad = match (16 - out.len() % 16) % 16 {
+        0 => 16,
+        n => n,
+    };
+    out.extend(std::iter::repeat_n(0u8, pad));
+    out.extend(VERSION.to_le_bytes());
+    out.extend([0u8; 120]);
+    out.extend(FOOT_MAGIC);
+    Ok(out)
+}
 
 /// The whole file for `meshes`.
 pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec<u8>> {
@@ -202,12 +447,6 @@ pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec
     };
     let mut objects = Node::new("Objects");
     let mut connections = Node::new("Connections");
-    let connect = |c: &mut Node, child: i64, parent: i64| {
-        c.add(Node::with(
-            "C",
-            vec![Prop::str("OO"), Prop::I64(child), Prop::I64(parent)],
-        ));
-    };
     // Materials are shared by name across meshes, written once.
     let mut material_ids: BTreeMap<String, i64> = BTreeMap::new();
     let (mut models, mut geometries) = (0, 0);
@@ -218,139 +457,10 @@ pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec
         if faces.is_empty() {
             continue;
         }
-        let normals = corner_normals(m);
         let (geometry_id, model_id) = (id(), id());
-        let mut vertices = Vec::with_capacity(m.mesh.vertices.len() * 3);
-        for v in &m.mesh.vertices {
-            vertices.extend([v.x, v.y, v.z]);
-        }
-        let mut index = Vec::new();
-        let mut corner_normal = Vec::new();
-        let mut uv_values = Vec::new();
-        let mut uv_index = Vec::new();
-        let mut smoothing = Vec::new();
-        let mut slots: Vec<String> = Vec::new();
-        let mut face_slot = Vec::new();
-        for &f in &faces {
-            let face = &m.mesh.faces[f];
-            let n = face.vertices.len();
-            for (c, &v) in face.vertices.iter().enumerate() {
-                let v = i32::try_from(v).map_err(|_| "Too many points for FBX")?;
-                index.push(if c + 1 == n { -v - 1 } else { v });
-                let nn = normals
-                    .get(f)
-                    .and_then(|c2| c2.get(c))
-                    .copied()
-                    .unwrap_or_default();
-                corner_normal.extend([nn.x, nn.y, nn.z]);
-                if let Some(uvs) = &m.uvs {
-                    let uv = uvs
-                        .get(f)
-                        .and_then(|u| u.get(c).copied().flatten())
-                        .unwrap_or_default();
-                    uv_index.push((uv_values.len() / 2) as i32);
-                    uv_values.extend([uv.x, uv.y]);
-                }
-            }
-            smoothing.push(i32::from(face.smooth));
-            let slot = match slots.iter().position(|s| *s == face.material) {
-                Some(i) => i,
-                None => {
-                    slots.push(face.material.clone());
-                    slots.len() - 1
-                }
-            };
-            face_slot.push(slot as i32);
-        }
-        let mut geometry = Node::with(
-            "Geometry",
-            vec![
-                Prop::I64(geometry_id),
-                Prop::object_name(&m.name, "Geometry"),
-                Prop::str("Mesh"),
-            ],
-        );
-        geometry.add(Node::new("Properties70"));
-        geometry.add(single("GeometryVersion", Prop::I32(124)));
-        geometry.add(single("Vertices", Prop::F64s(vertices)));
-        geometry.add(single("PolygonVertexIndex", Prop::I32s(index)));
-        geometry.add(
-            Node::with("LayerElementNormal", vec![Prop::I32(0)])
-                .child(single("Version", Prop::I32(102)))
-                .child(single("Name", Prop::str("")))
-                .child(single(
-                    "MappingInformationType",
-                    Prop::str("ByPolygonVertex"),
-                ))
-                .child(single("ReferenceInformationType", Prop::str("Direct")))
-                .child(single("Normals", Prop::F64s(corner_normal))),
-        );
-        geometry.add(
-            Node::with("LayerElementSmoothing", vec![Prop::I32(0)])
-                .child(single("Version", Prop::I32(102)))
-                .child(single("Name", Prop::str("")))
-                .child(single("MappingInformationType", Prop::str("ByPolygon")))
-                .child(single("ReferenceInformationType", Prop::str("Direct")))
-                .child(single("Smoothing", Prop::I32s(smoothing))),
-        );
-        let has_uv = m.uvs.is_some();
-        if has_uv {
-            geometry.add(
-                Node::with("LayerElementUV", vec![Prop::I32(0)])
-                    .child(single("Version", Prop::I32(101)))
-                    .child(single("Name", Prop::str(super::UV_MAP)))
-                    .child(single(
-                        "MappingInformationType",
-                        Prop::str("ByPolygonVertex"),
-                    ))
-                    .child(single(
-                        "ReferenceInformationType",
-                        Prop::str("IndexToDirect"),
-                    ))
-                    .child(single("UV", Prop::F64s(uv_values)))
-                    .child(single("UVIndex", Prop::I32s(uv_index))),
-            );
-        }
-        geometry.add(
-            Node::with("LayerElementMaterial", vec![Prop::I32(0)])
-                .child(single("Version", Prop::I32(101)))
-                .child(single("Name", Prop::str("")))
-                .child(single("MappingInformationType", Prop::str("ByPolygon")))
-                .child(single(
-                    "ReferenceInformationType",
-                    Prop::str("IndexToDirect"),
-                ))
-                .child(single("Materials", Prop::I32s(face_slot))),
-        );
-        let element = |kind: &str| {
-            Node::new("LayerElement")
-                .child(single("Type", Prop::str(kind)))
-                .child(single("TypedIndex", Prop::I32(0)))
-        };
-        let mut layer = Node::with("Layer", vec![Prop::I32(0)])
-            .child(single("Version", Prop::I32(100)))
-            .child(element("LayerElementNormal"))
-            .child(element("LayerElementSmoothing"));
-        if has_uv {
-            layer = layer.child(element("LayerElementUV"));
-        }
-        layer = layer.child(element("LayerElementMaterial"));
-        geometry.add(layer);
+        let (geometry, slots) = geometry_node(m, &faces, geometry_id)?;
         objects.add(geometry);
-
-        let model = Node::with(
-            "Model",
-            vec![
-                Prop::I64(model_id),
-                Prop::object_name(&m.name, "Model"),
-                Prop::str("Mesh"),
-            ],
-        )
-        .child(single("Version", Prop::I32(232)))
-        .child(Node::new("Properties70").child(p_int("DefaultAttributeIndex", 0)))
-        .child(single("Shading", Prop::Bool(true)))
-        .child(single("Culling", Prop::str("CullingOff")));
-        objects.add(model);
+        objects.add(model_node(m, model_id));
         connect(&mut connections, model_id, 0);
         connect(&mut connections, geometry_id, model_id);
         // A model's materials connect in slot order: slot i is the i-th.
@@ -360,32 +470,7 @@ pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec
                 None => {
                     let mid = id();
                     material_ids.insert(name.clone(), mid);
-                    let settings = m.materials.get(name).cloned().unwrap_or_default();
-                    let label = if name.is_empty() {
-                        "Default"
-                    } else {
-                        name.as_str()
-                    };
-                    objects.add(
-                        Node::with(
-                            "Material",
-                            vec![
-                                Prop::I64(mid),
-                                Prop::object_name(label, "Material"),
-                                Prop::str(""),
-                            ],
-                        )
-                        .child(single("Version", Prop::I32(102)))
-                        .child(single("ShadingModel", Prop::str("phong")))
-                        .child(single("MultiLayer", Prop::I32(0)))
-                        .child(
-                            Node::new("Properties70")
-                                .child(p_color("DiffuseColor", settings.color))
-                                .child(p_double("DiffuseFactor", settings.diffuse))
-                                .child(p_color("SpecularColor", [1.0; 3]))
-                                .child(p_double("SpecularFactor", settings.specular)),
-                        ),
-                    );
+                    objects.add(material_node(m, name, mid));
                     mid
                 }
             };
@@ -403,55 +488,11 @@ pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec
         ));
     }
 
-    let count = |kind: &str, n: usize| {
-        Node::with("ObjectType", vec![Prop::str(kind)]).child(single("Count", Prop::I32(n as i32)))
-    };
-    let total = 1 + models + geometries + material_ids.len();
-    let definitions = Node::new("Definitions")
-        .child(single("Version", Prop::I32(100)))
-        .child(single("Count", Prop::I32(total as i32)))
-        .child(count("GlobalSettings", 1))
-        .child(count("Model", models))
-        .child(count("Geometry", geometries))
-        .child(count("Material", material_ids.len()));
-
+    let definitions = definitions_node(models, geometries, material_ids.len());
     let creator = format!("Operandi {}", env!("CARGO_PKG_VERSION"));
-    let header = Node::new("FBXHeaderExtension")
-        .child(single("FBXHeaderVersion", Prop::I32(1003)))
-        .child(single("FBXVersion", Prop::I32(VERSION as i32)))
-        .child(single("EncryptionType", Prop::I32(0)))
-        .child(single("Creator", Prop::str(&creator)));
-    // Y up, Z front, X right (right-handed), metres as 100 cm.
-    let settings = Node::new("GlobalSettings")
-        .child(single("Version", Prop::I32(1000)))
-        .child(
-            Node::new("Properties70")
-                .child(p_int("UpAxis", 1))
-                .child(p_int("UpAxisSign", 1))
-                .child(p_int("FrontAxis", 2))
-                .child(p_int("FrontAxisSign", 1))
-                .child(p_int("CoordAxis", 0))
-                .child(p_int("CoordAxisSign", 1))
-                .child(p_int("OriginalUpAxis", 1))
-                .child(p_int("OriginalUpAxisSign", 1))
-                .child(p_double("UnitScaleFactor", 100.0))
-                .child(p_double("OriginalUnitScaleFactor", 100.0)),
-        );
-    let document_id = id();
-    let documents = Node::new("Documents")
-        .child(single("Count", Prop::I32(1)))
-        .child(
-            Node::with(
-                "Document",
-                vec![
-                    Prop::I64(document_id),
-                    Prop::str("Scene"),
-                    Prop::str("Scene"),
-                ],
-            )
-            .child(Node::new("Properties70"))
-            .child(single("RootNode", Prop::I64(0))),
-        );
+    let header = header_node(&creator);
+    let settings = settings_node();
+    let documents = documents_node(id());
     let root = [
         header,
         single("FileId", Prop::Raw(FILE_ID.to_vec())),
@@ -465,19 +506,5 @@ pub(super) fn write(meshes: &[WorldMesh], notes: &mut Vec<String>) -> Result<Vec
         connections,
     ];
 
-    let mut out = HEAD_MAGIC.to_vec();
-    out.extend(VERSION.to_le_bytes());
-    write_list(&root, &mut out)?;
-    out.extend(SENTINEL);
-    out.extend(FOOT_ID);
-    out.extend([0u8; 4]);
-    let pad = match (16 - out.len() % 16) % 16 {
-        0 => 16,
-        n => n,
-    };
-    out.extend(std::iter::repeat_n(0u8, pad));
-    out.extend(VERSION.to_le_bytes());
-    out.extend([0u8; 120]);
-    out.extend(FOOT_MAGIC);
-    Ok(out)
+    file_bytes(&root)
 }

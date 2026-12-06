@@ -39,6 +39,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   material already has, or `Default`, is refused. Renaming any other layer,
   or a group you named differently from its material, changes only the
   label in the tree.
+- **Select a light**: open **Lights** and click it. This selects the light
+  itself, as clicking it in the Items list does, and its settings show in
+  **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)
+  adds or removes one.
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).

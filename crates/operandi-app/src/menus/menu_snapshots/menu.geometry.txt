@@ -28,7 +28,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -60,7 +60,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -99,7 +99,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -131,7 +131,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -170,7 +170,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -202,7 +202,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -241,7 +241,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -273,7 +273,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -312,7 +312,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -344,7 +344,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -383,7 +383,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -415,7 +415,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---
@@ -454,7 +454,7 @@ New MeshBlend (greyed: Finish the open dialog, menu or drag first)
   UV Unwrap... (greyed: Finish the open dialog, menu or drag first)
   Pack UVs... (greyed: Finish the open dialog, menu or drag first)
 > Duplicate
-  Radial Sweep (greyed: Finish the open dialog, menu or drag first)
+  Radial Sweep	Shift+L (greyed: Finish the open dialog, menu or drag first)
   Bridge (greyed: Finish the open dialog, menu or drag first)
   Curve Extrude (greyed: Finish the open dialog, menu or drag first)
   Bezier Extrude (greyed: Finish the open dialog, menu or drag first)
@@ -486,7 +486,7 @@ New MeshBlend (greyed: Finish the open dialog, menu or drag first)
   Instance Radial Array (greyed: Finish the open dialog, menu or drag first)
   Transform Radial Array (greyed: Finish the open dialog, menu or drag first)
   ---
-  Mirror (greyed: Finish the open dialog, menu or drag first)
+  Mirror	Shift+V (greyed: Finish the open dialog, menu or drag first)
   Instance Mirror (greyed: Finish the open dialog, menu or drag first)
   Symmetrize (greyed: Finish the open dialog, menu or drag first)
   ---
@@ -525,7 +525,7 @@ New MeshBlend
   UV Unwrap...
   Pack UVs...
 > Duplicate
-  Radial Sweep
+  Radial Sweep	Shift+L
   Bridge
   Curve Extrude
   Bezier Extrude
@@ -557,7 +557,7 @@ New MeshBlend
   Instance Radial Array
   Transform Radial Array
   ---
-  Mirror
+  Mirror	Shift+V
   Instance Mirror
   Symmetrize
   ---

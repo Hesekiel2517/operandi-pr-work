@@ -322,7 +322,7 @@ NOTES="$OUT/notes.md"
     say
     say "**Windows** (64-bit): unzip anywhere and run \`Operandi.exe\`. It isn't signed, so Windows may warn first (More info > Run anyway)."
     say
-    say "**Linux** (x86_64): make it runnable (\`chmod +x Operandi-Test-Linux-x86_64.AppImage\`) and open it. Rendering is CPU only."
+    say "**Linux** (x86_64): make it runnable (\`chmod +x Operandi-Test-Linux-x86_64.AppImage\`) and open it. Rendering uses an NVIDIA or AMD GPU when there is one (AMD also needs the HIP runtime from ROCm), otherwise the CPU."
     say
     say "Found a bug? Use Help > Report Bug or Idea… in the app."
     say

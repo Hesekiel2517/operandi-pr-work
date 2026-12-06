@@ -983,3 +983,38 @@ fn selection_gesture_edits_target_only_the_first_matching_layer() {
     });
     assert_eq!(FalloffFields::params(&app), Some(expected));
 }
+
+/// GitHub #214: Radial and Cylinder layers have a Solid Core row, as a
+/// percentage of the radius; other kinds don't.
+#[test]
+fn radial_and_cylinder_layers_have_a_solid_core_row() {
+    let app = box_app();
+    for layer in [
+        Falloff::Radial(RadialFalloff::default()),
+        Falloff::Cylinder(CylinderFalloff::default()),
+    ] {
+        let mut p = FalloffP {
+            layers: vec![(layer, MixMode::Multiply)],
+        };
+        let fields = FalloffFields::form(&app, &p);
+        assert_eq!(field(&fields, "falloff0_solidCore").row.label, "Solid Core");
+        assert_eq!(number(&fields, &mut p, "falloff0_solidCore", 50.), Ok(50.));
+        let core = match p.layers[0].0 {
+            Falloff::Radial(r) => r.solid_core,
+            Falloff::Cylinder(c) => c.solid_core,
+            _ => unreachable!(),
+        };
+        assert_eq!(core, 0.5);
+        assert!(number(&fields, &mut p, "falloff0_solidCore", 150.).is_err());
+    }
+    let p = FalloffP {
+        layers: vec![(LinearFalloff::default().into(), MixMode::Multiply)],
+    };
+    let fields = FalloffFields::form(&app, &p);
+    assert!(
+        fields
+            .fields()
+            .iter()
+            .all(|f| f.row.key != "falloff0_solidCore")
+    );
+}

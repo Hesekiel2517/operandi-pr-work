@@ -167,7 +167,7 @@ by name:
 | UV maps | `Mesh::uv_maps`: per polygon, per corner, `Option<DVec2>` (unmapped corners are `None`). `point_uvs` holds point-based UVs. `current_uv_map` names the active one. |
 | Weight maps | `point_weights` (point → value) and `corner_weights` (per corner). |
 | Colour maps | `point_colors` and `corner_colors` (RGBA). |
-| Normal maps | `corner_normals`, in `normal_map_order`. |
+| Normal maps | `corner_normals`, in `normal_map_order`: a `NormalRow` per polygon, kept at single precision (`geometry/normal_rows.rs`). |
 | Morphs | `relative_morphs`: point → offset from the base position. |
 | Other typed maps | `typed_maps`: a kind name, a dimension and values per point or per corner. |
 | Selection sets | `vertex_sets`, `edge_sets`, `polygon_sets` (name → set of indices or point pairs) and `set_groups`. |

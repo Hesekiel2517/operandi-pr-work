@@ -75,55 +75,67 @@ pub struct SideMates {
     mates: Vec<(u32, u32)>,
 }
 impl SideMates {
+    /// Each side is worked out on its own, so a big mesh does them on every
+    /// core (a scan's first picture waited seconds on this).
     pub fn new(mesh: &Mesh) -> Self {
         let around = mesh.point_faces();
+        let around: &PointFaces = &around;
         let mut starts = Vec::with_capacity(mesh.faces.len() + 1);
-        let mut mates = Vec::new();
+        let mut corners = 0u32;
+        for face in &mesh.faces {
+            starts.push(corners);
+            corners += face.vertices.len() as u32;
+        }
+        starts.push(corners);
         let none = (u32::MAX, u32::MAX);
-        for (f, face) in mesh.faces.iter().enumerate() {
-            starts.push(mates.len() as u32);
-            let v = &face.vertices;
-            let n = v.len();
-            let line = mesh.is_polyline(f);
-            for i in 0..n {
-                if line {
-                    mates.push(none);
+        let mates = mesh.fill_per_face(
+            none,
+            |f| mesh.faces[f].vertices.len(),
+            |f, out| {
+                if !mesh.is_polyline(f) {
+                    for (i, slot) in out.iter_mut().enumerate() {
+                        *slot = Self::mate(mesh, around, f, i).unwrap_or(none);
+                    }
+                }
+            },
+        );
+        Self { starts, mates }
+    }
+    /// The one other side running the opposite way along polygon `f`'s side
+    /// `i`, when no other side uses that edge.
+    fn mate(mesh: &Mesh, around: &PointFaces, f: usize, i: usize) -> Option<(u32, u32)> {
+        let v = &mesh.faces[f].vertices;
+        let n = v.len();
+        let (a, b) = (v[i], v[(i + 1) % n]);
+        // Every other side between a and b, either way round.
+        let mut found = None;
+        let mut others = 0;
+        let mut checked: Option<u32> = None;
+        for &g in around.of(a) {
+            // A polygon using `a` twice is listed twice.
+            if checked == Some(g) {
+                continue;
+            }
+            checked = Some(g);
+            if mesh.is_polyline(g as usize) {
+                continue;
+            }
+            let w = &mesh.faces[g as usize].vertices;
+            let m = w.len();
+            for j in 0..m {
+                if (g as usize, j) == (f, i) {
                     continue;
                 }
-                let (a, b) = (v[i], v[(i + 1) % n]);
-                // Every other side between a and b, either way round.
-                let mut found = none;
-                let mut others = 0;
-                let mut checked: Option<u32> = None;
-                for &g in around.of(a) {
-                    // A polygon using `a` twice is listed twice.
-                    if checked == Some(g) {
-                        continue;
-                    }
-                    checked = Some(g);
-                    if mesh.is_polyline(g as usize) {
-                        continue;
-                    }
-                    let w = &mesh.faces[g as usize].vertices;
-                    let m = w.len();
-                    for j in 0..m {
-                        if (g as usize, j) == (f, i) {
-                            continue;
-                        }
-                        let (c, d) = (w[j], w[(j + 1) % m]);
-                        if (c, d) == (b, a) {
-                            others += 1;
-                            found = (g, j as u32);
-                        } else if (c, d) == (a, b) {
-                            others += 2;
-                        }
-                    }
+                let (c, d) = (w[j], w[(j + 1) % m]);
+                if (c, d) == (b, a) {
+                    others += 1;
+                    found = Some((g, j as u32));
+                } else if (c, d) == (a, b) {
+                    others += 2;
                 }
-                mates.push(if others == 1 { found } else { none });
             }
         }
-        starts.push(mates.len() as u32);
-        Self { starts, mates }
+        if others == 1 { found } else { None }
     }
     /// The mate of polygon `f`'s side `i`.
     pub fn of(&self, f: usize, i: usize) -> Option<(usize, usize)> {

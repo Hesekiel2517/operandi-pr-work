@@ -399,6 +399,7 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64) -> Result<usize> 
     let mut ids = Ids(scene.next_id.max(next_item_id));
     let first = ids.0;
     for &id in &sources {
+        let start = ids.0;
         place_items(
             scene,
             id,
@@ -408,6 +409,15 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64) -> Result<usize> 
             true,
             &mut ids,
         )?;
+        // Right under the original in the list (the tester, 2026-11-27).
+        for made in (start..ids.0).rev() {
+            if scene
+                .item(made)
+                .is_some_and(|i| i.parent == scene.item(id).and_then(|s| s.parent))
+            {
+                scene.place_after(id, made);
+            }
+        }
     }
     scene.next_id = ids.0;
     let made: Vec<u64> = (first..ids.0).collect();

@@ -158,12 +158,12 @@ fn continue_needs_an_extension_first() {
 #[test]
 fn local_inset_and_shift_follow_each_source_polygon() {
     let mut e = editor(CenterMode::Automatic);
-    // Inset moves each new edge outward in the polygon's plane (mitred at
-    // the corners); Shift along its normal (this square faces down, −Y,
-    // as wound).
+    // Shift moves each new edge outward in the polygon's plane (mitred at
+    // the corners); Inset against its normal (this square faces down, −Y,
+    // as wound). Measured in spec falloff-more-tools FOM-10.
     preview(&mut e, |p| {
-        p.inset = 0.5;
-        p.shift = 0.25;
+        p.inset = 0.25;
+        p.shift = 0.5;
     });
     let n = mesh(&e).normal(0);
     let points = outer_points(&e);
@@ -173,7 +173,7 @@ fn local_inset_and_shift_follow_each_source_polygon() {
             (p.x.abs() - 1.5).abs() < 1e-9 && (p.z.abs() - 1.5).abs() < 1e-9,
             "{points:?}"
         );
-        assert!((p.y - n.y * 0.25).abs() < 1e-9, "{points:?}");
+        assert!((p.y + n.y * 0.25).abs() < 1e-9, "{points:?}");
     }
 }
 

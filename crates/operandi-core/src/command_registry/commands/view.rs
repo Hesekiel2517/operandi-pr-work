@@ -31,7 +31,9 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("viewport.fit", View, "Frames everything (selected:true frames the selection).")
         .args(&[opt("selected", BOOL, N, Some("false"))])
         .spelled("Frame All").ui(),
-    script("viewport.fitSelected", View, "Frames the selection.").spelled("Frame Selection").ui(),
+    // KD-03: "Items: Frame Selection" is its Items-mode key (F).
+    script("viewport.fitSelected", View, "Frames the selection.").spelled("Frame Selection")
+        .aliases(&["Items: Frame Selection"]).ui(),
     action("Zoom In", View, "Zooms in a step.")
         .operandi().ui(),
     action("Zoom Out", View, "Zooms out a step.")
@@ -63,6 +65,13 @@ pub(super) const COMMANDS: &[Entry] = &[
     // view aid with no undo step, as its other settings.
     script("operandi.workPlane.alignToSelection", View, "Fixes the work plane through the middle of the selection, in the major plane (XZ, YZ or XY) that faces it most; with nothing selected, back to the automatic plane.")
         .spelled("Align Work Plane to Selection")
+        .operandi()
+        .ui(),
+    // Setup toolset's Work Plane row (MISSING-TOOLS 2026-11-23): what Work
+    // Plane Settings > Reset / Automatic does, as a command. No name in the
+    // reference map; UI class like alignToSelection.
+    script("operandi.workPlane.reset", View, "Puts the work plane back to automatic: it follows the view again, through the origin.")
+        .spelled("Reset Work Plane")
         .operandi()
         .ui(),
     action("Viewport Properties", ViewportOptions, "Opens the view's Properties popover.")
@@ -212,6 +221,11 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Key Scale", Items, "Keys the selected items' scale (TK-22; Shift+R in the Animate layout).")
         .operandi().ui(),
     action("Key Transforms", Items, "Keys the selected items' position, rotation and scale (TK-22; Shift+Y in the Animate layout).")
+        .operandi().ui(),
+    // KD-03: Z and Shift+Z in Items mode.
+    action("Select Item Channels", Items, "Selects every keyable channel of the selected items (Z).")
+        .operandi().ui(),
+    action("Select Animated Items", Items, "Selects every item that has keys (Shift+Z).")
         .operandi().ui(),
     action("Toggle Palettes", View, "Hides every open palette, or shows them all again (`, LAY-53).")
         .operandi().ui(),
