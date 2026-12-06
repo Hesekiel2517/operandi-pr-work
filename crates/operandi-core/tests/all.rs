@@ -708,6 +708,8 @@ mod nits_batch_4;
 mod nits_batch_5;
 #[path = "no_keyholes.rs"]
 mod no_keyholes;
+#[path = "normal_bake_probe.rs"]
+mod normal_bake_probe;
 #[path = "numeric_session_guard.rs"]
 mod numeric_session_guard;
 #[path = "obj_normals.rs"]

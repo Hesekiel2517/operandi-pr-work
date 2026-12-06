@@ -4,10 +4,8 @@
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
 195 crates/operandi-app/src/anim/channel_links_ui.rs channel_links_ui
-301 crates/operandi-app/src/anim/timeline.rs marker_row
 186 crates/operandi-app/src/anim/timeline.rs ruler
 321 crates/operandi-app/src/anim/timeline.rs timeline_buttons
-286 crates/operandi-app/src/anim/timeline.rs track_rows
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
@@ -50,7 +48,6 @@
 179 crates/operandi-app/src/materials/shading_panel/properties.rs shader_properties
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 282 crates/operandi-app/src/nodes/graph_editor.rs graph_area
-463 crates/operandi-app/src/nodes/graph_editor.rs graph_input
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
 449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
 152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas

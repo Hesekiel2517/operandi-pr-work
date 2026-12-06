@@ -54,6 +54,33 @@ pub fn set_device_choice(choice: DeviceChoice) {
     CHOICE.store(choice.index(), Ordering::Relaxed);
 }
 
+/// What the render window shows as a Cycles picture's device: the device
+/// Cycles names, plus why it is the processor when the user's choice let it
+/// use a graphics card. Without the note a build with no graphics card
+/// support (or a card Cycles can't render on) quietly renders on the CPU
+/// and the user can't tell why their choice did nothing.
+pub fn device_label(
+    device: &str,
+    used_gpu: bool,
+    gpu_allowed: bool,
+    choice: DeviceChoice,
+) -> String {
+    let wanted_gpu = choice.ffi_code(gpu_allowed) != OC_DEVICE_CPU;
+    if used_gpu || !wanted_gpu {
+        return device.to_string();
+    }
+    let note = match choice {
+        DeviceChoice::Gpu => NO_CARD_NOTE,
+        _ => NO_SEPARATE_CARD_NOTE,
+    };
+    format!("{device} ({note})")
+}
+
+/// The fallback notes (`device_label`). Automatic skips cards built into
+/// the processor, so it says "separate".
+const NO_CARD_NOTE: &str = "no graphics card Cycles can render on";
+const NO_SEPARATE_CARD_NOTE: &str = "no separate graphics card Cycles can render on";
+
 /// The choice renders use now.
 pub fn device_choice() -> DeviceChoice {
     let i = CHOICE.load(Ordering::Relaxed) as usize;
@@ -76,6 +103,25 @@ mod tests {
                 "gpu: false always means the CPU"
             );
         }
+    }
+
+    #[test]
+    fn cpu_fallback_says_why() {
+        let cpu = "AMD Ryzen 9 7950X";
+        assert_eq!(
+            device_label(cpu, false, true, DeviceChoice::Gpu),
+            format!("{cpu} ({NO_CARD_NOTE})")
+        );
+        assert_eq!(
+            device_label(cpu, false, true, DeviceChoice::Auto),
+            format!("{cpu} ({NO_SEPARATE_CARD_NOTE})")
+        );
+        // The CPU was what was asked for: nothing to explain.
+        assert_eq!(device_label(cpu, false, true, DeviceChoice::Cpu), cpu);
+        assert_eq!(device_label(cpu, false, false, DeviceChoice::Gpu), cpu);
+        // A graphics card rendered it.
+        let card = "NVIDIA GeForce RTX 5070 (OptiX)";
+        assert_eq!(device_label(card, true, true, DeviceChoice::Gpu), card);
     }
 
     #[test]
