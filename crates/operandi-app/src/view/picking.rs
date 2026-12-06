@@ -303,7 +303,7 @@ pub(crate) struct SurfaceCache {
     // Interior mutability so click handlers (which borrow the app
     // immutably) share it instead of building a fresh surface per click.
     // The last `KEPT` surfaces, the latest first.
-    entry: std::cell::RefCell<Vec<(Vec<operandi_core::Item>, std::sync::Arc<Surface>)>>,
+    entry: std::cell::RefCell<Vec<(Picked, std::sync::Arc<Surface>)>>,
     /// Each item's last parts by item id, the latest first: up to `KEPT`,
     /// the item as each kept scene shows it.
     parts: std::cell::RefCell<std::collections::HashMap<u64, Vec<KeptPart>>>,
@@ -312,7 +312,7 @@ pub(crate) struct SurfaceCache {
     /// Kept while one of the last `KEPT` surfaces used them.
     shared: std::cell::RefCell<std::collections::HashMap<usize, Vec<SharedPart>>>,
     /// The items the rollover last saw (`settled`).
-    rollover_seen: std::cell::RefCell<Option<Vec<operandi_core::Item>>>,
+    rollover_seen: std::cell::RefCell<Option<Picked>>,
     /// Surfaces built so far (speed guards, Window > Frame Time).
     builds: std::cell::Cell<u64>,
     /// Item parts built so far (each surface build reuses the others).
@@ -338,13 +338,13 @@ impl SurfaceCache {
     pub fn settled(&self, scene: &Scene) -> bool {
         let current = self
             .entry
-            .borrow()
-            .iter()
-            .any(|(items, _)| same_picked(items, scene));
+            .borrow_mut()
+            .iter_mut()
+            .any(|(picked, _)| picked.matches(scene));
         let mut seen = self.rollover_seen.borrow_mut();
-        let still = seen.as_ref().is_some_and(|items| same_picked(items, scene));
+        let still = seen.as_mut().is_some_and(|picked| picked.matches(scene));
         if !still {
-            *seen = Some(picked_items(scene));
+            *seen = Some(Picked::of(scene));
         }
         current || still
     }
@@ -365,8 +365,8 @@ impl SurfaceCache {
         {
             let mut entry = self.entry.borrow_mut();
             if let Some(k) = entry
-                .iter()
-                .position(|(items, _)| same_picked(items, scene))
+                .iter_mut()
+                .position(|(picked, _)| picked.matches(scene))
             {
                 let hit = entry.remove(k);
                 let surface = hit.1.clone();
@@ -416,7 +416,7 @@ impl SurfaceCache {
             !of_mesh.is_empty()
         });
         let mut entry = self.entry.borrow_mut();
-        entry.insert(0, (picked_items(scene), surface.clone()));
+        entry.insert(0, (Picked::of(scene), surface.clone()));
         entry.truncate(KEPT);
         surface
     }
@@ -504,6 +504,40 @@ fn picked_items(scene: &Scene) -> Vec<operandi_core::Item> {
         .filter(|(_, k)| *k)
         .map(|(i, _)| i.clone())
         .collect()
+}
+/// The items a picking surface was built from (`picked_items`), with the
+/// item list's stamp then (stamped_items.rs).
+struct Picked {
+    stamp: u64,
+    items: Vec<operandi_core::Item>,
+}
+impl Picked {
+    fn of(scene: &Scene) -> Self {
+        Self {
+            stamp: scene.items.stamp(),
+            items: picked_items(scene),
+        }
+    }
+    /// Whether `scene` still shows these items. The same stamp answers
+    /// at once (huge-scene B4: with 100,000 items, rebuilding the id map
+    /// and comparing every item took milliseconds on each pointer move).
+    /// Another stamp only says the items were reachable for a change:
+    /// they are compared, and a match keeps the new stamp.
+    fn matches(&mut self, scene: &Scene) -> bool {
+        if self.stamp == scene.items.stamp() {
+            // Until workstream D's counters are trusted everywhere.
+            debug_assert!(
+                same_picked(&self.items, scene),
+                "same item stamp, different items"
+            );
+            return true;
+        }
+        let same = same_picked(&self.items, scene);
+        if same {
+            self.stamp = scene.items.stamp();
+        }
+        same
+    }
 }
 /// Whether `stored` (from `picked_items`) still matches `scene`, without
 /// copying its items.
@@ -1541,6 +1575,79 @@ mod tests {
         assert_eq!(part.corners, corners);
         assert_eq!(part.points, item.mesh.vertices);
         assert!(part.lines.is_empty() && lines.is_empty());
+    }
+
+    /// Timing probe for huge-scene B4: with 100,000 one-triangle items,
+    /// how long the picking cache takes to see that nothing changed
+    /// (`get` and the rollover's `settled`, after the first build). Run
+    /// with `cargo test --release -p operandi-app -- pick_cache_hit_time --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing probe"]
+    fn pick_cache_hit_time() {
+        let items = 100_000;
+        let mut scene = Scene::default();
+        for k in 0..items {
+            scene.new_mesh_named(Some(format!("Part {k}"))).unwrap();
+            let item = scene.items.last_mut().unwrap();
+            item.mesh = Mesh {
+                vertices: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+                faces: vec![Face {
+                    vertices: vec![0, 1, 2],
+                    uv: None,
+                    material: "Default".into(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                }]
+                .into(),
+                ..Default::default()
+            }
+            .into();
+            item.transform.translation.x = k as f64;
+        }
+        let cache = SurfaceCache::default();
+        let smooth = Default::default();
+        let start = std::time::Instant::now();
+        let first = cache.get(&scene, &smooth);
+        let _ = cache.settled(&scene);
+        println!("B4 {items} items: first build {:.2?}", start.elapsed());
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            let again = cache.get(&scene, &smooth);
+            let get = start.elapsed();
+            let start = std::time::Instant::now();
+            assert!(cache.settled(&scene));
+            let settled = start.elapsed();
+            assert!(std::sync::Arc::ptr_eq(&first, &again));
+            println!("B4 {items} items, nothing changed: get {get:.2?}, settled {settled:.2?}");
+        }
+    }
+
+    /// The picking cache's quick answer (huge-scene B4) needs frames that
+    /// change nothing to leave the item list's stamp alone: a frame that
+    /// borrowed the items mutably for nothing would send every pointer
+    /// move back to comparing every item.
+    #[test]
+    fn idle_frames_keep_the_item_stamp() {
+        let mut a = crate::tests::box_app();
+        let ctx = crate::egui::Context::default();
+        crate::theme::install(&ctx);
+        let size = vec2(1440., 900.);
+        for _ in 0..3 {
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
+        }
+        let stamp = a.editor.scene.items.stamp();
+        let over = pos2(720., 450.);
+        for _ in 0..3 {
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(
+                &mut a,
+                &ctx,
+                size,
+                vec![crate::egui::Event::PointerMoved(over)],
+            );
+        }
+        assert_eq!(a.editor.scene.items.stamp(), stamp);
     }
 
     #[test]

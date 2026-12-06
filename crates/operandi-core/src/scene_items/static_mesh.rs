@@ -102,9 +102,16 @@ impl Scene {
     /// comment); says how many it packed. Cheap when there are none: one
     /// look per item.
     pub fn pack_static(&mut self) -> usize {
+        // Looked for without borrowing the items mutably: that would give
+        // the item list a new stamp every frame, and the picking cache
+        // would compare every item again on each pointer move
+        // (stamped_items.rs, huge-scene B4).
+        let open: Vec<usize> = (0..self.items.len())
+            .filter(|&k| self.items[k].common.static_mesh && !self.items[k].mesh.is_packed())
+            .collect();
         let mut packed = 0;
-        for item in &mut self.items {
-            if item.common.static_mesh && !item.mesh.is_packed() && item.mesh.pack() {
+        for k in open {
+            if self.items[k].mesh.pack() {
                 packed += 1;
             }
         }

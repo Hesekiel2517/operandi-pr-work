@@ -1,0 +1,204 @@
+//! A scene's item list with a content stamp (huge-scene B4, the first
+//! change counter; workstream D builds on it).
+//!
+//! Caches that depend on the items (the picking surface first) used to
+//! find out whether anything changed by comparing every item with a copy
+//! they kept, and copying them all again after a change: with 100,000
+//! items that was milliseconds on every pointer move. The stamp answers
+//! "maybe changed?" at once, the way `MeshSlot`'s stamp does for a mesh:
+//!
+//! - Equal stamps mean equal items. A copy keeps its stamp; any mutable
+//!   access (`DerefMut`, `iter_mut`, `push`, indexing to change a field)
+//!   takes a fresh one, whether or not it then changes anything.
+//! - Different stamps say nothing: compare the items as before. A cache
+//!   that finds them equal can remember the new stamp.
+//!
+//! `Item` holds no interior mutability (no cells or locks; a mesh slot's
+//! lazily opened copy has the same contents), so nothing changes the items
+//! without going through `&mut`.
+use crate::Item;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Stamps count up from 1, shared by every list, so two lists never get
+/// the same stamp by chance.
+static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
+
+fn next_stamp() -> u64 {
+    NEXT_STAMP.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The scene's items (`Scene::items`). Reads and edits go through the
+/// `Vec<Item>` it derefs to; saved files see the plain list.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StampedItems {
+    items: Vec<Item>,
+    #[serde(skip, default = "next_stamp")]
+    stamp: u64,
+}
+
+impl StampedItems {
+    /// The content stamp: equal stamps mean equal items (module comment).
+    pub fn stamp(&self) -> u64 {
+        self.stamp
+    }
+
+    /// `Vec::insert`. Its own method, not through `DerefMut`, so a call
+    /// whose arguments read the list (`items.insert(items.len(), item)`)
+    /// still compiles, as it did on a plain `Vec`.
+    pub fn insert(&mut self, index: usize, item: Item) {
+        (**self).insert(index, item);
+    }
+
+    /// `Vec::remove`, its own method for the same reason as `insert`.
+    pub fn remove(&mut self, index: usize) -> Item {
+        (**self).remove(index)
+    }
+
+    /// The plain list, giving up the stamp.
+    pub fn into_vec(self) -> Vec<Item> {
+        self.items
+    }
+}
+
+impl Default for StampedItems {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
+
+impl Clone for StampedItems {
+    fn clone(&self) -> Self {
+        Self {
+            items: self.items.clone(),
+            stamp: self.stamp,
+        }
+    }
+}
+
+impl std::fmt::Debug for StampedItems {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.items.fmt(f)
+    }
+}
+
+/// Equal stamps answer at once; otherwise the items are compared.
+impl PartialEq for StampedItems {
+    fn eq(&self, other: &Self) -> bool {
+        self.stamp == other.stamp || self.items == other.items
+    }
+}
+
+impl From<Vec<Item>> for StampedItems {
+    fn from(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            stamp: next_stamp(),
+        }
+    }
+}
+
+impl From<StampedItems> for Vec<Item> {
+    fn from(list: StampedItems) -> Self {
+        list.items
+    }
+}
+
+impl FromIterator<Item> for StampedItems {
+    fn from_iter<I: IntoIterator<Item = Item>>(iter: I) -> Self {
+        Vec::from_iter(iter).into()
+    }
+}
+
+impl std::ops::Deref for StampedItems {
+    type Target = Vec<Item>;
+    fn deref(&self) -> &Vec<Item> {
+        &self.items
+    }
+}
+
+/// Any mutable access may change the items: a fresh stamp.
+impl std::ops::DerefMut for StampedItems {
+    fn deref_mut(&mut self) -> &mut Vec<Item> {
+        self.stamp = next_stamp();
+        &mut self.items
+    }
+}
+
+impl IntoIterator for StampedItems {
+    type Item = Item;
+    type IntoIter = std::vec::IntoIter<Item>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a StampedItems {
+    type Item = &'a Item;
+    type IntoIter = std::slice::Iter<'a, Item>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut StampedItems {
+    type Item = &'a mut Item;
+    type IntoIter = std::slice::IterMut<'a, Item>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl Extend<Item> for StampedItems {
+    fn extend<I: IntoIterator<Item = Item>>(&mut self, iter: I) {
+        (**self).extend(iter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Scene;
+
+    #[test]
+    fn copies_keep_the_stamp_and_edits_change_it() {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        let copy = scene.clone();
+        assert_eq!(copy.items.stamp(), scene.items.stamp());
+        // A read keeps it.
+        let _ = scene.items.iter().count();
+        assert_eq!(copy.items.stamp(), scene.items.stamp());
+        // An edit, even one that ends up changing nothing, takes a new one.
+        scene.items[0].name = "Box".into();
+        assert_ne!(copy.items.stamp(), scene.items.stamp());
+        let before = scene.items.stamp();
+        for item in &mut scene.items {
+            item.visible = true;
+        }
+        assert_ne!(scene.items.stamp(), before);
+    }
+
+    #[test]
+    fn equality_is_by_contents_when_stamps_differ() {
+        let mut a = Scene::default();
+        a.new_mesh().unwrap();
+        let mut b = a.clone();
+        b.items[0].visible = true; // already true: new stamp, same items
+        assert_ne!(a.items.stamp(), b.items.stamp());
+        assert_eq!(a.items, b.items);
+        b.items[0].name = "Other".into();
+        assert_ne!(a.items, b.items);
+    }
+
+    #[test]
+    fn saved_as_a_plain_list() {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        let list = serde_json::to_value(&scene.items).unwrap();
+        assert_eq!(list, serde_json::to_value(&*scene.items).unwrap());
+        let back: StampedItems = serde_json::from_value(list).unwrap();
+        assert_eq!(back, scene.items);
+    }
+}

@@ -30,12 +30,12 @@ fn par_t13_scene_keyboard_owns_object_not_components_and_history_roundtrip() {
         assert!(ctx.memory(|m| m.has_focus(Id::new("scene-list-focus"))));
         let before = a.editor.scene.clone();
         draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Backspace)]);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         assert_eq!(a.editor.scene.selection.mode, mode);
         a.run(Command::Undo);
         assert_eq!(a.editor.scene, before);
         a.run(Command::Redo);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         a.run(Command::Undo);
         let p = std::env::temp_dir().join(format!("operandi-par-delete-{mode:?}.opscene"));
         assert!(a.save(p.clone()));
