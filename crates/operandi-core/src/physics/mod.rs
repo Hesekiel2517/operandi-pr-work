@@ -9,6 +9,8 @@ pub mod physics_adapter;
 #[cfg(feature = "physics")]
 pub mod physics_bake;
 pub mod physics_commands;
+pub mod physics_constraint_commands;
+pub mod physics_constraints;
 pub mod physics_items;
 #[cfg(feature = "physics")]
 pub mod physics_runtime;

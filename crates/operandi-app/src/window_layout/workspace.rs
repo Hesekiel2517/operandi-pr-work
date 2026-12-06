@@ -551,6 +551,9 @@ impl Operandi {
             Some(i) if i.is_group_locator() => vec![GROUP_LOCATOR_TAB],
             Some(i) if i.is_plain_locator() => vec![crate::render::locator_shape_ui::LOCATOR_TAB],
             Some(i) if i.is_dynamics_solver() => vec![crate::physics_ui::SOLVER_TAB],
+            Some(i) if i.is_physics_constraint() => {
+                vec![crate::physics_constraint_ui::CONSTRAINT_TAB]
+            }
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
@@ -1087,6 +1090,10 @@ impl Operandi {
         }
         if tab == crate::physics_ui::SOLVER_TAB {
             self.dynamics_solver_tab(ui);
+            return;
+        }
+        if tab == crate::physics_constraint_ui::CONSTRAINT_TAB {
+            self.physics_constraint_tab(ui);
             return;
         }
         let Some(item) = self.editor.scene.active().cloned() else {

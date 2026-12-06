@@ -34,3 +34,18 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     both solvers simulate; the timeline shows two bars on top of each other.
 11. Solver Method AVBD: the cache turns amber; Simulate drops the cubes as
     with Rapier, a stack of eight cubes stands, and undo puts Rapier back.
+12. Constraints (stage 2). Two dynamic cubes side by side at 3 m and a
+    collider ceiling just above them. Select the left cube, then the right
+    one, Animate > Dynamics > Add Hinge Constraint: a Constraint item sits
+    between them with an axis cross, a long red X axis and dotted lines to
+    both cubes; the Dynamics Constraint tab shows Body A Left, Body B Right.
+    Ctrl+Z removes it.
+13. Select one cube, Add Ball Constraint, move the constraint 1 m to the
+    side: Simulate, the cube swings about it and the constraint rides with
+    it. Switch the solver Method to AVBD: it swings the same way.
+14. Select both cubes and the ceiling, Glue Touching Bodies: three Glue
+    items; Simulate: the cubes hang. Turn Break Force on at 5 N on one
+    glue: it breaks, the tab says "Broken at this frame", the cube falls.
+15. A hinge with Motor on (90 °/s, 1000 N·m) to the world: the cube turns
+    about the item's X axis; Limits on at -45° / 45°: it stops there.
+    Save, reopen: the constraint and its settings come back.

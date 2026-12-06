@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue ; template: concept ; since: 0.1.0 -->
 # Rigid-body physics
 
 Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics Solver** works out how they move frame by frame, and the timeline plays the result back like any other animation.
@@ -59,6 +59,37 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 | **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. |
 
 With several solvers, each frame is worked out solver by solver in the order they are in the Items list.
+
+## Join bodies with constraints
+
+A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
+
+1. Select one body to hold it to the world, or two bodies to join them. The first one you select is **Body A**, the one that moves against the other.
+2. Choose **Animate > Dynamics > Add Hinge Constraint** (or Fixed, Ball, Slider or Spring).
+3. A **Constraint** item appears between the bodies, drawn as a small axis cross with dotted lines to them. Move and rotate it to where the joint should be: a hinge turns about the item's **X axis** (drawn long) and a slider slides along it.
+
+To glue a pile of bodies, select them and choose **Glue Touching Bodies**: every two that touch get a fixed constraint, named Glue. Pairs glued already are skipped.
+
+| Type | What it holds |
+|---|---|
+| **Fixed (Glue)** | The two bodies move as one. |
+| **Ball** | One point; the bodies turn freely about it. |
+| **Hinge** | Turns about the item's X axis only. |
+| **Slider** | Slides along the item's X axis only, without turning. |
+| **Spring** | Pulls the item's point (on Body A) towards **Spring End** (on Body B) like a spring; nothing else is held. |
+
+The constraint's tab in **Properties** has its settings:
+
+| Row | What it does |
+|---|---|
+| **Body A**, **Body B** | The joined bodies; Body B **World** holds Body A in place. |
+| **Collide Connected** | Whether the two joined bodies still bump into each other. Off by default. |
+| **Limits**, **Lower**, **Upper** | How far a hinge turns (degrees) or a slider travels (metres) from where it starts. |
+| **Motor**, **Motor Speed**, **Motor Strength** | Drives a hinge or slider at a speed, pushing with at most this much torque or force. A weak motor can't lift a heavy load. |
+| **Spring End**, **Rest Length**, **Stiffness**, **Damping** | A spring's far end, the length it rests at (the start distance unless you set one), how hard it pulls and how quickly it settles. |
+| **Break Force**, **Break Torque** | Switch one on and the constraint breaks for good when it is pulled or twisted harder than this. The tab says when it is broken at the current frame. |
+
+A constraint rides along with Body A while the simulation plays. Like bodies, its own position is where it starts. Both solver methods run every constraint type.
 
 ## Keep the result
 

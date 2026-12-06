@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use glam::{DMat4, DQuat, DVec3};
 use operandi_physics as op;
 
+use crate::physics_constraints::{ConstraintType, PhysicsConstraint};
 use crate::physics_items::{
     BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, solver_range,
 };
@@ -31,8 +32,12 @@ pub type BodyScales = BTreeMap<u64, DVec3>;
 pub struct SolverSetup {
     pub setup: op::SimSetup,
     pub scales: BodyScales,
-    /// Bodies left out, with the reason (shown on the solver's panel).
+    /// Bodies and constraints left out, with the reason (shown on the
+    /// solver's panel).
     pub problems: Vec<String>,
+    /// Constraint items that ride on their body A: (item, body A, the
+    /// item's world matrix in body A's unscaled start frame).
+    pub followers: Vec<(u64, u64, DMat4)>,
 }
 
 /// The setup of Dynamics Solver `solver_id`; `None` when it is off or not
@@ -66,6 +71,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         },
         scales: BodyScales::new(),
         problems: Vec::new(),
+        followers: Vec::new(),
     };
     let mut kinematic = Vec::new();
     for item in &start.items {
@@ -81,8 +87,93 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             Err(e) => out.problems.push(format!("{}: {e}", item.name)),
         }
     }
+    for item in &start.items {
+        let Some(c) = item.physics_constraint() else {
+            continue;
+        };
+        if let Err(e) = add_constraint(&start, item, c, &mut out) {
+            out.problems.push(format!("{}: {e}", item.name));
+        }
+    }
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
     Ok(Some(out))
+}
+
+/// Adds the constraint on `item` when its body A belongs to this setup.
+/// A constraint whose bodies are elsewhere is left to their solver.
+fn add_constraint(
+    scene: &Scene,
+    item: &Item,
+    c: &PhysicsConstraint,
+    out: &mut SolverSetup,
+) -> Result<()> {
+    let in_setup = |id: u64| out.scales.contains_key(&id);
+    let Some(a) = c.body_a else {
+        return Err("pick its Body A".into());
+    };
+    if !in_setup(a) {
+        // Not a body of this solver (or left out with its own problem).
+        return Ok(());
+    }
+    if c.body_b == Some(a) {
+        return Err("Body A and Body B are the same item".into());
+    }
+    if let Some(b) = c.body_b
+        && !in_setup(b)
+    {
+        return Err("its Body B isn't a body of this solver".into());
+    }
+    if c.kind.has_free_axis() && c.limited && c.lower > c.upper {
+        return Err("its lower limit is above its upper limit".into());
+    }
+    let world = scene.world_matrix(item.id)?;
+    let (_, rotation, position) = world.to_scale_rotation_translation();
+    let rotation = if rotation.is_finite() && rotation.length() > 0.5 {
+        rotation.normalize()
+    } else {
+        DQuat::IDENTITY
+    };
+    let limits = |c: &PhysicsConstraint| c.limited.then_some([c.lower as f32, c.upper as f32]);
+    let motor = |c: &PhysicsConstraint| {
+        c.motor.then_some(op::Motor {
+            velocity: c.motor_speed as f32,
+            max_force: c.motor_force as f32,
+        })
+    };
+    let kind = match c.kind {
+        ConstraintType::Fixed => op::ConstraintKind::Fixed,
+        ConstraintType::Ball => op::ConstraintKind::Ball,
+        ConstraintType::Hinge => op::ConstraintKind::Hinge {
+            limits: limits(c),
+            motor: motor(c),
+        },
+        ConstraintType::Slider => op::ConstraintKind::Slider {
+            limits: limits(c),
+            motor: motor(c),
+        },
+        ConstraintType::Spring => op::ConstraintKind::Spring {
+            anchor_b: c.spring_end.as_vec3().to_array(),
+            rest_length: c
+                .rest_length
+                .unwrap_or_else(|| position.distance(c.spring_end)) as f32,
+            stiffness: c.stiffness as f32,
+            damping: c.damping as f32,
+        },
+    };
+    out.setup.constraints.push(op::ConstraintDesc {
+        id: op::ConstraintId(item.id),
+        body_a: op::BodyId(a),
+        body_b: c.body_b.map(op::BodyId),
+        frame: pose(position, rotation),
+        kind,
+        break_force: c.break_force.map(|v| v as f32),
+        break_torque: c.break_torque.map(|v| v as f32),
+        collide_connected: c.collide,
+    });
+    let (_, a_rotation, a_position) = world_parts(scene, a)?;
+    let a_start = DMat4::from_rotation_translation(a_rotation, a_position);
+    out.followers.push((item.id, a, a_start.inverse() * world));
+    Ok(())
 }
 
 fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverSettings> {

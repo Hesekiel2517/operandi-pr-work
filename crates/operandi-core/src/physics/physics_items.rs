@@ -476,6 +476,8 @@ pub enum PhysicsData {
     Body(PhysicsBody),
     /// A Dynamics Solver's settings (a `DynamicsSolver` locator).
     Solver(DynamicsSolver),
+    /// The joint settings of a Dynamics Constraint locator.
+    Constraint(crate::physics_constraints::PhysicsConstraint),
 }
 
 impl Item {

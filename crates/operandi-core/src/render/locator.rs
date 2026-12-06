@@ -35,6 +35,11 @@ pub enum LocatorKind {
     /// simulation of the bodies that belong to it; its settings are in
     /// `ItemCommon::dynamics_solver`. Not drawn. Native version 96.
     DynamicsSolver,
+    /// A Dynamics Constraint (physics_constraints.rs): a joint between two
+    /// bodies, or a body and the world, whose frame is the item's place
+    /// and turn; its settings are in `PhysicsData::Constraint`.
+    /// Drawn as an axis cross with lines to its bodies. Native version 97.
+    DynamicsConstraint,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).

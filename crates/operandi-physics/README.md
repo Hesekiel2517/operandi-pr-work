@@ -29,13 +29,14 @@ Setup, sent by core (`src/setup.rs`):
 | `BodyDesc` | id, kind (dynamic / kinematic / static), mass or density, start pose and velocity, may sleep |
 | `ColliderDesc` | shape (box, sphere, capsule; from stage 1 convex hull, triangle mesh for unmoved bodies, convex decomposition), offset from its body, friction, restitution, margin, collision group |
 | `KinematicTrack` | a kinematic body's pose per frame, evaluated by core; physics fills the substeps |
+| `ConstraintDesc` | stage 2: a joint between body A and body B (or the world) with one frame in world space at the start frame; fixed (glue), ball, hinge and slider about or along the frame's X axis with limits and a velocity motor, spring; break force and torque; collide connected (`src/constraint.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
 | `Progress` | frames done and left, running, finished or cancelled (cancelled keeps the finished frames) |
@@ -97,8 +98,16 @@ internal. `SolverSettings::method` picks the solver:
   light one stay put. Contacts come from Parry, fresh every substep, keyed
   by feature so forces carry over; stiffness scales with the lighter body's
   mass. Same sleep rule as Rapier. Bounce comes from a velocity pass after
-  each substep (`avbd_restitution.rs`). Not yet: joints (stage 2 is
-  written against the `Solver` trait).
+  each substep (`avbd_restitution.rs`). Joints (stage 2,
+  `avbd_joints.rs`) are rows of their own with the same ramped stiffness,
+  limits and motors as one-sided rows, breaking when a row's force passes
+  its limit.
+
+Constraints on Rapier are impulse joints (`rapier_joints.rs`), with a
+break test after each substep from the joint's last solver pass; a short
+knock between passes can be missed there. Both solvers pass the same
+constraint tests (`constraint_tests.rs`). `touching_pairs` finds the
+pairs Glue joins (ported from aisPhysics, MIT).
 
 Leaving `method` at Rapier keeps it out of the JSON and the setup hash, so
 older caches stay valid. Both solvers run the shared tests

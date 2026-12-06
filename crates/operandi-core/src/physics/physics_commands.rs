@@ -44,6 +44,8 @@ pub enum PhysicsCommand {
     Bake {
         items: Vec<u64>,
     },
+    /// Adds, edits or glues constraints (physics_constraint_commands.rs).
+    Constraint(crate::physics_constraint_commands::ConstraintCommand),
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -117,6 +119,7 @@ impl Editor {
                 Ok(())
             }
             PhysicsCommand::Bake { items } => self.physics_bake(&items),
+            PhysicsCommand::Constraint(c) => self.physics_constraint(c),
         }
     }
 
@@ -233,7 +236,7 @@ fn whole_arg(a: &Args, name: &str) -> Result<Option<i64>> {
 }
 
 /// An item id argument; `None` when not given.
-fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
+pub(crate) fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
     whole_arg(a, name)?
         .map(|id| u64::try_from(id).map_err(|_| format!("{name} is an item id")))
         .transpose()
@@ -254,7 +257,7 @@ fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
         .ok_or_else(|| "The scene has no Dynamics Solver".into())
 }
 
-fn number(a: &Args) -> Result<f64> {
+pub(crate) fn number(a: &Args) -> Result<f64> {
     match a.get("value") {
         Some(Value::Number(n)) => n.as_f64().ok_or_else(|| "value is a number".into()),
         Some(Value::String(s)) => s.trim().parse().map_err(|_| "value is a number".into()),
@@ -262,7 +265,7 @@ fn number(a: &Args) -> Result<f64> {
     }
 }
 
-fn boolean(a: &Args) -> Result<bool> {
+pub(crate) fn boolean(a: &Args) -> Result<bool> {
     match a.get("value") {
         Some(Value::Bool(b)) => Ok(*b),
         Some(Value::Number(n)) => Ok(n.as_f64().unwrap_or(0.0) != 0.0),
@@ -275,7 +278,7 @@ fn boolean(a: &Args) -> Result<bool> {
     }
 }
 
-fn vector(a: &Args) -> Result<DVec3> {
+pub(crate) fn vector(a: &Args) -> Result<DVec3> {
     let bad = || "value is [x, y, z]".to_string();
     let list: Vec<f64> = match a.get("value") {
         Some(Value::Array(v)) => v
@@ -296,7 +299,7 @@ fn vector(a: &Args) -> Result<DVec3> {
     }
 }
 
-fn text(a: &Args) -> Result<String> {
+pub(crate) fn text(a: &Args) -> Result<String> {
     match a.get("value") {
         Some(Value::String(s)) => Ok(s.trim().to_string()),
         Some(v) => Ok(v.to_string()),
@@ -422,6 +425,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             Ok(None)
         }
         "operandi.physics.query" => Ok(None),
+        _ if name.starts_with("operandi.physics.constraint.")
+            || name == "operandi.physics.glue" =>
+        {
+            crate::physics_constraint_commands::run(e, name, a)
+        }
         _ => Err(format!("Unknown physics command {name}")),
     }
 }
@@ -482,7 +490,11 @@ pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
             }))
         })
         .collect();
-    Some(Ok(
-        json!({ "solvers": solvers, "bodies": bodies }).to_string()
-    ))
+    let constraints = crate::physics_constraint_commands::query(e);
+    Some(Ok(json!({
+        "solvers": solvers,
+        "bodies": bodies,
+        "constraints": constraints,
+    })
+    .to_string()))
 }

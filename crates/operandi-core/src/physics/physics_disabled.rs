@@ -65,6 +65,9 @@ impl Editor {
     pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
         Vec::new()
     }
+    pub fn physics_broken_constraints(&self) -> Vec<u64> {
+        Vec::new()
+    }
     pub fn physics_problems(&self, _solver: u64) -> Vec<String> {
         vec![NO_PHYSICS.into()]
     }

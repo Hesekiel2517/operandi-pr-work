@@ -55,6 +55,9 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         _ if button.is_some() => button,
         PHYSICS_TAB if label != "Name" => Some("operandi.physics.set"),
         SOLVER_TAB if label != "Name" => Some("operandi.physics.solver.set"),
+        crate::physics_constraint_ui::CONSTRAINT_TAB if label != "Name" => {
+            Some("operandi.physics.constraint.set")
+        }
         _ => None,
     }
 }

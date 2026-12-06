@@ -37,6 +37,8 @@ struct SolverRun {
     /// Bodies the solver moves (dynamic ones): only they are shown from
     /// the cache; kinematic bodies follow their own animation.
     moved: Vec<u64>,
+    /// Constraint items that ride on a moved body A (adapter `followers`).
+    followers: Vec<(u64, u64, DMat4)>,
     problems: Vec<String>,
 }
 
@@ -161,6 +163,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
         Some(run) if run.sim.setup_hash() == hash => {
             run.scales = built.scales;
             run.moved = moved;
+            run.followers = built.followers;
             run.problems = built.problems;
             state.failed.remove(&solver);
         }
@@ -172,6 +175,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                 Ok(()) => {
                     run.scales = built.scales;
                     run.moved = moved;
+                    run.followers = built.followers;
                     run.problems = built.problems;
                     state.failed.remove(&solver);
                 }
@@ -196,6 +200,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                             sim,
                             scales: built.scales,
                             moved,
+                            followers: built.followers,
                             problems: built.problems,
                         },
                     );
@@ -236,6 +241,15 @@ fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
                 (view.state.body(op::BodyId(id)), run.scales.get(&id))
             {
                 out.insert(id, physics_adapter::world_from_pose(&state.pose, *scale));
+            }
+        }
+        for &(item, body, local) in &run.followers {
+            if !run.moved.contains(&body) {
+                continue;
+            }
+            if let Some(state) = view.state.body(op::BodyId(body)) {
+                let unscaled = physics_adapter::world_from_pose(&state.pose, DVec3::ONE);
+                out.insert(item, unscaled * local);
             }
         }
     }
@@ -282,6 +296,26 @@ impl Editor {
         }
         self.scene.physics_poses = PhysicsPoses::new(poses);
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// The constraint items broken by the current frame, from the caches
+    /// (only frames already simulated count).
+    pub fn physics_broken_constraints(&self) -> Vec<u64> {
+        let frame = self.scene.time.current_frame();
+        let state = self.physics.lock();
+        let mut out = Vec::new();
+        for run in state.runs.values() {
+            let s = &run.sim.setup().settings;
+            if frame <= i64::from(s.frame_start) {
+                continue;
+            }
+            let at = frame.min(i64::from(s.frame_end)) as i32;
+            if let Some(view) = run.sim.frame(at) {
+                out.extend(view.state.broken.iter().map(|c| c.0));
+            }
+        }
+        out.sort_unstable();
+        out
     }
 
     /// The physics runtime's revision: changes whenever a cache does.

@@ -205,6 +205,7 @@ fn answers(r: &mut Commands) {
     deform_answers(r);
     toggle_answers(r);
     polygon_answers(r);
+    crate::physics_constraint_ui::constraint_answers(r);
     crate::physics_ui::physics_answers(r);
 }
 

@@ -41,7 +41,10 @@ mod physics;
 #[allow(unused_imports)]
 pub(crate) use physics::{physics_adapter, physics_bake};
 #[allow(unused_imports)]
-pub use physics::{physics_commands, physics_items, physics_runtime};
+pub use physics::{
+    physics_commands, physics_constraint_commands, physics_constraints, physics_items,
+    physics_runtime,
+};
 mod splats;
 #[allow(unused_imports)]
 pub use splats::{splat_cloud, splat_deform, splat_filter, splat_sort};
