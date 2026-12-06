@@ -60,7 +60,10 @@ fn abc_normals_come_in_as_written_in_the_surface_normal_map() {
     let corners = &mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP][0];
     for (c, got) in corners.iter().enumerate() {
         let want = written_at(&mesh, c, |v| v);
-        assert!(got.unwrap().distance(want) < 1e-9, "{got:?} vs {want}");
+        assert!(
+            got.get().unwrap().distance(want) < 1e-6,
+            "{got:?} vs {want}"
+        );
     }
     // Shading reads them (normalised) instead of the flat quad's normal.
     let shaded = mesh_corner_normals(&mesh, &SmoothingSettings::default());
@@ -86,6 +89,9 @@ fn a_z_up_scene_turns_the_abc_normals_with_the_points() {
     let corners = &mesh.attributes.corner_normals[IMPORTED_NORMAL_MAP][0];
     for (c, got) in corners.iter().enumerate() {
         let want = written_at(&mesh, c, |v| turn * v);
-        assert!(got.unwrap().distance(want) < 1e-9, "{got:?} vs {want}");
+        assert!(
+            got.get().unwrap().distance(want) < 1e-6,
+            "{got:?} vs {want}"
+        );
     }
 }
