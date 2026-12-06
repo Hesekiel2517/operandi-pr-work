@@ -115,7 +115,21 @@ impl MeshAttributes {
             || !self.edge_sets.is_empty()
     }
 
+    /// Every check `Mesh::validate` makes of a mesh's attributes, in this
+    /// order; the first one that fails is the error.
     pub fn validate(&self, mesh: &Mesh) -> Result<()> {
+        self.validate_typed_maps(mesh)?;
+        self.validate_sets(mesh)?;
+        self.validate_extrude_maps(mesh)?;
+        self.validate_labels_and_morphs(mesh)?;
+        self.validate_creases(mesh)?;
+        self.validate_uv_records(mesh)?;
+        self.validate_normal_maps(mesh)?;
+        self.validate_point_maps(mesh)
+    }
+
+    /// Typed maps, and how many maps and sets a mesh may hold.
+    fn validate_typed_maps(&self, mesh: &Mesh) -> Result<()> {
         if self.typed_maps.len() > 64
             || self.vertex_sets.len() > 1024
             || self.polygon_sets.len() > 1024
@@ -150,6 +164,11 @@ impl MeshAttributes {
                 return Err(format!("Invalid typed map {name}"));
             }
         }
+        Ok(())
+    }
+
+    /// Vertex, polygon and edge selection sets and their groups.
+    fn validate_sets(&self, mesh: &Mesh) -> Result<()> {
         for (name, set) in &self.vertex_sets {
             if name.len() > 1_048_576 || set.iter().any(|&v| v as usize >= mesh.vertices.len()) {
                 return Err("Invalid vertex set".into());
@@ -177,7 +196,11 @@ impl MeshAttributes {
                 return Err("Invalid selection set group".into());
             }
         }
+        Ok(())
+    }
 
+    /// Continuous UVs and the corner weight and colour maps.
+    fn validate_extrude_maps(&self, mesh: &Mesh) -> Result<()> {
         if self.point_uvs.len() > 64
             || self.corner_weights.len() > 64
             || self.corner_colors.len() > 64
@@ -217,6 +240,11 @@ impl MeshAttributes {
                 return Err("Invalid corner color map".into());
             }
         }
+        Ok(())
+    }
+
+    /// Smoothing labels and relative morph maps.
+    fn validate_labels_and_morphs(&self, mesh: &Mesh) -> Result<()> {
         if !self.smoothing_labels.is_empty() && self.smoothing_labels.len() != mesh.faces.len() {
             return Err("Invalid smoothing label face count".into());
         }
@@ -241,7 +269,11 @@ impl MeshAttributes {
                 return Err("Invalid relative morph delta".into());
             }
         }
+        Ok(())
+    }
 
+    /// The polygon kind list and the creases.
+    fn validate_creases(&self, mesh: &Mesh) -> Result<()> {
         if !self.representations.is_empty() && self.representations.len() != mesh.faces.len() {
             return Err("Invalid polygon representation count".into());
         }
@@ -260,6 +292,11 @@ impl MeshAttributes {
                 return Err("Invalid or duplicate crease".into());
             }
         }
+        Ok(())
+    }
+
+    /// UV record ids: one vertex and value per id.
+    fn validate_uv_records(&self, mesh: &Mesh) -> Result<()> {
         for (name, records) in &self.uv_records {
             let map = mesh
                 .uv_maps
@@ -288,6 +325,11 @@ impl MeshAttributes {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Vertex normal maps and their creation order.
+    fn validate_normal_maps(&self, mesh: &Mesh) -> Result<()> {
         if !self.normal_map_order.is_empty()
             && (self.normal_map_order.len() != self.corner_normals.len()
                 || self.normal_map_order.iter().collect::<BTreeSet<_>>().len()
@@ -309,6 +351,11 @@ impl MeshAttributes {
                 return Err("Invalid sparse normal map".into());
             }
         }
+        Ok(())
+    }
+
+    /// Point weights and colours, and the degenerate polygon list.
+    fn validate_point_maps(&self, mesh: &Mesh) -> Result<()> {
         for map in self.point_weights.values() {
             for (&v, w) in map {
                 if v as usize >= mesh.vertices.len() || !w.is_finite() {
