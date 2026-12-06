@@ -190,7 +190,7 @@ fn a_component_selection_is_ignored() {
                 .all(|&v| mesh(&e).vertices[v as usize].x > 0.6)
         })
         .unwrap();
-    e.scene.selection.faces = vec![cap as u32];
+    e.scene.selection.faces = vec![cap as u32].into();
     e.dispatch(Command::Activate(Tool::Symmetrize)).unwrap();
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 20);

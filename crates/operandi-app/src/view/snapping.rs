@@ -1278,14 +1278,14 @@ impl crate::Operandi {
         // in Item mode, or the active mesh's polygons touching a moved
         // point. Kept until the scene or what moves changes.
         let fresh = self.snap_occluder.as_ref().is_some_and(|c| {
-            c.items == base.items
+            c.items == *base.items
                 && c.mode == base.selection.mode
                 && c.moved == session.moved
                 && c.selected == base.selected_items()
         });
         if !fresh {
             self.snap_occluder = Some(SnapOccluder {
-                items: base.items.clone(),
+                items: base.items.to_vec(),
                 mode: base.selection.mode,
                 moved: session.moved.clone(),
                 selected: base.selected_items(),

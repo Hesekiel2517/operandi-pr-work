@@ -75,7 +75,7 @@ fn edge(a: u32, b: u32) -> (u32, u32) {
 
 fn faces(e: &mut Editor, mode: Mode, faces: &[u32]) {
     e.scene.selection.mode = mode;
-    e.scene.selection.faces = faces.to_vec();
+    e.scene.selection.faces = faces.to_vec().into();
 }
 
 // ---- PF-01 Grow
@@ -103,7 +103,7 @@ fn pf01_grow_adds_every_polygon_sharing_a_point() {
 fn pf01_vertex_grow_is_unchanged() {
     let mut e = g4();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![12];
+    e.scene.selection.vertices = vec![12].into();
     op(&mut e, SelectionOperation::Grow).unwrap();
     assert_eq!(sorted(&e.scene.selection.vertices), [7, 11, 12, 13, 17]);
 }
@@ -119,7 +119,8 @@ fn pf02_shrink_keeps_the_open_border() {
 
     let mut e = g4();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18];
+    e.scene.selection.vertices =
+        vec![0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18].into();
     op(&mut e, SelectionOperation::Shrink).unwrap();
     assert_eq!(
         sorted(&e.scene.selection.vertices),
@@ -133,7 +134,7 @@ fn pf02_shrink_keeps_the_open_border() {
 fn pf03_border_loop_follows_the_whole_open_border() {
     let mut e = g4();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge(0, 1)];
+    e.scene.selection.edges = vec![edge(0, 1)].into();
     op(&mut e, SelectionOperation::Loop).unwrap();
     let want: Vec<_> = [
         (0, 1),
@@ -163,7 +164,7 @@ fn pf03_border_loop_follows_the_whole_open_border() {
 fn pf03_interior_loop_is_unchanged() {
     let mut e = g4();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge(6, 7)];
+    e.scene.selection.edges = vec![edge(6, 7)].into();
     op(&mut e, SelectionOperation::Loop).unwrap();
     assert_eq!(
         sorted(&e.scene.selection.edges),
@@ -218,7 +219,7 @@ fn pf05_close_loop_completes_the_ring() {
 
 fn points(e: &mut Editor, start: &[u32], next: bool, steps: usize) -> Vec<Vec<u32>> {
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = start.to_vec();
+    e.scene.selection.vertices = start.to_vec().into();
     let o = if next {
         SelectionOperation::NextLoop
     } else {
@@ -256,7 +257,7 @@ fn pf06_next_and_previous_loop_on_points() {
 fn pf07_close_loop_on_an_open_edge_run_answers_at_once() {
     let mut e = g4();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge(6, 7), edge(7, 8)];
+    e.scene.selection.edges = vec![edge(6, 7), edge(7, 8)].into();
     let start = std::time::Instant::now();
     let _ = op(&mut e, SelectionOperation::CloseLoop);
     assert!(start.elapsed().as_secs_f64() < 1.0, "{:?}", start.elapsed());

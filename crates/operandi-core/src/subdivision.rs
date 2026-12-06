@@ -1627,7 +1627,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let item = self
             .scene

@@ -64,7 +64,7 @@ fn rotate(mesh: Mesh, symmetry: Symmetry) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::Symmetry(symmetry)).unwrap();
     e.dispatch(Command::ActionContext(ActionContext::LOCAL))
         .unwrap();
@@ -76,7 +76,7 @@ fn rotate(mesh: Mesh, symmetry: Symmetry) -> Editor {
 fn handle(faces: Vec<u32>) -> ActionFrame {
     let mut e = rotate(wedge(), Symmetry::OFF);
     e.dispatch(Command::Cancel).unwrap();
-    e.scene.selection.faces = faces;
+    e.scene.selection.faces = faces.into();
     e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
     e.handle_frame().unwrap()
 }

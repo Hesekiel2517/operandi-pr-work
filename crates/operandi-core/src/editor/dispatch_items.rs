@@ -13,7 +13,7 @@ impl Editor {
         let label = self.item_command_meshes_and_backdrops(cmd)?;
         // Deleted items leave every group.
         self.scene.prune_groups();
-        if let Err(e) = self.scene.validate() {
+        if let Err(e) = self.identities.validate_scene(&self.scene) {
             self.scene = before;
             return Err(e);
         }
@@ -229,7 +229,7 @@ impl Editor {
                 match action {
                     PatternAction::Select => {
                         self.scene.select_item(Some(matches[0]));
-                        self.scene.selection.also = matches[1..].to_vec();
+                        self.scene.selection.also = matches[1..].to_vec().into();
                     }
                     PatternAction::Unselect => {
                         let before = self.scene.selected_items();

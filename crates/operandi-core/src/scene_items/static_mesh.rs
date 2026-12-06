@@ -27,7 +27,7 @@ use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 pub const REFUSED: &str =
     "Static Mesh items can't be edited. Use Change Type > Mesh in the Items list first";
 
-impl Item {
+impl crate::ItemData {
     /// A Static Mesh item (HS-14).
     pub fn is_static_mesh(&self) -> bool {
         self.common.static_mesh
@@ -97,14 +97,51 @@ pub(crate) fn set_type(e: &Editor, id: u64, name: &str) -> Option<crate::Command
 const TYPE_WORDS: [(&str, bool); 3] =
     [("mesh", false), ("staticMesh", true), ("Static Mesh", true)];
 
+/// `items` without the open copies that packed meshes were given by
+/// being read (`MeshSlot::has_spare_open`), or `None` when no item holds
+/// one, which costs one look per item and copies nothing.
+///
+/// For holders of an item list they can only read, such as a list shared
+/// between the scene and its undo steps: an open copy can't be dropped
+/// through a shared reference (code may still be reading the mesh it
+/// handed out), so the holder swaps in this list instead and the old one,
+/// open copies and all, goes when its last holder lets go. Every other
+/// item is copied as cheaply as any scene copy (shared mesh handles).
+pub fn shed_open_copies(items: &[Item]) -> Option<Vec<Item>> {
+    items
+        .iter()
+        .any(|item| item.mesh.has_spare_open())
+        .then(|| {
+            // A copied handle shares the item, open copy and all; only a
+            // copy of the item's data leaves it behind (`Item::deep_copy`).
+            items
+                .iter()
+                .map(|item| {
+                    if item.mesh.has_spare_open() {
+                        item.deep_copy()
+                    } else {
+                        item.clone()
+                    }
+                })
+                .collect()
+        })
+}
+
 impl Scene {
     /// Packs every Static Mesh that has an open copy (see the module
     /// comment); says how many it packed. Cheap when there are none: one
     /// look per item.
     pub fn pack_static(&mut self) -> usize {
+        // Looked for without borrowing the items mutably: that would give
+        // the item list a new stamp every frame, and the picking cache
+        // would compare every item again on each pointer move
+        // (stamped_items.rs, huge-scene B4).
+        let open: Vec<usize> = (0..self.items.len())
+            .filter(|&k| self.items[k].common.static_mesh && !self.items[k].mesh.is_packed())
+            .collect();
         let mut packed = 0;
-        for item in &mut self.items {
-            if item.common.static_mesh && !item.mesh.is_packed() && item.mesh.pack() {
+        for k in open {
+            if self.items[k].mesh.pack() {
                 packed += 1;
             }
         }

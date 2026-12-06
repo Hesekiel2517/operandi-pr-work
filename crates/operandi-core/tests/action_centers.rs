@@ -17,7 +17,7 @@ fn fixture() -> Editor {
         f.material = if i == 5 { "cap" } else { "wall" }.into();
     }
     e.scene.active_mut().unwrap().mesh = mesh.into();
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     e
 }
 fn close(a: DVec3, b: DVec3) {
@@ -179,7 +179,7 @@ fn vac_t12_asymmetric_average_t16_empty_scope_and_t22_refusal() {
         ..Default::default()
     }
     .into();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     // Changed for the ACS rulebook (2026-11-19, table row None: "Like
     // Automatic"): None takes the bounding-box centre, not the vertex
@@ -295,7 +295,7 @@ fn acs_availability_matches_dispatch_without_mutating_stage_or_history() {
     ];
     for tool in [Tool::Move, Tool::Bevel, Tool::Extrude, Tool::Box] {
         let mut e = fixture();
-        e.scene.selection.faces = vec![3, 5];
+        e.scene.selection.faces = vec![3, 5].into();
         let initial = e.clone();
         for choice in choices {
             e.validate_action_context(choice).unwrap();
@@ -358,7 +358,7 @@ fn acs_availability_matches_dispatch_without_mutating_stage_or_history() {
     let mut e = fixture();
     // AC-20: opposing normals cancel, so the axes fall back to World
     // instead of refusing (which greyed the menu items out).
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.validate_action_context(selection).unwrap();
     e.dispatch(Command::ActionContext(selection)).unwrap();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
@@ -466,9 +466,9 @@ fn acs_selection_in_edge_and_vertex_mode() {
         e.scene.selection.mode = mode;
         e.scene.selection.faces.clear();
         match mode {
-            Mode::Edge => e.scene.selection.edges = vec![(a, b)],
-            Mode::Vertex => e.scene.selection.vertices = top.clone(),
-            _ => e.scene.selection.faces = vec![5],
+            Mode::Edge => e.scene.selection.edges = vec![(a, b)].into(),
+            Mode::Vertex => e.scene.selection.vertices = top.clone().into(),
+            _ => e.scene.selection.faces = vec![5].into(),
         }
         e.validate_action_context(selection)
             .unwrap_or_else(|err| panic!("{mode:?}: {err}"));
@@ -538,7 +538,7 @@ fn acs_selection_in_edge_and_vertex_mode() {
     // axes in Edge mode too, never the edge's normals.
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.faces.clear();
-    e.scene.selection.edges = vec![(a, b)];
+    e.scene.selection.edges = vec![(a, b)].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::SelectionAutoAxis,
         axis: AxisOrientation::World,
@@ -562,7 +562,7 @@ fn acs_selection_in_edge_and_vertex_mode() {
     e.scene.active_mut().unwrap().transform.translation = DVec3::new(0., 5., 0.);
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.faces.clear();
-    e.scene.selection.edges = vec![(a, b)];
+    e.scene.selection.edges = vec![(a, b)].into();
     e.validate_action_context(selection).unwrap();
     e.dispatch(Command::ActionContext(selection)).unwrap();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
@@ -583,7 +583,7 @@ fn acs_selection_on_a_wire_edge_uses_world_axes() {
     .into();
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.faces.clear();
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     let selection = ActionContext {
         center: CenterMode::Selection,
         axis: AxisOrientation::Selection,

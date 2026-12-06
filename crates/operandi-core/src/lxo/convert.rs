@@ -1421,7 +1421,7 @@ fn layer_items(
         // points and polygons were charged when they were read, so they
         // aren't charged a second time here (that doubled an old file's
         // cost against the 16/17 reader's).
-        items.push(Item {
+        items.push(crate::ItemData {
             id: u64::from(id) + 1,
             name: source.name.clone(),
             source_id: Some(id),
@@ -1461,7 +1461,7 @@ fn layer_items(
             mesh: l.mesh.into(),
         });
     }
-    Ok(items)
+    Ok(items.into_iter().map(Into::into).collect())
 }
 
 fn loose_items(
@@ -1490,7 +1490,7 @@ fn loose_items(
         if let Some(note) = l.pivot.and_then(|p| layer_pivot_note(&name, p)) {
             report.notes.push(note);
         }
-        items.push(Item {
+        items.push(crate::ItemData {
             id: next,
             name,
             source_id: None,
@@ -1525,7 +1525,7 @@ fn loose_items(
         });
         next += 1;
     }
-    Ok(items)
+    Ok(items.into_iter().map(Into::into).collect())
 }
 
 /// A file that leaves nothing to import is refused, saying why.

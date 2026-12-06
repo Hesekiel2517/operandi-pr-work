@@ -64,7 +64,7 @@ fn fit_components(scene: &Scene) -> Option<(DVec3, DVec3)> {
     let sel = &scene.selection;
     let count = mesh.vertices.len() as u32;
     let points: Vec<u32> = match sel.mode {
-        Mode::Vertex => sel.vertices.clone(),
+        Mode::Vertex => sel.vertices.to_vec(),
         Mode::Edge => sel.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
         Mode::Polygon => sel
             .faces

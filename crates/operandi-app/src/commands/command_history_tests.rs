@@ -27,7 +27,7 @@ fn lines(a: &Operandi) -> Vec<String> {
 fn polygon_app() -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a
 }
 

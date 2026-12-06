@@ -121,7 +121,7 @@ fn ce1_path_is_smooth_and_sections_land_on_the_points() {
 #[test]
 fn ce2_ce5_seventeen_polygons_start_open_end_cap_selected() {
     let mut e = editor(quad_at(DVec3::ZERO), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::CurveExtrude, |d| {
         d.curve_extrude = extrude_preset(path3(), 4)
     });
@@ -413,7 +413,7 @@ fn shared_empty_selection_cancel_undo_and_reopen() {
     e.dispatch(Command::Cancel).unwrap();
     assert_eq!(mesh(&e), &before);
     // One undo step after Drop; save and reopen keep the result.
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::CurveExtrude, |d| {
         d.curve_extrude = extrude_preset(path3(), 4)
     });
@@ -448,7 +448,7 @@ fn shared_symmetry_mirrors_the_sweep() {
     append_mesh(&mut m, quad_at(DVec3::new(-1., 0., 0.))).unwrap();
     let mut e = editor(m, Mode::Polygon);
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let path = vec![
         DVec3::new(1., 0., 0.),
         DVec3::new(1., 1., 0.),
@@ -482,7 +482,7 @@ fn shared_symmetry_mirrors_the_sweep() {
 fn ce9_pen_extrude_makes_one_section_per_point_turned_along_the_path() {
     // The button: Pen kind, Cap Start off, Cap End on (hands-on 2026-11-17).
     let mut e = editor(quad_at(DVec3::ZERO), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::ActivatePreset("PenExtrude".into()))
         .unwrap();
     assert_eq!(e.live_tool_label(), Some("Pen Extrude"));
@@ -520,7 +520,7 @@ fn the_cap_selected_after_follows_the_caps_made() {
     for align in [true, false] {
         for (cap_start, cap_end) in [(true, false), (true, true), (false, true), (false, false)] {
             let mut e = editor(quad_at(DVec3::ZERO), Mode::Polygon);
-            e.scene.selection.faces = vec![0];
+            e.scene.selection.faces = vec![0].into();
             let source = mesh(&e).faces[0].vertices.clone();
             run(&mut e, Tool::CurveExtrude, |d| {
                 let mut t = extrude_preset(path3(), 4);

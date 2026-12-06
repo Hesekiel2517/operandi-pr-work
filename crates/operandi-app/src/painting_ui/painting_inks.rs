@@ -663,7 +663,7 @@ impl Operandi {
             && s.mode == operandi_core::Mode::Polygon
             && s.item == Some(item)
             && !s.faces.is_empty())
-        .then(|| s.faces.clone())
+        .then(|| s.faces.to_vec())
     }
 
     /// The widget and Projection Ink's picture over the view.

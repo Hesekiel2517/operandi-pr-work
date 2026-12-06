@@ -245,7 +245,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let (mesh, count) = auto_part_geometry(&item.mesh, &points, &selected, &options)?;
         if mesh != *item.mesh {

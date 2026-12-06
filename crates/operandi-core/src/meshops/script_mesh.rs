@@ -28,7 +28,7 @@ fn mesh_item(e: &Editor, item: Option<u64>) -> Result<u64> {
         .ok_or("No mesh item: select one or give item")?;
     match e.scene.item(id) {
         Some(i) if i.is_mesh() => Ok(id),
-        Some(_) => Err(format!("Item {id} isn't a mesh")),
+        Some(_) => Err(format!("ItemData {id} isn't a mesh")),
         None => Err(format!("No item {id}")),
     }
 }

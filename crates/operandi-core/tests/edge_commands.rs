@@ -354,7 +354,7 @@ fn edge_commands_through_the_editor_are_single_undo_steps() {
     e.scene.active_mut().unwrap().mesh = strip().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     let before = e.scene.clone();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Subdivide))
         .unwrap();
@@ -379,7 +379,7 @@ fn edge_commands_through_the_editor_are_single_undo_steps() {
         before.active().unwrap().mesh
     );
     // Set Position works on edge endpoints.
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     e.dispatch(Command::SetPosition(PositionAssignment {
         space: PositionSpace::Local,
         axis: PositionAxis::Z,

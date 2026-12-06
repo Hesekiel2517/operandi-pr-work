@@ -1295,7 +1295,7 @@ impl TypedOp for UvFitOp {
         use crate::uv_edit::{FitOptions, Grouping, IslandOp, IslandRule};
         let selection = crate::Selection {
             mode: crate::Mode::Polygon,
-            faces: ctx.chosen()?,
+            faces: ctx.chosen()?.into(),
             ..Default::default()
         };
         let plan = crate::uv_edit::plan(&out, &self.name, &selection, &[], false)?;
@@ -1465,7 +1465,7 @@ impl crate::Editor {
         let faces = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let r = uv_rectangle(mesh, &faces, &options)?;
         if r.straightened == 0 {
@@ -1481,7 +1481,7 @@ impl crate::Editor {
             )
         });
         let keep = self.scene.selection.faces.clone();
-        self.publish_polygon_edit(item, r.mesh, "UV Rectangle", keep)
+        self.publish_polygon_edit(item, r.mesh, "UV Rectangle", keep.to_vec())
     }
 
     /// GO-30..32 Transfer Vertex Map (provisional): from the first shown
@@ -1517,13 +1517,13 @@ impl crate::Editor {
                 self.scene.selection.vertices.clone()
             }
             crate::Mode::Polygon if !self.scene.selection.faces.is_empty() => {
-                points_of(&mesh, Some(&self.scene.selection.faces))
+                points_of(&mesh, Some(&self.scene.selection.faces)).into()
             }
             _ => (0..mesh.vertices.len() as u32).collect(),
         };
         transfer_vertex_map(&mut mesh, &points, &placed, kind, &map, sampling)?;
         let keep = self.scene.selection.faces.clone();
-        self.publish_polygon_edit(item, mesh, "Transfer Vertex Map", keep)
+        self.publish_polygon_edit(item, mesh, "Transfer Vertex Map", keep.to_vec())
     }
 }
 

@@ -2028,7 +2028,7 @@ impl crate::Editor {
     fn subdivide_target(&self, what: &str) -> Result<(u64, Vec<u32>)> {
         let item = self.edge_insert_target(what)?;
         match self.scene.selection.mode {
-            Mode::Polygon => Ok((item, self.scene.selection.faces.clone())),
+            Mode::Polygon => Ok((item, self.scene.selection.faces.to_vec())),
             Mode::Item => Ok((item, Vec::new())),
             Mode::Vertex | Mode::Edge => Err(NO_POLYGONS_SELECTED.into()),
         }
@@ -2075,7 +2075,7 @@ impl crate::Editor {
             .edges
             .retain(|&(x, y)| edges.contains(&edge_key(x, y)));
         selection.vertices.retain(|&v| v < points);
-        selection.faces = faces;
+        selection.faces = faces.into();
         if let Err(e) = self
             .scene
             .validate()
@@ -2272,7 +2272,7 @@ impl crate::Editor {
                         .into(),
                 );
             }
-            Mode::Vertex => selection.vertices.clone(),
+            Mode::Vertex => selection.vertices.to_vec(),
             Mode::Edge => selection.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
             Mode::Polygon => {
                 let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;

@@ -219,10 +219,10 @@ impl Editor {
                 // ME-T04: two edge runs or loops of the active mesh.
                 let (mesh, edges) = edge_bridge(mesh, &scene.selection.edges, p)?;
                 scene.active_mut().ok_or("Missing Bridge target")?.mesh = mesh.into();
-                scene.selection.edges = edges;
+                scene.selection.edges = edges.into();
             } else {
                 let result = bridge_geometry(mesh, &scene.selection.faces, p)?;
-                scene.selection.faces = result.selected;
+                scene.selection.faces = result.selected.into();
                 scene.active_mut().ok_or("Missing Bridge target")?.mesh = result.mesh.into();
             }
             Ok(())

@@ -99,7 +99,7 @@ fn components_reach_zero_but_not_below() {
     // TX-04: with Negative Scale off a negative factor clamps to 0 %.
     let mut e = cube();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Activate(Tool::Scale)).unwrap();
     let below = e.dispatch(Command::Preview(Parameters {
         delta: DVec3::new(-0.5, 1., 1.),

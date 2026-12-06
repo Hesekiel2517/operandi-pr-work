@@ -535,7 +535,7 @@ impl Operandi {
                 .into();
             }
             VertexLine::Weld(target) => {
-                let sources = self.editor.scene.selection.vertices.clone();
+                let sources = self.editor.scene.selection.vertices.to_vec();
                 if self.run_ok(Command::WeldVertices { sources, target }) {
                     self.status = "Weld done".into();
                 }
@@ -897,7 +897,7 @@ mod vertex_bevel_level_script_tests {
                 .unwrap()
                 .into();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![0];
+        a.editor.scene.selection.vertices = vec![0].into();
         a.execute("tool.set vert.bevel on");
         a.execute("tool.attr vert.bevel level 2");
         let level = |a: &Operandi| {

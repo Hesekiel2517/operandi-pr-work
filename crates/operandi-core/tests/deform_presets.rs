@@ -264,7 +264,7 @@ fn push_selected_normals_pushes_a_patch_out_as_a_slab() {
     let top = (0..6)
         .find(|&f| e.scene.active().unwrap().mesh.normal(f).y > 0.9)
         .unwrap() as u32;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     let before = points(&e);
     e.dispatch(Command::Activate(Tool::Push)).unwrap();
     e.dispatch(Command::Preview(Parameters {

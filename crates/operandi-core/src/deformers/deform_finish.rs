@@ -353,7 +353,7 @@ pub fn align_runs(mesh: &Mesh, scene_selection: &crate::Selection) -> (Vec<Run>,
                 return (
                     if points.len() >= 2 {
                         vec![Run {
-                            points,
+                            points: points.to_vec(),
                             closed: false,
                         }]
                     } else {

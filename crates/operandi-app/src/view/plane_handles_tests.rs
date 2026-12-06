@@ -56,7 +56,7 @@ impl Rig {
             a.camera.pitch = 0.5;
         }
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![4];
+        a.editor.scene.selection.faces = vec![4].into();
         a.editor.history.undo.clear();
         let mut rig = Self {
             a,

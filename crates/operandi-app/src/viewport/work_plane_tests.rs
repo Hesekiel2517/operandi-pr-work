@@ -18,7 +18,7 @@ fn the_align_line_fits_the_work_plane_and_resets_it() {
     let side = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).dot(DVec3::X) > 0.99)
         .unwrap() as u32;
-    a.editor.scene.selection.faces = vec![side];
+    a.editor.scene.selection.faces = vec![side].into();
 
     a.execute(ALIGN_TO_SELECTION);
     let w = &a.editor.scene.workplane;

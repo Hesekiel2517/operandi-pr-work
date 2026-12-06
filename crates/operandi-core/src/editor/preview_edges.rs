@@ -20,7 +20,7 @@ impl Editor {
         crate::symmetry_sides::two_pass(scene, symmetry, |scene, mirrored| {
             let item = scene.active().ok_or("Select a mesh for Extend")?;
             let weights = self.falloff_weights(scene, item.id)?;
-            let edges = weighted_edges(scene.selection.edges.clone(), weights.as_deref());
+            let edges = weighted_edges(scene.selection.edges.to_vec(), weights.as_deref());
             if edges.is_empty() && weights.is_some() {
                 return Ok(());
             }
@@ -72,8 +72,8 @@ impl Editor {
             scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
             // PF-12: the new edges' points are the point selection too, so
             // Vertex mode shows them.
-            scene.selection.vertices = crate::topology::edge_points(&outer);
-            scene.selection.edges = outer;
+            scene.selection.vertices = crate::topology::edge_points(&outer).into();
+            scene.selection.edges = outer.into();
             Ok(())
         })?;
         Ok(())
@@ -88,7 +88,7 @@ impl Editor {
     ) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Extend")?;
         let weights = self.falloff_weights(scene, item.id)?;
-        let edges = weighted_edges(scene.selection.edges.clone(), weights.as_deref());
+        let edges = weighted_edges(scene.selection.edges.to_vec(), weights.as_deref());
         if edges.is_empty() && weights.is_some() {
             // Every selected edge has two zero-weight ends: nothing moves.
             return Ok(());
@@ -139,8 +139,8 @@ impl Editor {
         scene.active_mut().unwrap().mesh = mesh.into();
         // PF-12: the new edges' points are the point selection too, so
         // Vertex mode shows them.
-        scene.selection.vertices = crate::topology::edge_points(&outer);
-        scene.selection.edges = outer;
+        scene.selection.vertices = crate::topology::edge_points(&outer).into();
+        scene.selection.edges = outer.into();
         Ok(())
     }
 
@@ -179,7 +179,7 @@ impl Editor {
         scene.active_mut().unwrap().mesh = mesh.into();
         if merged {
             // ES-04: merged points renumber the mesh.
-            scene.selection.edges = after;
+            scene.selection.edges = after.into();
             scene.selection.vertices.clear();
             scene.selection.faces.clear();
         }
@@ -194,7 +194,7 @@ impl Editor {
         // per end point.
         let weights = self.falloff_weights(scene, item.id)?;
         let selected = scene.selection.edges.clone();
-        let edges = weighted_edges(selected.clone(), weights.as_deref());
+        let edges = weighted_edges(selected.to_vec(), weights.as_deref());
         if edges.is_empty() && !selected.is_empty() {
             return Ok(());
         }
@@ -217,8 +217,8 @@ impl Editor {
         let kept = edges_at(&mesh, &item.mesh, &left_out);
         scene.active_mut().unwrap().mesh = mesh.into();
         // The ridge edges and their points are selected after.
-        scene.selection.vertices = crate::topology::edge_points(&raised);
-        scene.selection.edges = raised;
+        scene.selection.vertices = crate::topology::edge_points(&raised).into();
+        scene.selection.edges = raised.into();
         scene.selection.edges.extend(kept);
         scene.selection.edges.sort_unstable();
         scene.selection.edges.dedup();
@@ -241,7 +241,7 @@ impl Editor {
         let edges = if scene.selection.edges.is_empty() {
             item.mesh.edges()
         } else {
-            scene.selection.edges.clone()
+            scene.selection.edges.to_vec()
         };
         // Widths are world distances; the mesh is local (uniform
         // scale assumed for the basic profile).
@@ -260,8 +260,8 @@ impl Editor {
         // Edge Chamfer nothing (the original edges with Square).
         // EBC-B3 oracles: the points selected are the ends of those
         // edges.
-        scene.selection.vertices = crate::topology::edge_points(&result.selected_after);
-        scene.selection.edges = result.selected_after;
+        scene.selection.vertices = crate::topology::edge_points(&result.selected_after).into();
+        scene.selection.edges = result.selected_after.into();
         Ok(())
     }
 }

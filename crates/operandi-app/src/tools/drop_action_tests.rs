@@ -206,7 +206,7 @@ fn choosing_an_action_is_not_an_undo_step() {
     assert_eq!(rig.a.editor.history.undo.len(), undo);
     // DA-Q4: the Insert family takes only the pressed item.
     rig.a.editor.scene.selection.item = Some(rig.left);
-    rig.a.editor.scene.selection.also = vec![rig.right];
+    rig.a.editor.scene.selection.also = vec![rig.right].into();
     assert_eq!(
         rig.a.drop_sources(DropAction::Insert, rig.left),
         vec![rig.left]

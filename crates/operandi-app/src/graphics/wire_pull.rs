@@ -379,6 +379,7 @@ impl PullList {
             }
             pass.set_bind_group(2, group, &[]);
             pass.draw((a - r.start) * CORNERS..(b - r.start) * CORNERS, 0..1);
+            crate::graphics::draw_calls::count();
         }
     }
 }

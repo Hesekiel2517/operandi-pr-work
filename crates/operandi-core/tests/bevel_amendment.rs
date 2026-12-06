@@ -215,7 +215,7 @@ fn bv_valid_planar_repair_survivors_history_context_and_native_roundtrip() {
     let mut e = Editor::default();
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = source.clone().into();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let original = e.scene.clone();
     let p = Parameters {
         shift: 0.2,
@@ -336,7 +336,7 @@ fn grouped_bevel_of_a_whole_closed_box_grows_it() {
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Polygon;
     for faces in [Vec::new(), all.clone()] {
-        e.scene.selection.faces = faces;
+        e.scene.selection.faces = faces.into();
         e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();
         p.group_polygons = true;

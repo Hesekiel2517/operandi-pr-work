@@ -51,7 +51,7 @@ fn beveled_scaled_sphere_component_frames_preserve_scene_history_and_attributes(
         face.material = format!("surface-{i}");
         face.part = Some("original fixture".into());
     }
-    a.editor.scene.selection.faces = vec![50, 51];
+    a.editor.scene.selection.faces = vec![50, 51].into();
     a.activate(Tool::Bevel);
     for stage in 0..3 {
         a.run(Command::Preview(Parameters {
@@ -116,7 +116,7 @@ fn scale_center_handle_scales_uniformly() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     a.camera.view = View::Front;
     a.activate(Tool::Scale);
     let ctx = Context::default();
@@ -197,7 +197,7 @@ fn extrude_click_starts_then_gizmo_and_free_drag() {
         let m = &a.editor.scene.active().unwrap().mesh;
         (0..m.faces.len()).find(|&f| m.normal(f).y > 0.9).unwrap() as u32
     };
-    a.editor.scene.selection.faces = vec![top];
+    a.editor.scene.selection.faces = vec![top].into();
     a.editor.history.undo.clear();
     a.camera.view = View::Perspective;
     a.run(Command::Activate(Tool::Extrude));
@@ -284,7 +284,7 @@ fn vertex_move_app(ctx: &Context) -> (Operandi, Pos2) {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Vertex;
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.camera.view = View::Front;
     a.activate(Tool::Move);
     theme::install(ctx);
@@ -455,9 +455,9 @@ fn every_transform_tool_drags_freely_on_the_model_in_every_mode() {
             let s = &mut a.editor.scene.selection;
             s.mode = mode;
             match mode {
-                Mode::Vertex => s.vertices = vec![0, 1],
-                Mode::Edge => s.edges = vec![(0, 1)],
-                Mode::Polygon => s.faces = vec![1],
+                Mode::Vertex => s.vertices = vec![0, 1].into(),
+                Mode::Edge => s.edges = vec![(0, 1)].into(),
+                Mode::Polygon => s.faces = vec![1].into(),
                 _ => {}
             }
             a.camera.view = View::Front;
@@ -546,7 +546,7 @@ fn local_scale_y_handle_drag_lengthens_two_leaning_edges() {
     }
     .into();
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(8, 16), (12, 20)];
+    a.editor.scene.selection.edges = vec![(8, 16), (12, 20)].into();
     a.run(Command::ActionContext(operandi_core::ActionContext::LOCAL));
     a.camera.view = View::Front;
     a.activate(Tool::Scale);
@@ -639,7 +639,7 @@ fn local_handle_sits_on_the_last_selected_cluster() {
     a.run(Command::ActionContext(operandi_core::ActionContext::LOCAL));
     let (low, high) = (1u32, 2 * 8 + 1);
     for order in [vec![low, high], vec![high, low]] {
-        a.editor.scene.selection.faces = order.clone();
+        a.editor.scene.selection.faces = order.clone().into();
         a.activate(Tool::Scale);
         let mesh = &a.editor.scene.active().unwrap().mesh;
         let last = *order.last().unwrap() as usize;
@@ -714,7 +714,7 @@ fn live_cancel_footer_describes_move_session_and_continued_bevel() {
     assert!(a.editor.session.live.is_none());
 
     let mut a = crate::tests::box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     let activation = a.editor.scene.clone();
     a.activate(Tool::Bevel);
     assert!(a.run_ok(Command::Preview(Parameters {

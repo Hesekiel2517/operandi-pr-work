@@ -926,12 +926,14 @@ mod tests {
         let dir = temp_dir("autosave-big");
         let mut scene = Scene::default();
         scene.new_mesh().unwrap();
-        scene.items[0].mesh = uv_grid(700).into();
+        // Big enough to pass 64 MiB with its lists as raw blocks (about
+        // 125 bytes a UV-mapped quad).
+        scene.items[0].mesh = uv_grid(800).into();
         let path = write_backup(&dir, "Big", 5, &scene, None).unwrap();
         let size = fs::metadata(&path).unwrap().len();
         assert!(size > 64 << 20, "{size} bytes");
         let back = persistence::load(&path).unwrap();
-        assert_eq!(back.items[0].mesh.faces.len(), 490_000);
+        assert_eq!(back.items[0].mesh.faces.len(), 640_000);
         assert_eq!(back, scene);
         fs::remove_dir_all(dir).unwrap();
     }
