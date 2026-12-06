@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
 use crate::error::{PhysicsError, Result};
+use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
 
 /// A point or direction in metres, metres per second or radians per second.
 pub type Vec3 = [f32; 3];
@@ -306,6 +307,18 @@ pub struct SimSetup {
     /// before constraints existed keep their hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDesc>,
+    /// Force fields (stage 3), applied in id order. Left out while empty,
+    /// like constraints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forces: Vec<ForceDesc>,
+    /// Goal poses that pull bodies (stage 3), at most one per body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub goals: Vec<GoalDesc>,
+    /// The key of the step hook this setup runs with (hooks.rs), so a
+    /// changed hook makes the cache stale. A simulation with a key needs
+    /// the hook attached before it steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_key: Option<u64>,
 }
 
 impl SimSetup {
@@ -317,6 +330,8 @@ impl SimSetup {
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
         self.constraints.sort_by_key(|c| c.id);
+        self.forces.sort_by_key(|f| f.id);
+        self.goals.sort_by_key(|g| g.body);
         self
     }
 
@@ -383,6 +398,41 @@ impl SimSetup {
         }
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
+        }
+        self.validate_forces(&ids, &kinds)
+    }
+
+    fn validate_forces(
+        &self,
+        ids: &[BodyId],
+        kinds: &std::collections::HashMap<BodyId, BodyKind>,
+    ) -> Result<()> {
+        let mut force_ids: Vec<ForceId> = self.forces.iter().map(|f| f.id).collect();
+        force_ids.sort();
+        if let Some(pair) = force_ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("force {} appears twice", pair[0].0));
+        }
+        for force in &self.forces {
+            if !pose_ok(&force.frame)
+                || force
+                    .track
+                    .as_ref()
+                    .is_some_and(|t| t.frames.iter().any(|p| !pose_ok(p)))
+            {
+                return invalid(format!("force {} has a bad frame", force.id.0));
+            }
+            validate_force(force, |b| ids.binary_search(&b).is_ok())?;
+        }
+        let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();
+        goal_bodies.sort();
+        if let Some(pair) = goal_bodies.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("body {} has two goals", pair[0].0));
+        }
+        for goal in &self.goals {
+            if goal.poses.iter().any(|p| !pose_ok(p)) {
+                return invalid(format!("the goal of body {} has a bad pose", goal.body.0));
+            }
+            validate_goal(goal, |b| kinds.get(&b) == Some(&BodyKind::Dynamic))?;
         }
         Ok(())
     }

@@ -29,6 +29,9 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        forces: Vec::new(),
+        goals: Vec::new(),
+        hook_key: None,
     };
     for i in 0..PROBE_CUBES {
         let (x, z, layer) = (i % GRID, (i / GRID) % GRID, i / (GRID * GRID));

@@ -18,7 +18,10 @@ mod collider_mesh;
 mod constraint;
 mod debug_draw;
 mod error;
+mod events;
 pub mod fit;
+mod forces;
+pub mod hooks;
 pub mod opsim;
 mod rapier_joints;
 mod rapier_solver;
@@ -32,6 +35,10 @@ mod usd_samples;
 
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
+pub use events::{SimEvent, events_between};
+pub use forces::{
+    FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
+};
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
     DebugPoint, FrameState, FrameStatus, Outcome, Progress,
@@ -47,6 +54,8 @@ pub use simulation::{FrameView, Simulation};
 mod avbd_tests;
 #[cfg(test)]
 mod constraint_tests;
+#[cfg(test)]
+mod forces_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

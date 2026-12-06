@@ -41,6 +41,9 @@ pub struct Simulation {
     /// The frame the solver's state belongs to; `None` when it must be
     /// restored from a checkpoint before it can step.
     solver_at: Option<i32>,
+    /// The user's step hook, handed to every solver this simulation
+    /// starts.
+    hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>,
 }
 
 impl Simulation {
@@ -59,6 +62,7 @@ impl Simulation {
             cache: SimCache::default(),
             solver,
             solver_at: None,
+            hook: None,
         };
         sim.cache_start_frame()?;
         Ok(sim)
@@ -143,6 +147,12 @@ impl Simulation {
         cancel: &AtomicBool,
         mut on_progress: impl FnMut(Progress),
     ) -> Result<Progress> {
+        let wanted = self.setup.hook_key;
+        if wanted.is_some() && self.hook.as_ref().map(|h| h.key()) != wanted {
+            return Err(PhysicsError::Solver(
+                "the setup's step hook isn't attached (or it changed): attach it first".into(),
+            ));
+        }
         let target = target.clamp(self.start(), self.end());
         let Some(first_missing) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
             return Ok(progress(0, 0, Outcome::Finished));
@@ -202,6 +212,14 @@ impl Simulation {
         Ok(())
     }
 
+    /// Attaches the user's step hook. The setup's `hook_key` must name it
+    /// (set it with [`Simulation::update_setup`]), so its frames are
+    /// cached for this hook only; stepping refuses while they differ.
+    pub fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>) {
+        self.solver.set_hook(hook.clone());
+        self.hook = hook;
+    }
+
     /// Takes a changed setup. Frames from `from_frame` on turn stale when
     /// only kinematic tracks (or the last frame) changed; any other change
     /// turns the whole range stale. Stale frames stay visible until they are
@@ -215,6 +233,7 @@ impl Simulation {
         }
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
         self.solver = new_solver_reusing(&new, &mut self.shapes)?;
+        self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;
         self.outlines = OnceLock::new();

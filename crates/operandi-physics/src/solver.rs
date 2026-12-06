@@ -50,6 +50,8 @@ pub trait Solver: Send {
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame>;
     /// The state as it is now, labelled `frame`.
     fn current(&self, frame: i32) -> SolvedFrame;
+    /// Attaches (or takes away) the user's step hook (hooks.rs).
+    fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>);
     /// Everything needed to carry on later from exactly here.
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.

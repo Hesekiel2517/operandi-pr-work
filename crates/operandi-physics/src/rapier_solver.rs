@@ -13,6 +13,7 @@ use rapier3d::prelude::{
 };
 
 use crate::error::{PhysicsError, Result};
+use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::rapier_joints::{JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
@@ -38,6 +39,8 @@ pub struct RapierSolver {
     joints: Vec<JointSlot>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
+    /// Forces and goals (forces.rs).
+    field: ForceField,
     substeps: u32,
 }
 
@@ -96,6 +99,12 @@ impl RapierSolver {
             bodies,
             joints,
             anchor,
+            field: ForceField::new(
+                &setup.forces,
+                &setup.goals,
+                s.frame_rate.frame_seconds(),
+                s.frame_start,
+            ),
             substeps: s.substeps,
         })
     }
@@ -112,6 +121,49 @@ impl RapierSolver {
             if let Some(body) = self.world.bodies.get_mut(slot.handle) {
                 body.set_next_kinematic_position(rapier_pose(target));
             }
+        }
+    }
+
+    /// Changes the velocity of every body a force or goal reaches, for one
+    /// substep of the step to `frame` (forces.rs).
+    fn apply_forces(&mut self, frame: i32, substep: u32) {
+        if self.field.is_empty() {
+            return;
+        }
+        let h = self.world.integration_parameters.dt;
+        let mut slots = Vec::new();
+        let mut probes = Vec::new();
+        for slot in &self.bodies {
+            let Some(body) = self.world.bodies.get(slot.handle) else {
+                continue;
+            };
+            if !body.is_dynamic() {
+                continue;
+            }
+            let q = body.position().rotation;
+            slots.push(slot.handle);
+            probes.push(Probe {
+                id: slot.id,
+                com: array(body.center_of_mass()),
+                rotation: [q.x, q.y, q.z, q.w],
+                linear: array(body.linvel()),
+                angular: array(body.angvel()),
+                mass: body.mass().max(f32::MIN_POSITIVE),
+            });
+        }
+        let t = (substep + 1) as f32 / self.substeps as f32;
+        let pushes = self.field.pushes(&probes, frame, t, h);
+        for (handle, push) in slots.into_iter().zip(pushes) {
+            let Some(body) = self.world.bodies.get_mut(handle) else {
+                continue;
+            };
+            if push.is_zero() || (body.is_sleeping() && push.strength(h) < WAKE_ACCELERATION) {
+                continue;
+            }
+            let linvel = body.linvel() + vector(push.linear);
+            let angvel = body.angvel() + vector(push.angular);
+            body.set_linvel(linvel, true);
+            body.set_angvel(angvel, true);
         }
     }
 
@@ -191,6 +243,7 @@ impl Solver for RapierSolver {
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
+            self.apply_forces(frame, substep);
             self.world.step();
             break_overloaded(&mut self.world, &self.joints);
         }
@@ -202,6 +255,10 @@ impl Solver for RapierSolver {
             state: self.frame_state(frame),
             contacts: self.contacts(),
         }
+    }
+
+    fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>) {
+        self.field.set_hook(hook);
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {

@@ -28,6 +28,7 @@ use crate::avbd_joints::{Joint, JointBody, JointState, broken, fresh_states};
 use crate::avbd_math::{System6, rotation_between, turned};
 use crate::avbd_restitution::{Moving, bounce, normal_speeds};
 use crate::error::{PhysicsError, Result};
+use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::rapier_solver::{MIN_VOLUME, shared_shape};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
@@ -102,6 +103,8 @@ pub struct AvbdSolver {
     /// Seconds per substep.
     h: f32,
     gravity: Vector,
+    /// Forces and goals (forces.rs).
+    field: ForceField,
 }
 
 impl AvbdSolver {
@@ -149,6 +152,12 @@ impl AvbdSolver {
             iterations: s.iterations,
             h,
             gravity: Vector::from_array(s.gravity),
+            field: ForceField::new(
+                &setup.forces,
+                &setup.goals,
+                s.frame_rate.frame_seconds(),
+                s.frame_start,
+            ),
         })
     }
 
@@ -158,6 +167,7 @@ impl AvbdSolver {
 
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
+        self.apply_forces(frame, t);
         let starts = self.start_bodies(frame, t);
         self.start_joints(&starts);
         self.find_contacts(&starts);
@@ -181,6 +191,41 @@ impl AvbdSolver {
         self.update_velocities(&starts);
         self.bounce(&came_in);
         self.settle();
+    }
+
+    /// Changes the velocity of every dynamic body a force or goal reaches,
+    /// for the substep ending `t` through the step to `frame` (forces.rs).
+    fn apply_forces(&mut self, frame: i32, t: f32) {
+        if self.field.is_empty() {
+            return;
+        }
+        let mut indices = Vec::new();
+        let mut probes = Vec::new();
+        for (i, (body, m)) in self.bodies.iter().zip(&self.motions).enumerate() {
+            if body.kind != BodyKind::Dynamic {
+                continue;
+            }
+            indices.push(i);
+            probes.push(Probe {
+                id: body.id,
+                com: m.x.to_array(),
+                rotation: m.q.to_array(),
+                linear: m.v.to_array(),
+                angular: m.w.to_array(),
+                mass: body.mass.max(f32::MIN_POSITIVE),
+            });
+        }
+        let pushes = self.field.pushes(&probes, frame, t, self.h);
+        for (i, push) in indices.into_iter().zip(pushes) {
+            let m = &mut self.motions[i];
+            if push.is_zero() || (m.asleep && push.strength(self.h) < WAKE_ACCELERATION) {
+                continue;
+            }
+            m.asleep = false;
+            m.still = 0.0;
+            m.v += Vector::from_array(push.linear);
+            m.w += Vector::from_array(push.angular);
+        }
     }
 
     /// Every body for the bounce: where it is (or, given `starts`, where it
@@ -602,6 +647,10 @@ impl Solver for AvbdSolver {
             state: self.frame_state(frame),
             contacts: self.contacts(),
         }
+    }
+
+    fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>) {
+        self.field.set_hook(hook);
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {
