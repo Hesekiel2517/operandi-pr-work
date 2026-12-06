@@ -5,12 +5,16 @@
 //! stretch of those lists (`PackedBuilder`). A scan of tens of millions of
 //! triangles then never exists as a heap object per polygon.
 //!
-//! The direct route takes an item whose polygons are all triangles and
-//! whose mesh is plain (no edge shared by more than two triangles or run
-//! the same way twice). Any other item is handed over as the `RawMesh` the
-//! record-per-polygon reader makes, to be built the way every other import
-//! is, so the two routes give the same scene (`obj_read_tests.rs` checks
-//! them against each other).
+//! The direct route takes an item of ordinary polygons (no polygon naming
+//! a point twice unless it collapses to nothing) whose mesh comes out
+//! plain: no edge shared by more than two polygons or run the same way
+//! twice. Polygons with more than three corners are cut into triangles by
+//! the same routine Change Type uses (`triangulate_polygon`), each on its
+//! own, on every core. Any other item, and any item with a polygon that
+//! routine refuses, is handed over as the `RawMesh` the record-per-polygon
+//! reader makes, to be built the way every other import is, so the two
+//! routes give the same scene (`obj_static_tests.rs` checks them against
+//! each other).
 use super::{
     FileLists, LineError, MaterialStatements, PieceCounts, PieceStart, PointTables,
     STATIC_ITEM_TRIANGLES, count_piece, cut_at_line_ends, join_continuations, material_statements,
@@ -31,8 +35,15 @@ use std::sync::atomic::Ordering;
 /// In a per-corner UV list: this corner has no UV.
 const NO_UV: u32 = u32::MAX;
 
-/// Corners of the only polygons the direct route builds.
+/// Corners of a triangle.
 const TRIANGLE: usize = 3;
+
+/// Kept polygons a core checks and cuts into triangles at a time.
+const CUT_BLOCK: usize = 1 << 12;
+
+/// Up to this many corners a polygon's points are compared pair by pair;
+/// longer ones are sorted.
+const PAIRWISE_CORNERS: usize = 8;
 
 /// Corners a core marks at a time when an item's points are numbered.
 const MARK_BLOCK: usize = 1 << 14;
@@ -339,15 +350,136 @@ impl PointTables {
     }
 }
 
-/// The entries of a per-corner list that belong to kept triangles.
-fn kept_corners<T: Copy + Send + Sync>(all: &[T], kept: &[bool]) -> Vec<T> {
-    all.as_chunks::<TRIANGLE>()
-        .0
-        .iter()
-        .zip(kept)
-        .filter(|(_, kept)| **kept)
-        .flat_map(|(corners, _)| corners.iter().copied())
-        .collect()
+/// What the direct route does with one polygon as the file wrote it.
+#[derive(Clone, Copy, PartialEq)]
+enum Fate {
+    /// No point twice: kept as it is.
+    Keep,
+    /// Fewer than three different points: skipped, as `clean_face` skips it.
+    Skip,
+    /// Names a point twice and still has three (repeats to collapse, or a
+    /// keyhole to split), or has too many corners: the long way round.
+    Other,
+}
+
+fn fate(corners: &[u32]) -> Fate {
+    if corners.len() > crate::interchange::MOST_CORNERS {
+        return Fate::Other;
+    }
+    let distinct = if corners.len() <= PAIRWISE_CORNERS {
+        (0..corners.len())
+            .filter(|&i| !corners[..i].contains(&corners[i]))
+            .count()
+    } else {
+        let mut sorted = corners.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        sorted.len()
+    };
+    if distinct < TRIANGLE {
+        Fate::Skip
+    } else if distinct == corners.len() {
+        Fate::Keep
+    } else {
+        Fate::Other
+    }
+}
+
+/// The polygons one block of kept polygons becomes. A corner is named by
+/// its place in the item's list of kept corners, so its point, UV and
+/// normal are all found from it.
+#[derive(Default)]
+struct Cut {
+    /// Corners of the polygon that takes each kept polygon's place: the
+    /// polygon itself, or the first triangle cut from it.
+    first_sizes: Vec<u32>,
+    first: Vec<u32>,
+    /// The other triangles, three corners each, and the kept polygon each
+    /// was cut from. They follow every `first` polygon, as Triple appends
+    /// them.
+    extra: Vec<u32>,
+    extra_of: Vec<u32>,
+    /// Kept polygons with no area: listed, never cut.
+    degenerate: Vec<u32>,
+}
+
+/// Cuts kept polygons `block` (their corners are `corners[starts[k]..
+/// starts[k + 1]]`, as point numbers into `points`). `None` when
+/// `triangulate_polygon` refuses one.
+fn cut_block(
+    block: std::ops::Range<usize>,
+    starts: &[usize],
+    corners: &[u32],
+    points: &[DVec3],
+) -> Option<Cut> {
+    let mut cut = Cut::default();
+    let mut positions = Vec::new();
+    for k in block {
+        let (from, to) = (starts[k], starts[k + 1]);
+        let polygon = &corners[from..to];
+        let whole = |cut: &mut Cut| {
+            cut.first_sizes.push((to - from) as u32);
+            cut.first.extend(from as u32..to as u32);
+        };
+        if crate::mesh::polygon_normal(points, polygon) == DVec3::ZERO {
+            cut.degenerate.push(k as u32);
+            whole(&mut cut);
+        } else if polygon.len() == TRIANGLE {
+            whole(&mut cut);
+        } else {
+            positions.clear();
+            positions.extend(polygon.iter().map(|&p| points[p as usize]));
+            // No diagonal is forbidden here: one that doubles an edge of
+            // the mesh leaves that edge with three uses, and the item
+            // then fails the plain check and goes the long way round.
+            let triangles =
+                crate::polygon_triple::triangulate_polygon(&positions, |_, _| false).ok()?;
+            let place = |t: &[usize; TRIANGLE]| t.map(|corner| (from + corner) as u32);
+            cut.first_sizes.push(TRIANGLE as u32);
+            cut.first.extend(place(&triangles[0]));
+            for triangle in &triangles[1..] {
+                cut.extra.extend(place(triangle));
+                cut.extra_of.push(k as u32);
+            }
+        }
+    }
+    Some(cut)
+}
+
+/// The finished polygons' normal rows from the kept corners' normals, in
+/// the finished order: the polygons in the kept ones' places, then the
+/// triangles cut off them.
+fn normal_rows(cuts: &[Cut], kept_normals: &[CornerNormal]) -> Vec<NormalRow> {
+    let row = |places: &[u32]| -> NormalRow {
+        places.iter().map(|&c| kept_normals[c as usize]).collect()
+    };
+    let mut rows: Vec<NormalRow> = Vec::new();
+    for cut in cuts {
+        let mut at = 0;
+        for &size in &cut.first_sizes {
+            rows.push(row(&cut.first[at..at + size as usize]));
+            at += size as usize;
+        }
+    }
+    for cut in cuts {
+        rows.extend(cut.extra.as_chunks::<TRIANGLE>().0.iter().map(|t| row(t)));
+    }
+    rows
+}
+
+/// Where each of an item's polygons starts in its corner lists (one more
+/// entry than polygons), and what the direct route does with each.
+fn starts_and_fates(sizes: &[u32], corners: &[u32]) -> (Vec<usize>, Vec<Fate>) {
+    let mut starts = Vec::with_capacity(sizes.len() + 1);
+    starts.push(0usize);
+    for &size in sizes {
+        starts.push(starts[starts.len() - 1] + size as usize);
+    }
+    let fates = (0..sizes.len())
+        .into_par_iter()
+        .map(|f| fate(&corners[starts[f]..starts[f + 1]]))
+        .collect();
+    (starts, fates)
 }
 
 impl StaticSource {
@@ -379,10 +511,8 @@ impl StaticSource {
     /// building that.
     pub fn build(&mut self, index: usize, notes: &mut Vec<String>) -> Result<StaticBuilt> {
         let item = self.items[index].clone();
-        let sizes = &self.polygons.sizes[item.polygons.clone()];
         // A small item stays in its full form (`worth_packing`).
-        let direct =
-            sizes.len() >= PACK_MIN_POLYGONS && sizes.par_iter().all(|&s| s as usize == TRIANGLE);
+        let direct = item.polygons.len() >= PACK_MIN_POLYGONS;
         let mut own_notes = Vec::new();
         match direct.then(|| self.direct(&item, &mut own_notes)) {
             Some(Ok(Some(built))) => {
@@ -394,16 +524,25 @@ impl StaticSource {
         }
     }
 
-    /// The direct route (see the module notes) for an item of triangles:
-    /// what `build_mesh`, `finish_mesh` and packing make of it, or `None`
-    /// when the item is not plain and has to go the long way round.
+    /// The direct route (see the module notes): what `build_mesh`,
+    /// `finish_mesh`, triangulating and packing make of the item, or `None`
+    /// when it has to go the long way round.
     fn direct(
         &mut self,
         item: &StaticItem,
         notes: &mut Vec<String>,
     ) -> Result<Option<StaticBuilt>> {
         let name = &item.name;
-        let file_corners = &self.polygons.corners[item.corners.clone()];
+        let polygons = &self.polygons;
+        let sizes = &polygons.sizes[item.polygons.clone()];
+        let file_corners = &polygons.corners[item.corners.clone()];
+        if u32::try_from(file_corners.len()).is_err() {
+            return Ok(None);
+        }
+        let (mut starts, fates) = starts_and_fates(sizes, file_corners);
+        if fates.contains(&Fate::Other) {
+            return Ok(None);
+        }
         let mut corners = file_corners.to_vec();
         let mut used = self.point_numbers.localize_corners(&mut corners);
         // A mesh over the size limit is left out with a note.
@@ -415,37 +554,60 @@ impl StaticSource {
         if used.par_iter().any(|&p| !positions[p as usize].is_finite()) {
             return Err(format!("{name}: non-finite point coordinates"));
         }
-        // A triangle that names a point twice has fewer than three
-        // corners once repeats collapse: skipped, as `clean_face` skips it.
-        let kept: Vec<bool> = corners
-            .par_chunks_exact(TRIANGLE)
-            .map(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
+        // The kept polygons, by their place in the item.
+        let kept: Vec<usize> = (0..sizes.len())
+            .filter(|&f| fates[f] == Fate::Keep)
             .collect();
-        let count = kept.par_iter().filter(|kept| **kept).count();
-        let skipped = kept.len() - count;
+        let skipped = sizes.len() - kept.len();
+        // The item's place in a per-corner list for every kept corner.
+        let kept_places: Vec<u32> = if skipped == 0 {
+            Vec::new()
+        } else {
+            kept.iter()
+                .flat_map(|&f| starts[f] as u32..starts[f + 1] as u32)
+                .collect()
+        };
+        // A per-corner list of the item cut down to the kept corners.
+        fn kept_of<T: Copy + Send + Sync>(all: &[T], places: &[u32], skipped: usize) -> Vec<T> {
+            match skipped {
+                0 => all.to_vec(),
+                _ => places.par_iter().map(|&at| all[at as usize]).collect(),
+            }
+        }
         if skipped > 0 {
             notes.push(format!(
                 "{name}: skipped {skipped} point/line element(s) with fewer than 3 corners"
             ));
-            // Only points a kept triangle uses stay, in file order.
-            corners = kept_corners(file_corners, &kept);
+            // Only points a kept polygon uses stay, in file order.
+            corners = kept_of(file_corners, &kept_places, skipped);
             used = self.point_numbers.localize_corners(&mut corners);
+            starts = Vec::with_capacity(kept.len() + 1);
+            starts.push(0);
+            for &f in &kept {
+                starts.push(starts[starts.len() - 1] + sizes[f] as usize);
+            }
         }
-        if count == 0 {
+        if kept.is_empty() {
             return Ok(Some(StaticBuilt::Nothing));
         }
-        if count < PACK_MIN_POLYGONS {
+        if kept.len() < PACK_MIN_POLYGONS {
             return Ok(None);
         }
         let points: Vec<DVec3> = used.par_iter().map(|&p| positions[p as usize]).collect();
-        let degenerate: BTreeSet<u32> = (0..count as u32)
+        let blocks: Vec<std::ops::Range<usize>> = (0..kept.len())
+            .step_by(CUT_BLOCK)
+            .map(|from| from..(from + CUT_BLOCK).min(kept.len()))
+            .collect();
+        let cuts: Option<Vec<Cut>> = blocks
             .into_par_iter()
-            .filter(|&f| {
-                let triangle = &corners[f as usize * TRIANGLE..][..TRIANGLE];
-                crate::mesh::polygon_normal(&points, triangle) == DVec3::ZERO
-            })
-            .collect::<Vec<u32>>()
-            .into_iter()
+            .map(|block| cut_block(block, &starts, &corners, &points))
+            .collect();
+        let Some(cuts) = cuts else {
+            return Ok(None);
+        };
+        let degenerate: BTreeSet<u32> = cuts
+            .iter()
+            .flat_map(|cut| cut.degenerate.iter().copied())
             .collect();
         if !degenerate.is_empty() {
             notes.push(format!(
@@ -454,22 +616,49 @@ impl StaticSource {
             ));
         }
 
-        let mut builder = PackedBuilder::with_capacity(count, count * TRIANGLE);
+        // Every corner of the finished mesh, as a place among the kept
+        // corners: the polygons standing in the kept ones' places, then
+        // the triangles cut off them.
+        let total = |f: fn(&Cut) -> usize| cuts.iter().map(f).sum::<usize>();
+        let extra_count = total(|cut| cut.extra_of.len());
+        let mut out: Vec<u32> = Vec::with_capacity(total(|cut| cut.first.len() + cut.extra.len()));
+        cuts.iter()
+            .for_each(|cut| out.extend_from_slice(&cut.first));
+        cuts.iter()
+            .for_each(|cut| out.extend_from_slice(&cut.extra));
+
+        let mut builder = PackedBuilder::with_capacity(kept.len() + extra_count, out.len());
         builder.set_points(points);
-        let polygons = &self.polygons;
-        let mut triangles = corners.as_chunks::<TRIANGLE>().0.iter();
-        for (f, _) in item.polygons.clone().zip(&kept).filter(|(_, k)| **k) {
-            let triangle = triangles.next().expect("a triangle per kept polygon");
-            let material = &polygons.names[polygons.material[f] as usize];
+        let tags = |k: usize| {
+            let f = item.polygons.start + kept[k];
+            (
+                polygons.names[polygons.material[f] as usize].as_str(),
+                polygons.smooth[f],
+            )
+        };
+        let mut polygon = Vec::new();
+        let mut at = 0;
+        let firsts = cuts.iter().flat_map(|cut| &cut.first_sizes).enumerate();
+        let extras = cuts.iter().flat_map(|cut| &cut.extra_of);
+        let sized = firsts
+            .map(|(k, &size)| (k, size as usize))
+            .chain(extras.map(|&k| (k as usize, TRIANGLE)));
+        for (k, size) in sized {
+            polygon.clear();
+            polygon.extend(out[at..at + size].iter().map(|&c| corners[c as usize]));
+            at += size;
+            let (material, smooth) = tags(k);
             if builder
-                .push_polygon(triangle, material, polygons.smooth[f], None)
+                .push_polygon(&polygon, material, smooth, None)
                 .is_err()
             {
                 return Ok(None);
             }
         }
         if !polygons.uv.is_empty() {
-            let mut uv = kept_corners(&polygons.uv[item.corners.clone()], &kept);
+            let kept_uv = kept_of(&polygons.uv[item.corners.clone()], &kept_places, skipped);
+            let mut uv: Vec<u32> = out.par_iter().map(|&c| kept_uv[c as usize]).collect();
+            drop(kept_uv);
             if uv.par_iter().any(|&t| t != NO_UV) {
                 let used = self.uv_numbers.localize_corners(&mut uv);
                 let texcoords = &self.texcoords;
@@ -481,22 +670,18 @@ impl StaticSource {
         let attributes = builder.attributes_mut();
         attributes.degenerate_faces = degenerate;
         // As `normal_rows`: no map unless some corner of the item (a
-        // skipped triangle's included) has a normal.
+        // skipped polygon's included) has a normal.
         let normals = polygons.normals.get(item.corners.clone()).unwrap_or(&[]);
         if normals.par_iter().any(|n| n.is_some()) {
-            let rows: Vec<NormalRow> = normals
-                .par_chunks_exact(TRIANGLE)
-                .zip(&kept)
-                .filter(|(_, kept)| **kept)
-                .map(|(row, _)| row.iter().copied().collect())
-                .collect();
+            let kept_normals = kept_of(normals, &kept_places, skipped);
+            let rows = normal_rows(&cuts, &kept_normals);
             attributes.normal_map_order = vec![IMPORTED_NORMAL_MAP.to_owned()];
             attributes
                 .corner_normals
                 .insert(IMPORTED_NORMAL_MAP.to_owned(), rows);
         }
         let slot = MeshSlot::from_packed(builder.finish()?);
-        // Not plain (an edge three triangles share, say), or not valid:
+        // Not plain (an edge three polygons share, say), or not valid:
         // the long way round lists the edges or words the error.
         Ok(match slot.validate_plain() {
             Some(Ok(())) => Some(StaticBuilt::Slot(slot)),

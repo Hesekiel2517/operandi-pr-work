@@ -129,6 +129,12 @@ struct Shape {
     fan: bool,
     /// A cell left as one quad.
     quad: bool,
+    /// One cell in this many is a quad (1: every cell; 0: none).
+    quad_cells: u64,
+    /// A five-corner polygon over two cells, and a quad with no area.
+    ngon: bool,
+    /// A quad whose sides cross, which triangulating refuses.
+    bowtie: bool,
     /// A triangle wound against its neighbours.
     flip: bool,
 }
@@ -146,8 +152,8 @@ impl Dice {
 
 fn obj_text(shape: Shape, dice: &mut Dice) -> String {
     let n = shape.side;
-    // Points 1-4 belong to no grid cell: one nothing uses, three in a line.
-    let mut text = String::from("v 9 9 9\nv 100 0 0\nv 101 0 0\nv 102 0 0\n");
+    // Points 1-5 belong to no grid cell: one nothing uses, four in a line.
+    let mut text = String::from("v 9 9 9\nv 100 0 0\nv 101 0 0\nv 102 0 0\nv 103 0 0\n");
     for j in 0..=n {
         for i in 0..=n {
             text += &format!("v {i} {j} 0.{}\n", (i * 7 + j * 3) % 5);
@@ -162,10 +168,10 @@ fn obj_text(shape: Shape, dice: &mut Dice) -> String {
     let corner = |p: u32, dice: &mut Dice| {
         // The grid point's own `vt` (they are written in step).
         let uv = match shape.uv {
-            _ if p < 5 => None,
+            _ if p < 6 => None,
             0 => None,
-            1 => Some(p - 4),
-            _ => (dice.roll(40) != 0).then_some(p - 4),
+            1 => Some(p - 5),
+            _ => (dice.roll(40) != 0).then_some(p - 5),
         };
         let normal = match shape.normals {
             0 => None,
@@ -197,10 +203,24 @@ fn obj_text(shape: Shape, dice: &mut Dice) -> String {
                     "s 1\n"
                 };
             }
-            let a = j * (n + 1) + i + 5;
+            let a = j * (n + 1) + i + 6;
             let (b, c, d) = (a + 1, a + n + 2, a + n + 1);
             let cell = j * n + i;
-            if shape.quad && cell == special {
+            let some_quad = shape.quad_cells > 0 && dice.roll(shape.quad_cells) == 0;
+            if shape.bowtie && cell == special + 3 {
+                text += &face(&[a, c, b, d], dice);
+                continue;
+            }
+            if shape.ngon && i + 1 < n && cell == special + 5 {
+                // This cell and the next as a triangle and a pentagon.
+                text += &face(&[a, b, d], dice);
+                text += &face(&[b, b + 1, c + 1, c, d], dice);
+                continue;
+            }
+            if shape.ngon && i > 0 && cell == special + 6 {
+                continue;
+            }
+            if (shape.quad && cell == special) || (some_quad && cell != special + 1) {
                 text += &face(&[a, b, c, d], dice);
                 continue;
             }
@@ -219,7 +239,10 @@ fn obj_text(shape: Shape, dice: &mut Dice) -> String {
         }
     }
     if shape.repeats {
-        text += "f 1 1 5\n";
+        text += "f 1 1 6\n";
+    }
+    if shape.ngon {
+        text += "f 2 3 4 5\n";
     }
     if shape.flat {
         text += "f 2 3 4\n";
@@ -281,6 +304,32 @@ fn static_obj_built_directly_is_the_scene_built_before() {
                 ..dressed
             },
         ),
+        (
+            "quads",
+            Shape {
+                quad_cells: 1,
+                ..dressed
+            },
+        ),
+        (
+            "mixed",
+            Shape {
+                quad_cells: 3,
+                quad: true,
+                repeats: true,
+                uv: 2,
+                normals: 2,
+                ..dressed
+            },
+        ),
+        (
+            "n-gons",
+            Shape {
+                ngon: true,
+                quad_cells: 5,
+                ..dressed
+            },
+        ),
         // An object over 10,025 triangles, then small ones that share an item.
         (
             "items",
@@ -339,9 +388,10 @@ fn static_obj_items_that_are_not_plain_come_out_as_before() {
             },
         ),
         (
-            "quad",
+            "bow tie",
             Shape {
-                quad: true,
+                bowtie: true,
+                quad_cells: 4,
                 ..dressed
             },
         ),
@@ -385,7 +435,7 @@ fn static_obj_items_that_are_not_plain_come_out_as_before() {
 #[test]
 fn static_obj_random_files_come_out_as_before() {
     let mut dice = Dice(0x1234_5678_9abc_def1);
-    for round in 0..24 {
+    for round in 0..40 {
         let shape = Shape {
             side: 24 + dice.roll(30) as u32,
             uv: dice.roll(3) as u8,
@@ -396,6 +446,9 @@ fn static_obj_random_files_come_out_as_before() {
             flat: dice.roll(3) == 0,
             fan: dice.roll(6) == 0,
             quad: dice.roll(6) == 0,
+            quad_cells: [0, 0, 1, 2, 7][dice.roll(5) as usize],
+            ngon: dice.roll(3) == 0,
+            bowtie: dice.roll(8) == 0,
             flip: dice.roll(6) == 0,
         };
         let text = obj_text(shape, &mut dice);
@@ -427,6 +480,8 @@ fn static_obj_speed_probe() {
             })
             .map_or(0.0, |kb| kb / 1024.0)
     };
+    // `OPERANDI_PROBE_QUADS=1`: a quad a cell instead of two triangles.
+    let quads = std::env::var_os("OPERANDI_PROBE_QUADS").is_some();
     for object_rows in [0, 4] {
         let mut text = String::new();
         for j in 0..=side {
@@ -443,8 +498,12 @@ fn static_obj_speed_probe() {
             for i in 0..side {
                 let a = j * (side + 1) + i + 1;
                 let (b, c, d) = (a + 1, a + side + 2, a + side + 1);
-                text += &format!("f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n");
-                text += &format!("f {a}/{a}/{a} {c}/{c}/{c} {d}/{d}/{d}\n");
+                if quads {
+                    text += &format!("f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c} {d}/{d}/{d}\n");
+                } else {
+                    text += &format!("f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n");
+                    text += &format!("f {a}/{a}/{a} {c}/{c}/{c} {d}/{d}/{d}\n");
+                }
             }
         }
         let options = options(FileUnit::Meters, 1);
