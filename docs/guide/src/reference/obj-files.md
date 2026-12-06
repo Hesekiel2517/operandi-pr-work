@@ -36,6 +36,7 @@ Lines and points (`l`, `p`) are left out, and the import report says how many.
 
 - A model that arrives 100 times too big was probably made in centimeters: import it again with **Import Units** set to **Centimeters**.
 - Big files (32 MB and up) read behind a progress window you can cancel.
+- If the computer runs out of memory while a big file is read (Windows and Linux), the import stops and a message says so; the scene stays as it was. A file of tens of millions of triangles can need 30 GB or more.
 
 ## Related
 

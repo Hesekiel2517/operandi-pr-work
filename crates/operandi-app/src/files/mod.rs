@@ -25,6 +25,7 @@ pub(crate) mod image_viewer;
 pub(crate) mod image_viewer_ui;
 pub(crate) mod import;
 pub(crate) mod import_into;
+pub(crate) mod import_memory;
 pub(crate) mod interchange_ui;
 pub(crate) mod journal_gate;
 #[cfg(test)]

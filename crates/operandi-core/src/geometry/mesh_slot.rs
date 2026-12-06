@@ -147,6 +147,15 @@ impl MeshSlot {
         self.packed.is_some()
     }
 
+    /// True when the slot holds a packed form and an open copy beside
+    /// it: something read it through `Deref` (or `open()`) and the copy is
+    /// still here. `pack()` drops it; so does copying the slot (`Clone`),
+    /// which is how a list of items that is shared, and so can't be
+    /// changed in place, sheds them (`static_mesh::shed_open_copies`).
+    pub fn has_spare_open(&self) -> bool {
+        self.packed.is_some() && self.open.get().is_some()
+    }
+
     /// The mesh in whichever form the slot holds, never opening it. The open
     /// form wins when both are present, since it is what tools edit.
     pub fn read(&self) -> MeshView<'_> {
