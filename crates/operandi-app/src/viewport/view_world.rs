@@ -344,9 +344,7 @@ impl WorldFrame<'_> {
         // walked (subdivision_view.rs `prepare`; they are over
         // half the work of opening a film set).
         let ahead = self.gpu_memory.fill.ahead();
-        if ahead.is_some() {
-            self.prebuild_waiting(&ready_ids, remembered);
-        }
+        self.prebuild_waiting(&ready_ids, remembered, ahead.is_some());
         if self.viewport_gpu.is_some()
             && crate::subd_gpu::on()
             && !draw.needs_stored_fill(crate::gpu::LookGroup::Inactive)
@@ -377,40 +375,54 @@ impl WorldFrame<'_> {
         }
     }
 
-    /// The next small plain items not built yet, built ahead on every core
-    /// (gpu_scene.rs `prebuild`), up to `PREBUILD_POLYGONS`: the item walk
-    /// then takes them instead of building them one at a time.
+    /// The next small plain items not built yet (while `unbuilt`: the view
+    /// before met some), built ahead on every core (gpu_scene.rs
+    /// `prebuild`), up to `PREBUILD_POLYGONS`: the item walk then takes
+    /// them instead of building them one at a time. Also every such item
+    /// whose mesh an edit changed since it was built (the Mesh Instances
+    /// of an edited mesh), whatever their number: the walk builds all of
+    /// those this frame either way.
     fn prebuild_waiting(
         &mut self,
         active_ids: &std::collections::HashSet<u64>,
         remembered: Option<u64>,
+        unbuilt: bool,
     ) {
         let display_scene = self.display_scene;
         let selection = &display_scene.selection;
+        let small = |i: &operandi_core::Item| {
+            self.resident.contains(&i.id)
+                && !self.boxed.contains(&i.id)
+                && !self.muscle_wire.contains_key(&i.id)
+                && !active_ids.contains(&i.id)
+                && remembered != Some(i.id)
+                && selection.faces_of(i.id).is_empty()
+                && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
+                && i.mesh.polygon_count() < crate::gpu_scene::PARALLEL_BUILD
+                && !operandi_core::subdivision::slot_has_smooth(&i.mesh)
+        };
+        // Nothing to build ahead in most frames: found before the
+        // selected items are gathered.
+        let changed = |i: &operandi_core::Item| self.resident_cache.mesh_changed(i);
+        if !unbuilt && !display_scene.items.iter().any(changed) {
+            self.resident_cache.prebuild(&[], &display_scene.smoothing);
+            return;
+        }
         let selected: std::collections::HashSet<u64> =
             display_scene.selected_items().into_iter().collect();
         let mut polygons = 0;
         let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = display_scene
             .items
             .iter()
+            .filter(|i| !selected.contains(&i.id) && small(i))
             .filter(|i| {
-                self.resident.contains(&i.id)
-                    && !self.boxed.contains(&i.id)
-                    && !self.muscle_wire.contains_key(&i.id)
-                    && !active_ids.contains(&i.id)
-                    && remembered != Some(i.id)
-                    && !selected.contains(&i.id)
-                    && selection.faces_of(i.id).is_empty()
-                    && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
-                    && !self.resident_cache.holds(i.id)
-                    && i.mesh.polygon_count() < crate::gpu_scene::PARALLEL_BUILD
-                    && !operandi_core::subdivision::slot_has_smooth(&i.mesh)
+                if self.resident_cache.holds(i.id) {
+                    return changed(i);
+                }
+                polygons += i.mesh.polygon_count();
+                unbuilt && polygons <= crate::gpu_scene::PREBUILD_POLYGONS
             })
             .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
-            .take_while(|(i, _)| {
-                polygons += i.mesh.polygon_count();
-                polygons <= crate::gpu_scene::PREBUILD_POLYGONS
-            })
             .collect();
         self.resident_cache
             .prebuild(&waiting, &display_scene.smoothing);
