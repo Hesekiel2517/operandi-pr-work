@@ -1853,7 +1853,7 @@ impl Operandi {
                         } else if plane != app.editor.scene.workplane {
                             app.set_workplane(plane, "Work plane set");
                         }
-                        crate::viewport::work_plane_moves::settings_rows(app, ui);
+                        app.work_plane_settings_rows(ui);
                         rows::section(ui, "Display", false, |ui| {
                             rows::check(ui, "Ground Grid", &mut app.display.settings.drawing.grid)
                                 .on_hover_text("Draw the ground grid in this view");
