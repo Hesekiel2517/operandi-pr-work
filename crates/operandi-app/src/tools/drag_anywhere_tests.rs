@@ -167,7 +167,7 @@ fn dt02_bevel_right_insets_and_left_goes_outward() {
 }
 
 #[test]
-fn smooth_shift_offsets_up_and_scales_right() {
+fn smooth_shift_offsets_right_and_ignores_up() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::SmoothShift);
     let corner = rig.corner();
@@ -178,23 +178,23 @@ fn smooth_shift_offsets_up_and_scales_right() {
         "{}",
         rig.a.status
     );
+    // DT-17: up/down drives nothing; sideways drives Shift.
     let base = rig.params();
     rig.drag(corner, vec2(0., -50.));
-    let up = rig.params();
-    assert!(up.smooth_shift.offset > base.smooth_shift.offset);
+    assert_eq!(rig.params().smooth_shift, base.smooth_shift);
     rig.drag(corner, vec2(30., 0.));
-    assert!(rig.params().smooth_shift.scale > up.smooth_shift.scale);
+    assert!(rig.params().smooth_shift.offset > base.smooth_shift.offset);
+    assert_eq!(rig.params().smooth_shift.scale, base.smooth_shift.scale);
 }
 
 #[test]
 fn edge_tools_drag_anywhere() {
-    // Extrude: up = Extrude, right = Width.
+    // Extrude: up = Extrude, right = Width, one per drag (DT-17).
     let mut rig = Rig::new(Mode::Edge);
-    // On a flat grid it needs both at once to make valid polygons.
     rig.activate(Tool::EdgeExtrude);
-    rig.drag(rig.corner(), vec2(40., -50.));
+    rig.drag(rig.corner(), vec2(40., -10.));
     assert!(rig.params().inset > 0., "{}", rig.a.status);
-    assert!(rig.params().shift > 0., "{}", rig.a.status);
+    assert_eq!(rig.params().shift, 0., "{}", rig.a.status);
 
     // One size-like value: left/right.
     for tool in [Tool::EdgeBevel, Tool::EdgeChamfer] {
@@ -589,6 +589,8 @@ fn every_press_moves_the_move_widget_to_the_press() {
         assert_eq!(rig.a.handle_hit(at, r), None);
         rig.drag(at, vec2(0., 0.));
         let widget = rig.a.transform_handle_center();
+        // The placed centre is stored on the 5 mm step (RBQ-3, step 7).
+        let target = operandi_core::on_placed_step(target);
         assert!((widget - target).length() < 1e-4, "{widget} at {target}");
     }
     // The drag in the same press still moves the selection.

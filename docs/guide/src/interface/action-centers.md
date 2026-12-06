@@ -156,6 +156,8 @@ A press in the view works as it does on a mesh. Under **(none)** and **Automatic
 
 With **(none)**, the values you drag or type go straight into the item's own **Position**, **Rotation** and **Scale**: **Rotate** adds to the three rotation angles and **Scale** multiplies the item's own scale. With one item selected, **Move** adds to its position, so a child item moves along its parent's directions, and its handle's arrows point that way too. Several selected items each turn and scale about their own pivot and move together.
 
+Under **(none)** the three **Rotate** rings (and the rings of **Transform**) are the item's own rotation rings, one for each rotation angle: each ring is drawn around the axis that angle turns the item about right now, so the item always turns the way you drag the ring. They follow the item's **Rotation Order**. The ring of the angle applied last stays on the parent's axis (a world axis for an item with no parent), the ring of the angle applied first follows the item's own axis, and the one in between is carried round by the last. On a rotated item the rings are therefore not at right angles to each other, and when the middle angle reaches 90° two of them line up. With several items selected the rings are those of the item you selected last, and every selected item takes the same angle. The **Scale** handles and **Move** arrows do not tilt with the item; they stay on its parent's directions.
+
 ### When a scale leans an item
 
 Scale an item by different amounts along axes that are turned away from its own, and the item leans: a box becomes a slanted box. That is the shape its polygons would take if you scaled them the same way, and the item lands exactly there. Choose **Origin**, turn a cube 45° and scale it along X to see it.
@@ -182,21 +184,28 @@ What you did before the press is kept.
 
 ### (none) and Automatic
 
-The press lands on the view's work plane, the plane its grid is drawn on: usually the ground in a **Perspective** view, and the facing plane in **Front**, **Top** and **Right**. The center takes its two coordinates in that plane from where you pressed, and keeps its own height above the plane. So over the ground the handle slides under your pointer without rising or sinking.
+The press lands on the view's work plane, the plane its grid is drawn on: usually the ground in a **Perspective** view, and the facing plane in **Front**, **Top** and **Right**. The center takes its two coordinates in that plane from where you pressed. Where the third comes from depends on the view:
 
-With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
+- In a **Perspective** view the center keeps its own height above the plane. So over the ground the handle slides under your pointer without rising or sinking.
+- In **Front**, **Top**, **Right** and the other views without perspective, the center goes to the depth of your selection: the middle of the box around what the tool moves. You cannot see depth in these views, so the center stays with the thing you are working on. If you snapped it onto something nearer or farther away, the next press brings it back to the selection's depth.
 
-Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
+The center lands on the nearest 5 mm in each direction, so its position is a round number you can read and type again.
+
+With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. A snap wins over the 5 mm step: the center sits exactly on what it snapped to. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
+
+Under **Automatic** in a **Perspective** view, the press also sets the handle's *main axis*: the one of its three axes that points most along your line of sight. Look down at the model and it is Y; look along the ground from the front and it is Z. The status bar names it, for example "Center placed; main axis Z". The handle's arrows keep their directions, and values you type mean what they did before. **(none)** has no main axis, and a press in a view without perspective leaves it as it was.
+
+Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer in 5 mm steps and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
 
 ### Screen
 
-**Screen** is in force as soon as you choose it: the center starts in the middle of the box around what the tool moves, and the axes face the view as it is at that moment (X to the right, Y up, Z toward you). Each press places the center the same way **(none)** does, but never snaps, and takes the view's axes again. Turning the view afterward does not turn the axes.
+**Screen** is in force as soon as you choose it: the center starts in the middle of the box around what the tool moves, and the axes face the view as it is at that moment (X to the right, Y up, Z toward you). Each press places the center the same way **(none)** does, with the same rule for depth, but it never snaps and is not moved onto the 5 mm step: it stays exactly where you pressed. The press takes the view's axes again. Turning the view afterward does not turn the axes.
 
 ### Right-click placement
 
 With **Move**, **Rotate**, **Scale** or **Transform** on, a right press in the view places the center instead of opening the context menu, and does nothing else: your model, your selection and the Action Center stay as they are, and the tool does not drag.
 
-- Under **Automatic**, **(none)** and **Screen** the center goes where you pressed, the same way a left press puts it there. With **Snapping** on it snaps at the press (**Screen** never snaps).
+- Under **Automatic**, **(none)** and **Screen** the center goes where you pressed, the same way a left press puts it there: the same depth, the same 5 mm step, and under **Automatic** the same main axis. With **Snapping** on it snaps at the press (**Screen** never snaps).
 - Under **Element** the right press picks the polygon, edge or point under the pointer.
 - Under every other Action Center a right press does nothing.
 

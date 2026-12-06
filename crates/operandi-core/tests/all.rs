@@ -43,6 +43,8 @@ mod ac_rules_step4;
 mod ac_rules_step5_workplane;
 #[path = "ac_rules_step6.rs"]
 mod ac_rules_step6;
+#[path = "ac_rules_step7.rs"]
+mod ac_rules_step7;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]
@@ -184,6 +186,8 @@ mod curve_convert;
 mod curve_deformer_items;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_carry.rs"]
+mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
 mod curve_fill_uvs;
 #[path = "cylinder_quad_grid.rs"]
@@ -404,6 +408,8 @@ mod incidence_effects;
 mod inset_clean_spec;
 #[path = "inset_shift_tools.rs"]
 mod inset_shift_tools;
+#[path = "item_gimbal_rings.rs"]
+mod item_gimbal_rings;
 #[path = "item_groups.rs"]
 mod item_groups;
 #[path = "item_list_header.rs"]
@@ -537,6 +543,8 @@ mod mesh_paint_spec;
 mod mesh_size_limit;
 #[path = "mesh_stack_boolean_merge.rs"]
 mod mesh_stack_boolean_merge;
+#[path = "mesh_stack_group_scripts.rs"]
+mod mesh_stack_group_scripts;
 #[path = "mesh_stack_links.rs"]
 mod mesh_stack_links;
 #[path = "mesh_stack_selops.rs"]
@@ -603,6 +611,8 @@ mod meshop_element_selection;
 mod meshop_falloff_batch7;
 #[path = "meshop_falloff_groups.rs"]
 mod meshop_falloff_groups;
+#[path = "meshop_falloff_helpers.rs"]
+mod meshop_falloff_helpers;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
 #[path = "meshop_ghost_view.rs"]

@@ -34,6 +34,9 @@ pub(crate) enum ItemKey {
     /// One selection item under Stack Helpers, by scene, mesh and
     /// selection item id.
     Helper(u64, u64, u64),
+    /// A falloff item only this mesh's stack uses, under its Stack
+    /// Helpers row (MSS-51), by scene, mesh and falloff item id.
+    HelperFalloff(u64, u64, u64),
 }
 
 /// Column indexes.
@@ -307,7 +310,7 @@ impl Operandi {
             row.style = NameStyle {
                 // CL-21: the render camera's row is bold, with its marker.
                 bold: render_camera == Some(id),
-                empty: plain_mesh && item.mesh.vertices.is_empty(),
+                empty: plain_mesh && item.mesh.point_count() == 0,
                 // Kept only to place a shown child (IL-06/08), or hidden.
                 dimmed: greyed || !item.visible,
                 ..NameStyle::default()
@@ -553,9 +556,7 @@ impl Operandi {
                 }
             }
             // Double-clicking the current scene's name renames it.
-            TreeEvent::DoubleClick(ItemKey::Scene(s))
-                if s == here && self.editor.session.live.is_none() =>
-            {
+            TreeEvent::DoubleClick(ItemKey::Scene(s)) if s == here => {
                 let name = self.scene_row_name(self.scenes.active);
                 self.items_tree.start_rename(ItemKey::Scene(s), &name);
             }
@@ -658,7 +659,7 @@ impl Operandi {
                 self.rig_row = Some(key);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 if !self.confirm_fields() {
                     return None;
                 }
@@ -858,7 +859,8 @@ impl Operandi {
             | ItemKey::Rig(..)
             | ItemKey::Influence(..)
             | ItemKey::MeshOp(..)
-            | ItemKey::Helper(..) => {}
+            | ItemKey::Helper(..)
+            | ItemKey::HelperFalloff(..) => {}
         }
     }
 
@@ -1030,7 +1032,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::Before(
                 ItemKey::Rig(..)
@@ -1038,7 +1041,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::After(
                 ItemKey::Rig(..)
@@ -1046,7 +1050,8 @@ impl Operandi {
                 | ItemKey::Influence(..)
                 | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
-                | ItemKey::Helper(..),
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             ) => {
                 return None;
             }
@@ -1193,15 +1198,11 @@ impl Operandi {
         } else {
             self.group_replicator(item.id).map(|r| r.id)
         };
+        // UIC-307: lit with a tool on; selecting the Instancer and freezing
+        // it each settle the tool's work and start it again.
         if let Some(instancer) = instancer
             && ui
-                .gated(
-                    crate::unavailable::unless(
-                        self.editor.session.live.is_none(),
-                        crate::unavailable::TOOL_ACTIVE,
-                    ),
-                    Button::new("Freeze Instancer"),
-                )
+                .button("Freeze Instancer")
                 .on_hover_text("Turn the copies into instance items in the group")
                 .clicked()
         {
@@ -1312,7 +1313,7 @@ fn listed_ops(item: &operandi_core::Item) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
-fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
+pub(crate) fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
     if item.backdrop.is_some() {
         icons::Icon::Polygon
     } else if item.is_falloff() {
@@ -1394,16 +1395,9 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
                 // The current scene's row renames (the tester, 2026-11-30).
                 if s == here {
                     self.app.menu_owned_input = true;
-                    if ui
-                        .gated(
-                            crate::unavailable::unless(
-                                self.app.editor.session.live.is_none(),
-                                crate::unavailable::TOOL_ACTIVE,
-                            ),
-                            Button::new("Rename…"),
-                        )
-                        .clicked()
-                    {
+                    // UIC-307: a tool is no reason to wait; renaming the
+                    // scene renames its file and changes nothing in it.
+                    if ui.button("Rename…").clicked() {
                         _rename();
                         ui.close();
                     }
@@ -1439,8 +1433,8 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
             ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
-            ItemKey::Helpers(..) | ItemKey::Helper(..) => {
-                ui.label("Pick a selection to see its values in Properties");
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
+                ui.label("Pick a selection or falloff to see its values in Properties");
             }
             ItemKey::NewScene => {}
         }
@@ -1802,3 +1796,7 @@ mod item_list_meshop_tests;
 #[cfg(test)]
 #[path = "item_menu_many_tests.rs"]
 mod item_menu_many_tests;
+
+#[cfg(test)]
+#[path = "items_tool_on_tests.rs"]
+mod items_tool_on_tests;

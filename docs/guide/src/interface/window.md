@@ -14,11 +14,23 @@ numbers match the list below.
 
 ## Parts of the window
 
+The window's title names the build you are running, as the version and a
+short code in brackets, then the scene's file. Quote that code when you
+report a problem.
+
 1. **Logo**: shows you are in Operandi. Click it to fold the top bar away.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
    stays as it is.
+   The **Setup** set's first tab also has **Locator** (adds a Locator,
+   **L**; the **Animation** set has it too), the **Match** buttons and a
+   **Work Plane** row. For **Match**, **Position**, **Rotation** and
+   **Scale**, select the items to change, then the item to match last:
+   the others take its world position, rotation and scale (or just the
+   one you clicked), in one undo step. **Align to Selection** and
+   **Reset** in the **Work Plane** row do what the same buttons in the
+   work plane settings do.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,
@@ -83,7 +95,8 @@ numbers match the list below.
     slanted selection; it takes the nearest of the three. Right-click
     **Work Plane** for its settings (**Align to Selection** and
     **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`. The work plane shows only while
+    the same action is `operandi.workPlane.alignToSelection`, and
+    `operandi.workPlane.reset` goes back to automatic. The work plane shows only while
     **Show Work Plane** is on (in those settings, or **Preferences >
     Display**), which is off in a new install.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
@@ -145,7 +158,8 @@ something, that change is kept as its own undo step, the new command runs,
 and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
-Subdivision settings. Clicks in the 3D view
+Subdivision settings, the UV tab's buttons, the UV map lists and the
+**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks

@@ -54,7 +54,7 @@ impl Operandi {
             || self.pending.is_some()
             || self.file_dialog.is_some()
             || self.show_bindings
-            || self.recovery.is_some()
+            || self.recovery_asking()
             || self.recovery_warning.is_some()
     }
     /// The width the docked toolbox takes (0 while it floats).

@@ -22,7 +22,7 @@ pub(crate) fn has_uncarried_corner_data(mesh: &Mesh) -> bool {
             .values()
             .flatten()
             .flatten()
-            .any(Option::is_some)
+            .any(|n| n.is_some())
 }
 
 /// The same check for a tool that carries corner normal maps itself (Edge

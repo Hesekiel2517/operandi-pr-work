@@ -271,6 +271,7 @@ pub fn apply(
             .insert(key, AnimChannel { curve, rest });
         curves += 1;
     }
+    super::channel_set_import::apply(scene, items, extras, pieces, report);
     // The fields show the curves at the saved time.
     animation::pose(scene, scene.time.current);
     if curves > 0 {

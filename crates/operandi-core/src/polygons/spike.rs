@@ -123,7 +123,7 @@ fn check_supported(source: &Mesh, selected: &BTreeSet<u32>) -> Result<()> {
             }
         }
         for map in source.attributes.corner_normals.values() {
-            if map[fi as usize].iter().any(Option::is_none) {
+            if map[fi as usize].iter().any(|n| n.is_none()) {
                 // Spec: SA-Q03
                 return Err("Spike can't handle partly assigned normal maps yet".into());
             }
@@ -294,8 +294,7 @@ fn add_faces(
             (
                 name,
                 map[fi]
-                    .iter()
-                    .copied()
+                    .normals()
                     .collect::<Option<Vec<_>>>()
                     .map(|v| v.into_iter().sum::<DVec3>() / n as f64),
             )
@@ -350,7 +349,9 @@ fn add_faces(
         }
         for (name, map) in &source.attributes.corner_normals {
             let values = if apex.is_some() {
-                vec![map[fi][i], map[fi][j], normal_means[name]]
+                [map[fi][i], map[fi][j], normal_means[name].into()]
+                    .into_iter()
+                    .collect()
             } else {
                 map[fi].clone()
             };

@@ -192,7 +192,7 @@ fn ec21_the_live_op_sweeps_only_the_stretch_of_its_path_item() {
         id,
         "curve.extrude.item",
         json!({ "curveItem": c, "number": 4, "auto": false, "byLength": true,
-                "start": 0.25, "end": 0.75 }),
+                "start": 0.25, "end": 0.75, "local": true }),
     );
     let shown = |e: &Editor| {
         let s = e.evaluated(evaluate::Purpose::Final);
@@ -205,7 +205,7 @@ fn ec21_the_live_op_sweeps_only_the_stretch_of_its_path_item() {
             y.fold(f64::NEG_INFINITY, f64::max),
         )
     };
-    // Start at Source (the op's value): the stretch's start sits on the
+    // Start at Source on: the stretch's start sits on the
     // quad, so the sweep runs 1 m up from it.
     let (lo, hi) = span(&shown(&e));
     assert!(lo.abs() < 1e-6 && (hi - 1.).abs() < 1e-6, "{lo} {hi}");
@@ -423,8 +423,8 @@ fn final_mesh(e: &Editor, id: u64) -> Mesh {
 #[test]
 fn ec26_every_curve_of_the_path_item_by_default_and_curves_picks_them() {
     let starts = [DVec3::ZERO, DVec3::new(3., 0., 0.)];
-    // Cap Start off (the op's value): 16 walls and an end cap per curve.
-    let (e, id, _) = two_curves(json!({ "local": false }), &starts);
+    // Cap Start off: 16 walls and an end cap per curve.
+    let (e, id, _) = two_curves(json!({ "local": false, "cap0": false }), &starts);
     let m = final_mesh(&e, id);
     assert_eq!(m.faces.len(), 2 * 17, "{}", m.faces.len());
     let hi = m
@@ -434,11 +434,17 @@ fn ec26_every_curve_of_the_path_item_by_default_and_curves_picks_them() {
         .fold(f64::NEG_INFINITY, f64::max);
     assert!((hi - 3.1).abs() < 1e-6, "{hi}");
     for list in ["1", "0,1", "1,0", "0-1", "...", ""] {
-        let (e, id, _) = two_curves(json!({ "local": false, "curves": list }), &starts);
+        let (e, id, _) = two_curves(
+            json!({ "local": false, "cap0": false, "curves": list }),
+            &starts,
+        );
         let want = if list == "1" { 17 } else { 34 };
         assert_eq!(final_mesh(&e, id).faces.len(), want, "{list}");
     }
-    let (e, id, _) = two_curves(json!({ "local": false, "curves": "1" }), &starts);
+    let (e, id, _) = two_curves(
+        json!({ "local": false, "cap0": false, "curves": "1" }),
+        &starts,
+    );
     let lo = final_mesh(&e, id)
         .vertices
         .iter()

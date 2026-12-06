@@ -112,6 +112,23 @@ list, or right-click it and choose **Rename…**. A scene's name is its file
 name, so a saved scene's file is renamed in its folder. A scene that was
 never saved opens **Save As** with the new name filled in.
 
+### After a crash or a forced quit
+
+While a scene has unsaved changes, Operandi keeps a recovery copy of it
+beside your settings. It writes the copy in the background, 15 seconds
+after a change at the soonest; a very large scene takes a while to write,
+so its copy is written less often (about a tenth of the time goes to
+writing, at most).
+
+If Operandi didn't close properly, the next launch asks **Recover Scene**:
+
+- **OK** opens the unsaved scene. Use **File > Save As…** to keep it.
+- **Discard** deletes the recovery copy.
+- **Cancel** leaves the copy alone and asks again at the next launch.
+
+The copy of a very large scene shows its size in the question and is only
+read once you choose **OK**; a window says so while it reads.
+
 ## Move around the 3D view
 
 You move around with the **Alt** key held down and a mouse drag in the
@@ -147,6 +164,11 @@ These keys help you find your model again:
 | Back to the perspective view; again to look through the scene's camera, and again to come back to where you were | **Numpad .** |
 | Show the active meshes' wireframe: none, light or dark | **Numpad /**, **Shift+Numpad /** or **Ctrl+Numpad /** |
 | Fill the window with this view, and back | **Numpad 0** or **Alt+0** |
+
+With nothing to fit (an empty scene, or every mesh hidden), **A** frames
+a 2 m box at the middle of the world, so you're back at a normal view
+without losing your viewing angle. **Shift+A** with nothing selected fits
+the whole scene, like **A**.
 
 **View > Navigation Help** shows these gestures in the message line at the
 bottom of the window.

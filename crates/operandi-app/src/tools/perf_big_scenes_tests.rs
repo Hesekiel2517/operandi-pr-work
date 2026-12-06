@@ -330,6 +330,14 @@ fn perf_big_scene() {
     a.camera.view = crate::camera::View::Perspective;
     b.frame(&mut a, vec![]);
     println!("PERF {name}/rss_before_mb {:.0}", rss_mb());
+    // OPERANDI_PERF_STATIC: an OBJ imports as Static Mesh items, kept
+    // packed (static_mesh.rs, HS-11).
+    if std::env::var_os("OPERANDI_PERF_STATIC").is_some() {
+        operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
+            obj_static_mesh: true,
+            ..operandi_core::interchange::io_options()
+        });
+    }
 
     let t = Instant::now();
     import(&mut a, &path);
@@ -400,6 +408,30 @@ fn perf_big_scene() {
             meshes.len()
         );
     }
+    // OPERANDI_PERF_PICK_LARGEST=polygon (or all): the largest mesh alone
+    // selected in Polygons mode, as when a user goes to edit the biggest
+    // part; `all` selects every polygon of it too.
+    if let Ok(what) = std::env::var("OPERANDI_PERF_PICK_LARGEST") {
+        let largest = a
+            .editor
+            .scene
+            .items
+            .iter()
+            .max_by_key(|i| i.mesh.faces.len())
+            .map(|i| (i.id, i.mesh.faces.len()));
+        if let Some((id, polygons)) = largest {
+            let scene = &mut a.editor.scene;
+            scene.select_item(Some(id));
+            scene.selection.mode = Mode::Polygon;
+            if what == "all" {
+                scene.selection.faces = (0..polygons as u32).collect();
+            }
+            println!(
+                "PERF {name}/pick_largest polygons={polygons} selected={}",
+                scene.selection.faces.len()
+            );
+        }
+    }
     // OPERANDI_PERF_HIDE: every mesh hidden but the smallest, as when a
     // user hides all but one part to look at it.
     if std::env::var_os("OPERANDI_PERF_HIDE").is_some() {
@@ -426,6 +458,13 @@ fn perf_big_scene() {
     let second = b.frame(&mut a, vec![]);
     println!("PERF {name}/second_frame_ms {second:.0}");
     println!("PERF {name}/rss_after_first_frame_mb {:.0}", rss_mb());
+    let items = &a.editor.scene.items;
+    println!(
+        "PERF {name}/after_first_frame footprint_mb={:.0} static_items={} packed={}",
+        footprint_mb(),
+        items.iter().filter(|i| i.is_static_mesh()).count(),
+        items.iter().filter(|i| i.mesh.is_packed()).count(),
+    );
     println!(
         "PERF {name}/memory_watch stand_ins={} last={:?}",
         a.gpu_memory.stand_ins.len(),

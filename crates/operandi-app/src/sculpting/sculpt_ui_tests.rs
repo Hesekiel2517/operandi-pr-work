@@ -1335,7 +1335,6 @@ fn push_smooth_and_move_use_the_row_list_form() {
             &[
                 "Sculpt Mode",
                 "Move Mode",
-                "Move Back Faces",
                 "Offset Amount",
                 "Smooth Amount",
                 "Rigid UVs",

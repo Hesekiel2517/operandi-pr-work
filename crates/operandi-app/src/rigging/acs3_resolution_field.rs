@@ -26,7 +26,6 @@ impl Operandi {
     /// Draws the Resolution field and runs the switch a pick asks for.
     pub(crate) fn acs_resolution_field(&mut self, ui: &mut Ui) {
         let choice = selected_resolutions(&self.editor.scene);
-        let idle = self.editor.session.live.is_none();
         let mut pick: Option<(u64, Option<String>)> = None;
         ui.horizontal(|ui| {
             ui.label(LABEL);
@@ -36,7 +35,6 @@ impl Operandi {
                 .unwrap_or_else(|| ALL.to_owned());
             let why = match &choice {
                 None => Some(NO_RESOLUTIONS),
-                Some(_) if !idle => Some(crate::unavailable::TOOL_ACTIVE),
                 Some(_) => None,
             };
             ui.gated_ui(why, |ui| {

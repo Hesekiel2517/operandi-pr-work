@@ -710,14 +710,21 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise.
+  - `type` (string, required): linear, radial, cylinder or noise; group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
+- **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
+  - `falloffs` (array of integers, required): The falloff items whose rows to group.
+  - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffLink`** — Link an existing falloff item into a mesh operation's Falloffs as a new row on top. One falloff can feed several operations, but not the same one twice.
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffLinkSet`** — Set one falloff row of a mesh operation: Enable, Invert and Blend belong to the row, not the falloff item, so a shared falloff can blend differently on each operation. Rows are evaluated bottom first; the bottom row that's on starts the weight, so its Blend changes nothing. Settings not given keep their value.
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
   - `enable` (boolean): The row is used (true) or skipped.
   - `invert` (boolean): Use 1 minus the falloff's weight.
   - `blend` (string): override, add, subtract, multiply, min or max: how the row combines with the rows below it.
@@ -725,12 +732,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `falloff` (integer, required): The falloff item's id.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken.
   - `falloff` (integer, required): The falloff item's id.
   - `layers` (object, required): The layers, as JSON.
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
+- **`meshop.falloffUngroup`** — Put a falloff group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.
+  - `falloff` (integer, required): The falloff group's item id.
+  - `op` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A falloff group's item id: the group row is in that group's rows instead of the op's own.
 - **`deformer.enable`** — Turn a mesh operation on or off (its eye); off passes its input through.
   - `deformer` (string): The op, op:<item>:<op>; default the selected one.
   - `enable` (boolean): Default true.
@@ -809,18 +822,29 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`selop.selection`** — Edit a mesh operation's Select by Index from the polygons selected on its Base Mesh.
   - `mode` (string): set (default), clear, add or remove; or 0 to 3.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
-- **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop) on top of a mesh operation's Selection input.
+- **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.
   - `type` (string, required): The selection operation's type.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).
   - `index` (integer, required): Which selection operation, from the bottom (0).
-  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), and the kind's own (index, start, end, step, pattern, source, name).
+  - `values` (object): Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name).
   - `remove` (boolean): Remove it instead.
+  - `position` (integer): Move it to this place instead, 0 = bottom.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+- **`selop.group`** — Wrap selection rows in a new selection group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
+  - `rows` (array of integers, required): The rows, counted from the bottom (0).
+  - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
+- **`selop.ungroup`** — Put a selection group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.
+  - `index` (integer, required): The group row, counted from the bottom (0).
+  - `item` (string): The op, op:<item>:<op>; default the selected one.
+  - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`item.drop`** — Run a Drop Action, as when dragging items onto another in the Items list.
   - `action` (string, required): Drop action key; see the `actions` list in command_help item.drop.
-  - `destination` (integer, required): The item dropped onto.
-  - `sources` (array of integers): Items dropped; default the item selection in order.
+  - `destination` (integer): The item dropped onto; default the last selected item, with the items selected before it as the sources (the Setup toolset's Match buttons).
+  - `sources` (array of integers): Items dropped; default the item selection in order (without destination, all but the last).
   - `ray_origin` ([x, y, z]): Place / Place and Align only: world-space ray start, metres.
   - `ray_direction` ([x, y, z]): Place / Place and Align only: world-space ray direction.
 - **`item.transform`** — Set an item's transform (one undo step). Values are absolute; channels not given keep their value.

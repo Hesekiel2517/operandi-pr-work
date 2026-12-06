@@ -39,7 +39,7 @@
 | **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md) instead of **Edge Shape**. With **Segments** 1 the strip follows the profile's own points. | None |
 | **Reverse Direction** | Reads the profile from the other side of the strip. Needs a **Profile**. | Off |
 | **Reverse Depth** | Flips the profile's bulge: a round becomes a cove. Needs a **Profile**. | Off |
-| **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer, higher ones (up to 1000%) bulge it further out. Takes effect with **Segments** 2 or more, or a **Profile**. | 100% |
+| **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer, higher ones bulge it further out, and negative ones bend it inward. There is no limit either way. Takes effect with **Segments** 2 or more, or a **Profile**. | 100% |
 | **Mitering Style** | Edge Bevel: how strips meet where three or more come together. **Default**: a rounded corner, its rows wrapping around in an even grid. **Neutral**: a rounded corner whose lines run straight up into it. **Uniform**: rows nest as smooth arches under a pointed arch. **Pinch**: rows meet in V seams under an arch pinched to a point. Needs **Segments** 2 or more. | Default |
 | **Parallel** | Edge Chamfer: keeps each new edge the offset away from the original edge. | — |
 | **Stop At Edge** | Edge Chamfer: side points stop at the far end of their edge instead of running past it. | — |

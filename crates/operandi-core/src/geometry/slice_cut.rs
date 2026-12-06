@@ -123,6 +123,14 @@ fn keep<T: Clone>(row: &[Option<T>], source: &Source) -> Option<T> {
     }
 }
 
+/// `keep` for a vertex normal map's row.
+fn keep_normal(row: &[crate::CornerNormal], source: &Source) -> crate::CornerNormal {
+    match source {
+        Source::Corner(i) => row.get(*i).copied().unwrap_or_default(),
+        _ => crate::CornerNormal::NONE,
+    }
+}
+
 /// Inverse-distance weights of `at` over the corners of polygon `face`.
 fn blend_weights(mesh: &Mesh, face: usize, at: DVec3) -> Vec<(usize, f64)> {
     let corners = &mesh.faces[face].vertices;
@@ -424,7 +432,7 @@ fn write_rows(src: &Mesh, fi: usize, built: &Built, out: &mut Mesh, slot: Option
         Some(i) => out.faces[i] = new_face,
         None => out.faces.push(new_face),
     }
-    fn put<T>(rows: &mut Vec<Vec<T>>, slot: Option<usize>, row: Vec<T>) {
+    fn put<R>(rows: &mut Vec<R>, slot: Option<usize>, row: R) {
         match slot {
             Some(i) => rows[i] = row,
             None => rows.push(row),
@@ -451,7 +459,11 @@ fn write_rows(src: &Mesh, fi: usize, built: &Built, out: &mut Mesh, slot: Option
     }
     for (name, map) in &a.corner_normals {
         if let Some(target) = out.attributes.corner_normals.get_mut(name) {
-            let row = built.sources.iter().map(|s| keep(&map[fi], s)).collect();
+            let row = built
+                .sources
+                .iter()
+                .map(|s| keep_normal(&map[fi], s))
+                .collect();
             put(target, slot, row);
         }
     }

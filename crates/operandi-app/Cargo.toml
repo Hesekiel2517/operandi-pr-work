@@ -57,6 +57,10 @@ ash = { version = "=0.38.0", default-features = false }
 # Already in the build through winit; the two UI features are new.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The app's memory allocator on Windows (main.rs `GLOBAL`): the system's own
+# is very slow with the tens of millions of small blocks a huge mesh makes.
+# MIT (docs/DEPENDENCIES.md).
+mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.5.3"

@@ -844,7 +844,7 @@ fn supplied_normal(source: &Mesh, region: &Region, v: u32) -> Result<Option<DVec
                 .iter()
                 .enumerate()
                 .filter(move |&(_, x)| *x == v)
-                .filter_map(move |(c, _)| map[f][c].filter(|n| n.length_squared() > 1e-24))
+                .filter_map(move |(c, _)| map[f][c].get().filter(|n| n.length_squared() > 1e-24))
         })
         .collect();
     let Some(&n) = supplied.first() else {

@@ -210,7 +210,10 @@ impl Editor {
     ) -> Result<()> {
         // A drag that only moves points skips re-checking every polygon.
         if let Some(live) = &self.session.live {
-            for item in &scene.items {
+            // (A packed mesh, a Static Mesh, answers `validate` from the
+            // slot without being opened: nothing to prove, and opening
+            // it here unpacked it on every frame of a drag.)
+            for item in scene.items.iter().filter(|i| !i.mesh.has_packed()) {
                 if let Some(before) = live.base.item(item.id) {
                     item.mesh.shared().prove_points_moved(before.mesh.shared());
                 }

@@ -109,7 +109,7 @@ fn built_mesh(
         let name = crate::vertex_normals::DEFAULT_MAP.to_owned();
         let rows = rows
             .into_iter()
-            .map(|r| r.into_iter().map(|n| Some(DVec3::from_array(n))).collect())
+            .map(|r| r.into_iter().map(DVec3::from_array).collect())
             .collect();
         attributes.corner_normals.insert(name.clone(), rows);
         attributes.normal_map_order.push(name);

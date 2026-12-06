@@ -5,6 +5,7 @@
 mod actions;
 mod anim_import;
 mod cameras_lights;
+mod channel_set_import;
 mod convert;
 mod decode;
 mod envelope;

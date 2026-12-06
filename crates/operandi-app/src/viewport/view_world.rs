@@ -316,12 +316,12 @@ impl WorldFrame<'_> {
                 .items
                 .iter()
                 .filter(|i| {
-                    i.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+                    i.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
                         && resident.contains(&i.id)
                 })
                 .map(|i| {
                     let source = display_scene.instance_source(i.id).unwrap_or(i.id);
-                    (i.id, i.mesh.shared().addr(), source)
+                    (i.id, i.mesh.cache_id(), source)
                 }),
             ready_ids.iter().copied().chain(remembered),
             display_scene.selection.mode != Mode::Item,
@@ -403,12 +403,12 @@ impl WorldFrame<'_> {
                     && selection.faces_of(i.id).is_empty()
                     && !self.whole.as_ref().is_some_and(|(base, _)| base.id == i.id)
                     && !self.resident_cache.holds(i.id)
-                    && i.mesh.faces.len() < crate::gpu_scene::PARALLEL_BUILD
-                    && !operandi_core::subdivision::has_smooth(&i.mesh)
+                    && i.mesh.polygon_count() < crate::gpu_scene::PARALLEL_BUILD
+                    && !operandi_core::subdivision::slot_has_smooth(&i.mesh)
             })
             .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
             .take_while(|(i, _)| {
-                polygons += i.mesh.faces.len();
+                polygons += i.mesh.polygon_count();
                 polygons <= crate::gpu_scene::PREBUILD_POLYGONS
             })
             .collect();
@@ -472,9 +472,10 @@ impl WorldFrame<'_> {
                         .patches(item)
                         .filter(|net| gpu.patches_fit(net))
                 });
-            let smooth = (patches.is_none() && operandi_core::subdivision::has_smooth(&item.mesh))
-                .then(|| self.subdivision_cache.get(item))
-                .flatten();
+            let smooth = (patches.is_none()
+                && operandi_core::subdivision::slot_has_smooth(&item.mesh))
+            .then(|| self.subdivision_cache.get(item))
+            .flatten();
             // Only Item and Polygon selections color the mesh; in other
             // modes the key stays the same, so selecting points or
             // edges never rebuilds the mesh geometry.
@@ -571,13 +572,12 @@ impl WorldFrame<'_> {
             crate::gpu::LookGroup::Inactive => &draw.looks[1],
             crate::gpu::LookGroup::Hidden => return false,
         };
-        let out = item.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+        let out = item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
             && !draw.shadows
             && look.style != crate::view_display::Style::Advanced
             && !crate::gpu_scene::reference_drawing()
             && item
                 .mesh
-                .shared()
                 .bounds()
                 .is_some_and(|(lo, hi)| out_of_view::out_of_view(&draw.camera, lo, hi, matrix));
         if out {
@@ -604,7 +604,6 @@ impl WorldFrame<'_> {
             && !crate::gpu_scene::reference_drawing()
             && item
                 .mesh
-                .shared()
                 .bounds()
                 .is_some_and(|(lo, hi)| out_of_view::too_small(&draw.camera, lo, hi, matrix));
         if tiny {
@@ -629,7 +628,7 @@ impl WorldFrame<'_> {
         let &ItemPass { remembered, .. } = pass;
         if boxed.contains(&item.id) {
             box_strokes(
-                item.mesh.shared().bounds(),
+                item.mesh.bounds(),
                 matrix,
                 box_colour(box_wire[&item.id]),
                 &mut draw.overlay.edges,
@@ -650,10 +649,10 @@ impl WorldFrame<'_> {
             && !self.resident_cache.holds(item.id)
             && !self.gpu_memory.fill.admit();
         // How far the view has filled in (its loading bar).
-        self.gpu_memory.fill.count(item.mesh.faces.len(), waits);
+        self.gpu_memory.fill.count(item.mesh.polygon_count(), waits);
         if waits {
             box_strokes(
-                item.mesh.shared().bounds(),
+                item.mesh.bounds(),
                 matrix,
                 box_colour(waiting_wire),
                 &mut draw.overlay.edges,
@@ -718,14 +717,14 @@ impl WorldFrame<'_> {
             && inactive.fade_small_wire
             && inactive.style != crate::view_display::Style::Wireframe
             && inactive.overlay != crate::view_display::Overlay::None
-            && item.mesh.faces.len() >= DENSE_BOX_POLYGONS
-            && let Some((lo, hi)) = item.mesh.shared().bounds()
+            && item.mesh.polygon_count() >= DENSE_BOX_POLYGONS
+            && let Some((lo, hi)) = item.mesh.bounds()
             && too_dense_for_wire(
                 &self.camera.projector(r),
                 lo,
                 hi,
                 matrix,
-                item.mesh.faces.len(),
+                item.mesh.polygon_count(),
             )
         {
             box_corner_strokes(
@@ -798,7 +797,7 @@ impl WorldFrame<'_> {
         // item's is made when the pointer first rests on it.
         let on_surface = |cache: &crate::subdivision_view::SubdivisionCache| {
             smooth.clone().or_else(|| {
-                operandi_core::subdivision::has_smooth(&item.mesh)
+                operandi_core::subdivision::slot_has_smooth(&item.mesh)
                     .then(|| cache.get(item))
                     .flatten()
             })
@@ -883,7 +882,11 @@ impl WorldFrame<'_> {
         for item in display_scene
             .items
             .iter()
-            .filter(|i| active_ids.contains(&i.id) && resident.contains(&i.id))
+            // A Static Mesh has no points to show or select (HS-13), and
+            // reading them would open its packed form every frame.
+            .filter(|i| {
+                active_ids.contains(&i.id) && resident.contains(&i.id) && !i.is_static_mesh()
+            })
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;

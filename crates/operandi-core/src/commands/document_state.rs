@@ -227,5 +227,6 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         last_transform_step: _,
         dispatch_depth: _,
         tweak_held: _,
+        extend_drag_return: _,
     } = t;
 }

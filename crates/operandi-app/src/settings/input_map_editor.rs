@@ -1316,7 +1316,8 @@ mod tests {
     fn contexts_read_as_words() {
         assert_eq!(context("Undo"), "Any mode");
         assert_eq!(context("Bevel"), "Polygons");
-        assert_eq!(context("Loop"), "Vertices, Edges, Polygons, no active tool");
+        assert_eq!(context("Loop"), "Vertices, Edges, Polygons");
+        assert_eq!(context("Detriangulate"), "Any mode, no active tool");
         assert_eq!(context("Drop"), "While a tool is active");
         assert_eq!(
             context("Top View"),

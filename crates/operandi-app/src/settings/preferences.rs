@@ -153,6 +153,10 @@ pub struct InputPreferences {
     /// (trackball_offer.rs). Files from before it load it unshown.
     #[serde(default)]
     pub trackball_offered: bool,
+    /// Input > Mouse Actions (G8, mouse_actions.rs); missing in files
+    /// saved before it existed, which load the factory chords.
+    #[serde(default)]
+    pub mouse_actions: crate::settings::mouse_actions::MouseActions,
 }
 fn key_toggles_default() -> bool {
     true
@@ -168,6 +172,7 @@ impl Default for InputPreferences {
             pen_pressure_size: false,
             key_toggles: true,
             trackball_offered: false,
+            mouse_actions: Default::default(),
         }
     }
 }
@@ -426,8 +431,17 @@ impl crate::Operandi {
             self.preferences_ui.save_name = None;
         }
     }
-    /// Returns true when Input Map… was pressed.
+    /// Returns true when Input Map… was pressed. Scrolls: with Mouse
+    /// Actions it is taller than a small window.
     fn input_page(&mut self, ui: &mut egui::Ui) -> bool {
+        egui::ScrollArea::vertical()
+            .id_salt("preferences-input")
+            .max_height(ui.available_height())
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.input_page_rows(ui))
+            .inner
+    }
+    fn input_page_rows(&mut self, ui: &mut egui::Ui) -> bool {
         use crate::form::rows;
         let before = self.input_preferences.navigation;
         let mut open_map = false;
@@ -492,6 +506,15 @@ impl crate::Operandi {
                 &mut self.input_preferences.pen_pressure_size,
                 false,
                 "Sculpt brushes get smaller as you press lighter. Pressure always sets strength",
+            );
+        });
+        let navigation = self.input_preferences.navigation;
+        // Folded until opened: most people never change these (UIC-107).
+        rows::section(ui, "Mouse Actions", true, |ui| {
+            crate::settings::mouse_actions::edit_rows(
+                ui,
+                &mut self.input_preferences.mouse_actions,
+                navigation,
             );
         });
         rows::section(ui, "Keys", false, |ui| {

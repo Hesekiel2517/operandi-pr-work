@@ -32,6 +32,31 @@ Left** doesn't also start with **Alt + Shift** held. A plain left click
 always selects and drives tools, so it can't navigate. When two actions
 share a gesture, an orange line says which one wins.
 
+### Mouse actions
+
+The **Mouse Actions** section on the **Input** page (folded until you
+click its bar) sets which mouse
+button and modifiers do everything else in the 3D views:
+
+- With no tool active: **Select**, **Add to Selection**, **Remove from
+  Selection** (left click, with Shift, with Ctrl), **Lasso**, **Lasso
+  Add**, **Lasso Remove** (right drag, with Shift, with Ctrl) and **Lasso
+  Through**, **Lasso Through Add**, **Lasso Through Remove** (middle drag,
+  which also picks what's hidden behind surfaces).
+- While a tool is active: **Tool: Main**, **Tool: Alternate** and **Tool:
+  Middle**, the tool's left, right and middle buttons. Other modifiers you
+  hold still reach the tool, so with **Tool: Alternate** on **Shift +
+  Left**, **Ctrl + Shift + Left** is the tool's Ctrl + right drag.
+
+Once you move an action, its old gesture does nothing, unless you give it
+to another action. **None** gives an action no mouse gesture. Navigation
+comes first: a gesture that orbits, pans or zooms never reaches these
+actions, and an orange line says so, as it does when two actions share a
+gesture (the one higher in the list wins). On a Mac, Cmd + click still
+opens the modelling menu. **Reset Mouse Actions** puts every action back.
+These affect the 3D views; the UV view, the Schematic and the panels keep
+their usual mouse buttons for now.
+
 ## Selection highlight
 
 The **Highlight** section of the **Selection** page sets how the
@@ -58,7 +83,10 @@ selection looks in the views:
   how much of the selected points, edges and polygon outlines shows where
   a surface hides them, so you can see what is selected without turning
   the view. It starts at 50%; 0% hides them, 100% draws them as strongly
-  as in front. It doesn't make the meshes themselves see-through.
+  as in front. It doesn't make the meshes themselves see-through. A very
+  large selection on one mesh (over four million edges of selected
+  polygons) shows only where it is in sight: hidden, that many lines
+  would be a flat tint, and drawing them slows the view a great deal.
 
 Each view can also turn the fill off on its own with **Show Selected
 Filling** in Viewport Properties.

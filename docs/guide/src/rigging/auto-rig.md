@@ -64,7 +64,7 @@ A controller whose space is **Dynamic** has three or more spaces to pick from: *
 1. In the Animate context, select a Dynamic controller, such as the left hand box.
 2. On the Rig tab, open the space flyout (the button under **Switch IK/FK**) and click **Space: World** or **Space: Default**. The controller doesn't move when you switch; from then on it follows the new space.
 3. To follow something else, select the controller, then Shift-click the item to follow, and click **Add Space**. **Remove Space** removes the added space the controller follows now and puts it back on Default. World and Default always stay.
-4. The **Space** drop-down below the flyout shows the space the selected controller follows now. Open it to switch to any of its spaces, including ones you added earlier. It is greyed when the selected controller's space is Fixed.
+4. The **Space** drop-down below the flyout shows the space the selected controller follows now. Open it to switch to any of its spaces, including ones you added earlier. It is greyed when the selected controller's space is Fixed. It works while a tool is on.
 
 To switch spaces partway through a shot, click **Animated Space** first. The switch is then keyed at the current frame, so frames before it keep the old space: the hand can follow the body until frame 24, then stay where it is. Turning **Animated Space** off removes those keys.
 
@@ -162,7 +162,7 @@ Not everything on a character needs weights. A helmet, a buckle or a robot's arm
 
 A **resolution** is a named set of meshes. When the rig shows one, the meshes in its other resolutions hide; meshes in no resolution always show. The first proxies put the bind meshes in a **Default** resolution and the proxies in **Proxy** (box proxies in **Box Proxy**), then show the proxies. Scripts can add, rename, remove and fill their own resolutions with `operandi.acs.resolutionAdd`, `resolutionRename`, `resolutionRemove`, `resolutionAssign` and `resolutionUnassign`, and pick one with `operandi.acs.resolutionSet name:<name>`.
 
-The **Resolution** drop-down under the Attach buttons lists the rig's resolutions plus **All**; pick one to show it. It is greyed until the rig has a resolution.
+The **Resolution** drop-down under the Attach buttons lists the rig's resolutions plus **All**; pick one to show it. It is greyed until the rig has a resolution. It works while a tool is on.
 
 Each is one undo step, and the attachments and resolutions are saved with the scene.
 ## Retargeting

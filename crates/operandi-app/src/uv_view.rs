@@ -16,7 +16,6 @@
 //! mesh's UVs are drawn; G (centre on the cursor) is left to Edge Slice; the
 //! overlap tint marks whole overlapping triangles.
 use super::*;
-use crate::unavailable::Gate;
 use glam::DVec2;
 use operandi_core::uv_maps::UvMapEdit;
 use operandi_core::uv_tools::target_uv_map;
@@ -1099,7 +1098,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .is_some_and(|i| !i.mesh.uv_maps.is_empty());
+            .is_some_and(|i| !i.mesh.read().as_read().uv_map_names().is_empty());
         match (in_uv && has_map, live.params.uv.is_some()) {
             (true, false) => {
                 let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
@@ -1956,20 +1955,14 @@ impl Operandi {
                 let title = format!("UV: {}", shown.as_deref().unwrap_or("(none)"));
                 // UVS-1 section 4: the map button picks the mesh's selected
                 // map (the same as the UV Maps list) or makes a new one.
-                let idle = self.editor.session.live.is_none();
+                // UIC-307: the map list works with a tool on.
                 let mut pick: Option<UvMapEdit> = None;
                 egui::ComboBox::from_id_salt(("uv-map", self.drawing_view))
                     .selected_text(title)
                     .show_ui(ui, |ui| {
                         for m in &maps {
                             if ui
-                                .gated(
-                                    crate::unavailable::unless(
-                                        idle,
-                                        crate::unavailable::TOOL_ACTIVE,
-                                    ),
-                                    egui::Button::selectable(shown.as_deref() == Some(m), m),
-                                )
+                                .add(egui::Button::selectable(shown.as_deref() == Some(m), m))
                                 .clicked()
                             {
                                 pick = Some(UvMapEdit::Select(m.clone()));
@@ -1979,10 +1972,7 @@ impl Operandi {
                             ui.separator();
                         }
                         if ui
-                            .gated(
-                                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                                egui::Button::new("New Map"),
-                            )
+                            .add(egui::Button::new("New Map"))
                             .on_hover_text("A new, empty UV map; it becomes the selected map")
                             .clicked()
                         {

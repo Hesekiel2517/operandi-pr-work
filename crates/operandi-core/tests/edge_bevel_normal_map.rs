@@ -124,11 +124,11 @@ fn untouched_polygons_keep_their_normals_and_new_ones_are_unassigned() {
         } else {
             // A rebuilt polygon's corners all carry a normal from its
             // source corners (the hardened map has every corner set).
-            assert!(after[fi].iter().all(Option::is_some), "polygon {fi}");
+            assert!(after[fi].iter().all(|n| n.is_some()), "polygon {fi}");
         }
     }
     for rows in &after[t.faces.len()..] {
-        assert!(rows.iter().all(Option::is_none));
+        assert!(rows.iter().all(|n| n.is_none()));
     }
 }
 

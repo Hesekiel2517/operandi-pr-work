@@ -136,7 +136,7 @@ impl Operandi {
 
     /// RB-08: End at the press; in Automatic the centre goes there too.
     fn begin_right_linear(&mut self, tool: Tool, pos: Pos2, r: Rect) -> input::GestureKind {
-        let height_from = self.transform_handle_center();
+        let height_from = self.press_depth_from(pos, r);
         let Some(end) = self.center_press_point(height_from, pos, r) else {
             return input::GestureKind::Blocked;
         };

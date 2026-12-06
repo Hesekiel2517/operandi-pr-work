@@ -119,6 +119,24 @@ pub fn selected_curve(scene: &Scene) -> Option<PathCurve> {
         .find_map(|&f| path_of(&item.mesh, f as usize, world))
 }
 
+/// The curve the direct path tool's first click in empty space takes as
+/// its path (EC-33, answers EC-Q1): a curve selected with the source
+/// polygons (EC-01), else a curve in a background mesh (visible, not
+/// selected, not the one being edited), in world space. Which of several
+/// background curves wins is open; provisional: the first in the Items
+/// list's order.
+pub fn click_curve(scene: &Scene) -> Option<PathCurve> {
+    if let Some(curve) = selected_curve(scene) {
+        return Some(curve);
+    }
+    let active = scene.active().map(|i| i.id);
+    let selected = scene.selected_items();
+    scene_curves(scene)
+        .into_iter()
+        .find(|c| Some(c.item) != active && !selected.contains(&c.item))
+        .map(|c| c.path)
+}
+
 /// Whether `path` is the path `curve` gives (same kind, points, closure
 /// and controls), so a panel can show which curve the path follows.
 pub fn follows(path: &PathCurve, curve: &SceneCurve) -> bool {

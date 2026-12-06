@@ -7,6 +7,7 @@ pub mod action_center;
 pub mod action_center_modes;
 pub mod align_tools;
 pub mod angle_snap;
+pub mod center_placement;
 pub mod element_center;
 pub mod freeze;
 pub mod item_pivots;

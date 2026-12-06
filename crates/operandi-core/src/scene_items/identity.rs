@@ -771,11 +771,26 @@ impl IdentityScene {
             if ids.scope().item != item.id {
                 return Err("Wrong identity item scope".into());
             }
-            ids.validate_shared(item.mesh.shared())?;
+            ids.validate_shared(identity_mesh(item))?;
         }
         Ok(())
     }
 }
+
+/// The mesh an item's identities number. A Static Mesh has no points,
+/// edges or polygons anyone can select or edit (static_mesh.rs, HS-13),
+/// so it is numbered as an empty mesh: its real one stays packed, and a
+/// 47-million-triangle import isn't opened (and its edges counted) by
+/// the first command.
+fn identity_mesh(item: &crate::Item) -> &crate::Shared<Mesh> {
+    static NONE: std::sync::OnceLock<crate::Shared<Mesh>> = std::sync::OnceLock::new();
+    if item.is_static_mesh() {
+        NONE.get_or_init(|| Mesh::default().into())
+    } else {
+        item.mesh.shared()
+    }
+}
+
 impl IdentityRuntime {
     fn marks(&self) -> Result<(u64, u64)> {
         let m = self
@@ -857,8 +872,14 @@ impl IdentityRuntime {
             // point is the same point, and its polygons, corners and edges
             // are the same components (Jason, 2026-11-03). Topology changes
             // still issue new ones.
-            let moved_only = before.is_some_and(|i| positions_only(&i.mesh, &item.mesh));
-            let ids = if before.is_some_and(|i| i.mesh == item.mesh) || moved_only {
+            // A Static Mesh keeps its (empty) identities while it stays
+            // one; Change Type either way numbers the item anew.
+            let fixed = item.is_static_mesh() && before.is_some_and(|i| i.is_static_mesh());
+            let retyped = before.is_some_and(|i| i.is_static_mesh() != item.is_static_mesh());
+            let compare = !fixed && !retyped;
+            let moved_only = compare && before.is_some_and(|i| positions_only(&i.mesh, &item.mesh));
+            let unchanged = fixed || (compare && before.is_some_and(|i| i.mesh == item.mesh));
+            let ids = if unchanged || moved_only {
                 let ids = self
                     .current
                     .meshes
@@ -870,12 +891,12 @@ impl IdentityRuntime {
                     // which has the same polygons and edges as this one:
                     // equivalent to `validate_layout`, so a drag doesn't
                     // re-check every ID each frame.
-                    ids.moved_to(item.mesh.shared())
+                    ids.moved_to(identity_mesh(item))
                 } else {
                     ids
                 }
             } else {
-                self.allocate_mesh(item.mesh.shared(), item.id)?
+                self.allocate_mesh(identity_mesh(item), item.id)?
             };
             meshes.insert(item.id, ids);
         }
@@ -913,7 +934,7 @@ impl IdentityRuntime {
     }
     pub(crate) fn invalidate_mesh(&mut self, scene: &Scene, item: u64) -> Result<()> {
         if let Some(target) = scene.item(item) {
-            let ids = self.allocate_mesh(target.mesh.shared(), item)?;
+            let ids = self.allocate_mesh(identity_mesh(target), item)?;
             self.current.meshes.insert(item, ids);
             self.observe(scene)?;
         }
@@ -923,7 +944,7 @@ impl IdentityRuntime {
         scene.validate()?;
         let mut meshes = BTreeMap::new();
         for item in &scene.items {
-            meshes.insert(item.id, self.allocate_mesh(item.mesh.shared(), item.id)?);
+            meshes.insert(item.id, self.allocate_mesh(identity_mesh(item), item.id)?);
         }
         Ok(IdentityScene { meshes })
     }

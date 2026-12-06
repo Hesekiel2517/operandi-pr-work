@@ -14,6 +14,9 @@ distance units.
   rule table (`item_pivots.rs`).
 - `action_center.rs`, `element_center.rs`, `selection_axes.rs`,
   `part_action_center.rs`: the individual centre rules.
+- `center_placement.rs`: the placement press (C-AUTO, C-SCREEN): where a
+  press puts the centre, the depth it keeps, Automatic's main axis and
+  the 5 mm step.
 - `symmetry.rs` (+ `symmetry_sides.rs`, `symmetry_support.rs`,
   `symmetry_fix.rs`, `symmetrize_tool.rs`): Symmetry and its tools.
 - `multi_transform.rs`, `multi_tools.rs`: tools on several active meshes.

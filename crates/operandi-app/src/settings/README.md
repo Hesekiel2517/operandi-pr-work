@@ -16,6 +16,9 @@ any preference.
 - `input_map_editor.rs`: view, search and rebind shortcuts.
 - `input_map_extra_keys.rs`: extra keys per command and the Add Key
   form; `key_commands.rs`: Map Command to Key and `operandi.key.*`.
+- `mouse_map.rs`: Custom mouse navigation; `mouse_actions.rs`: the 3D
+  views' remappable selection and tool mouse actions (G8), translated
+  into factory chords as presses arrive.
 - `color_theme.rs`: user colour themes (palettes in `theme/presets.rs`).
 - One file per Preferences page: `defaults_preferences.rs`,
   `selection_preferences.rs`, `units_preferences.rs`,
