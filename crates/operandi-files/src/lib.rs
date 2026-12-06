@@ -173,6 +173,13 @@ pub fn view_whole(path: &Path, limit: u64) -> Result<FileBytes, String> {
         // file (`write_atomic_with`), never in place, so a file being
         // read keeps its contents.
         if let Ok(map) = unsafe { memmap2::Mmap::map(&file) } {
+            // A scene is decoded front to back. Saying so lets the system
+            // read ahead in bigger steps and let go of the pages behind
+            // sooner: without it a 25 GB scene file opened in 52 s instead
+            // of the 33 s a plain read took (2026-12-06). Only a hint, so
+            // a refusal changes nothing.
+            #[cfg(unix)]
+            let _ = map.advise(memmap2::Advice::Sequential);
             return Ok(FileBytes::Mapped(map));
         }
     }
