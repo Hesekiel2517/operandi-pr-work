@@ -8,7 +8,7 @@
 //! 4. Every copy in the evaluated scene maps back to its instance id.
 //! 5. Detach makes real items where the copies were, hides the copies,
 //!    selects the new items, and is one undo step; empty picks are refused.
-//! 6. Overrides save (version 97), reopen, undo and redo; a 0 scale is
+//! 6. Overrides save (version 99), reopen, undo and redo; a 0 scale is
 //!    refused.
 use glam::DVec3;
 use operandi_core::duplication::instance_override::InstanceOverride;
@@ -248,7 +248,7 @@ fn overrides_save_reopen_undo_redo_and_refuse_bad_values() {
     let (mut e, ids) = scene();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_ne!(doc["version"], 97, "no overrides, no new version");
+    assert_ne!(doc["version"], 99, "no overrides, no new version");
     let id = placed(&e, ids.rep)[1].0;
     let o = InstanceOverride {
         offset: DVec3::new(0.5, 0., 0.),
@@ -259,7 +259,7 @@ fn overrides_save_reopen_undo_redo_and_refuse_bad_values() {
     with_override(&mut e, ids.rep, id, o.clone()).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 97);
+    assert_eq!(doc["version"], 99);
     assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
     e.dispatch(Command::Undo).unwrap();
     assert!(settings(&e, ids.rep).overrides.is_empty());

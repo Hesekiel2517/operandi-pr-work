@@ -78,6 +78,12 @@ More on the **Instancer** tab:
   a **Proxy** (a lighter mesh you pick, placed like each copy), a
   **Bounding Box** or a small **Point** marker. Renders and Freeze always
   use the full copies.
+- To give each copy its own colour in renders, add a **Variation
+  Texture** to the prototype's material and set its **Source** to
+  **Particle**: every copy reads its own random number (from the
+  Instancer's **Seed**) on the texture's gradient. An ordinary mesh reads
+  0. The viewport shows every copy at the gradient's start; the render
+  shows the variation.
 - Click a copy in the view to select its Instancer. With the extended
   options on, that click also picks the copy (Shift+click adds more of
   the same Instancer's copies) for the **Picked Copies** rows: with one

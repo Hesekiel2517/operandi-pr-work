@@ -8,7 +8,7 @@
 //! 3. Random Time Offset spreads copies over different poses, the same on
 //!    every evaluation.
 //! 4. Loop and Ping-Pong wrap copies' times into the scene's range.
-//! 5. Saves (version 97 only when used), reopens, undoes and redoes; bad
+//! 5. Saves (version 99 only when used), reopens, undoes and redoes; bad
 //!    values are refused.
 use glam::DVec3;
 use operandi_core::anim_curve::Curve;
@@ -212,7 +212,7 @@ fn time_settings_save_reopen_undo_redo_and_refuse_bad_values() {
     set_time(&mut e, rep, t.clone()).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 97);
+    assert_eq!(doc["version"], 99);
     assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
     e.dispatch(Command::Undo).unwrap();
     let now = |e: &Editor| {

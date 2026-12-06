@@ -20,13 +20,13 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
 const CURRENT_VERSION: u32 = GENERATOR_VERSION;
-/// Version 97: Surface and Curve Generator items (`Item::generator`) and
+/// Version 99: Surface and Curve Generator items (`Item::generator`) and
 /// Push Apart items (`Item::push_apart`), and Instancers with Any Item
 /// Type on, per-instance time or copy overrides. An
 /// older build would refuse the unknown field; a scene without one keeps
 /// its older number.
-const GENERATOR_VERSION: u32 = 97;
-fn has_v97_generators(scene: &Scene) -> bool {
+const GENERATOR_VERSION: u32 = 99;
+fn has_v99_generators(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
         i.makes_points()
             || i.replicator.as_ref().is_some_and(|r| {
@@ -958,7 +958,7 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v97_generators(scene) {
+    if has_v99_generators(scene) {
         GENERATOR_VERSION
     } else if has_v96_physics(scene) {
         PHYSICS_VERSION

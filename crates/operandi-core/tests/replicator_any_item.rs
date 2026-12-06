@@ -8,7 +8,7 @@
 //!    picked.
 //! 3. A plain locator Prototype with Hierarchy copies the locator with its
 //!    children under each copy.
-//! 4. Saves (version 97 only when on), reopens, undoes and redoes.
+//! 4. Saves (version 99 only when on), reopens, undoes and redoes.
 //! 5. Freezing makes real light items.
 //! 6. An Instancer, generator or Push Apart is never copied.
 use glam::DVec3;
@@ -199,14 +199,14 @@ fn any_item_saves_reopens_undoes_and_redoes() {
     let (mut e, ids) = scene();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 97);
+    assert_eq!(doc["version"], 99);
     assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
     let mut s = settings(&e, ids.rep);
     s.any_item = false;
     set(&mut e, ids.rep, s).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(doc["version"].as_u64().unwrap() < 97);
+    assert!(doc["version"].as_u64().unwrap() < 99);
     assert!(!String::from_utf8_lossy(&bytes).contains("any_item"));
     e.dispatch(Command::Undo).unwrap();
     assert!(settings(&e, ids.rep).any_item);

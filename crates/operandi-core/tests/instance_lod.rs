@@ -8,7 +8,7 @@
 //!    them in full.
 //! 4. Copies nearer the eye than Detail Distance stay full.
 //! 5. Renders (the evaluated scene) never change.
-//! 6. Saves (version 97 only when set), reopens, undoes; a negative
+//! 6. Saves (version 99 only when set), reopens, undoes; a negative
 //!    distance is refused.
 use glam::DVec3;
 use operandi_core::duplication::instance_lod::{InstanceLod, LodStyle, viewport_lod};
@@ -210,7 +210,7 @@ fn lod_saves_reopens_undoes_and_refuses_bad_values() {
     let (mut e, rep, proxy) = scene();
     let doc: serde_json::Value =
         serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert_ne!(doc["version"], 97);
+    assert_ne!(doc["version"], 99);
     let lod = InstanceLod {
         style: LodStyle::Proxy,
         distance: 25.,
@@ -219,7 +219,7 @@ fn lod_saves_reopens_undoes_and_refuses_bad_values() {
     set_lod(&mut e, rep, lod.clone()).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 97);
+    assert_eq!(doc["version"], 99);
     assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
     let now = |e: &Editor| {
         e.scene

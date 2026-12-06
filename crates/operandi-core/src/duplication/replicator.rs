@@ -173,17 +173,17 @@ pub struct Replicator {
     pub seed: u32,
     /// Any Item Type (Replicators 2.0): the Prototype, its group's members
     /// and variants may be lights, cameras and plain locators too, not
-    /// only meshes. Native version 97.
+    /// only meshes. Native version 99.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub any_item: bool,
-    /// Per-instance time (instance_time.rs). Native version 97.
+    /// Per-instance time (instance_time.rs). Native version 99.
     #[serde(skip_serializing_if = "super::instance_time::InstanceTime::is_default")]
     pub time: super::instance_time::InstanceTime,
     /// Single-copy overrides by instance id (instance_override.rs).
-    /// Native version 97.
+    /// Native version 99.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub overrides: std::collections::BTreeMap<u64, super::instance_override::InstanceOverride>,
-    /// Viewport level of detail (instance_lod.rs). Native version 97.
+    /// Viewport level of detail (instance_lod.rs). Native version 99.
     #[serde(skip_serializing_if = "super::instance_lod::InstanceLod::is_default")]
     pub lod: super::instance_lod::InstanceLod,
 }
@@ -871,6 +871,23 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         }
     }
     Some(out)
+}
+
+/// The shading random id of evaluated item `shown` (RP2-Q12): a copy of
+/// an Instancer gets its own number from the Instancer's Seed and its id
+/// (so it keeps it while points elsewhere change, with stable ids); any
+/// other item 0. Cycles' Object Info Random is this over `u32::MAX`, read
+/// by the Variation Texture's Particle source.
+pub fn shading_random(scene: &Scene, shown: u64) -> u32 {
+    let Some(rep) = copy_replicator(shown) else {
+        return 0;
+    };
+    let seed = scene
+        .item(rep)
+        .and_then(|i| i.replicator.as_deref())
+        .map_or(0, |r| r.seed);
+    let r = crate::vertex_map_texture::random01(shown ^ (u64::from(seed) << 40) ^ 0x5EED_0FC0_91E5);
+    ((r * f64::from(u32::MAX)) as u32).max(1)
 }
 
 /// The instance id of the copy the evaluated scene shows as item

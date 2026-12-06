@@ -342,7 +342,7 @@ pub struct ItemData {
     /// Set for a generator item (generator.rs, RP-Q3): a Surface or Curve
     /// Generator, points spread over a mesh's polygons or along its
     /// curves for an Instancer's Point Source; its mesh stays empty.
-    /// Native version 97.
+    /// Native version 99.
     #[serde(
         default,
         alias = "surface_generator",
@@ -351,7 +351,7 @@ pub struct ItemData {
     pub generator: Option<Box<crate::duplication::generator::Generator>>,
     /// Set for a Push Apart item (push_apart.rs, RP2-Q07): a point operator
     /// between a point source and an Instancer; its mesh stays empty.
-    /// Native version 97.
+    /// Native version 99.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_apart: Option<Box<crate::duplication::push_apart::PushApart>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
