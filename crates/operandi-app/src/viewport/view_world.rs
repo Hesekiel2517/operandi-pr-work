@@ -452,10 +452,13 @@ impl WorldFrame<'_> {
         // so with everything selected a frame cost the square of the item
         // count (huge-scene B2).
         let selected = selected_set(selection);
+        // A mesh with every polygon hidden draws nothing and builds
+        // nothing: what it had built stays parked for Unhide
+        // (gpu_scene.rs `Resident::park`).
         for item in display_scene
             .items
             .iter()
-            .filter(|i| resident.contains(&i.id))
+            .filter(|i| resident.contains(&i.id) && !crate::gpu_scene::hidden_whole(i))
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;

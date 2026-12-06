@@ -76,6 +76,8 @@ const EVERY_POLYGON: &str = "every polygon selected";
 /// The most steps of 255 those scenes' pictures may differ by (measured 2
 /// in 11 of 916,320 bytes, 2026-12-06).
 const XRAY_STEPS: u8 = 2;
+/// The scene whose mesh is hidden whole.
+const EVERY_HIDDEN: &str = "every polygon hidden";
 /// The polygons of `picture`'s 16 x 16 grid.
 const GRID_POLYGONS: u32 = 256;
 
@@ -115,6 +117,19 @@ fn faster_drawing_makes_the_same_pictures() {
                 lock(a);
                 a.run(Command::Mode(Mode::Polygon));
                 a.editor.scene.selection.faces = (0..GRID_POLYGONS).collect();
+            }),
+        ),
+        (
+            // Drawn first, then hidden whole: the parked geometry
+            // (gpu_scene.rs `Resident::park`) must not show.
+            EVERY_HIDDEN,
+            Box::new(|a| {
+                a.run(Command::Mode(Mode::Polygon));
+                let ctx = Context::default();
+                theme::install(&ctx);
+                crate::tests::draw(a, &ctx, vec2(900., 600.), vec![]);
+                let item = a.editor.scene.active_mut().unwrap();
+                item.elements.hidden.faces = (0..GRID_POLYGONS).collect();
             }),
         ),
         (
@@ -456,4 +471,61 @@ fn selecting_every_polygon_builds_nothing() {
     a.editor.scene.selection.faces.clear();
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     untouched(&a, "deselect");
+}
+
+/// Hide Selected on a whole mesh and Unhide build nothing: the hidden mesh
+/// draws nothing and keeps the geometry it had (gpu_scene.rs
+/// `Resident::park`), which Unhide draws again. Building it empty and
+/// then whole again took a 20-million-triangle mesh 4 to 7 seconds and
+/// then 8 to 27 (huge-scene baseline, 2026-12-06).
+#[test]
+fn hiding_a_whole_mesh_and_showing_it_builds_nothing() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(900., 600.);
+    let mut a = Operandi::empty();
+    a.force_resident = true;
+    a.run(Command::NewMesh);
+    a.editor.scene.active_mut().unwrap().mesh = wavy(16).into();
+    a.run(Command::Mode(Mode::Polygon));
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    let id = a.editor.scene.active().unwrap().id;
+    let built = a.resident_cache.cached(id).expect("drawn from the card").0;
+    let builds = a.resident_cache.builds();
+    let untouched = |a: &Operandi, what: &str| {
+        let now = a.resident_cache.cached(id).expect(what).0;
+        assert!(
+            std::sync::Arc::ptr_eq(&now, &built),
+            "{what}: geometry replaced"
+        );
+        assert_eq!(a.resident_cache.builds(), builds, "{what}");
+    };
+    let hide = |a: &mut Operandi, op| {
+        a.run(Command::EditElements {
+            kind: operandi_core::ElementKind::Hide,
+            op,
+        });
+    };
+    // As the huge-scene test does: Select All, Hide Selected, Unhide.
+    a.editor.scene.selection.faces = (0..GRID_POLYGONS).collect();
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    hide(&mut a, operandi_core::ElementOp::Selected);
+    assert!(crate::gpu_scene::hidden_whole(
+        a.editor.scene.active().unwrap()
+    ));
+    for _ in 0..2 {
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
+        untouched(&a, "hidden");
+        assert!(a.resident_cache.parked(id), "kept for Unhide");
+    }
+    hide(&mut a, operandi_core::ElementOp::Clear);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    untouched(&a, "shown again");
+    assert!(!a.resident_cache.parked(id));
+    // A part of the mesh hidden is still built without it.
+    a.editor.scene.selection.faces = vec![3, 4];
+    hide(&mut a, operandi_core::ElementOp::Selected);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    let now = a.resident_cache.cached(id).unwrap().0;
+    assert!(!std::sync::Arc::ptr_eq(&now, &built), "two polygons hidden");
 }
