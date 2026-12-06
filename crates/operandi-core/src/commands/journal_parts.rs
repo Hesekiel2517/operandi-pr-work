@@ -154,7 +154,7 @@ fn read_part(folder: &Path, part: &JournalPart) -> Result<MeshSlot> {
         return Err("Invalid recovery journal: a mesh file's name isn't one".into());
     }
     let file = folder.join(name);
-    let bytes = operandi_files::read_whole(&file, persistence::MAX_LOAD_BYTES).map_err(|e| {
+    let bytes = operandi_files::view_whole(&file, persistence::MAX_LOAD_BYTES).map_err(|e| {
         format!(
             "The recovery journal's mesh file {} is missing or unreadable: {e}",
             part.file

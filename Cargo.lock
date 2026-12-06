@@ -3111,6 +3111,9 @@ dependencies = [
 [[package]]
 name = "operandi-files"
 version = "0.1.0"
+dependencies = [
+ "memmap2",
+]
 
 [[package]]
 name = "operandi-icon-studio"

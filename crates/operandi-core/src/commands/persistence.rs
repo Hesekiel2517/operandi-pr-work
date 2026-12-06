@@ -1737,8 +1737,8 @@ pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
 pub fn load_for_bridge(path: &Path) -> Result<Scene> {
     load(path).or_else(|strict| load_keeping_broken_polygons(path).map_err(|_| strict))
 }
-fn read_limited(path: &Path) -> Result<Vec<u8>> {
-    operandi_files::read_whole(path, MAX_LOAD_BYTES)
+fn read_limited(path: &Path) -> Result<operandi_files::FileBytes> {
+    operandi_files::view_whole(path, MAX_LOAD_BYTES)
 }
 /// A file size as people read it ("5.6 GB"), for messages about scene
 /// files.

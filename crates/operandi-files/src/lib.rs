@@ -131,6 +131,54 @@ pub fn read_whole(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     read_whole_with(path, limit, &mut |_, _| true)
 }
 
+/// Files at least this big are mapped by [`view_whole`] instead of read:
+/// below it the copy is cheap and a mapping only adds system calls.
+const MAP_FROM_BYTES: u64 = 64 << 20;
+
+/// A file's contents for reading: a mapping of a big file, the bytes of a
+/// small one.
+pub enum FileBytes {
+    Mapped(memmap2::Mmap),
+    Read(Vec<u8>),
+}
+
+impl std::ops::Deref for FileBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            FileBytes::Mapped(map) => map,
+            FileBytes::Read(bytes) => bytes,
+        }
+    }
+}
+
+/// All of `path` for reading, without holding a big file in memory: a
+/// file of [`MAP_FROM_BYTES`] or more is mapped, so the system pages it
+/// in as it is read and can drop the pages again (a 25 GB scene file
+/// read whole sat in memory beside the 30 GB scene decoded from it).
+/// Refuses a file over `limit` bytes like [`read_whole`], which also
+/// reads the file when it can't be mapped.
+pub fn view_whole(path: &Path, limit: u64) -> Result<FileBytes, String> {
+    let size = fs::metadata(path).map_or(0, |m| m.len());
+    if (MAP_FROM_BYTES..=limit).contains(&size)
+        && let Ok(file) = File::open(path)
+    {
+        // SAFETY: the mapping is read-only and private to this call's
+        // caller, who only reads it as bytes (no reference into it
+        // outlives it, and no type but `u8` is read from it). What the
+        // mapping can't rule out is another program cutting the file
+        // short while it is read, which ends this program on the read;
+        // the files read this way are scenes and recovery journals
+        // Operandi writes by renaming a finished temporary over the old
+        // file (`write_atomic_with`), never in place, so a file being
+        // read keeps its contents.
+        if let Ok(map) = unsafe { memmap2::Mmap::map(&file) } {
+            return Ok(FileBytes::Mapped(map));
+        }
+    }
+    read_whole(path, limit).map(FileBytes::Read)
+}
+
 /// How much [`read_whole_with`] reads between progress reports: a few
 /// tenths of a second on an ordinary disk, so a progress bar moves
 /// smoothly and Cancel answers quickly.
@@ -268,5 +316,28 @@ mod tests {
         let b = temporary_beside(path).unwrap();
         assert_ne!(a, b);
         assert!(a.to_string_lossy().ends_with(".operandi-tmp"));
+    }
+
+    /// A big file is mapped, a small one read; both give the file's bytes,
+    /// and a file over the limit is refused.
+    #[test]
+    fn view_whole_maps_big_files_and_reads_small_ones() {
+        let dir = folder("view");
+        let small = dir.join("small.bin");
+        fs::write(&small, b"small").unwrap();
+        let view = view_whole(&small, 1 << 20).unwrap();
+        assert!(matches!(view, FileBytes::Read(_)));
+        assert_eq!(&*view, b"small");
+        let big = dir.join("big.bin");
+        let mut data = vec![7u8; MAP_FROM_BYTES as usize];
+        data[0] = 1;
+        *data.last_mut().unwrap() = 9;
+        fs::write(&big, &data).unwrap();
+        let view = view_whole(&big, u64::MAX).unwrap();
+        assert!(matches!(view, FileBytes::Mapped(_)));
+        assert!(*view == *data);
+        drop(view);
+        assert!(view_whole(&big, 1 << 20).is_err());
+        fs::remove_file(&big).unwrap();
     }
 }
