@@ -55,11 +55,11 @@ pub fn on_surface(plane: &Workplane, point: DVec3, normal: DVec3) -> Option<Work
     Some(Workplane::fixed_with_frame(point, frame))
 }
 
-/// WP-29b: facing the view (normal toward the eye, `forward` the view
-/// direction), its Z along the view's `up`, through `focus` (provisional,
-/// WP-Q6: the point the view orbits).
+/// WP-29b: parallel to the screen, with X to screen right and Z up,
+/// through `focus` (provisional, WP-Q6: the point the view orbits).
+/// In the right-handed X/Y/Z frame, Y then points along the view direction.
 pub fn facing_view(forward: DVec3, up: DVec3, focus: DVec3) -> Option<Workplane> {
-    let frame = frame_from(-forward, up)?;
+    let frame = frame_from(forward, up)?;
     Some(Workplane::fixed_with_frame(focus, frame))
 }
 
@@ -81,7 +81,10 @@ pub fn from_edit_values(center: DVec3, degrees: DVec3) -> Option<Workplane> {
         return Some(Workplane::default());
     }
     let q = EDIT_ORDER.quat(degrees * (std::f64::consts::PI / 180.));
-    Some(Workplane::fixed_with_frame(center, orthonormal(DMat3::from_quat(q))))
+    Some(Workplane::fixed_with_frame(
+        center,
+        orthonormal(DMat3::from_quat(q)),
+    ))
 }
 
 /// Angles a hair from a whole number of degrees, shown as that number

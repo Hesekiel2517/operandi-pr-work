@@ -36,6 +36,7 @@ mod view_ui;
 mod view_world;
 mod within_lasso;
 mod work_plane;
+mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo};
 use dense_box::{

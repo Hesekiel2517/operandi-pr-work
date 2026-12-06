@@ -71,7 +71,8 @@ fn wp29b_facing_the_view() {
     let forward = DVec3::new(0., -1., -1.).normalize();
     let up = DVec3::new(0., 1., -1.).normalize();
     let w = facing_view(forward, up, DVec3::X).unwrap();
-    assert!(close(w.normal(), -forward));
+    assert!(close(w.normal(), forward));
+    assert!(close(w.frame().x_axis, DVec3::X));
     assert!(close(w.frame().z_axis, up));
     assert!(close(w.center, DVec3::X));
 }

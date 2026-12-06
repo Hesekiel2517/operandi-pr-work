@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -95,15 +95,28 @@ report a problem.
     puts the plane on that polygon, with its lines along the polygon's
     longest side; points, edges and items work too, and with nothing
     selected it lies on the visible mesh. Click it while it's lit to go
-    back to the automatic plane. Every click also turns on **Show Work
-    Plane**, so you see where the plane is. Each change is one undo step,
-    and a fixed plane is saved with the scene. Option-click or
-    right-click **Work Plane** for its settings (**Align to Selection**
-    and **Reset / Automatic** are there too). In scripts and the Input
-    Map the same actions are `operandi.workPlane.alignToSelection` and
-    `operandi.workPlane.reset`. For now the drawing tools still place
-    points on the nearest of the three main planes through the plane's
-    centre when it is tilted; only the grid shows the tilt.
+    back to the automatic plane. Each edit shows the grid and gives you
+    one **Work Plane** undo step. A fixed plane is saved with the scene.
+
+    Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    Use **Position and Rotation** to enter the centre and angles in world
+    coordinates. The angles apply in Y, X, Z order. Set all six fields to
+    zero to return to Automatic. In **Rotate and Offset**, choose one of
+    the plane's own axes, then enter an angle and click **Rotate**, or
+    enter a distance and click **Offset**.
+
+    | Key | Work Plane action |
+    | --- | --- |
+    | Home | Align the plane to the surface under the pointer. |
+    | Shift+Home | Align the plane to the selection, or fit the visible polygons when nothing is selected. |
+    | Control+Home | Align the plane to the view through the camera target. |
+    | End | Reset to Automatic. |
+    | Page Up / Page Down | Walk out / in by one grid step along the plane's normal. |
+    | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
+    | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
+
+    With a tilted work plane, placement tools use the nearest major plane
+    through its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),

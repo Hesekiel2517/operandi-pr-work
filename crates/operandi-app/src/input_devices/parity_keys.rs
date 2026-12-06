@@ -21,7 +21,7 @@ const SAVED_AFTER: &str = "Polygon Bevel";
 /// Actions that existed without a key and have one now.
 const NEWLY_BOUND: &[&str] = &["Mirror", "Radial Sweep", "Vertex Map Set Value"];
 
-/// Actions added with their keys (KD-01..03).
+/// Actions added with their keys (KD-01..05, WP-71).
 const ADDED: &[&str] = &[
     "Polygon Bevel",
     "Soft Drag",
@@ -50,6 +50,16 @@ const ADDED: &[&str] = &[
     "Toggle Handles",
     "Repeat Last Command",
     "Repeat Last Edit",
+    // WP-71: leave any customized shortcut in place.
+    "Align Work Plane to Geometry",
+    "Align Work Plane to Selection",
+    "Align Work Plane to View",
+    "Reset Work Plane",
+    "Walk Work Plane Out",
+    "Walk Work Plane In",
+    "Rotate Work Plane X",
+    "Rotate Work Plane Z",
+    "Offset Work Plane to Surface",
 ];
 
 /// Give a map saved before these keys existed (`stored`) the new factory
@@ -237,6 +247,8 @@ mod tests {
             ("Freeze", "Shift+O", "Make Open Curve"),
             ("Edge Relax", "Alt+E", "Action Center Pivot"),
             ("Boolean", "Alt+Z", "Action Center Element"),
+            ("Freeze", "Home", "Align Work Plane to Geometry"),
+            ("Freeze", "Alt+O", "Offset Work Plane to Surface"),
         ] {
             let path = saved(newcomer, &[(owner, chord)]);
             let map = input::load_bindings(&path);

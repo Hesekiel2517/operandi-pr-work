@@ -10727,6 +10727,14 @@ Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a
 - **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
 - **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
 
+## Work Plane stage 2 (spec work-plane-2026-12-06 v1)
+
+- **WP-29 surface roll.** Align to Geometry keeps Z as close to its previous direction as the surface allows. *Provisional.*
+- **WP-Q6 (WP-29b).** Align to View uses the camera target as the centre. *Provisional.*
+- **WP-Q8 (WP-33).** Walk uses one minor grid step at the plane in the view. *Provisional.*
+- **WP-14/WP-40 visibility.** Every plane edit shows the grid, including a reset to Automatic.
+- **WP-50/WP-71 keypad toggle.** Keypad `*` is pending because egui has no distinct `NumpadMultiply` key. The **Show Work Plane** setting controls visibility.
+
 ## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
 
 Built from the public LWO2/LWOB format documents; nothing here claims Modo parity.

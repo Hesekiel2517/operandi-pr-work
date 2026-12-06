@@ -988,3 +988,11 @@ Use the QA build with its own `OPERANDI_DEV_DATA` (Cycles build). Render
   Directional in the Type dropdown, lights a floor 1 m below about the same
   in F9; the Intensity field shows the converted number; one Cmd+Z
   restores type and number.
+
+
+## Work Plane stage 2
+
+- With a cube in view, hover a face and press Home. Move the pointer over empty space and press Home again. The grid stays on the face.
+- Press Control+Home, then Alt+O over the cube. The grid faces the screen and its centre moves to the point under the pointer.
+- Try Page Up and Page Down to walk the grid, then Shift+Page Up and Shift+Page Down to turn it. Press End to restore Automatic. Undo and redo each change.
+- Open Work Plane Settings. Type a position and rotation, cancel one field with Esc, then scrub a field and undo the whole drag in one step. Set all six fields to zero and check that the button goes grey and the grid remains visible.
