@@ -10993,6 +10993,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+- **HS-Q10** (HS-12) What should happen when triangulation refuses a polygon during OBJ import as a Static Mesh or Change Type to Static Mesh? The provisional behavior keeps the polygon untriangulated and reports the count in the OBJ import notes.
 
 ## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
 
