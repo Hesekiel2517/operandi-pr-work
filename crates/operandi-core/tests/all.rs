@@ -1149,6 +1149,8 @@ mod vertex_variation;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_edit.rs"]
+mod workplane_edit;
 #[path = "workplane_fit.rs"]
 mod workplane_fit;
 
