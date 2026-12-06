@@ -1756,6 +1756,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
   - `layer` (integer, required): The Image Map layer's id.
+- **`operandi.shader.addGroup`** — Add a Material Group masking a polygon tag to the Shader Tree.
+  - `tag` (string, required): The polygon tag the group masks.
+  - `type` (string): Material (default), Part or Selection Set.
+  - `layer` (integer): The selected layer it is placed relative to.
 - **`operandi.shader.create`** — Add a kit's material (a renderer-owned material) to the Shader Tree.
   - `type` (string, required): The kit material type, <kit id>.<name>.
   - `layer` (integer): The selected layer it is placed relative to.
@@ -1788,6 +1792,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Smoothing angle, radians: neighbouring polygons within this angle blend (default 40° = 0.698).
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
+- **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.

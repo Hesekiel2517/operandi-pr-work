@@ -174,3 +174,49 @@ fn manifests_with_bad_materials_are_refused() {
     assert!(bad("name = \"paint\"", "name = \"car paint\""));
     assert!(bad("color = [0.8, 0.1, 0.1]", "color = [2.0, 0.1, 0.1]"));
 }
+
+/// The Shader Tree as `operandi.shader.tree` answers it.
+fn tree_rows(e: &Editor) -> Vec<serde_json::Value> {
+    let text = command_exec::answer(e, "operandi.shader.tree", &Default::default())
+        .unwrap()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["layers"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_kit_finds_and_adds_material_groups_for_its_materials() {
+    kit_on();
+    let mut e = Editor::default();
+    line(&mut e, "operandi.shader.addGroup tag:Wood").unwrap();
+    let rows = tree_rows(&e);
+    let group = rows
+        .iter()
+        .find(|r| r["type"] == "Material Group" && r["tag"] == "Wood")
+        .expect("the new group");
+    assert_eq!(group["tag_type"], "Material");
+    assert_eq!(group["name"], "Wood");
+    let gid = group["layer"].as_u64().unwrap();
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.paint layer:{gid}"),
+    )
+    .unwrap();
+    let rows = tree_rows(&e);
+    let made = rows
+        .iter()
+        .find(|r| r["kit"] == "matkit.paint")
+        .expect("the kit material row");
+    assert_eq!(made["parent"].as_u64(), Some(gid));
+    // a part tag, and refusals
+    line(&mut e, "operandi.shader.addGroup tag:Lid type:Part").unwrap();
+    assert!(
+        tree_rows(&e)
+            .iter()
+            .any(|r| r["tag"] == "Lid" && r["tag_type"] == "Part")
+    );
+    assert!(line(&mut e, "operandi.shader.addGroup tag:X type:Nope").is_err());
+    // one undo step each
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!tree_rows(&e).iter().any(|r| r["tag"] == "Lid"));
+}
