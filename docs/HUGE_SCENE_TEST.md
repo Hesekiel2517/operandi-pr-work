@@ -1,0 +1,68 @@
+# The huge-scene test
+
+A nightly pass-or-fail test that catches "this got slow or fat on a huge
+scene" the night it is written (guardrails G1-G3, Jason 2026-12-06).
+Huge-scene work merges only with before and after numbers from it.
+
+## The scenes
+
+Generated when a run starts, never checked in, the same every time (fixed
+seed; `crates/operandi-app/src/tools/huge_scene_shapes.rs`):
+
+| Scene | What | Triangles |
+|---|---|---|
+| `a_one_mesh` | one editable mesh, a 3,162 x 3,162 wavy grid (OBJ) | 20.0 M |
+| `b_many_parts` | 2,000 named lumpy parts (OBJ) | 20.0 M |
+| `c_instanced` | 4 meshes shown by 5,000 items (Operandi scene) | 20.0 M drawn |
+
+They are kept in `development/huge-scene/scenes` (about 2.5 GB) and
+reused. The OBJ files also serve the same timing in other applications.
+
+## The actions
+
+`crates/operandi-app/src/tools/huge_scene_tests.rs`, one scene per process
+(so its memory peak is its own), on a real graphics card with nothing on
+screen: import, first picture (every item drawn), orbit (a full turn,
+120 frames), select one polygon (a click), select all, hide, unhide, move
+one point (Move tool drag, 30 frames), drop, undo, redo, journal write,
+save, close, and the whole run.
+
+Each prints a `HUGE <scene> <action>` line with:
+
+- `seconds`;
+- `stall_ms`: the longest single frame;
+- `frame_ms` and `frame_p95_ms`: typical (median) and worst-5% frame time;
+- `peak_mb`: the most memory the process held during the action (commit
+  on Windows, physical footprint on macOS, resident on Linux;
+  `graphics/process_memory.rs`); for `whole_run`, the system's own peak;
+- `card_mb`: the card's memory after it, where the driver says;
+- `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk.
+
+Draw calls aren't counted yet: the renderer has no counter.
+
+## Running it
+
+```sh
+scripts/huge-scene-test.sh --machine mac             # check against limits
+scripts/huge-scene-test.sh --scale 0.01              # a quick try, no check
+scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
+```
+
+`development/huge-scene/report.md` has a table per scene. Nightly it runs
+from `.github/workflows/huge-scene-nightly.yml` on the Windows box (3 AM
+Central) and the Mac (5 AM); the report is the run's summary.
+
+## Limits
+
+`crates/operandi-app/src/tools/huge_scene_limits.txt`, one line per
+machine, scene, action and number: the first night's numbers plus 20%,
+with floors (0.25 s, 50 ms a frame, 64 MB) so a fast action's noise can't
+fail. A night over any limit fails and names the action.
+
+- `--write-limits` (or "write limits" when running the workflow by hand)
+  records a machine's limits from its run; commit them in a pull request.
+- Pull requests may only **lower** a limit or add one
+  (`scripts/huge-scene-limits-check.py`, the "Huge-scene limits" check).
+  Raising one needs Jason's OK and the `raise-limits` label.
+- A pull request that makes a huge scene faster or smaller lowers its
+  limits in the same pull request, so the gain can't quietly be lost.

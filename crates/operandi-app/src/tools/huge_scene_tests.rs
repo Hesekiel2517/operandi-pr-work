@@ -1,0 +1,518 @@
+//! The huge-scene test (guardrails G3, 2026-12-06): one of the made-up
+//! 20-million-triangle scenes (huge_scene_shapes.rs) through the things a
+//! user does first, each action measured, and the numbers held to the
+//! limits in `huge_scene_limits.txt`. Run nightly on the Windows box and
+//! the Mac by `scripts/huge-scene-test.sh` (one scene per process, so each
+//! peak is that scene's own); see docs/HUGE_SCENE_TEST.md.
+//!
+//! `OPERANDI_HUGE_SCENE=a|b|c cargo test --release -p operandi-app
+//! huge_scene_actions -- --ignored --nocapture`
+//!
+//! - `OPERANDI_HUGE_SCALE` (default 1): a smaller copy of the scene, for a
+//!   quick try (0.01 is 200,000 triangles). Limits apply only at 1.
+//! - `OPERANDI_HUGE_DIR`: where the scenes are generated and kept (default
+//!   the system's temporary folder); a run reuses the files it finds.
+//! - `OPERANDI_HUGE_MACHINE`: the limits' machine name (`windows-box`,
+//!   `mac`); without it the numbers are printed and nothing is checked.
+//! - `OPERANDI_HUGE_RESULTS=<file>`: also append each action's line there.
+//!
+//! Each action prints one `HUGE` line: seconds; the longest single frame
+//! (`stall_ms`); frame times, typical (median) and the worst 5% (`p95`);
+//! the highest process memory during it (`peak_mb`: commit on Windows,
+//! footprint on macOS); the card's memory after it; bytes sent to the
+//! card; and bytes written to disk. Draw calls aren't counted yet: the
+//! renderer has no counter (it belongs with the viewport drawing work).
+use super::huge_scene_shapes::{self, Shape};
+use crate::graphics::process_memory::{self, MB, PeakWatch};
+use crate::*;
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// The view the frames are drawn at: a common laptop screen's viewport.
+const VIEW: Vec2 = vec2(1440., 900.);
+/// Orbit frames for "orbit settled", a full turn.
+const ORBIT_FRAMES: usize = 120;
+/// Drag frames of the point move.
+const DRAG_FRAMES: usize = 30;
+/// A frame-by-frame action gives up after this long, so one runaway action
+/// still leaves time for the rest (the whole run must stay under 30
+/// minutes on the Windows box).
+const ACTION_MOST_SECS: f64 = 240.;
+/// The limits, checked in. PRs may only lower them
+/// (scripts/huge-scene-limits-check.py).
+const LIMITS: &str = include_str!("huge_scene_limits.txt");
+
+/// One action's numbers.
+#[derive(Clone, Debug, Default)]
+struct Measured {
+    seconds: f64,
+    frames: Vec<f64>,
+    peak_mb: f64,
+    card_mb: Option<f64>,
+    uploaded_mb: f64,
+    written_mb: f64,
+}
+
+impl Measured {
+    /// The numbers by name, as the limits file names them.
+    fn metrics(&self) -> BTreeMap<&'static str, f64> {
+        let mut sorted = self.frames.clone();
+        sorted.sort_by(f64::total_cmp);
+        let at = |q: f64| {
+            if sorted.is_empty() {
+                0.
+            } else {
+                sorted[((sorted.len() as f64 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
+            }
+        };
+        let mut m = BTreeMap::from([
+            ("seconds", self.seconds),
+            ("stall_ms", sorted.last().copied().unwrap_or(0.)),
+            ("frame_ms", at(0.5)),
+            ("frame_p95_ms", at(0.95)),
+            ("peak_mb", self.peak_mb),
+            ("uploaded_mb", self.uploaded_mb),
+            ("written_mb", self.written_mb),
+        ]);
+        if let Some(card) = self.card_mb {
+            m.insert("card_mb", card);
+        }
+        m
+    }
+}
+
+/// Draws frames on a real (headless) card and measures actions.
+struct Run {
+    ctx: Context,
+    device: egui_wgpu::wgpu::Device,
+    card: egui_wgpu::RenderState,
+    watch: PeakWatch,
+    scene: &'static str,
+    shape: Shape,
+    scale: f64,
+    results: Vec<(String, Measured)>,
+}
+
+impl Run {
+    /// One whole frame, waiting for the card to finish it; its time in ms.
+    fn frame(&self, a: &mut Operandi, events: Vec<Event>) -> f64 {
+        let t = Instant::now();
+        std::hint::black_box(crate::tests::draw(a, &self.ctx, VIEW, events));
+        let _ = self
+            .device
+            .poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
+        t.elapsed().as_secs_f64() * 1000.
+    }
+
+    /// Runs `action`, which returns its frame times and bytes written, and
+    /// records it as `name`.
+    fn measure(
+        &mut self,
+        a: &mut Operandi,
+        name: &str,
+        action: impl FnOnce(&Run, &mut Operandi) -> (Vec<f64>, u64),
+    ) {
+        self.watch.take();
+        let uploaded = a.rebuild_totals().uploaded;
+        let t = Instant::now();
+        let (frames, written) = action(self, a);
+        let m = Measured {
+            seconds: t.elapsed().as_secs_f64(),
+            frames,
+            peak_mb: self.watch.take() as f64 / MB,
+            card_mb: crate::gpu_memory::sample(&self.card).map(|s| s.used as f64 / MB),
+            uploaded_mb: a.rebuild_totals().uploaded.saturating_sub(uploaded) as f64 / MB,
+            written_mb: written as f64 / MB,
+        };
+        self.report(name, m);
+    }
+
+    /// Prints an action's `HUGE` line (and appends it to
+    /// `OPERANDI_HUGE_RESULTS`) and keeps its numbers for the limits.
+    fn report(&mut self, name: &str, m: Measured) {
+        let line = format!(
+            "HUGE {} {name} {}",
+            self.scene,
+            m.metrics()
+                .iter()
+                .map(|(k, v)| format!("{k}={v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        println!("{line}");
+        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+        self.results.push((name.to_string(), m));
+    }
+
+    /// Frames until every item is drawn (items fill in over frames, the
+    /// rest waiting as boxes: gpu_memory.rs `Fill`), as the app shows the
+    /// first picture.
+    fn until_filled(&self, a: &mut Operandi) -> Vec<f64> {
+        a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+        let t = Instant::now();
+        let mut frames = vec![self.frame(a, vec![])];
+        while a.gpu_memory.fill.waiting > 0 && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
+            frames.push(self.frame(a, vec![]));
+        }
+        a.gpu_memory.fill.time = None;
+        frames
+    }
+
+    /// `frames` frames of `step`, stopping early past [`ACTION_MOST_SECS`].
+    fn frames(
+        &self,
+        a: &mut Operandi,
+        frames: usize,
+        mut step: impl FnMut(&mut Operandi, usize) -> Vec<Event>,
+    ) -> Vec<f64> {
+        let t = Instant::now();
+        let mut out = Vec::new();
+        for k in 0..frames {
+            let events = step(a, k);
+            out.push(self.frame(a, events));
+            if t.elapsed().as_secs_f64() > ACTION_MOST_SECS {
+                break;
+            }
+        }
+        out
+    }
+
+    /// A command as the command line runs it, then the frame that shows it.
+    fn command(&self, a: &mut Operandi, line: &str) -> Vec<f64> {
+        a.execute(line);
+        vec![self.frame(a, vec![])]
+    }
+}
+
+/// The item with the most polygons (the one a user edits in scene a).
+fn largest_item(a: &Operandi) -> Option<u64> {
+    a.editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.instance_of.is_none())
+        .max_by_key(|i| i.mesh.faces.len())
+        .map(|i| i.id)
+}
+
+/// Selects one point of the largest item, starts Move, drags its handle
+/// for [`DRAG_FRAMES`] frames and lets go.
+fn drag_one_point(run: &Run, a: &mut Operandi) -> Vec<f64> {
+    let Some(item) = largest_item(a) else {
+        return Vec::new();
+    };
+    a.run(Command::Mode(Mode::Vertex));
+    a.run(Command::Select {
+        item,
+        hit: operandi_core::Component::Vertex(0),
+        replace: true,
+        remove: false,
+    });
+    a.activate(Tool::Move);
+    let mut frames = vec![run.frame(a, vec![])];
+    let r = a.viewport_rect;
+    // The first spot on a coarse grid over the view that grabs a handle.
+    let start = (0..120)
+        .flat_map(|y| (0..180).map(move |x| (x, y)))
+        .map(|(x, y)| r.left_top() + vec2(x as f32 * 8. + 10., y as f32 * 8. + 10.))
+        .find(|&p| a.handle_hit(p, r).is_some())
+        .unwrap_or(r.center());
+    frames.push(run.frame(
+        a,
+        vec![
+            Event::PointerMoved(start),
+            crate::tests::pointer(start, true, Modifiers::NONE),
+        ],
+    ));
+    let mut end = start;
+    frames.extend(run.frames(a, DRAG_FRAMES, |_, k| {
+        end = start + vec2(k as f32 * 0.7, k as f32 * -0.5);
+        vec![Event::PointerMoved(end)]
+    }));
+    frames.push(run.frame(a, vec![crate::tests::pointer(end, false, Modifiers::NONE)]));
+    frames
+}
+
+/// Writes `scene` the way the recovery journal does, into a scratch
+/// folder, and returns the bytes on disk.
+fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
+    let path = dir.join("huge-scene-journal.opscene");
+    let gate = crate::files::journal_gate::JournalGate::default();
+    let written = crate::write_journal(&path, scene.clone(), &gate);
+    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let _ = std::fs::remove_file(&path);
+    assert!(written.is_ok(), "journal write failed: {:?}", written.err());
+    bytes
+}
+
+/// Saves `scene` into a scratch folder and returns the bytes on disk.
+fn save_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
+    let path = dir.join("huge-scene-save.opscene");
+    let saved = operandi_core::persistence::save(&path, scene);
+    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let _ = std::fs::remove_file(&path);
+    assert!(saved.is_ok(), "save failed: {:?}", saved.err());
+    bytes
+}
+
+/// Every action, in the order a user meets them.
+fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch: &std::path::Path) {
+    run.measure(a, "import", |_, a| {
+        if path.extension().is_some_and(|e| e == "opscene") {
+            a.open(path.to_path_buf());
+        } else {
+            a.import_interchange(path.to_path_buf());
+        }
+        assert!(
+            !a.editor.scene.items.is_empty(),
+            "the scene didn't load: {}",
+            a.status
+        );
+        (Vec::new(), 0)
+    });
+    let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
+    a.fit_view_to(lo, hi);
+    run.measure(a, "first_picture", |run, a| (run.until_filled(a), 0));
+    run.measure(a, "orbit", |run, a| {
+        let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    });
+    run.measure(a, "select_polygon", |run, a| {
+        a.run(Command::Mode(Mode::Polygon));
+        let mut frames = vec![run.frame(a, vec![])];
+        // A click in the middle of the view, as a user picks a polygon.
+        let c = a.viewport_rect.center();
+        frames.push(run.frame(a, vec![Event::PointerMoved(c)]));
+        frames.push(run.frame(a, vec![crate::tests::pointer(c, true, Modifiers::NONE)]));
+        frames.push(run.frame(a, vec![crate::tests::pointer(c, false, Modifiers::NONE)]));
+        frames.push(run.frame(a, vec![]));
+        (frames, 0)
+    });
+    run.measure(a, "select_all", |run, a| (run.command(a, "select.all"), 0));
+    run.measure(a, "hide", |run, a| (run.command(a, "hide.sel"), 0));
+    run.measure(a, "unhide", |run, a| (run.command(a, "unhide"), 0));
+    run.measure(a, "move_point", |run, a| (drag_one_point(run, a), 0));
+    run.measure(a, "drop", |run, a| {
+        a.run(Command::Drop);
+        (vec![run.frame(a, vec![])], 0)
+    });
+    run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
+    run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
+    run.measure(a, "journal_write", |_, a| {
+        (Vec::new(), journal_bytes(&a.editor.scene, scratch))
+    });
+    run.measure(a, "save", |_, a| {
+        (Vec::new(), save_bytes(&a.editor.scene, scratch))
+    });
+}
+
+/// One line of the limits file: `<machine> <scene> <action> <metric> <limit>`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Limit {
+    pub machine: String,
+    pub scene: String,
+    pub action: String,
+    pub metric: String,
+    pub most: f64,
+}
+
+/// The limits in `text`; `#` starts a comment.
+pub(crate) fn parse_limits(text: &str) -> Vec<Limit> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let [machine, scene, action, metric, most] = f[..] else {
+                panic!("huge_scene_limits.txt: a line needs five fields: {l:?}");
+            };
+            Some(Limit {
+                machine: machine.into(),
+                scene: scene.into(),
+                action: action.into(),
+                metric: metric.into(),
+                most: most.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+/// The limits this run breaks, one sentence each, naming the action.
+fn broken(
+    limits: &[Limit],
+    machine: &str,
+    scene: &str,
+    results: &[(String, Measured)],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in limits
+        .iter()
+        .filter(|l| l.machine == machine && l.scene == scene)
+    {
+        let Some((_, m)) = results.iter().find(|(a, _)| *a == l.action) else {
+            out.push(format!("{}: the action didn't run", l.action));
+            continue;
+        };
+        if let Some(&v) = m.metrics().get(l.metric.as_str())
+            && v > l.most
+        {
+            out.push(format!(
+                "{} {}: {v:.2} is over the limit {:.2}",
+                l.action, l.metric, l.most
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "opt-in huge-scene test (OPERANDI_HUGE_SCENE=a|b|c), run nightly by scripts/huge-scene-test.sh"]
+fn huge_scene_actions() {
+    let Some(shape) = std::env::var("OPERANDI_HUGE_SCENE")
+        .ok()
+        .and_then(|s| Shape::from_label(&s))
+    else {
+        println!("OPERANDI_HUGE_SCENE not set (a, b or c)");
+        return;
+    };
+    let scale: f64 = std::env::var("OPERANDI_HUGE_SCALE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1.);
+    let dir = std::env::var_os("OPERANDI_HUGE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("operandi-huge-scenes"));
+    let t = Instant::now();
+    let path = shape.write(&dir, scale).expect("writing the test scene");
+    println!(
+        "HUGE {} generated seconds={:.1} triangles={} file={}",
+        shape.label(),
+        t.elapsed().as_secs_f64(),
+        huge_scene_shapes::triangles(shape, scale),
+        path.display()
+    );
+    let started = Instant::now();
+    let scratch = dir.join(format!("scratch-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
+    println!(
+        "HUGE {} machine os={} cpus={} ram_mb={:.0} memory_figure={} {}",
+        shape.label(),
+        std::env::consts::OS,
+        std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
+        crate::free_memory::total_bytes() as f64 / MB,
+        process_memory::NOW_NAME,
+        process_memory::card_description(&state.adapter.get_info())
+    );
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut run = Run {
+        ctx,
+        device: state.device.clone(),
+        card: state.clone(),
+        watch: PeakWatch::start(),
+        scene: shape.label(),
+        shape,
+        scale,
+        results: Vec::new(),
+    };
+    let mut a = Operandi::empty();
+    // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
+    a.gpu_memory.with_the_apps_waits();
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    a.camera.view = crate::camera::View::Perspective;
+    run.frame(&mut a, vec![]);
+
+    run_actions(&mut run, &mut a, &path, &scratch);
+    run.measure(&mut a, "close", |_, a| {
+        // Closing the scene: everything it held is let go.
+        drop(std::mem::replace(a, Operandi::empty()));
+        (Vec::new(), 0)
+    });
+    let _ = std::fs::remove_dir_all(&scratch);
+    // The whole run after the scene was generated, and the most memory
+    // the process held at any time (the system's own count).
+    let whole = Measured {
+        seconds: started.elapsed().as_secs_f64(),
+        peak_mb: process_memory::read().peak as f64 / MB,
+        ..Default::default()
+    };
+    run.report("whole_run", whole);
+
+    let Ok(machine) = std::env::var("OPERANDI_HUGE_MACHINE") else {
+        println!("OPERANDI_HUGE_MACHINE not set: limits not checked");
+        return;
+    };
+    if scale != 1. {
+        println!("scale {scale}: limits are for full-size scenes, not checked");
+        return;
+    }
+    let over = broken(&parse_limits(LIMITS), &machine, shape.label(), &run.results);
+    assert!(
+        over.is_empty(),
+        "huge scene {} on {machine} broke its limits:\n{}",
+        shape.label(),
+        over.join("\n")
+    );
+}
+
+#[test]
+fn the_limits_file_reads_and_names_real_actions() {
+    const ACTIONS: [&str; 15] = [
+        "import",
+        "first_picture",
+        "orbit",
+        "select_polygon",
+        "select_all",
+        "hide",
+        "unhide",
+        "move_point",
+        "drop",
+        "undo",
+        "redo",
+        "journal_write",
+        "save",
+        "close",
+        "whole_run",
+    ];
+    let metrics = Measured::default().metrics();
+    for l in parse_limits(LIMITS) {
+        assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
+        assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
+        assert!(
+            metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb",
+            "{l:?}"
+        );
+        assert!(l.most > 0., "{l:?}");
+    }
+}
+
+#[test]
+fn a_number_over_its_limit_names_the_action() {
+    let limits =
+        parse_limits("windows-box a_one_mesh hide seconds 2.5\nmac a_one_mesh hide seconds 1\n");
+    let slow = Measured {
+        seconds: 3.,
+        ..Default::default()
+    };
+    let results = vec![("hide".to_string(), slow)];
+    let over = broken(&limits, "windows-box", "a_one_mesh", &results);
+    assert_eq!(over.len(), 1);
+    assert!(over[0].starts_with("hide seconds: 3.00"), "{over:?}");
+    assert!(broken(&limits, "windows-box", "b_many_parts", &results).is_empty());
+    let missing = broken(&limits, "windows-box", "a_one_mesh", &[]);
+    assert_eq!(missing, vec!["hide: the action didn't run".to_string()]);
+}

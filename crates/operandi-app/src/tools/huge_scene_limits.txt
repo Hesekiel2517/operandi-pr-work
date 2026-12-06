@@ -1,0 +1,11 @@
+# Huge-scene test limits (tools/huge_scene_tests.rs, docs/HUGE_SCENE_TEST.md).
+#
+# <machine> <scene> <action> <metric> <most>
+#
+# The first night's numbers plus 20%, per machine (OPERANDI_HUGE_MACHINE).
+# A night over any limit fails and names the action. Pull requests may
+# only LOWER a limit or add one (scripts/huge-scene-limits-check.py); a
+# limit goes up only with Jason's OK, in its own pull request that says why.
+#
+# Timings have floors (scripts/huge-scene-test.sh --write-limits): 0.25 s,
+# 50 ms a frame and 64 MB, so a fast action's noise can't fail the night.
