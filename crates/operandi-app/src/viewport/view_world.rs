@@ -399,7 +399,8 @@ impl WorldFrame<'_> {
     /// them instead of building them one at a time. Also every such item
     /// whose mesh an edit changed since it was built (the Mesh Instances
     /// of an edited mesh), whatever their number: the walk builds all of
-    /// those this frame either way.
+    /// those this frame either way. And a frame's share of those a
+    /// material edit changed (`RELOOK_POLYGONS`).
     fn prebuild_waiting(
         &mut self,
         active_ids: &std::collections::HashSet<u64>,
@@ -435,13 +436,25 @@ impl WorldFrame<'_> {
         let selected: std::collections::HashSet<u64> =
             display_scene.selected_items().into_iter().collect();
         let mut polygons = 0;
+        // A material edit's items: a frame's share (`RELOOK_POLYGONS`),
+        // the rest keep their old colours for the frames after it.
+        let relooks_all = self.resident_cache.relooks_all();
+        let mut relooked = 0;
         let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = display_scene
             .items
             .iter()
             .filter(|i| !selected.contains(&i.id) && small(i))
             .filter(|i| {
                 if self.resident_cache.holds(i.id) {
-                    return changed(i);
+                    if self.resident_cache.mesh_changed(i) {
+                        return true;
+                    }
+                    if !self.resident_cache.looks_changed(i) {
+                        return false;
+                    }
+                    let fits = relooked < crate::gpu_scene::relook_most();
+                    relooked += i.mesh.polygon_count();
+                    return relooks_all || fits;
                 }
                 polygons += i.mesh.polygon_count();
                 unbuilt && polygons <= crate::gpu_scene::PREBUILD_POLYGONS

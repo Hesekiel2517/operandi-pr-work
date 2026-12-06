@@ -2803,6 +2803,12 @@ pub struct Resident {
     /// `set_materials` swapped the looks and `carry_looks_of` hasn't
     /// walked the items since.
     looks_swapped: bool,
+    /// Polygons built again in this frame because a material they show
+    /// changed (`RELOOK_POLYGONS`).
+    relooked_now: usize,
+    /// Items this frame left in their old colours for a later frame to
+    /// build again (`waits_relook`).
+    relooks_left: bool,
     /// Items the walk took from those built ahead (`prebuild`; tests).
     taken_ahead: u64,
     /// Patches of moved polygons (speed guards).
@@ -2933,6 +2939,22 @@ pub fn set_behind_from(polygons: Option<usize>) {
     BEHIND_FROM.with(|c| c.set(polygons));
 }
 
+thread_local! {
+    /// Tests: a frame's share of a material edit's builds
+    /// (`RELOOK_POLYGONS` otherwise).
+    static RELOOK_MOST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+pub fn set_relook_most(polygons: Option<usize>) {
+    RELOOK_MOST.with(|c| c.set(polygons));
+}
+/// A frame's share of a material edit's builds, in polygons.
+pub fn relook_most() -> usize {
+    RELOOK_MOST
+        .with(std::cell::Cell::get)
+        .unwrap_or(RELOOK_POLYGONS)
+}
+
 /// An item's geometry built ahead on a worker thread (`Resident::prebuild`),
 /// and what it was built for: `drawn_at` takes it only for the same key and
 /// place.
@@ -2950,6 +2972,16 @@ struct Prebuilt {
 /// about a second of one core's building, a fraction of a frame on all of
 /// them.
 pub const PREBUILD_POLYGONS: usize = 1_000_000;
+
+/// How many polygons one frame builds again after a material edit (in
+/// the frame: the small items `prebuild` takes, and those that can't go
+/// behind the frames). The rest keep their old colours until a later
+/// frame's turn (`Resident::waits_relook`). A new Base Material colour
+/// on a 47-million-triangle model built every small part again in one
+/// frame, 3 seconds of nothing (2026-12-06); as much as one frame builds
+/// ahead of a first picture (`PREBUILD_POLYGONS`) is about a fifth of a
+/// second.
+pub const RELOOK_POLYGONS: usize = PREBUILD_POLYGONS;
 
 /// Polygons a frame rebuilds, at most, for items that only moved
 /// (heavy-mesh-speed). Until then an item draws through a matrix from
@@ -3542,6 +3574,7 @@ impl Resident {
         let lean = self.indexing.is_some();
         // (Read here: tests keep the reference drawing per thread.)
         let indexes = indexes_fills();
+        let mut relooked_now = 0;
         let todo: Vec<(&Item, DMat4, Key, bool, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
@@ -3555,7 +3588,11 @@ impl Resident {
             .map(|&(item, matrix)| {
                 // (A material edit's rebuild is no edit of the mesh:
                 // `is_edit`.)
-                let edited = self.items.contains_key(&item.id) && !self.looks_changed(item);
+                let relooked = self.looks_changed(item);
+                let edited = self.items.contains_key(&item.id) && !relooked;
+                if relooked {
+                    relooked_now += polygons(item);
+                }
                 let patchable = edited || !lean;
                 let key = self.key(item, None, false, false, smoothing);
                 let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
@@ -3565,6 +3602,7 @@ impl Resident {
         if todo.len() < 2 {
             return;
         }
+        self.relooked_now += relooked_now;
         let state = DrawState::here();
         let built: Vec<(u64, Prebuilt)> = todo
             .into_par_iter()
@@ -3678,6 +3716,8 @@ impl Resident {
         editing: bool,
     ) {
         self.indexing = Some(editing);
+        self.relooked_now = 0;
+        self.relooks_left = false;
         self.shown.clear();
         self.shown
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
@@ -3702,7 +3742,33 @@ impl Resident {
     /// Whether a mesh is being built behind the frames: another frame
     /// should follow to take it.
     pub fn building_behind(&self) -> bool {
-        self.behind.busy()
+        self.behind.busy() || self.relooks_left
+    }
+
+    /// Whether `item`, about to be built again in this frame because a
+    /// material it shows changed, waits for a later frame instead: this
+    /// frame has built its share (`RELOOK_POLYGONS`; the first item of a
+    /// frame is always built, whatever its size). It shows its old
+    /// colours meanwhile (`meanwhile`), and another frame follows
+    /// (`building_behind`). Never in a frame that must show everything
+    /// (`set_behind`).
+    fn waits_relook(&mut self, item: &Item) -> bool {
+        if !self.behind_on || reference_drawing() {
+            return false;
+        }
+        if self.relooked_now >= relook_most() {
+            self.relooks_left = true;
+            return true;
+        }
+        self.relooked_now += polygons(item);
+        false
+    }
+
+    /// Whether a material edit's items may be built again this frame
+    /// without limit (`RELOOK_POLYGONS` holds otherwise): a frame that
+    /// must show everything.
+    pub fn relooks_all(&self) -> bool {
+        !self.behind_on || reference_drawing()
     }
 
     /// Whether `item` is built behind the frames when it has to be built:
@@ -3711,16 +3777,16 @@ impl Resident {
     ///
     /// `relooked`: it is built again because a material it shows changed
     /// (`looks_changed`). Then any mesh too big to be built ahead with the
-    /// small ones (`prebuild`) goes behind the frames, showing its old
-    /// colours meanwhile: a many-part model has hundreds of parts between
-    /// the two sizes, and building those in the frame was seconds of
-    /// nothing after each change of a colour.
+    /// small ones (`prebuild`, under `PARALLEL_BUILD`) goes behind the
+    /// frames, showing its old colours meanwhile: a many-part model has
+    /// hundreds of parts between the two sizes, and building those in the
+    /// frame was seconds of nothing after each change of a colour.
     fn builds_behind(&self, item: &Item, inputs: &BuildInputs, relooked: bool) -> bool {
         let from = BEHIND_FROM
             .with(std::cell::Cell::get)
             .unwrap_or(BEHIND_POLYGONS);
         let from = if relooked {
-            from.min(OWN_SPACE_POLYGONS)
+            from.min(PARALLEL_BUILD)
         } else {
             from
         };
@@ -3774,7 +3840,7 @@ impl Resident {
         let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
         let index = !patchable && indexes_fills();
         let (owned, built_for) = (item.clone(), key.clone());
-        let started = self.behind.start(item.id, move || {
+        let started = self.behind.start(item.id, polygons(item), move || {
             state.apply();
             let geometry = build(
                 &owned,
@@ -3794,7 +3860,7 @@ impl Resident {
                 geometry,
             }
         });
-        // (Another mesh's build is running: this one's turn comes.)
+        // (Other meshes' builds are running: this one's turn comes.)
         if started || self.behind.busy() {
             ControlFlow::Break(self.meanwhile(item.id, matrix))
         } else {
@@ -3876,6 +3942,15 @@ impl Resident {
         } else {
             key
         };
+        // A material edit builds much of a many-part model again: a
+        // frame's share now, the rest in the frames after it.
+        // (One with nothing to show meanwhile is built now.)
+        if relooked
+            && self.waits_relook(item)
+            && let Some(old) = self.meanwhile(item.id, matrix)
+        {
+            return Some(old);
+        }
         let mut geometry = build(
             item,
             matrix,
