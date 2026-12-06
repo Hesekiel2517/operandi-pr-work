@@ -277,7 +277,8 @@ impl crate::Operandi {
                 &devices,
                 "What Cycles renders on, Preview included. Automatic: the best graphics card, \
                  skipping ones built into the processor. CPU: always the processor. \
-                 Graphics Card: the best card, built-in ones included.",
+                 Graphics Card: the best card, built-in ones included. With no card Cycles \
+                 can render on, it uses the CPU and the render window says why.",
             );
             rows::check_d(
                 ui,

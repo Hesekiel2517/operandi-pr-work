@@ -241,14 +241,25 @@ fn probe_command_cost_with_many_items() {
     let t = std::time::Instant::now();
     e.dispatch(Command::Rename("First".into())).unwrap();
     println!("FIRST RENAME COMMAND ms {:.2}", ms(t));
+    // OPERANDI_PROBE_ROUNDS: more rounds, long enough to sample.
+    let rounds = std::env::var("OPERANDI_PROBE_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(ROUNDS);
     let t = std::time::Instant::now();
-    for k in 1..ROUNDS {
+    for k in 0..rounds {
         e.dispatch(Command::Rename(format!("Name {k}"))).unwrap();
     }
-    println!("RENAME COMMAND ms {:.2}", ms(t) / (ROUNDS - 1) as f64);
+    println!("RENAME COMMAND ms {:.2}", ms(t) / rounds as f64);
+    let step = e.history.undo.last().unwrap();
+    println!(
+        "LAST STEP NAMES ITS CHANGED ITEMS {:?} (undo steps {})",
+        step.after.items.changed_since(&step.before.items),
+        e.history.undo.len()
+    );
     // A command that changes no item: a click's worth of work.
     let t = std::time::Instant::now();
-    for k in 0..ROUNDS {
+    for k in 0..rounds {
         let mode = if k % 2 == 0 {
             Mode::Vertex
         } else {
@@ -256,7 +267,7 @@ fn probe_command_cost_with_many_items() {
         };
         e.dispatch(Command::Mode(mode)).unwrap();
     }
-    println!("MODE COMMAND ms {:.2}", ms(t) / ROUNDS as f64);
+    println!("MODE COMMAND ms {:.2}", ms(t) / rounds as f64);
     println!(
         "PEAK MEMORY +{} MB over {ROUNDS} undo steps",
         peak_memory_mb() - before

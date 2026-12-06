@@ -2,8 +2,9 @@
 //! Import Groups as Separate Meshes on; OI-10), polygons kept as n-gons, `usemtl` names as polygon
 //! materials, `s` groups as smooth shading, `vt` coordinates as the
 //! Texture UV map and `vn` normals as the "Surface Normal" vertex normal
-//! map (#540, OI-14..20: always, with no option). Lines and points are
-//! skipped.
+//! map (#540, OI-14..20), unless Import Normals is off (Jason 2026-12-06,
+//! an Operandi-only option: the polygons then come in as from a file
+//! without `vn`). Lines and points are skipped.
 //!
 //! Big files (a 4 GB scan has about 50 million polygons) are read on every
 //! core: the text is cut into pieces at line ends and each piece is read
@@ -39,10 +40,19 @@ pub(super) fn read_watched(
     bytes: &[u8],
     stem: &str,
     items: ObjItems,
+    normals: bool,
     notes: &mut Vec<String>,
     steps: Steps,
-) -> Result<Vec<RawMesh>> {
-    read_in_pieces(bytes, stem, items, notes, PIECE_BYTES, steps)
+) -> Result<(Vec<RawMesh>, MaterialStatements)> {
+    read_pieces(bytes, stem, items, normals, notes, PIECE_BYTES, steps)
+}
+
+/// The file's material statements, for its materials (obj_mtl.rs): every
+/// `mtllib` line's text, each once, in file order. Noted while counting,
+/// so a 4 GB file takes no extra pass for them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct MaterialStatements {
+    pub libraries: Vec<String>,
 }
 
 /// What the file's objects and groups become.
@@ -100,15 +110,32 @@ const PASS_POLYGONS: f32 = 0.21;
 const PASS_SPLIT: f32 = 0.61;
 
 /// [`read_watched`], cutting the text into pieces of about `piece_bytes` (tests
-/// use tiny pieces so small files cross many piece borders).
+/// use tiny pieces so small files cross many piece borders). With
+/// `normals` off the `vn` lines are still read and checked (a file reads
+/// or fails the same either way) but no polygon corner keeps one.
+#[cfg(test)]
 pub(super) fn read_in_pieces(
     bytes: &[u8],
     stem: &str,
     items: ObjItems,
+    normals: bool,
     notes: &mut Vec<String>,
     piece_bytes: usize,
     steps: Steps,
 ) -> Result<Vec<RawMesh>> {
+    Ok(read_pieces(bytes, stem, items, normals, notes, piece_bytes, steps)?.0)
+}
+
+/// [`read_in_pieces`], also returning the file's material statements.
+fn read_pieces(
+    bytes: &[u8],
+    stem: &str,
+    items: ObjItems,
+    normals: bool,
+    notes: &mut Vec<String>,
+    piece_bytes: usize,
+    steps: Steps,
+) -> Result<(Vec<RawMesh>, MaterialStatements)> {
     let pass =
         |share: f32, text: &str| steps.within(READING_CONTENTS, BUILDING_MESHES, share, text);
     pass(PASS_COUNT, "Reading points and polygons")?;
@@ -120,6 +147,7 @@ pub(super) fn read_in_pieces(
         .collect();
     let pieces: Vec<&str> = texts.iter().map(|t| t.as_ref()).collect();
     let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
+    let statements = material_statements(&counts);
     // OI-10: only Import Groups as Separate Meshes splits on `g`; with it
     // off a file of groups and no objects is one mesh.
     let split_on_groups = items == ObjItems::Meshes { groups: true };
@@ -130,7 +158,7 @@ pub(super) fn read_in_pieces(
     let read: Vec<std::result::Result<ObjFaces, LineError>> = pieces
         .par_iter()
         .zip(&starts)
-        .map(|(piece, start)| read_polygons(piece, start, &lists))
+        .map(|(piece, start)| read_polygons(piece, start, &lists, normals))
         .collect();
     let first_error = read
         .iter()
@@ -151,14 +179,14 @@ pub(super) fn read_in_pieces(
     // One flat list, a normal per polygon corner (12 bytes each), moved a
     // piece's block at a time. A list per polygon here cost seconds on a
     // 47M-triangle file: every later pass moved it polygon by polygon.
-    let mut normals = Vec::with_capacity(read.iter().map(|(_, n)| n.len()).sum());
+    let mut corner_normals = Vec::with_capacity(read.iter().map(|(_, n)| n.len()).sum());
     for (mut piece, piece_normals) in read {
         faces.append(&mut piece);
-        normals.extend_from_slice(&piece_normals);
+        corner_normals.extend_from_slice(&piece_normals);
     }
     pass(PASS_SPLIT, "Sorting polygons into meshes")?;
     let cuts = mesh_cuts(&counts, &starts, stem, split_on_groups);
-    let mut meshes = split_into_meshes(faces, normals, &cuts);
+    let mut meshes = split_into_meshes(faces, corner_normals, &cuts);
     if items == ObjItems::Static {
         meshes = pack_static(meshes);
     }
@@ -167,10 +195,11 @@ pub(super) fn read_in_pieces(
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
     }
     let mut tables = PointTables::new(lists.positions.len());
-    Ok(meshes
+    let meshes = meshes
         .into_iter()
         .map(|m| tables.localize(m, &lists.positions))
-        .collect())
+        .collect();
+    Ok((meshes, statements))
 }
 
 /// Join "\" continuations so every statement is one logical line. Files
@@ -242,6 +271,19 @@ struct PieceCounts {
     lines_and_points: usize,
     /// Each state change with the number of this piece's polygons before it.
     changes: Vec<(usize, StateChange)>,
+    /// The text after each `mtllib`, in order.
+    libraries: Vec<String>,
+}
+
+/// Every piece's `mtllib` lines, each once, in file order.
+fn material_statements(counts: &[PieceCounts]) -> MaterialStatements {
+    let mut out = MaterialStatements::default();
+    for library in counts.iter().flat_map(|c| &c.libraries) {
+        if !out.libraries.contains(library) {
+            out.libraries.push(library.clone());
+        }
+    }
+    out
 }
 
 /// A line with its comment cut off and trimmed, and its first word.
@@ -282,6 +324,10 @@ fn count_piece(piece: &str) -> PieceCounts {
                 StateChange::Group(keyword == "o", line[keyword.len()..].trim().to_owned())
             }
             "usemtl" => StateChange::Material(line["usemtl".len()..].trim().to_owned()),
+            "mtllib" => {
+                c.libraries.push(line["mtllib".len()..].trim().to_owned());
+                continue;
+            }
             "s" => StateChange::Smooth(smooth_word(line.split_whitespace().nth(1))),
             _ => continue,
         };
@@ -434,16 +480,18 @@ fn read_piece_points(
 }
 
 /// Pass 3: one piece's polygons, with file-wide point numbers. `lists`
-/// are the whole file's (pass 2 has filled them).
+/// are the whole file's (pass 2 has filled them); `keep_normals` is
+/// Import Normals.
 fn read_polygons(
     piece: &str,
     start: &PieceStart,
     lists: &FileLists,
+    keep_normals: bool,
 ) -> std::result::Result<ObjFaces, LineError> {
     let mut faces = Vec::new();
     // Per-corner normals only when the file has `vn` lines (most scans
-    // don't): an empty list costs nothing.
-    let mut corner_normals = (!lists.normals.is_empty()).then(Vec::new);
+    // don't) and Import Normals is on: an empty list costs nothing.
+    let mut corner_normals = (keep_normals && !lists.normals.is_empty()).then(Vec::new);
     let (mut points, mut uvs, mut normals) = (start.points, start.texcoords, start.normals);
     let mut material = start.material.clone();
     let mut smooth = start.smooth;

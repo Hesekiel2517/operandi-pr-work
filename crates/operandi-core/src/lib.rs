@@ -350,7 +350,7 @@ pub use duplicate::{
 };
 pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
 pub use mesh_slot::{MeshSlot, MeshView};
-pub use packed_mesh::{MeshRead, PackedMesh};
+pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{
     CurveSlice, CutPath, PathCutResult, PathCutter, PenSlice, PrimitiveShape, PrimitiveSlice,
     ShapePlace, SliceAxis, SliceOperation, path_cut,

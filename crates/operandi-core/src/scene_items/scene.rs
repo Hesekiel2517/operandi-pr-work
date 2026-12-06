@@ -1189,6 +1189,35 @@ impl Scene {
     pub fn item(&self, id: u64) -> Option<&Item> {
         self.item_index(id).map(|i| &self.items[i])
     }
+    /// The items that may differ from the item they were in `old`, an
+    /// earlier copy of this scene: each with its index and that old item.
+    /// Items `old` doesn't have are left out. For the checks that hold
+    /// every command's result against the scene before it: an item both
+    /// scenes share is the same item, so it needs no look, and a list
+    /// that knows which items were touched (stamped_items.rs) names them
+    /// without a walk (huge-scene D7).
+    pub fn items_changed_from<'a>(
+        &'a self,
+        old: &'a Scene,
+    ) -> impl Iterator<Item = (usize, &'a Item, &'a Item)> + 'a {
+        let (touched, rest) = match self.items.changed_since(&old.items) {
+            Some(touched) => (touched, 0..0),
+            None => (&[][..], 0..self.items.len()),
+        };
+        touched
+            .iter()
+            .map(|&index| index as usize)
+            .chain(rest)
+            .filter_map(move |index| {
+                let item = self.items.get(index)?;
+                let before = match old.items.get(index) {
+                    Some(before) if Item::same(before, item) => return None,
+                    Some(before) if before.id == item.id => before,
+                    _ => old.item(item.id)?,
+                };
+                (!Item::same(before, item)).then_some((index, item, before))
+            })
+    }
     /// Item `id` to change, found through `item_index`.
     pub fn item_mut(&mut self, id: u64) -> Option<&mut Item> {
         self.item_index(id).map(|i| &mut self.items[i])
@@ -1666,5 +1695,49 @@ mod validate_after_tests {
             next.only_names_and_meshes_changed_since(&with_camera)
                 .is_none()
         );
+    }
+}
+
+#[cfg(test)]
+mod items_changed_from_tests {
+    use super::*;
+
+    fn three() -> Scene {
+        let mut scene = Scene::default();
+        for _ in 0..3 {
+            scene.new_mesh().unwrap();
+        }
+        scene
+    }
+    fn changed(scene: &Scene, old: &Scene) -> Vec<usize> {
+        scene.items_changed_from(old).map(|(i, ..)| i).collect()
+    }
+
+    #[test]
+    fn only_the_items_that_were_touched_are_named() {
+        let old = three();
+        let mut scene = old.clone();
+        assert!(changed(&scene, &old).is_empty(), "a copy");
+        // With a trail (stamped_items.rs) and without one.
+        for trail in [true, false] {
+            let mut scene = old.clone();
+            if trail {
+                scene.items.rebase();
+            }
+            scene.items[1].name = "Renamed".into();
+            let named: Vec<_> = scene.items_changed_from(&old).collect();
+            assert_eq!(named.len(), 1);
+            let (index, item, before) = named[0];
+            assert_eq!((index, item.id, before.id), (1, old.items[1].id, item.id));
+            assert_ne!(item.name, before.name);
+        }
+        // A list in another order pairs items by id; new items are left out.
+        scene.items.reverse();
+        scene.items[0].name = "Last".into();
+        scene.new_mesh().unwrap();
+        let named: Vec<_> = scene.items_changed_from(&old).collect();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].1.id, named[0].2.id);
+        assert_eq!(named[0].2.id, old.items[2].id);
     }
 }
