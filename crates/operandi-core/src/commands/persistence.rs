@@ -1522,6 +1522,11 @@ pub fn load_for_bridge(path: &Path) -> Result<Scene> {
 fn read_limited(path: &Path) -> Result<Vec<u8>> {
     operandi_files::read_whole(path, MAX_LOAD_BYTES)
 }
+/// A file size as people read it ("5.6 GB"), for messages about scene
+/// files.
+pub fn size_text(bytes: u64) -> String {
+    operandi_files::size_text(bytes)
+}
 fn too_big() -> String {
     format!(
         "The scene is larger than the {} any scene file may be",

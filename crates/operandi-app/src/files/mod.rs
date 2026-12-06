@@ -39,6 +39,7 @@ pub(crate) mod project_files;
 pub(crate) mod project_ui;
 pub(crate) mod recent_scenes;
 pub(crate) mod recovery_owner;
+pub(crate) mod recovery_read;
 pub(crate) mod reference_ui;
 pub(crate) mod report_bug_dialog;
 pub(crate) mod resource_write;

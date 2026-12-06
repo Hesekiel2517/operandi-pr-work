@@ -61,6 +61,10 @@ pub(crate) struct OpenScenes {
     /// Lets quit call off the app's running recovery journal write
     /// (`journal_job`) while it is still encoding (journal_gate.rs).
     pub journal_gate: crate::files::journal_gate::JournalGate,
+    /// Big recovery journals found at launch and not read yet, the read
+    /// after Recover Scene's OK, and how long journal writes take
+    /// (recovery_read.rs).
+    pub recovery: crate::files::recovery_read::Unread,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -100,6 +104,7 @@ impl Default for OpenScenes {
             pending: None,
             owner: Default::default(),
             journal_gate: Default::default(),
+            recovery: Default::default(),
         }
     }
 }
