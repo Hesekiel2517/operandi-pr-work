@@ -499,26 +499,51 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
     let dir = std::env::var_os("OPERANDI_HUGE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("operandi-huge-scenes"));
-    let path = huge_scene_shapes::write_tagged(&dir, run.scale).expect("writing the tagged scene");
+    // `OPERANDI_HUGE_MATERIALS_FILE`: a model of one's own instead (a
+    // tester's, which is never checked in), with its own material tags.
+    let own = std::env::var_os("OPERANDI_HUGE_MATERIALS_FILE").map(PathBuf::from);
+    let path = match &own {
+        Some(path) => path.clone(),
+        None => huge_scene_shapes::write_tagged(&dir, run.scale).expect("writing the tagged scene"),
+    };
     drop(std::mem::replace(a, Operandi::empty()));
     *a = fresh_app(&run.card);
     run.frame(a, vec![]);
     a.import_interchange(path);
-    let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
+    let tags: Vec<String> = match &own {
+        Some(_) => {
+            let scene = &a.editor.scene;
+            let all: std::collections::BTreeSet<String> = scene
+                .items
+                .iter()
+                .flat_map(|i| i.mesh.face_summary().materials.clone())
+                .filter(|tag| !operandi_core::material::is_default_name(tag))
+                .collect();
+            all.into_iter().take(huge_scene_shapes::TAGS).collect()
+        }
+        None => (0..huge_scene_shapes::TAGS)
+            .map(huge_scene_shapes::tag)
+            .collect(),
+    };
+    assert!(!tags.is_empty(), "the scene has no material tags");
+    let (lo, hi) = match &own {
+        Some(_) => item_bounds(a).values().flatten().fold(
+            (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
+            |(lo, hi), corner| (lo.min(*corner), hi.max(*corner)),
+        ),
+        None => huge_scene_shapes::bounds(run.shape, run.scale),
+    };
     a.fit_view_to(lo, hi);
     run.until_filled(a, false);
     run.measure(a, "materials_create", |run, a| {
-        for p in 0..huge_scene_shapes::TAGS {
+        for tag in &tags {
             // (Written into the tree directly: the groups are the set-up,
             // the frames that show them the cost.)
             let grey = operandi_core::Material::default();
             let tree = &mut a.editor.scene.shader_tree;
-            tree.ensure_material(&huge_scene_shapes::tag(p), &grey)
-                .unwrap();
+            tree.ensure_material(tag, &grey).unwrap();
         }
-        let mut frames = vec![run.frame(a, vec![])];
-        frames.extend(run.settle(a));
-        (frames, 0)
+        (shown(run, a), 0)
     });
     let recolour = |a: &mut Operandi, id: u64, colour: [f64; 3]| {
         let mut node = a.editor.scene.shader_tree.get(id).unwrap().clone();
@@ -532,11 +557,17 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
     };
     run.measure(a, "material_edit", |run, a| {
         let tree = &a.editor.scene.shader_tree;
-        let id = tree.material_for_tag(&huge_scene_shapes::tag(0)).unwrap();
+        let id = tree.material_for_tag(&tags[0]).unwrap();
         recolour(a, id, [0.8, 0.1, 0.1]);
-        let mut frames = vec![run.frame(a, vec![])];
-        frames.extend(run.settle(a));
-        (frames, 0)
+        (shown(run, a), 0)
+    });
+    // Once more: the first change also makes the scene's first material
+    // program (a shader compile); this is what every later click costs.
+    run.measure(a, "material_edit_again", |run, a| {
+        let tree = &a.editor.scene.shader_tree;
+        let id = tree.material_for_tag(&tags[0]).unwrap();
+        recolour(a, id, [0.1, 0.2, 0.8]);
+        (shown(run, a), 0)
     });
     run.measure(a, "base_material_edit", |run, a| {
         let id = a
@@ -546,10 +577,23 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
             .material_for_tag("Default")
             .unwrap();
         recolour(a, id, [0.1, 0.6, 0.2]);
-        let mut frames = vec![run.frame(a, vec![])];
-        frames.extend(run.settle(a));
-        (frames, 0)
+        (shown(run, a), 0)
     });
+}
+
+/// Frames, a look apart, until the picture is whole after a material
+/// edit: no item waits its turn and none is being built behind the
+/// frames (a big part showing an edited material is).
+fn shown(run: &Run, a: &mut Operandi) -> Vec<f64> {
+    let t = Instant::now();
+    let mut frames = vec![run.frame(a, vec![])];
+    while (a.gpu_memory.fill.waiting > 0 || a.resident_cache.building_behind())
+        && t.elapsed().as_secs_f64() < ACTION_MOST_SECS
+    {
+        std::thread::sleep(FILL_LOOK);
+        frames.push(run.frame(a, vec![]));
+    }
+    frames
 }
 
 /// Scene b again, this time orbiting with the pointer held through the
