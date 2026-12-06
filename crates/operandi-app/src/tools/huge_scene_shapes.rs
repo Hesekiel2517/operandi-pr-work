@@ -376,6 +376,34 @@ mod tests {
         assert_eq!(lumpy_points(8, 5, |_, _| 1.).len(), 2 + 4 * 8);
     }
 
+    #[test]
+    fn labels_name_each_scene_by_letter_or_whole() {
+        for (letter, shape) in ["a", "b", "c"].into_iter().zip(Shape::ALL) {
+            assert_eq!(Shape::from_label(letter), Some(shape));
+            assert_eq!(Shape::from_label(shape.label()), Some(shape));
+        }
+        assert_eq!(Shape::from_label("d"), None);
+    }
+
+    /// The box a first view frames holds every point a part can reach.
+    #[test]
+    fn bounds_hold_the_outermost_parts() {
+        for shape in [Shape::ManyParts, Shape::Instanced] {
+            let (lo, hi) = bounds(shape, 1.);
+            let count = if shape == Shape::ManyParts {
+                PARTS
+            } else {
+                INSTANCED_ITEMS
+            };
+            let side = (count as f64).sqrt().ceil() as usize;
+            let far = field(side - 1, side) + 0.4 + 1. + LUMP;
+            assert!(hi.x >= far && lo.x <= -far, "{shape:?}: {lo} {hi}");
+            assert!(hi.z >= far && lo.z <= -far, "{shape:?}: {lo} {hi}");
+        }
+        let (lo, hi) = bounds(Shape::OneMesh, 1.);
+        assert!(lo.x <= -50. && hi.x >= 50.);
+    }
+
     /// Small copies of all three import and show the triangles they
     /// should, and writing again gives the same bytes.
     #[test]
