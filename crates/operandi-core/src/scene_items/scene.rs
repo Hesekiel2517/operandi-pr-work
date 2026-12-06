@@ -369,7 +369,9 @@ pub const MAX_SCENE_ITEMS: usize = 1_000_000;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
-    pub items: Vec<Item>,
+    /// Stamped, so caches can tell at once that nothing changed
+    /// (stamped_items.rs, huge-scene B4).
+    pub items: crate::scene_items::stamped_items::StampedItems,
     pub next_id: u64,
     pub selection: Selection,
     pub workplane: Workplane,
@@ -479,7 +481,7 @@ fn is_default_smoothing(s: &crate::shading::SmoothingSettings) -> bool {
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            items: vec![],
+            items: Default::default(),
             next_id: 1,
             selection: Selection::default(),
             workplane: Workplane::default(),
