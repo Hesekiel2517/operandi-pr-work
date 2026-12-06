@@ -1000,6 +1000,15 @@ OpenUSD's plugin descriptions for Storm and its image readers and writers
 library (`materialx/libraries/`, Apache-2.0, text in
 `docs/licenses/native/materialx-1.39.4/`).
 
+## Helper skills (2026-12-06, `.claude/skills`)
+
+`diagnosing-bugs`, `handoff` and `wait-what` are adapted from
+[mattpocock/skills](https://github.com/mattpocock/skills) (MIT, Copyright (c)
+2026 Matt Pocock; text in `LICENSES/MIT-mattpocock-skills.txt`), with
+Operandi's own rules added. They are prompt text and one shell template, not
+linked code. `.agents/skills` is a symlink to `.claude/skills`, so Codex and
+Claude read the same files.
+
 ## Arnold (its own kit, never shipped with Operandi; 2026-12-01)
 
 Arnold support is a separate kit, **operandi-kit-arnold** (its own
