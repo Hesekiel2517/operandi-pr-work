@@ -860,7 +860,11 @@ impl crate::Operandi {
     pub(crate) fn warm_picking(&self, ctx: &crate::egui::Context) {
         let on = self.editor.session.live.is_none();
         self.surface_cache.warm_on.set(on);
-        if !on {
+        // Not while the first picture is still filling in either: building
+        // parts then took cores from the fill and slowed its frames by
+        // about 0.25 s (huge-scene test, Mac, scenes b and c). The fill
+        // asks for its own frames, so the next one looks again.
+        if !on || self.gpu_memory.fill.waiting > 0 {
             return;
         }
         if self.surface_cache.warm_up(&self.editor.scene) {
