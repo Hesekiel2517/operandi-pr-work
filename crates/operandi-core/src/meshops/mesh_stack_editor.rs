@@ -917,10 +917,7 @@ impl Editor {
         stack_command: bool,
     ) -> Result<()> {
         if !stack_command {
-            for item in &self.scene.items {
-                let Some(old) = initial.item(item.id) else {
-                    continue;
-                };
+            for (_, item, old) in self.scene.items_changed_from(initial) {
                 let procedural = item.mesh_stack.is_some() || old.mesh_stack.is_some();
                 if procedural
                     && self.base_edit != Some(item.id)
