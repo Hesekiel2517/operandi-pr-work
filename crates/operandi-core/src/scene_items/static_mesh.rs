@@ -188,10 +188,10 @@ impl Editor {
     /// command is refused and nothing changes. Change Type itself turns
     /// the flag on or off in the same command, so it passes.
     pub(crate) fn refuse_static_edits(&self, initial: &Scene) -> Result<()> {
-        for item in self.scene.items.iter().filter(|i| i.is_static_mesh()) {
-            let Some(old) = initial.item(item.id) else {
+        for (_, item, old) in self.scene.items_changed_from(initial) {
+            if !item.is_static_mesh() {
                 continue;
-            };
+            }
             // (The stamps say so at once: a packed mesh nobody wrote to
             // keeps its stamp. Slots compare without opening either.)
             if old.is_static_mesh() && old.mesh != item.mesh {

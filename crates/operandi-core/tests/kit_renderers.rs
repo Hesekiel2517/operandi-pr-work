@@ -4,9 +4,12 @@
 //! helpers.
 use operandi_core::kit_folder::{self, KitState};
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest};
-use operandi_core::kit_render::{self, HelperLine, KitRenderer};
+#[cfg(unix)]
+use operandi_core::kit_render::KitRenderer;
+use operandi_core::kit_render::{self, HelperLine};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The renderer table is one per process: tests that set it take turns.
@@ -251,6 +254,7 @@ fn a_scene_naming_a_missing_renderer_round_trips_unchanged() {
 // ------------------------------------------------------------ protocol 2
 
 /// A renderer whose helper is `script`, in a kit folder of its own.
+#[cfg(unix)]
 fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
     let root = temp_dir(tag);
     let kit = root.join("kit");
@@ -284,6 +288,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
 }
 
 /// Run a frame with `r` in the table (protocol runs check it).
+#[cfg(unix)]
 fn run(
     r: &KitRenderer,
     snapshot: &Path,
