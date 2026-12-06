@@ -366,6 +366,9 @@ impl Default for Workplane {
 /// in some tools) only to be safe, and 1,000,000 items with empty meshes
 /// take about 1 GB (scene-budget, 2026-11-20).
 pub const MAX_SCENE_ITEMS: usize = 1_000_000;
+/// The longest item name a scene may hold, in bytes (1 MiB): far past any
+/// real name, short of what would make a scene file unreadable.
+const ITEM_NAME_MOST: usize = 1_048_576;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -722,93 +725,14 @@ impl Scene {
         self.shader_tree.validate()?;
         let mut ids = BTreeSet::new();
         for i in &self.items {
-            if i.id == 0 || i.id >= self.next_id || !ids.insert(i.id) || i.name.len() > 1_048_576 {
+            if i.id == 0
+                || i.id >= self.next_id
+                || !ids.insert(i.id)
+                || i.name.len() > ITEM_NAME_MOST
+            {
                 return Err("Invalid item identity or name".into());
             }
-            if let Some(stack) = &i.mesh_stack {
-                stack.validate()?;
-            }
-            if let Some(m) = &i.multires {
-                crate::multires::validate(m)?;
-            }
-            if let Some(rep) = &i.replicator {
-                rep.validate()?;
-                if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
-                    return Err("An Instancer holds no mesh or Mesh Stack".into());
-                }
-            }
-            if let Some(volume) = &i.volume {
-                volume.validate()?;
-                if !i.mesh.vertices.is_empty() {
-                    return Err("A VDB Volume holds no mesh".into());
-                }
-                // Its stack holds deformers only (volume_stack.rs, VDB-Q2).
-                if i.mesh_stack.as_ref().is_some_and(|s| {
-                    s.ops
-                        .iter()
-                        .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
-                }) {
-                    return Err(crate::splat_stack::NOT_A_DEFORMER.into());
-                }
-            }
-            if let Some(splats) = &i.splats {
-                splats.validate()?;
-                if !i.mesh.vertices.is_empty() {
-                    return Err("A Gaussian Splats item holds no mesh".into());
-                }
-                // Its stack holds deformers only (splat_stack.rs, GS-Q2).
-                if i.mesh_stack.as_ref().is_some_and(|s| {
-                    s.ops
-                        .iter()
-                        .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
-                }) {
-                    return Err(crate::splat_stack::NOT_A_DEFORMER.into());
-                }
-            }
-            if let Some(kit) = &i.kit {
-                kit.validate()?;
-                if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
-                    return Err("A kit item holds no mesh or Mesh Stack".into());
-                }
-            }
-            if !i.transform.translation.is_finite()
-                || !i.transform.rotation.is_finite()
-                || !i.transform.scale.is_finite()
-                || !i.transform.shear.is_finite()
-                || i.transform.shear.abs().max_element() > 1e8
-                || i.transform.scale.abs().min_element() <= 1e-8
-                || i.transform.scale.abs().max_element() > 1e8
-                || i.transform.translation.abs().max_element() > 1e9
-                || i.transform.rotation.abs().max_element() > 1e9
-            {
-                *finite_transform_range = i.transform.translation.is_finite()
-                    && i.transform.rotation.is_finite()
-                    && i.transform.scale.is_finite()
-                    && i.transform.shear.is_finite();
-                return Err("Invalid item transform".into());
-            }
-            i.mesh.validate()?;
-            let world_matrix = self.world_matrix(i.id)?;
-            // The farthest point from the origin bounds every world point
-            // (remembered per mesh allocation), so a drag frame skips placing
-            // each point unless the bound comes near the budget.
-            let reach = i.mesh.reach();
-            let within = (0..3).all(|row| {
-                let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
-                let far = linear * reach + world_matrix.col(3)[row].abs();
-                far.is_finite() && far <= 1e9 * (1. - 1e-9)
-            });
-            if !within
-                && i.mesh.vertices.iter().any(|&p| {
-                    let world = world_matrix.transform_point3(p);
-                    !world.is_finite() || world.abs().max_element() > 1e9
-                })
-            {
-                return Err(
-                    "Item transform exceeds the finite world-coordinate budget (1,000,000 km)"
-                        .into(),
-                );
-            }
+            self.validate_item(i, finite_transform_range)?;
         }
         for i in &self.items {
             self.world_matrix(i.id)?;
@@ -823,6 +747,98 @@ impl Scene {
         if self.workplane.plane > 2 || !self.workplane.center.is_finite() {
             return Err("Invalid workplane".into());
         }
+        self.validate_selection()
+    }
+    /// The checks of `validate` that read one item and what places it in
+    /// the world.
+    fn validate_item(&self, i: &Item, finite_transform_range: &mut bool) -> Result<()> {
+        if let Some(stack) = &i.mesh_stack {
+            stack.validate()?;
+        }
+        if let Some(m) = &i.multires {
+            crate::multires::validate(m)?;
+        }
+        if let Some(rep) = &i.replicator {
+            rep.validate()?;
+            if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
+                return Err("An Instancer holds no mesh or Mesh Stack".into());
+            }
+        }
+        if let Some(volume) = &i.volume {
+            volume.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A VDB Volume holds no mesh".into());
+            }
+            // Its stack holds deformers only (volume_stack.rs, VDB-Q2).
+            if i.mesh_stack.as_ref().is_some_and(|s| {
+                s.ops
+                    .iter()
+                    .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
+            }) {
+                return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(splats) = &i.splats {
+            splats.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A Gaussian Splats item holds no mesh".into());
+            }
+            // Its stack holds deformers only (splat_stack.rs, GS-Q2).
+            if i.mesh_stack.as_ref().is_some_and(|s| {
+                s.ops
+                    .iter()
+                    .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
+            }) {
+                return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(kit) = &i.kit {
+            kit.validate()?;
+            if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
+                return Err("A kit item holds no mesh or Mesh Stack".into());
+            }
+        }
+        if !i.transform.translation.is_finite()
+            || !i.transform.rotation.is_finite()
+            || !i.transform.scale.is_finite()
+            || !i.transform.shear.is_finite()
+            || i.transform.shear.abs().max_element() > 1e8
+            || i.transform.scale.abs().min_element() <= 1e-8
+            || i.transform.scale.abs().max_element() > 1e8
+            || i.transform.translation.abs().max_element() > 1e9
+            || i.transform.rotation.abs().max_element() > 1e9
+        {
+            *finite_transform_range = i.transform.translation.is_finite()
+                && i.transform.rotation.is_finite()
+                && i.transform.scale.is_finite()
+                && i.transform.shear.is_finite();
+            return Err("Invalid item transform".into());
+        }
+        i.mesh.validate()?;
+        let world_matrix = self.world_matrix(i.id)?;
+        // The farthest point from the origin bounds every world point
+        // (remembered per mesh allocation), so a drag frame skips placing
+        // each point unless the bound comes near the budget.
+        let reach = i.mesh.reach();
+        let within = (0..3).all(|row| {
+            let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
+            let far = linear * reach + world_matrix.col(3)[row].abs();
+            far.is_finite() && far <= 1e9 * (1. - 1e-9)
+        });
+        if !within
+            && i.mesh.vertices.iter().any(|&p| {
+                let world = world_matrix.transform_point3(p);
+                !world.is_finite() || world.abs().max_element() > 1e9
+            })
+        {
+            return Err(
+                "Item transform exceeds the finite world-coordinate budget (1,000,000 km)".into(),
+            );
+        }
+        Ok(())
+    }
+    /// The checks of `validate` on the component selections.
+    fn validate_selection(&self) -> Result<()> {
         if let Some(id) = self.selection.item {
             let item = self.item(id).ok_or("Invalid selected item")?;
             // (Nothing selected: nothing to check, and a packed mesh
@@ -844,8 +860,65 @@ impl Scene {
         {
             return Err("Components without an item".into());
         }
-        self.validate_other_components()?;
+        self.validate_other_components()
+    }
+    /// `validate`, for a scene that came from `valid`, a scene that
+    /// passed (huge-scene D5). When the item list names the items touched
+    /// since (stamped_items.rs), only their names or meshes changed and
+    /// nothing else did but the selection, only those items and the
+    /// selection are checked: no other check reads a name or a mesh.
+    /// Anything else, and any error, goes to the whole check, which also
+    /// words the error. With 100,000 items the whole check is 85 ms on
+    /// every command, a click included.
+    pub(crate) fn validate_after(&self, valid: &Scene) -> Result<()> {
+        let Some(touched) = self.only_names_and_meshes_changed_since(valid) else {
+            return self.validate();
+        };
+        let mut finite = false;
+        let passed = touched
+            .iter()
+            .try_for_each(|&k| self.validate_item(&self.items[k as usize], &mut finite))
+            .and_then(|()| self.validate_selection());
+        if passed.is_err() {
+            return self.validate();
+        }
+        // The cross-check (D4): debug builds, so every test run, hold the
+        // short answer against the whole check.
+        debug_assert!(
+            self.validate().is_ok(),
+            "the short validation passed a scene the whole one refuses"
+        );
         Ok(())
+    }
+    /// The indexes of the items touched since `valid`, when this scene
+    /// differs from it in no more than those items' names and meshes and
+    /// the selection. Items of a kind that other checks hold to "no mesh"
+    /// (backdrop, camera, light, locator, environment) don't count, nor
+    /// does a name too long to pass.
+    fn only_names_and_meshes_changed_since(&self, valid: &Scene) -> Option<&[u32]> {
+        let touched = self.items.changed_since(&valid.items)?;
+        // Compared as whole scenes, so a field added to `Scene` later is
+        // covered without anyone remembering this function.
+        let mut same_rest = valid.clone();
+        same_rest.items = self.items.clone();
+        same_rest.selection = self.selection.clone();
+        if same_rest != *self {
+            return None;
+        }
+        let plain = touched.iter().all(|&k| {
+            let (was, now) = (&valid.items[k as usize], &self.items[k as usize]);
+            let mut same_rest = was.clone();
+            same_rest.name.clone_from(&now.name);
+            same_rest.mesh = now.mesh.clone();
+            same_rest == *now
+                && now.name.len() <= ITEM_NAME_MOST
+                && now.backdrop.is_none()
+                && now.camera.is_none()
+                && now.light.is_none()
+                && now.locator.is_none()
+                && now.environment.is_none()
+        });
+        plain.then_some(touched)
     }
 }
 
@@ -1393,5 +1466,114 @@ mod range_classification_tests {
             scene.validate_for_import(),
             Err(SceneValidationError::Other(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod validate_after_tests {
+    use super::*;
+
+    /// Three plain meshes, valid, with a fresh trail.
+    fn scene() -> Scene {
+        let mut scene = Scene::default();
+        for _ in 0..3 {
+            scene.new_mesh().unwrap();
+            let k = scene.items.len() - 1;
+            scene.items[k].mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+        }
+        scene.validate().unwrap();
+        scene.items.rebase();
+        scene
+    }
+
+    #[test]
+    fn names_meshes_and_the_selection_take_the_short_check() {
+        let valid = scene();
+        let mut next = valid.clone();
+        assert_eq!(
+            next.only_names_and_meshes_changed_since(&valid),
+            Some(&[][..])
+        );
+        next.items[1].name = "Renamed".into();
+        next.items[2].mesh = Mesh::box_mesh(DVec3::ONE, DVec3::ONE, 2).unwrap().into();
+        next.selection.item = Some(next.items[2].id);
+        next.selection.faces = vec![0].into();
+        assert_eq!(
+            next.only_names_and_meshes_changed_since(&valid),
+            Some(&[1, 2][..])
+        );
+        next.validate_after(&valid).unwrap();
+    }
+
+    #[test]
+    fn the_short_check_refuses_what_the_whole_one_refuses() {
+        let valid = scene();
+        // A broken mesh on a touched item.
+        let mut next = valid.clone();
+        let mut broken = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        broken.vertices[0].x = f64::NAN;
+        next.items[0].mesh = broken.into();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        assert_eq!(next.validate_after(&valid), next.validate());
+        assert!(next.validate().is_err());
+        // A selection the mesh doesn't have.
+        let mut next = valid.clone();
+        next.selection.item = Some(next.items[0].id);
+        next.selection.faces = vec![1_000].into();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        assert_eq!(next.validate_after(&valid), next.validate());
+        assert!(next.validate().is_err());
+        // A name too long to pass goes to the whole check.
+        let mut next = valid.clone();
+        next.items[0].name = "x".repeat(ITEM_NAME_MOST + 1);
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        assert!(next.validate_after(&valid).is_err());
+    }
+
+    #[test]
+    fn anything_else_takes_the_whole_check() {
+        let valid = scene();
+        // An item's place in the world: its children's would follow.
+        let mut next = valid.clone();
+        next.items[0].transform.translation.x = 2.;
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        next.validate_after(&valid).unwrap();
+        next.items[0].transform.translation.x = f64::NAN;
+        assert!(next.validate_after(&valid).is_err());
+        // A parent.
+        let mut next = valid.clone();
+        next.items[1].parent = Some(next.items[0].id);
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        // Something of the scene's own.
+        let mut next = valid.clone();
+        next.item_draw_size = f64::NAN;
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        assert!(next.validate_after(&valid).is_err());
+        // A borrow of every item, a new item, or another base: no trail.
+        let mut next = valid.clone();
+        for item in &mut next.items {
+            item.visible = true;
+        }
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        let mut next = valid.clone();
+        next.new_mesh().unwrap();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        let mut later = valid.clone();
+        later.items[0].name = "First".into();
+        let mut next = later.clone();
+        next.items[1].name = "Second".into();
+        assert!(next.only_names_and_meshes_changed_since(&later).is_none());
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        // A camera holds no mesh; that rule lives in another check.
+        let mut with_camera = valid.clone();
+        with_camera.items[0].mesh = Mesh::default().into();
+        with_camera.items[0].camera = Some(Default::default());
+        with_camera.items.rebase();
+        let mut next = with_camera.clone();
+        next.items[0].name = "Camera".into();
+        assert!(
+            next.only_names_and_meshes_changed_since(&with_camera)
+                .is_none()
+        );
     }
 }

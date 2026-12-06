@@ -226,6 +226,17 @@ fn probe_command_cost_with_many_items() {
         e.dispatch(Command::Rename(format!("Name {k}"))).unwrap();
     }
     println!("RENAME COMMAND ms {:.2}", ms(t) / (ROUNDS - 1) as f64);
+    // A command that changes no item: a click's worth of work.
+    let t = std::time::Instant::now();
+    for k in 0..ROUNDS {
+        let mode = if k % 2 == 0 {
+            Mode::Vertex
+        } else {
+            Mode::Polygon
+        };
+        e.dispatch(Command::Mode(mode)).unwrap();
+    }
+    println!("MODE COMMAND ms {:.2}", ms(t) / ROUNDS as f64);
     println!(
         "PEAK MEMORY +{} MB over {ROUNDS} undo steps",
         peak_memory_mb() - before

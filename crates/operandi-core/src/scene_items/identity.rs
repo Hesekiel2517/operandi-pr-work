@@ -876,7 +876,10 @@ impl IdentityRuntime {
         if self.passed.0.as_ref() == Some(scene) {
             return Ok(());
         }
-        scene.validate()?;
+        match &self.passed.0 {
+            Some(valid) => scene.validate_after(valid)?,
+            None => scene.validate()?,
+        }
         self.passed = Passed(Some(scene.clone()));
         Ok(())
     }
