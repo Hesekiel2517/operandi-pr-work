@@ -72,6 +72,8 @@ button's name) shows in full in its tooltip.
 - **Freeze** the transform into the mesh, or **Reset** it to zero, with the
   **Reset** and **Freeze** buttons under **Item Transform**: each opens a
   list of Position, Rotation, Scale and All.
+  Reset also removes the keys of the channels it puts back, so an
+  animated (or baked) transform stays reset.
 
 ## Related
 

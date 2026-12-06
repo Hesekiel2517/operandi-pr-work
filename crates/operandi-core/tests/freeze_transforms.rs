@@ -537,3 +537,41 @@ fn frozen_scene_saves_and_reopens() {
         .collect();
     same_points(&reopened, &points);
 }
+
+/// #669: Reset takes the reset part's keys away too, so keys (from Bake
+/// to Keys, say) can't put the old values back; other parts keep theirs,
+/// and one undo brings both back.
+#[test]
+fn reset_removes_the_reset_channels_keys() {
+    let mut e = editor();
+    let id = add_cube(
+        &mut e,
+        DVec3::ZERO,
+        transform([1., 2., 3.], [0., 30., 0.], [1.; 3]),
+        None,
+    );
+    select(&mut e, &[id]);
+    let run = |e: &mut Editor, text: &str| {
+        command_line::run_line(e, text)
+            .expect("a headless command line")
+            .unwrap_or_else(|err| panic!("{text}: {err}"));
+    };
+    run(
+        &mut e,
+        &format!("operandi.key.set channels:{id}:pos.X,{id}:pos.Y,{id}:rot.Y"),
+    );
+    let keyed = |e: &Editor, name: &str| {
+        e.scene
+            .animation
+            .channels
+            .contains_key(&animation::ChannelKey::new(id, name))
+    };
+    run(&mut e, "transform.reset translation");
+    assert!(!keyed(&e, "pos.X") && !keyed(&e, "pos.Y"));
+    assert!(keyed(&e, "rot.Y"), "rotation keeps its keys");
+    assert_eq!(e.scene.item(id).unwrap().transform.translation, DVec3::ZERO);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(keyed(&e, "pos.X") && keyed(&e, "pos.Y"));
+    run(&mut e, "transform.reset all");
+    assert!(e.scene.animation.channels.keys().all(|k| k.item != id));
+}

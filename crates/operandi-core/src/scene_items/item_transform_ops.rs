@@ -178,6 +178,23 @@ fn depth(scene: &Scene, id: u64) -> usize {
     d
 }
 
+/// The animation channel groups a Reset of `part` puts back (#669). Shear
+/// has no animation channels.
+fn reset_groups(part: TransformReset) -> &'static [&'static str] {
+    match part {
+        TransformReset::Position => &["pos"],
+        TransformReset::Rotation => &["rot"],
+        TransformReset::Scale => &["scl"],
+        TransformReset::Shear => &[],
+        TransformReset::All => &["pos", "rot", "scl"],
+    }
+}
+
+/// `channel` is one of `group`'s ("pos.X" is in "pos").
+fn in_group(channel: &str, group: &str) -> bool {
+    channel.split_once('.').is_some_and(|(g, _)| g == group)
+}
+
 /// "1 locked item skipped" / "3 locked items skipped".
 fn locked_note(n: usize) -> String {
     format!("{n} locked item{} skipped", if n == 1 { "" } else { "s" })
@@ -212,6 +229,14 @@ impl Editor {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.transform = part.apply(&item.transform);
             }
+            // #669: the reset channels lose their keys too, or the keys
+            // would put the old values straight back (after Bake to Keys,
+            // say). Same undo step.
+            let groups = reset_groups(part);
+            self.scene
+                .animation
+                .channels
+                .retain(|k, _| k.item != *id || !groups.iter().any(|g| in_group(&k.channel, g)));
         }
         // Rule 4.2.11 / section 7: no change, no undo step.
         if self.scene == before {
