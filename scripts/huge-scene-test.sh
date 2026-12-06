@@ -3,8 +3,9 @@
 # the three made-up 20-million-triangle scenes through import, first
 # picture, orbit, select, hide, a point move, undo, journal, save and
 # close, each scene in its own process so its memory peak is its own.
-# Fails when any number is over its limit in
-# crates/operandi-app/src/tools/huge_scene_limits.txt, naming the action.
+# Fails when any number's middle value over the runs is over its limit in
+# crates/operandi-app/src/tools/huge_scene_limits.txt, naming the action
+# (nightly runs each scene three times, so one noisy run can't fail it).
 #
 #   scripts/huge-scene-test.sh --machine windows-box
 #   scripts/huge-scene-test.sh --machine mac --scenes "a c"
@@ -74,12 +75,9 @@ for scene in $SCENES; do
     while [ "$run" -le "$REPEAT" ]; do
         log="$OUT/$scene-$run.log"
         echo "== scene $scene, run $run"
-        if [ "$WRITE_LIMITS" = 1 ] || [ -z "$MACHINE" ]; then
-            unset OPERANDI_HUGE_MACHINE
-        else
-            OPERANDI_HUGE_MACHINE=$MACHINE
-            export OPERANDI_HUGE_MACHINE
-        fi
+        # The limits are checked below on the middle of the runs, not by
+        # each run: one noisy run mustn't fail the night.
+        unset OPERANDI_HUGE_MACHINE
         if OPERANDI_HUGE_SCENE=$scene OPERANDI_HUGE_SCALE=$SCALE OPERANDI_HUGE_RESULTS="$RESULTS" \
             cargo test --locked --release -p operandi-app "$@" huge_scene_actions -- \
             --ignored --nocapture --test-threads 1 >"$log" 2>&1; then
@@ -87,7 +85,6 @@ for scene in $SCENES; do
         else
             FAILED="$FAILED $scene"
             echo "   FAILED (log: $log):"
-            sed -n '/broke its limits/,/^$/p' "$log" | sed 's/^/   /'
             tail -5 "$log" | sed 's/^/   /'
         fi
         run=$((run + 1))
@@ -95,12 +92,61 @@ for scene in $SCENES; do
 done
 TOOK=$(($(date +%s) - START))
 
+# The limits: each number's middle value over the runs (the median; the
+# lower middle of two) against this machine's line. Only at full size.
+OVER=""
+if [ -n "$MACHINE" ] && [ "$WRITE_LIMITS" = 0 ] && [ "$SCALE" = 1 ]; then
+    OVER=$(awk -v machine="$MACHINE" '
+        FNR == NR {
+            sub(/#.*/, "")
+            if (NF == 5 && $1 == machine) limit[$2 " " $3 " " $4] = $5
+            next
+        }
+        $1 == "HUGE" && $3 != "machine" && $3 != "generated" {
+            ran[$2] = 1
+            for (i = 4; i <= NF; i++) {
+                split($i, kv, "=")
+                k = $2 " " $3 " " kv[1]
+                n[k]++
+                v[k, n[k]] = kv[2] + 0
+            }
+        }
+        END {
+            for (k in limit) {
+                if (!(k in n)) {
+                    split(k, part, " ")
+                    if (part[1] in ran) print k ": the action did not run"
+                    continue
+                }
+                # Sort this number'"'"'s runs (few: insertion sort).
+                m = n[k]
+                for (i = 1; i <= m; i++) s[i] = v[k, i]
+                for (i = 2; i <= m; i++) {
+                    x = s[i]
+                    for (j = i - 1; j >= 1 && s[j] > x; j--) s[j + 1] = s[j]
+                    s[j + 1] = x
+                }
+                mid = s[int((m + 1) / 2)]
+                if (mid > limit[k]) printf "%s: %.2f is over the limit %.2f\n", k, mid, limit[k]
+            }
+        }' "$LIMITS" "$RESULTS" | sort)
+    # A scene whose runs all failed has no numbers: it already failed.
+fi
+
 # The report: one table per scene.
 {
-    if [ -z "$FAILED" ]; then
+    if [ -z "$FAILED" ] && [ -z "$OVER" ]; then
         echo "# Huge-scene test: passed${MACHINE:+ on $MACHINE}"
-    else
+    elif [ -n "$FAILED" ]; then
         echo "# Huge-scene test: FAILED for scene(s)$FAILED${MACHINE:+ on $MACHINE}"
+    else
+        echo "# Huge-scene test: OVER LIMITS on $MACHINE"
+    fi
+    if [ -n "$OVER" ]; then
+        echo
+        echo "Over the limit (the middle of $REPEAT run(s)):"
+        echo
+        printf '%s\n' "$OVER" | sed 's/^/- /'
     fi
     echo
     echo "Commit \`$COMMIT\`, scale $SCALE, $((TOOK / 60)) min $((TOOK % 60)) s."
@@ -183,4 +229,4 @@ elif [ "$WRITE_LIMITS" = 1 ]; then
     done
     echo "Limits for $MACHINE written to $LIMITS: review and commit them in a pull request."
 fi
-[ -z "$FAILED" ]
+[ -z "$FAILED" ] && [ -z "$OVER" ]

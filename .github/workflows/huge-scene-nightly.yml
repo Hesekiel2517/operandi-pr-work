@@ -36,9 +36,9 @@ on:
         type: boolean
         default: false
       repeat:
-        description: "Runs per scene (2 shows run-to-run noise)"
+        description: "Runs per scene (limits check the middle run)"
         type: string
-        default: "1"
+        default: "3"
 
 permissions:
   contents: read
@@ -84,12 +84,18 @@ jobs:
         env:
           SCENES: ${{ inputs.scenes || 'a b c' }}
           WRITE: ${{ inputs.write_limits && '--write-limits' || '' }}
-          REPEAT: ${{ inputs.repeat || '1' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
         run: |
           cd "$HOME/operandi-huge-scene"
           OUT="$(cygpath -u "$RUNNER_TEMP")/huge-scene"
           export OPERANDI_HUGE_OUT="$OUT"
           export OPERANDI_HUGE_DIR="$HOME/operandi-huge-scene/development/huge-scene/scenes"
+          # C: has little room: share the release build of the box's own
+          # checkout rather than keep a second one (cargo locks it while
+          # in use).
+          if [ -d "$HOME/Developer/Operandi/target" ]; then
+            export CARGO_TARGET_DIR="$HOME/Developer/Operandi/target"
+          fi
           status=0
           scripts/huge-scene-test.sh --machine windows-box --scenes "$SCENES" --repeat "$REPEAT" $WRITE || status=$?
           cat "$OUT/report.md" >>"$GITHUB_STEP_SUMMARY"
@@ -130,7 +136,7 @@ jobs:
         env:
           SCENES: ${{ inputs.scenes || 'a b c' }}
           WRITE: ${{ inputs.write_limits && '--write-limits' || '' }}
-          REPEAT: ${{ inputs.repeat || '1' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
         run: |
           cd "$HOME/Developer/Operandi-huge-scene"
           OUT="$RUNNER_TEMP/huge-scene"

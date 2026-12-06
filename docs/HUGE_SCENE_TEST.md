@@ -43,7 +43,7 @@ Draw calls aren't counted yet: the renderer has no counter.
 ## Running it
 
 ```sh
-scripts/huge-scene-test.sh --machine mac             # check against limits
+scripts/huge-scene-test.sh --machine mac --repeat 3  # check against limits
 scripts/huge-scene-test.sh --scale 0.01              # a quick try, no check
 scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
 ```
@@ -57,7 +57,9 @@ Central) and the Mac (5 AM); the report is the run's summary.
 `crates/operandi-app/src/tools/huge_scene_limits.txt`, one line per
 machine, scene, action and number: the first night's numbers plus 20%,
 with floors (0.25 s, 50 ms a frame, 64 MB) so a fast action's noise can't
-fail. A night over any limit fails and names the action.
+fail. The nightly runs each scene three times and checks each number's
+middle run, so one noisy run can't fail it; a night over any limit fails
+and names the action.
 
 - `--write-limits` (or "write limits" when running the workflow by hand)
   records a machine's limits from its run; commit them in a pull request.
