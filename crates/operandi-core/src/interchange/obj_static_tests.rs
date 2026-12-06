@@ -477,3 +477,40 @@ fn static_obj_speed_probe() {
         assert!(new == old);
     }
 }
+
+/// Opt-in: Import as Static Mesh of an OBJ file of your own by one route,
+/// from the file's bytes to the checked scene. One route a process, so
+/// `/usr/bin/time -l` (macOS) or `-v` (Linux) gives that route's peak
+/// memory.
+/// `OPERANDI_OBJ_PROBE=<file.obj> OPERANDI_PROBE_ROUTE=old|new cargo test
+/// --release -p operandi-core --lib static_obj_file_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "opt-in speed probe (OPERANDI_OBJ_PROBE, OPERANDI_PROBE_ROUTE)"]
+fn static_obj_file_probe() {
+    let Some(path) = std::env::var_os("OPERANDI_OBJ_PROBE") else {
+        println!("OPERANDI_OBJ_PROBE not set");
+        return;
+    };
+    let new = std::env::var("OPERANDI_PROBE_ROUTE").is_ok_and(|route| route == "new");
+    let bytes = std::fs::read(&path).expect("reads the file");
+    let megabytes = bytes.len() >> 20;
+    // One copy of the text in memory, as in the app.
+    let text = String::from_utf8(bytes).expect("the file is UTF-8");
+    let options = options(FileUnit::Meters, 1);
+    let t = std::time::Instant::now();
+    let (scene, _) = match new {
+        true => new_route(&text, &options, 4 << 20),
+        false => old_route(&text, &options, 4 << 20),
+    }
+    .expect("imports");
+    let seconds = t.elapsed().as_secs_f64();
+    let packed = scene.items.iter().filter(|i| i.mesh.is_packed()).count();
+    let polygons: usize = scene.items.iter().map(|i| i.mesh.polygon_count()).sum();
+    println!(
+        "STATIC {} route: {seconds:.2} s, {} items ({packed} packed), {polygons} polygons, {} MB of text, {} threads",
+        if new { "new" } else { "old" },
+        scene.items.len(),
+        megabytes,
+        rayon::current_num_threads()
+    );
+}
