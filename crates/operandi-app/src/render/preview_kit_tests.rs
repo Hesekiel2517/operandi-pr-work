@@ -11,7 +11,9 @@ use crate::tests::{box_app, draw};
 use eframe::egui::{self, Vec2};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// A live helper that logs every command and, unless paused, draws one
 /// finished picture (sRGB 188, about half linear) for the newest view and

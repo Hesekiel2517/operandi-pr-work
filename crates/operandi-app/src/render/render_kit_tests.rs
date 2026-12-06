@@ -7,8 +7,11 @@ use crate::tests::{box_app, draw};
 use eframe::egui::{self, Vec2};
 #[cfg(unix)]
 use operandi_core::kit_render;
+#[cfg(unix)]
 use operandi_core::kit_render::KitRenderer;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The kit renderer table is one per process: tests that fill it take
