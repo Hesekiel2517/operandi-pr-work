@@ -865,11 +865,7 @@ impl Operandi {
             );
             // GE-X4: an Auto slope that overshoots a neighbour.
             if overshoots(curve, j, rate) {
-                painter.circle_stroke(
-                    pos2(x, y),
-                    KEY_R + 3.,
-                    Stroke::new(1.2f32, theme::orange()),
-                );
+                painter.circle_stroke(pos2(x, y), KEY_R + 3., Stroke::new(1.2f32, theme::orange()));
             }
         }
     }
