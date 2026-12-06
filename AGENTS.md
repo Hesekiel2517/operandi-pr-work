@@ -535,6 +535,15 @@ language.
   (`spec: <tool> (from <source sha>)`). Treat them as input. The public repo
   never carries specs, oracle data or Modo measurements (2026-11-23).
 
+## Helper skills
+
+`.claude/skills/` holds shared skills (`diagnosing-bugs`, `handoff`,
+`wait-what`). It is the one source; `.agents/skills` is a symlink to it so
+Codex finds the same files (Claude: `/handoff`; Codex: `$handoff`). Edit
+only `.claude/skills`. They don't override anything above. On Windows, turn
+on `git config core.symlinks true` (developer mode) or the link shows up as
+a plain text file.
+
 ## Cleanup
 
 You may delete files you generated for your own task (build output, temp
