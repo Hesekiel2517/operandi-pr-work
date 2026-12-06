@@ -501,7 +501,7 @@ fn read_polygon<'a>(
     corners: impl Iterator<Item = &'a str>,
     seen: Seen<'_>,
 ) -> std::result::Result<ObjFace, String> {
-    let (mut uv, mut normal) = (Vec::new(), Vec::new());
+    let (mut uv, mut normal) = (Vec::new(), CornerNormals::new());
     let mut all_uv = true;
     let optional = |part: Option<&str>, count: usize| match part {
         Some(s) if !s.is_empty() => resolve(Some(s), count).map(Some),
@@ -523,7 +523,7 @@ fn read_polygon<'a>(
     if all_uv && !uv.is_empty() {
         face.uv = Some(uv);
     }
-    let normals = normal.iter().any(Option::is_some).then_some(normal);
+    let normals = normal.iter().any(|n| n.is_some()).then_some(normal);
     Ok((face, normals))
 }
 

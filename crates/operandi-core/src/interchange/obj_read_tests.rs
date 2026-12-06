@@ -347,7 +347,7 @@ fn read_line_by_line(
                 current.faces.push(face);
                 current
                     .face_normals
-                    .push(normal.iter().any(Option::is_some).then_some(normal));
+                    .push(normal.iter().any(Option::is_some).then(|| normal.into()));
             }
             "o" | "g" => {
                 if keyword == "o" || split_on_groups {

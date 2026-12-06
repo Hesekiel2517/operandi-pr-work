@@ -1160,12 +1160,13 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if uvs.iter().flatten().any(Option::is_some) {
         mesh.uv_maps.insert(UV_MAP.into(), uvs);
     }
-    if normals.iter().flatten().any(Option::is_some) {
+    if normals
+        .par_iter()
+        .any(|row| row.iter().any(|n| n.is_some()))
+    {
         let name = IMPORTED_NORMAL_MAP.to_owned();
         mesh.attributes.normal_map_order = vec![name.clone()];
-        mesh.attributes
-            .corner_normals
-            .insert(name, crate::normal_rows_from_options(normals));
+        mesh.attributes.corner_normals.insert(name, normals);
     }
     finish_mesh(&mut mesh, &raw.name, notes)?;
     Ok(Some(mesh))
@@ -1176,7 +1177,7 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
 #[allow(clippy::type_complexity)]
 fn split_clean_faces(
     kept: Vec<CleanFace>,
-) -> (Vec<Face>, Vec<Vec<Option<DVec2>>>, Vec<Vec<Option<DVec3>>>) {
+) -> (Vec<Face>, Vec<Vec<Option<DVec2>>>, Vec<CornerNormals>) {
     let (faces, rest): (Vec<Face>, Vec<_>) = kept
         .into_par_iter()
         .map(|c| (c.face, (c.uvs, c.normals)))
@@ -1192,8 +1193,8 @@ fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
     let turn = options.file_to_scene();
     for m in &mut meshes {
         m.face_normals.par_iter_mut().flatten().for_each(|normals| {
-            for n in normals.iter_mut().flatten() {
-                *n = turn * *n;
+            for n in normals.iter_mut() {
+                *n = n.map(|n| turn * n);
             }
         });
     }
@@ -1204,9 +1205,10 @@ fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
 /// OI-14..20).
 pub const IMPORTED_NORMAL_MAP: &str = "Surface Normal";
 
-/// A polygon's normal per corner as a file gave them: `None` where that
-/// corner names none.
-pub(crate) type CornerNormals = Vec<Option<DVec3>>;
+/// A polygon's normal per corner as a file gave them: none where that
+/// corner names none. A compact row from the reader on, so a scan of tens
+/// of millions of triangles makes no list per polygon for its normals.
+pub(crate) type CornerNormals = crate::NormalRow;
 
 /// Polygons with more corners than this are skipped on import.
 const MOST_CORNERS: usize = 4096;
@@ -1216,7 +1218,7 @@ const MOST_CORNERS: usize = 4096;
 struct CleanFace {
     face: Face,
     uvs: Vec<Option<DVec2>>,
-    normals: Vec<Option<DVec3>>,
+    normals: CornerNormals,
 }
 
 /// `build_mesh`'s polygons, cleaned on every core, in order: repeated
@@ -1259,11 +1261,14 @@ struct Present {
 }
 
 fn clean_face(f: RawFace, normals: Option<CornerNormals>, any: Present) -> Option<CleanFace> {
-    type Corner = (u32, Option<DVec2>, Option<DVec3>);
+    type Corner = (u32, Option<DVec2>, crate::CornerNormal);
     let mut corners: Vec<Corner> = Vec::with_capacity(f.vertices.len());
     for (i, &v) in f.vertices.iter().enumerate() {
         let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
-        let normal = normals.as_ref().and_then(|n| n.get(i).copied().flatten());
+        let normal = normals
+            .as_ref()
+            .and_then(|n| n.get(i).copied())
+            .unwrap_or_default();
         if corners.last().is_none_or(|c| c.0 != v) {
             corners.push((v, uv, normal));
         }
@@ -1288,7 +1293,7 @@ fn clean_face(f: RawFace, normals: Option<CornerNormals>, any: Present) -> Optio
     let normals = if any.normals {
         corners.iter().map(|c| c.2).collect()
     } else {
-        Vec::new()
+        CornerNormals::new()
     };
     let face = Face {
         vertices,
