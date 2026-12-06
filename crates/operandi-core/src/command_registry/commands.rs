@@ -15,6 +15,7 @@ mod kits;
 mod libraries;
 mod nodes;
 mod phrases;
+mod physics;
 mod pies;
 mod polygon_uv;
 mod presets_layouts;
@@ -99,6 +100,7 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     animation::COMMANDS,
+    physics::COMMANDS,
     rigs::COMMANDS,
     graph_editor::COMMANDS,
     item_transforms::COMMANDS,

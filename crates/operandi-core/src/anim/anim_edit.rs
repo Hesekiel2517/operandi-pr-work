@@ -160,6 +160,9 @@ impl Editor {
             live.base.time.current = t;
             animation::pose(&mut live.base, t);
         }
+        // Physics: live play steps the solver, scrubbing reads its cache.
+        let playing_forward = self.anim.playing == Some(false);
+        self.physics_show_current(playing_forward);
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }

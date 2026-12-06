@@ -3293,6 +3293,7 @@ dependencies = [
  "operandi-alembic",
  "operandi-files",
  "operandi-paint",
+ "operandi-physics",
  "operandi-remesh",
  "operandi-uv",
  "png",

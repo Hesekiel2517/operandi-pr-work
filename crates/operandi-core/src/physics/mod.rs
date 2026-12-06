@@ -1,0 +1,17 @@
+//! The `physics` area (docs/CODEMAP.md): rigid-body physics in the scene
+//! (physics handoff spec, core side). The scene data and the commands are
+//! always built; the adapter to the `operandi-physics` crate, the
+//! simulation runtime and baking need the `physics` feature
+//! (`physics_disabled.rs` stands in without it).
+
+#[cfg(feature = "physics")]
+pub mod physics_adapter;
+#[cfg(feature = "physics")]
+pub mod physics_bake;
+pub mod physics_commands;
+pub mod physics_items;
+#[cfg(feature = "physics")]
+pub mod physics_runtime;
+#[cfg(not(feature = "physics"))]
+#[path = "physics_disabled.rs"]
+pub mod physics_runtime;

@@ -776,6 +776,8 @@ mod pen_walls;
 mod perf_snapshot;
 #[path = "performance_invariants.rs"]
 mod performance_invariants;
+#[path = "physics_core.rs"]
+mod physics_core;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

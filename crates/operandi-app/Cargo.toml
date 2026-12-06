@@ -103,3 +103,9 @@ usd = ["operandi-usd/usd"]
 # Python); scripts/check-no-painting.sh checks that build has none of it.
 default = ["painting", "python"]
 painting = ["operandi-core/painting"]
+# Rigid-body physics (physics handoff spec): simulating, the cache bar,
+# debug drawing and Bake to Keys. Off by default until Jason has tried it
+# (his guardrail, 2026-12-05); scripts/bundle-dev.sh builds it with
+# OPERANDI_PHYSICS=1. Without it, scenes with physics bodies still open
+# and save, and the physics commands say the build has no physics.
+physics = ["operandi-core/physics"]

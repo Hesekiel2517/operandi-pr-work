@@ -283,6 +283,9 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        if let Command::Physics(c) = cmd {
+            return self.physics(c);
+        }
         let Some(cmd) = self.route_direct_edits(cmd)? else {
             return Ok(());
         };
