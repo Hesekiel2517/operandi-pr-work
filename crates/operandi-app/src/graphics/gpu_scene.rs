@@ -3488,6 +3488,9 @@ impl Resident {
         // A mesh no longer shown isn't waited for.
         let shown = &self.shown;
         self.behind.keep(|id| shown.contains_key(&id));
+        // Nor one whose item stopped asking for it.
+        self.behind
+            .keep_asked(crate::graphics::build_behind::UNASKED);
     }
 
     /// Whether the frames from here on may leave a giant mesh to be built

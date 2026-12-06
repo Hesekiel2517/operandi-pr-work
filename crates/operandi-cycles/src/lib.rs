@@ -5212,9 +5212,13 @@ mod ffi {
         }
         // SAFETY: `report.device` starts zeroed and the C side writes a
         // NUL-terminated string into it with snprintf.
-        let device = unsafe { CStr::from_ptr(report.device.as_ptr()) }
-            .to_string_lossy()
-            .into_owned();
+        let device = unsafe { CStr::from_ptr(report.device.as_ptr()) }.to_string_lossy();
+        let device = crate::render_device::device_label(
+            &device,
+            report.used_gpu != 0,
+            s.gpu,
+            crate::render_device::device_choice(),
+        );
         Ok(Image {
             width: s.width,
             height: s.height,
@@ -8967,13 +8971,14 @@ mod kit_renderer_arnold_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_tests;
 
-#[cfg(test)]
+// Their helpers are shell scripts: macOS and Linux only.
+#[cfg(all(test, unix))]
 mod kit_renderer_partial_tests;
 
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod kit_renderer_tests;
 
 #[cfg(test)]
