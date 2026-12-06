@@ -21,7 +21,8 @@
 //! file line by line gives (`obj_read_tests.rs` checks both against the
 //! old one-line-at-a-time reader).
 use super::import_steps::{BUILDING_MESHES, READING_CONTENTS, Steps};
-use super::{CornerNormals, RawFace, RawMesh};
+use super::{RawFace, RawMesh};
+use crate::CornerNormal;
 use crate::Result;
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
@@ -76,7 +77,7 @@ fn pack_static(objects: Vec<RawMesh>) -> Vec<RawMesh> {
         match items.last_mut() {
             Some(item) if triangles <= STATIC_ITEM_TRIANGLES => {
                 item.faces.append(&mut object.faces);
-                item.face_normals.append(&mut object.face_normals);
+                item.corner_normals.append(&mut object.corner_normals);
                 triangles += more;
             }
             _ => {
@@ -126,7 +127,7 @@ pub(super) fn read_in_pieces(
     pass(PASS_POINTS, "Reading points")?;
     let (lists, point_error) = read_points(&pieces, &counts, &starts);
     pass(PASS_POLYGONS, "Reading polygons")?;
-    let read: Vec<std::result::Result<Vec<ObjFace>, LineError>> = pieces
+    let read: Vec<std::result::Result<ObjFaces, LineError>> = pieces
         .par_iter()
         .zip(&starts)
         .map(|(piece, start)| read_polygons(piece, start, &lists))
@@ -146,18 +147,14 @@ pub(super) fn read_in_pieces(
     let mut faces = Vec::with_capacity(polygons);
     // Per-polygon normals only when the file has `vn` lines (most scans
     // don't): an empty list costs nothing.
-    let mut normals = Vec::with_capacity(if lists.normals.is_empty() {
-        0
-    } else {
-        polygons
-    });
-    for piece in read.into_iter().map(|r| r.unwrap_or_default()) {
-        for (face, n) in piece {
-            faces.push(face);
-            if !lists.normals.is_empty() {
-                normals.push(n);
-            }
-        }
+    let read: Vec<ObjFaces> = read.into_iter().map(|r| r.unwrap_or_default()).collect();
+    // One flat list, a normal per polygon corner (12 bytes each), moved a
+    // piece's block at a time. A list per polygon here cost seconds on a
+    // 47M-triangle file: every later pass moved it polygon by polygon.
+    let mut normals = Vec::with_capacity(read.iter().map(|(_, n)| n.len()).sum());
+    for (mut piece, piece_normals) in read {
+        faces.append(&mut piece);
+        normals.extend_from_slice(&piece_normals);
     }
     pass(PASS_SPLIT, "Sorting polygons into meshes")?;
     let cuts = mesh_cuts(&counts, &starts, stem, split_on_groups);
@@ -442,8 +439,11 @@ fn read_polygons(
     piece: &str,
     start: &PieceStart,
     lists: &FileLists,
-) -> std::result::Result<Vec<ObjFace>, LineError> {
+) -> std::result::Result<ObjFaces, LineError> {
     let mut faces = Vec::new();
+    // Per-corner normals only when the file has `vn` lines (most scans
+    // don't): an empty list costs nothing.
+    let mut corner_normals = (!lists.normals.is_empty()).then(Vec::new);
     let (mut points, mut uvs, mut normals) = (start.points, start.texcoords, start.normals);
     let mut material = start.material.clone();
     let mut smooth = start.smooth;
@@ -467,10 +467,12 @@ fn read_polygons(
                     texcoords: &lists.texcoords[..uvs],
                     normals: &lists.normals[..normals],
                 };
-                let face = read_polygon(face, words, seen).map_err(|message| LineError {
-                    line: start.line + number + 1,
-                    message,
-                })?;
+                let face = read_polygon(face, words, seen, corner_normals.as_mut()).map_err(
+                    |message| LineError {
+                        line: start.line + number + 1,
+                        message,
+                    },
+                )?;
                 faces.push(face);
             }
             "usemtl" => material = line["usemtl".len()..].trim().to_owned(),
@@ -478,7 +480,7 @@ fn read_polygons(
             _ => {}
         }
     }
-    Ok(faces)
+    Ok((faces, corner_normals.unwrap_or_default()))
 }
 
 /// What an `f` line can refer to: the points, texture coordinates and
@@ -489,9 +491,10 @@ struct Seen<'a> {
     normals: &'a [DVec3],
 }
 
-/// A polygon as read, with its normal per corner when any corner names
-/// one (kept beside the polygon: `RawMesh::face_normals`).
-type ObjFace = (RawFace, Option<CornerNormals>);
+/// A piece's polygons as read and, when the file has `vn` lines, the
+/// normal of each of their corners in order (absent where a corner names
+/// none): `RawMesh::corner_normals`.
+type ObjFaces = (Vec<RawFace>, Vec<CornerNormal>);
 
 /// One `f` line's corners: `point[/texcoord[/normal]]` each. The polygon
 /// keeps UVs only when every corner names one; normals per corner
@@ -500,8 +503,9 @@ fn read_polygon<'a>(
     mut face: RawFace,
     corners: impl Iterator<Item = &'a str>,
     seen: Seen<'_>,
-) -> std::result::Result<ObjFace, String> {
-    let (mut uv, mut normal) = (Vec::new(), CornerNormals::new());
+    mut normals: Option<&mut Vec<CornerNormal>>,
+) -> std::result::Result<RawFace, String> {
+    let mut uv = Vec::new();
     let mut all_uv = true;
     let optional = |part: Option<&str>, count: usize| match part {
         Some(s) if !s.is_empty() => resolve(Some(s), count).map(Some),
@@ -518,13 +522,14 @@ fn read_polygon<'a>(
             Some(t) => uv.push(seen.texcoords[t]),
             None => all_uv = false,
         }
-        normal.push(n.map(|n| seen.normals[n]));
+        if let Some(normals) = normals.as_mut() {
+            normals.push(n.map(|n| seen.normals[n]).into());
+        }
     }
     if all_uv && !uv.is_empty() {
         face.uv = Some(uv);
     }
-    let normals = normal.iter().any(|n| n.is_some()).then_some(normal);
-    Ok((face, normals))
+    Ok(face)
 }
 
 /// Where each mesh starts in the file's polygon list, and its name: a mesh
@@ -550,12 +555,12 @@ fn mesh_cuts(
     cuts
 }
 
-/// The polygons (and their normals, when the file has any), in file
-/// order, cut into one mesh per object (or group) at `cuts`; meshes
+/// The polygons (and their corners' normals, when the file has any), in
+/// file order, cut into one mesh per object (or group) at `cuts`; meshes
 /// without polygons are left out.
 fn split_into_meshes(
     mut faces: Vec<RawFace>,
-    mut normals: Vec<Option<CornerNormals>>,
+    mut normals: Vec<CornerNormal>,
     cuts: &[(usize, String)],
 ) -> Vec<RawMesh> {
     // Cut from the back, so each polygon is moved at most once more and a
@@ -563,16 +568,17 @@ fn split_into_meshes(
     let mut meshes = Vec::new();
     for (from, name) in cuts.iter().rev() {
         let mesh_faces = faces.split_off(*from);
-        let face_normals = if normals.is_empty() {
+        let corner_normals = if normals.is_empty() {
             Vec::new()
         } else {
-            normals.split_off(*from)
+            let corners: usize = mesh_faces.par_iter().map(|f| f.vertices.len()).sum();
+            normals.split_off(normals.len() - corners)
         };
         if !mesh_faces.is_empty() {
             meshes.push(RawMesh {
                 name: name.clone(),
                 faces: mesh_faces,
-                face_normals,
+                corner_normals,
                 ..Default::default()
             });
         }

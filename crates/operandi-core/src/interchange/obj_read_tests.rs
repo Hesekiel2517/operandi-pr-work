@@ -346,8 +346,8 @@ fn read_line_by_line(
                 }
                 current.faces.push(face);
                 current
-                    .face_normals
-                    .push(normal.iter().any(Option::is_some).then(|| normal.into()));
+                    .corner_normals
+                    .extend(normal.into_iter().map(crate::CornerNormal::from));
             }
             "o" | "g" => {
                 if keyword == "o" || split_on_groups {
@@ -380,7 +380,7 @@ fn read_line_by_line(
     // Per-polygon normals are kept only when the file has `vn` lines.
     if normals.is_empty() {
         for m in &mut meshes {
-            m.face_normals.clear();
+            m.corner_normals.clear();
         }
     }
     Ok(meshes)
