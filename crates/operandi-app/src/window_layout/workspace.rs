@@ -1524,17 +1524,29 @@ impl Operandi {
         }
     }
 
-    /// The mode bar's Work Plane button.
+    /// The mode bar's Work Plane button (WP-10..15): a two-state toggle,
+    /// lit while the plane is fixed (UIC-23). A click aligns a grey plane
+    /// to the selection or resets a lit one, and shows the plane;
+    /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
-        // Issue #142: a click aligns the work plane to the selection (back
-        // to automatic with nothing selected); a right-click opens its
-        // settings, as Snapping's button does.
-        let workplane = icons::button(ui, icons::Icon::Workplane, "Work Plane");
-        let workplane = ui.add(workplane).on_hover_text(
-            "Click: align the work plane to the selection (nothing selected: back to automatic). Right-click: Work Plane Settings",
-        );
+        let settings = ui.input(|i| i.modifiers.alt);
+        let fixed = self.editor.scene.workplane.fixed;
+        let workplane =
+            icons::button(ui, icons::Icon::Workplane, "Work Plane").selected(fixed && !settings);
+        let tip = if fixed {
+            "Work plane fixed · click: back to automatic (follows the view)"
+        } else {
+            "Work plane automatic · click: align it to the selection"
+        };
+        let workplane = ui.add(workplane).on_hover_text(format!(
+            "{tip}\nOption-click or right-click: Work Plane Settings"
+        ));
         if workplane.clicked() {
-            self.execute(operandi_core::workplane_fit::ALIGN_TO_SELECTION);
+            if settings {
+                self.show_plane = true;
+            } else {
+                self.toggle_workplane();
+            }
         }
         if workplane.secondary_clicked() {
             self.show_plane = !self.show_plane;
@@ -1818,6 +1830,7 @@ impl Operandi {
                         if axis != shown {
                             plane.plane = axis;
                             plane.fixed = true;
+                            plane.rotation = None;
                         }
                         // Runs after this frame's edits below, so the
                         // fitted plane isn't overwritten by `plane`.
@@ -1830,6 +1843,10 @@ impl Operandi {
                         {
                             plane.fixed = false;
                             plane.center = DVec3::ZERO;
+                        }
+                        // An automatic plane follows the view: no turn.
+                        if !plane.fixed {
+                            plane.rotation = None;
                         }
                         if plane != app.editor.scene.workplane {
                             app.run(Command::Workplane(plane));

@@ -201,6 +201,7 @@ fn vac_t05_grid_uniform_rays_and_distant_coverage() {
                     rect,
                     grid::Display {
                         plane,
+                        turn: None,
                         center: DVec3::ZERO,
                         axes: false,
                         workplane: true,
@@ -268,6 +269,7 @@ fn grid_follows_the_view_lens_after_maximise() {
                 rect,
                 grid::Display {
                     plane,
+                    turn: None,
                     center: DVec3::ZERO,
                     axes: false,
                     workplane: false,

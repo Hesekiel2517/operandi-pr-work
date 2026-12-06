@@ -2,6 +2,7 @@
 mod transforms;
 #[allow(unused_imports)]
 pub use transforms::workplane_fit;
+pub use transforms::workplane_frame;
 #[allow(unused_imports)]
 pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]

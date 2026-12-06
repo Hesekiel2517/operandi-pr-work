@@ -3,32 +3,56 @@
 use super::*;
 
 impl Operandi {
-    /// `operandi.workPlane.alignToSelection` (issue #142): fix the work plane
-    /// through the selection, in the major plane that faces it
-    /// (`workplane_fit`); with nothing selected, back to the automatic
-    /// plane through the origin.
+    /// `operandi.workPlane.alignToSelection` (WP-11, WP-20..28; issue
+    /// #142): fix the work plane onto the selection, turned to face it
+    /// (`workplane_fit`). With nothing selected it still fixes a plane
+    /// (WP-13, WP-27).
     pub(crate) fn align_workplane_to_selection(&mut self) {
-        let fitted = operandi_core::workplane_fit::fit_workplane(&self.editor.scene);
-        let plane = fitted.clone().unwrap_or_default();
+        let view_plane = self.units_preferences.view_plane(self.camera.basis().3);
+        let plane = operandi_core::workplane_fit::fit_workplane(&self.editor.scene, view_plane);
         if plane != self.editor.scene.workplane {
             self.run(Command::Workplane(plane));
         }
-        self.status = match fitted {
-            Some(w) => format!(
-                "Work plane aligned to the selection ({})",
-                ["XZ", "YZ", "XY"][w.plane.min(2) as usize]
-            ),
-            None => "Nothing selected: work plane back to automatic".into(),
-        };
+        self.status = "Work plane aligned to the selection".into();
     }
-    /// `operandi.workPlane.reset`: back to the automatic plane through the
-    /// origin, as Work Plane Settings > Reset / Automatic.
+    /// `operandi.workPlane.reset` (WP-40): back to the automatic plane
+    /// through the origin, as Work Plane Settings > Reset / Automatic.
     pub(crate) fn reset_workplane(&mut self) {
         let plane = operandi_core::Workplane::default();
         if plane != self.editor.scene.workplane {
             self.run(Command::Workplane(plane));
         }
         self.status = "Work plane back to automatic".into();
+    }
+    /// The top bar's Work Plane button (WP-10..12): grey (automatic) aligns
+    /// the plane to the selection, lit (fixed) resets it. Either way the
+    /// work plane is shown (Jason, 2026-12-06: "if someone clicks the
+    /// button it should unhide it").
+    pub(crate) fn toggle_workplane(&mut self) {
+        if self.editor.scene.workplane.fixed {
+            self.execute("operandi.workPlane.reset");
+        } else {
+            self.execute(operandi_core::workplane_fit::ALIGN_TO_SELECTION);
+        }
+        self.show_workplane();
+    }
+    /// Turn on the work plane's grid: Show Work Plane in the display
+    /// preferences, and this view's own Show Work Plane when it is Never.
+    pub(crate) fn show_workplane(&mut self) {
+        let drawing = &mut self.display.settings.drawing;
+        if drawing.work_plane == crate::view::view_display::WorkPlaneShow::Never {
+            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Active;
+        }
+        if self.viewport_preferences.workplane_display {
+            return;
+        }
+        self.viewport_preferences.workplane_display = true;
+        if let Err(error) = self
+            .viewport_preferences
+            .save(&self.environment.paths().viewport_display())
+        {
+            self.status = format!("Work plane shown; could not save display preference: {error}");
+        }
     }
     pub(crate) fn actual_plane(&self) -> u8 {
         if self.editor.scene.workplane.fixed {

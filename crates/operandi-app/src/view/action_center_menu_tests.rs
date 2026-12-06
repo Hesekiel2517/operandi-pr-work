@@ -283,6 +283,7 @@ fn the_handle_follows_a_work_plane_set_off_world() {
     for (plane, axes) in [(1, yz), (2, xy)] {
         let mut a = app();
         a.run(Command::Workplane(Workplane {
+            rotation: None,
             fixed: true,
             plane,
             center: DVec3::ZERO,
@@ -300,6 +301,7 @@ fn the_handle_follows_a_work_plane_set_off_world() {
         // Back on the automatic plane: the world's, even with that plane
         // still named.
         a.run(Command::Workplane(Workplane {
+            rotation: None,
             fixed: false,
             plane,
             center: DVec3::ZERO,
