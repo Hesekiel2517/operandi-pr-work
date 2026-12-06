@@ -306,7 +306,7 @@ fn fom06_extrude_leaves_out_zero_corner_polygons() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Polygon);
-        e.scene.selection.faces = vec![0, 1];
+        e.scene.selection.faces = vec![0, 1].into();
         run(&mut e, Tool::Extrude, |p| p.extent = DVec3::Z);
         same_polygons(&e, &c, true);
     }
@@ -473,7 +473,7 @@ fn fom07_edge_extend_weighs_offset_only() {
     let check = |id: &str, edit: &dyn Fn(&mut Parameters)| {
         let c = case(id);
         let mut e = editor(&c, Mode::Edge);
-        e.scene.selection.edges = case_edges(&c);
+        e.scene.selection.edges = case_edges(&c).into();
         run(&mut e, Tool::EdgeExtend, edit);
         same_polygons(&e, &c, false);
         same_selected_edges(&e, &c);
@@ -510,7 +510,7 @@ fn fal_b3_01_edge_extrude_weighs_each_end() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Edge);
-        e.scene.selection.edges = case_edges(&c);
+        e.scene.selection.edges = case_edges(&c).into();
         run(&mut e, Tool::EdgeExtrude, |p| {
             p.inset = 0.2;
             p.shift = 1.;
@@ -530,7 +530,7 @@ fn fal_b3_01_edge_extrude_weighs_each_end() {
 fn bf04_edge_extrude_reuses_the_point_at_a_zero_weight_end() {
     let c = case("FAL-O-F3-edge-extrude-border-linear");
     let mut e = editor(&c, Mode::Edge);
-    e.scene.selection.edges = case_edges(&c);
+    e.scene.selection.edges = case_edges(&c).into();
     let before = e.scene.active().unwrap().mesh.vertices.clone();
     e.dispatch(Command::Activate(Tool::EdgeExtrude)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -584,7 +584,7 @@ fn fom08_vertex_slide_weighs_each_point() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Vertex);
-        e.scene.selection.vertices = indices(&c["selection"]);
+        e.scene.selection.vertices = indices(&c["selection"]).into();
         run(&mut e, Tool::VertexSlide, |p| {
             p.delta = -DVec3::X;
             p.shift = 0.25;
@@ -606,7 +606,7 @@ fn fom10_vertex_slide_merges_under_falloff() {
     for kind in ["control", "linear"] {
         let c = case(&format!("FOM-vslide-merge-d1-{kind}"));
         let mut e = editor(&c, Mode::Vertex);
-        e.scene.selection.vertices = indices(&c["selection"]);
+        e.scene.selection.vertices = indices(&c["selection"]).into();
         let distance = c["options"]["dist"].as_f64().unwrap();
         let merge = c["options"]["merge"] == 1;
         run(&mut e, Tool::VertexSlide, |p| {

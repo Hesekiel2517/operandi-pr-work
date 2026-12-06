@@ -200,7 +200,7 @@ fn sel_bt01_02_row_and_rectangle() {
 
     let mut e = grid4();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(0, 1), (3, 4)];
+    e.scene.selection.edges = vec![(0, 1), (3, 4)].into();
     run(&mut e, SelectionOperation::Between);
     let got: BTreeSet<_> = e.scene.selection.edges.iter().copied().collect();
     assert_eq!(
@@ -286,7 +286,7 @@ fn sel_lp01_polygon_loops() {
 fn sel_lp03_04_edge_and_point_loops() {
     let mut e = grid4();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(1, 6)];
+    e.scene.selection.edges = vec![(1, 6)].into();
     run(&mut e, SelectionOperation::Loop);
     let got: BTreeSet<_> = e.scene.selection.edges.iter().copied().collect();
     assert_eq!(

@@ -320,7 +320,7 @@ fn fal_t01_polygon_bevel() {
         let o = oracle(id);
         let mut e = editor(&o);
         e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-        e.scene.selection.faces = vec![0, 1];
+        e.scene.selection.faces = vec![0, 1].into();
         e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
         e.dispatch(Command::SpatialFalloff(Some(strip_falloff())))
             .unwrap();
@@ -495,7 +495,7 @@ fn bf02_use_world_transforms_off_measures_a_moved_item_where_it_sits() {
         )))
         .unwrap();
         e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]);
+        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]).into();
         e.dispatch(Command::Activate(Tool::Move)).unwrap();
         e.dispatch(Command::Preview(Parameters {
             delta: vec3(&s["Move m"]),
@@ -539,7 +539,7 @@ fn bf03_zero_weight_point_stays_selected_after_vertex_extrude() {
         )))
         .unwrap();
         e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]);
+        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]).into();
         e.dispatch(Command::Activate(Tool::VertexExtrude)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();
         p.inset = s["Inset m"].as_f64().unwrap();
@@ -603,7 +603,7 @@ fn fal_b2_rotate_scale_blend_and_symmetry_sampling() {
         )))
         .unwrap();
         e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]);
+        e.scene.selection.vertices = indices(&o["selection"]["sel_vertices"]).into();
         let (tool, delta) = match s["tool"].as_str().unwrap() {
             "Rotate" => (
                 Tool::Rotate,

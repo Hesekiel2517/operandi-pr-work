@@ -145,7 +145,7 @@ fn undo_restores_points() {
     e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0, 1, 2];
+    e.scene.selection.vertices = vec![0, 1, 2].into();
     let source = e.scene.active().unwrap().mesh.vertices.clone();
     e.dispatch(Command::SetPosition(PositionAssignment {
         axis: PositionAxis::Y,

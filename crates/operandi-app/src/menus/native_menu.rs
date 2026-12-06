@@ -274,7 +274,7 @@ mod mac {
                 let fallback = Menu {
                     id: String::new(),
                     title: "Operandi".into(),
-                    entries: vec![Entry::Item(ItemData {
+                    entries: vec![Entry::Item(Item {
                         action: Action::Close,
                         title: "Quit Operandi".into(),
                         enabled: true,

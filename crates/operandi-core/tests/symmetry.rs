@@ -236,7 +236,7 @@ fn sym_o04_select_symmetrical_each_mode() {
     );
 
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(8, 9)];
+    e.scene.selection.edges = vec![(8, 9)].into();
     e.dispatch(Command::SelectSymmetrical).unwrap();
     let mut edges: Vec<_> = e
         .scene
@@ -255,7 +255,7 @@ fn sym_o04_select_symmetrical_each_mode() {
     assert_eq!(edges, want);
 
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     e.dispatch(Command::SelectSymmetrical).unwrap();
     assert_eq!(e.scene.selection.faces, indices(&o["expected"]["polygons"]));
 }
