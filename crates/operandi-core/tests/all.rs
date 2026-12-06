@@ -885,6 +885,8 @@ mod render_outputs_d;
 mod render_passes;
 #[path = "replicator.rs"]
 mod replicator;
+#[path = "replicator_surface.rs"]
+mod replicator_surface;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]

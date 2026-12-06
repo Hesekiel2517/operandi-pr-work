@@ -4,6 +4,7 @@
 //! the option-row layout of the other item tabs (UIC-87, UIC-100).
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::replicator::SourceMode;
 
 pub(crate) const REPLICATOR_TAB: &str = "Instancer";
 
@@ -120,17 +121,57 @@ impl Operandi {
                     &source,
                 )
                 .response
-                .on_hover_text("The mesh whose points place the copies");
+                .on_hover_text("The mesh whose points or surface place the copies");
+                // RP-Q3 (provisional): Vertices or Surface.
+                let modes: Vec<(SourceMode, &str)> =
+                    SourceMode::ALL.iter().map(|m| (*m, m.label())).collect();
+                crate::option_row::choice(
+                    ui,
+                    "replicator-source-mode",
+                    "Source Mode",
+                    &mut next.source_mode,
+                    &modes,
+                )
+                .response
+                .on_hover_text(
+                    "Vertices: one copy on each point. Surface: copies spread over the \
+                     polygons, about one per Spacing²",
+                );
+                let surface = next.source_mode == SourceMode::Surface;
+                if surface {
+                    ui.horizontal(|ui| {
+                        crate::option_row::label(ui, "Spacing");
+                        crate::option_row::fill(ui, |ui| {
+                            ui.add(
+                                crate::numeric_tab::DragValue::new(&mut next.surface_spacing)
+                                    .range(operandi_core::replicator::MIN_SURFACE_SPACING..=1e6)
+                                    .speed(0.01)
+                                    .suffix(" m"),
+                            )
+                            .on_hover_text(
+                                "Average distance between copies; smaller adds copies and \
+                                 keeps the ones already there",
+                            );
+                        });
+                    });
+                    crate::option_row::check(ui, "Align to Normal", &mut next.align_to_normal)
+                        .on_hover_text("Each copy's Y axis follows its polygon's normal");
+                }
+                let edit_label = match (surface, cloud_hidden) {
+                    (true, true) => "Show and Edit Surface",
+                    (true, false) => "Edit Surface",
+                    (false, true) => "Show and Edit Points",
+                    (false, false) => "Edit Points",
+                };
                 if ui
-                    .button(if cloud_hidden {
-                        "Show and Edit Points"
+                    .button(edit_label)
+                    .on_hover_text(if surface {
+                        "Select the Point Source (showing it if hidden) to edit the \
+                         polygons the copies spread over"
                     } else {
-                        "Edit Points"
-                    })
-                    .on_hover_text(
                         "Select the Point Source (showing it if hidden) to move, add or \
-                         delete points; each point is one copy",
-                    )
+                         delete points; each point is one copy"
+                    })
                     .clicked()
                 {
                     edit_points = true;
@@ -140,11 +181,16 @@ impl Operandi {
                     crate::form::rows::note(
                         ui,
                         &format!(
-                            "Shows the first {} copies; {} points of the Point Source get none.",
+                            "Shows the first {} copies; {} more {} get none.",
                             operandi_core::polygon_subdivide::group_thousands(
                                 operandi_core::replicator::MAX_COPIES as u64
                             ),
-                            operandi_core::polygon_subdivide::group_thousands(left_out as u64)
+                            operandi_core::polygon_subdivide::group_thousands(left_out as u64),
+                            if surface {
+                                "surface places"
+                            } else {
+                                "points of the Point Source"
+                            }
                         ),
                     );
                 }

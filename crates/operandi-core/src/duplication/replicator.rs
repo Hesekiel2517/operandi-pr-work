@@ -25,8 +25,9 @@
 //!   transform; Snap Rotation rounds random angles to 90° steps (RP-Q1).
 //! - Use Source Transforms on multiplies the prototype's own world rotation
 //!   and scale in; off, copies take only the point's.
-//! - Point Source reads points (Vertices); Surface mode is not built
-//!   (RP-Q3).
+//! - Point Source reads points (Vertices) or, in Surface mode, spreads
+//!   copies over its polygons at an average Spacing
+//!   (`replicator_surface.rs`, RP-Q3).
 //!
 //! Stable ids (Replicators 2.0, phase 0): each point has an instance id,
 //! from the cloud's [`ID_MAP`] when it has one, else its index. Density
@@ -87,11 +88,14 @@ pub fn variants_from_prototype(scene: &Scene, rep: &Replicator) -> Vec<Variant> 
 /// Whether Replicator `id`'s Point Source carries stable instance ids
 /// ([`ID_MAP`]); without them ids follow point order.
 pub fn has_stable_ids(scene: &Scene, id: u64) -> bool {
-    scene
-        .item(id)
-        .and_then(|i| i.replicator.as_ref())
-        .and_then(|r| scene.item(r.point_source))
-        .is_some_and(|c| c.mesh.attributes.typed_maps.contains_key(ID_MAP))
+    let Some(rep) = scene.item(id).and_then(|i| i.replicator.as_ref()) else {
+        return false;
+    };
+    // Surface samples take their ids from (polygon, sample).
+    rep.source_mode == SourceMode::Surface
+        || scene
+            .item(rep.point_source)
+            .is_some_and(|c| c.mesh.attributes.typed_maps.contains_key(ID_MAP))
 }
 
 /// How many of the Replicator `id`'s points get no copy because of
@@ -101,12 +105,15 @@ pub fn copies_left_out(scene: &Scene, id: u64) -> usize {
         return 0;
     };
     scene.item(rep.point_source).map_or(0, |cloud| {
-        cloud
-            .mesh
-            .read()
-            .as_read()
-            .point_count()
-            .saturating_sub(MAX_COPIES)
+        let made = match rep.source_mode {
+            SourceMode::Vertices => cloud.mesh.read().as_read().point_count(),
+            SourceMode::Surface => {
+                super::replicator_surface::surface_count(&cloud.mesh, rep.surface_spacing, rep.seed)
+                    .try_into()
+                    .unwrap_or(usize::MAX)
+            }
+        };
+        made.saturating_sub(MAX_COPIES)
     })
 }
 
@@ -116,6 +123,16 @@ pub fn copies_left_out(scene: &Scene, id: u64) -> usize {
 pub struct Replicator {
     /// The mesh whose points place the copies (the point cloud).
     pub point_source: u64,
+    /// What of the Point Source places the copies: its points, or its
+    /// polygons' surface (RP-Q3, provisional).
+    #[serde(skip_serializing_if = "SourceMode::is_default")]
+    pub source_mode: SourceMode,
+    /// Surface mode: the average distance between copies, metres.
+    #[serde(skip_serializing_if = "is_default_spacing")]
+    pub surface_spacing: f64,
+    /// Surface mode: each copy's Y axis follows the polygon's normal.
+    #[serde(skip_serializing_if = "is_true")]
+    pub align_to_normal: bool,
     /// The item copied: a mesh item, or a group whose mesh members each
     /// point picks one of at random.
     pub prototype: u64,
@@ -155,6 +172,9 @@ impl Default for Replicator {
     fn default() -> Self {
         Self {
             point_source: 0,
+            source_mode: SourceMode::default(),
+            surface_spacing: DEFAULT_SURFACE_SPACING,
+            align_to_normal: true,
             prototype: 0,
             members: Vec::new(),
             variants: Vec::new(),
@@ -227,6 +247,43 @@ impl VariantPick {
     }
 }
 
+/// What of a Replicator's Point Source places the copies (RP-Q3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SourceMode {
+    /// One copy per point.
+    #[default]
+    Vertices,
+    /// Copies spread over the polygons, about one per Spacing².
+    Surface,
+}
+
+impl SourceMode {
+    pub const ALL: [SourceMode; 2] = [SourceMode::Vertices, SourceMode::Surface];
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceMode::Vertices => "Vertices",
+            SourceMode::Surface => "Surface",
+        }
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Surface mode's Spacing when a Replicator starts (metres).
+pub const DEFAULT_SURFACE_SPACING: f64 = 0.1;
+/// The smallest Spacing (metres); a 1 m² polygon then takes a million
+/// copies.
+pub const MIN_SURFACE_SPACING: f64 = 0.001;
+
+fn is_default_spacing(v: &f64) -> bool {
+    *v == DEFAULT_SURFACE_SPACING
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 /// RP-Q1 (provisional): Snap Rotation's step.
 pub const SNAP_STEP_DEGREES: f64 = 90.;
 
@@ -247,6 +304,9 @@ impl Replicator {
         }
         if !(0.0..=100.).contains(&self.density) || !(0.0..=100.).contains(&self.display_density) {
             return Err("Density is a percentage from 0 to 100".into());
+        }
+        if !(self.surface_spacing.is_finite() && self.surface_spacing >= MIN_SURFACE_SPACING) {
+            return Err(format!("Spacing is at least {MIN_SURFACE_SPACING} m"));
         }
         if self
             .variants
@@ -575,9 +635,21 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
         rep.density
     } / 100.;
     let seed = rep.seed;
-    let points = point_transforms(&cloud.mesh);
-    let point_ids = point_ids(&cloud.mesh);
-    let picked = cloud.mesh.attributes.typed_maps.get(MEMBER_MAP);
+    let (points, point_ids) = match rep.source_mode {
+        SourceMode::Vertices => (point_transforms(&cloud.mesh), point_ids(&cloud.mesh)),
+        SourceMode::Surface => super::replicator_surface::surface_points(
+            &cloud.mesh,
+            rep.surface_spacing,
+            seed,
+            rep.align_to_normal,
+            MAX_COPIES,
+        ),
+    };
+    // The Point Map pick reads the cloud's points; surface samples have
+    // none of their own.
+    let picked = (rep.source_mode == SourceMode::Vertices)
+        .then(|| cloud.mesh.attributes.typed_maps.get(MEMBER_MAP))
+        .flatten();
     // Cumulative weights for the Random pick (equal weights without
     // variants, which picks exactly as before).
     let mut cumulative: Vec<f64> = Vec::with_capacity(members.len());
@@ -717,7 +789,9 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
-        let mut slots = Slots::new(made.iter().map(|c| c.id));
+        // Ids past the id space (surface samples' hashed ids) keep their
+        // low bits, so they too stay put.
+        let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
         for copy in made {
             let Some(source) = scene.item(copy.source) else {
                 continue;
@@ -727,7 +801,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
             else {
                 continue;
             };
-            let id = copy_id(rep, slots.take(Some(copy.id)));
+            let id = copy_id(rep, slots.take(Some(copy.id & Slots::MASK)));
             let mut c = virtual_copy(scene, source, id);
             c.transform = transform;
             c.parent = None;
@@ -763,6 +837,7 @@ struct Slots {
 
 impl Slots {
     const LIMIT: usize = 1 << COPY_BITS;
+    const MASK: u64 = (1 << COPY_BITS) - 1;
 
     fn new(ids: impl Iterator<Item = u64>) -> Self {
         let max = ids

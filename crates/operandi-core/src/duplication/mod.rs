@@ -13,4 +13,5 @@ pub mod merge_instance;
 pub mod mesh_instance;
 pub mod radial;
 pub mod replicator;
+pub mod replicator_surface;
 pub mod transform_duplicate;
