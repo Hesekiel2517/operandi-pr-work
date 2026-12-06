@@ -3935,6 +3935,8 @@ impl Operandi {
         // What this frame opened of a Static Mesh to build or read it goes
         // back to its packed form (static_mesh.rs, HS-11).
         self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
     }
 }
 impl Operandi {

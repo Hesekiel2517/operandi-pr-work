@@ -319,7 +319,21 @@ pub(crate) struct SurfaceCache {
     part_builds: std::cell::Cell<u64>,
     /// The subdivision cache's `epoch` the kept surfaces were built at.
     epoch: std::cell::Cell<u64>,
+    /// Big meshes' parts being built ahead on worker threads
+    /// (`warm_up`): what each is built from, and the part once made.
+    warming: std::cell::RefCell<Vec<(SharedKey, Warming)>>,
+    /// The item list stamp `warm_up` last saw, and since when; `None`
+    /// once it has started the builds for those items.
+    warm_seen: std::cell::Cell<Option<(u64, Option<std::time::Instant>)>>,
 }
+/// A part built ahead on a worker thread: set once it is made (to `None`
+/// if building it failed, so nobody waits for it forever).
+type Warming = std::sync::Arc<std::sync::OnceLock<Option<std::sync::Arc<Part>>>>;
+
+/// How long the items must hold still before `warm_up` builds big meshes'
+/// parts ahead: long enough that an import's first pictures and a run of
+/// edits aren't slowed by it.
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 impl SurfaceCache {
     pub fn builds(&self) -> u64 {
         self.builds.get()
@@ -492,9 +506,98 @@ impl SurfaceCache {
         }
         self.part_builds.set(self.part_builds.get() + 1);
         let origin = glam::DMat4::IDENTITY;
-        let part = std::sync::Arc::new(Part::build(item, origin, smooth));
+        let part = self
+            .warmed(item, drawn)
+            .unwrap_or_else(|| std::sync::Arc::new(Part::build(item, origin, smooth)));
         of_mesh.push((SharedKey::of(item, drawn), part.clone(), build));
         part
+    }
+
+    /// The part `warm_up` started for `item`'s mesh as it is drawn now,
+    /// waiting for it if it isn't made yet (sooner than starting again).
+    fn warmed(
+        &self,
+        item: &operandi_core::Item,
+        drawn: Option<bool>,
+    ) -> Option<std::sync::Arc<Part>> {
+        let mut warming = self.warming.borrow_mut();
+        let k = warming.iter().position(|(key, _)| key.fits(item, drawn))?;
+        let (_, made) = warming.remove(k);
+        made.wait().clone()
+    }
+
+    /// Builds big meshes' picking parts on worker threads once `scene`'s
+    /// items have held still for `WARM_AFTER`, so the first click or hover
+    /// finds them made: building a 20-million-triangle mesh's part when
+    /// it was first needed stalled that click 2-6 s (huge-scene test,
+    /// scene a). Only meshes big enough for a part of their own
+    /// (`own_space`) and without smooth polygons, whose part needs nothing
+    /// from this thread. Returns whether to look again later (the items
+    /// haven't held still long enough yet). Cheap when nothing changed:
+    /// the item list's stamp says so.
+    pub fn warm_up(&self, scene: &Scene) -> bool {
+        let stamp = scene.items.stamp();
+        let now = std::time::Instant::now();
+        match self.warm_seen.get() {
+            Some((seen, since)) if seen == stamp => match since {
+                // Started for these items already.
+                None => return false,
+                Some(since) if now - since < WARM_AFTER => return true,
+                Some(_) => {}
+            },
+            _ => {
+                self.warm_seen.set(Some((stamp, Some(now))));
+                return true;
+            }
+        }
+        self.warm_seen.set(Some((stamp, None)));
+        self.start_warming(scene);
+        false
+    }
+
+    /// `warm_up`'s builds: every big mesh without smooth polygons whose
+    /// part isn't kept or started yet. Parts started for meshes no longer
+    /// shown are dropped.
+    fn start_warming(&self, scene: &Scene) {
+        let display_hidden = scene.display_hidden();
+        let shared = self.shared.borrow();
+        let mut warming = self.warming.borrow_mut();
+        let mut wanted: Vec<(SharedKey, Warming)> = Vec::new();
+        for item in scene
+            .items
+            .iter()
+            .filter(|i| i.visible && !display_hidden.contains(&i.id))
+            .filter(|i| !operandi_core::subdivision::slot_has_smooth(&i.mesh))
+        {
+            let Ok(matrix) = scene.world_matrix(item.id) else {
+                continue;
+            };
+            let kept = |key: &SharedKey| key.fits(item, None);
+            if !own_space(item, matrix)
+                || wanted.iter().any(|(key, _)| kept(key))
+                || shared
+                    .get(&item.mesh.cache_id())
+                    .is_some_and(|of_mesh| of_mesh.iter().any(|p| kept(&p.0)))
+            {
+                continue;
+            }
+            let made = match warming.iter().position(|(key, _)| kept(key)) {
+                Some(k) => warming.swap_remove(k).1,
+                None => {
+                    let made = Warming::default();
+                    let (job, part) = (item.clone(), made.clone());
+                    rayon::spawn(move || {
+                        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            Part::build(&job, glam::DMat4::IDENTITY, None)
+                        }));
+                        let _ = part.set(built.ok().map(std::sync::Arc::new));
+                    });
+                    made
+                }
+            };
+            wanted.push((SharedKey::of(item, None), made));
+        }
+        *warming = wanted;
     }
 
     /// `scene`'s cage surface: every polygon as modelled, no smooth
@@ -608,6 +711,21 @@ impl crate::Operandi {
     /// scene, except that in a component mode the active mesh with a
     /// Mesh Stack is picked on its geometry at the selected row (MSS-31,
     /// `mesh_stack_selection.rs`).
+    /// Builds big meshes' picking parts ahead while nothing is being
+    /// edited (`SurfaceCache::warm_up`); looks again soon while the items
+    /// haven't held still long enough. From the document scene, not the
+    /// evaluated one `pick_surface` reads: with a rig or Mesh Stack that
+    /// is made anew on each call, too dear for every frame. A mesh it
+    /// changes then just doesn't find its part made ahead.
+    pub(crate) fn warm_picking(&self, ctx: &crate::egui::Context) {
+        if self.editor.session.live.is_some() {
+            return;
+        }
+        if self.surface_cache.warm_up(&self.editor.scene) {
+            ctx.request_repaint_after(WARM_AFTER);
+        }
+    }
+
     pub(crate) fn pick_surface(&self) -> std::sync::Arc<Surface> {
         let scene = self
             .editor
@@ -1507,6 +1625,36 @@ mod tests {
     /// item that shows it; moving, turning or scaling one builds nothing
     /// (forum report, 2026-12-02: 0.3 s per Mesh Instance of a 486k-quad
     /// model, and again after each move).
+    #[test]
+    fn big_meshes_parts_are_built_ahead_once_the_items_hold_still() {
+        let mut scene = sphere(230, 115);
+        scene.new_mesh().unwrap();
+        scene.items[1].mesh = scene.items[0].mesh.clone();
+        scene.items[1].transform.translation.x = 4.;
+        let cache = SurfaceCache::default();
+        // Not at once: the items have to hold still first.
+        assert!(cache.warm_up(&scene));
+        assert!(cache.warming.borrow().is_empty());
+        std::thread::sleep(WARM_AFTER);
+        assert!(!cache.warm_up(&scene), "started");
+        assert_eq!(
+            cache.warming.borrow().len(),
+            1,
+            "one part for the shared mesh"
+        );
+        assert!(!cache.warm_up(&scene), "nothing more for the same items");
+        // The click takes the part made ahead, and it is the part a build
+        // on the spot makes.
+        let surface = cache.get(&scene, &Default::default());
+        assert!(cache.warming.borrow().is_empty());
+        assert_hits_as_in_world_space(&surface, &scene);
+        let fresh = SurfaceCache::default().get(&scene, &Default::default());
+        assert_eq!(surface.triangle_list(), fresh.triangle_list());
+        // An edit starts the wait again.
+        scene.items[0].transform.translation.y = 1.;
+        assert!(cache.warm_up(&scene));
+    }
+
     #[test]
     fn big_meshes_share_one_part_and_moving_them_builds_nothing() {
         let mut scene = sphere(230, 115);
