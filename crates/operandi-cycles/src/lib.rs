@@ -5212,9 +5212,13 @@ mod ffi {
         }
         // SAFETY: `report.device` starts zeroed and the C side writes a
         // NUL-terminated string into it with snprintf.
-        let device = unsafe { CStr::from_ptr(report.device.as_ptr()) }
-            .to_string_lossy()
-            .into_owned();
+        let device = unsafe { CStr::from_ptr(report.device.as_ptr()) }.to_string_lossy();
+        let device = crate::render_device::device_label(
+            &device,
+            report.used_gpu != 0,
+            s.gpu,
+            crate::render_device::device_choice(),
+        );
         Ok(Image {
             width: s.width,
             height: s.height,

@@ -42,6 +42,9 @@ mod lws;
 #[cfg(test)]
 mod lws_tests;
 mod obj;
+mod obj_mtl;
+#[cfg(test)]
+mod obj_mtl_tests;
 mod obj_read;
 #[cfg(test)]
 mod obj_read_tests;
@@ -460,10 +463,12 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
         }
         meshes
     };
+    // An OBJ's `mtllib` and `usemtl` statements, for its materials.
+    let mut obj_statements = None;
     let meshes = match ext.as_str() {
         // HS-15: straight into packed static items (obj_read/flat.rs).
         "obj" if options.obj_static_mesh => {
-            let mut source = obj_read::read_static_watched(
+            let (mut source, statements) = obj_read::read_static_watched(
                 &bytes,
                 &stem,
                 options.obj_import_normals,
@@ -473,25 +478,30 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
             drop(bytes);
             place_static(&mut source, &options);
             steps.at(BUILDING_MESHES, "Building the meshes")?;
-            let scene = static_scene_from(source, &mut notes, steps)?;
+            let mut scene = static_scene_from(source, &mut notes, steps)?;
+            obj_mtl::add_materials(
+                &mut scene,
+                path,
+                &statements,
+                options.obj_ignore_ambient,
+                &mut notes,
+            )?;
             return Ok(Imported { scene, notes });
         }
-        "obj" => obj_normals(
-            scaled(
-                obj_read::read_watched(
-                    &bytes,
-                    &stem,
-                    obj_read::ObjItems::Meshes {
-                        groups: options.obj_groups_as_meshes,
-                    },
-                    options.obj_import_normals,
-                    &mut notes,
-                    steps,
-                )?,
-                options.obj_import_units,
-            ),
-            &options,
-        ),
+        "obj" => {
+            let (meshes, statements) = obj_read::read_watched(
+                &bytes,
+                &stem,
+                obj_read::ObjItems::Meshes {
+                    groups: options.obj_groups_as_meshes,
+                },
+                options.obj_import_normals,
+                &mut notes,
+                steps,
+            )?;
+            obj_statements = Some(statements);
+            obj_normals(scaled(meshes, options.obj_import_units), &options)
+        }
         "stl" => scaled(
             stl::read(&bytes, &stem, &mut notes)?,
             options.stl_import_units,
@@ -546,7 +556,16 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
     // before the meshes are built (a 4 GB scan's text beside its meshes).
     drop(bytes);
     steps.at(BUILDING_MESHES, "Building the meshes")?;
-    let scene = scene_from(meshes, &mut notes, steps)?;
+    let mut scene = scene_from(meshes, &mut notes, steps)?;
+    if let Some(statements) = obj_statements {
+        obj_mtl::add_materials(
+            &mut scene,
+            path,
+            &statements,
+            options.obj_ignore_ambient,
+            &mut notes,
+        )?;
+    }
     Ok(Imported { scene, notes })
 }
 
@@ -651,6 +670,9 @@ pub struct IoOptions {
     /// Import as Static Mesh (HS-15): static items instead of editable
     /// meshes; the groups option is then ignored.
     pub obj_static_mesh: bool,
+    /// Ignore Ambient Color (OI-09, MTL-16): `Ka` lines in a .mtl are
+    /// skipped instead of setting the luminous colour at intensity 1.
+    pub obj_ignore_ambient: bool,
     /// Import Normals (Jason 2026-12-06, an Operandi-only option): the
     /// file's `vn` normals come in as the "Surface Normal" map (OI-14..20).
     /// Off, they're skipped and the polygons shade as from a file without
@@ -715,6 +737,7 @@ impl Default for IoOptions {
             obj_import_units: FileUnit::Meters,
             obj_groups_as_meshes: false,
             obj_static_mesh: false,
+            obj_ignore_ambient: false,
             obj_import_normals: true,
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,

@@ -12,9 +12,9 @@
 //! is, so the two routes give the same scene (`obj_read_tests.rs` checks
 //! them against each other).
 use super::{
-    FileLists, LineError, PieceCounts, PieceStart, PointTables, STATIC_ITEM_TRIANGLES, count_piece,
-    cut_at_line_ends, join_continuations, mesh_cuts, piece_starts, read_points, resolve,
-    smooth_word, statement,
+    FileLists, LineError, MaterialStatements, PieceCounts, PieceStart, PointTables,
+    STATIC_ITEM_TRIANGLES, count_piece, cut_at_line_ends, join_continuations, material_statements,
+    mesh_cuts, piece_starts, read_points, resolve, smooth_word, statement,
 };
 use crate::fxhash::FxHashMap;
 use crate::interchange::import_steps::{BUILDING_MESHES, READING_CONTENTS, Steps};
@@ -95,7 +95,7 @@ pub(in crate::interchange) fn read_static(
     notes: &mut Vec<String>,
     piece_bytes: usize,
     steps: Steps,
-) -> Result<StaticSource> {
+) -> Result<(StaticSource, MaterialStatements)> {
     use super::{PASS_COUNT, PASS_POINTS, PASS_POLYGONS, PASS_SPLIT};
     let pass =
         |share: f32, text: &str| steps.within(READING_CONTENTS, BUILDING_MESHES, share, text);
@@ -132,14 +132,15 @@ pub(in crate::interchange) fn read_static(
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));
     }
-    Ok(StaticSource {
+    let source = StaticSource {
         point_numbers: PointTables::new(lists.positions.len()),
         uv_numbers: PointTables::new(lists.texcoords.len()),
         positions: lists.positions,
         texcoords: lists.texcoords,
         polygons,
         items,
-    })
+    };
+    Ok((source, material_statements(&counts)))
 }
 
 /// One piece's polygons (pass 3), with file-wide point and `vt` numbers.

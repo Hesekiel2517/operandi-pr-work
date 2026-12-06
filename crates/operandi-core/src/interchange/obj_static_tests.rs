@@ -48,7 +48,8 @@ fn new_route(text: &str, options: &IoOptions, piece: usize) -> Imported {
         &mut notes,
         piece,
         Steps::none(),
-    )?;
+    )?
+    .0;
     place_static(&mut source, options);
     let scene = static_scene_from(source, &mut notes, Steps::none())?;
     Ok((scene, notes))
@@ -64,7 +65,8 @@ fn direct_items(text: &str) -> (usize, usize) {
         1 << 20,
         Steps::none(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     let direct = (0..source.item_count())
         .filter(|&i| matches!(source.build(i, &mut Vec::new()), Ok(StaticBuilt::Slot(_))))
         .count();
