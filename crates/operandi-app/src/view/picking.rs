@@ -379,6 +379,7 @@ impl SurfaceCache {
         let mut parts = self.parts.borrow_mut();
         let mut shared = self.shared.borrow_mut();
         let mut kept = std::collections::HashMap::with_capacity(parts.len());
+        let mut ahead = prebuild(scene, smooth, &parts);
         let surface = std::sync::Arc::new(Surface::assemble(scene, |item, matrix| {
             let evaluates = smooth.evaluates(item);
             if own_space(item, matrix) {
@@ -397,10 +398,10 @@ impl SurfaceCache {
                         matrix,
                         smooth: evaluates,
                     };
-                    (
-                        key,
-                        std::sync::Arc::new(Part::build(item, matrix, Some(smooth))),
-                    )
+                    let part = ahead.remove(&item.id).unwrap_or_else(|| {
+                        std::sync::Arc::new(Part::build(item, matrix, Some(smooth)))
+                    });
+                    (key, part)
                 }
             };
             let part = entry.1.clone();
@@ -421,6 +422,56 @@ impl SurfaceCache {
         surface
     }
 }
+
+/// The parts `SurfaceCache::get` is about to build for items without
+/// smooth polygons, built first on every core, by item id. A big mesh's
+/// part already uses every core (`Part::build`), but a scene of thousands
+/// of small meshes built theirs one at a time: the first click to select
+/// in a 2,000-part scene stalled 4-5 s (huge-scene test, scene b). Items
+/// with smooth polygons read the subdivision cache, which is this
+/// thread's, so `get` builds those as before; so are big meshes' shared
+/// parts (`own_space`).
+fn prebuild(
+    scene: &Scene,
+    smooth: &crate::subdivision_view::SubdivisionCache,
+    parts: &std::collections::HashMap<u64, Vec<KeptPart>>,
+) -> std::collections::HashMap<u64, std::sync::Arc<Part>> {
+    use rayon::prelude::*;
+    let display_hidden = scene.display_hidden();
+    let waiting: Vec<(&operandi_core::Item, glam::DMat4)> = scene
+        .items
+        .iter()
+        .filter(|item| item.visible && !display_hidden.contains(&item.id))
+        .filter(|item| !operandi_core::subdivision::slot_has_smooth(&item.mesh))
+        .filter_map(|item| Some((item, scene.world_matrix(item.id).ok()?)))
+        .filter(|(item, matrix)| {
+            !own_space(item, *matrix)
+                && !parts.get(&item.id).is_some_and(|had| {
+                    had.iter().any(|(key, _)| {
+                        key.matrix == *matrix
+                            && key.smooth == smooth.evaluates(item)
+                            && key.item == **item
+                    })
+                })
+        })
+        .collect();
+    if waiting.len() < PARALLEL_PARTS {
+        return Default::default();
+    }
+    waiting
+        .into_par_iter()
+        .map(|(item, matrix)| {
+            (
+                item.id,
+                std::sync::Arc::new(Part::build(item, matrix, None)),
+            )
+        })
+        .collect()
+}
+
+/// Parts to build from which `prebuild` puts them on every core: below
+/// it the threads cost more than they save.
+const PARALLEL_PARTS: usize = 8;
 
 impl SurfaceCache {
     /// A big mesh's part in the mesh's own space, from the parts kept
@@ -1621,6 +1672,35 @@ mod tests {
             assert!(std::sync::Arc::ptr_eq(&first, &again));
             println!("B4 {items} items, nothing changed: get {get:.2?}, settled {settled:.2?}");
         }
+    }
+
+    #[test]
+    fn many_small_parts_built_on_every_core_match_one_at_a_time() {
+        // Enough small meshes for `prebuild`, one of them moved and one
+        // edited after the first build so some parts are kept and some
+        // built again.
+        let mut scene = sphere(8, 4);
+        for k in 0..(PARALLEL_PARTS as u32 * 3) {
+            scene.new_mesh().unwrap();
+            let item = scene.items.last_mut().unwrap();
+            item.mesh = operandi_core::radial::globe_geometry(
+                DVec3::new(k as f64 * 0.1, 0., 0.),
+                RadialParameters {
+                    radius: DVec3::splat(0.2),
+                    sides: 6,
+                    segments: 3,
+                },
+            )
+            .unwrap()
+            .into();
+        }
+        let mut cache = SurfaceCache::default();
+        assert_cached_matches_fresh(&mut cache, &scene);
+        let builds = cache.part_builds();
+        scene.items[3].transform.translation.y = 0.5;
+        scene.items[5].visible = false;
+        assert_cached_matches_fresh(&mut cache, &scene);
+        assert_eq!(cache.part_builds(), builds + 1, "only the moved item");
     }
 
     /// The picking cache's quick answer (huge-scene B4) needs frames that
