@@ -395,12 +395,12 @@ fn unsupported_selections_refuse_atomically() {
         .corner_normals
         .insert(
             "n".into(),
-            vec![
+            operandi_core::normal_rows_from_options(vec![
                 vec![None; 4],
                 vec![Some(DVec3::Z); 4],
                 vec![None; 4],
                 vec![None; 3],
-            ],
+            ]),
         );
     refuses(&mut e);
 }

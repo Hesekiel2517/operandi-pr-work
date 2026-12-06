@@ -338,7 +338,7 @@ fn split_normals_hardens_the_edge_in_the_existing_map() {
     let soft = DVec3::new(1., 0., 1.).normalize();
     m.attributes
         .corner_normals
-        .insert("vert_normals".into(), vec![vec![Some(soft); 4]; 2]);
+        .insert("vert_normals".into(), vec![vec![Some(soft); 4].into(); 2]);
     let (out, _) = run(&m, &[(1, 4)], EdgeCommand::SplitNormals);
     let rows = &out.attributes.corner_normals["vert_normals"];
     assert_eq!(rows[0][1], Some(m.normal(0)));

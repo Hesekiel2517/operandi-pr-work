@@ -618,7 +618,7 @@ fn reset_corner_maps(out: &mut Mesh) {
         *map = rows.iter().map(|&n| vec![None; n]).collect();
     }
     for map in at.corner_normals.values_mut() {
-        *map = rows.iter().map(|&n| vec![None; n]).collect();
+        *map = rows.iter().map(|&n| crate::NormalRow::absent(n)).collect();
     }
     for map in at.typed_maps.values_mut() {
         if !map.corners.is_empty() {

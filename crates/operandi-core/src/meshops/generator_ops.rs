@@ -1011,13 +1011,15 @@ fn set_point_normal(target: &mut Mesh, map: &str, v: u32, n: DVec3) {
         .map(|g| target.is_polyline(g))
         .collect();
     let ta = &mut target.attributes;
-    let rows = ta
-        .corner_normals
-        .entry(map.into())
-        .or_insert_with(|| shapes.iter().map(|&k| vec![None; k]).collect());
+    let rows = ta.corner_normals.entry(map.into()).or_insert_with(|| {
+        shapes
+            .iter()
+            .map(|&k| crate::NormalRow::absent(k))
+            .collect()
+    });
     for (g, c) in faces {
         if !polylines[g] {
-            rows[g][c] = Some(n);
+            rows[g][c] = n.into();
         }
     }
     if !ta.normal_map_order.iter().any(|m| m == map) {

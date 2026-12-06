@@ -257,7 +257,7 @@ fn require_facing(mesh: &Mesh, targets: &BTreeSet<u32>, boundary: &[DVec3]) -> R
     Ok(())
 }
 
-fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceMergeOrigin]) -> Vec<Vec<T>> {
+fn corner_rows<R: crate::CornerRow>(rows: &[R], origins: &[FaceMergeOrigin]) -> Vec<R> {
     origins
         .iter()
         .map(|o| match o {
@@ -269,10 +269,10 @@ fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceMergeOrigin]) -> Vec<Ve
         .collect()
 }
 
-fn per_corner_maps<T: Clone>(
-    maps: &BTreeMap<String, Vec<Vec<T>>>,
+fn per_corner_maps<R: crate::CornerRow>(
+    maps: &BTreeMap<String, Vec<R>>,
     origins: &[FaceMergeOrigin],
-) -> BTreeMap<String, Vec<Vec<T>>> {
+) -> BTreeMap<String, Vec<R>> {
     maps.iter()
         .map(|(name, rows)| (name.clone(), corner_rows(rows, origins)))
         .collect()

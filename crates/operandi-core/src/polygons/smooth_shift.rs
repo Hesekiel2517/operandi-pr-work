@@ -1127,7 +1127,7 @@ fn transfer_normal_maps(
             origins,
             faces,
             &BTreeMap::new(),
-            map,
+            &crate::normal_rows_to_options(map),
             false,
         );
         for (fi, f) in faces.iter().enumerate() {
@@ -1137,7 +1137,9 @@ fn transfer_normal_maps(
                 }
             }
         }
-        out.attributes.corner_normals.insert(name.clone(), maps);
+        out.attributes
+            .corner_normals
+            .insert(name.clone(), crate::normal_rows_from_options(maps));
     }
 }
 

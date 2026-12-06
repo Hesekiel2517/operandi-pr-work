@@ -189,8 +189,8 @@ impl Symmetry {
         for map in a.corner_normals.values_mut() {
             for corners in map.iter_mut() {
                 flip(corners);
-                for n in corners.iter_mut().flatten() {
-                    *n = self.mirror_vector(*n);
+                for n in corners.iter_mut() {
+                    *n = n.map(|n| self.mirror_vector(n));
                 }
             }
         }

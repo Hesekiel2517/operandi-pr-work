@@ -458,7 +458,7 @@ fn extend(
         map.extend(std::iter::repeat_n(vec![None; 4], added));
     }
     for map in at.corner_normals.values_mut() {
-        map.extend(std::iter::repeat_n(vec![None; 4], added));
+        map.extend(std::iter::repeat_n(crate::NormalRow::absent(4), added));
     }
     for map in at.typed_maps.values_mut() {
         if !map.corners.is_empty() {

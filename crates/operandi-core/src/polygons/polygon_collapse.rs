@@ -485,7 +485,7 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
 }
 
 /// Corner-indexed values of the output faces, in output order.
-fn pick<T: Clone>(values: &[Vec<T>], faces: &[u32], corners: &[Vec<usize>]) -> Vec<Vec<T>> {
+fn pick<R: crate::CornerRow>(values: &[R], faces: &[u32], corners: &[Vec<usize>]) -> Vec<R> {
     faces
         .iter()
         .zip(corners)

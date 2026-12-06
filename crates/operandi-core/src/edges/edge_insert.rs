@@ -204,7 +204,7 @@ fn leave_new_corners_unassigned(out: &mut Mesh, fi: usize, corners: &[OutCorner]
         let old = map[fi].clone();
         map[fi] = corners
             .iter()
-            .map(|&(i, w, _)| w.map_or(old[i], |_| None))
+            .map(|&(i, w, _)| w.map_or(old[i], |_| crate::CornerNormal::NONE))
             .collect();
     }
     for map in out.attributes.uv_records.values_mut() {
@@ -450,7 +450,12 @@ fn split_face(mesh: &mut Mesh, fi: usize, i: usize, j: usize) -> Result<()> {
         map[fi] = pick_rows(&row, &first);
         map.push(pick_rows(&row, &second));
     }
-    fn split_rows<T: Clone>(rows: &mut Vec<Vec<T>>, fi: usize, first: &[usize], second: &[usize]) {
+    fn split_rows<R: crate::CornerRow>(
+        rows: &mut Vec<R>,
+        fi: usize,
+        first: &[usize],
+        second: &[usize],
+    ) {
         let row = rows[fi].clone();
         rows[fi] = first.iter().map(|&c| row[c].clone()).collect();
         rows.push(second.iter().map(|&c| row[c].clone()).collect());

@@ -702,7 +702,7 @@ pub(crate) fn append_face(out: &mut Mesh, vertices: Vec<u32>, template: Option<u
         map.push(vec![None; corners]);
     }
     for map in a.corner_normals.values_mut() {
-        map.push(vec![None; corners]);
+        map.push(crate::NormalRow::absent(corners));
     }
     for map in a.typed_maps.values_mut() {
         if !map.corners.is_empty() {

@@ -73,7 +73,7 @@ fn attributed_chamfer_source() -> Mesh {
     source
         .attributes
         .corner_normals
-        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8]]);
+        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8].into()]);
     source.attributes.normal_map_order = vec!["Normals".into()];
     source.attributes.smoothing_labels = vec![Some("Source smoothing".into())];
     source.attributes.creases.push(MeshCrease {
@@ -145,7 +145,7 @@ fn bv_valid_planar_repair_survivors_history_context_and_native_roundtrip() {
         );
         assert!(
             a.corner_normals["Normals"][f].len() == n
-                && a.corner_normals["Normals"][f].iter().all(Option::is_some)
+                && a.corner_normals["Normals"][f].iter().all(|n| n.is_some())
         );
     }
     assert_eq!(
