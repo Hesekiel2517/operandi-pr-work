@@ -209,6 +209,7 @@ impl AvbdSolver {
             probes.push(Probe {
                 id: body.id,
                 com: m.x.to_array(),
+                origin: (m.x - m.q * body.com).to_array(),
                 rotation: m.q.to_array(),
                 linear: m.v.to_array(),
                 angular: m.w.to_array(),

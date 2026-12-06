@@ -146,8 +146,8 @@ pub struct ForceDesc {
     pub track: Option<ForceTrack>,
 }
 
-/// A goal: pulls one dynamic body towards a target pose like a damped
-/// spring, the same for light and heavy bodies. One pose per whole frame
+/// A goal: pulls one dynamic body (its origin, and its rotation) towards
+/// a target pose like a damped spring, the same for light and heavy bodies. One pose per whole frame
 /// from `first_frame`, held at either end.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GoalDesc {
@@ -169,8 +169,9 @@ pub struct GoalDesc {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Probe {
     pub id: BodyId,
-    /// World centre of mass and rotation.
+    /// World centre of mass, the body's origin and its rotation.
     pub com: Vec3,
+    pub origin: Vec3,
     pub rotation: [f32; 4],
     pub linear: Vec3,
     pub angular: Vec3,
@@ -428,7 +429,8 @@ fn goal_push(goal: &GoalDesc, frame: i32, t: f32, p: &Probe, h: f32) -> Push {
     };
     let (k, c) = (goal.stiffness.max(0.0), goal.damping.max(0.0));
     let gain = h / (1.0 + h * c + h * h * k);
-    let error = sub(target.position, p.com);
+    // The goal places the body's origin, as a pose places an item.
+    let error = sub(target.position, p.origin);
     let linear = scale_v(sub(scale_v(error, k), scale_v(p.linear, c)), gain);
     let (ka, ca) = (
         goal.angular_stiffness.max(0.0),

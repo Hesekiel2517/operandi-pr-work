@@ -195,6 +195,43 @@ pub struct PhysicsBody {
     /// The Dynamics Solver it belongs to; `None` is the scene's first one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solver: Option<u64>,
+    /// A goal (stage 3): the item whose animated pose pulls this dynamic
+    /// body like a damped spring. Native version 98.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<u64>,
+    /// How hard the goal pulls (1/s²) and how much it calms (1/s); the
+    /// same for light and heavy bodies.
+    #[serde(skip_serializing_if = "is_default_goal_stiffness")]
+    pub goal_stiffness: f64,
+    #[serde(skip_serializing_if = "is_default_goal_damping")]
+    pub goal_damping: f64,
+    /// Whether the goal turns the body too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub goal_turn: bool,
+}
+
+/// A goal's pull until it is set, 1/s² (about a 1.6 Hz spring).
+pub const DEFAULT_GOAL_STIFFNESS: f64 = 100.0;
+/// A goal's calming until it is set, 1/s (close to critical at 100).
+pub const DEFAULT_GOAL_DAMPING: f64 = 20.0;
+/// Goal stiffness and damping, 1/s² and 1/s.
+pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e6;
+
+fn is_default_goal_stiffness(v: &f64) -> bool {
+    *v == DEFAULT_GOAL_STIFFNESS
+}
+fn is_default_goal_damping(v: &f64) -> bool {
+    *v == DEFAULT_GOAL_DAMPING
+}
+
+impl PhysicsBody {
+    /// Whether it uses anything from native version 98.
+    pub fn has_goal_settings(&self) -> bool {
+        self.goal.is_some()
+            || self.goal_stiffness != DEFAULT_GOAL_STIFFNESS
+            || self.goal_damping != DEFAULT_GOAL_DAMPING
+            || self.goal_turn
+    }
 }
 
 impl Default for PhysicsBody {
@@ -215,6 +252,10 @@ impl Default for PhysicsBody {
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
             solver: None,
+            goal: None,
+            goal_stiffness: DEFAULT_GOAL_STIFFNESS,
+            goal_damping: DEFAULT_GOAL_DAMPING,
+            goal_turn: false,
         }
     }
 }
@@ -311,6 +352,10 @@ pub enum BodyEdit {
     Filter(u32),
     Size(f64),
     Solver(Option<u64>),
+    Goal(Option<u64>),
+    GoalStiffness(f64),
+    GoalDamping(f64),
+    GoalTurn(bool),
 }
 
 impl BodyEdit {
@@ -332,6 +377,10 @@ impl BodyEdit {
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
             BodyEdit::Solver(_) => "Solver",
+            BodyEdit::Goal(_) => "Goal",
+            BodyEdit::GoalStiffness(_) => "Goal Strength",
+            BodyEdit::GoalDamping(_) => "Goal Damping",
+            BodyEdit::GoalTurn(_) => "Goal Turns",
         }
     }
 
@@ -366,6 +415,8 @@ impl BodyEdit {
             BodyEdit::Size(v) => range("Collider Size", *v, &SIZE_RANGE),
             BodyEdit::Velocity(v) => speed("Start Velocity", *v),
             BodyEdit::Spin(v) => speed("Start Spin", *v),
+            BodyEdit::GoalStiffness(v) => range("Goal Strength", *v, &GOAL_RANGE),
+            BodyEdit::GoalDamping(v) => range("Goal Damping", *v, &GOAL_RANGE),
             _ => Ok(()),
         }
     }
@@ -387,6 +438,10 @@ impl BodyEdit {
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,
             BodyEdit::Solver(v) => body.solver = v,
+            BodyEdit::Goal(v) => body.goal = v,
+            BodyEdit::GoalStiffness(v) => body.goal_stiffness = v,
+            BodyEdit::GoalDamping(v) => body.goal_damping = v,
+            BodyEdit::GoalTurn(v) => body.goal_turn = v,
         }
     }
 }
@@ -478,6 +533,9 @@ pub enum PhysicsData {
     Solver(DynamicsSolver),
     /// The joint settings of a Dynamics Constraint locator.
     Constraint(crate::physics_constraints::PhysicsConstraint),
+    /// A Dynamics Force's settings (a `DynamicsForce` locator,
+    /// physics_forces.rs). Native version 98.
+    Force(crate::physics_forces::PhysicsForce),
 }
 
 impl Item {

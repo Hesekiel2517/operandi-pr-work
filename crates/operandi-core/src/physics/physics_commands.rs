@@ -46,6 +46,8 @@ pub enum PhysicsCommand {
     },
     /// Adds, edits or glues constraints (physics_constraint_commands.rs).
     Constraint(crate::physics_constraint_commands::ConstraintCommand),
+    /// Adds or edits forces (physics_force_commands.rs).
+    Force(crate::physics_force_commands::ForceCommand),
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -120,6 +122,7 @@ impl Editor {
             }
             PhysicsCommand::Bake { items } => self.physics_bake(&items),
             PhysicsCommand::Constraint(c) => self.physics_constraint(c),
+            PhysicsCommand::Force(c) => self.physics_force(c),
         }
     }
 
@@ -349,6 +352,20 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
             0 => None,
             id => Some(id),
         }),
+        "goal" => BodyEdit::Goal(
+            if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
+            {
+                None
+            } else {
+                match whole::<u64>(a)? {
+                    0 => None,
+                    id => Some(id),
+                }
+            },
+        ),
+        "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
+        "goalDamping" => BodyEdit::GoalDamping(number(a)?),
+        "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -424,7 +441,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.physics_clear_cache()?;
             Ok(None)
         }
-        "operandi.physics.query" => Ok(None),
+        "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        _ if name.starts_with("operandi.physics.force.") => {
+            crate::physics_force_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.constraint.")
             || name == "operandi.physics.glue" =>
         {
@@ -435,7 +455,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
 }
 
 /// `operandi.physics.query`: every solver and body, with the cache's state.
-pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
+pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
+    if name == "operandi.physics.events" {
+        return Some(crate::physics_force_commands::events_answer(e, a));
+    }
     if name != "operandi.physics.query" {
         return None;
     }
@@ -487,14 +510,20 @@ pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
                 "filter": b.filter,
                 "size": b.size,
                 "solver": e.scene.solver_of(item),
+                "goal": b.goal,
+                "goalStrength": b.goal_stiffness,
+                "goalDamping": b.goal_damping,
+                "goalTurn": b.goal_turn,
             }))
         })
         .collect();
     let constraints = crate::physics_constraint_commands::query(e);
+    let forces = crate::physics_force_commands::query(e);
     Some(Ok(json!({
         "solvers": solvers,
         "bodies": bodies,
         "constraints": constraints,
+        "forces": forces,
     })
     .to_string()))
 }

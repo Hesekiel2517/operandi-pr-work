@@ -98,6 +98,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             out.problems.push(format!("{}: {e}", item.name));
         }
     }
+    crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
     Ok(Some(out))
 }
@@ -203,7 +204,7 @@ fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverS
 }
 
 /// An item's world placement split into scale, turn and position.
-fn world_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
+pub(crate) fn world_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
     let world = scene.world_matrix(id)?;
     let (scale, rotation, position) = world.to_scale_rotation_translation();
     if !scale.is_finite() || scale.abs().min_element() < MIN_SCALE || scale.min_element() < 0.0 {
@@ -250,7 +251,7 @@ fn add_body(scene: &Scene, item: &Item, body: &PhysicsBody, out: &mut SolverSetu
     Ok(())
 }
 
-fn pose(position: DVec3, rotation: DQuat) -> op::Pose {
+pub(crate) fn pose(position: DVec3, rotation: DQuat) -> op::Pose {
     op::Pose {
         position: position.as_vec3().to_array(),
         rotation: rotation.as_quat().to_array(),

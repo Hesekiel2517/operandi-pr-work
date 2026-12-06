@@ -24,6 +24,7 @@ use glam::{DMat4, DVec3};
 use operandi_physics as op;
 
 use crate::physics_adapter::{self, BodyScales};
+use crate::physics_forces::{EventKind, PhysicsEvent};
 use crate::physics_items::{BodyRole, PhysicsPoses};
 use crate::{Editor, Result, Scene};
 
@@ -56,6 +57,9 @@ struct State {
     seen: Option<Fingerprint>,
     /// The cache file the runs were loaded from, if any.
     loaded_from: Option<PathBuf>,
+    /// The last events read from the caches: for (impulse floor,
+    /// revision), so the timeline doesn't scan every frame each redraw.
+    events: Option<(f64, u64, Vec<PhysicsEvent>)>,
 }
 
 /// What tells a document change: the undo history's counters and the
@@ -338,6 +342,68 @@ impl Editor {
                 }
             })
             .collect()
+    }
+
+    /// Every event in the simulated frames of every solver (impacts of at
+    /// least `min_impulse` N·s, broken constraints), by solver and frame.
+    pub fn physics_events(&self, min_impulse: f64) -> Vec<PhysicsEvent> {
+        let revision = self.physics.revision();
+        let mut state = self.physics.lock();
+        if let Some((min, rev, events)) = &state.events
+            && *min == min_impulse
+            && *rev == revision
+        {
+            return events.clone();
+        }
+        let mut out = Vec::new();
+        for (&solver, run) in &state.runs {
+            let s = &run.sim.setup().settings;
+            for frame in s.frame_start + 1..=s.frame_end {
+                let Some(now) = run.sim.frame(frame) else {
+                    continue;
+                };
+                let before = run.sim.frame(frame - 1);
+                for ev in op::events_between(before, now, min_impulse as f32) {
+                    let (kind, at) = match ev {
+                        op::SimEvent::Impact {
+                            bodies,
+                            point,
+                            impulse,
+                        } => (
+                            EventKind::Impact {
+                                bodies: bodies.map(|b| b.0),
+                                impulse: f64::from(impulse),
+                            },
+                            point.map(f64::from),
+                        ),
+                        op::SimEvent::Broke { constraint } => {
+                            let at = run
+                                .sim
+                                .setup()
+                                .constraints
+                                .iter()
+                                .find(|c| c.id == constraint)
+                                .map_or([0.0; 3], |c| c.frame.position.map(f64::from));
+                            (
+                                EventKind::Broke {
+                                    constraint: constraint.0,
+                                },
+                                at,
+                            )
+                        }
+                        _ => continue,
+                    };
+                    out.push(PhysicsEvent {
+                        solver,
+                        frame: i64::from(frame),
+                        kind,
+                        at,
+                    });
+                }
+            }
+        }
+        state.events = Some((min_impulse, revision, out.clone()));
+        out
     }
 
     /// What keeps bodies out of a solver (bad shapes, a setup the solver

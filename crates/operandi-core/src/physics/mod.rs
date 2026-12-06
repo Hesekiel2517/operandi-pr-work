@@ -11,6 +11,10 @@ pub mod physics_bake;
 pub mod physics_commands;
 pub mod physics_constraint_commands;
 pub mod physics_constraints;
+#[cfg(feature = "physics")]
+pub mod physics_force_adapter;
+pub mod physics_force_commands;
+pub mod physics_forces;
 pub mod physics_items;
 #[cfg(feature = "physics")]
 pub mod physics_runtime;

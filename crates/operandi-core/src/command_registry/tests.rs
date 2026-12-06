@@ -236,7 +236,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.* (11, physics handoff stages 0 and 1), and
     // operandi.channel.applyPreset (Properties presets).
     // operandi.physics.constraint.add / constraint.set / glue (stage 2).
-    assert_eq!(crate::command_exec::specs().count(), 491);
+    // operandi.physics.force.add / force.set / events (stage 3).
+    assert_eq!(crate::command_exec::specs().count(), 494);
 }
 
 #[test]

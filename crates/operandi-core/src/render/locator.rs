@@ -40,6 +40,11 @@ pub enum LocatorKind {
     /// and turn; its settings are in `PhysicsData::Constraint`.
     /// Drawn as an axis cross with lines to its bodies. Native version 97.
     DynamicsConstraint,
+    /// A Dynamics Force (physics_forces.rs): a force field that pushes
+    /// dynamic bodies; its frame is the item's place and turn, its axis
+    /// the item's Y axis. Drawn as an arrow or rings by kind, with its
+    /// falloff. Native version 98.
+    DynamicsForce,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).

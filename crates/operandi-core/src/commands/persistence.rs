@@ -19,7 +19,21 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = CONSTRAINT_VERSION;
+const CURRENT_VERSION: u32 = FORCE_VERSION;
+/// Version 98: Dynamics Force items (physics_forces.rs) and body goals.
+/// A v97 build would refuse the new data. Scenes without forces or goals
+/// keep their older number.
+const FORCE_VERSION: u32 = 98;
+fn has_v98_forces(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.is_physics_force()
+            || match i.common.physics.as_deref() {
+                Some(crate::physics_items::PhysicsData::Force(_)) => true,
+                Some(crate::physics_items::PhysicsData::Body(b)) => b.has_goal_settings(),
+                _ => false,
+            }
+    })
+}
 /// Version 97: Dynamics Constraint items (physics_constraints.rs). A v96
 /// build would refuse the unknown kind. Scenes without constraints keep
 /// their older number.
@@ -957,7 +971,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v97_constraints(scene) {
+    if has_v98_forces(scene) {
+        FORCE_VERSION
+    } else if has_v97_constraints(scene) {
         CONSTRAINT_VERSION
     } else if has_v96_physics(scene) {
         PHYSICS_VERSION
@@ -1806,6 +1822,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < FORCE_VERSION && has_v98_forces(&doc.scene) {
+        return Err("Dynamics Forces and goals require native version 98".into());
     }
     if doc.version < CONSTRAINT_VERSION && has_v97_constraints(&doc.scene) {
         return Err("Dynamics Constraints require native version 97".into());

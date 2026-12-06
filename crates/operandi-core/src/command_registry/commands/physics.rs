@@ -70,6 +70,32 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     ),
 ];
 
+const FORCE_ADD_ARGS: &[JsonArg] = &[
+    jopt(
+        "type",
+        "string",
+        "directional, wind, radial, newton, drag, vortex or turbulence; default directional.",
+    ),
+    jopt(
+        "position",
+        "array",
+        "Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.",
+    ),
+];
+const FORCE_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies or enable.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m.",
+    ),
+    jopt("item", "integer", "The force; default the selected ones."),
+];
+
 pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.physics.makeDynamic", Items, "Makes the selected meshes and locators dynamic bodies the solver moves; adds a Dynamics Solver when the scene has none.")
         .on_editor(
@@ -161,6 +187,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.glue"),
+    script("operandi.physics.force.add", Items, "Adds a Dynamics Force (directional, wind, radial, newton, drag, vortex or turbulence) and selects it.")
+        .on_editor(
+            "Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.",
+            FORCE_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.force.add type:wind"),
+    script("operandi.physics.force.set", Items, "Sets one setting of the selected Dynamics Forces.")
+        .on_editor(
+            "Set one setting of the selected (or given) Dynamics Forces. One undo step.",
+            FORCE_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.force.set attr:falloff value:sphere"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",
@@ -190,7 +234,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.bake"),
     script("operandi.physics.query", Items, "Reads every Dynamics Solver and physics body, with the cache's state, as JSON (UIC-163).")
         .on_editor(
-            "Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings and every Dynamics Constraint (with whether it has broken by the current frame) as JSON.",
+            "Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame) and every Dynamics Force as JSON.",
             &[],
             crate::physics_commands::run,
         )
@@ -198,4 +242,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.physics.query"),
+    script("operandi.physics.events", Items, "Reads what happened in the simulated frames: impacts and broken constraints, as JSON.")
+        .on_editor(
+            "Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.",
+            &[jopt("minImpulse", "number", "Leave out impacts softer than this, N·s; default 1.")],
+            crate::physics_commands::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.physics.events minImpulse:50"),
 ];

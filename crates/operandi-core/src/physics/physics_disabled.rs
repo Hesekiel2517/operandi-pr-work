@@ -68,6 +68,9 @@ impl Editor {
     pub fn physics_broken_constraints(&self) -> Vec<u64> {
         Vec::new()
     }
+    pub fn physics_events(&self, _min_impulse: f64) -> Vec<crate::physics_forces::PhysicsEvent> {
+        Vec::new()
+    }
     pub fn physics_problems(&self, _solver: u64) -> Vec<String> {
         vec![NO_PHYSICS.into()]
     }

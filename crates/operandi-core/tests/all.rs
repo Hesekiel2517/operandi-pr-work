@@ -782,6 +782,8 @@ mod performance_invariants;
 mod physics_constraints;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_forces.rs"]
+mod physics_forces;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

@@ -145,6 +145,7 @@ impl RapierSolver {
             probes.push(Probe {
                 id: slot.id,
                 com: array(body.center_of_mass()),
+                origin: array(body.position().translation),
                 rotation: [q.x, q.y, q.z, q.w],
                 linear: array(body.linvel()),
                 angular: array(body.angvel()),

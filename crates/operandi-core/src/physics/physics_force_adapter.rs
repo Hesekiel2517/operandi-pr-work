@@ -1,0 +1,245 @@
+//! Turns Dynamics Force items and body goals into the physics crate's
+//! forces and goals (physics stage 3, core side). Part of the adapter
+//! (`physics_adapter.rs`): read at the solver's start frame, with
+//! animated force and goal items sampled once per frame.
+use std::collections::BTreeMap;
+
+use glam::{DQuat, DVec3};
+use operandi_physics as op;
+
+use crate::physics_adapter::{SolverSetup, pose, world_parts};
+use crate::physics_forces::{FalloffCurve, FalloffKind, ForceType, PhysicsForce};
+use crate::physics_items::BodyRole;
+use crate::{Item, Result, Scene};
+
+/// Adds every enabled force that reaches a dynamic body of this solver,
+/// and the goals of its dynamic bodies. `start` is the scene at the start
+/// frame; `scene` the scene to animate tracks from.
+pub(crate) fn add_forces_and_goals(
+    start: &Scene,
+    scene: &Scene,
+    out: &mut SolverSetup,
+) -> Result<()> {
+    let dynamic: Vec<u64> = out
+        .setup
+        .bodies
+        .iter()
+        .filter(|b| b.kind == op::BodyKind::Dynamic)
+        .map(|b| b.id.0)
+        .collect();
+    if dynamic.is_empty() {
+        return Ok(());
+    }
+    let mut animated = Vec::new();
+    let mut goal_items = Vec::new();
+    for item in &start.items {
+        let Some(f) = item.physics_force() else {
+            continue;
+        };
+        if !f.enabled {
+            continue;
+        }
+        match force_desc(start, item, f, &dynamic) {
+            Ok(Some(desc)) => {
+                out.setup.forces.push(desc);
+                animated.push(item.id);
+            }
+            Ok(None) => {}
+            Err(e) => out.problems.push(format!("{}: {e}", item.name)),
+        }
+    }
+    for item in &start.items {
+        let Some(body) = item.physics_body() else {
+            continue;
+        };
+        let Some(goal) = body.goal else {
+            continue;
+        };
+        if body.role != BodyRole::Dynamic || !dynamic.contains(&item.id) {
+            continue;
+        }
+        if goal == item.id {
+            out.problems
+                .push(format!("{}: a body can't be its own goal", item.name));
+            continue;
+        }
+        let Ok((_, rotation, position)) = world_parts(start, goal) else {
+            out.problems
+                .push(format!("{}: its goal item is missing", item.name));
+            continue;
+        };
+        out.setup.goals.push(op::GoalDesc {
+            body: op::BodyId(item.id),
+            first_frame: out.setup.settings.frame_start,
+            poses: vec![pose(position, rotation)],
+            stiffness: body.goal_stiffness as f32,
+            damping: body.goal_damping as f32,
+            angular_stiffness: if body.goal_turn {
+                body.goal_stiffness as f32
+            } else {
+                0.0
+            },
+            angular_damping: if body.goal_turn {
+                body.goal_damping as f32
+            } else {
+                0.0
+            },
+        });
+        animated.push(goal);
+        goal_items.push((item.id, goal));
+    }
+    add_tracks(scene, out, &animated, &goal_items)
+}
+
+/// The crate's force for one item; `None` when it reaches none of this
+/// solver's dynamic bodies.
+fn force_desc(
+    scene: &Scene,
+    item: &Item,
+    f: &PhysicsForce,
+    dynamic: &[u64],
+) -> Result<Option<op::ForceDesc>> {
+    let bodies = if f.bodies.is_empty() {
+        None
+    } else {
+        let mine: Vec<op::BodyId> = f
+            .bodies
+            .iter()
+            .filter(|b| dynamic.contains(b))
+            .map(|&b| op::BodyId(b))
+            .collect();
+        if mine.is_empty() {
+            return Ok(None);
+        }
+        Some(mine)
+    };
+    let (scale, rotation, position) = frame_parts(scene, item.id)?;
+    Ok(Some(op::ForceDesc {
+        id: op::ForceId(item.id),
+        kind: kind(f),
+        frame: pose(position, rotation),
+        strength: f.strength as f32,
+        per_mass: f.per_mass,
+        falloff: falloff(f, scale),
+        bodies,
+        track: None,
+    }))
+}
+
+/// An item's world scale, turn and place; a force item may be flat.
+fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
+    let (scale, rotation, position) = scene.world_matrix(id)?.to_scale_rotation_translation();
+    if !position.is_finite() {
+        return Err("its place isn't finite".into());
+    }
+    let rotation = if rotation.is_finite() && rotation.length() > 0.5 {
+        rotation.normalize()
+    } else {
+        DQuat::IDENTITY
+    };
+    Ok((scale.abs(), rotation, position))
+}
+
+fn kind(f: &PhysicsForce) -> op::ForceKind {
+    match f.kind {
+        ForceType::Directional => op::ForceKind::Directional,
+        ForceType::Wind => op::ForceKind::Wind {
+            speed: f.speed as f32,
+        },
+        ForceType::Radial => op::ForceKind::Radial,
+        ForceType::Newton => op::ForceKind::Newton {
+            softening: f.softening as f32,
+        },
+        ForceType::Drag => op::ForceKind::Drag {
+            angular: f.spin_drag as f32,
+        },
+        ForceType::Vortex => op::ForceKind::Vortex {
+            inward: f.inward as f32,
+        },
+        ForceType::Turbulence => op::ForceKind::Turbulence {
+            frequency: f.frequency as f32,
+            octaves: f.octaves,
+            seed: u64::from(f.seed),
+            speed: f.speed as f32,
+        },
+    }
+}
+
+/// The falloff in world size: the item's scale stretches it.
+fn falloff(f: &PhysicsForce, scale: DVec3) -> Option<op::ForceFalloff> {
+    let size = DVec3::from_array(f.falloff_size) * scale;
+    let tiny = |v: f64| (v as f32).max(1.0e-6);
+    let region = match f.falloff {
+        FalloffKind::None => return None,
+        FalloffKind::Sphere => op::FalloffRegion::Sphere {
+            radius: tiny(size.x),
+        },
+        FalloffKind::Box => op::FalloffRegion::Box {
+            half_extents: [tiny(size.x), tiny(size.y), tiny(size.z)],
+        },
+        FalloffKind::Cylinder => op::FalloffRegion::Cylinder {
+            radius: tiny(size.x),
+            half_height: tiny(size.y),
+        },
+        FalloffKind::Linear => op::FalloffRegion::Linear {
+            length: tiny(size.y),
+        },
+    };
+    Some(op::ForceFalloff {
+        region,
+        curve: match f.curve {
+            FalloffCurve::Linear => op::FalloffCurve::Linear,
+            FalloffCurve::EaseIn => op::FalloffCurve::EaseIn,
+            FalloffCurve::EaseOut => op::FalloffCurve::EaseOut,
+            FalloffCurve::Smooth => op::FalloffCurve::Smooth,
+        },
+        invert: f.invert,
+    })
+}
+
+/// Samples animated force and goal items once per frame and gives the
+/// ones that move a track. Nothing to do when the scene has no animation.
+fn add_tracks(
+    scene: &Scene,
+    out: &mut SolverSetup,
+    items: &[u64],
+    goal_items: &[(u64, u64)],
+) -> Result<()> {
+    if items.is_empty() || scene.animation.channels.is_empty() {
+        return Ok(());
+    }
+    let settings = &out.setup.settings;
+    let rate = scene.time.rate;
+    let mut poses: BTreeMap<u64, Vec<op::Pose>> = BTreeMap::new();
+    for frame in settings.frame_start..=settings.frame_end {
+        let posed = crate::animation::evaluate_at(scene, rate.tick_of(frame.into()));
+        for &id in items {
+            let (_, rotation, position) = frame_parts(&posed, id)?;
+            poses.entry(id).or_default().push(pose(position, rotation));
+        }
+    }
+    let first = settings.frame_start;
+    for force in &mut out.setup.forces {
+        if let Some(track) = poses.get(&force.id.0).filter(|t| moves(t)) {
+            force.track = Some(op::ForceTrack {
+                first_frame: first,
+                frames: track.clone(),
+                strengths: Vec::new(),
+            });
+        }
+    }
+    for goal in &mut out.setup.goals {
+        let item = goal_items.iter().find(|(body, _)| *body == goal.body.0);
+        if let Some(track) = item
+            .and_then(|(_, item)| poses.get(item))
+            .filter(|t| moves(t))
+        {
+            goal.poses = track.clone();
+        }
+    }
+    Ok(())
+}
+
+fn moves(track: &[op::Pose]) -> bool {
+    track.windows(2).any(|w| w[0] != w[1])
+}
