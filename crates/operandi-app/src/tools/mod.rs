@@ -39,6 +39,8 @@ pub(crate) mod help_mode;
 #[cfg(test)]
 pub(crate) mod help_mode_tests;
 #[cfg(test)]
+pub(crate) mod huge_scene_shapes;
+#[cfg(test)]
 pub(crate) mod link_button_tests;
 pub(crate) mod link_mode;
 pub(crate) mod live_fields;
