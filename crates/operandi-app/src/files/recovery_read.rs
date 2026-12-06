@@ -9,7 +9,7 @@
 //! their size, and reads them off the frame once the answer is OK.
 
 use crate::*;
-use operandi_core::{Scene, persistence};
+use operandi_core::Scene;
 use std::path::PathBuf;
 
 /// The journals' bytes a launch reads before it asks. Up to this size a
@@ -20,12 +20,12 @@ pub(crate) const RECOVERY_READ_MOST: u64 = 64 << 20;
 /// A journal and the scene read from it, or why it couldn't be read.
 pub(crate) type Journal = (PathBuf, operandi_core::Result<Scene>);
 
-/// The files' sizes added up (a file that can't be asked counts nothing).
+/// The journals' sizes added up, their mesh files included (a file that
+/// can't be asked counts nothing).
 pub(crate) fn bytes(paths: &[PathBuf]) -> u64 {
     paths
         .iter()
-        .filter_map(|path| std::fs::metadata(path).ok())
-        .map(|file| file.len())
+        .map(|path| operandi_core::journal_parts::bytes(path))
         .sum()
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn read(paths: Vec<PathBuf>) -> Vec<Journal> {
     paths
         .into_iter()
         .map(|path| {
-            let scene = persistence::load(&path);
+            let scene = operandi_core::journal_parts::load(&path);
             (path, scene)
         })
         .collect()

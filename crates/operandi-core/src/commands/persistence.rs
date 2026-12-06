@@ -15,7 +15,7 @@ use std::{
 // 4 GB are common): scenes save at any size, and Open, crash recovery and
 // the MCP bridge read whatever fits in memory. 256 GiB only stops a file
 // with a damaged size from being read whole.
-const MAX_LOAD_BYTES: u64 = 256 << 30;
+pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
@@ -871,6 +871,21 @@ struct Document {
         skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty"
     )]
     material_graphs: crate::materialx::saved::SavedGraphs,
+    /// Set only in a recovery journal written in parts (journal_parts.rs):
+    /// the meshes kept in files of their own beside it. A scene or preset
+    /// file never has it, and builds from before it refuse a journal that
+    /// does as an unknown field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    journal_parts: Vec<JournalPart>,
+}
+/// A mesh a recovery journal keeps in a file of its own (journal_parts.rs).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPart {
+    /// The item whose mesh it is.
+    pub item: u64,
+    /// The file's name in the journal's parts folder.
+    pub file: String,
 }
 /// Edge selection sets and selection set groups arrived in version 13.
 fn has_v13_sets(mesh: &crate::Mesh) -> bool {
@@ -1107,6 +1122,8 @@ struct DocumentOut<'a> {
     scene: &'a Scene,
     #[serde(skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty")]
     material_graphs: crate::materialx::saved::SavedGraphs,
+    #[serde(skip_serializing_if = "<[JournalPart]>::is_empty")]
+    journal_parts: &'a [JournalPart],
 }
 
 /// How a scene file's JSON is laid out. Both read back the same.
@@ -1121,16 +1138,33 @@ enum Layout {
     Tight,
 }
 
-/// Checks `scene` and gives the document to write for it.
-fn document_out<'a>(
-    scene: &'a Scene,
-    preset: Option<&'a crate::preset::PresetHeader>,
-) -> Result<DocumentOut<'a>> {
+/// The checks a scene passes before it is written.
+pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
     scene.validate()?;
     scene.render.validate()?;
     for item in &scene.items {
         item.elements.validate_locked(&item.mesh)?;
     }
+    Ok(())
+}
+
+/// Checks `scene` and gives the document to write for it.
+fn document_out<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+) -> Result<DocumentOut<'a>> {
+    check_for_save(scene)?;
+    Ok(document_unchecked(scene, preset, &[]))
+}
+
+/// The document to write for `scene`, which the caller has checked
+/// (`check_for_save`), with the meshes `journal_parts` names left to
+/// their own files.
+fn document_unchecked<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+    journal_parts: &'a [JournalPart],
+) -> DocumentOut<'a> {
     // Presets carry no graphs: loading one merges its layers into another
     // scene, whose own graphs then come from them.
     let material_graphs = if preset.is_none() {
@@ -1138,13 +1172,14 @@ fn document_out<'a>(
     } else {
         Default::default()
     };
-    Ok(DocumentOut {
+    DocumentOut {
         format: "Operandi",
         version: native_version(scene, preset, !material_graphs.is_empty()),
         preset,
         scene,
         material_graphs,
-    })
+        journal_parts,
+    }
 }
 
 fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
@@ -1154,7 +1189,7 @@ fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) 
 /// Encodes `scene` into `out` as it goes, so the encoded file never sits
 /// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
 /// scene itself).
-fn write_document(scene: &Scene, layout: Layout, out: &mut impl Write) -> Result<()> {
+fn write_document(scene: &Scene, layout: Layout, out: &mut dyn Write) -> Result<()> {
     let doc = document_out(scene, None)?;
     match layout {
         Layout::Lines => serde_json::to_writer_pretty(out, &doc),
@@ -1189,13 +1224,12 @@ impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
     }
 }
 
-/// Streams `scene` into the file at `temp`; `Ok(false)` when `go_on`
-/// called it off part way (the caller removes the file).
-fn stream_scene(
+/// Runs `write` into the file at `temp` through a buffer; `Ok(false)`
+/// when `go_on` called it off part way (the caller removes the file).
+fn stream_into(
     temp: &Path,
-    scene: &Scene,
-    layout: Layout,
     go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
     let file = std::fs::OpenOptions::new()
         .write(true)
@@ -1208,15 +1242,69 @@ fn stream_scene(
         stopped: false,
     };
     let mut out = std::io::BufWriter::with_capacity(SAVE_PIECE, guarded);
-    let written = write_document(scene, layout, &mut out)
-        .and_then(|()| out.flush().map_err(|e| e.to_string()));
+    let written = write(&mut out).and_then(|()| out.flush().map_err(|e| e.to_string()));
     match (written, out.get_ref().stopped) {
         (_, true) => Ok(false),
         (written, false) => written.map(|()| true),
     }
 }
+
+/// Writes a file at `path` atomically (the one safe file writer) from
+/// what `write` puts out, a piece at a time; `Ok(false)`, with nothing
+/// left behind, when `go_on` (asked before every piece) called it off.
+pub(super) fn stream_atomic(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    if !go_on() {
+        return Ok(false);
+    }
+    let written =
+        operandi_files::write_atomic_with(path, |temp| match stream_into(temp, &go_on, write)? {
+            true => Ok(()),
+            false => Err(CALLED_OFF.into()),
+        });
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) if e == CALLED_OFF => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes the small file of a recovery journal kept in parts: `scene`
+/// (checked by the caller, its big meshes emptied) and the list of the
+/// files that hold those meshes.
+pub(super) fn write_journal_document(
+    scene: &Scene,
+    journal_parts: &[JournalPart],
+    out: &mut dyn Write,
+) -> Result<()> {
+    serde_json::to_writer(out, &document_unchecked(scene, None, journal_parts))
+        .map_err(|e| e.to_string())
+}
+
+/// Reads the mesh a journal part names (journal_parts.rs).
+pub(super) type PartReader<'a> = &'a dyn Fn(&JournalPart) -> Result<crate::MeshSlot>;
+
+/// Puts the meshes a journal kept in files of their own back into the
+/// parsed document, before anything looks at it.
+fn take_journal_parts(doc: &mut Document, read: Option<PartReader>) -> Result<()> {
+    if doc.journal_parts.is_empty() {
+        return Ok(());
+    }
+    let read = read.ok_or("This is a recovery journal, not a scene file")?;
+    for part in std::mem::take(&mut doc.journal_parts) {
+        let mesh = read(&part)?;
+        let item = (doc.scene.items.iter_mut())
+            .find(|i| i.id == part.item)
+            .ok_or("Invalid recovery journal: a mesh file belongs to no item")?;
+        item.mesh = mesh;
+    }
+    Ok(())
+}
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
-    match decode_document(bytes, false)? {
+    match decode_document(bytes, false, None)? {
         (scene, None) => Ok(scene),
         (_, Some(_)) => {
             Err("This is an Operandi preset, not a scene; load it with File > Load Preset…".into())
@@ -1227,14 +1315,17 @@ pub fn decode(bytes: &[u8]) -> Result<Scene> {
 fn decode_document(
     bytes: &[u8],
     keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
 ) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     if bytes.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
-    let doc: Document = serde_json::from_slice(bytes).map_err(|e| format!("Invalid scene: {e}"))?;
+    let mut doc: Document =
+        serde_json::from_slice(bytes).map_err(|e| format!("Invalid scene: {e}"))?;
     if doc.format != "Operandi" || !(1..=CURRENT_VERSION).contains(&doc.version) {
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
+    take_journal_parts(&mut doc, journal_parts)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -1608,6 +1699,18 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     Ok(())
 }
+/// Reads a recovery journal's small file at `path`, taking each mesh it
+/// keeps in a file of its own from `read` (journal_parts.rs). A journal
+/// written whole, as older builds wrote them, reads the same.
+pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Scene> {
+    let (mut scene, preset) = decode_document(&read_limited(path)?, false, Some(read))?;
+    if preset.is_some() {
+        return Err("This is an Operandi preset, not a recovery journal".into());
+    }
+    crate::project_paths::resolve(&mut scene, path);
+    scene.pack_static();
+    Ok(scene)
+}
 /// Read a scene file. `project:` references are resolved against the
 /// project the file is in (`project_paths::resolve`), so in memory every
 /// path is absolute again.
@@ -1622,7 +1725,7 @@ pub fn load(path: &Path) -> Result<Scene> {
 /// in their order and with their points, for Mesh Cleanup to fix
 /// (`mesh_cleanup::keep_broken_polygons`). Never used by File > Open.
 pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
-    let (mut scene, preset) = decode_document(&read_limited(path)?, true)?;
+    let (mut scene, preset) = decode_document(&read_limited(path)?, true, None)?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a scene".into());
     }
@@ -1697,7 +1800,7 @@ fn destination_header(reader: impl Read) -> Result<(Option<String>, Option<u64>)
 /// presets (PB-31 opens them as their own scene instead).
 pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
     let bytes = read_limited(path)?;
-    match decode_document(&bytes, false)? {
+    match decode_document(&bytes, false, None)? {
         (mut scene, Some(header)) => {
             // A picture named relative to the preset (a content pack that
             // keeps its maps next to its presets, convert.rs) is found from
@@ -1866,20 +1969,7 @@ fn save_streamed(
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
     let scene = relative.as_ref().unwrap_or(scene);
-    if !go_on() {
-        return Ok(false);
-    }
-    let written = operandi_files::write_atomic_with(path, |temp| {
-        match stream_scene(temp, scene, layout, &go_on)? {
-            true => Ok(()),
-            false => Err(CALLED_OFF.into()),
-        }
-    });
-    match written {
-        Ok(()) => Ok(true),
-        Err(e) if e == CALLED_OFF => Ok(false),
-        Err(e) => Err(e),
-    }
+    stream_atomic(path, go_on, |out| write_document(scene, layout, out))
 }
 /// Tests: the next save on this thread fails before writing anything
 /// (`operandi_files::refuse_next_write_on_this_thread`).

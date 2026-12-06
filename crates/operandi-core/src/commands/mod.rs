@@ -13,6 +13,7 @@ pub(crate) mod document_state;
 pub(crate) mod history_completion;
 pub(crate) mod history_policy;
 pub(crate) mod history_settings;
+pub mod journal_parts;
 pub mod persistence;
 pub(crate) mod session_ownership;
 pub(crate) mod undo_history;

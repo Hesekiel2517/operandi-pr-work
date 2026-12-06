@@ -1298,14 +1298,15 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|j| same_document(j, &self.editor.scene))
             {
-                let result = persistence::save(&self.journal_path(), &self.editor.scene);
+                let path = self.journal_path();
+                let result = journal_parts::save(&path, &self.editor.scene, || true).map(|_| ());
                 if result.is_ok() {
                     self.journaled = Some(self.editor.scene.clone());
                 }
                 self.journal_result(result);
             }
         } else {
-            let _ = std::fs::remove_file(self.journal_path());
+            journal_parts::remove(&self.journal_path());
             self.journaled = None;
         }
     }
@@ -2067,13 +2068,13 @@ impl Operandi {
         let mut paths = std::mem::take(&mut self.recovery_paths);
         let kept = !self.journal_blocked
             && !paths.is_empty()
-            && (paths[0] == first || std::fs::rename(&paths[0], &first).is_ok());
+            && (paths[0] == first || journal_parts::rename(&paths[0], &first).is_ok());
         if kept {
             paths.remove(0);
         }
         for path in paths {
             if path != first {
-                let _ = std::fs::remove_file(path);
+                journal_parts::remove(&path);
             }
         }
         self.journaled = kept.then(|| scene.clone());
@@ -2111,7 +2112,7 @@ impl Operandi {
             .into_iter()
             .chain(unread)
         {
-            let _ = std::fs::remove_file(path);
+            journal_parts::remove(&path);
         }
     }
     /// Recover Scene, Cancel: keeps every journal for the next launch. No
@@ -4412,6 +4413,6 @@ fn write_journal(
     scene: Scene,
     gate: &files::journal_gate::JournalGate,
 ) -> operandi_core::Result<Option<Scene>> {
-    let written = persistence::save_unless_called_off(path, &scene, || gate.start_writing())?;
-    Ok(written.then_some(scene))
+    let written = journal_parts::save(path, &scene, || gate.start_writing())?;
+    Ok(written.map(|_| scene))
 }

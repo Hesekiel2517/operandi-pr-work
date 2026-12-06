@@ -431,7 +431,7 @@ impl Operandi {
         let path = (!self.journal_blocked).then(|| self.journal_path());
         let remove = move || {
             if let Some(path) = &path {
-                let _ = std::fs::remove_file(path);
+                operandi_core::journal_parts::remove(path);
             }
         };
         match self.journal_job.take() {
@@ -533,7 +533,7 @@ impl Operandi {
         // user chose to keep (Recover Scene, Cancel; Astra P7-001).
         if !self.journal_blocked {
             for tab in &self.scenes.tabs {
-                let _ = std::fs::remove_file(slot_path(
+                operandi_core::journal_parts::remove(&slot_path(
                     &self.environment,
                     self.scenes.owner.copy(),
                     tab.slot,
