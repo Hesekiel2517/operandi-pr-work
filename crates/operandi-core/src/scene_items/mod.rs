@@ -35,6 +35,7 @@ pub mod scene_time;
 pub mod splat_bake_sequence;
 pub(crate) mod splat_channels;
 pub mod splat_item;
+pub mod stamped_items;
 pub mod static_mesh;
 pub mod statistics;
 pub mod statistics_edit;

@@ -130,7 +130,7 @@ fn file_import_keeps_it_once() {
     // File > Import adds a file's items as an assembly preset.
     let (e, imported, _) = editor();
     let file = Scene {
-        items: e.scene.branch(imported).unwrap(),
+        items: e.scene.branch(imported).unwrap().into(),
         ..Default::default()
     };
     let preset = || {
