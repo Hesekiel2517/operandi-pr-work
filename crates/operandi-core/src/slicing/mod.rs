@@ -8,5 +8,6 @@ pub mod boolean;
 pub mod dicer;
 pub mod drill;
 pub mod path_slice;
+pub(crate) mod polygon_slice_apply;
 pub mod slice;
 pub(crate) mod support_edges;

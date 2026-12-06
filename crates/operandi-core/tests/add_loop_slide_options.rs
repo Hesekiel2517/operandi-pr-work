@@ -269,8 +269,9 @@ fn stop_negative_slide_clamps_to_the_rail() {
         stop_negative: true,
         ..Default::default()
     };
+    // ESS-01: a negative slide still slides, to the other side.
     let (m, _) = edge_slide_extra(&g3(), &COLUMN, -0.5, false, None, &extras).unwrap();
-    assert!(m == g3(), "a negative slide does nothing");
+    assert!(column_x(&m).iter().all(|&x| (x - 1.5).abs() < 1e-9));
     // 1.5 stops at the neighbour and merges there (ES-04 counts).
     let (m, _) = edge_slide_extra(&g3(), &COLUMN, 1.5, false, None, &extras).unwrap();
     assert_eq!((m.vertices.len(), m.faces.len()), (12, 6));
@@ -371,10 +372,11 @@ fn slide_tool_uses_the_extras_from_parameters() {
     e.scene.selection.edges = COLUMN.to_vec();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
-    p.shift = -0.5;
+    // Stop on: 1.5 stops at the neighbour and merges there (ESS-02).
+    p.shift = 1.5;
     p.slide_extras.stop_negative = true;
     e.dispatch(Command::Preview(p)).unwrap();
-    assert_eq!(column_x(&e.scene.active().unwrap().mesh), vec![1.; 4]);
+    assert_eq!(e.scene.active().unwrap().mesh.vertices.len(), 12);
 }
 
 /// The 5×1 strip of the FOM vertex-slide cases: points 0..5 along y = 0,

@@ -104,6 +104,13 @@ pub(crate) enum Choose {
         filter: &'static str,
         extension: &'static str,
     },
+    /// A key map file (input_map_files.rs, G9): where to export one,
+    /// `name` suggested, or with no name one to import (Operandi's `.json`
+    /// or the reference app's `.cfg` / `.xml`).
+    KeyMapFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// A folder (new ones can be made in the panel), starting in `folder`.
     Folder {
         folder: PathBuf,
@@ -213,6 +220,8 @@ pub(crate) enum Purpose {
     ExportPie,
     /// Import Pie: read the chosen pie file.
     ImportPie,
+    /// Export Key Map (true) or Import Key Map (input_map_files.rs, G9).
+    KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
 }
@@ -300,9 +309,16 @@ fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
 
 /// Show the native panel for `request` without blocking.
 pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
+    let future = scene_panel(request);
+    Pending { purpose, future }
+}
+
+/// The panel for scenes, models and the files items read; anything else
+/// goes on to `asset_panel`.
+fn scene_panel(request: Choose) -> Answer {
     use rfd::AsyncFileDialog as D;
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
-    let future: Answer = match request {
+    match request {
         Choose::Open { folder } => save_or_pick(
             D::new()
                 .set_title("Open Scene")
@@ -425,6 +441,16 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
                 None,
             )
         }
+        other => asset_panel(other),
+    }
+}
+
+/// The panel for rigs, scripts, kits, node graphs, colour schemes,
+/// renders and presets to save; anything else goes on to `material_panel`.
+fn asset_panel(request: Choose) -> Answer {
+    use rfd::AsyncFileDialog as D;
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    match request {
         Choose::RigFile {
             folder,
             title,
@@ -436,6 +462,17 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
                 .set_title(title)
                 .set_directory(folder)
                 .add_filter(filter, &[extension]);
+            save_or_pick(d, name)
+        }
+        Choose::KeyMapFile { folder, name } => {
+            let d = D::new().set_directory(folder);
+            let d = if name.is_some() {
+                d.set_title("Export Key Map")
+                    .add_filter("Key maps", &["json"])
+            } else {
+                d.set_title("Import Key Map")
+                    .add_filter("Key maps", &["json", "cfg", "xml", "CFG", "XML"])
+            };
             save_or_pick(d, name)
         }
         Choose::Script { folder } => save_or_pick(
@@ -539,6 +576,16 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
                 .save_file();
             Box::pin(async move { path(f.await) })
         }
+        other => material_panel(other),
+    }
+}
+
+/// The panel for presets to load, materials, baked and painted images,
+/// UV layouts and folders.
+fn material_panel(request: Choose) -> Answer {
+    use rfd::AsyncFileDialog as D;
+    let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
+    match request {
         Choose::LoadPreset { folder } => {
             let ext = operandi_core::preset::PRESET_EXTENSION;
             let env = operandi_core::preset::ENVIRONMENT_PRESET_EXTENSION;
@@ -628,8 +675,10 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
                 .pick_folder();
             Box::pin(async move { path(f.await) })
         }
-    };
-    Pending { purpose, future }
+        // scene_panel and asset_panel answered the rest: never reached,
+        // but a cancelled panel is a safe answer.
+        _ => Box::pin(async { None }),
+    }
 }
 
 /// Split a suggested path into the folder to start in and the file name.
@@ -827,6 +876,7 @@ impl crate::Operandi {
             Purpose::InstallKit => self.ask_install_kit(&path),
             Purpose::ExportPie => self.export_pie_chosen(path),
             Purpose::ImportPie => self.import_pie_chosen(path),
+            Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
             Purpose::ExportMaterialX(node) => self.export_materialx_to(path, node),

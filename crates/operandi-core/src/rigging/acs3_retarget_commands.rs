@@ -212,6 +212,11 @@ fn bake(e: &mut Editor, a: &Args) -> Result<()> {
     if last - first > MAX_BAKE_FRAMES {
         return Err("The range is too long to bake".into());
     }
+    let how = match text(a, "solve").unwrap_or("fullBody") {
+        "fullBody" => rt::Solve::FullBody,
+        "rotations" => rt::Solve::Rotations,
+        other => return Err(format!("solve is fullBody or rotations, not {other}")),
+    };
     e.anim_step("Bake Retargeting", |e| {
         for limb in ["arm.L", "arm.R", "leg.L", "leg.R"] {
             if let Some(limb) = crate::acs3_ikfk::parse_limb(limb)
@@ -220,7 +225,7 @@ fn bake(e: &mut Editor, a: &Args) -> Result<()> {
                 crate::acs3_ikfk::set_amount(&mut e.scene, &rig, limb, 0.)?;
             }
         }
-        let baked = rt::solve(&e.scene, &rig, &r, first, last)?;
+        let baked = rt::solve(&e.scene, &rig, &r, (first, last), how)?;
         rt::write_keys(&mut e.scene, &baked)?;
         Ok(true)
     })

@@ -41,5 +41,3 @@ folder. Model layout.
 14. **Vertex Maps** on a sphere: the Vertex Map list shows Height,
     Normal Color, Inflate and Top View; Normal Color shows in Vertex Map
     shading.
-15. Preferences ▸ Python scripting (preview) off: the op turns red with
-    the switch's message; on again: it runs.

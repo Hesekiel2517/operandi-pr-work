@@ -333,7 +333,6 @@ impl Operandi {
                 "shape" => format!("{:?}", o.shape).to_ascii_lowercase(),
                 "depth" => format!("{} %", p.chamfer.depth),
                 "parallel" => (o.parallel as u8).to_string(),
-                "loopslide" => (o.loop_slide as u8).to_string(),
                 "miteringstyle" | "cornerpattern" => match o.corner {
                     operandi_core::CornerPattern::NoMitering => "neutral".into(),
                     operandi_core::CornerPattern::Balanced => "default".into(),
@@ -409,7 +408,9 @@ impl Operandi {
                 // Script units: 0–1, or a value with % (map percent).
                 "depth" => p.chamfer.depth = operandi_core::command_names::script_percent(value)?,
                 "parallel" if !bevel => o.parallel = flag()?,
-                "loopslide" if bevel => o.loop_slide = flag()?,
+                // Loop Slide was removed (Jason, 2026-12-03): old scripts
+                // that set it still run, and the bevel keeps its width.
+                "loopslide" if bevel => _ = flag()?,
                 // Mitering Style (Corner Pattern until 2026-11-25; the old
                 // attribute and value names still work).
                 "miteringstyle" | "cornerpattern" if bevel => {

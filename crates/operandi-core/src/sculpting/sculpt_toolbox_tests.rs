@@ -140,8 +140,9 @@ fn toolbox_order_names_and_starting_values() {
 }
 
 #[test]
-fn fold_dents_the_centre_and_raises_a_rim() {
-    // Acceptance 3 (on a grid): dent ringed by a raised rim; Ctrl flips it.
+fn fold_digs_a_pit_with_a_low_second_ring() {
+    // SF-20: deepest at the centre, with a low second ring around half
+    // the radius, all pressing in; Ctrl flips it.
     for (ctrl, sign) in [(false, 1.), (true, -1.)] {
         let (mut scene, id) = scene_with(grid(N));
         let s = StrokeSetup {
@@ -150,11 +151,29 @@ fn fold_dents_the_centre_and_raises_a_rim() {
         };
         let p = stroke(&mut scene, id, s, &[dab(0., 0., 0.)]);
         let centre = p[at(20, 20)].z;
-        let rim = p[at(20, 26)].z; // 0.15 m out: past the crossover
+        let near = p[at(20, 21)].z; // 0.025 m out: 0.125 R
+        let ring = p[at(20, 24)].z; // 0.1 m: 0.5 R, the low second ring
         assert!(centre * sign < -1e-4, "ctrl {ctrl}: centre {centre}");
-        assert!(rim * sign > 1e-5, "ctrl {ctrl}: rim {rim}");
+        assert!(
+            centre * sign < near * sign && near * sign < 0.,
+            "{centre} {near}"
+        );
+        assert!(
+            ring * sign < -0.2 * centre.abs(),
+            "ctrl {ctrl}: ring {ring}"
+        );
+        assert!(p.iter().all(|q| q.z * sign <= 1e-12));
         assert_eq!(p[at(0, 0)].z, 0.);
     }
+}
+
+#[test]
+fn a_fold_line_digs_down() {
+    // SF-20: a stroke of Fold dabs comes out sunken, not raised.
+    let (mut scene, id) = scene_with(grid(N));
+    let p = stroke(&mut scene, id, setup(SculptBrush::Fold), &sweep());
+    assert!(p[at(20, 20)].z < -1e-3, "{}", p[at(20, 20)].z);
+    assert!(p.iter().all(|q| q.z <= 1e-12));
 }
 
 #[test]
@@ -204,8 +223,12 @@ fn carve_caps_depth_per_stroke_and_a_second_stroke_goes_deeper() {
     let repeated = stroke(&mut b, id_b, setup(SculptBrush::Carve), &back_and_forth);
     let (z1, z3) = (once[at(20, 20)].z, repeated[at(20, 20)].z);
     assert!(z1 < -1e-3, "carve digs: {z1}");
-    // The cap is the full offset (50 % of the radius) × weight.
-    assert!(z3 >= -0.1 - 1e-9 && z3 < z1 + 1e-9, "{z1} {z3}");
+    // Attenuated's soft limit (SF-11): deeper with going over, never past
+    // 0.92 × the radius.
+    assert!(
+        z3 >= -crate::sculpt::ATTENUATED_LIMIT * 0.2 && z3 < z1 + 1e-9,
+        "{z1} {z3}"
+    );
     let again = stroke(&mut b, id_b, setup(SculptBrush::Carve), &back_and_forth);
     assert!(again[at(20, 20)].z < z3 - 1e-4);
     // Ctrl raises a ridge.

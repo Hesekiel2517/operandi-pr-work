@@ -460,10 +460,10 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &d));
         assert!(cache.deforming(7));
         // However many frames the job takes (a loaded machine), its
-        // result is kept for the next ask.
-        for _ in 0..20 {
-            cache.poll();
-        }
+        // result is kept for the next ask. (Polled only until it is done:
+        // 20 more polls here, with nobody asking, let a job that finished
+        // early go unused for more than two frames, which drops it, so
+        // the test failed whenever the machine was quick, 2026-12-04.)
         while cache.deforming(7) {
             cache.poll();
             std::thread::sleep(std::time::Duration::from_millis(5));

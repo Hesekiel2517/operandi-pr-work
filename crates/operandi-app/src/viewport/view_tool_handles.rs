@@ -3,6 +3,10 @@
 //! section of `view_ui` (untangle batch 7).
 use super::*;
 
+/// How pale Transform's centre disc is with Translate off (TX-Q6): faint
+/// next to the full-white square, so it reads as "no move part".
+const PALE_CENTER_ALPHA: f32 = 0.45;
+
 impl Operandi {
     /// Every handle of the live tool: its hover target, tooltip and shape.
     pub(super) fn draw_tool_handles(
@@ -78,19 +82,35 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| scale_look_handle(l.tool, axis));
-            let color = self.handle_color(axis, hovered || dragging, uniform || scale_look);
+            // #586 (VS-EDGE-11/13): Vertex Slide's edge arrows are blue
+            // arrows, highlighted under the pointer like the others.
+            let edge_arrow = super::vertex_slide_drag::is_vertex_slide_edge_handle(axis);
+            // VS-EDGE-12: its normal arrow is green.
+            let normal_arrow = axis == super::vertex_slide_drag::VERTEX_SLIDE_NORMAL_HANDLE
+                && self
+                    .editor
+                    .session
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.tool == Tool::VertexSlide);
+            let color = if normal_arrow && !(hovered || dragging) {
+                palette::handles()[1]
+            } else {
+                self.handle_color(
+                    axis,
+                    hovered || dragging,
+                    uniform || scale_look || edge_arrow,
+                )
+            };
             let color = color.gamma_multiply(fade);
             if self.editor.session.live.as_ref().is_some_and(|l| {
                 let kind = l.tool.card().handles.kind;
                 kind == HandleKind::Rings
                     || (kind == HandleKind::Combined && (3..6).contains(&axis))
             }) {
-                // #156: a closed ring, no arrowhead.
-                let ring = self.rotation_ring(axis % 3, r);
-                painter.add(Shape::line(
-                    ring,
-                    Stroke::new(self.handle_preferences.line_width, color),
-                ));
+                // #156: a closed ring, no arrowhead; #392: drawn with
+                // depth, and its angle marker while dragged.
+                self.draw_rotation_ring(painter, axis % 3, r, color);
             } else {
                 if uniform {
                     // PH-31: a larger circle for uniform scale; only its
@@ -101,7 +121,7 @@ impl Operandi {
                         palette::handles()[2]
                     };
                     self.draw_scale_center(painter, end, rim, fade);
-                } else if axis >= 3
+                } else if (axis >= 3 && !edge_arrow && !normal_arrow)
                     || scale_look
                     || self.editor.session.live.as_ref().is_some_and(|l| {
                         l.tool == Tool::Scale
@@ -191,6 +211,21 @@ impl Operandi {
 
     /// The free handle: a small square where the axes meet.
     fn draw_free_handle(&self, painter: &Painter, end: Pos2, active: bool, fade: f32) {
+        // TX-Q6 (research 9791660): with Translate off, Transform's centre
+        // mark is a pale filled disc; a drag there still moves (Haul).
+        if self
+            .transform_parts_shown()
+            .is_some_and(|parts| !parts.translate)
+        {
+            let fill = if active {
+                palette::handle_active()
+            } else {
+                Color32::WHITE.gamma_multiply(PALE_CENTER_ALPHA)
+            };
+            let radius = self.handle_preferences.plane_point_size() * self.handle_zoom.get() / 2.;
+            painter.circle_filled(end, radius, fill.gamma_multiply(fade));
+            return;
+        }
         // The free handle: a small square where the axes meet.
         let square = Rect::from_center_size(
             end,

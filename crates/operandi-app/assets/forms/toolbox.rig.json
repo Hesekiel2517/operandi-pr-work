@@ -457,6 +457,9 @@
       "id": "rig-auto-rig-spaces"
     },
     {
+      "widget": "acs.spaceField"
+    },
+    {
       "command": "operandi.acs.bind",
       "label": "Bind to Rig",
       "icon": "skin-mesh",
@@ -489,7 +492,14 @@
             "command": "operandi.acs.bindFromMap",
             "label": "Bind from Maps",
             "icon": "add-joints-to-bind",
-            "tooltip": "Bind the selected meshes with the weight maps they already have: each joint takes the map named like it (ACS-42) · operandi.acs.bindFromMap"
+            "tooltip": "Bind the selected meshes with the weight maps they already have: each joint takes the map named like it (ACS-42) · Shift+click: Bind Map… (pick each joint's map) · operandi.acs.bindFromMap",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.bindMapDialog",
+                "label": "Bind Map…",
+                "tooltip": "Pick which of the selected mesh's weight maps each joint binds to, then bind (ACS3) · operandi.acs.bindMapDialog"
+              }
+            }
           },
           {
             "command": "operandi.acs.bindCopy",
@@ -508,12 +518,17 @@
             "command": "operandi.acs.mirrorWeights from:right",
             "label": "Mirror Weights Right to Left",
             "icon": "mirror-weights",
-            "tooltip": "Rebuild the left side's weights as the mirror of the right, across the rig's centre (ACS-43) · Shift+click: left to right · operandi.acs.mirrorWeights",
+            "tooltip": "Rebuild the left side's weights as the mirror of the right, across the rig's centre (ACS-43) · Shift+click: left to right · Alt+click: match points by topology · operandi.acs.mirrorWeights",
             "variants": {
               "shift": {
                 "line": "operandi.acs.mirrorWeights from:left",
                 "label": "Mirror Weights Left to Right",
                 "tooltip": "Rebuild the right side's weights as the mirror of the left, across the rig's centre (ACS-43) · operandi.acs.mirrorWeights from:left"
+              },
+              "alt": {
+                "line": "operandi.acs.mirrorWeights from:right symmetry:topology",
+                "label": "Mirror Weights by Topology",
+                "tooltip": "Rebuild the left side's weights as the mirror of the right, pairing points through the mesh's connectivity, for a posed or uneven mesh (ACS3 topology symmetry) · operandi.acs.mirrorWeights symmetry:topology"
               }
             }
           },
@@ -551,6 +566,12 @@
             }
           },
           {
+            "command": "operandi.acs.mergeRigid",
+            "label": "Merge Rigid Meshes",
+            "icon": "skin-mesh",
+            "tooltip": "Merge the selected rigid meshes (all of the rig's when none is selected) into the bound mesh, each weighted fully to its joint; the rigid meshes are deleted (ACS3) · operandi.acs.mergeRigid"
+          },
+          {
             "command": "operandi.acs.proxyAutoSetup",
             "label": "Bind Proxies",
             "icon": "split-weights",
@@ -584,6 +605,9 @@
         ]
       },
       "id": "rig-auto-rig-attach"
+    },
+    {
+      "widget": "acs.resolutionField"
     },
     {
       "form": {
@@ -682,7 +706,14 @@
     {
       "command": "operandi.acs.retargetBake",
       "label": "Bake Retargeting",
-      "tooltip": "Key every linked controller on every frame of the current range so the rig follows the source; arms and legs switch to FK · operandi.acs.retargetBake"
+      "tooltip": "Key every linked controller on every frame of the current range so the rig follows the source, the hands and feet reaching where the source's go; arms and legs switch to FK · Shift+click: turns only · operandi.acs.retargetBake",
+      "variants": {
+        "shift": {
+          "line": "operandi.acs.retargetBake solve:rotations",
+          "label": "Bake Retargeting (Turns Only)",
+          "tooltip": "Bake with each controller taking only its source joint's turn; the hands and feet aren't moved to reach the source's · operandi.acs.retargetBake"
+        }
+      }
     },
     {
       "command": "operandi.acs.retargetReduceKeys",

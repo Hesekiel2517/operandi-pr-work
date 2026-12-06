@@ -50,11 +50,15 @@ impl Operandi {
         }
         let placed = p.duplicate.placed;
         if !path {
-            // DS-31: Apply places the items without a click in the view.
+            // TPN-09 (was DS-31): Apply places the items once without a
+            // click in the view and the tool stays ready.
             f.buttons(vec![
-                tf::Button::change("Apply", |p: &mut Parameters| p.duplicate.placed = true)
-                    .tip("Move the items onto the spots with these values (or click in the view)")
-                    .enabled_if(!placed, "The items are placed; values now move them live"),
+                tf::Button::command("Apply", Command::Apply)
+                    .tip("Move the items onto the spots once with these values; click in the view to adjust live")
+                    .enabled_if(
+                        !placed,
+                        "Apply works before the first click; values now move these items live",
+                    ),
             ]);
         }
         let scene = &self.editor.scene;

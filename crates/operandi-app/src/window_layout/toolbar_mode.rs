@@ -400,6 +400,9 @@ const SLIVER: f32 = 0.001;
 
 /// The Tool Properties popover's height at most (Compact).
 const POPOUT_HEIGHT: f32 = 560.;
+/// The popover opens at least as wide as Open's default bar, the width
+/// it had before Open could be narrowed to one icon.
+const POPOUT_OPEN_WIDTH: f32 = OPEN_DEFAULT;
 
 /// The Tool Properties popover's smallest size, and its corner grip.
 const POPOUT_MIN: Vec2 = vec2(180., 140.);
@@ -416,16 +419,22 @@ const COMPACT_PAUSE: f64 = 0.3;
 const CUE_HEIGHT: f32 = 12.;
 
 /// The docked tool bar's column: its split (Toolbox above Tool
-/// Properties), the side-by-side row it sits in, and Tool Properties.
+/// Properties), the side-by-side row it sits in, Tool Properties, and any
+/// other panels docked into the column between them (#398).
 pub(crate) struct BarColumn {
     pub row: egui_tiles::TileId,
     pub split: egui_tiles::TileId,
     pub props: egui_tiles::TileId,
+    /// Panels docked into the bar's column besides the Toolbox and Tool
+    /// Properties: they hide with Tool Properties while the bar is narrow.
+    pub extras: Vec<egui_tiles::TileId>,
 }
 
-/// The shipped arrangement only: Toolbox above Tool Properties in a
-/// column of a side-by-side row with the views. Anything else keeps
-/// Open's look (provisional).
+/// The shipped arrangement: Toolbox on top of a column of a side-by-side
+/// row with the views, Tool Properties further down it. Other panels may
+/// be docked into the column too (#398: Properties docked over Tool
+/// Properties used to stop the bar from changing mode). Anything else
+/// keeps Open's look (provisional).
 pub(crate) fn bar_column(tree: &egui_tiles::Tree<operandi_layout::Pane>) -> Option<BarColumn> {
     use egui_tiles::{Container, LinearDir, Tile};
     use operandi_layout::Pane;
@@ -435,17 +444,29 @@ pub(crate) fn bar_column(tree: &egui_tiles::Tree<operandi_layout::Pane>) -> Opti
     if tree.tiles.parent_of(props) != Some(split) {
         return None;
     }
-    match tree.tiles.get(split)? {
+    let extras = match tree.tiles.get(split)? {
         Tile::Container(Container::Linear(l))
-            if l.dir == LinearDir::Vertical && l.children == [toolbox, props] => {}
+            if l.dir == LinearDir::Vertical && l.children.first() == Some(&toolbox) =>
+        {
+            l.children
+                .iter()
+                .copied()
+                .filter(|&c| c != toolbox && c != props)
+                .collect()
+        }
         _ => return None,
-    }
+    };
     let row = tree.tiles.parent_of(split)?;
     match tree.tiles.get(row)? {
         Tile::Container(Container::Linear(l)) if l.dir == LinearDir::Horizontal => {}
         _ => return None,
     }
-    Some(BarColumn { row, split, props })
+    Some(BarColumn {
+        row,
+        split,
+        props,
+        extras,
+    })
 }
 
 /// Whether `id` is, or holds, a view-area pane (a view or empty panel).
@@ -533,15 +554,22 @@ fn widen_near_bar(
     widen_near_bar(tree, child, child_width, delta, first);
 }
 
-/// The bar column's width now, in points (0 while hidden).
-pub(crate) fn bar_width(
+/// The bar column's width in points (0 while hidden) when its row is
+/// `row_width` wide: this frame's width (`row_width_now`), which differs
+/// from where the row drew last frame while the window is resized
+/// (#445). `None` reads the row's last drawn width.
+pub(crate) fn bar_width_at(
     tree: &egui_tiles::Tree<operandi_layout::Pane>,
     bar: &BarColumn,
+    row_width: Option<f32>,
 ) -> Option<f32> {
     if !tree.tiles.is_visible(bar.split) {
         return Some(0.);
     }
-    let rect = tree.tiles.rect(bar.row)?;
+    let width = match row_width {
+        Some(width) => width,
+        None => tree.tiles.rect(bar.row)?.width(),
+    };
     let kids = laid_children(tree, bar.row);
     let egui_tiles::Tile::Container(egui_tiles::Container::Linear(linear)) =
         tree.tiles.get(bar.row)?
@@ -549,8 +577,19 @@ pub(crate) fn bar_width(
         return None;
     };
     let total: f32 = kids.iter().map(|&c| linear.shares[c]).sum();
-    let available = rect.width() - operandi_layout::GAP * kids.len().saturating_sub(1) as f32;
+    let available = width - operandi_layout::GAP * kids.len().saturating_sub(1) as f32;
     (total > 0.).then(|| available * linear.shares[bar.split] / total)
+}
+
+/// How wide the bar's row will be laid out this frame, in a tree `size`
+/// big. `None` before the row can be worked out (inside a grid): its last
+/// drawn width then stands in.
+pub(crate) fn row_width_now(
+    tree: &egui_tiles::Tree<operandi_layout::Pane>,
+    bar: &BarColumn,
+    size: Vec2,
+) -> Option<f32> {
+    operandi_layout::laid_width(tree, bar.row, size.x)
 }
 
 /// Set the bar column `to` points wide (Jason, 2026-11-28/29): the
@@ -558,11 +597,14 @@ pub(crate) fn bar_width(
 /// their width. A width of 0 leaves the column at Compact's width for
 /// the frames it is hidden (Collapsed). The tree keeps this until the
 /// mode changes again.
-pub(crate) fn set_bar_width(
+/// `row_width` is the row's width this frame (see [`bar_width_at`]) and
+/// `now` the column's width at that row width.
+pub(crate) fn set_bar_width_at(
     tree: &mut egui_tiles::Tree<operandi_layout::Pane>,
     bar: &BarColumn,
     now: f32,
     to: f32,
+    row_width: Option<f32>,
 ) -> Option<()> {
     use egui_tiles::{Container, Tile};
     let kids = laid_children(tree, bar.row);
@@ -592,7 +634,7 @@ pub(crate) fn set_bar_width(
         (None, Some(n)) => (n, false),
         (None, None) => return None,
     };
-    let widths = widths_of(tree, bar.row, None)?;
+    let widths = widths_of(tree, bar.row, row_width)?;
     let neighbour_width = widths.iter().find(|(c, _)| *c == neighbour)?.1;
     let delta = now - to;
     // Collapsed: the hidden column keeps a sliver of share; the views
@@ -637,13 +679,19 @@ impl Operandi {
         &mut self,
         tree: &mut egui_tiles::Tree<operandi_layout::Pane>,
         bar: &BarColumn,
+        size: Vec2,
     ) {
         let mode = self.toolbar_mode();
+        // #445: every width here is worked out for the size the tree
+        // draws at this frame. Read from where the row drew last frame,
+        // the bar came out a frame late at each new window size, wider
+        // or narrower by however much the window had just changed.
+        let row = row_width_now(tree, bar, size);
         // A layout just put on the window: what width does it have?
         let from = match self.toolbar.laid_mode {
             Some(laid) => laid,
             None => {
-                let Some(now) = bar_width(tree, bar) else {
+                let Some(now) = bar_width_at(tree, bar, row) else {
                     return;
                 };
                 let guess = if now <= collapsed_width() + 2. {
@@ -666,29 +714,29 @@ impl Operandi {
             match mode {
                 ToolbarMode::Open if self.toolbar.resize_to.is_some() => {
                     let to = self.toolbar.resize_to.take().unwrap_or_default();
-                    if let Some(now) = bar_width(tree, bar)
+                    if let Some(now) = bar_width_at(tree, bar, row)
                         && (now - to).abs() > 0.25
                     {
-                        set_bar_width(tree, bar, now, to);
+                        set_bar_width_at(tree, bar, now, to, row);
                     }
                     self.toolbar.popout_width = Some(to);
                     self.toolbar.grip_width = Some(to);
                 }
-                ToolbarMode::Open => self.hold_open_width(tree, bar),
+                ToolbarMode::Open => self.hold_open_width(tree, bar, size, row),
                 ToolbarMode::Compact => {
                     let want = self.compact_bar_width();
-                    if let Some(now) = bar_width(tree, bar)
+                    if let Some(now) = bar_width_at(tree, bar, row)
                         && (now - want).abs() > 0.5
                     {
-                        set_bar_width(tree, bar, now, want);
+                        set_bar_width_at(tree, bar, now, want, row);
                     }
                 }
                 ToolbarMode::Collapsed => {
                     let want = collapsed_width();
-                    if let Some(now) = bar_width(tree, bar)
+                    if let Some(now) = bar_width_at(tree, bar, row)
                         && (now - want).abs() > 0.5
                     {
-                        set_bar_width(tree, bar, now, want);
+                        set_bar_width_at(tree, bar, now, want, row);
                     }
                 }
             }
@@ -696,7 +744,7 @@ impl Operandi {
         }
         // Collapsed keeps the column a sliver wide in the tree (it hides
         // while drawing), so its width now is what it measures.
-        let now = bar_width(tree, bar);
+        let now = bar_width_at(tree, bar, row);
         let Some(now) = now else {
             return;
         };
@@ -711,11 +759,19 @@ impl Operandi {
                 self.toolbar.grip_width = Some(to);
                 to
             }
-            ToolbarMode::Open => self.toolbar.popout_width.unwrap_or(OPEN_DEFAULT),
+            ToolbarMode::Open => {
+                // Back at Open's own width (a mode command, Compact's
+                // step): that is the width the grip last left it, so a
+                // narrow drag that ended in Compact doesn't keep Tool
+                // Properties popped out.
+                let to = self.toolbar.popout_width.unwrap_or(OPEN_DEFAULT);
+                self.toolbar.grip_width = Some(to);
+                to
+            }
             ToolbarMode::Compact => self.compact_bar_width(),
             ToolbarMode::Collapsed => collapsed_width(),
         };
-        if set_bar_width(tree, bar, now, to).is_some() {
+        if set_bar_width_at(tree, bar, now, to, row).is_some() {
             self.toolbar.laid_mode = Some(mode);
         }
     }
@@ -727,8 +783,10 @@ impl Operandi {
         &mut self,
         tree: &mut egui_tiles::Tree<operandi_layout::Pane>,
         bar: &BarColumn,
+        size: Vec2,
+        row: Option<f32>,
     ) {
-        let Some(now) = bar_width(tree, bar).filter(|&w| w > 0.) else {
+        let Some(now) = bar_width_at(tree, bar, row).filter(|&w| w > 0.) else {
             return;
         };
         // A collapsed side column has its own bookkeeping for its line
@@ -739,11 +797,9 @@ impl Operandi {
         }
         // Only a change in the whole work area's width (the window was
         // resized) is undone; docking and collapsing a column keep their
-        // own say.
-        let room = tree
-            .root()
-            .and_then(|root| tree.tiles.rect(root))
-            .map(|r| r.width());
+        // own say. The width is this frame's, so the bar is already right
+        // in the first frame at a new window size (#445).
+        let room = Some(size.x);
         let resized = matches!(
             (self.toolbar.bar_room, room),
             (Some(was), Some(is)) if (was - is).abs() > 0.5
@@ -754,11 +810,51 @@ impl Operandi {
         // while, but a window resize puts it back.
         match self.toolbar.popout_width {
             Some(keep) if resized && (now - keep).abs() > 0.5 => {
-                set_bar_width(tree, bar, now, keep);
+                set_bar_width_at(tree, bar, now, keep, row);
             }
             Some(_) => {}
             None => self.toolbar.popout_width = Some(now),
         }
+    }
+
+    /// #445: the least widths this app gives tiles of `tree`, drawn
+    /// `size` big, in place of their panels' own minimums
+    /// (`operandi_layout::hold_minimums`, `clamp_dividers`). The tool
+    /// bar's column keeps the width its mode gave it, which in Compact
+    /// and Collapsed is under the Toolbox's minimum. Properties and Tool
+    /// Properties docked on their own keep their home columns' minimums:
+    /// their rows need the same room wherever they sit.
+    pub(crate) fn least_widths(
+        &self,
+        tree: &egui_tiles::Tree<operandi_layout::Pane>,
+        size: Vec2,
+    ) -> Vec<operandi_layout::LeastWidth> {
+        use crate::panel_registry::PanelKind;
+        use operandi_layout::Pane;
+        let mut least: Vec<_> = bar_column(tree)
+            .and_then(|bar| {
+                let row = row_width_now(tree, &bar, size);
+                let width = bar_width_at(tree, &bar, row).filter(|&w| w > 0.)?;
+                Some((bar.split, width))
+            })
+            .into_iter()
+            .collect();
+        for (&id, tile) in tree.tiles.iter() {
+            let egui_tiles::Tile::Pane(Pane::DockTab(key)) = tile else {
+                continue;
+            };
+            let kind = self
+                .views
+                .dock_tabs
+                .get(key)
+                .and_then(|slot| crate::layouts::kind_named(&slot.kind));
+            match kind {
+                Some(PanelKind::Properties) => least.push((id, crate::layout::RIGHT_MIN)),
+                Some(PanelKind::ToolProperties) => least.push((id, crate::layout::LEFT_MIN)),
+                _ => {}
+            }
+        }
+        least
     }
 
     /// Open, sized narrower than `PROPS_MIN_BAR` with the grip: Tool
@@ -937,14 +1033,19 @@ impl Operandi {
             && let Some([x, y, w, h]) = self.ui_preferences.tool_properties_popover
         {
             self.toolbar.popout_at = Some(pos2(x as f32, y as f32));
-            self.toolbar.popout_size = Some(vec2(w as f32, h as f32).max(POPOUT_MIN));
+            // A size saved while Open could be dragged narrower than its
+            // default (#365) opens at the popover's usual width again.
+            let saved = vec2((w as f32).max(POPOUT_OPEN_WIDTH), h as f32);
+            self.toolbar.popout_size = Some(saved.max(POPOUT_MIN));
         }
         // Its own size (Jason, 2026-11-28): set the first time it shows,
-        // then only its corner grip changes it, never the window.
-        let size = *self
-            .toolbar
-            .popout_size
-            .get_or_insert(vec2(width, column.height().min(POPOUT_HEIGHT)));
+        // then only its corner grip changes it, never the window. Never
+        // narrower than Open's default, whatever width the bar has now:
+        // Open can be dragged down to one icon (Sylvain, 2026-12-02).
+        let size = *self.toolbar.popout_size.get_or_insert(vec2(
+            width.max(POPOUT_OPEN_WIDTH),
+            column.height().min(POPOUT_HEIGHT),
+        ));
         let size = size.min(screen.size() - vec2(16., 16.));
         let at = self
             .toolbar

@@ -174,3 +174,67 @@ stack of boxes (body, two arms, two legs, head) is fine.
     Rig and Load Preset…: its guides move to match. Save Action Preset…
     after a bake, clear the keys, Load Preset…: the motion comes back.
     Cmd+Z undoes each load.
+26. **Panels and stretch extras (leftovers batch 1).** Build a Biped and
+    go to Animate. Select the head's panel (a ring behind the head) and
+    the Base panel (a ring on the floor beside the Root): Properties shows
+    Isolate Orientation and Cycle Mode. Turn the left shoulder controller,
+    then set the Left Arm panel's **Isolate Orientation** to 100%: the arm
+    straightens back to its rest turn but stays on the shoulder. On the
+    Left Arm panel set **IK/FK Blend** to 50%: nothing changes (Auto Stepped
+    Blending is on); set **Auto Stepped Blending** to 0: the arm goes half
+    way to the IK hand. **Forearm Manual Twist** 45°: the forearm's twist
+    joints turn, the hand doesn't. Scale **Jaw_Stretch**, a finger's
+    **Stretch** (along Z: the finger gets longer) and **Shoulder_Stretch**
+    (Z: the arm moves out). Save, reopen: all the same. Cmd+Z each.
+27. **Head, eye and shoulder targets (leftovers batch 2).** Build a Biped
+    and go to Animate. Move **Head_TargetMain** (the square in front of the
+    face): the head doesn't follow. Set the Head panel's **Targeting** to
+    100%: the head looks at the square; move the square around and the head
+    keeps looking at it. Turn **Head_TargetBank** about Z: the head rolls
+    but keeps looking at the square. **Pin To Target** 100%: the head's tip
+    lands on the square. Turn **EyesController_FKMain** (the pyramid in
+    front of the eyes): both eyes turn together and stay in their sockets.
+    Set the Eyes panel's **Targeting** to 100% and move
+    **EyesController_TargetMain**: the eyes follow it. Move
+    **Left.Shoulder_Target** up and set the Left Shoulder panel's
+    **Targeting** to 100%: the shoulder aims up and the arm rises with it;
+    **Auto Stretch Amount** 100%: the arm's root sits on the target. Save,
+    reopen: all the same. Cmd+Z each.
+28. **Base controller (leftovers batch 2b).** Build a Biped and go to
+    Animate. A ring (Base_Main) surrounds the Root's box on the floor.
+    Move and turn it: the whole character comes along, the Base panel
+    too. Move the Root: the body moves but Head_TargetMain stays where it
+    is. Turn the Base, turn the chest, then set the Left Arm panel's
+    Isolate Orientation to 100%: the arm turns back to the Base's turn.
+    With Base_Main selected, Space World / Default work. Cmd+Z each; save,
+    reopen.
+29. **Space drop-down (leftovers batch 2b).** In Animate, select the
+    Root: the Rig tab's **Space** drop-down (under the space flyout) is
+    greyed, its tooltip says why. Select the left IK hand box: it shows
+    Default. Shift-click the head controller and Add Space: it shows the
+    head's name. Open it: World, Default and the head are listed; pick
+    World: the hand doesn't move and now stays put when the body moves.
+    Cmd+Z puts it back; the switch is in the Command History.
+30. **Bind extras (leftovers batch 3).** Bind a body, attach a box "hat"
+    to the head (Attach Rigid Meshes), then Merge Rigid Meshes: the hat
+    item is gone, the body now has the hat's polygons, and turning the
+    head controller in Animate turns them with it. Cmd+Z brings the hat
+    back. Move a few points on the body's left side a little (uneven),
+    spoil the left thigh's weights, then Alt+click Mirror Weights: the
+    left side's weights come back from the right (plain click says no
+    points match).
+31. **Resolution drop-down and Bind Map (leftovers batch 3).** Before
+    any proxies, the Rig tab's **Resolution** drop-down is greyed with
+    its reason. Bind Proxies: it shows Proxy; pick Default, then All:
+    the body and proxies hide and show to match; each pick is one undo
+    step. Unbind the body (keep maps), select it, Shift+click Bind from
+    Maps: the Bind Map dialog lists every joint (it scrolls), each at its
+    own map. Set the left thigh to (none) and OK: the body binds, and the
+    left thigh no longer bends it. Escape closes the dialog with no
+    change.
+32. **Full-body retarget (leftovers batch 4).** Import a BVH walk whose
+    character is a different size from the rig, Auto Link, then Bake
+    Retargeting: scrub the walk; the rig's feet stay on the floor and
+    don't slide while the source's foot is planted. Undo, then
+    Shift+click Bake (turns only): the feet now float, sink or slide
+    where the proportions differ.

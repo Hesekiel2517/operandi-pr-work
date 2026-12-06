@@ -226,6 +226,11 @@ impl SubdivisionCache {
         item: &Item,
     ) -> Option<Arc<operandi_core::subdivision::patches::PatchNet>> {
         use operandi_core::subdivision::patches;
+        // A Static Mesh is plain triangles (static_mesh.rs, HS-14): no
+        // patches, and asking would open its packed form every frame.
+        if item.is_static_mesh() {
+            return None;
+        }
         let settings = item.subdivision.clone().unwrap_or_default();
         let rule = self.rule(item, &settings);
         let level = rule.key;
@@ -298,8 +303,9 @@ impl SubdivisionCache {
             let mut seen = FxHashSet::default();
             for item in items {
                 // Only meshes it has nothing for: a mesh that changed is
-                // `patches`' to update where it moved.
-                if entries.contains_key(&item.id) {
+                // `patches`' to update where it moved. A Static Mesh has
+                // none (`patches`).
+                if entries.contains_key(&item.id) || item.is_static_mesh() {
                     continue;
                 }
                 let settings = item.subdivision.clone().unwrap_or_default();
@@ -402,7 +408,7 @@ impl SubdivisionCache {
     /// nobody edits picks and hides by its cage (unless a view holds its
     /// surface anyway), as a surface too big to store always has.
     pub fn smooth(&self, item: &Item) -> Option<Surface> {
-        if !operandi_core::subdivision::has_smooth(&item.mesh) {
+        if !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
             return None;
         }
         if !self.evaluates(item) {
@@ -474,7 +480,7 @@ impl SubdivisionCache {
             if total >= least {
                 break;
             }
-            if !operandi_core::subdivision::has_smooth(&item.mesh) {
+            if !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
                 continue;
             }
             let settings = item.subdivision.clone().unwrap_or_default();
@@ -724,15 +730,15 @@ pub(crate) fn edge_segments(
     wanted: &std::collections::BTreeSet<(u32, u32)>,
 ) -> Vec<((u32, u32), Segments)> {
     let count = item.mesh.vertices.len() as u32;
-    let mut on_surface = if wanted.is_empty() || !operandi_core::subdivision::has_smooth(&item.mesh)
-    {
-        BTreeMap::new()
-    } else {
-        cache
-            .get(item)
-            .map(|surface| surface.cage_edge_paths(&item.mesh, wanted))
-            .unwrap_or_default()
-    };
+    let mut on_surface =
+        if wanted.is_empty() || !operandi_core::subdivision::slot_has_smooth(&item.mesh) {
+            BTreeMap::new()
+        } else {
+            cache
+                .get(item)
+                .map(|surface| surface.cage_edge_paths(&item.mesh, wanted))
+                .unwrap_or_default()
+        };
     wanted
         .iter()
         .filter(|&&(a, b)| a < count && b < count)

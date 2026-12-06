@@ -137,7 +137,7 @@ fn add_item_keys_round_trip() {
     for kind in AddItemKind::ALL {
         assert_eq!(AddItemKind::from_key(kind.key()), Some(kind));
     }
-    assert_eq!(AddItemKind::from_key("locator"), None);
+    assert_eq!(AddItemKind::from_key("nosuchtype"), None);
 }
 
 #[test]

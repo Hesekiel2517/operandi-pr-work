@@ -218,8 +218,12 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Unparent in Place", Items, "Moves every selected item with a parent to the top level, staying where it is (Shift+P).")
         .undo()
         .operandi(),
+    // MSS-Q11: Ctrl+G over the Mesh Stack panel groups its picked rows.
+    action("Group Stack Rows", Items, "Puts the selection or falloff rows picked in the Mesh Stack panel into a new group, in place (Ctrl+G over the panel).")
+        .undo()
+        .operandi(),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
-    action("Add Locator", Items, "Adds a Group Locator after the selected item (L).")
+    action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
         .operandi(),
     script("item.delete", Items, "Deletes the active item; children:delete|root deletes every selected item.")
@@ -309,11 +313,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.",
             &[
-            jreq("type", "string", "linear, radial, cylinder or noise."),
+            jreq("type", "string", "linear, radial, cylinder or noise; group adds a new, empty falloff group."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
         )
         .example("meshop.falloffAdd type:linear"),
+    script("meshop.falloffGroup", Modeling, "Puts falloff rows of a mesh operation in a new falloff group, in place.")
+        .operandi()
+        .undo()
+        .headless(
+            "Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.",
+            &[
+            jreq("falloffs", "array of integers", "The falloff items whose rows to group."),
+            jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
+        ],
+        )
+        .example("meshop.falloffGroup falloffs:7,8"),
     script("meshop.falloffLink", Modeling, "Links an existing falloff item into a mesh operation's Falloffs.")
         .operandi()
         .undo()
@@ -322,6 +339,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jreq("falloff", "integer", "The falloff item's id."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
         )
         .example("meshop.falloffLink falloff:7 op:op:2:5"),
@@ -333,6 +351,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jreq("falloff", "integer", "The falloff item's id."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
             jopt("enable", "boolean", "The row is used (true) or skipped."),
             jopt("invert", "boolean", "Use 1 minus the falloff's weight."),
             jopt("blend", "string", "override, add, subtract, multiply, min or max: how the row combines with the rows below it."),
@@ -348,6 +367,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("falloff", "integer", "The falloff item's id."),
             jreq("position", "integer", "The row's new place, 0 = bottom."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
         )
         .example("meshop.falloffMove falloff:7 position:0"),
@@ -369,8 +389,21 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jreq("falloff", "integer", "The falloff item's id."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
         ),
+    script("meshop.falloffUngroup", Modeling, "Puts a falloff group's rows back in its place.")
+        .operandi()
+        .undo()
+        .headless(
+            "Put a falloff group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.",
+            &[
+            jreq("falloff", "integer", "The falloff group's item id."),
+            jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
+            jopt("group", "integer", "A falloff group's item id: the group row is in that group's rows instead of the op's own."),
+        ],
+        )
+        .example("meshop.falloffUngroup falloff:9"),
     script("deformer.enable", Modeling, "Turns a mesh operation on or off.")
         .undo()
         .headless(
@@ -610,17 +643,20 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("keepCage", "boolean", "Use the cage's points instead of the smooth surface."),
             ],
         ),
-    script("meshblend.strip", Modeling, "Sets one MeshBlend strip's own width and profile.")
+    script("meshblend.strip", Modeling, "Sets one MeshBlend strip's own width, taper and profile.")
         .operandi()
         .undo()
         .headless(
-            "Give one strip of a MeshBlend Item its own Width and Profile (Override Defaults), by the strip's stable id as the MeshBlend panel lists it. clear removes the override.",
+            "Give one strip of a MeshBlend Item its own Width and Profile (Override Defaults), or a width that tapers from startWidth to endWidth, by the strip's stable id as the MeshBlend panel lists it. clear removes the override.",
             &[
                 JSON_ITEM,
                 jreq("id", "string", "The strip, like 3-7-0 (its two sources' ids and its place)."),
                 jopt("override", "boolean", "Override Defaults on or off; default on for a new override."),
                 jopt("width", "number", "Its Strip Width, a distance."),
                 jopt("profile", "number", "Its Strip Profile in percent, 0 to 200."),
+                jopt("taper", "boolean", "Taper on or off: the width runs from startWidth at the strip's Start end to endWidth at the other. Turning it on fills both with the strip's current width unless given. A strip that closes on itself has no ends and ignores it."),
+                jopt("startWidth", "number", "Its width at the Start end while tapered, a distance."),
+                jopt("endWidth", "number", "Its width at the far end while tapered, a distance."),
                 jopt("clear", "boolean", "Remove the override."),
             ],
         ),
@@ -658,10 +694,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .headless(
-            "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop) on top of a mesh operation's Selection input.",
+            "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.",
             &[
                 jreq("type", "string", "The selection operation's type."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
+                jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
             ],
         ),
     script("selop.edit", Selection, "Changes or removes one of a mesh operation's selection operations.")
@@ -671,11 +708,37 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Change values of, or remove, a mesh operation's selection operation (0 = bottom).",
             &[
                 jreq("index", "integer", "Which selection operation, from the bottom (0)."),
-                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), and the kind's own (index, start, end, step, pattern, source, name)."),
+                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, and the kind's own (index, start, end, step, pattern, source, name)."),
                 jopt("remove", "boolean", "Remove it instead."),
+                jopt("position", "integer", "Move it to this place instead, 0 = bottom."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
+                jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
             ],
         ),
+    script("selop.group", Selection, "Puts selection rows of a mesh operation in a new selection group, in place.")
+        .operandi()
+        .undo()
+        .headless(
+            "Wrap selection rows in a new selection group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.",
+            &[
+                jreq("rows", "array of integers", "The rows, counted from the bottom (0)."),
+                jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
+                jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
+            ],
+        )
+        .example("selop.group rows:0,1"),
+    script("selop.ungroup", Selection, "Puts a selection group's rows back in its place.")
+        .operandi()
+        .undo()
+        .headless(
+            "Put a selection group row's rows back where the group row was, as the row menu's Ungroup does. The group item stays.",
+            &[
+                jreq("index", "integer", "The group row, counted from the bottom (0)."),
+                jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
+                jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
+            ],
+        )
+        .example("selop.ungroup index:0"),
     script("item.drop", Items, "Runs a Drop Action from the sources onto a destination item.")
         .operandi()
         .undo()
@@ -687,11 +750,15 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "string",
                 "Drop action key; see the `actions` list in command_help item.drop.",
             ),
-            jreq("destination", "integer", "The item dropped onto."),
+            jopt(
+                "destination",
+                "integer",
+                "The item dropped onto; default the last selected item, with the items selected before it as the sources (the Setup toolset's Match buttons).",
+            ),
             jopt(
                 "sources",
                 "array of integers",
-                "Items dropped; default the item selection in order.",
+                "Items dropped; default the item selection in order (without destination, all but the last).",
             ),
             jopt(
                 "ray_origin",

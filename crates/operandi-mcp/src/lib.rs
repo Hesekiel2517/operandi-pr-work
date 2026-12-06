@@ -16,4 +16,5 @@ pub mod pymeshop;
 pub mod server;
 pub mod shading;
 pub mod slices;
+pub mod transform_options;
 pub use bridge::Bridge;

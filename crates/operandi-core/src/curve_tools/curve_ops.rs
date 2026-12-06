@@ -5,14 +5,15 @@
 //!   Rectangle, Diamond, N-Sided and Star, each one closed curve in a
 //!   plane, with the reference's channels and defaults.
 //! - The path tools as ops: Curve Extrude, Curve Clone and Pen Clone, with
-//!   their path kept as the op's own points (Operandi has no curve items
-//!   for the op to read yet; provisional, CX-Q7).
+//!   their path kept as the op's own points, or (Path Item, EC-02/EC-30)
+//!   read live from a curve of another mesh item, so editing that curve
+//!   re-runs the op.
 //!
 //! Every shape offers the "Curve" previous-op group (CC-75); the path ops
 //! offer the Sweep's and Clone's groups.
 use crate::curves::{CurveKind, bezier_points};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::path_tools::{PathKind, PathTool};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
+use crate::path_tools::{PathKind, PathStretch, PathTool, Piece};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -294,9 +295,37 @@ pub struct PathOp {
     pub merge: bool,
     pub dist: f64,
     pub size: f64,
+    /// The mesh item whose curve is the path (EC-02); 0 = the op's own
+    /// points. Scenes saved before it read as 0.
+    #[serde(default, rename = "curveItem")]
+    pub curve_item: u64,
+    /// Which of the Path Item's curves, counting from 0 (EC-02).
+    #[serde(default, rename = "curveIndex")]
+    pub curve_index: u32,
+    /// Start, End and Slide (EC-21): the stretch of the path used, as
+    /// fractions of its length. Scenes saved before them read as the
+    /// whole path (0, 1, 0).
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default = "whole_path_end")]
+    pub end: f64,
+    #[serde(default)]
+    pub slide: f64,
+    /// Align to Normal (EC-24). Scenes saved before it read as off.
+    #[serde(default, rename = "alignNormal")]
+    pub align_normal: bool,
+    /// Which of the Path Item's curves (EC-26): empty or "..." = all of
+    /// them, else a comma list of indices and ranges ("1", "0,2", "0-1").
+    #[serde(default)]
+    pub curves: String,
+}
+
+/// End's value for the whole path (EC-21), for scenes saved before it.
+fn whole_path_end() -> f64 {
+    PathStretch::default().end
 }
 impl PathOp {
-    fn defaults(sweep: bool, kind: PathKind) -> Self {
+    fn defaults(kind: PathKind) -> Self {
         let t = PathTool::default();
         Self {
             kind: PathKind::ALL.iter().position(|&k| k == kind).unwrap_or(0) as u32,
@@ -306,18 +335,28 @@ impl PathOp {
             auto: t.steps.automatic,
             smooth: t.steps.smoothing_angle.to_radians(),
             align: t.steps.align_to_path,
-            // The extrude buttons' values (CX-01).
-            local: sweep,
+            // The live ops' own starting values (EC table, answered
+            // 2026-12-05): Start at Source off, Cap Start on, Invert off,
+            // unlike the extrude buttons (CX-01).
+            local: false,
             by_length: false,
             bank: 0.,
             twist: 0.,
-            flip: sweep,
-            cap0: !sweep,
+            flip: false,
+            cap0: true,
             cap1: true,
             replace: false,
             merge: false,
             dist: 0.,
             size: 1.,
+            curve_item: 0,
+            curve_index: 0,
+            start: t.curve.stretch.start,
+            end: t.curve.stretch.end,
+            slide: t.curve.stretch.slide,
+            // The live op's observed starting value (EC table).
+            align_normal: true,
+            curves: String::new(),
         }
     }
     /// The tool settings these values describe.
@@ -332,22 +371,85 @@ impl PathOp {
         t.curve.by_length = self.by_length;
         t.curve.bank = self.bank;
         t.curve.twist = self.twist;
+        t.curve.stretch = PathStretch {
+            start: self.start,
+            end: self.end,
+            slide: self.slide,
+        };
         t.steps.number = self.number;
         t.steps.automatic = self.auto;
         t.steps.smoothing_angle = self.smooth.to_degrees();
         t.steps.align_to_path = self.align;
         t.pen_align = self.align;
         t.steps.start_at_source = self.local;
+        t.steps.align_to_normal = self.align_normal;
         t.sweep.invert = self.flip;
         t.sweep.cap_start = self.cap0;
         t.sweep.cap_end = self.cap1;
         t.sweep.size = self.size;
+        // The live op's Invert doesn't depend on the source's facing
+        // (EC-30b).
+        t.sweep.facing_free = true;
         t.clone.copies.replace_source = self.replace;
         t.clone.copies.flip = self.flip;
         t.clone.copies.merge = self.merge;
         t.clone.copies.distance = self.dist;
         t.clone.size = self.size;
+        t.clone.all_on_path = true;
         t
+    }
+    /// The tool settings for each path to follow: the op's own path, or
+    /// the Path Item's curves picked by Curves (EC-02, EC-26, EC-30: live,
+    /// in this mesh's space). Empty passes the mesh through: the item is
+    /// gone, isn't a mesh, has no curves, or Curves picks none (with a
+    /// note on the step's row, SAFE-08). Curve Index has no effect
+    /// (EC-26).
+    pub fn tools_in(&self, ctx: &OpContext) -> Result<Vec<PathTool>> {
+        let mut t = self.tool();
+        if self.curve_item == 0 {
+            return Ok(vec![t]);
+        }
+        // The live op is always spaced by length (EC-21).
+        t.curve.by_length = true;
+        let note = |text: String| {
+            ctx.note(OpNote {
+                item: self.curve_item,
+                text,
+                problem: true,
+            });
+            Ok(Vec::new())
+        };
+        let Some(link) = ctx.links.iter().find(|l| l.item == self.curve_item) else {
+            return note("Path Item: the item is gone".into());
+        };
+        let source = match &link.source {
+            Ok(s) => s,
+            Err(why) => return note(format!("Path Item: {why}")),
+        };
+        let curves = crate::path_tools::from_curve::curves_in(&source.local_mesh());
+        if curves.is_empty() {
+            return note(format!("Path Item: {} has no curves", source.name));
+        }
+        let picks = match crate::mesh_stack_items::index_picks(&self.curves, curves.len()) {
+            Ok(p) if p.is_empty() => {
+                return note(format!(
+                    "Curves “{}”: {} has curves 0 to {}",
+                    self.curves,
+                    source.name,
+                    curves.len() - 1
+                ));
+            }
+            Ok(p) => p,
+            Err(why) => return note(format!("Curves: {why}")),
+        };
+        picks
+            .into_iter()
+            .map(|i| {
+                let mut one = t.clone();
+                crate::path_tools::from_curve::copy_shape(&mut one.curve, &curves[i].1)?;
+                Ok(one)
+            })
+            .collect()
     }
 }
 
@@ -356,30 +458,52 @@ impl PathOp {
 pub struct CurveExtrudeOp(pub PathOp);
 impl Default for CurveExtrudeOp {
     fn default() -> Self {
-        Self(PathOp::defaults(true, PathKind::Curve))
+        Self(PathOp::defaults(PathKind::Curve))
     }
 }
 impl TypedOp for CurveExtrudeOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let t = self.0.tool();
-        if !t.has_path() {
+        let tools: Vec<PathTool> = self
+            .0
+            .tools_in(ctx)?
+            .into_iter()
+            .filter(PathTool::has_path)
+            .collect();
+        let Some((first, more)) = tools.split_first() else {
             return Ok(ctx.input.clone());
-        }
+        };
         let faces = ctx.chosen_or_all()?;
-        let r = crate::path_tools::sweep_geometry(ctx.input, &faces, &t)?;
+        let r = crate::path_tools::sweep_geometry(ctx.input, &faces, first)?;
         let mut out = r.mesh;
         let n = ctx.input.faces.len() as u32;
-        let caps: Vec<u32> = r.end_caps.clone();
-        // New polygons follow the input's (less the originals without Cap Start).
-        let removed = if t.sweep.cap_start {
+        let mut caps: Vec<u32> = r.end_caps.clone();
+        // New polygons follow the input's (less the originals without a
+        // start cap: Cap Start off, or a ring, EC-27).
+        let ring =
+            first.curve.closed && !matches!(first.curve.stretch.piece(true)?, Piece::Part { .. });
+        let removed = if first.sweep.cap_start && !ring {
             0
         } else {
             faces.len() as u32
         };
-        let sides: Vec<u32> = (n.saturating_sub(removed)..out.faces.len() as u32)
+        let mut sides: Vec<u32> = (n.saturating_sub(removed)..out.faces.len() as u32)
             .filter(|f| !caps.contains(f))
             .filter(|&f| !out.is_polyline(f as usize))
             .collect();
+        // Every further curve sweeps its own copy of the source (EC-26).
+        for t in more {
+            let (copy, copy_faces) = source_copy(ctx.input, &faces)?;
+            let r = crate::path_tools::sweep_geometry(&copy, &copy_faces, t)?;
+            let base = out.faces.len() as u32;
+            let made = r.mesh.faces.len() as u32;
+            sides.extend(
+                (0..made)
+                    .filter(|f| !r.end_caps.contains(f))
+                    .map(|f| f + base),
+            );
+            caps.extend(r.end_caps.iter().map(|f| f + base));
+            crate::mesh_attributes::append_mesh(&mut out, r.mesh)?;
+        }
         ctx.tag(&mut out, "capEnd", caps.iter().copied());
         ctx.tag(&mut out, "caps", caps.iter().copied());
         ctx.tag(&mut out, "sides", sides);
@@ -387,12 +511,31 @@ impl TypedOp for CurveExtrudeOp {
     }
 }
 
+/// A mesh of just `faces` of `mesh` (their polygons, not curves), and
+/// its polygon numbers: a free-standing copy of the source to sweep along
+/// a further curve.
+fn source_copy(mesh: &Mesh, faces: &[u32]) -> Result<(Mesh, Vec<u32>)> {
+    use crate::clipboard::KeptFace;
+    let kept: Vec<KeptFace> = faces
+        .iter()
+        .map(|&f| f as usize)
+        .filter(|&f| f < mesh.faces.len() && !mesh.is_polyline(f))
+        .map(|f| KeptFace {
+            source: f,
+            corners: (0..mesh.faces[f].vertices.len()).collect(),
+        })
+        .collect();
+    let (copy, _) = crate::clipboard::subset(mesh, &kept, &Default::default())?;
+    let all = (0..copy.faces.len() as u32).collect();
+    Ok((copy, all))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CurveCloneOp(pub PathOp);
 impl Default for CurveCloneOp {
     fn default() -> Self {
-        Self(PathOp::defaults(false, PathKind::Curve))
+        Self(PathOp::defaults(PathKind::Curve))
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -400,20 +543,33 @@ impl Default for CurveCloneOp {
 pub struct PenCloneOp(pub PathOp);
 impl Default for PenCloneOp {
     fn default() -> Self {
-        Self(PathOp::defaults(false, PathKind::Pen))
+        Self(PathOp::defaults(PathKind::Pen))
     }
 }
-fn clone_run(op: &PathOp, ctx: &OpContext) -> Result<Mesh> {
-    let t = op.tool();
-    if !t.has_path() {
-        return Ok(ctx.input.clone());
+fn clone_run(op: &PathOp, ctx: &OpContext, pen: bool) -> Result<Mesh> {
+    let mut tools = op.tools_in(ctx)?;
+    if pen {
+        // Pen Clone: one copy per point, whatever the Path Item's curve.
+        for t in &mut tools {
+            t.curve.kind = PathKind::Pen;
+        }
     }
+    tools.retain(PathTool::has_path);
+    let Some(t) = tools.first() else {
+        return Ok(ctx.input.clone());
+    };
     let source: Vec<usize> = ctx
         .chosen_or_all()?
         .into_iter()
         .map(|f| f as usize)
         .collect();
-    let placed = crate::path_tools::clone_transforms(ctx.input, &source, &t)?;
+    // One set of copies per curve, all from the same source (EC-26).
+    let mut placed = Vec::new();
+    for one in &tools {
+        placed.extend(crate::path_tools::clone_transforms(
+            ctx.input, &source, one,
+        )?);
+    }
     let r = crate::duplicate::copy_faces(
         ctx.input,
         &source,
@@ -430,14 +586,12 @@ fn clone_run(op: &PathOp, ctx: &OpContext) -> Result<Mesh> {
 }
 impl TypedOp for CurveCloneOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        clone_run(&self.0, ctx)
+        clone_run(&self.0, ctx, false)
     }
 }
 impl TypedOp for PenCloneOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let mut op = self.0.clone();
-        op.kind = 3;
-        clone_run(&op, ctx)
+        clone_run(&self.0, ctx, true)
     }
 }
 
@@ -486,6 +640,15 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
                 FieldKind::Choice(PathKind::ALL.iter().map(|k| k.label().into()).collect()),
             ),
         ),
+        field("curveItem", "Path Item", FieldKind::Item),
+        // EC-26: Curves picks the Path Item's curves; Curve Index is kept
+        // for saved scenes but has no effect.
+        field("curves", "Curves", FieldKind::Text),
+        field("curveIndex", "Curve Index", FieldKind::Hidden),
+        // EC-21: the order the Curve Slice step shows them in.
+        field("slide", "Slide", FieldKind::Percent),
+        field("start", "Start", FieldKind::Percent),
+        field("end", "End", FieldKind::Percent),
         field("points", "Path", FieldKind::Hidden),
         field("closed", "Closed", FieldKind::Check),
         shown(
@@ -508,6 +671,7 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
             if pen { "Align" } else { "Align to Path" },
             FieldKind::Check,
         ),
+        field("alignNormal", "Align to Normal", FieldKind::Check),
         field("bank", "Bank", FieldKind::Number),
         field("twist", "Twist", FieldKind::Number),
         field(

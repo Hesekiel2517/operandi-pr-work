@@ -14,7 +14,8 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   `import`, `finish_mesh` (the checks every imported mesh gets) and the
   hooks where USD and kit importers plug in. Real code, not only `mod`
   lines.
-- One file per format: `obj.rs`, `stl.rs`, `ply.rs`, `gltf_*.rs`,
+- One file per format: `obj.rs` (writing) + `obj_read.rs` (reading, on
+  every core: the text is cut into pieces read in parallel), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
@@ -28,7 +29,8 @@ the format list, a test file next to it (`<format>_tests.rs`) or a case in
 ## Testing
 
 `tests.rs`, `gltf_scene_tests.rs`, `gltf_write_tests.rs`, `lwo_tests.rs`,
-`lws_tests.rs`, `cad_tests.rs` (all unit tests in this folder):
+`lws_tests.rs`, `cad_tests.rs`, `obj_read_tests.rs` (the parallel OBJ
+reader against the old line-by-line one; all unit tests in this folder):
 `cargo test --locked --workspace -- interchange::`.
 
 ## Gotchas

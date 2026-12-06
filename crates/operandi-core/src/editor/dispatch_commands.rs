@@ -214,6 +214,7 @@ impl Editor {
                 });
                 live.placed_centre = Some(point);
             }
+            Command::SetActionMainAxis(axis) => self.set_main_axis(axis)?,
             Command::ResetActionCenter => {
                 let live = self
                     .session
@@ -239,6 +240,7 @@ impl Editor {
                         basis,
                     });
                     live.placed_centre = None;
+                    live.main_axis = None;
                 }
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
@@ -576,7 +578,9 @@ impl Editor {
             Command::ShaderTree(_) => {
                 unreachable!("Shader tree edits are handled before task routing")
             }
-            Command::LoadPreset { .. } | Command::InsertMaterialPreset { .. } => {
+            Command::LoadPreset { .. }
+            | Command::ImportScene { .. }
+            | Command::InsertMaterialPreset { .. } => {
                 unreachable!("Preset loads are handled before task routing")
             }
             Command::SetEnvironmentImage { .. } | Command::ApplyEnvironmentPreset { .. } => {

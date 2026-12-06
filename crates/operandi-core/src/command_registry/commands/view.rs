@@ -67,6 +67,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .spelled("Align Work Plane to Selection")
         .operandi()
         .ui(),
+    // Setup toolset's Work Plane row (MISSING-TOOLS 2026-11-23): what Work
+    // Plane Settings > Reset / Automatic does, as a command. No name in the
+    // reference map; UI class like alignToSelection.
+    script("operandi.workPlane.reset", View, "Puts the work plane back to automatic: it follows the view again, through the origin.")
+        .spelled("Reset Work Plane")
+        .operandi()
+        .ui(),
     action("Viewport Properties", ViewportOptions, "Opens the view's Properties popover.")
         .operandi().ui(),
     action("Shaded View", ViewportOptions, "Shaded drawing style.")

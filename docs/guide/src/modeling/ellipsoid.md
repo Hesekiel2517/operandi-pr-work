@@ -53,6 +53,8 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
 | **Distortion Compensation** | Keeps UV tiles in proportion to the polygons' sizes. | Off |
 | **Gaps %** | Space left round the UV layout. | 0 |
+| **Flip Plane** | Which side of the work plane a drawn ellipsoid grows to. Typed values aren't affected. | Off |
+| **Hole Size** | Kept for scripts; it doesn't change the ellipsoid. | 2 |
 | **Min**, **Max** | The lowest and highest corner. | from Position and Radius |
 | **UV Map** | Which UV map gets the layout. | Texture |
 | **Numeric Symmetry** | Makes the shape symmetric along X, Y or Z. | Off |

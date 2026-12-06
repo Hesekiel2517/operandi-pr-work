@@ -100,8 +100,10 @@ fn the_selection_row_opens_from_the_op_row_and_offers_add() {
     );
 }
 
-/// MSS-03: an added selection shows in the list, and picking its row
-/// brings up its own tab with the row's settings and the item's values.
+/// MSS-03/94/95: an added selection shows in the list; picking its row
+/// picks it alone (not its op) and brings up only its own tab, with the
+/// row's settings and the item's values. With the op picked too, the op's
+/// tab and one per row show.
 #[test]
 fn an_added_selection_shows_in_the_list_and_gets_its_own_tab() {
     let (mut a, ctx, op) = stacked();
@@ -111,7 +113,9 @@ fn an_added_selection_shows_in_the_list_and_gets_its_own_tab() {
     let row = rect_of(&a, OpKey::Sel(op.item, op.op, 0)).center();
     click(&mut a, &ctx, row);
     assert_eq!(a.mesh_stack_toggled.selection, Some((op, 0)));
-    assert_eq!(a.mesh_op_tabs(), ["Mesh Op", "Select by Normal"]);
+    assert_eq!(a.editor.picked_sel_row(), Some((op, 0)));
+    assert_eq!(a.editor.meshop_row, None);
+    assert_eq!(a.mesh_op_tabs(), ["Select by Normal"]);
     assert_eq!(a.properties_tab, "Select by Normal");
     crate::ui_inventory::take_rects();
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -126,8 +130,11 @@ fn an_added_selection_shows_in_the_list_and_gets_its_own_tab() {
     ] {
         assert!(rects.contains_key(label), "{label} in {:?}", rects.keys());
     }
-    // A second of the same kind gets its own name, on top.
+    // A second of the same kind gets its own name, on top; with the op
+    // picked, its tab and one per row.
     add(&mut a, op, "new:Select by Normal");
+    assert_eq!(a.mesh_op_tabs(), ["Select by Normal"], "row 0 still alone");
+    a.pick_op_selection_with(op, 1, true);
     assert_eq!(
         a.mesh_op_tabs(),
         ["Mesh Op", "Select by Normal", "Select by Normal 2"]

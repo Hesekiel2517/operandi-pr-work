@@ -166,6 +166,21 @@ impl VertexChunks {
         Some(())
     }
 
+    /// Draw records `range` (clamped to the list) as instances of
+    /// `corners` vertices each: the list holds one record per stroke (a
+    /// giant mesh's wire, gpu_scene.rs `ItemGeometry::strokes`) and the
+    /// pipeline steps it per instance.
+    pub fn draw_instances(&self, pass: &mut wgpu::RenderPass<'_>, corners: u32, range: Range<u32>) {
+        for (buffer, r) in &self.parts {
+            let (a, b) = (range.start.max(r.start), range.end.min(r.end));
+            if a >= b {
+                continue;
+            }
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..corners, a - r.start..b - r.start);
+        }
+    }
+
     /// Draw vertices `range` (clamped to the list), with the pipeline and
     /// bind groups already set; the list goes in vertex slot 0.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {

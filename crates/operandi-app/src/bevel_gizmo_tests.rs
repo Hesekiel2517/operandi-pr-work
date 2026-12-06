@@ -208,43 +208,23 @@ fn edge_bevel_mitering_field_and_script_attribute() {
     );
 }
 
-/// Edge Bevel's Loop Slide checkbox (2026-11-24): on by default, the
-/// measured result (EBC-B3-03; 2026-11-26), in the panel and set by
-/// script; a bad value changes nothing.
+/// Edge Bevel's Loop Slide was removed (Jason, 2026-12-03): the panel has
+/// no checkbox, and old scripts that set the attribute still run without
+/// changing the bevel (it always keeps its width).
 #[test]
-fn edge_bevel_loop_slide_checkbox_and_script_attribute() {
+fn edge_bevel_old_loop_slide_scripts_still_run() {
     let probe = box_app();
     let [e1, e2] = two_edges(&probe);
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
         a.editor.scene.selection.edges = vec![e1, e2];
     });
-    let on = |a: &Operandi| {
-        a.editor
-            .session
-            .live
-            .as_ref()
-            .unwrap()
-            .params
-            .edge_bevel
-            .loop_slide
-    };
-    assert!(on(&a), "on by default");
-    a.execute("tool.attr edge.bevel loopSlide ?");
-    assert_eq!(a.status, "1");
-    a.execute("tool.attr edge.bevel loopSlide off");
-    assert!(!on(&a));
     a.fields.insert("chamfer_offset".into(), "0.2 m".into());
     assert!(a.confirm_fields(), "{}", a.status);
-    let even = mesh(&a).vertices.clone();
-    a.execute("tool.attr edge.bevel loopSlide on");
-    assert!(on(&a));
-    // On a box the third edge is square to both bevelled edges, so sliding
-    // along it and an even width land on the same point: nothing changes.
-    // (core tests/edge_bevel_loop_slide.rs covers where they differ.)
-    assert_eq!(mesh(&a).vertices, even);
-    a.execute("tool.attr edge.bevel loopSlide maybe");
-    assert!(a.status.contains("true"), "{}", a.status);
-    assert!(on(&a), "a bad value changes nothing");
+    let before = mesh(&a).vertices.clone();
+    for value in ["on", "off"] {
+        a.execute(&format!("tool.attr edge.bevel loopSlide {value}"));
+        assert_eq!(mesh(&a).vertices, before, "loopSlide {value}");
+    }
 }
 
 /// Edge Bevel's Mitering Style dropdown (2026-11-24; Corner Pattern until

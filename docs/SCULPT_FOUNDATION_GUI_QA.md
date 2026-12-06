@@ -23,7 +23,7 @@ Open the **Sculpt** toolbox tab (between Deform and Edit).
    Stroke and a greyed Maximum Map; Paint Mode, Set Color, Color and
    Alpha are greyed with a note on hover. Tick Lock Borders in the panel:
    the Sculpt tab's Lock Borders ticks too. Click Move: Sculpt Mode, Move
-   Mode, Move Back Faces, Offset Amount (100 %), Smooth Amount, greyed
+   Mode, Offset Amount (100 %), Smooth Amount, greyed
    Rigid UVs, then the locks. Smooth shows Sculpt Mode, Offset Amount
    (25 %), a greyed Soft Filter and the locks. [SI-04, SI-15, SI-16,
    SI-20..24, SPM-22..30]

@@ -508,15 +508,10 @@ impl Operandi {
             ToolPanel::Primitive => self.tool_panel::<primitive_panel::PrimitiveFields>(ui),
             ToolPanel::Live => self.tool_panel::<live_fields::LiveFields>(ui),
             ToolPanel::EdgeInsert => self.tool_panel::<edge_panel::EdgeInsertFields>(ui),
+            // TPN-01 (GitHub #545): with no tool the panel is empty but for
+            // the hint; Apply lives at the bottom of each tool's own rows.
             ToolPanel::None => {
                 ui.weak("Select a tool to edit its properties.");
-                if ui
-                    .button("Apply Last Cube")
-                    .on_hover_text("Apply retained Cube properties once without arming a tool")
-                    .clicked()
-                {
-                    self.run(Command::Apply);
-                }
             }
         }
     }
@@ -621,26 +616,9 @@ impl Operandi {
     /// constraints, snapping, Work Plane, Drop Action, Render and Preview.
     /// Its grip moves it between the window's top and bottom.
     pub(crate) fn mode_bar(&mut self, ui: &mut Ui) {
-        let row = ui
-            .horizontal(|ui| {
-                use button_variants::ButtonId;
-                // MB-01..15: each mode button swaps to its variants while
-                // Shift, Ctrl or Alt is held (button_variants.rs).
-                for button in [ButtonId::Vertices, ButtonId::Edges, ButtonId::Polygons] {
-                    let response = self.component_button(ui, button);
-                    self.variant_click(ui, button, &response);
-                }
-                // Note 04: Materials (polygon tag) mode and its tag type.
-                ui.separator();
-                self.tag_mode_controls(ui);
-                ui.separator();
-                self.context_bar(ui);
-                ui.separator();
-                // TK-70: the timeline's clock button.
-                self.timeline_toggle_button(ui);
-            })
-            .response
-            .rect;
+        // #445: the parts that don't fit go into a "»" menu at the end
+        // (mode_bar_overflow.rs), so a narrow window clips nothing.
+        let row = ui.horizontal(|ui| self.mode_bar_parts(ui)).response.rect;
         self.mode_bar_grip(ui, row);
     }
 

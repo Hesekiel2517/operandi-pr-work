@@ -137,7 +137,6 @@ impl Operandi {
 
     /// The Image Processing tab.
     pub(crate) fn image_processing_tab(&mut self, ui: &mut Ui) {
-        let idle = self.editor.session.live.is_none();
         let before = self.editor.scene.render.clone();
         let mut s = before.clone();
         let defaults = PostEffects::default();
@@ -159,13 +158,10 @@ impl Operandi {
                 ui.spacing_mut().item_spacing.y = 2.;
                 rows::scope(ui, "iv-processing", |ui| {
                     // UIC-117: greyed with the reason while a tool is live.
-                    ui.gated_ui(
-                        crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                        |ui| {
-                            bloom_section(ui, &mut s.post.bloom, &defaults.bloom, &mut note);
-                            glare_section(ui, &mut s.post.glare, &defaults.glare, &mut note);
-                        },
-                    );
+                    ui.scope(|ui| {
+                        bloom_section(ui, &mut s.post.bloom, &defaults.bloom, &mut note);
+                        glare_section(ui, &mut s.post.glare, &defaults.glare, &mut note);
+                    });
                     if other_output {
                         rows::note(
                             ui,

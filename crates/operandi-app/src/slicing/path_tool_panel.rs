@@ -90,7 +90,9 @@ impl Operandi {
             PathKind::BSpline => "B-Spline Path",
             PathKind::Pen => "Pen Path",
         };
-        f.section(title, false, path_rows(get, get_mut, t));
+        let mut rows = vec![tf::Item::Field(Box::new(self.follow_curve_row(get_mut, t)))];
+        rows.extend(path_rows(get, get_mut, t));
+        f.section(title, false, rows);
         if kind.uses_steps() {
             f.section("Path Steps", false, steps_rows(get, get_mut, t));
         }
@@ -143,6 +145,54 @@ impl Operandi {
                 "Drag points to reshape the path; click empty space to add more. Drop (Space) keeps the copies."
             }
         });
+    }
+}
+
+impl Operandi {
+    /// Follow Curve: copy the path from a curve already in the scene
+    /// (CX-Q-FOLLOW, provisional; `operandi_core::path_tools::from_curve`). The
+    /// list comes from the tool's base scene, so the preview's own Create
+    /// Curve Polygon never shows up in it (UIC-88 dropdown).
+    fn follow_curve_row(&self, get_mut: GetMut, t: &PathTool) -> tf::Field<Parameters> {
+        let base = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .map_or(&self.editor.scene, |l| &l.base);
+        let curves = std::rc::Rc::new(operandi_core::path_tools::from_curve::scene_curves(base));
+        // 0 = the path drawn in the view; i + 1 = curve i.
+        let now = curves
+            .iter()
+            .position(|c| operandi_core::path_tools::from_curve::follows(&t.curve, c))
+            .map_or(0, |i| i + 1);
+        let mut options: Vec<(usize, &str)> = vec![(0, "None (draw in the view)")];
+        options.extend(
+            curves
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i + 1, c.label.as_str())),
+        );
+        let pick = curves.clone();
+        tf::choice(
+            "path_follow_curve",
+            "Follow Curve",
+            &options,
+            move |_| now,
+            move |p, i| {
+                let path = &mut get_mut(p).curve;
+                match i.checked_sub(1).and_then(|i| pick.get(i)) {
+                    Some(c) => {
+                        // A curve with a non-number point is left out of
+                        // the result: the path stays as it was.
+                        let _ = operandi_core::path_tools::from_curve::follow(path, c);
+                    }
+                    None => path.points.clear(),
+                }
+            },
+        )
+        .tip("Use a curve that's already in the scene as the path, instead of clicking one out. The path is copied, so you can still edit it here")
+        .enabled_if(!curves.is_empty(), "There are no curves in the scene")
     }
 }
 
@@ -308,6 +358,18 @@ fn steps_rows(get: Get, get_mut: GetMut, t: &PathTool) -> Vec<tf::Item<Parameter
             move |p, on| get_mut(p).steps.align_to_path = on,
         )
         .tip("Turn each section to follow the path's direction; off only moves them"),
+    )
+    // EC-24 / EC table (2026-12-05): on the Curve, Bezier and B-Spline
+    // Extrude and Clone panels, not Pen (Path Steps only shows for them).
+    .field(
+        check(
+            "path_align_normal",
+            "Align to Normal",
+            move |p| get(p).steps.align_to_normal,
+            move |p, on| get_mut(p).steps.align_to_normal = on,
+        )
+        .tip("First turn the selection so it faces along the path's start; off keeps it as it is")
+        .enabled_if(t.steps.align_to_path, "Turn on Align to Path to use it"),
     )
     .field(
         check(

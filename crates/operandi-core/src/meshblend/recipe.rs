@@ -122,6 +122,44 @@ pub struct StripOverride {
     /// Profile as a fraction (1.0 = 100 %).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<f64>,
+    /// Taper (#115 B-1): the width runs from `start_width` at the strip's
+    /// Start end to `end_width` at the other, instead of `width`. Ignored
+    /// on a strip that closes on itself (B-6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taper: bool,
+    /// Width at the Start end (distance), used while `taper` is on.
+    #[serde(
+        rename = "startWidth",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start_width: Option<f64>,
+    /// Width at the far end (distance), used while `taper` is on.
+    #[serde(rename = "endWidth", default, skip_serializing_if = "Option::is_none")]
+    pub end_width: Option<f64>,
+}
+
+impl StripOverride {
+    /// A new override for strip `id`, on, with nothing of its own yet.
+    pub fn new(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            enabled: true,
+            width: None,
+            profile: None,
+            taper: false,
+            start_width: None,
+            end_width: None,
+        }
+    }
+
+    /// (Start, End) widths while Taper is on, each falling back to the
+    /// strip's width and then to `default` (B-4: nothing jumps).
+    pub fn taper_widths(&self, default: f64) -> Option<(f64, f64)> {
+        let w = self.width.unwrap_or(default);
+        self.taper
+            .then(|| (self.start_width.unwrap_or(w), self.end_width.unwrap_or(w)))
+    }
 }
 
 /// Output modes (SB-50), the `output` value's names. New MeshBlends use
@@ -210,7 +248,10 @@ impl Recipe {
             return Err("MeshBlend Strip Rows must be 1 to 16".into());
         }
         for o in &self.strips {
-            if o.width.is_some_and(|w| !w.is_finite() || w < 0.)
+            let bad_width = |w: Option<f64>| w.is_some_and(|w| !w.is_finite() || w < 0.);
+            if bad_width(o.width)
+                || bad_width(o.start_width)
+                || bad_width(o.end_width)
                 || o.profile
                     .is_some_and(|p| !p.is_finite() || !(0. ..=2.).contains(&p))
             {

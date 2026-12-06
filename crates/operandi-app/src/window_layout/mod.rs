@@ -29,6 +29,9 @@ pub(crate) mod layouts_edit;
 pub(crate) mod layouts_edit_tests;
 #[cfg(test)]
 pub(crate) mod layouts_tests;
+pub(crate) mod mode_bar_overflow;
+#[cfg(test)]
+pub(crate) mod narrow_window_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]

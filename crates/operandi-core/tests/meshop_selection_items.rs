@@ -11,6 +11,8 @@ use operandi_core::{Command, Editor, Mesh, persistence};
 use serde_json::json;
 
 const TRI: &str = "pmodel.triangulate.item";
+/// Every edge of the cube, as a Select by Index.
+const ALL_EDGES: &str = "0,1,2,3,4,5,6,7,8,9,10,11";
 
 /// An editor with a mesh holding a Cube op (6 polygons).
 fn cube_stack() -> (Editor, u64) {
@@ -272,7 +274,8 @@ fn convert_from_picks_in_another_kind() {
         convert: Some(k),
         ..s
     };
-    // Edge 0 as polygons: the two polygons that share it.
+    // MSS-110 (spec v1.2): going up needs all parts. Edge 0 alone is no
+    // polygon; all twelve edges are all six.
     let got = resolve(
         &[from(index("0"), SelElement::Edge)],
         &m,
@@ -280,7 +283,15 @@ fn convert_from_picks_in_another_kind() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(got.len(), 2);
+    assert!(got.is_empty(), "one edge makes no polygon");
+    let got = resolve(
+        &[from(index(ALL_EDGES), SelElement::Edge)],
+        &m,
+        SelElement::Polygon,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(got.len(), 6);
     // Polygon 0 as points: its four corners.
     let got = resolve(
         &[from(index("0"), SelElement::Polygon)],
@@ -309,11 +320,11 @@ fn convert_from_picks_in_another_kind() {
     assert_eq!(faces(&e, a), 6 + 1);
     e.dispatch(Command::MeshOpSelOp {
         op: tri,
-        edit: SelOpEdit::Set(0, from(index("0"), SelElement::Edge)),
+        edit: SelOpEdit::Set(0, from(index(ALL_EDGES), SelElement::Edge)),
     })
     .unwrap();
     assert_eq!(op(&e, tri).selection[0].convert, Some(SelElement::Edge));
-    assert_eq!(faces(&e, a), 6 + 2);
+    assert_eq!(faces(&e, a), 6 * 2);
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back, e.scene);
     e.dispatch(Command::Undo).unwrap();

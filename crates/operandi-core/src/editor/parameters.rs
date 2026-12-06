@@ -47,6 +47,13 @@ pub struct Parameters {
     pub radial: Option<crate::RadialParameters>,
     /// Cube/Sphere/Cylinder generate the "Texture" UV map (provisional).
     pub make_uvs: bool,
+    /// Cube/Sphere/Cylinder Flip Plane, UV Distortion Compensation and Gaps
+    /// (spec transform-parity-2026-12-03 PR-02..04).
+    pub primitive_common: crate::PrimitiveCommon,
+    /// Cube Patch (PR-05): subdivision polygons.
+    pub cube_patch: bool,
+    /// Cylinder Bulge (PR-06).
+    pub cylinder_bulge: f64,
     /// ME-T05 Slide: `shift` is a distance along each rail (ES-03) instead
     /// of a fraction of it. Vertex Slide's Interpolation uses it too
     /// (VTO-T07: one Slide tool serves points and edges).
@@ -57,6 +64,9 @@ pub struct Parameters {
     /// VTO-T07 Vertex Slide Face Handle (recorded default on). Stored and
     /// shown only: no behaviour depends on it yet (VTO-Q07).
     pub vertex_slide_face_handle: bool,
+    /// Vertex Slide's normal arrow (VS-EDGE-12/16): each point moves along
+    /// its own normal by `shift` (a distance) instead of along an edge.
+    pub vertex_slide_along_normal: bool,
     /// Slide options from the tool audit (Edge and Vertex Slide).
     pub slide_extras: crate::SlideExtras,
     /// VTO-T02/T03 Use Material for Vertex Bevel and Vertex Extrude
@@ -74,6 +84,14 @@ pub struct Parameters {
     /// Scale's Negative Scale option: item scales may go below zero
     /// (IT-04/05). Off refuses them and leaves the item as it was.
     pub negative_scale: bool,
+    /// The Transform tool's Translate / Rotate / Scale switches (spec
+    /// transform-parity-2026-12-03 TX-03).
+    pub transform_parts: crate::transforms::transform_options::TransformParts,
+    /// Slip UVs on the transform tools (TX-01): moved points take the UVs
+    /// of the original surface where they land.
+    pub slip_uvs: bool,
+    /// Options stored for the hands-on pass (TX-02, TX-05, TX-06).
+    pub hands_on: crate::transforms::transform_options::HandsOnOptions,
     /// Move / Rotate / Scale / Transform's Duplicate Mode (#184): what a
     /// Ctrl+Shift handle drag copies the selected items as.
     pub transform_duplicate: crate::transform_duplicate::TransformDuplicate,
@@ -176,9 +194,13 @@ impl Default for Parameters {
             cube_rounding: Default::default(),
             radial: None,
             make_uvs: true,
+            primitive_common: Default::default(),
+            cube_patch: false,
+            cylinder_bulge: 0.,
             edge_slide_distance: false,
             vertex_slide_merge: true,
             vertex_slide_face_handle: true,
+            vertex_slide_along_normal: false,
             slide_extras: Default::default(),
             vertex_use_material: false,
             vertex_material: String::new(),
@@ -186,6 +208,9 @@ impl Default for Parameters {
             vertex_merge_keep_small: false,
             vertex_merge_test_morphs: false,
             negative_scale: false,
+            transform_parts: Default::default(),
+            slip_uvs: false,
+            hands_on: Default::default(),
             transform_duplicate: Default::default(),
             absolute_handles: None,
             edge_weight_additive: false,
@@ -235,6 +260,8 @@ impl Parameters {
             make_uvs: self.make_uvs,
             axis: self.radial_axis,
             falloff: self.shape_falloff,
+            patch: self.cube_patch,
+            common: self.primitive_common,
         }
     }
     pub fn sphere_shape(
@@ -252,6 +279,7 @@ impl Parameters {
             quad_ball: self.sphere_quad_ball,
             make_uvs: self.make_uvs,
             falloff: self.shape_falloff,
+            common: self.primitive_common,
         }
     }
     pub fn cylinder_shape(
@@ -268,6 +296,8 @@ impl Parameters {
             caps: self.cylinder_caps,
             make_uvs: self.make_uvs,
             falloff: self.shape_falloff,
+            bulge: self.cylinder_bulge,
+            common: self.primitive_common,
         }
     }
 }

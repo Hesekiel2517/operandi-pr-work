@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jopt("items", "string", "Mesh item ids, comma separated (default the selected meshes)."),
-            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise."),
+            jopt("map", "string", "role=map (or joint name=map) pairs, comma separated, for maps named otherwise; role= (empty) gives the joint no map."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )
@@ -137,6 +137,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("from", "string", "right (default) or left: the side copied."),
             jopt("joints", "string", "Only these joint roles (and their twins), comma separated."),
             jopt("tolerance", "number", "How close a point must be to its mirror spot, in metres (default 0.0001)."),
+            jopt("symmetry", "string", "position (default): mirror points by place; topology: by the mesh's connectivity, for a posed or uneven mesh whose sides are built alike."),
         ],
             crate::rigging::acs3_bind_commands::run,
         )
@@ -181,6 +182,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.rigidAttach joint:head.C.base"),
+    script("operandi.acs.mergeRigid", Items, "Merge Rigid Meshes (ACS3 mergeRigidOrProxyMesh): rigid meshes become part of a bound mesh, each weighted fully to its joint.")
+        .on_editor(
+            "Merge rigid meshes into a mesh bound to the rig, one undo step in the Form context: each one's polygons are added to it with full weight in its joint's map (the joint joins the skin if it wasn't in it), so it moves as before; the merged rigid meshes are deleted.",
+            &[
+            jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
+            jopt("items", "string", "Rigid mesh ids, comma separated (default the selected rigid meshes, else all of the rig's)."),
+            jopt("into", "integer", "The bound mesh to merge into (default the shown resolution's first bound bind mesh)."),
+        ],
+            crate::rigging::acs3_attach_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.acs.mergeRigid"),
     script("operandi.acs.detach", Items, "Detach from Rig (ACS3 detachItem): rigid meshes or proxies stop following the rig and stay where they are.")
         .on_editor(
             "Detach the items (default the selected items) from the rig, one undo step in the Form context; each keeps its place.",
@@ -368,12 +382,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.acs.ikfk limb:arm.L to:ik"),
-    script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, IK stretching, soft IK, twist, spine stretch, show controllers.")
+    script("operandi.acs.panelSet", Items, "Set Panel Channel (ACS3 port phase 2): one of an Auto Rig panel controller's channels: IK/FK blend, auto stepped blending, IK stretching, soft IK, twist (auto, minimum, maximum, manual), isolate orientation, spine stretch, show controllers, cycle mode.")
         .on_editor(
-            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, IKStretching, SoftIK (legs), Thigh/Shin/Arm/Forearm AutoTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount. Neck and fingers: IndControllersVisible.",
+            "Set a channel of one of the rig's panel controllers, one undo step, keyed per Auto Key like any user channel. Leg and Arm panels: IKFKBlend, AutoSteppedBlending, IKStretching, SoftIK, IsolateOrientation, Thigh/Shin/Arm/Forearm AutoTwist and ManualTwist, MinimumTwist and MaximumTwist. Spine: StretchAmount, IsolateOrientation. Head and Eyes: Targeting, SteppedBlending, PinToTarget, TargetStretchAmount, IsolateOrientation. Shoulders: Targeting, PinToTarget, AutoStretchAmount. Base: CycleMode. Neck and fingers: IsolateOrientation, IndControllersVisible.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
-            jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, thumb.L ...), its role (leg.L.panel) or its id."),
+            jreq("panel", "string", "The panel: its part (leg.L, arm.R, spine, neck, head, eyes, shoulder.L, base, thumb.L ...), its role (leg.L.panel) or its id."),
             jreq("channel", "string", "The channel's name (IKStretching)."),
             jreq("value", "string", "The value: a number (0..1 for amounts), or true/false for IndControllersVisible."),
         ],
@@ -585,11 +599,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.acs.retargetClearLinks"),
     script("operandi.acs.retargetBake", Items, "Bake Retargeting (ACS3): keys the linked controllers on every frame so the rig moves like the source skeleton.")
         .on_editor(
-            "Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.",
+            "Key the rig's linked controllers on every frame from from to to (default the current range): each takes its source joint's turn since the rest pose (world space), and the Root controller puts the hips where the source's root goes, scaled by hip height; with solve fullBody (the default) the arms and legs then bend so the feet follow the source's (scaled the same) and the hands reach as far as the source's. Rotation keys on every linked controller and position keys on the Root only; those channels' old keys go. The arms and legs switch to FK. One undo step.",
             &[
             jopt("rig", "integer", "The rig's root (default the selected rig, else the newest)."),
             jopt("from", "integer", "First frame (default the current range's start)."),
             jopt("to", "integer", "Last frame (default the current range's end)."),
+            jopt("solve", "string", "fullBody (default: then the arms and legs bend so the hands and feet reach the source's) or rotations (turns only)."),
         ],
             crate::rigging::acs3_retarget_commands::run,
         )

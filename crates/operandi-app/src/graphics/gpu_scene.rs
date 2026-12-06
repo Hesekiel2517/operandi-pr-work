@@ -20,6 +20,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use crate::graphics::fill_cone::{self, Cone};
+use crate::graphics::fill_index::{FillIndexer, Indexed};
+
 /// A filled-triangle corner in world space: its smooth-shading normal
 /// (the polygon's own for faceted polygons; the shader makes its flat
 /// normal itself), its unlit color and its vertex-map color. The view's
@@ -117,6 +120,13 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
 pub struct Tints {
     pub weights: Option<String>,
     pub distortion: bool,
+    /// Some view shows the Checker: corners no material program draws
+    /// carry the selected map's UVs for it. Off, they carry none, so
+    /// corners of a mesh whose every polygon has UVs of its own (a CAD
+    /// export) are still the same corner and are stored once
+    /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
+    /// plain fills differed only there (2026-12-04).
+    pub checker: bool,
 }
 
 /// One corner of an edge stroke: the edge's two ends, which end this corner
@@ -238,10 +248,29 @@ pub struct ItemGeometry {
     /// by the graphics card once, not once a triangle. Empty for a fill
     /// kept as plain triangles, the form an edit can patch.
     pub indices: Vec<u32>,
+    /// An indexed fill's pieces, in order: each its corners in `fill` and
+    /// its triangles' numbers in `indices`, counted from the piece's first
+    /// corner, so the graphics card can keep each piece's corners in a
+    /// buffer of their own (`INDEXED_PIECE` corners at most). One piece
+    /// for most meshes; empty for a plain fill.
+    pub index_pieces: Vec<IndexPiece>,
     /// The wireframe, every polygon's sides in the plain color.
     pub edges: Vec<EdgeVertex>,
+    /// A giant mesh's wireframe (`per_stroke`) as one record per stroke,
+    /// each its first corner (`end` and `side` unused): the graphics card
+    /// draws each as six corners (gpu.rs `StrokePipelines`). Six stored
+    /// corners a stroke didn't fit: 31 GB for a 48M-triangle scan
+    /// (2026-12-03). `edges` and `edge_ranges` are then empty, so an edit
+    /// builds the item again instead of patching it.
+    pub strokes: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
     pub highlight: Vec<EdgeVertex>,
+    /// The highlight of a mesh whose wire is kept per stroke (`strokes`):
+    /// one record per stroke too, and `highlight` and its ranges empty.
+    /// Six corners a stroke took 4.7 GB for a 13.1-million-polygon part
+    /// with every polygon selected, more than its fill and wire together
+    /// (a tester's scene on a 12 GB card, 2026-12-05).
+    pub highlight_strokes: Vec<EdgeVertex>,
     /// Per cage polygon, its block in `highlight` (empty when it isn't
     /// selected), so a drag rewrites only the moved polygons' sides.
     pub highlight_ranges: Vec<std::ops::Range<usize>>,
@@ -270,6 +299,9 @@ pub struct ItemGeometry {
     /// small meshes, and once an edit has moved points (until the next
     /// build), when every stroke is sent as before.
     pub wire: Option<Arc<WireCull>>,
+    /// A big mesh's fill in clusters, so a view sends the graphics card
+    /// only what it can see (`FillCull`). `None` like `wire`.
+    pub fill_cull: Option<Arc<FillCull>>,
     /// Built in the mesh's own space (`OWN_SPACE_POLYGONS`) rather than at
     /// one item's place: every item that shows the mesh with this look
     /// draws these lists through its own placement, and the graphics card
@@ -288,6 +320,7 @@ impl ItemGeometry {
             released: true,
             shared: self.shared,
             wire: self.wire.clone(),
+            fill_cull: self.fill_cull.clone(),
             ..Default::default()
         }
     }
@@ -300,7 +333,11 @@ impl ItemGeometry {
             + self.highlight_ranges.capacity();
         (self.fill.capacity() * size_of::<WorldVertex>()
             + self.indices.capacity() * size_of::<u32>()
-            + (self.edges.capacity() + self.highlight.capacity()) * size_of::<EdgeVertex>()
+            + (self.edges.capacity()
+                + self.strokes.capacity()
+                + self.highlight.capacity()
+                + self.highlight_strokes.capacity())
+                * size_of::<EdgeVertex>()
             + ranges * size_of::<std::ops::Range<usize>>()) as u64
     }
 
@@ -310,21 +347,37 @@ impl ItemGeometry {
     fn shrink(&mut self) {
         self.fill.shrink_to_fit();
         self.indices.shrink_to_fit();
+        self.index_pieces.shrink_to_fit();
         self.edges.shrink_to_fit();
+        self.strokes.shrink_to_fit();
         self.highlight.shrink_to_fit();
+        self.highlight_strokes.shrink_to_fit();
         self.fill_ranges.shrink_to_fit();
         self.edge_ranges.shrink_to_fit();
         self.highlight_ranges.shrink_to_fit();
     }
 }
 
-/// The most corners an indexed fill may keep: they go in one buffer on
-/// the graphics card (gpu_chunks.rs caps a buffer at 128 MB, 52 bytes a
-/// corner).
-const INDEXED_MOST: usize = 2_000_000;
-/// Indexing must leave at most this share of the corners to be worth the
-/// index list (a mesh of faceted quads keeps four of every six).
-const INDEXED_SHARE: f64 = 0.7;
+/// One piece of an indexed fill (`ItemGeometry::index_pieces`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexPiece {
+    /// Its corners in `fill`.
+    pub corners: std::ops::Range<u32>,
+    /// Its triangles' corner numbers in `indices`.
+    pub indices: std::ops::Range<u32>,
+}
+
+/// The most corners one piece of an indexed fill keeps: a piece's corners
+/// go in one buffer on the graphics card (gpu_chunks.rs caps a buffer at
+/// 128 MB, 52 bytes a corner). A bigger mesh takes several pieces; one
+/// piece for all of it left a 48M-triangle scan's fill as plain triangles,
+/// 7.5 GB (2026-12-03).
+pub const INDEXED_PIECE: usize = 2_000_000;
+/// Slots in the table `index_fill` matches corners through (a power of
+/// two, twice a piece's corners, so a piece's corners rarely share one).
+const INDEX_SLOTS: usize = (2 * INDEXED_PIECE).next_power_of_two();
+/// Slots a corner in a fill smaller than that (`index_fill`).
+const SLOTS_PER_CORNER: usize = 4;
 
 impl ItemGeometry {
     /// Corners the fill draws: three a triangle.
@@ -336,10 +389,28 @@ impl ItemGeometry {
         }
     }
 
+    /// The corners the fill draws, in order, whether plain or indexed
+    /// (tests).
+    #[cfg(test)]
+    pub fn drawn_fill(&self) -> Vec<WorldVertex> {
+        if self.indices.is_empty() {
+            return self.fill.clone();
+        }
+        let mut out = Vec::with_capacity(self.indices.len());
+        for piece in &self.index_pieces {
+            let base = piece.corners.start as usize;
+            for &i in &self.indices[piece.indices.start as usize..piece.indices.end as usize] {
+                out.push(self.fill[base + i as usize]);
+            }
+        }
+        out
+    }
+
     /// Stores each distinct fill corner once and the triangles as corner
-    /// numbers (`indices`), when that saves enough. The triangles and
-    /// their order stay the same, so the picture does; the per-polygon
-    /// blocks go, so an edit builds the item again instead of patching it
+    /// numbers (`indices`), in pieces of at most `INDEXED_PIECE` corners
+    /// (`index_pieces`), when that saves enough. The triangles and their
+    /// order stay the same, so the picture does; the per-polygon blocks
+    /// go, so an edit builds the item again instead of patching it
     /// (`Resident::edit_polygons`). A frame of nine 486k-quad meshes
     /// spent 6 ms on the fill's 26M corners, most of them the same corner
     /// again (2026-12-02).
@@ -347,32 +418,29 @@ impl ItemGeometry {
     /// Corners are matched through a table of the last corner seen at
     /// each position's hash: equal corners of neighbouring polygons come
     /// close together in the list, so nearly all are found without
-    /// keeping every one in a map.
+    /// keeping every one in a map. A corner seen in an earlier piece
+    /// doesn't match (each piece's numbers name only its own corners).
     fn index_fill(&mut self) {
         let corners = self.fill.len();
-        if corners == 0 || corners > u32::MAX as usize / 2 {
+        if corners == 0 || !self.indices.is_empty() {
             return;
         }
-        let slots = corners.next_power_of_two();
-        let mut last = vec![u32::MAX; slots];
-        let mut distinct: Vec<WorldVertex> = Vec::with_capacity(corners / 4);
-        let mut indices = Vec::with_capacity(corners);
-        for v in &self.fill {
-            let [x, y, z] = v.position.map(f32::to_bits);
-            let hash = (x.wrapping_mul(0x9E37_79B1) ^ y.rotate_left(13)).wrapping_mul(0x85EB_CA6B)
-                ^ z.wrapping_mul(0xC2B2_AE35).rotate_left(7);
-            let slot = &mut last[hash as usize & (slots - 1)];
-            if *slot == u32::MAX || distinct[*slot as usize] != *v {
-                *slot = distinct.len() as u32;
-                distinct.push(*v);
-            }
-            indices.push(*slot);
+        // Room to spare in a small mesh's table: with a slot a corner, a
+        // 12-by-12 grid's corners pushed one another out and twice as many
+        // as its points were kept.
+        let slots = INDEX_SLOTS.min((corners * SLOTS_PER_CORNER).next_power_of_two());
+        let mut index = FillIndexer::new(corners, slots, indexed_piece());
+        index.push(&self.fill);
+        if let Ok(indexed) = index.finish() {
+            self.set_indexed(indexed);
         }
-        if distinct.len() > INDEXED_MOST || distinct.len() as f64 > corners as f64 * INDEXED_SHARE {
-            return;
-        }
-        self.fill = distinct;
-        self.indices = indices;
+    }
+
+    /// Keeps `indexed` as the fill; the per-polygon blocks go.
+    fn set_indexed(&mut self, indexed: Indexed) {
+        self.fill = indexed.fill;
+        self.indices = indexed.indices;
+        self.index_pieces = indexed.pieces;
         self.fill_ranges = Vec::new();
         self.shrink();
     }
@@ -380,10 +448,88 @@ impl ItemGeometry {
 
 /// Corners stored for one edge stroke (two triangles).
 pub const STROKE_CORNERS: usize = 6;
+/// From this many polygons the wire is one record per stroke even while
+/// the mesh is edited (each edit then builds it again): six corners a
+/// stroke would take 12 GB or more, more than many machines have, and
+/// switching to a component mode would run them out of memory.
+pub const PER_STROKE_ALWAYS_POLYGONS: usize = 16_000_000;
+/// Polygons per parallel run when the wire is kept per stroke
+/// (`build_in_parallel`): each run's six-corner strokes (about 300 bytes
+/// a polygon) live only until the run is cut down.
+const PER_STROKE_RUN: usize = 65_536;
+
+/// From this many polygons a mesh nobody is editing keeps its wire one
+/// record per stroke (`ItemGeometry::strokes`), the light point-table
+/// wire, whatever graphics memory is like. Six corners a stroke are most
+/// of what a scene takes on the card (about 360 of 460 bytes a triangle):
+/// a 47-million-triangle scene needs about 15 GB with six corners and
+/// about 4.4 GB with one record, and drew faster that way too (76.5 ms
+/// against 82.8 ms a frame, 2026-12-04). Only a mesh being edited needs
+/// the six corners, which an edit patches in place. Until 2026-12-04 the
+/// light wire was used only once the memory watch said memory was short,
+/// and only for meshes built after that: a scene squeezed later kept its
+/// heavy wire and went to boxes (GPU memory review O1, B10). Smaller
+/// meshes stay in the shared buffers, whose few draw calls are worth
+/// more than the little their wire takes.
+pub const LIGHT_WIRE_POLYGONS: usize = 1_024;
+
+/// What six corners a stroke take on the card for each polygon of a mesh
+/// being edited: about one and a half strokes a triangle at 240 bytes a
+/// stroke (GPU memory review 2026-12-04, B7: 19.7 million strokes for a
+/// 13.1-million-triangle part).
+const SIX_CORNER_WIRE_BYTES_A_POLYGON: u64 = 360;
+/// The share of the card one edited mesh's six-corner wire may take. Past
+/// it the mesh keeps the light wire and an edit builds it again, as
+/// `PER_STROKE_ALWAYS_POLYGONS` does on any card: the 13.1-million-polygon
+/// part of a tester's scene, selected in Polygons mode, took 4.7 GB of a
+/// 12 GB card for its wire alone and could not be boxed, so everything
+/// else was (review B7).
+const SIX_CORNER_WIRE_SHARE: u64 = 4;
+/// How far the card's budget must move the limit before it is taken (a
+/// quarter): the budget shifts a little from reading to reading where the
+/// card shares the computer's memory, and a mesh on the line would be
+/// built again each time.
+const WIRE_LIMIT_STEP: usize = 4;
+
+/// The polygons from which an edited mesh keeps the light wire on a card
+/// of `budget` bytes (`SIX_CORNER_WIRE_SHARE`), never past
+/// `PER_STROKE_ALWAYS_POLYGONS`.
+fn heavy_wire_limit(budget: u64) -> usize {
+    let fits = budget / SIX_CORNER_WIRE_SHARE / SIX_CORNER_WIRE_BYTES_A_POLYGON;
+    usize::try_from(fits)
+        .unwrap_or(usize::MAX)
+        .clamp(LIGHT_WIRE_POLYGONS, PER_STROKE_ALWAYS_POLYGONS)
+}
+
+/// Does a mesh of `polygons` keep its wire one record per stroke
+/// (`LIGHT_WIRE_POLYGONS`)? `patchable`: it is being edited; `always`:
+/// the size from which even that doesn't keep six corners.
+fn per_stroke(polygons: usize, patchable: bool, always: usize) -> bool {
+    if let Some(from) = PER_STROKE_FROM.with(std::cell::Cell::get) {
+        return polygons >= from;
+    }
+    !reference_drawing() && per_stroke_when(polygons, patchable, always)
+}
+
+/// `per_stroke`'s rule: a mesh being edited keeps six corners (an edit
+/// patches them in place) until it is too heavy for that either way.
+fn per_stroke_when(polygons: usize, patchable: bool, always: usize) -> bool {
+    polygons >= always || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
+}
+
+/// One record per stroke: the first of each stroke's six corners.
+fn one_record_per_stroke(corners: &[EdgeVertex]) -> Vec<EdgeVertex> {
+    corners.iter().step_by(STROKE_CORNERS).copied().collect()
+}
 /// Strokes in one wire cluster (`WireCull`): few enough that a cluster is
 /// a small part of a mesh, many enough that a 486k-quad mesh's two
 /// thousand clusters are read in a fraction of a millisecond a frame.
 const WIRE_CLUSTER: usize = 512;
+/// Clusters whose strokes the fade removes, between two that keep theirs,
+/// sent whole all the same so the three are one draw call and not a run
+/// of strokes, a run of features and a run of strokes: the bike's wire
+/// took 16,000 calls a frame (2026-12-05). 4 clusters are 2,048 strokes.
+const WIRE_JOIN: usize = 4;
 /// How far inside the fade's sharp-edge limit (gpu.rs `WIRE_FADE_SHARP`,
 /// as cosines) an edge already counts as sharp here: the card reads the
 /// side normals rounded to a few bits.
@@ -418,15 +564,16 @@ pub struct WireCluster {
     pub features_end: u32,
 }
 impl WireCull {
-    /// The clusters of `edges` (six corners a stroke).
-    fn of(edges: &[EdgeVertex]) -> Option<Self> {
-        if edges.is_empty() || !edges.len().is_multiple_of(STROKE_CORNERS) {
+    /// The clusters of `edges`, `step` records a stroke: six corners
+    /// (`edges`), or one (`strokes`).
+    fn of(edges: &[EdgeVertex], step: usize) -> Option<Self> {
+        if edges.is_empty() || !edges.len().is_multiple_of(step) {
             return None;
         }
         let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let mut out = Self::default();
-        for (c, cluster) in edges.chunks(WIRE_CLUSTER * STROKE_CORNERS).enumerate() {
-            let strokes = || cluster.iter().step_by(STROKE_CORNERS);
+        for (c, cluster) in edges.chunks(WIRE_CLUSTER * step).enumerate() {
+            let strokes = || cluster.iter().step_by(step);
             let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
             let (lo, hi) = ends().fold(
                 (
@@ -488,6 +635,98 @@ impl WireCull {
         strokes: u32,
         gone: f32,
     ) -> Option<Vec<WireRun>> {
+        let view = ViewTest::new(camera, placement)?;
+        let (sx, sy) = (view.sx, view.sy);
+        let (perspective, near) = (view.perspective, view.near);
+        // Points a unit is across at depth 1 (perspective) or anywhere
+        // (orthographic), the larger of the two axes; in perspective a
+        // stroke off to the side can look longer by the view's slant.
+        let (w, h) = (f64::from(camera[20]), f64::from(camera[21]));
+        let points = (sx * w).max(sy * h) * 0.5;
+        let slant = 1. + (1. / (sx * sx) + 1. / (sy * sy)).sqrt();
+        let mut runs: Vec<WireRun> = Vec::new();
+        let mut features_from = 0u32;
+        // The last run of whole strokes: how many runs there were with it,
+        // and the cluster after it (`WIRE_JOIN`).
+        let mut whole: Option<(usize, usize)> = None;
+        for (c, cluster) in self.clusters.iter().enumerate() {
+            let features = features_from..cluster.features_end;
+            features_from = cluster.features_end;
+            // Wholly past one side of the view, with room for the wire's
+            // width: nothing of it shows.
+            let (z, radius) = view.depth(cluster.centre, cluster.radius);
+            if view.out_of_view(cluster.centre, cluster.radius) {
+                continue;
+            }
+            let nearest = z - radius;
+            let longest = f64::from(cluster.longest) * view.scale * points;
+            let shows = if perspective {
+                nearest <= near || longest * slant / nearest > f64::from(gone)
+            } else {
+                longest > f64::from(gone)
+            };
+            let run = if cluster.longest > 0. && shows {
+                let first = (c * WIRE_CLUSTER) as u32;
+                WireRun::Strokes(first..(first + WIRE_CLUSTER as u32).min(strokes))
+            } else if features.is_empty() {
+                continue;
+            } else {
+                WireRun::Features(features)
+            };
+            // Whole strokes again a few clusters after the last: the
+            // clusters between go whole too, in the same draw call (the
+            // card fades their strokes and keeps their features itself).
+            if let (WireRun::Strokes(next), Some((count, after))) = (&run, whole)
+                && c - after <= WIRE_JOIN
+            {
+                runs.truncate(count);
+                if let Some(WireRun::Strokes(last)) = runs.last_mut() {
+                    last.end = next.end;
+                }
+                whole = Some((count, c + 1));
+                continue;
+            }
+            if matches!(run, WireRun::Strokes(_)) {
+                whole = Some((runs.len() + 1, c + 1));
+            }
+            match (runs.last_mut(), &run) {
+                (Some(WireRun::Strokes(last)), WireRun::Strokes(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                (Some(WireRun::Features(last)), WireRun::Features(next))
+                    if last.end == next.start =>
+                {
+                    last.end = next.end;
+                }
+                _ => runs.push(run),
+            }
+        }
+        Some(runs)
+    }
+}
+
+/// Whether a sphere in a big mesh's own space lies wholly outside a view
+/// (`camera_uniform`), the mesh drawn through `placement`: the clusters of
+/// `WireCull` and `FillCull` that a view leaves out.
+pub struct ViewTest {
+    m: glam::DMat4,
+    /// The placement's (even) scale.
+    scale: f64,
+    eye: DVec3,
+    right: DVec3,
+    up: DVec3,
+    forward: DVec3,
+    sx: f64,
+    sy: f64,
+    perspective: bool,
+    near: f64,
+}
+impl ViewTest {
+    /// `None` when the placement scales unevenly or mirrors (the clusters'
+    /// spheres and sharp edges then don't hold): everything is sent.
+    pub fn new(camera: &[f32; 24], placement: glam::Mat4) -> Option<Self> {
         let m = placement.as_dmat4();
         let axes = [
             m.x_axis.truncate(),
@@ -505,64 +744,276 @@ impl WireCull {
             return None;
         }
         let v = |i: usize| DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
-        let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
-        let (sx, sy) = (f64::from(camera[16]), f64::from(camera[17]));
-        let perspective = camera[18] > 0.5;
-        let near = f64::from(camera[19]);
-        // Points a unit is across at depth 1 (perspective) or anywhere
-        // (orthographic), the larger of the two axes; in perspective a
-        // stroke off to the side can look longer by the view's slant.
-        let (w, h) = (f64::from(camera[20]), f64::from(camera[21]));
-        let points = (sx * w).max(sy * h) * 0.5;
-        let slant = 1. + (1. / (sx * sx) + 1. / (sy * sy)).sqrt();
-        let mut runs: Vec<WireRun> = Vec::new();
-        let mut features_from = 0u32;
-        for (c, cluster) in self.clusters.iter().enumerate() {
-            let features = features_from..cluster.features_end;
-            features_from = cluster.features_end;
-            let p = m.transform_point3(glam::Vec3::from(cluster.centre).as_dvec3()) - eye;
-            let radius = f64::from(cluster.radius) * scale;
-            let (x, y, z) = (p.dot(right) * sx, p.dot(up) * sy, p.dot(forward));
-            // Wholly past one side of the view, with room for the wire's
-            // width: nothing of it shows.
-            let reach = radius * sx.max(sy) * 1.1;
-            let limit = if perspective { z } else { 1. } * 1.05;
-            let out_of_view = x.abs() - reach > limit
-                || y.abs() - reach > limit
-                || (perspective && z + radius < near * 0.5);
-            if out_of_view {
+        Some(Self {
+            m,
+            scale,
+            eye: v(0),
+            right: v(4),
+            up: v(8),
+            forward: v(12),
+            sx: f64::from(camera[16]),
+            sy: f64::from(camera[17]),
+            perspective: camera[18] > 0.5,
+            near: f64::from(camera[19]),
+        })
+    }
+    /// The sphere's centre's depth in front of the eye, and its radius,
+    /// in world units.
+    fn depth(&self, centre: [f32; 3], radius: f32) -> (f64, f64) {
+        let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
+        (p.dot(self.forward), f64::from(radius) * self.scale)
+    }
+    /// Whether every triangle of `cluster` faces away from the view
+    /// (fill_cone.rs), so the fill pipeline would drop them all.
+    fn faces_away(&self, cluster: &FillCluster) -> bool {
+        self.faces(cluster, 1.)
+    }
+    /// Whether every triangle of `cluster` faces the view: none of its
+    /// clusters need testing.
+    fn faces_toward(&self, cluster: &FillCluster) -> bool {
+        self.faces(cluster, -1.)
+    }
+    /// `faces_away` with the cone's axis times `sign`.
+    fn faces(&self, cluster: &FillCluster, sign: f64) -> bool {
+        let axis = self
+            .m
+            .transform_vector3(glam::Vec3::from(cluster.cone.axis).as_dvec3())
+            * (sign / self.scale);
+        let centre = self
+            .m
+            .transform_point3(glam::Vec3::from(cluster.centre).as_dvec3());
+        let eye = self.perspective.then_some(self.eye);
+        let radius = f64::from(cluster.radius) * self.scale;
+        cluster
+            .cone
+            .faces_away(axis, centre, radius, eye, self.forward)
+    }
+    /// Wholly past one side of the view, with room for a wire's width.
+    pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
+        self.sides(centre, radius) == Sides::Out
+    }
+    /// Where the sphere lies against the view's sides.
+    fn sides(&self, centre: [f32; 3], radius: f32) -> Sides {
+        let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
+        let radius = f64::from(radius) * self.scale;
+        let (x, y, z) = (
+            p.dot(self.right) * self.sx,
+            p.dot(self.up) * self.sy,
+            p.dot(self.forward),
+        );
+        let reach = radius * self.sx.max(self.sy) * 1.1;
+        let limit = if self.perspective { z } else { 1. } * 1.05;
+        if x.abs() - reach > limit
+            || y.abs() - reach > limit
+            || (self.perspective && z + radius < self.near * 0.5)
+        {
+            Sides::Out
+        } else if x.abs() + reach < limit
+            && y.abs() + reach < limit
+            && (!self.perspective || z - radius > self.near)
+        {
+            Sides::In
+        } else {
+            Sides::Across
+        }
+    }
+}
+
+/// A sphere against a view's sides (`ViewTest::sides`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sides {
+    Out,
+    In,
+    Across,
+}
+
+/// Fill corners (by corner number, three a triangle) in one `FillCull`
+/// cluster: small enough that a cluster of polygons stored in rows (as
+/// scans and many files are) is still a small patch, so zooming in on part
+/// of a giant mesh leaves most of it out.
+pub const FILL_CLUSTER: usize = 3 * 64;
+/// Clusters in one group: a view tests a group's sphere first and only
+/// tests its clusters when the group crosses a side of the view, so a
+/// 13M-polygon part is a few thousand tests a frame, not 200,000.
+pub const FILL_GROUP: usize = 64;
+
+/// A big mesh's fill in clusters of `FILL_CLUSTER` consecutive corners
+/// (by corner number, so the same whether the fill is stored plainly or
+/// indexed), each with a sphere round its corners: a view draws only the
+/// clusters it can see. Before this a 13M-polygon part sent every
+/// triangle to the graphics card however close the view was zoomed in
+/// (2026-12-04).
+#[derive(Debug, Default, PartialEq)]
+pub struct FillCull {
+    pub clusters: Vec<FillCluster>,
+    /// Spheres round each `FILL_GROUP` clusters.
+    pub groups: Vec<FillCluster>,
+    /// The fill's corners.
+    pub corners: u32,
+}
+/// `FILL_CLUSTER` consecutive corners of a mesh's fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillCluster {
+    /// A sphere round the corners, in the geometry's own space.
+    pub centre: [f32; 3],
+    pub radius: f32,
+    /// Which way its triangles face (O8): a view they all face away from
+    /// leaves the cluster out.
+    pub cone: Cone,
+}
+impl FillCull {
+    /// The corner-number ranges a view through `camera` draws of a fill
+    /// drawn through `placement`, neighbours joined; `None` to draw it all.
+    /// `backs`: clusters facing wholly away are left out too (only where
+    /// the fill pipeline drops triangles facing away, and nothing moves
+    /// corners on the card).
+    pub fn visible(
+        &self,
+        camera: &[f32; 24],
+        placement: glam::Mat4,
+        backs: bool,
+    ) -> Option<Vec<std::ops::Range<u32>>> {
+        let view = ViewTest::new(camera, placement)?;
+        // Runs of clusters drawn, in clusters.
+        let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut draw = |clusters: std::ops::Range<usize>| match runs.last_mut() {
+            Some(last) if last.end == clusters.start => last.end = clusters.end,
+            _ => runs.push(clusters),
+        };
+        for (g, group) in self.groups.iter().enumerate() {
+            let first = g * FILL_GROUP;
+            let clusters = first..(first + FILL_GROUP).min(self.clusters.len());
+            let sides = view.sides(group.centre, group.radius);
+            if sides == Sides::Out || (backs && view.faces_away(group)) {
                 continue;
             }
-            let nearest = z - radius;
-            let longest = f64::from(cluster.longest) * scale * points;
-            let shows = if perspective {
-                nearest <= near || longest * slant / nearest > f64::from(gone)
-            } else {
-                longest > f64::from(gone)
-            };
-            let run = if cluster.longest > 0. && shows {
-                let first = (c * WIRE_CLUSTER) as u32;
-                WireRun::Strokes(first..(first + WIRE_CLUSTER as u32).min(strokes))
-            } else if features.is_empty() {
+            // A group not wholly facing the view: each cluster's cone.
+            let facing = backs && !view.faces_toward(group);
+            if sides == Sides::In && !facing {
+                draw(clusters);
                 continue;
-            } else {
-                WireRun::Features(features)
-            };
-            match (runs.last_mut(), &run) {
-                (Some(WireRun::Strokes(last)), WireRun::Strokes(next))
-                    if last.end == next.start =>
-                {
-                    last.end = next.end;
+            }
+            for c in clusters {
+                let cluster = &self.clusters[c];
+                let out =
+                    sides == Sides::Across && view.out_of_view(cluster.centre, cluster.radius);
+                if !out && !(facing && view.faces_away(cluster)) {
+                    draw(c..c + 1);
                 }
-                (Some(WireRun::Features(last)), WireRun::Features(next))
-                    if last.end == next.start =>
-                {
-                    last.end = next.end;
-                }
-                _ => runs.push(run),
             }
         }
-        Some(runs)
+        join_fill_runs(&mut runs);
+        let corner = |c: usize| ((c * FILL_CLUSTER) as u32).min(self.corners);
+        Some(
+            runs.into_iter()
+                .map(|r| corner(r.start)..corner(r.end))
+                .collect(),
+        )
+    }
+}
+
+/// Clusters left out between two runs of a fill that are drawn anyway, so
+/// the two go in one draw call: a call costs the processor about what the
+/// card spends on a thousand triangles, and leaving clusters facing away
+/// out one by one turned a 47-million-triangle scene's fill into 34,000
+/// calls a frame that saved the card nothing (2026-12-05). 32 clusters are
+/// about 2,000 triangles.
+const FILL_JOIN: usize = 32;
+/// The most draw calls one mesh's fill takes in a view: past it, runs
+/// further apart are joined too.
+const FILL_RUNS_MOST: usize = 64;
+
+/// Joins runs of drawn clusters that lie close together (`FILL_JOIN`),
+/// and any further apart until at most `FILL_RUNS_MOST` are left.
+pub(crate) fn join_fill_runs(runs: &mut Vec<std::ops::Range<usize>>) {
+    let mut gap = FILL_JOIN;
+    loop {
+        let mut joined: Vec<std::ops::Range<usize>> = Vec::with_capacity(runs.len());
+        for run in runs.drain(..) {
+            match joined.last_mut() {
+                Some(last) if run.start - last.end <= gap => last.end = run.end,
+                _ => joined.push(run),
+            }
+        }
+        *runs = joined;
+        if runs.len() <= FILL_RUNS_MOST {
+            return;
+        }
+        gap *= 2;
+    }
+}
+
+/// `FillCull` worked out as a fill's corners arrive in order (a parallel
+/// build indexes each run's corners as it joins them, so they are never
+/// all in one list).
+#[derive(Default)]
+struct FillClusters {
+    done: FillCull,
+    lo: glam::Vec3,
+    hi: glam::Vec3,
+    /// Corners in the cluster being measured.
+    open: usize,
+    /// Its triangles' normals so far (fill_cone.rs).
+    normals: Vec<glam::Vec3>,
+    /// The corners of a triangle not yet whole.
+    triangle: Vec<[f32; 3]>,
+}
+impl FillClusters {
+    fn add(&mut self, fill: &[WorldVertex]) {
+        for corner in fill {
+            let p = glam::Vec3::from(corner.position);
+            if self.open == 0 {
+                (self.lo, self.hi) = (p, p);
+            } else {
+                (self.lo, self.hi) = (self.lo.min(p), self.hi.max(p));
+            }
+            self.open += 1;
+            self.triangle.push(corner.position);
+            if let [a, b, c] = self.triangle[..] {
+                self.normals.extend(fill_cone::normal(a, b, c));
+                self.triangle.clear();
+            }
+            if self.open == FILL_CLUSTER {
+                self.close();
+            }
+        }
+        self.done.corners += fill.len() as u32;
+    }
+    fn close(&mut self) {
+        let centre = (self.lo + self.hi) * 0.5;
+        self.done.clusters.push(FillCluster {
+            centre: centre.into(),
+            radius: (self.hi - centre).length(),
+            cone: Cone::round(&self.normals),
+        });
+        self.normals.clear();
+        self.open = 0;
+    }
+    fn finish(mut self) -> FillCull {
+        if self.open > 0 {
+            self.close();
+        }
+        self.done.groups = (self.done.clusters.chunks(FILL_GROUP))
+            .map(|group| {
+                let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
+                    lo.min(glam::Vec3::from(c.centre) - c.radius)
+                });
+                let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
+                    hi.max(glam::Vec3::from(c.centre) + c.radius)
+                });
+                let centre = (lo + hi) * 0.5;
+                let radius = group.iter().fold(0f32, |r, c| {
+                    r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
+                });
+                let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
+                FillCluster {
+                    centre: centre.into(),
+                    radius,
+                    cone: Cone::round_cones(&cones),
+                }
+            })
+            .collect();
+        self.done
     }
 }
 
@@ -606,7 +1057,7 @@ const PATCH_COUNTS: usize = 1 << 16;
 /// and on the card (about 50 bytes of a stored triangle's 600), and its
 /// placement and bindings.
 fn own_weight(item: &Item) -> u64 {
-    item.mesh.faces.len() as u64 / 12 + 2
+    polygons(item) as u64 / 12 + 2
 }
 
 /// What `Resident` gives for an item: its geometry, the geometry's
@@ -651,11 +1102,68 @@ impl From<Shared<Mesh>> for MeshRef {
     }
 }
 
+/// The mesh in an item's geometry key. An editable mesh: its open
+/// allocation (`MeshRef`), which edits patch against. A Static Mesh
+/// (static_mesh.rs, HS-11), held packed: only its slot's stamp, as
+/// `MeshSlot::cache_id` gives it. Nobody edits one, so nothing patches
+/// against it, and holding the open copy here kept that copy alive for
+/// as long as the item was drawn: the packed store saved nothing, and a
+/// view of the mesh opened it again every frame.
+#[derive(Clone, PartialEq)]
+enum KeyMesh {
+    Open(MeshRef),
+    Packed(usize),
+}
+impl KeyMesh {
+    fn of(item: &Item) -> Self {
+        if item.mesh.has_packed() {
+            Self::Packed(item.mesh.cache_id())
+        } else {
+            Self::Open(MeshRef(item.mesh.shared().clone()))
+        }
+    }
+    /// The open mesh an edit is patched against, for an editable mesh.
+    fn open(&self) -> Option<&Shared<Mesh>> {
+        match self {
+            Self::Open(mesh) => Some(&mesh.0),
+            Self::Packed(_) => None,
+        }
+    }
+    /// `MeshSlot::cache_id` of the mesh the key was made from.
+    fn cache_id(&self) -> usize {
+        match self {
+            Self::Open(mesh) => mesh.0.addr(),
+            Self::Packed(id) => *id,
+        }
+    }
+}
+
+/// An item's polygon count, without opening a Static Mesh's packed form.
+fn polygons(item: &Item) -> usize {
+    item.mesh.polygon_count()
+}
+
+/// Selected polygons built into an item's geometry: whole item, polygons,
+/// their symmetry half. The sets are shared, so a frame that changed
+/// neither hands over the same ones and the key compares them by pointer
+/// (a Select All on a 13M-polygon mesh is otherwise 13M comparisons a
+/// frame; `Arc`'s `==` tries the pointer first).
+pub(crate) type Picked = (bool, PickedSet, PickedSet);
+pub(crate) type PickedSet = Arc<BTreeSet<u32>>;
+
+/// One item's selected polygons as last handed to `picked_set`: the list
+/// they were built from, the set, and the frame that last asked.
+struct PickedMemo {
+    from: Vec<u32>,
+    set: PickedSet,
+    pass: Option<u64>,
+}
+
 /// What an item's geometry depends on; equal keys reuse the geometry.
 #[derive(Clone, PartialEq)]
 struct Key {
-    mesh: MeshRef,
-    selected: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    mesh: KeyMesh,
+    selected: Option<Picked>,
     subdivision: Option<operandi_core::subdivision::SubdivisionSettings>,
     /// The default material's smoothing (SS-01): corner normals depend on it.
     smoothing: SmoothingSettings,
@@ -814,7 +1322,7 @@ impl MaterialLooks {
                 .iter()
                 .filter(|i| i.is_mesh())
                 .filter_map(|i| {
-                    let (lo, hi) = i.mesh.shared().bounds()?;
+                    let (lo, hi) = i.mesh.bounds()?;
                     let world = scene.world_matrix(i.id).ok()?;
                     Some((i.id, graph_space(lo, hi, world)))
                 })
@@ -2128,6 +2636,8 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Each item's selected polygons as a shared set (`picked_set`).
+    picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
     /// because the budget ran out (the viewport asks for another frame).
     deferred: bool,
@@ -2160,6 +2670,8 @@ pub struct Resident {
     by_mesh: operandi_core::fxhash::FxHashMap<usize, u64>,
     /// How many items draw each pool's lists (`Entry::pool`).
     pool_users: operandi_core::fxhash::FxHashMap<u64, u32>,
+    /// Items no view draws now whose geometry stays built (`park`).
+    parked: BTreeSet<u64>,
     /// The big mesh each shown item shows this frame, by address, with
     /// the item its Mesh Instance chain starts at (itself for others), and
     /// the items being edited (`begin_items`).
@@ -2170,13 +2682,25 @@ pub struct Resident {
     /// being edited (`begin_items`; `Some(true)` in a component mode,
     /// where the active items keep plain triangles).
     indexing: Option<bool>,
+    /// From how many polygons an edited mesh keeps the light wire on this
+    /// card (`set_card_budget`); none until a reading says.
+    heavy_wire_limit: Option<usize>,
     /// Stands in for lists taken out of an entry while they are patched.
     vacant: Arc<ItemGeometry>,
     /// Times an item took another's lists instead of building, and times
     /// an edit of one item copied shared lists (tests and probes).
     adoptions: u64,
     forks: u64,
+    /// Small items built ahead on every core (`prebuild`), with the key
+    /// and placement they were built for; `drawn_at` takes one instead of
+    /// building when both still match.
+    prebuilt: operandi_core::fxhash::FxHashMap<u64, (Key, DMat4, ItemGeometry)>,
 }
+
+/// Polygons a frame builds ahead on every core, at most (`prebuild`):
+/// about a second of one core's building, a fraction of a frame on all of
+/// them.
+pub const PREBUILD_POLYGONS: usize = 1_000_000;
 
 /// Polygons a frame rebuilds, at most, for items that only moved
 /// (heavy-mesh-speed). Until then an item draws through a matrix from
@@ -2205,7 +2729,7 @@ pub const OWN_SPACE_POLYGONS: usize = SETTLE_POLYGONS;
 /// A mirrored item doesn't: its triangles are wound the other way, so it
 /// is built at its place as before (as is a flattened or unplaceable one).
 fn own_space(item: &Item, matrix: DMat4) -> bool {
-    item.mesh.faces.len() >= OWN_SPACE_POLYGONS
+    polygons(item) >= OWN_SPACE_POLYGONS
         && !reference_drawing()
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
@@ -2621,7 +3145,7 @@ impl Resident {
         self.item_patched(
             item,
             matrix,
-            selection,
+            selection.map(|(whole, faces, mirror)| (whole, Arc::new(faces), Arc::new(mirror))),
             smooth,
             None,
             smoothing,
@@ -2641,26 +3165,20 @@ impl Resident {
         &mut self,
         item: &Item,
         matrix: DMat4,
-        selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: Option<Picked>,
         smooth: Option<&crate::subdivision_view::Evaluated>,
         patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
         smoothing: &SmoothingSettings,
         live: bool,
         on_card: &dyn Fn(u64) -> bool,
     ) -> Drawn {
-        let key = Key {
-            smoothing: smoothing.clone(),
-            mesh: MeshRef(item.mesh.shared().clone()),
-            selected: selection,
-            subdivision: (smooth.is_some() || patches.is_some())
-                .then(|| item.subdivision.clone().unwrap_or_default()),
-            palette: crate::theme::viewport_generation(),
-            materials: self.materials.clone(),
-            elements: item.elements.clone(),
-            show_locked: show_locked(),
-            patched: patches.is_some(),
-            tints: tints(),
-        };
+        let key = self.key(
+            item,
+            selection,
+            smooth.is_some() || patches.is_some(),
+            patches.is_some(),
+            smoothing,
+        );
         let inputs = BuildInputs {
             smooth,
             patches,
@@ -2691,6 +3209,108 @@ impl Resident {
             self.drawn_at(item, origin, key, &inputs, false, true),
             matrix,
         )
+    }
+
+    /// What `item`'s geometry depends on (`Key`).
+    fn key(
+        &self,
+        item: &Item,
+        selection: Option<Picked>,
+        subdivided: bool,
+        patched: bool,
+        smoothing: &SmoothingSettings,
+    ) -> Key {
+        Key {
+            smoothing: smoothing.clone(),
+            mesh: KeyMesh::of(item),
+            selected: selection,
+            subdivision: subdivided.then(|| item.subdivision.clone().unwrap_or_default()),
+            palette: crate::theme::viewport_generation(),
+            materials: self.materials.clone(),
+            elements: item.elements.clone(),
+            show_locked: show_locked(),
+            patched,
+            tints: tints(),
+        }
+    }
+
+    /// Builds `items` (small, plain items never built yet, at their
+    /// placements, with no selection tint) on every core at once, for
+    /// this frame's `item_patched` to take. A model of a couple of thousand
+    /// parts was built one part at a time on the drawing thread, so its
+    /// first picture filled in over most of a minute (2026-12-04).
+    pub fn prebuild(&mut self, items: &[(&Item, DMat4)], smoothing: &SmoothingSettings) {
+        use rayon::prelude::*;
+        self.prebuilt
+            .retain(|id, _| items.iter().any(|(item, _)| item.id == *id));
+        // As `drawn_at` builds an item nobody is editing: its wire one
+        // record per stroke while graphics memory is short. (Built with
+        // six corners whatever the watch said, the small parts of a
+        // 47-million-triangle scene took 2 GB more of a 12 GB card than
+        // built in turn, 2026-12-04.)
+        let patchable = self.indexing.is_none();
+        // (Read here: tests keep the reference drawing per thread.)
+        let index = !patchable && indexes_fills();
+        let todo: Vec<(&Item, DMat4, Key, bool)> = items
+            .iter()
+            .filter(|(item, matrix)| {
+                polygons(item) < PARALLEL_BUILD
+                    && !own_space(item, *matrix)
+                    && !self.items.contains_key(&item.id)
+                    && !self.prebuilt.contains_key(&item.id)
+            })
+            .map(|&(item, matrix)| {
+                let key = self.key(item, None, false, false, smoothing);
+                let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
+                (item, matrix, key, strokes)
+            })
+            .collect();
+        if todo.len() < 2 {
+            return;
+        }
+        let state = DrawState::here();
+        let built: Vec<(u64, (Key, DMat4, ItemGeometry))> = todo
+            .into_par_iter()
+            .map(|(item, matrix, key, strokes)| {
+                let _state = state.lend();
+                let geometry = build(
+                    item,
+                    matrix,
+                    &None,
+                    None,
+                    None,
+                    smoothing,
+                    &key.materials,
+                    strokes,
+                    index,
+                );
+                (item.id, (key, matrix, geometry))
+            })
+            .collect();
+        self.prebuilt.extend(built);
+    }
+
+    /// Items built ahead and not taken yet (tests).
+    #[cfg(test)]
+    pub fn prebuilt_waiting(&self) -> usize {
+        self.prebuilt.len()
+    }
+
+    /// The card's budget in bytes, as the memory watch reads it: sets how
+    /// big an edited mesh may be and still keep its six-corner wire
+    /// (`heavy_wire_limit`). A small move of the budget changes nothing
+    /// (`WIRE_LIMIT_STEP`).
+    pub fn set_card_budget(&mut self, budget: u64) {
+        let limit = heavy_wire_limit(budget);
+        let moved = self
+            .heavy_wire_limit
+            .is_none_or(|old| limit.abs_diff(old) > old / WIRE_LIMIT_STEP);
+        if moved {
+            self.heavy_wire_limit = Some(limit);
+        }
+    }
+    fn wire_limit(&self) -> usize {
+        self.heavy_wire_limit.unwrap_or(PER_STROKE_ALWAYS_POLYGONS)
     }
 
     /// Before a frame's items are drawn: the big mesh (`OWN_SPACE_POLYGONS`
@@ -2744,6 +3364,25 @@ impl Resident {
         } else {
             key
         };
+        // A mesh nobody is editing: its fill by corner numbers (a small
+        // one's in the shared buffers, gpu_arena.rs `Store::SharedIndexed`).
+        // One being edited (or just edited: `edited` builds it to be
+        // patched) keeps plain triangles.
+        let patchable = match self.indexing {
+            Some(editing) => edited || (editing && self.active.contains(&item.id)),
+            None => true,
+        };
+        let big = polygons(item) >= OWN_SPACE_POLYGONS;
+        // Built ahead on every core (`prebuild`) for this key and place.
+        if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
+            && built_for == key
+            && at == matrix
+            && !edited
+            && !big
+        {
+            geometry.shared = pooled;
+            return self.keep_built(item.id, key, matrix, Arc::new(geometry), edited);
+        }
         let mut geometry = build(
             item,
             matrix,
@@ -2752,21 +3391,10 @@ impl Resident {
             inputs.patches,
             inputs.smoothing,
             &key.materials,
+            per_stroke(polygons(item), patchable, self.wire_limit()),
+            !patchable && indexes_fills(),
         );
         geometry.shared = pooled;
-        // A big mesh nobody is editing: its fill by corner numbers. One
-        // being edited (or just edited: `edited` builds it to be patched)
-        // keeps plain triangles.
-        let patchable = match self.indexing {
-            Some(editing) => edited || (editing && self.active.contains(&item.id)),
-            None => true,
-        };
-        // (Smaller meshes share buffers and draw calls, which take plain
-        // triangles.)
-        let big = item.mesh.faces.len() >= OWN_SPACE_POLYGONS;
-        if big && !patchable && !reference_drawing() {
-            geometry.index_fill();
-        }
         self.keep_built(item.id, key, matrix, Arc::new(geometry), edited)
     }
 
@@ -2827,16 +3455,16 @@ impl Resident {
     /// the one registered for the mesh, or, when that one is gone or
     /// shows another mesh by now, any other (found once, then registered).
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
-        let addr = key.mesh.0.addr();
+        let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
         let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
         match self.items.get(&from) {
-            Some(e) if e.key.mesh.0.addr() == addr => fits(from, e).then_some(from),
+            Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
                 let found = self
                     .items
                     .iter()
-                    .find(|(other, e)| e.key.mesh.0.addr() == addr && fits(**other, e))
+                    .find(|(other, e)| e.key.mesh.cache_id() == addr && fits(**other, e))
                     .map(|(other, _)| *other);
                 match found {
                     Some(found) => self.by_mesh.insert(addr, found),
@@ -2869,14 +3497,14 @@ impl Resident {
         if e.pool == 0 || e.own || e.key.selected.is_some() {
             return;
         }
-        self.by_mesh.insert(e.key.mesh.0.addr(), id);
+        self.by_mesh.insert(e.key.mesh.cache_id(), id);
         // Meshes no longer shown leave their lines behind.
         if self.by_mesh.len() > 2 * self.pool_users.len() + BY_MESH_SLACK {
             let items = &self.items;
             self.by_mesh.retain(|addr, id| {
                 items
                     .get(id)
-                    .is_some_and(|e| e.pool != 0 && e.key.mesh.0.addr() == *addr)
+                    .is_some_and(|e| e.pool != 0 && e.key.mesh.cache_id() == *addr)
             });
         }
     }
@@ -2917,7 +3545,7 @@ impl Resident {
         // its new place, within the frame's budget; past it, drawn
         // through a matrix for now and rebuilt on a later frame.
         if self.settle_pass.is_some() {
-            let faces = item.mesh.faces.len();
+            let faces = polygons(item);
             if faces > self.settle_budget
                 && self.settle_budget < SETTLE_POLYGONS
                 && let Some(d) = delta(matrix, entry.matrix, true)
@@ -2954,23 +3582,29 @@ impl Resident {
     fn edit_polygons(entry: &Entry, item: &Item, key: &Key, smooth: bool) -> Option<Vec<usize>> {
         // Lists given back, or a fill stored by corner numbers, have no
         // per-polygon blocks to rewrite.
-        if entry.geometry.released || !entry.geometry.indices.is_empty() {
+        if entry.geometry.released
+            || !entry.geometry.indices.is_empty()
+            || !entry.geometry.strokes.is_empty()
+        {
             return None;
         }
+        // A Static Mesh is never edited: a new stamp is a new mesh.
+        let (Some(old), Some(_)) = (entry.key.mesh.open(), key.mesh.open()) else {
+            return None;
+        };
         // Weight edits don't move points: the weight tint rebuilds.
         let weights_kept = key.tints.weights.as_ref().is_none_or(|name| {
-            entry.key.mesh.attributes.point_weights.get(name)
-                == item.mesh.attributes.point_weights.get(name)
+            old.attributes.point_weights.get(name) == item.mesh.attributes.point_weights.get(name)
         });
         // UV distortion is against the whole map's ratio, so any mesh
         // change can recolour every polygon: rebuild.
         if !weights_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
             return None;
         }
-        let mut dirty = operandi_core::subdivision::dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let uv_dirty = uv_dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let look_dirty = look_dirty_faces(&entry.key.mesh, &item.mesh)?;
-        let changed = selection_changes(&entry.key.selected, &key.selected, item.mesh.faces.len())?;
+        let mut dirty = operandi_core::subdivision::dirty_faces(old, &item.mesh)?;
+        let uv_dirty = uv_dirty_faces(old, &item.mesh)?;
+        let look_dirty = look_dirty_faces(old, &item.mesh)?;
+        let changed = selection_changes(&entry.key.selected, &key.selected, polygons(item))?;
         if !changed.is_empty() || !uv_dirty.is_empty() || !look_dirty.is_empty() {
             dirty.extend(uv_dirty);
             dirty.extend(look_dirty);
@@ -3017,7 +3651,7 @@ impl Resident {
         let same_selection = entry.key.selected == key.selected;
         // Shared lists: the other items drawing them follow the edit, or
         // this one leaves them with a copy (`Others`).
-        let others = self.others(item.id, key.mesh.0.addr(), same_selection);
+        let others = self.others(item.id, key.mesh.cache_id(), same_selection);
         if let Others::Follow(ids) = &others {
             // Their holds go, so the lists are patched, not copied.
             for id in ids {
@@ -3053,6 +3687,7 @@ impl Resident {
         };
         // The clusters were measured before the points moved.
         geometry.wire = None;
+        geometry.fill_cull = None;
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -3073,7 +3708,7 @@ impl Resident {
         self.patched_polygons += dirty.len() as u64;
         let generation = self.next_generation;
         let edited = self.settle_pass.or(Some(0));
-        let was = entry.key.mesh.0.addr();
+        let was = entry.key.mesh.cache_id();
         entry.generation = generation;
         entry.key = key;
         entry.edited = edited;
@@ -3145,9 +3780,37 @@ impl Resident {
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
         if self.settle_pass != Some(pass) {
+            // Sets nobody asked for last frame (the selection went away).
+            let last = self.settle_pass;
+            self.picked_sets.retain(|_, m| m.pass == last);
             self.settle_pass = Some(pass);
             self.settle_budget = SETTLE_POLYGONS;
             self.deferred = false;
+        }
+    }
+    /// `faces` (item `id`'s selected polygons, in the selection's order) as
+    /// a set: the one handed out last frame while the list is unchanged,
+    /// so an unchanged selection costs one pass over the list instead of
+    /// building a tree of it every frame.
+    pub fn picked_set(&mut self, id: u64, faces: &[u32]) -> PickedSet {
+        let pass = self.settle_pass;
+        match self.picked_sets.get_mut(&id) {
+            Some(memo) if memo.from == faces => {
+                memo.pass = pass;
+                memo.set.clone()
+            }
+            _ => {
+                let set: PickedSet = Arc::new(faces.iter().copied().collect());
+                self.picked_sets.insert(
+                    id,
+                    PickedMemo {
+                        from: faces.to_vec(),
+                        set: set.clone(),
+                        pass,
+                    },
+                );
+                set
+            }
         }
     }
     /// Whether an item still waits to be rebuilt at its new place (draw
@@ -3185,6 +3848,13 @@ impl Resident {
     /// the last `WARM_FRAMES` frames (`Entry::edited`), up to `budget`
     /// bytes in all, the most recently edited first (that one always).
     /// The first edit of an item whose lists are gone builds it once more.
+    ///
+    /// Of `active`, only the meshes this frame held ready to edit
+    /// (`begin_items`) count: past `READY_TO_EDIT_POLYGONS` the other
+    /// selected meshes are built in the light form no edit patches, so
+    /// keeping their lists bought nothing and held up to `budget` bytes
+    /// (an eighth of the computer's memory) for a scene loaded with
+    /// everything selected.
     pub fn release(
         &mut self,
         holds: impl Fn(u64, u64) -> bool,
@@ -3196,6 +3866,11 @@ impl Resident {
             return;
         }
         let now = self.settle_pass.unwrap_or(0);
+        let active: operandi_core::fxhash::FxHashSet<u64> = active
+            .iter()
+            .copied()
+            .filter(|id| self.active.contains(id))
+            .collect();
         // The Mesh Instances of an item being edited keep their lists
         // too: an edit that reaches them patches the lists
         // (`Others::Follow`) instead of building them again each time.
@@ -3333,8 +4008,16 @@ impl Resident {
             let r = size_of::<std::ops::Range<usize>>();
             for (k, used, cap) in [
                 (0, g.fill.len() * w, g.fill.capacity() * w),
-                (1, g.edges.len() * s, g.edges.capacity() * s),
-                (2, g.highlight.len() * s, g.highlight.capacity() * s),
+                (
+                    1,
+                    (g.edges.len() + g.strokes.len()) * s,
+                    (g.edges.capacity() + g.strokes.capacity()) * s,
+                ),
+                (
+                    2,
+                    (g.highlight.len() + g.highlight_strokes.len()) * s,
+                    (g.highlight.capacity() + g.highlight_strokes.capacity()) * s,
+                ),
                 (
                     3,
                     (g.fill_ranges.len() + g.edge_ranges.len() + g.highlight_ranges.len()) * r,
@@ -3370,7 +4053,7 @@ impl Resident {
     /// few small compares, and the fill is a plain triangle list.
     pub fn drawn_triangles(&self, item: &Item) -> Option<u64> {
         let e = self.items.get(&item.id)?;
-        let current = Shared::same(&e.key.mesh.0, item.mesh.shared())
+        let current = e.key.mesh == KeyMesh::of(item)
             && e.key.elements == item.elements
             && e.key
                 .subdivision
@@ -3451,7 +4134,7 @@ impl Resident {
         let (triangles, _) = self.triangles(item);
         // Not built yet: a big mesh's lists will be shared by the items
         // that show it (`OWN_SPACE_POLYGONS`).
-        let triangles = if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
+        let triangles = if polygons(item) >= OWN_SPACE_POLYGONS {
             triangles.div_ceil(sharers.max(1))
         } else {
             triangles
@@ -3506,13 +4189,7 @@ impl Resident {
     /// (tests compare it with a fresh build).
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
-    pub fn cached(
-        &self,
-        id: u64,
-    ) -> Option<(
-        Arc<ItemGeometry>,
-        Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    )> {
+    pub fn cached(&self, id: u64) -> Option<(Arc<ItemGeometry>, Option<Picked>)> {
         self.items
             .get(&id)
             .map(|e| (e.geometry.clone(), e.key.selected.clone()))
@@ -3525,8 +4202,67 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
-    /// Forget items no longer drawn.
+    /// The scene's items the drawing view doesn't show (an eye turned
+    /// off, Show Meshes off in this view) whose geometry here is still
+    /// theirs (`drawn_triangles`), none while `room` is false: `retain`
+    /// keeps them, and the graphics card their buffers
+    /// (gpu.rs `park`), so showing one again draws at once. Building a
+    /// mesh of tens of millions of triangles again took half a minute
+    /// (a tester's scene, 2026-12-04), and two views of which one hid
+    /// the meshes built every item again each frame.
+    pub fn park<'a>(
+        &mut self,
+        items: impl Iterator<Item = &'a Item>,
+        shown: &BTreeSet<u64>,
+        room: bool,
+    ) -> &BTreeSet<u64> {
+        let mut parked = std::mem::take(&mut self.parked);
+        parked.clear();
+        if room {
+            parked.extend(
+                items
+                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .map(|i| i.id),
+            );
+        }
+        self.parked = parked;
+        &self.parked
+    }
+
+    /// Whether anything is parked (`park`).
+    pub fn any_parked(&self) -> bool {
+        !self.parked.is_empty()
+    }
+
+    /// The parked items (`park`).
+    pub fn parked_items(&self) -> impl Iterator<Item = u64> + '_ {
+        self.parked.iter().copied()
+    }
+
+    /// Whether `item` is kept built though no view draws it (`park`).
+    pub fn parked(&self, item: u64) -> bool {
+        self.parked.contains(&item)
+    }
+
+    /// Forget items no longer drawn, but for the parked ones (`park`).
     pub fn retain(&mut self, live: &BTreeSet<u64>) {
+        if !self.parked.is_empty() {
+            let parked = std::mem::take(&mut self.parked);
+            let users = &mut self.pool_users;
+            self.items.retain(|id, e| {
+                let kept = live.contains(id) || parked.contains(id);
+                if !kept {
+                    leave(users, e.pool);
+                }
+                kept
+            });
+            self.listed
+                .retain(|id| live.contains(id) || parked.contains(id));
+            self.dots.retain(|id, _| live.contains(id));
+            self.seams.retain(|id, _| live.contains(id));
+            self.parked = parked;
+            return;
+        }
         // Nothing to forget (every frame of a steady scene): no tree lookups.
         let kept = |len: usize| len <= live.len();
         if kept(self.items.len())
@@ -3636,16 +4372,10 @@ impl Resident {
             radii: radii.map(f32::to_bits),
             elements: item.elements.clone(),
             locked: locked_points && show_locked(),
-            smooth: operandi_core::subdivision::has_smooth(&item.mesh)
+            smooth: operandi_core::subdivision::slot_has_smooth(&item.mesh)
                 .then(|| item.subdivision.clone().unwrap_or_default()),
             topology,
         };
-        // HID-03 hidden points draw nothing; LCK-23 locked points draw in
-        // the locked colour.
-        let protection = operandi_core::Protection::of(&item.mesh, &item.elements);
-        let hidden = |i: usize| protection.as_ref().is_some_and(|p| p.vertex_hidden[i]);
-        let locked =
-            |i: usize| key.locked && protection.as_ref().is_some_and(|p| p.vertex_locked[i]);
         if let Some(entry) = self.dots.get_mut(&item.id)
             && (entry.key == key || dots_still_match(entry, &key))
             && let Some(d) = delta(matrix, entry.matrix, live)
@@ -3653,6 +4383,13 @@ impl Resident {
             entry.key = key;
             return (entry.dots.clone(), entry.generation, d);
         }
+        // HID-03 hidden points draw nothing; LCK-23 locked points draw in
+        // the locked colour. Worked out only on a rebuild: it is a pass
+        // over the whole mesh.
+        let protection = operandi_core::Protection::of(&item.mesh, &item.elements);
+        let hidden = |i: usize| protection.as_ref().is_some_and(|p| p.vertex_hidden[i]);
+        let locked =
+            |i: usize| key.locked && protection.as_ref().is_some_and(|p| p.vertex_locked[i]);
         let mesh = &item.mesh;
         let shown = shown();
         let points: &[DVec3] = shown.as_deref().unwrap_or(&mesh.vertices);
@@ -3858,7 +4595,7 @@ struct Source<'a> {
     /// A patch's cage polygon normals, each computed once (a smooth-shaded
     /// corner reads every polygon around its point).
     face_memo: std::cell::RefCell<operandi_core::fxhash::FxHashMap<usize, DVec3>>,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     /// Subdivision polygons drawn as patches: they write no fill or plain
     /// wire, only their look (`patch_looks`) and, as a highlight, their
@@ -3896,6 +4633,9 @@ struct Source<'a> {
     /// The mesh's selected UV map (UVE-1 section 1): polygons without a
     /// material program carry its UVs for the Checker (UVT-114).
     checker_map: Option<String>,
+    /// Some view shows the Checker (`Tints::checker`): corners carry the
+    /// selected map's UVs for it.
+    checker: bool,
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
@@ -3942,7 +4682,7 @@ struct FullInputs<'a> {
 
 /// From this many points, polygons or pieces a full build works out its
 /// world points and normals, and draws its polygons, on every core.
-const PARALLEL_BUILD: usize = 1 << 14;
+pub(crate) const PARALLEL_BUILD: usize = 1 << 14;
 
 #[cfg(test)]
 thread_local! {
@@ -4030,12 +4770,52 @@ thread_local! {
 pub fn set_reference_drawing(on: bool) {
     REFERENCE_DRAWING.with(|c| c.set(on));
 }
+#[cfg(test)]
+thread_local! {
+    /// Tests: keep every fill as plain triangles (`indexes_fills`).
+    static PLAIN_FILLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+pub fn set_plain_fills(on: bool) {
+    PLAIN_FILLS.with(|c| c.set(on));
+}
+/// Whether a mesh nobody is editing stores its fill by corner numbers
+/// (always, in the app).
+fn indexes_fills() -> bool {
+    #[cfg(test)]
+    if PLAIN_FILLS.with(std::cell::Cell::get) {
+        return false;
+    }
+    !reference_drawing()
+}
 /// Whether tests asked for the reference drawing (always false in the app).
 pub fn reference_drawing() -> bool {
     #[cfg(test)]
     return REFERENCE_DRAWING.with(std::cell::Cell::get);
     #[cfg(not(test))]
     false
+}
+thread_local! {
+    /// Tests: keep the wire one record per stroke from this many polygons
+    /// on, edited or not (`per_stroke`), so small meshes take the giant
+    /// meshes' path.
+    static PER_STROKE_FROM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static INDEXED_PIECE_TEST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+/// Tests: indexed fills in pieces of at most `corners` corners (`None`:
+/// `INDEXED_PIECE`), so a small mesh crosses piece borders.
+#[cfg(test)]
+pub fn set_indexed_piece(corners: Option<usize>) {
+    INDEXED_PIECE_TEST.with(|c| c.set(corners));
+}
+fn indexed_piece() -> usize {
+    INDEXED_PIECE_TEST
+        .with(std::cell::Cell::get)
+        .unwrap_or(INDEXED_PIECE)
+}
+#[cfg(test)]
+pub fn set_per_stroke_from(polygons: Option<usize>) {
+    PER_STROKE_FROM.with(|c| c.set(polygons));
 }
 pub fn set_show_locked(on: bool) {
     SHOW_LOCKED.with(|c| c.set(on));
@@ -4077,6 +4857,7 @@ impl<'a> Source<'a> {
     fn checker_uv(&self, m: &Mesh, f: usize, c: usize) -> [f32; 2] {
         self.checker_map
             .as_deref()
+            .filter(|_| self.checker)
             .and_then(|name| m.uv_maps.get(name))
             .and_then(|rows| rows.get(f))
             .and_then(|r| r.get(c).copied().flatten())
@@ -4108,7 +4889,7 @@ impl<'a> Source<'a> {
     fn patched(
         item: &'a Item,
         matrix: DMat4,
-        selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+        selection: &'a Option<Picked>,
         smooth: Option<&'a crate::subdivision_view::Evaluated>,
         patches: Option<&'a operandi_core::subdivision::patches::PatchNet>,
         smoothing: &'a SmoothingSettings,
@@ -4171,10 +4952,12 @@ impl<'a> Source<'a> {
             },
             show_locked: show_locked(),
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
+            checker: false,
             weights: None,
             distortion: None,
         };
         let shown = tints();
+        source.checker = shown.checker;
         source.weights = shown
             .weights
             .as_ref()
@@ -4186,7 +4969,7 @@ impl<'a> Source<'a> {
                 source.piece_normals = f.pieces.map(Held::Lent);
                 return source;
             }
-            let nf = item.mesh.faces.len();
+            let nf = polygons(item);
             let faces = if nf >= PARALLEL_BUILD {
                 // What `face_normal` works out from the world points, for
                 // every polygon at once.
@@ -4786,11 +5569,11 @@ impl<'a> Source<'a> {
     /// Whether some polygon's material is see-through, whatever its
     /// selection state (`ItemGeometry::clear`).
     fn any_clear(&self) -> bool {
-        (0..self.item.mesh.faces.len()).any(|f| self.material_program(f).is_some_and(|p| p.clear))
+        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.clear))
     }
     /// Whether some polygon's material has cut-outs (`ItemGeometry::cut`).
     fn any_cut(&self) -> bool {
-        (0..self.item.mesh.faces.len()).any(|f| self.material_program(f).is_some_and(|p| p.cut))
+        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.cut))
     }
 
     /// Polygon `f`'s context: material tag, part and the masked selection
@@ -4821,7 +5604,7 @@ impl<'a> Source<'a> {
         let mut out = Vec::new();
         let mut unused = Vec::new();
         // Only the selected polygons, without visiting the rest of the mesh.
-        let faces = self.item.mesh.faces.len();
+        let faces = polygons(self.item);
         let chosen: Vec<usize> = match self.selection {
             Some((true, _, _)) => (0..faces).collect(),
             Some((false, selected, _)) => selected
@@ -4846,11 +5629,11 @@ impl<'a> Source<'a> {
 /// keys (see `Resident::item`). `None` when it can't be told cheaply (the
 /// whole item's selection toggled); the caller rebuilds instead.
 fn selection_changes(
-    old: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
-    new: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    old: &Option<Picked>,
+    new: &Option<Picked>,
     faces: usize,
 ) -> Option<Vec<usize>> {
-    let empty = (false, BTreeSet::new(), BTreeSet::new());
+    let empty: Picked = Default::default();
     let (a, b) = (
         old.as_ref().unwrap_or(&empty),
         new.as_ref().unwrap_or(&empty),
@@ -4859,9 +5642,7 @@ fn selection_changes(
         return (a == b).then(Vec::new);
     }
     // A polygon's color depends on whether it is selected and mirrored.
-    let state = |s: &(bool, BTreeSet<u32>, BTreeSet<u32>), f: u32| {
-        (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f))
-    };
+    let state = |s: &Picked, f: u32| (s.1.contains(&f), s.1.contains(&f) && s.2.contains(&f));
     let mut changed: Vec<usize> =
         a.1.symmetric_difference(&b.1)
             .chain(a.2.symmetric_difference(&b.2))
@@ -4981,6 +5762,8 @@ pub fn fill_for_tests(item: &Item) -> Vec<WorldVertex> {
         None,
         &smoothing,
         &MaterialLooks::default(),
+        false,
+        false,
     )
     .fill
 }
@@ -4998,6 +5781,8 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
         None,
         &smoothing,
         &MaterialLooks::default(),
+        false,
+        false,
     )
     .fill
     .iter()
@@ -5005,14 +5790,17 @@ pub fn checker_uvs_for_tests(item: &Item) -> Vec<[f32; 2]> {
     .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build(
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
+    per_stroke: bool,
+    index: bool,
 ) -> ItemGeometry {
     let source = Source::patched(
         item,
@@ -5029,10 +5817,13 @@ fn build(
         built: matrix,
         ..Default::default()
     };
-    let faces = item.mesh.faces.len();
-    if patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores() {
+    let faces = polygons(item);
+    let parallel =
+        patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores();
+    if parallel {
+        let ways = Ways { per_stroke, index };
         build_in_parallel(
-            &mut out, item, matrix, selection, smooth, smoothing, materials, &source,
+            &mut out, item, matrix, selection, smooth, smoothing, materials, &source, ways,
         );
     } else {
         for f in 0..faces {
@@ -5054,7 +5845,7 @@ fn build(
     out.cut = source.any_cut();
     if let Some(net) = patches {
         // Polygons that wrote no look (hidden) draw nothing.
-        let mut looks = vec![[0, 0, PATCH_HIDDEN, 0, 0, 0]; item.mesh.faces.len()];
+        let mut looks = vec![[0, 0, PATCH_HIDDEN, 0, 0, 0]; polygons(item)];
         for (f, look) in source.patch_looks.take() {
             looks[f] = look;
         }
@@ -5076,12 +5867,60 @@ fn build(
             wire: palette::wireframe(),
         }));
     }
-    if item.mesh.faces.len() >= OWN_SPACE_POLYGONS {
-        out.wire = WireCull::of(&out.edges).map(Arc::new);
+    // (The parallel build cut its runs down as it went.)
+    if per_stroke && out.strokes.is_empty() {
+        out.strokes = one_record_per_stroke(&std::mem::take(&mut out.edges));
+    }
+    if per_stroke {
+        out.highlight_strokes = one_record_per_stroke(&std::mem::take(&mut out.highlight));
+        out.highlight_ranges = Vec::new();
+    }
+    if per_stroke {
+        out.edge_ranges = Vec::new();
+    }
+    // A smaller mesh kept one record per stroke (`LIGHT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
+    // every stroke of it would run through the card as an instance: with
+    // 1,500 such meshes in view, orbiting was 40% slower than with six
+    // corners (188 against 121 ms a frame, 2026-12-04).
+    if polygons(item) >= OWN_SPACE_POLYGONS || per_stroke {
+        out.wire = if per_stroke {
+            WireCull::of(&out.strokes, 1)
+        } else {
+            WireCull::of(&out.edges, STROKE_CORNERS)
+        }
+        .map(Arc::new);
+        // (The parallel build measured them as it joined its runs.)
+        if !parallel {
+            let mut clusters = FillClusters::default();
+            clusters.add(&out.fill);
+            out.fill_cull = Some(Arc::new(clusters.finish()));
+        }
+    }
+    // (The parallel build indexed its runs as it joined them.)
+    if index && !parallel {
+        out.index_fill();
+    }
+    #[cfg(test)]
+    if !index {
+        crate::graphics::fill_index::tally::add(2, out.fill.len(), out.fill.len());
     }
     out.shrink();
     out
 }
+
+/// How `build_in_parallel` keeps a big mesh's lists: its wire one record
+/// per stroke (`per_stroke`), its fill by corner numbers (`index`,
+/// `ItemGeometry::index_fill`).
+#[derive(Clone, Copy)]
+struct Ways {
+    per_stroke: bool,
+    index: bool,
+}
+
+/// Runs of polygons `build_in_parallel` draws at once, per core: a few, so
+/// a run of costlier polygons doesn't hold the others up, and few enough
+/// that the runs in flight are a small part of a big mesh's lists.
+const RUNS_IN_FLIGHT_PER_CORE: usize = 4;
 
 /// `build`'s polygons drawn on every core (heavy-mesh-speed): opening a
 /// million-polygon scene, or a tool that changes a big mesh's polygons,
@@ -5090,16 +5929,24 @@ fn build(
 /// normals, topology and the drawing thread's colours, and the runs' blocks
 /// are joined in polygon order, so the geometry is the same as on one
 /// thread.
+///
+/// A few runs per core are drawn at a time and joined before the next
+/// ones, and with `ways.index` each run's fill is indexed as it is joined
+/// (`FillIndexer`): only the runs in flight hold plain corners. Drawn all
+/// at once, every run's fill and then the joined copy of it were held
+/// together: 15 GB above where a 48M-triangle scan's first frame settled
+/// (2026-12-03).
 #[allow(clippy::too_many_arguments)]
 fn build_in_parallel(
     out: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     smoothing: &SmoothingSettings,
     materials: &MaterialLooks,
     source: &Source,
+    ways: Ways,
 ) {
     use rayon::prelude::*;
     let lent = LentInputs {
@@ -5119,64 +5966,137 @@ fn build_in_parallel(
         }),
     };
     let state = DrawState::here();
-    let faces = item.mesh.faces.len();
-    // A few runs per core, so a run of costlier polygons doesn't hold the
-    // others up.
-    let size = faces.div_ceil(rayon::current_num_threads() * 4).max(1024);
-    type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
-    let runs: Vec<Run> = (0..faces.div_ceil(size))
-        .into_par_iter()
-        .map(|r| {
-            let _state = state.lend();
-            let source = Source::patched(
-                item,
-                matrix,
-                selection,
-                smooth,
-                None,
-                smoothing,
-                materials,
-                true,
-                Some(lent),
-            );
-            let (mut fill, mut edges, mut ends) = (Vec::new(), Vec::new(), Vec::new());
-            for f in r * size..((r + 1) * size).min(faces) {
-                source.face(
-                    f,
-                    Some(source.base(f)),
-                    source.wire(f),
-                    false,
-                    &mut fill,
-                    &mut edges,
-                );
-                ends.push((fill.len(), edges.len()));
-            }
-            (fill, edges, ends, source.piece_normals_computed.get())
-        })
-        .collect();
-    let (nfill, nedges) = runs
-        .iter()
-        .fold((0, 0), |(a, b), r| (a + r.0.len(), b + r.1.len()));
-    out.fill.reserve(nfill);
-    out.edges.reserve(nedges);
-    out.fill_ranges.reserve(faces);
-    out.edge_ranges.reserve(faces);
-    let mut computed = 0;
-    for (fill, edges, ends, normals) in runs {
-        let (fill_base, edge_base) = (out.fill.len(), out.edges.len());
-        let (mut fill_at, mut edge_at) = (fill_base, edge_base);
-        for (fe, ee) in ends {
-            out.fill_ranges.push(fill_at..fill_base + fe);
-            out.edge_ranges.push(edge_at..edge_base + ee);
-            (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
-        }
-        out.fill.extend_from_slice(&fill);
-        out.edges.extend_from_slice(&edges);
-        computed += normals;
+    let faces = polygons(item);
+    let in_flight = rayon::current_num_threads() * RUNS_IN_FLIGHT_PER_CORE;
+    let mut size = faces.div_ceil(in_flight).max(1024);
+    // One record per stroke: each run's six-corner strokes are cut down as
+    // soon as it is drawn, so runs stay small enough that the corners of
+    // the runs in flight are a small part of the whole.
+    if ways.per_stroke {
+        size = size.min(PER_STROKE_RUN);
     }
+    let run = |r: usize| -> Run {
+        let _state = state.lend();
+        let source = Source::patched(
+            item,
+            matrix,
+            selection,
+            smooth,
+            None,
+            smoothing,
+            materials,
+            true,
+            Some(lent),
+        );
+        let (mut fill, mut edges, mut ends) = (Vec::new(), Vec::new(), Vec::new());
+        for f in r * size..((r + 1) * size).min(faces) {
+            source.face(
+                f,
+                Some(source.base(f)),
+                source.wire(f),
+                false,
+                &mut fill,
+                &mut edges,
+            );
+            ends.push((fill.len(), edges.len()));
+        }
+        if ways.per_stroke {
+            edges = one_record_per_stroke(&edges);
+        }
+        (fill, edges, ends, source.piece_normals_computed.get())
+    };
+    let runs = faces.div_ceil(size);
+    let mut joined = Joined::new(out, faces, ways);
+    for first in (0..runs).step_by(in_flight) {
+        let drawn: Vec<Run> = (first..(first + in_flight).min(runs))
+            .into_par_iter()
+            .map(run)
+            .collect();
+        // Each run is dropped once joined.
+        for drawn in drawn {
+            joined.add(out, drawn);
+        }
+    }
+    let computed = joined.finish(out);
     source
         .piece_normals_computed
         .set(source.piece_normals_computed.get() + computed);
+}
+
+/// One run of `build_in_parallel`: its fill, its wire, each polygon's
+/// ends in both, and the smooth piece normals it worked out.
+type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
+
+/// `build_in_parallel`'s runs joined in order into an `ItemGeometry`.
+struct Joined {
+    ways: Ways,
+    /// The fill's corners so far (`fill_ranges` counts in plain corners
+    /// even while the fill is indexed).
+    corners: usize,
+    /// With `ways.index`: the fill so far, by corner numbers.
+    index: Option<FillIndexer>,
+    /// Smooth piece normals the runs worked out.
+    computed: u64,
+    /// The fill's clusters, for a mesh that gets them (`FillCull`).
+    clusters: Option<FillClusters>,
+}
+impl Joined {
+    fn new(out: &mut ItemGeometry, faces: usize, ways: Ways) -> Self {
+        out.fill_ranges.reserve(faces);
+        if !ways.per_stroke {
+            out.edge_ranges.reserve(faces);
+        }
+        // A big mesh's corners are far more than a piece's, so its table
+        // takes the most slots, as `index_fill`'s would.
+        let index = ways
+            .index
+            .then(|| FillIndexer::new(faces * 3, INDEX_SLOTS, indexed_piece()));
+        Self {
+            ways,
+            corners: 0,
+            index,
+            computed: 0,
+            clusters: (faces >= OWN_SPACE_POLYGONS).then(FillClusters::default),
+        }
+    }
+    fn add(&mut self, out: &mut ItemGeometry, (fill, edges, ends, normals): Run) {
+        let per_stroke = self.ways.per_stroke;
+        let (fill_base, edge_base) = (self.corners, out.edges.len());
+        let (mut fill_at, mut edge_at) = (fill_base, edge_base);
+        for (fe, ee) in ends {
+            out.fill_ranges.push(fill_at..fill_base + fe);
+            if !per_stroke {
+                out.edge_ranges.push(edge_at..edge_base + ee);
+            }
+            (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
+        }
+        self.corners += fill.len();
+        if let Some(clusters) = &mut self.clusters {
+            clusters.add(&fill);
+        }
+        match &mut self.index {
+            Some(index) => index.push(&fill),
+            None => out.fill.extend_from_slice(&fill),
+        }
+        if per_stroke {
+            out.strokes.extend_from_slice(&edges);
+        } else {
+            out.edges.extend_from_slice(&edges);
+        }
+        self.computed += normals;
+    }
+    /// Keeps the indexed fill (or the plain one, when indexing didn't
+    /// save enough); returns the piece normals the runs worked out.
+    fn finish(self, out: &mut ItemGeometry) -> u64 {
+        out.fill_cull = self.clusters.map(|c| Arc::new(c.finish()));
+        if let Some(index) = self.index {
+            match index.finish() {
+                Ok(indexed) => out.set_indexed(indexed),
+                Err(index) => out.fill = index.into_plain(),
+            }
+        }
+        self.computed
+    }
 }
 
 /// What one patch did, for the speed guards.
@@ -5199,7 +6119,7 @@ fn patch(
     geometry: &mut ItemGeometry,
     item: &Item,
     matrix: DMat4,
-    selection: &Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &Option<Picked>,
     smooth: Option<&crate::subdivision_view::Evaluated>,
     patches: Option<&Arc<operandi_core::subdivision::patches::PatchNet>>,
     smoothing: &SmoothingSettings,
@@ -5271,7 +6191,7 @@ fn patch(
     // selection only the moved selected polygons' blocks are rewritten, so
     // a brush or drag over a big selection stays as cheap as without one;
     // a block that changed size rebuilds it.
-    let mut highlight = !same_selection || geometry.highlight_ranges.len() != item.mesh.faces.len();
+    let mut highlight = !same_selection || geometry.highlight_ranges.len() != polygons(item);
     let mut highlight_ranges = Vec::new();
     if !highlight {
         let mut unused = Vec::new();
@@ -5291,6 +6211,13 @@ fn patch(
     if highlight {
         (geometry.highlight, geometry.highlight_ranges) = source.highlight();
         highlight_ranges.clear();
+        // (A mesh kept per stroke is built again instead of patched;
+        // should one get here, its highlight keeps its form.)
+        if !geometry.strokes.is_empty() {
+            geometry.highlight_strokes =
+                one_record_per_stroke(&std::mem::take(&mut geometry.highlight));
+            geometry.highlight_ranges = Vec::new();
+        }
     }
     // Patch polygons: the updated net and their new looks (a dirty one now
     // hidden draws nothing).
@@ -5336,7 +6263,7 @@ const PARALLEL_PATCH: usize = 8192;
 struct PatchInputs<'a> {
     item: &'a Item,
     matrix: DMat4,
-    selection: &'a Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>,
+    selection: &'a Option<Picked>,
     smooth: Option<&'a crate::subdivision_view::Evaluated>,
     smoothing: &'a SmoothingSettings,
     materials: &'a MaterialLooks,
@@ -5466,6 +6393,37 @@ pub fn highlight(
         }
     }
 }
+
+/// MSS-90: a picked selection row's edges (point pairs) as wide strokes
+/// and its points as small crosses, in `color`, over `item`.
+pub fn selection_op_marks(
+    item: &Item,
+    matrix: DMat4,
+    edges: &[(u32, u32)],
+    points: &[u32],
+    color: Color32,
+    out: &mut ItemGeometry,
+) {
+    let mesh = item.mesh.shared();
+    let at = |v: u32| matrix.transform_point3(mesh.vertices[v as usize]);
+    for &(a, b) in edges {
+        stroke(&mut out.edges, at(a), at(b), true, color);
+    }
+    if points.is_empty() {
+        return;
+    }
+    let size = mesh.bounds().map_or(1., |(lo, hi)| (hi - lo).length()) * POINT_MARK_FRACTION;
+    for &v in points {
+        let p = at(v);
+        for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+            let d = matrix.transform_vector3(axis).normalize_or_zero() * size;
+            stroke(&mut out.edges, p - d, p + d, true, color);
+        }
+    }
+}
+/// A point mark's half size, as a fraction of its mesh's bounding-box
+/// diagonal (MSS-90 marks points; Operandi's own size).
+const POINT_MARK_FRACTION: f64 = 0.01;
 
 /// A vertex-map colour with its alpha as the shader's highlight mark: 0
 /// when the polygon's colour is a highlight (selection, locked, rollover)
@@ -5652,6 +6610,43 @@ fn node_stand_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mesh_nobody_edits_takes_the_light_wire() {
+        // Every mesh big enough for a buffer of its own, however roomy
+        // the card...
+        let always = PER_STROKE_ALWAYS_POLYGONS;
+        assert!(per_stroke_when(50_000, false, always));
+        assert!(per_stroke_when(LIGHT_WIRE_POLYGONS, false, always));
+        assert!(!per_stroke_when(LIGHT_WIRE_POLYGONS - 1, false, always));
+        // ...but never one being edited, whose edits patch six corners,
+        assert!(!per_stroke_when(50_000, true, always));
+        // until it is too heavy for those either way.
+        assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, always));
+    }
+
+    /// Review B7: on a 12 GB card a 13.1-million-polygon mesh being edited
+    /// keeps the light wire (six corners would be 4.7 GB of it); a roomy
+    /// card changes nothing, and a budget that wobbles moves nothing.
+    #[test]
+    fn an_edited_mesh_too_big_for_the_card_takes_the_light_wire() {
+        const GB: u64 = 1 << 30;
+        let bike_part = 13_100_000;
+        let mut resident = Resident::default();
+        assert_eq!(resident.wire_limit(), PER_STROKE_ALWAYS_POLYGONS);
+        assert!(!per_stroke_when(bike_part, true, resident.wire_limit()));
+        resident.set_card_budget(12 * GB);
+        let on_12 = resident.wire_limit();
+        assert!(per_stroke_when(bike_part, true, on_12));
+        assert!(!per_stroke_when(5_000_000, true, on_12));
+        // A tenth less budget: the limit stays where it was.
+        resident.set_card_budget(11 * GB);
+        assert_eq!(resident.wire_limit(), on_12);
+        resident.set_card_budget(6 * GB);
+        assert!(resident.wire_limit() < on_12);
+        resident.set_card_budget(48 * GB);
+        assert_eq!(resident.wire_limit(), PER_STROKE_ALWAYS_POLYGONS);
+    }
     use eframe::egui::{pos2, vec2};
 
     /// N13: one device pixel on Retina (two pixels before), unchanged on a
@@ -5710,6 +6705,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A mesh whose wire is kept one record per stroke keeps its selected
+    /// polygons' highlight that way too: the same strokes, a sixth of the
+    /// records, and nothing left in the six-corner list.
+    #[test]
+    fn a_per_stroke_mesh_keeps_its_highlight_per_stroke() {
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+        let item = scene.items[0].clone();
+        let selected = || Some((false, BTreeSet::from([0, 1]), BTreeSet::new()));
+        let build = || {
+            Resident::default()
+                .item(
+                    &item,
+                    DMat4::IDENTITY,
+                    selected(),
+                    None,
+                    &SmoothingSettings::default(),
+                )
+                .0
+        };
+        let corners = build();
+        set_per_stroke_from(Some(0));
+        let strokes = build();
+        set_per_stroke_from(None);
+        assert!(!corners.highlight.is_empty() && corners.highlight_strokes.is_empty());
+        assert!(strokes.highlight.is_empty() && strokes.highlight_ranges.is_empty());
+        assert_eq!(
+            strokes.highlight_strokes,
+            one_record_per_stroke(&corners.highlight)
+        );
+        assert_eq!(
+            strokes.highlight_strokes.len() * STROKE_CORNERS,
+            corners.highlight.len()
+        );
+        assert!(strokes.highlight_strokes.iter().all(|e| e.width == 2.));
     }
 
     #[test]
@@ -5910,8 +6943,9 @@ mod tests {
         let one = drawn(&mut resident, &scene.items[0]).0.bytes();
         drawn(&mut resident, &scene.items[1]);
         drawn(&mut resident, &scene.items[2]);
-        // Never edited, but selected: kept for their first edit to patch,
-        // however many frames pass.
+        // Never edited, but selected and ready to edit: kept for their
+        // first edit to patch, however many frames pass.
+        resident.begin_items(std::iter::empty(), ids.iter().copied(), true);
         resident.begin_frame(1_000);
         resident.release(|_, _| true, &active, u64::MAX);
         assert_eq!(resident.releases(), 0);
@@ -5929,10 +6963,54 @@ mod tests {
         resident.release(|_, _| true, &active, 0);
         assert_eq!(resident.releases(), 2);
         assert!(!resident.geometry(ids[1]).unwrap().released);
-        // No longer selected, and its edit long ago: gone too.
+        // Selected but not held ready to edit (too many polygons selected
+        // at once), and its edit long ago: gone too.
+        resident.begin_items(std::iter::empty(), std::iter::empty(), true);
+        resident.begin_frame(2_000);
+        resident.release(|_, _| true, &active, u64::MAX);
+        assert_eq!(resident.releases(), 3);
+        assert!(!resident.lists_held());
+    }
+
+    /// An item no view shows keeps its geometry while there is room, so
+    /// showing it again builds nothing; with no room it goes as before.
+    #[test]
+    fn a_hidden_item_stays_built_while_there_is_room() {
+        let item = box_and_moved().0;
+        let scene = [item.clone()];
+        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let mut resident = Resident::default();
+        drawn(&mut resident, &item);
+        // Shown: nothing is parked.
+        assert!(resident.park(scene.iter(), &shown, true).is_empty());
+        // Its eye goes off: parked, and `retain` keeps it.
+        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        resident.retain(&nobody);
+        assert!(resident.holds(item.id) && resident.parked(item.id));
+        // Shown again: the same geometry, nothing built.
+        resident.park(scene.iter(), &shown, true);
+        resident.retain(&shown);
+        drawn(&mut resident, &item);
+        assert_eq!(resident.builds(), 1);
+        // Its mesh changed while hidden: not its geometry any more.
+        let moved = box_and_moved().1;
+        assert!(resident.park([moved].iter(), &nobody, true).is_empty());
+        // No room: it goes.
+        assert!(resident.park(scene.iter(), &nobody, false).is_empty());
+        resident.retain(&nobody);
+        assert!(!resident.holds(item.id));
+    }
+
+    #[test]
+    fn deselected_meshes_give_their_lists_back() {
+        let item = box_and_moved().0;
+        let mut resident = Resident::default();
+        resident.begin_items(std::iter::empty(), [item.id].into_iter(), true);
+        drawn(&mut resident, &item);
+        // No longer selected: gone.
         resident.begin_frame(2_000);
         resident.release(|_, _| true, &std::collections::HashSet::new(), u64::MAX);
-        assert_eq!(resident.releases(), 3);
+        assert_eq!(resident.releases(), 1);
         assert!(!resident.lists_held());
     }
 
@@ -6235,6 +7313,28 @@ mod tests {
         let mut out = ItemGeometry::default();
         rollover(&scene.items[0], DMat4::IDENTITY, 0, None, &mut out);
         assert!(!out.fill.is_empty() && out.fill.iter().all(|v| v.map.a() == 0));
+    }
+
+    /// An unchanged polygon selection hands the viewport the same set each
+    /// frame (so the geometry key compares by pointer); a changed one gets
+    /// a new set, and a selection nobody draws any more is forgotten.
+    #[test]
+    fn an_unchanged_polygon_selection_shares_its_set() {
+        let mut resident = Resident::default();
+        resident.begin_frame(1);
+        let first = resident.picked_set(7, &[3, 1, 2]);
+        assert_eq!(*first, BTreeSet::from([1, 2, 3]));
+        resident.begin_frame(2);
+        let again = resident.picked_set(7, &[3, 1, 2]);
+        assert!(Arc::ptr_eq(&first, &again));
+        resident.begin_frame(3);
+        let grown = resident.picked_set(7, &[3, 1, 2, 5]);
+        assert!(!Arc::ptr_eq(&first, &grown));
+        assert_eq!(grown.len(), 4);
+        // Two frames without a request: gone.
+        resident.begin_frame(4);
+        resident.begin_frame(5);
+        assert!(resident.picked_sets.is_empty());
     }
 
     /// Selection Fill Opacity mixes the selection fill with the polygon's

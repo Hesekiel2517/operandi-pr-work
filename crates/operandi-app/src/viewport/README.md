@@ -31,7 +31,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   `bend_view.rs`, `tweak_view.rs`.
 - `center_drag.rs`, `right_press_center.rs`: placing the Action Center
   with a left press off the handle and with a right press (UIC-318,
-  UIC-320).
+  UIC-320). `press_placement.rs`: the rule both share (depth, main axis,
+  5 mm step).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
   picking and clicking.
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures.

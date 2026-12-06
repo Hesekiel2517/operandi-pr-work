@@ -383,8 +383,17 @@ fn ht18_weightmaps_and_distortion_grey_out_in_wireframe() {
 
 #[test]
 fn each_view_keeps_its_own_transparency_and_toggles() {
-    // XR-3 / HT-10: per view, like the other viewport properties.
-    let (mut a, ctx) = quad();
+    // XR-3 / HT-10: per view, like the other viewport properties. Two
+    // views side by side: each is wide enough for the button (four in a
+    // row leave only the first near that width, and views that hold
+    // their minimum width, #445, take it under).
+    let mut a = box_app();
+    a.camera.view = View::Perspective;
+    let ctx = Context::default();
+    a.split_view();
+    for _ in 0..3 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
     let other = *a
         .corner
         .areas

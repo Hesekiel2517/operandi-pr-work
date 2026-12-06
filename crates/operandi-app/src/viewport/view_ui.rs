@@ -485,7 +485,7 @@ impl Operandi {
     }
     /// What the views' HT-5/HT-6 tints need baked into the geometry: the
     /// selected weight map when some 3D view shows weights, and whether
-    /// some view shows UV distortion.
+    /// some view shows UV distortion or the Checker.
     pub(crate) fn view_tints(&self) -> crate::gpu_scene::Tints {
         let drawings = || {
             std::iter::once(&self.display.settings.drawing)
@@ -497,6 +497,7 @@ impl Operandi {
                 .then(|| self.editor.selected_weight_map.clone())
                 .flatten(),
             distortion: drawings().any(|d| d.distortion),
+            checker: drawings().any(|d| d.checker),
         }
     }
 }

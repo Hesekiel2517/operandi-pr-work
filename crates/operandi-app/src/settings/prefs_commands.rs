@@ -536,6 +536,7 @@ pub(crate) const UNITS: &[(&str, Stored)] = &[
     ("display.workplane_opacity", Stored::Percent100),
     ("display.flatness", Stored::Percent100),
     ("display.topology_opacity", Stored::Percent100),
+    ("display.ghost_opacity", Stored::Percent100),
     ("handles.handle_xray", Stored::Percent100),
     ("handles.rotation_snap", Stored::Degrees),
     ("ui.popup_transparency", Stored::Percent100),
@@ -609,6 +610,7 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("display", "workplane_opacity", 0..=100),
         r!("display", "flatness", v::FLATNESS_RANGE),
         r!("display", "topology_opacity", 0..=100),
+        r!("display", "ghost_opacity", 0..=100),
         r!(
             "display",
             "item_draw_size",

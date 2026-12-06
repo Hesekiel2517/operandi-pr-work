@@ -239,6 +239,10 @@ impl Operandi {
     /// per selection row (MSS-03) and one per falloff in its Tool Chain,
     /// named after them (MSF-04).
     pub(crate) fn mesh_op_tabs(&self) -> Vec<String> {
+        // MSS-95: a selection row picked on its own shows only its tab.
+        if let Some((op, n)) = self.picked_row_alone() {
+            return self.row_tab_name(op, n).into_iter().collect();
+        }
         let mut out = vec![crate::mesh_stack_ui::MESH_OP_TAB.to_owned()];
         out.extend(self.op_selection_tabs().into_iter().map(|(name, _)| name));
         out.extend(self.op_falloff_tabs().into_iter().map(|(name, _)| name));

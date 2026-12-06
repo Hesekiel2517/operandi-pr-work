@@ -8,8 +8,10 @@
 //! the room there is. A line in the view says how many
 //! items are stand-ins.
 //!
-//! The budget is the Metal device's recommended working set on macOS.
-//! Other platforms report no budget yet, so nothing is ever replaced there.
+//! The budget is the Metal device's recommended working set on macOS, and
+//! on Windows and Linux what the Vulkan driver reports for the card's own
+//! memory (`VK_EXT_memory_budget`). DirectX 12 and OpenGL report no budget
+//! yet, so nothing is ever replaced there.
 use crate::Operandi;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -30,6 +32,15 @@ const CALM: Duration = Duration::from_secs(1);
 const RECENT: Duration = Duration::from_secs(10);
 /// ...up to this.
 const CALM_MOST: Duration = Duration::from_secs(120);
+/// A reading over the high mark, but with the items still to build inside
+/// the budget, makes no stand-ins until the card has read that high for
+/// this long. Sending a big mesh holds the copies in flight as well as the
+/// buffers for a moment where the card's memory is the computer's: a
+/// 13-million-polygon mesh read 5.1 GB on arriving and about half that
+/// once settled, was boxed at the first reading, looked affordable again
+/// as a box, and came back and went every few frames, six seconds a time
+/// (Apple GPU, 11.8 GB budget, 2026-12-04).
+const SETTLE: Duration = Duration::from_secs(2);
 /// Bytes one drawn triangle is expected to take before any are held to
 /// measure from: the card's copy of the fill and wire, about 0.8 KB a
 /// plain quad (three 52-byte fill corners a triangle, and a 240-byte
@@ -41,6 +52,26 @@ const CALM_MOST: Duration = Duration::from_secs(120);
 /// builds every item before the first reading (it ran past 150 GB on a
 /// 17,000-item scene).
 const PRIOR_PER_TRIANGLE: f64 = 460.;
+
+/// Bytes a triangle not yet built is expected to take at most: every mesh
+/// nobody edits keeps the light wire (gpu_scene.rs `LIGHT_WIRE_POLYGONS`),
+/// 176 measured on a 47-million-triangle scene of 1,856 items
+/// (2026-12-04; 488 with six corners), rounded up.
+const UNBUILT_PER_TRIANGLE: f64 = 180.;
+
+/// Fewer built triangles than this don't say what a triangle costs: the
+/// card also holds things no item pays for (what is left of shared
+/// buffers, pictures, the views), and shared among a few hundred triangles
+/// they made each look worth megabytes. A scene whose only built mesh was
+/// one small selected part priced every boxed item out of the card for
+/// good (tester report, 2026-12-04). Under it, a stand-in coming back is
+/// priced at `PRIOR_PER_TRIANGLE` at most, and nothing is learned.
+const TRUSTED_TRIANGLES: u64 = 500_000;
+
+/// A pretend budget in megabytes, for trying the watch on a machine with
+/// room to spare (boxes): the reading's budget is
+/// never more than this. Only where the card gives a reading at all.
+const BUDGET_ENV: &str = "OPERANDI_GPU_BUDGET_MB";
 
 /// The time a frame may spend building items the card doesn't hold yet
 /// (`Fill`): a scene that builds in less shows whole in its first frame.
@@ -69,6 +100,10 @@ pub struct Fill {
     started: Option<Instant>,
     /// Items this view left as boxes.
     pub waiting: usize,
+    /// Polygons of the items this view showed (`count`), and of those it
+    /// left as boxes: how far the view has filled in.
+    shown_polygons: usize,
+    waiting_polygons: usize,
     /// Items this view built for the first time, and the view before.
     taken: usize,
     taken_before: usize,
@@ -85,6 +120,8 @@ impl Default for Fill {
             began: None,
             started: None,
             waiting: 0,
+            shown_polygons: 0,
+            waiting_polygons: 0,
             taken: 0,
             taken_before: 0,
             pending: true,
@@ -105,6 +142,8 @@ impl Fill {
         self.whole = whole;
         self.started = None;
         self.waiting = 0;
+        self.shown_polygons = 0;
+        self.waiting_polygons = 0;
         self.taken_before = std::mem::take(&mut self.taken);
     }
     /// The time this view may spend on unbuilt items (`admit`).
@@ -162,12 +201,30 @@ impl Fill {
         self.last = self.last.max(took);
         self.pending = self.taken + self.waiting > 0;
     }
-    /// The view's note while items wait to be built.
+    /// Counts an item of `polygons` this view shows, `waiting` when it was
+    /// left as a box (`admit` said no).
+    pub fn count(&mut self, polygons: usize, waiting: bool) {
+        self.shown_polygons += polygons;
+        if waiting {
+            self.waiting_polygons += polygons;
+        }
+    }
+    /// How much of what the view shows is built, by polygons (0..=1),
+    /// while items wait to be built; `None` once it is all built.
+    pub fn filled(&self) -> Option<f32> {
+        (self.waiting > 0).then(|| {
+            let shown = self.shown_polygons.max(1) as f32;
+            (1. - self.waiting_polygons as f32 / shown).clamp(0., 1.)
+        })
+    }
+    /// The view's note while items wait to be built: how far it is, by
+    /// polygons, and how many items are left.
     pub fn note(&self) -> Option<String> {
         let n = self.waiting;
-        (n > 0).then(|| {
+        self.filled().map(|filled| {
             format!(
-                "Loading: {n} item{} still to draw",
+                "Loading: {:.0}% · {n} item{} still to draw",
+                filled * 100.,
                 if n == 1 { "" } else { "s" }
             )
         })
@@ -185,6 +242,13 @@ pub struct Sample {
 pub struct MemoryWatch {
     pub stand_ins: BTreeSet<u64>,
     pub last: Option<Sample>,
+    /// Bytes of the items' lists on the card by the app's own count
+    /// (gpu.rs `held_bytes`), when it has one: what prices a triangle.
+    /// The driver's reading says how full the card is, but holds much
+    /// that no triangle pays for (`idle`, other programs, buffers a
+    /// driver hasn't given back), so a price worked out from it was a
+    /// guess (review item O2).
+    pub own: Option<u64>,
     asked: Option<Instant>,
     /// Items not built yet come in over frames.
     pub fill: Fill,
@@ -200,26 +264,100 @@ pub struct MemoryWatch {
     /// triangle reads low while most items are boxes, since much of an
     /// item's cost isn't its triangles.
     cost: f64,
+    /// What the card held the last time it held none of the items: the
+    /// views' own pictures, textures and the rest of the app, which no
+    /// triangle pays for. Counted into the bytes per triangle, the first
+    /// few items of a scene filling in each seemed to cost a fortune, and
+    /// the heaviest still to build became boxes for nothing.
+    idle: f64,
     /// When the last reading made stand-ins, and brought some back.
     boxed_at: Option<Instant>,
     returned_at: Option<Instant>,
+    /// What the card held when stand-ins last came back, and their
+    /// triangles: if they have to go again, what they added is what they
+    /// cost (`cost`).
+    returned: Option<(f64, u64)>,
+    /// How long a reading over the high mark waits while the budget itself
+    /// isn't passed (`SETTLE`; zero in tests unless set), and since when
+    /// the card has read that high.
+    pub settle: Duration,
+    strained_at: Option<Instant>,
+    /// What the log last said of the card (`log_line`).
+    logged: Option<Logged>,
+    /// The stand-ins the last return brought back (`returned`): once they
+    /// are built and still here, what they added is the price now.
+    back: BTreeSet<u64>,
+    /// The last reading made stand-ins of built items: the card lets go of
+    /// them over the next frame or two, so the next reading, still as
+    /// high, makes no more. (Without the wait a slow frame boxed the next
+    /// heaviest at every reading until nothing was left.)
+    letting_go: bool,
 }
+
+/// What a log line about the card says (`MemoryWatch::log_line`): a new
+/// line when any of it changes. Memory in whole gigabytes, so a scene
+/// filling in writes a line a gigabyte, not one a reading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Logged {
+    /// (used, budget) in whole gigabytes; `None` without a reading.
+    reading: Option<(u64, u64)>,
+    stand_ins: usize,
+}
+
 impl Default for MemoryWatch {
     fn default() -> Self {
         Self {
             stand_ins: BTreeSet::new(),
             last: None,
+            own: None,
             asked: None,
             fill: Fill::default(),
             calm: if cfg!(test) { Duration::ZERO } else { CALM },
             cost: 0.,
+            idle: 0.,
             boxed_at: None,
             returned_at: None,
+            returned: None,
+            settle: if cfg!(test) { Duration::ZERO } else { SETTLE },
+            strained_at: None,
+            logged: None,
+            back: BTreeSet::new(),
+            letting_go: false,
         }
     }
 }
 
 impl MemoryWatch {
+    /// The line for the app's log (it goes out with a bug report) when
+    /// what it would say has changed: what the card holds of what it may,
+    /// and how many items are boxes.
+    /// Or, once, that `backend` gives no reading at all: nothing then
+    /// keeps a big scene inside the card, and from a tester's report there
+    /// was no telling which of the two their machine did (2026-12-04).
+    fn log_line(&mut self, sample: Option<Sample>, backend: &str) -> Option<String> {
+        const GB: u64 = 1 << 30;
+        let now = Logged {
+            reading: sample.map(|s| (s.used / GB, s.budget / GB)),
+            stand_ins: self.stand_ins.len(),
+        };
+        if self.logged == Some(now) {
+            return None;
+        }
+        self.logged = Some(now);
+        let gb = |bytes: u64| bytes as f64 / GB as f64;
+        Some(match sample {
+            None => format!(
+                "Graphics memory: no reading from {backend}; big scenes aren't kept inside the card"
+            ),
+            Some(s) => format!(
+                "Graphics memory ({backend}): {:.1} GB used of {:.1} GB; {} item(s) as boxes",
+                gb(s.used),
+                gb(s.budget),
+                self.stand_ins.len()
+            ),
+        })
+    }
+
     /// Bring the stand-ins up to date for `sample`, given each drawn
     /// item's triangle count (`items`, any order). Memory per triangle is
     /// estimated from the items the card holds now, so one reading can
@@ -267,20 +405,46 @@ impl MemoryWatch {
         let (held, pending) = (drawn(true), drawn(false));
         // Bytes per triangle, from what the card holds; before anything is
         // held, the prior.
-        let per = if held > 0 {
-            used / held as f64
+        if held == 0 && self.stand_ins.is_empty() {
+            self.idle = used;
+        }
+        // The app's own count of the lists' bytes prices a triangle
+        // exactly, however few are built.
+        let own = self.own.filter(|&bytes| bytes > 0 && held > 0);
+        // Whether the built triangles are enough to price one by.
+        let trusted = own.is_some() || held >= TRUSTED_TRIANGLES;
+        let per = if let Some(bytes) = own {
+            bytes as f64 / held as f64
+        } else if held > 0 {
+            (used - self.idle.min(used)) / held as f64
         } else if pending > 0 {
             PRIOR_PER_TRIANGLE
         } else {
             0.
         };
-        // What use will be once the views have built every item shown.
-        let used = used + pending as f64 * per;
-        if used > HIGH * budget && per > 0. {
-            let mut heaviest: Vec<(u64, u64)> = items
+        // The items still to build take the light wire's price, however
+        // dear the ones held look: the first few of a scene carry
+        // everything else the card holds. (Too low a guess mends itself:
+        // the next reading boxes what doesn't fit.)
+        let unbuilt = per.min(UNBUILT_PER_TRIANGLE);
+        let read = used;
+        let used = used + pending as f64 * unbuilt;
+        let over = used > HIGH * budget && per > 0.;
+        if over && self.settling(used > budget, now) {
+            return;
+        }
+        if !over {
+            self.strained_at = None;
+            self.letting_go = false;
+        }
+        if over && std::mem::take(&mut self.letting_go) {
+            return;
+        }
+        if over {
+            let mut heaviest: Vec<(u64, u64, bool)> = items
                 .iter()
-                .map(|&(id, t, _)| (id, t))
-                .filter(|(id, t)| *t > 0 && !self.stand_ins.contains(id) && !keep.contains(id))
+                .copied()
+                .filter(|(id, t, _)| *t > 0 && !self.stand_ins.contains(id) && !keep.contains(id))
                 .collect();
             heaviest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             // Items going again soon after some came back: wait longer
@@ -291,16 +455,27 @@ impl MemoryWatch {
             {
                 self.calm = (self.calm * 2).min(CALM_MOST);
                 self.returned_at = None;
+                // What those that came back added is what they cost.
+                if let Some((before, triangles)) = self.returned.take()
+                    && triangles > 0
+                {
+                    self.cost = self.cost.max((read - before) / triangles as f64);
+                }
             }
+            self.returned = None;
+            self.back.clear();
             self.boxed_at = Some(now);
-            self.cost = self.cost.max(per);
+            if trusted {
+                self.cost = self.cost.max(per);
+            }
             let mut estimate = used;
-            for (id, triangles) in heaviest {
+            for (id, triangles, built) in heaviest {
                 if estimate <= LOW * budget {
                     break;
                 }
+                self.letting_go |= built;
                 self.stand_ins.insert(id);
-                estimate -= triangles as f64 * per;
+                estimate -= triangles as f64 * if built { per } else { unbuilt };
             }
         } else if used < LOW * budget
             && !self.stand_ins.is_empty()
@@ -314,8 +489,8 @@ impl MemoryWatch {
             // one item a reading, as it was, left a film set's thousands
             // of stand-ins waiting many minutes after memory was freed
             // (big-scene-perf, 2026-11-29).
-            let per = per.max(self.cost);
-            let per = if per > 0. { per } else { f64::INFINITY };
+            self.learn_from_the_return(read, items);
+            let per = self.return_price(per, trusted);
             let room = RETURN * budget - used;
             let mut waiting: Vec<(u64, u64)> = items
                 .iter()
@@ -335,9 +510,76 @@ impl MemoryWatch {
                     break;
                 }
                 self.stand_ins.remove(&id);
+                if k == 0 {
+                    self.back.clear();
+                }
+                self.back.insert(id);
                 self.returned_at = Some(now);
+                let back = self.returned.filter(|_| k > 0).map_or(0, |(_, t)| t);
+                self.returned = Some((read, back + triangles));
             }
         }
+    }
+
+    /// What a stand-in coming back is expected to cost a triangle: what
+    /// the built ones cost (`per`) where there are enough of them to say
+    /// (`trusted`), the plain price at most otherwise, and no less than
+    /// what the last return turned out to cost (`cost`). Never nothing: a
+    /// scene all boxes, with no price learned, comes back at the plain
+    /// price (it used to wait for ever).
+    fn return_price(&self, per: f64, trusted: bool) -> f64 {
+        let per = if trusted {
+            per
+        } else {
+            per.min(PRIOR_PER_TRIANGLE)
+        };
+        let price = per.max(self.cost);
+        if price > 0. {
+            price
+        } else {
+            PRIOR_PER_TRIANGLE
+        }
+    }
+
+    /// The stand-ins the last return brought back are built and still
+    /// here: what the card gained for them is the price now, in place of
+    /// one learned when memory ran short. That one may be of another
+    /// time: items built in the heavy form an edit needs cost three times
+    /// what the same items cost when they come back, and at the old price
+    /// a scene that fits kept its heaviest mesh a box.
+    fn learn_from_the_return(&mut self, read: f64, items: &[(u64, u64, bool)]) {
+        let Some((before, triangles)) = self.returned else {
+            return;
+        };
+        let built = items
+            .iter()
+            .all(|&(id, _, built)| built || !self.back.contains(&id));
+        if triangles > 0 && built && read > before {
+            self.cost = (read - before) / triangles as f64;
+            self.returned = None;
+            self.back.clear();
+        }
+    }
+
+    /// The waits the app runs with (`CALM`, `SETTLE`), for a test that
+    /// measures what the app does: tests otherwise run with none.
+    #[cfg(test)]
+    pub fn with_the_apps_waits(&mut self) {
+        (self.calm, self.settle) = (CALM, SETTLE);
+    }
+
+    /// Whether a reading over the high mark should wait before it makes
+    /// stand-ins (`SETTLE`): while what the card holds and what is still to
+    /// build come to less than the budget itself (`past`: they don't).
+    /// (Waiting only when nothing was left to build missed the very
+    /// reading it was for: the big mesh is read right after it is sent,
+    /// with a few small items still waiting.)
+    fn settling(&mut self, past: bool, now: Instant) -> bool {
+        if past {
+            return false;
+        }
+        let since = *self.strained_at.get_or_insert(now);
+        now.saturating_duration_since(since) < self.settle
     }
 
     /// Time to ask the card again?
@@ -362,18 +604,30 @@ impl MemoryWatch {
         })
     }
 
+    /// Whether a later reading may change what is drawn with nothing else
+    /// happening: stand-ins that may come back, or a high reading being
+    /// watched (`settling`).
+    pub fn waiting(&self) -> bool {
+        !self.stand_ins.is_empty() || self.strained_at.is_some()
+    }
+
     /// Near the budget (the Bounding Box Threshold then boxes items while
     /// the view is navigated).
     pub fn pressed(&self) -> bool {
-        self.last
-            .is_some_and(|s| s.budget > 0 && s.used as f64 > LOW * s.budget as f64)
+        self.last.is_some_and(over_low)
     }
+}
+
+/// Whether a reading is past the low mark of its budget.
+fn over_low(s: Sample) -> bool {
+    s.budget > 0 && s.used as f64 > LOW * s.budget as f64
 }
 
 /// The card's memory use and budget, where the platform says.
 #[cfg(target_os = "macos")]
-pub fn sample(device: &egui_wgpu::wgpu::Device) -> Option<Sample> {
+pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     use egui_wgpu::wgpu::hal::api::Metal;
+    let device = &state.device;
     // SAFETY: `as_hal` lends the Metal device wgpu owns for this call only.
     // We read two counters from it and keep no handle, issue no commands
     // and change no state, so wgpu's own use of the device is unaffected.
@@ -405,9 +659,150 @@ pub fn list_budget() -> u64 {
     (half_the_memory() / 4).max(2 << 30)
 }
 
+/// The card's memory use and budget, where the platform says: through
+/// Vulkan, the driver's own count for this app and what it may use
+/// (`VK_EXT_memory_budget`). Without it a scene bigger than the card kept
+/// every item on it: Windows then moves what doesn't fit to the
+/// computer's memory, and each frame took minutes (a 47-million-triangle
+/// scene, about 20 GB, on a 12 GB card; 2026-12-04).
 #[cfg(not(target_os = "macos"))]
-pub fn sample(_device: &egui_wgpu::wgpu::Device) -> Option<Sample> {
-    None
+pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    use ash::vk;
+    use egui_wgpu::wgpu::hal::api::Vulkan;
+    let device = &state.device;
+    // SAFETY: `as_hal` lends the Vulkan device wgpu owns for this call
+    // only. We read the physical device's memory counters and keep no
+    // handle, issue no commands and change no state.
+    let hal = unsafe { device.as_hal::<Vulkan>() }?;
+    let instance = hal.shared_instance();
+    // wgpu enables both extensions whenever the driver has them.
+    if !hal
+        .enabled_device_extensions()
+        .contains(&ash::ext::memory_budget::NAME)
+        || !instance
+            .extensions()
+            .contains(&ash::khr::get_physical_device_properties2::NAME)
+    {
+        return None;
+    }
+    let query = ash::khr::get_physical_device_properties2::Instance::new(
+        instance.entry(),
+        instance.raw_instance(),
+    );
+    let mut budgets = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+    let mut properties = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budgets);
+    // SAFETY: the physical device belongs to this instance, the instance
+    // has the query's extension (checked above), and the device has the
+    // budget extension, so the driver fills the chained struct.
+    unsafe {
+        query.get_physical_device_memory_properties2(hal.raw_physical_device(), &mut properties);
+    }
+    let memory = properties.memory_properties;
+    let heaps: Vec<Heap> = (0..memory.memory_heap_count as usize)
+        .map(|i| Heap {
+            on_card: memory.memory_heaps[i]
+                .flags
+                .contains(vk::MemoryHeapFlags::DEVICE_LOCAL),
+            used: budgets.heap_usage[i],
+            budget: budgets.heap_budget[i],
+        })
+        .collect();
+    // Only a card with memory of its own is held to it: a chip built into
+    // the processor draws from the computer's memory whatever its pools
+    // are called (some name a small one "the card's").
+    let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
+    card_sample(&heaps, own)
+}
+
+/// One of the driver's memory pools, as `VK_EXT_memory_budget` reports it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[derive(Clone, Copy, Debug)]
+struct Heap {
+    /// The card's own memory, not the computer's memory lent to it.
+    on_card: bool,
+    used: u64,
+    budget: u64,
+}
+
+/// The reading from the driver's pools, added up: only those on the card
+/// when it has memory of its `own`, every pool otherwise. `None` when no
+/// such pool has a budget, so the watch never works from a made-up number.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn card_sample(heaps: &[Heap], own: bool) -> Option<Sample> {
+    let on_card = || {
+        heaps
+            .iter()
+            .filter(move |h| (h.on_card || !own) && h.budget > 0)
+    };
+    on_card().next()?;
+    Some(Sample {
+        used: on_card().map(|h| h.used).sum(),
+        budget: on_card().map(|h| h.budget).sum(),
+    })
+}
+
+/// On Apple silicon the card's memory is the computer's: count the
+/// viewport's own copy of the geometry too (gpu_scene.rs `bytes`,
+/// `resident`), and keep the budget to half the computer's memory, and to
+/// what the geometry holds now plus what is still available: the scene
+/// itself, undo, the system and other apps need the rest (a 100,000-item
+/// scene held 19 GB before its first frame, and the card's own budget
+/// alone let the app pass 70 GB on a 64 GB Mac, big-scene-perf
+/// 2026-11-28).
+#[cfg(target_os = "macos")]
+fn shared_with_the_computer(sample: Sample, resident: u64) -> Sample {
+    let used = sample.used + resident;
+    // Not all of what is free is the geometry's to take: each item costs
+    // memory that isn't counted here too (on a million-item set about as
+    // much again, which took the last of the computer's memory while the
+    // budget still showed room). An eighth of the computer's memory stays
+    // free, or half of what the geometry holds where that is less, so a
+    // small scene on a full computer isn't boxed for it.
+    Sample {
+        used,
+        budget: shared_budget(
+            sample.budget,
+            half_the_memory(),
+            used,
+            crate::free_memory::free_bytes(),
+        ),
+    }
+}
+
+/// The share of half the computer's memory the geometry may always hold
+/// where the card's memory is the computer's, however little is free: a
+/// quarter of the half, an eighth of the whole. Without it the budget was
+/// only what the geometry held plus what was free, so another program
+/// filling the computer's memory left a budget of nothing, and a scene
+/// that took a tenth of the memory was drawn as boxes, every item of it
+/// (a 47-million-triangle scene on a 64 GB computer while a test filled
+/// the rest, 2026-12-04).
+const ALWAYS: u64 = 4;
+
+/// The budget where the card's memory is the computer's
+/// (`shared_with_the_computer`): the `card`'s own, `half` the computer's
+/// memory, and what the geometry holds (`used`) plus what is `free`,
+/// whichever is least, but never under `half / ALWAYS`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shared_budget(card: u64, half: u64, used: u64, free: u64) -> u64 {
+    let reserve = (half / 4).min(used / 2);
+    let free = free.saturating_sub(reserve);
+    card.min(half)
+        .min(used.saturating_add(free).max(half / ALWAYS))
+}
+
+/// Elsewhere the driver's reading is the card's own memory, which the
+/// computer's memory neither adds to nor takes from: it stands as read.
+#[cfg(not(target_os = "macos"))]
+fn shared_with_the_computer(sample: Sample, _resident: u64) -> Sample {
+    sample
+}
+
+/// `BUDGET_ENV`'s value as bytes; `None` unless it is a whole number of
+/// megabytes above zero.
+fn pretend_budget(value: Option<&str>) -> Option<u64> {
+    let megabytes: u64 = value?.trim().parse().ok()?;
+    (megabytes > 0).then_some(megabytes << 20)
 }
 
 impl Operandi {
@@ -420,42 +815,51 @@ impl Operandi {
         if !self.gpu_memory.due() {
             return;
         }
-        let Some(sample) = sample(&gpu.state.device) else {
+        let backend = format!("{:?}", gpu.state.adapter.get_info().backend);
+        let Some(sample) = sample(&gpu.state) else {
+            if let Some(line) = self.gpu_memory.log_line(None, &backend) {
+                crate::log_ring::log_line!("{line}");
+            }
             return;
         };
-        // On Apple silicon the card's memory is the computer's: count the
-        // viewport's own copy of the geometry too (gpu_scene.rs `bytes`),
-        // and keep the budget to half the computer's memory, and to what
-        // the geometry holds now plus what is still available: the scene
-        // itself, undo, the system and other apps need the rest (a
-        // 100,000-item scene held 19 GB before its first frame, and the
-        // card's own budget alone let the app pass 70 GB on a 64 GB Mac,
-        // big-scene-perf 2026-11-28).
-        let used = sample.used + self.resident_cache.bytes();
-        // Not all of what is free is the geometry's to take: each item
-        // costs memory that isn't counted here too (on a million-item set
-        // about as much again, which took the last of the computer's
-        // memory while the budget still showed room). An eighth of the
-        // computer's memory stays free, or half of what the geometry
-        // holds where that is less, so a small scene on a full computer
-        // isn't boxed for it.
-        let reserve = (half_the_memory() / 4).min(used / 2);
-        let free = crate::free_memory::free_bytes().saturating_sub(reserve);
+        let sample = shared_with_the_computer(sample, self.resident_cache.bytes());
         let sample = Sample {
-            used,
-            budget: sample
-                .budget
-                .min(half_the_memory())
-                .min(used.saturating_add(free)),
+            budget: pretend_budget(std::env::var(BUDGET_ENV).ok().as_deref())
+                .map_or(sample.budget, |most| sample.budget.min(most)),
+            ..sample
         };
+        self.resident_cache.set_card_budget(sample.budget);
+        self.gpu_memory.own = Some(gpu.held_bytes());
+        // Geometry kept for items no view shows (gpu_scene.rs `park`) is
+        // the first to go: near the budget the views let it go with their
+        // next frame (`pressed`), and nothing is planned on a reading that
+        // still counts it.
+        if self.resident_cache.any_parked() && over_low(sample) {
+            self.gpu_memory.last = Some(sample);
+            return;
+        }
         let items = self.item_triangles();
         let keep = self
             .editor
             .scene
-            .shown_active_meshes()
+            .ready_to_edit_meshes()
             .into_iter()
+            .chain(self.resident_cache.parked_items())
             .collect();
         self.gpu_memory.plan(sample, &items, &keep);
+        if let Some(line) = self.gpu_memory.log_line(Some(sample), &backend) {
+            crate::log_ring::log_line!("{line}");
+        }
+    }
+
+    /// While items are boxes, or the watch is waiting to see whether a
+    /// high reading stays, ask for another frame at the next reading.
+    /// Frames otherwise come only with input, so with the pointer still
+    /// the boxes waited: they came back only while the mouse moved.
+    pub(crate) fn wake_for_gpu_memory(&self, ctx: &eframe::egui::Context) {
+        if self.gpu_memory.waiting() {
+            ctx.request_repaint_after(EVERY);
+        }
     }
 
     /// Each drawn item's weight for the watch (gpu_scene.rs `weight`: its
@@ -474,10 +878,9 @@ impl Operandi {
         let scene = shown.as_ref().unwrap_or(&self.editor.scene);
         let hidden = scene.display_hidden();
         let shown = || {
-            scene
-                .items
-                .iter()
-                .filter(|i| i.visible && !hidden.contains(&i.id))
+            scene.items.iter().filter(|i| {
+                (i.visible && !hidden.contains(&i.id)) || self.resident_cache.parked(i.id)
+            })
         };
         // This view's meshes not being edited draw see-through, from stored
         // surfaces (gpu.rs `needs_stored_fill`): the cache knows it only
@@ -496,13 +899,13 @@ impl Operandi {
         // and a big mesh's lists (gpu_scene.rs `OWN_SPACE_POLYGONS`).
         let mut sharers: operandi_core::fxhash::FxHashMap<usize, u64> = Default::default();
         for i in shown() {
-            if lean || i.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
-                *sharers.entry(i.mesh.shared().addr()).or_default() += 1;
+            if lean || i.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
+                *sharers.entry(i.mesh.cache_id()).or_default() += 1;
             }
         }
         shown()
             .map(|i| {
-                let sharers = sharers.get(&i.mesh.shared().addr()).copied().unwrap_or(1);
+                let sharers = sharers.get(&i.mesh.cache_id()).copied().unwrap_or(1);
                 let edited = self.subdivision_cache.edited(i.id);
                 let (triangles, built) = self.resident_cache.weight(i, lean, edited, sharers);
                 (i.id, triangles, built)
@@ -574,16 +977,16 @@ mod tests {
             w.note().as_deref(),
             Some("Graphics memory full: 1 item drawn as box")
         );
-        // Still high (the card hasn't freed it yet would read the same):
-        // the next heaviest goes too.
-        w.update(
-            Sample {
-                used: 9 * GB,
-                budget: 10 * GB,
-            },
-            &items,
-            &none(),
-        );
+        // Still high at the next reading: the card hasn't let go of it
+        // yet, so nothing more goes.
+        let high = Sample {
+            used: 9 * GB,
+            budget: 10 * GB,
+        };
+        w.update(high, &items, &none());
+        assert_eq!(w.stand_ins, BTreeSet::from([2]));
+        // Still high after that: the next heaviest goes too.
+        w.update(high, &items, &none());
         assert_eq!(w.stand_ins, BTreeSet::from([2, 3]));
     }
 
@@ -655,6 +1058,83 @@ mod tests {
         assert!((used as f64) < RETURN * (10 * GB) as f64);
     }
 
+    /// The 13-million-polygon mesh of the 2026-12-04 scene: the card reads
+    /// far over the high mark right after it is sent and settles under it.
+    /// No box for the passing reading; a box if it stays.
+    #[test]
+    fn a_passing_high_reading_with_everything_built_makes_no_box() {
+        let items = [(1, 34_000_000, true), (2, 13_000_000, true)];
+        let budget = 12 * GB;
+        let mut w = MemoryWatch {
+            settle: Duration::from_secs(2),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let read = |w: &mut MemoryWatch, used: u64, ms: u64| {
+            w.plan_at(Sample { used, budget }, &items, &none(), at(ms));
+        };
+        read(&mut w, 5 * GB, 0);
+        read(&mut w, 21 * GB / 2, 250);
+        assert!(w.stand_ins.is_empty(), "the mesh has just arrived");
+        // The same with a few small items still to build, as it was read.
+        let mut more = items.to_vec();
+        more.push((3, 900_000, false));
+        w.plan_at(
+            Sample {
+                used: 21 * GB / 2,
+                budget,
+            },
+            &more,
+            &none(),
+            at(300),
+        );
+        assert!(w.stand_ins.is_empty(), "nor with small items waiting");
+        read(&mut w, 8 * GB, 500);
+        read(&mut w, 8 * GB, 3_000);
+        assert!(w.stand_ins.is_empty(), "it settled");
+        // Staying that high is something else.
+        read(&mut w, 21 * GB / 2, 4_000);
+        read(&mut w, 21 * GB / 2, 5_000);
+        assert!(w.stand_ins.is_empty(), "not for two seconds yet");
+        read(&mut w, 21 * GB / 2, 6_100);
+        assert!(!w.stand_ins.is_empty(), "it stayed");
+        // Past the budget itself nothing waits.
+        let mut w = MemoryWatch {
+            settle: Duration::from_secs(2),
+            ..Default::default()
+        };
+        read(&mut w, 13 * GB, 0);
+        assert!(!w.stand_ins.is_empty());
+    }
+
+    /// A stand-in that came back and had to go again doesn't come back at
+    /// the scene's average price: it cost what the card gained.
+    #[test]
+    fn a_mesh_that_came_back_and_went_again_is_priced_at_what_it_added() {
+        let mut items: Vec<(u64, u64, bool)> = (1..=34).map(|id| (id, 1_000_000, true)).collect();
+        items.push((100, 13_000_000, true));
+        let budget = 12 * GB;
+        let mut w = MemoryWatch::default();
+        let t0 = Instant::now();
+        let read = |w: &mut MemoryWatch, used: u64, s: u64| {
+            let now = t0 + Duration::from_secs(s);
+            w.plan_at(Sample { used, budget }, &items, &none(), now);
+        };
+        read(&mut w, 21 * GB / 2, 0);
+        assert!(w.stand_ins.contains(&100), "the heavier one goes");
+        // As a box it looks affordable (5 GB for 34M triangles): back.
+        read(&mut w, 5 * GB, 1);
+        assert!(w.stand_ins.is_empty());
+        // It wasn't: 5.5 GB more. It goes, and stays gone.
+        read(&mut w, 21 * GB / 2, 2);
+        assert!(w.stand_ins.contains(&100));
+        for s in 3..200 {
+            read(&mut w, 5 * GB, s);
+        }
+        assert!(w.stand_ins.contains(&100), "priced at what it added");
+    }
+
     #[test]
     fn items_that_go_again_soon_after_coming_back_wait_longer() {
         // A scene whose items cost far more than their triangles show
@@ -718,7 +1198,8 @@ mod tests {
     #[test]
     fn items_not_built_yet_are_planned_before_they_are_built() {
         // A scene just opened: nothing on the card, 40M triangles to build
-        // against a 10 GB budget at the prior's 0.46 KB a triangle.
+        // against a 4 GB budget, too many even with the light wire's
+        // 0.18 KB a triangle.
         let mut w = MemoryWatch::default();
         let items = [
             (1, 20_000_000, false),
@@ -728,7 +1209,7 @@ mod tests {
         ];
         let empty = Sample {
             used: 0,
-            budget: 10 * GB,
+            budget: 4 * GB,
         };
         w.plan(empty, &items, &none());
         assert_eq!(
@@ -747,23 +1228,325 @@ mod tests {
     }
 
     #[test]
-    fn items_not_built_count_at_the_measured_cost() {
-        // 1M triangles held in 3 GB (3 KB each): 2M more would reach 9 of
-        // 10 GB, so the bigger pending item waits.
+    fn items_not_built_count_at_the_light_wires_cost_at_most() {
+        // 1M triangles held in 3 GB (3 KB each): 1.5M more fit.
+        let budget = 10 * GB;
         let mut w = MemoryWatch::default();
-        w.plan(
-            Sample {
-                used: 3 * GB,
-                budget: 10 * GB,
-            },
-            &[
-                (1, 1_000_000, true),
-                (2, 1_500_000, false),
-                (3, 500_000, false),
-            ],
-            &none(),
-        );
+        let mut items = [
+            (1, 1_000_000, true),
+            (2, 1_500_000, false),
+            (3, 500_000, false),
+        ];
+        let held = Sample {
+            used: 3 * GB,
+            budget,
+        };
+        w.plan(held, &items[..2], &none());
+        assert!(w.stand_ins.is_empty());
+        // 2M more would reach 9 GB at that cost, but they will have the
+        // light wire (`UNBUILT_PER_TRIANGLE`): nothing is boxed ahead...
+        w.plan(held, &items, &none());
+        assert!(w.stand_ins.is_empty());
+        // ...and when they turn out as dear as the first, the reading
+        // after they are built boxes the heaviest.
+        items[1].2 = true;
+        items[2].2 = true;
+        let dear = Sample {
+            used: 9 * GB,
+            budget,
+        };
+        w.plan(dear, &items, &none());
         assert_eq!(w.stand_ins, BTreeSet::from([2]));
+    }
+
+    #[test]
+    fn the_cards_own_memory_is_the_reading() {
+        // A 12 GB card holding 20 GB: 11 GB on the card, the rest in the
+        // computer's memory the system lends it.
+        let card = Heap {
+            on_card: true,
+            used: 11 * GB,
+            budget: 11 * GB + GB / 2,
+        };
+        let lent = Heap {
+            on_card: false,
+            used: 9 * GB,
+            budget: 60 * GB,
+        };
+        assert_eq!(
+            card_sample(&[card, lent], true),
+            Some(Sample {
+                used: card.used,
+                budget: card.budget
+            })
+        );
+        // No pool on the card, or one without a budget: no reading.
+        assert_eq!(card_sample(&[lent], true), None);
+        assert_eq!(card_sample(&[Heap { budget: 0, ..card }], true), None);
+        assert_eq!(card_sample(&[], true), None);
+        // A chip that shares the computer's memory isn't held to the
+        // small pool some drivers call its own.
+        let small = Heap {
+            on_card: true,
+            used: GB / 4,
+            budget: GB / 2,
+        };
+        assert_eq!(
+            card_sample(&[small, lent], false),
+            Some(Sample {
+                used: small.used + lent.used,
+                budget: small.budget + lent.budget
+            })
+        );
+    }
+
+    /// 47 million triangles over 1,856 items, none built yet.
+    fn motorbike() -> Vec<(u64, u64, bool)> {
+        (0..1856u64)
+            .map(|i| (i, if i == 0 { 13_100_000 } else { 18_400 }, false))
+            .collect()
+    }
+
+    #[test]
+    fn a_scene_that_fits_with_the_light_wire_needs_no_box() {
+        // On a 12 GB card: about 21 GB at six corners a stroke, about
+        // 9 GB with one record at the plan's price, so nothing needs to
+        // be a box.
+        let sample = Sample {
+            used: GB / 4,
+            budget: 11 * GB,
+        };
+        let mut watch = MemoryWatch::default();
+        watch.plan(sample, &motorbike(), &none());
+        assert!(watch.stand_ins.is_empty());
+    }
+
+    #[test]
+    fn a_scene_too_big_even_with_the_light_wire_boxes_its_heaviest_items() {
+        let items = motorbike();
+        let sample = Sample {
+            used: GB / 4,
+            budget: 6 * GB,
+        };
+        let mut watch = MemoryWatch::default();
+        watch.plan(sample, &items, &none());
+        assert!(watch.stand_ins.contains(&0));
+        let kept: u64 = items
+            .iter()
+            .filter(|(id, _, _)| !watch.stand_ins.contains(id))
+            .map(|&(_, t, _)| t)
+            .sum();
+        let estimate = sample.used as f64 + kept as f64 * UNBUILT_PER_TRIANGLE;
+        assert!(estimate <= LOW * sample.budget as f64);
+        assert!(kept > 0);
+    }
+
+    #[test]
+    fn what_the_card_held_before_any_item_is_not_the_items_cost() {
+        // The app alone holds 1 GB. The first small item of a scene that
+        // fits comes up: its bytes, not the app's, price the rest.
+        let budget = 12 * GB;
+        let mut items = motorbike();
+        let mut watch = MemoryWatch::default();
+        watch.plan(Sample { used: GB, budget }, &items, &none());
+        items[1].2 = true;
+        let used = GB + items[1].1 * 180;
+        watch.plan(Sample { used, budget }, &items, &none());
+        assert!(watch.stand_ins.is_empty());
+    }
+
+    /// The app's own count of what the built lists took prices a
+    /// triangle, not the card's reading, which holds much else (O2).
+    #[test]
+    fn the_apps_own_count_prices_a_triangle() {
+        // An 8 GB card with 2 GB held by other things, and the first
+        // thousand small items built at 58 bytes a triangle.
+        let budget = 8 * GB;
+        let mut items = motorbike();
+        for item in &mut items[1..=1000] {
+            item.2 = true;
+        }
+        let built: u64 = items[1..=1000].iter().map(|i| i.1).sum();
+        let sample = Sample {
+            used: 2 * GB + built * 58,
+            budget,
+        };
+        // By the reading, each built triangle seems to cost over 150
+        // bytes, and what is left to build no longer fits: boxes.
+        let mut watch = MemoryWatch::default();
+        watch.plan(sample, &items, &none());
+        assert!(!watch.stand_ins.is_empty());
+        // By the app's own count it is 58, and the scene fits.
+        let mut watch = MemoryWatch {
+            own: Some(built * 58),
+            ..Default::default()
+        };
+        watch.plan(sample, &items, &none());
+        assert!(watch.stand_ins.is_empty());
+        // Nothing counted yet: the reading prices as before.
+        let mut watch = MemoryWatch {
+            own: Some(0),
+            ..Default::default()
+        };
+        watch.plan(sample, &items, &none());
+        assert!(!watch.stand_ins.is_empty());
+    }
+
+    #[test]
+    fn a_few_built_items_dont_flood_the_scene_with_boxes() {
+        // The first reading comes after a few items were built, the
+        // app's own gigabyte looking like theirs: no flood of boxes.
+        let budget = 12 * GB;
+        let mut items = motorbike();
+        for item in &mut items[1..40] {
+            item.2 = true;
+        }
+        let mut watch = MemoryWatch::default();
+        watch.plan(Sample { used: GB, budget }, &items, &none());
+        assert!(watch.stand_ins.is_empty());
+        // Too big even so (a 6 GB card): boxes, at every reading after.
+        let budget = 6 * GB;
+        let mut watch = MemoryWatch::default();
+        for _ in 0..3 {
+            watch.plan(Sample { used: GB, budget }, &items, &none());
+            assert!(!watch.stand_ins.is_empty());
+        }
+    }
+
+    /// A 64 GB computer whose card would allow 48 GB.
+    #[test]
+    fn a_full_computer_still_leaves_the_geometry_an_eighth_of_its_memory() {
+        let (card, half) = (48 * GB, 32 * GB);
+        // Room to spare: half the computer's memory.
+        assert_eq!(shared_budget(card, half, 4 * GB, 50 * GB), half);
+        // Getting full: what the geometry holds and what is free, less the
+        // reserve (half of what it holds here).
+        assert_eq!(shared_budget(card, half, 10 * GB, 7 * GB), 12 * GB);
+        // Another program took everything: an eighth of the memory still,
+        // so a 4 GB scene is nowhere near the mark that makes boxes.
+        let full = shared_budget(card, half, 4 * GB, 0);
+        assert_eq!(full, 8 * GB);
+        assert!((4 * GB) as f64 <= LOW * full as f64);
+        // A small card's own budget still stands.
+        assert_eq!(shared_budget(2 * GB, half, 4 * GB, 0), 2 * GB);
+    }
+
+    /// The tester's scene (2026-12-04): everything a box but one small
+    /// selected part, the card still holding a few hundred megabytes of
+    /// other things. The boxes come back, at the plain price.
+    #[test]
+    fn boxes_come_back_when_only_a_small_mesh_is_built() {
+        let budget = 12 * GB;
+        let mut items = motorbike();
+        items[5] = (5, 632, true);
+        let keep = BTreeSet::from([5]);
+        let mut w = MemoryWatch {
+            stand_ins: (0..1856).filter(|id| *id != 5).collect(),
+            ..Default::default()
+        };
+        let low = Sample {
+            used: GB / 2,
+            budget,
+        };
+        w.plan(low, &items, &keep);
+        let back = 1855 - w.stand_ins.len();
+        assert!(back > 100, "{back} came back at the first reading");
+        // And with nothing built at all, and no price learned.
+        let mut w = MemoryWatch {
+            stand_ins: (0..1856).collect(),
+            ..Default::default()
+        };
+        w.plan(low, &motorbike(), &none());
+        assert!(w.stand_ins.len() < 1856);
+    }
+
+    /// Items boxed in a heavy form come back lighter: the price follows
+    /// what they turn out to cost, so the heaviest mesh comes back too.
+    #[test]
+    fn the_price_follows_what_returned_items_turn_out_to_cost() {
+        let budget = 12 * GB;
+        let mut items: Vec<(u64, u64, bool)> = (1..=34).map(|id| (id, 1_000_000, true)).collect();
+        items.push((100, 13_000_000, true));
+        let mut w = MemoryWatch::default();
+        let t0 = Instant::now();
+        let mut s = 0;
+        let mut read = |w: &mut MemoryWatch, used: u64| {
+            s += 5;
+            let now = t0 + Duration::from_secs(s);
+            w.plan_at(Sample { used, budget }, &items, &none(), now);
+        };
+        // 550 bytes a triangle, far past the card: boxes, and that price.
+        read(&mut w, 47_000_000 * 550);
+        read(&mut w, 47_000_000 * 550);
+        assert!(!w.stand_ins.is_empty());
+        // From here the card holds 100 bytes for each triangle shown.
+        let light = |w: &MemoryWatch| -> u64 {
+            let shown: u64 = items
+                .iter()
+                .filter(|(id, _, _)| !w.stand_ins.contains(id))
+                .map(|&(_, t, _)| t)
+                .sum();
+            shown * 100
+        };
+        for _ in 0..40 {
+            let used = light(&w);
+            read(&mut w, used);
+        }
+        assert!(w.stand_ins.is_empty(), "{:?}", w.stand_ins);
+    }
+
+    #[test]
+    fn the_pretend_budget_is_whole_megabytes_above_zero() {
+        assert_eq!(pretend_budget(Some("2048")), Some(2 * GB));
+        assert_eq!(pretend_budget(Some(" 512 ")), Some(GB / 2));
+        assert_eq!(pretend_budget(Some("0")), None);
+        assert_eq!(pretend_budget(Some("lots")), None);
+        assert_eq!(pretend_budget(None), None);
+    }
+
+    /// On a real card (skipped without one): a reading, where the driver
+    /// gives one, has a budget, and prints for a look
+    /// (`cargo test -p operandi-app a_real_card_reads -- --nocapture`).
+    #[test]
+    fn a_real_card_reads_with_a_budget() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            return;
+        };
+        let info = state.adapter.get_info();
+        let reading = sample(&state);
+        println!(
+            "graphics memory on {:?} {} ({:?}): {reading:?}",
+            info.backend, info.name, info.device_type
+        );
+        assert!(reading.is_none_or(|s| s.budget > 0));
+    }
+
+    #[test]
+    fn the_log_says_what_the_card_holds_when_that_changes() {
+        const GB: u64 = 1 << 30;
+        let mut watch = MemoryWatch::default();
+        let reading = |used| {
+            Some(Sample {
+                used,
+                budget: 12 * GB,
+            })
+        };
+        let first = watch.log_line(reading(4 * GB + GB / 2), "Vulkan").unwrap();
+        assert_eq!(
+            first,
+            "Graphics memory (Vulkan): 4.5 GB used of 12.0 GB; 0 item(s) as boxes"
+        );
+        // The same gigabyte: nothing new to say.
+        assert!(watch.log_line(reading(4 * GB + GB / 4), "Vulkan").is_none());
+        assert!(watch.log_line(reading(5 * GB), "Vulkan").is_some());
+        watch.stand_ins.insert(7);
+        let line = watch.log_line(reading(5 * GB), "Vulkan").unwrap();
+        assert!(line.contains("1 item(s) as boxes"), "{line}");
+        // No reading: said once.
+        let mut watch = MemoryWatch::default();
+        let line = watch.log_line(None, "Dx12").unwrap();
+        assert!(line.contains("no reading from Dx12"), "{line}");
+        assert!(watch.log_line(None, "Dx12").is_none());
     }
 
     #[test]

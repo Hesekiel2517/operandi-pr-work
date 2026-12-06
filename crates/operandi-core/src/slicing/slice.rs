@@ -337,6 +337,35 @@ pub enum OffsetSide {
     Below,
 }
 
+/// Polygon Slice's Axis (SL-04): the direction the slice plane contains,
+/// so a cut is the Start→End line seen looking down it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaneSliceAxis {
+    X,
+    #[default]
+    Y,
+    Z,
+    /// Polygon Slice's own Vector X/Y/Z.
+    Custom,
+}
+impl PlaneSliceAxis {
+    /// The axis for an up direction: X, Y or Z when it runs along one
+    /// (either way), Custom otherwise.
+    pub fn of(up: DVec3) -> Self {
+        let u = up.normalize_or_zero();
+        let along = |a: DVec3| u.dot(a).abs() > 1. - 1e-9;
+        if along(DVec3::X) {
+            Self::X
+        } else if along(DVec3::Y) {
+            Self::Y
+        } else if along(DVec3::Z) {
+            Self::Z
+        } else {
+            Self::Custom
+        }
+    }
+}
+
 /// One Polygon Slice cut: the drawn line, in world space, and the work
 /// plane's normal at the time. The cutting plane holds the line and stands
 /// perpendicular to the work plane.
@@ -370,6 +399,11 @@ pub struct PolygonSlice {
     pub gap: f64,
     pub offset_side: OffsetSide,
     pub infinite: bool,
+    /// Axis (SL-04, default Y): the direction new typed cuts' planes
+    /// contain. A cut drawn in a view takes the view's work plane axis.
+    pub axis: PlaneSliceAxis,
+    /// Vector X/Y/Z (SL-04, default 0, 1, 0): Axis Custom's direction.
+    pub vector: DVec3,
     /// Set by the viewport while a Fast Slice drag is held: the current cut
     /// is drawn but not made yet.
     pub held: bool,
@@ -388,7 +422,30 @@ impl Default for PolygonSlice {
             gap: 0.,
             offset_side: OffsetSide::Center,
             infinite: false,
+            axis: PlaneSliceAxis::Y,
+            vector: DVec3::Y,
             held: false,
+        }
+    }
+}
+impl PolygonSlice {
+    /// Axis's direction: X, Y or Z, or Vector for Custom (SL-04).
+    pub fn axis_direction(&self) -> DVec3 {
+        match self.axis {
+            PlaneSliceAxis::X => DVec3::X,
+            PlaneSliceAxis::Y => DVec3::Y,
+            PlaneSliceAxis::Z => DVec3::Z,
+            PlaneSliceAxis::Custom => self.vector,
+        }
+    }
+    /// Set Axis (or Vector) and turn the current cut's plane to contain
+    /// the new direction, as typing Axis does in the panel.
+    pub fn set_axis(&mut self, axis: PlaneSliceAxis, vector: DVec3) {
+        self.axis = axis;
+        self.vector = vector;
+        let up = self.axis_direction();
+        if let Some(cut) = self.cuts.last_mut() {
+            cut.up = up;
         }
     }
 }
@@ -417,6 +474,16 @@ impl SliceParameters {
         p.loop_slice.current = 0;
         p.edge_slice.points.clear();
         p.edge_slice.closed = false;
+        // TPN-10: the last cut's line and plane are where the next
+        // session starts, so Apply before a drag repeats that cut.
+        if let Some(last) = p.polygon_slice.cuts.last().copied() {
+            p.polygon_slice.start = last.start;
+            p.polygon_slice.end = last.end;
+            p.polygon_slice.axis = PlaneSliceAxis::of(last.up);
+            if p.polygon_slice.axis == PlaneSliceAxis::Custom {
+                p.polygon_slice.vector = last.up;
+            }
+        }
         p.polygon_slice.cuts.clear();
         p.polygon_slice.held = false;
         p.pen_slice.points.clear();
@@ -1670,6 +1737,8 @@ pub(crate) fn plane_cut(
     let mut cuts: Vec<EdgeCut> = Vec::new();
     let mut chords: Vec<Chord> = Vec::new();
     let mut on_plane: Vec<u32> = Vec::new();
+    // Where a segment stops inside a polygon (SL-04): new lone points.
+    let mut ends: Vec<DVec3> = Vec::new();
     for &fi in considered {
         if mesh.is_polyline(fi) {
             continue;
@@ -1723,10 +1792,19 @@ pub(crate) fn plane_cut(
         }
         crossings.sort_by(|x, y| x.0.total_cmp(&y.0));
         for pair in crossings.as_chunks::<2>().0 {
-            // Infinite off: only where the drawn segment reaches (PS-Q1:
-            // the segment's extent along the line, provisional).
-            if !infinite && (pair[1].0 < -eps || pair[0].0 > length + eps) {
-                continue;
+            // Infinite off (SL-04): a polygon the drawn segment crosses
+            // completely is split; one it stops inside only gains points
+            // where the segment ends; one it misses is left alone.
+            if !infinite {
+                let (from, to) = ((pair[0].0, pair[0].2), (pair[1].0, pair[1].2));
+                match segment_reach(from.0, to.0, length, eps) {
+                    Reach::Misses => continue,
+                    Reach::StopsInside => {
+                        ends.extend(segment_ends(from, to, length));
+                        continue;
+                    }
+                    Reach::Crosses => {}
+                }
             }
             for c in pair {
                 if let Node::Point(v) = c.1 {
@@ -1766,13 +1844,46 @@ pub(crate) fn plane_cut(
         }
     }
     if chords.is_empty() {
-        return Ok(((mesh.clone(), Vec::new(), Vec::new()), Vec::new()));
+        let mut out = mesh.clone();
+        out.vertices.extend(ends);
+        return Ok(((out, Vec::new(), Vec::new()), Vec::new()));
     }
-    let r = cut(mesh, &kept, &[], &chords)?;
+    let mut r = cut(mesh, &kept, &[], &chords)?;
+    r.mesh.vertices.extend(ends);
     on_plane.extend(r.cut_points.iter().copied());
     on_plane.sort_unstable();
     on_plane.dedup();
     Ok(((r.mesh, r.new_edges, r.pieces), on_plane))
+}
+
+/// How a drawn segment, from 0 to `length` along its line, meets one
+/// polygon's chord running from `a` to `b` along the same line.
+#[derive(PartialEq)]
+enum Reach {
+    Misses,
+    StopsInside,
+    Crosses,
+}
+
+fn segment_reach(a: f64, b: f64, length: f64, eps: f64) -> Reach {
+    if b < -eps || a > length + eps {
+        Reach::Misses
+    } else if a < -eps || b > length + eps {
+        Reach::StopsInside
+    } else {
+        Reach::Crosses
+    }
+}
+
+/// The segment's ends (at 0 and `length` along the line) that fall inside
+/// the chord from `a` to `b`, each given by its place along the line and
+/// its point (SL-04: where the cut ends inside a polygon).
+fn segment_ends(a: (f64, DVec3), b: (f64, DVec3), length: f64) -> Vec<DVec3> {
+    [0., length]
+        .into_iter()
+        .filter(|&t| t > a.0 && t < b.0)
+        .map(|t| a.1.lerp(b.1, (t - a.0) / (b.0 - a.0)))
+        .collect()
 }
 
 /// Split: give the polygons on the plane's positive side their own copies
@@ -1969,13 +2080,16 @@ pub fn polygon_slice_geometry(
             continue;
         }
         let normal = normal.normalize();
+        // SL-04: the line counts as seen looking down the axis, so its
+        // part along the axis doesn't lengthen the cut.
+        let seen = line - up * (line.dot(up) / up.length_squared());
         let before = out.faces.len();
         let ((mesh, edges, pieces), on_plane) = plane_cut(
             &out,
             start,
             normal,
-            line.normalize(),
-            line.length(),
+            seen.normalize(),
+            seen.length(),
             o.infinite,
             &considered,
         )?;

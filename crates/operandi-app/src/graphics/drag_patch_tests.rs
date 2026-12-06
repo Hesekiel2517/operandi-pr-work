@@ -47,7 +47,7 @@ fn assert_matches_full_build(a: &Operandi, when: &str) {
         .item(
             &item,
             matrix,
-            selected,
+            selected.map(|(whole, faces, mirror)| (whole, (*faces).clone(), (*mirror).clone())),
             smooth.as_deref(),
             &a.editor.scene.smoothing,
         )

@@ -767,6 +767,29 @@ pub enum FalloffEdit {
         group: u64,
         edit: Box<FalloffEdit>,
     },
+    /// Wraps the rows of `falloffs` in a list (op `op`'s own rows when
+    /// `group` is `None`, else that group's) in a new falloff group, in
+    /// place (meshop_group_rows.rs).
+    Group {
+        op: OpRef,
+        group: Option<u64>,
+        falloffs: Vec<u64>,
+    },
+    /// Puts group row `falloff` of a list back as the group's own rows.
+    Ungroup {
+        op: OpRef,
+        group: Option<u64>,
+        falloff: u64,
+    },
+    /// Moves the rows of `falloffs` from list `from` to before row
+    /// `position` of list `to` (as `to` is now; its length = on top).
+    Transfer {
+        op: OpRef,
+        from: Option<u64>,
+        falloffs: Vec<u64>,
+        to: Option<u64>,
+        position: usize,
+    },
 }
 
 /// F-6: a new row's Blend. Rows go on top, so a row is the bottom one only
@@ -804,6 +827,11 @@ impl Editor {
             FalloffEdit::AddGroup { op } => return self.meshop_add_falloff_group(op),
             FalloffEdit::InGroup { op, group, edit } => {
                 return self.meshop_falloff_in_group(op, group, *edit);
+            }
+            FalloffEdit::Group { .. }
+            | FalloffEdit::Ungroup { .. }
+            | FalloffEdit::Transfer { .. } => {
+                return self.meshop_falloff_rows(edit);
             }
             _ => {}
         }
@@ -908,7 +936,11 @@ impl Editor {
                 chain.insert(position, row);
                 "Move Falloff".into()
             }
-            FalloffEdit::AddGroup { .. } | FalloffEdit::InGroup { .. } => {
+            FalloffEdit::AddGroup { .. }
+            | FalloffEdit::InGroup { .. }
+            | FalloffEdit::Group { .. }
+            | FalloffEdit::Ungroup { .. }
+            | FalloffEdit::Transfer { .. } => {
                 return Err(crate::meshops::meshop_falloff_groups::NESTED_EDIT.into());
             }
         };

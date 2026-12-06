@@ -224,7 +224,7 @@ struct MapHooks<'a> {
 
 impl TreeHooks<MapKey> for MapHooks<'_> {
     fn has_row_menu(&self, _key: MapKey) -> bool {
-        self.app.editor.session.live.is_none()
+        true
     }
     fn row_menu(&mut self, ui: &mut Ui, key: MapKey, rename: &mut dyn FnMut()) {
         self.app.menu_owned_input = true;
@@ -281,7 +281,6 @@ impl TreeHooks<MapKey> for MapHooks<'_> {
 impl Operandi {
     /// The E7 rows of the Edit tab's UV group.
     pub(crate) fn uv_island_buttons(&mut self, ui: &mut Ui) {
-        let idle = self.editor.session.live.is_none();
         for row in ISLAND_ROWS {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.;
@@ -291,8 +290,9 @@ impl Operandi {
                     let Some(preset) = tool_preset::row(id) else {
                         continue;
                     };
-                    let b = ui.gated(
-                        crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
+                    // UIC-307: lit with a tool on; core settles the tool
+                    // and starts it again around the edit.
+                    let b = ui.add(
                         Button::new(preset.label.as_str()).min_size(vec2(width, row_height())),
                     );
                     self.toolbox_rects.insert(preset.label.clone(), b.rect);
@@ -401,7 +401,6 @@ impl Operandi {
     /// Delete; rename in place (UIC-39) or from the right-click menu, which
     /// also has Copy, Paste and Delete.
     pub(crate) fn uv_maps_section(&mut self, ui: &mut Ui, _area: Rect) {
-        let idle = self.editor.session.live.is_none();
         let mut state = std::mem::take(&mut self.uv_maps_tree);
         let (names, current) = match self.editor.scene.active() {
             Some(i) => (
@@ -416,14 +415,7 @@ impl Operandi {
             if side == tree_list::Side::Left {
                 new_map = ui
                     .gated(
-                        crate::unavailable::unless(
-                            idle && has_mesh,
-                            if has_mesh {
-                                crate::unavailable::TOOL_ACTIVE
-                            } else {
-                                "Select a mesh first"
-                            },
-                        ),
+                        crate::unavailable::unless(has_mesh, "Select a mesh first"),
                         Button::new("New Map"),
                     )
                     .on_hover_text(
@@ -450,7 +442,7 @@ impl Operandi {
                 } else {
                     Selected::No
                 };
-                row.renamable = idle;
+                row.renamable = true;
                 row.tip = Some(format!("UV map {name}"));
                 row.cells = vec![Cell::Empty];
                 row

@@ -47,8 +47,11 @@ it is filled with plain lines (no code fences).
   file. A native report within two minutes after a panic file is the
   same crash (the abort after the panic) and isn't asked about twice.
 
-Provisional: Windows and Linux open/reveal commands (`start`, `explorer
-/select`, `xdg-open`) are untested; native crash reports are found only on
+Links and files open through `files/system_open.rs`: `open` on macOS,
+`xdg-open` on Linux, and the shell's own open (`ShellExecuteW`) on Windows.
+Until 2026-12-04 Windows used `cmd /C start`, which cut the link at its first
+`&`, so the bug form opened empty. Provisional: Linux opening and the
+Windows/Linux reveal commands (`explorer /select`, `xdg-open`) are untested; native crash reports are found only on
 macOS. The "+dirty" mark can lag until the next rebuild of operandi-app.
 
 ## Testing a crash (QA/dev builds only)

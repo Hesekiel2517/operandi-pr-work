@@ -195,6 +195,13 @@ mod tests {
         let before = app.editor.scene.items[0].mesh.vertices.clone();
         app.request_file(FileAction::New);
         app.open(path);
+        // OK in the Import OBJ options (obj_import_dialog.rs).
+        let ask = app.obj_import.take().expect("OBJ asks its options");
+        app.execute(&crate::files::obj_import_dialog::command_line(
+            &ask.path,
+            ask.to,
+            &ask.form.values,
+        ));
         assert_eq!(app.path, None);
         // An imported file is unsaved ("Untitled *") until saved as
         // .opscene, like LXO (2026-11-19; BIG_SCENE_SAVE_GUI_QA step 1).

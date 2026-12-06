@@ -17,7 +17,8 @@ impl Operandi {
         pos: Pos2,
         r: Rect,
     ) -> input::GestureKind {
-        let height_from = self.transform_handle_center();
+        // RBQ-1: the selection's depth in a view without perspective.
+        let height_from = self.press_depth_from(pos, r);
         let Some(point) = self.center_press_point(height_from, pos, r) else {
             return input::GestureKind::Blocked;
         };
@@ -31,6 +32,8 @@ impl Operandi {
             self.end_center_drag();
             return input::GestureKind::Blocked;
         }
+        // RBQ-2: the press, not the drag after it, sets the main axis.
+        self.press_main_axis(pos, r);
         input::GestureKind::CenterDrag { height_from }
     }
 
@@ -50,7 +53,13 @@ impl Operandi {
     }
 
     fn move_dragged_center(&mut self, point: DVec3, pos: Pos2, r: Rect) -> bool {
-        let point = self.snap_dragged_center(point, pos, r).unwrap_or(point);
-        self.run_ok(Command::SetActionCenter(point))
+        // RBQ-3: a snap target wins; otherwise the 5 mm step.
+        let snap = self.snap_dragged_center(point, pos, r);
+        let point = self.stored_center(point, snap);
+        let moved = self.run_ok(Command::SetActionCenter(point));
+        if moved {
+            self.placed_status();
+        }
+        moved
     }
 }

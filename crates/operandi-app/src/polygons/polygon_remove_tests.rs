@@ -331,8 +331,9 @@ fn rem_001_saved_input_map_remap_and_legacy_map_default() {
     let ctx = context();
     let mut a = app(&source);
     a.show_bindings = true;
-    a.bindings_draft = a.bindings.clone();
-    a.bindings_draft
+    a.input_map_ui.bindings_draft = a.bindings.clone();
+    a.input_map_ui
+        .bindings_draft
         .insert("Remove".into(), "Alt+Backspace".into());
     // Let the newly opened window settle its position before locating Save.
     frame(&mut a, &ctx, vec![]);
@@ -341,8 +342,7 @@ fn rem_001_saved_input_map_remap_and_legacy_map_default() {
     assert_eq!(a.status, "Input map saved");
     assert!(!a.show_bindings);
     let path = a.environment.paths().input_map();
-    let stored: BTreeMap<String, String> =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let stored: BTreeMap<String, String> = input::load_bindings(&path);
     assert_eq!(stored["Remove"], "Alt+Backspace");
 
     let reload = |stored: BTreeMap<String, String>| {

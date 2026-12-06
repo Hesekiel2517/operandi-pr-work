@@ -348,13 +348,15 @@ fn creation_reapply_is_single_task_and_invalid_preview_recovers() {
         .is_err()
     );
     assert!(e.scene.active().unwrap().mesh.faces.is_empty());
-    e.dispatch(Command::Apply).unwrap();
-    e.dispatch(Command::Apply).unwrap();
     e.dispatch(Command::Preview(Parameters {
         size: DVec3::splat(2.),
         ..Default::default()
     }))
     .unwrap();
+    // Once drawn, Apply changes nothing more (before the first drag it
+    // makes one each time, TPN-03: tool_apply_once.rs).
+    e.dispatch(Command::Apply).unwrap();
+    e.dispatch(Command::Apply).unwrap();
     assert_eq!(counts(&e.scene.active().unwrap().mesh), (8, 12, 6));
     e.dispatch(Command::Drop).unwrap();
     assert_eq!(e.history.undo.len(), 2);
@@ -579,10 +581,11 @@ fn par_combined_transform_replacement_cancel_attributes_and_native_roundtrip() {
     );
     e.dispatch(Command::Preview(params.clone())).unwrap();
     assert_eq!(e.scene, scene);
-    // A negative component scale is refused (0 is allowed, #24).
+    // A negative component scale clamps to 0 % without Negative Scale
+    // (TX-04; 0 is allowed, #24).
     params.scale_delta.x = -1.;
-    assert!(e.dispatch(Command::Preview(params)).is_err());
-    assert_eq!(e.scene, scene);
+    e.dispatch(Command::Preview(params)).unwrap();
+    assert_eq!(e.session.live.as_ref().unwrap().params.scale_delta.x, 0.);
     e.dispatch(Command::Cancel).unwrap();
     assert_eq!(e.scene, original);
     assert_eq!(e.history.undo.len(), n);
