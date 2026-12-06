@@ -881,7 +881,8 @@ impl Operandi {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The graph's mouse and keys (GE-20..45, GE-73, GE-21): one
+    /// `click_and_drag` area; each gesture's part is its own function.
     fn graph_input(
         &mut self,
         ui: &mut Ui,
@@ -890,131 +891,134 @@ impl Operandi {
         curve_map: &dyn Fn(usize, &Shown) -> Map,
         hover: Option<Pos2>,
     ) {
-        let rate = self.editor.scene.time.rate;
         let response = ui.interact(map.rect, Id::new("graph-area"), Sense::click_and_drag());
         let pointer = response.interact_pointer_pos().or(hover);
-        let selected = self.editor.live_selected_keys();
-        // Every key on screen: (curve index, key time, position).
-        let mut keys: Vec<(usize, Tick, Pos2)> = Vec::new();
-        for (i, s) in shown.iter().enumerate() {
-            if let Some(c) = &s.curve {
-                let m = curve_map(i, s);
-                let shown_c = if c.cycle { c.cycled() } else { c.clone() };
-                for (j, k) in c.keys.iter().enumerate() {
-                    // GE-X7: keys out of view can't be hit.
-                    let f = animation::frames(rate, k.time);
-                    if f < m.f0 - 1. || f > m.f1 + 1. {
-                        continue;
-                    }
-                    keys.push((
-                        i,
-                        k.time,
-                        pos2(
-                            m.x(animation::frames(rate, k.time)),
-                            m.y(shown_c.keys[j].value),
-                        ),
-                    ));
-                }
-            }
-        }
-        let key_under = |p: Pos2| {
-            keys.iter()
-                .find(|(_, _, at)| at.distance(p) <= KEY_R + 3.)
-                .cloned()
-        };
-        let handle_under = |p: Pos2| -> Option<(ChannelKey, Tick, bool)> {
-            for (i, s) in shown.iter().enumerate() {
-                let Some(c) = &s.curve else { continue };
-                let m = curve_map(i, s);
-                for (j, k) in c.keys.iter().enumerate() {
-                    if !selected.contains(&(s.key.clone(), k.time)) {
-                        continue;
-                    }
-                    for incoming in [true, false] {
-                        if handle_end(&m, c, j, incoming, rate).is_some_and(|e| e.distance(p) <= 5.)
-                        {
-                            return Some((s.key.clone(), k.time, incoming));
-                        }
-                    }
-                }
-            }
-            None
-        };
+        let hits = GraphHits::new(
+            shown,
+            curve_map,
+            self.editor.scene.time.rate,
+            self.editor.live_selected_keys(),
+        );
         let mods = ui.input(|i| i.modifiers);
-        let mode = if mods.shift && (mods.command || mods.ctrl) {
-            "toggle"
-        } else if mods.shift {
-            "add"
-        } else if mods.command || mods.ctrl {
-            "remove"
-        } else {
-            "replace"
-        };
-        let key_line = |i: usize, t: Tick| {
-            format!(
-                "{}@{}",
-                shown[i].key.text(),
-                fmt(animation::frames(rate, t))
-            )
-        };
-        // Wheel: zoom at the pointer (GE-20); Stacked: Ctrl+wheel sets the
-        // rows in view, Shift+wheel steps through them (GE-82).
+        let mode = select_mode(mods);
         if let Some(p) = hover {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y + i.smooth_scroll_delta.x);
-            let wheel_mods = ui.input(|i| i.modifiers);
-            if self.graph.stacked && scroll.abs() > 0. && (wheel_mods.command || wheel_mods.ctrl) {
-                let rows = if self.graph.rows == 0 {
-                    6
-                } else {
-                    self.graph.rows
-                };
-                let rows = if scroll > 0. {
-                    rows.saturating_sub(1)
-                } else {
-                    rows + 1
-                };
-                self.execute(&format!("operandi.graph.view rows:{}", rows.clamp(1, 12)));
-            } else if self.graph.stacked && scroll.abs() > 0. && wheel_mods.shift {
-                let off = if scroll > 0. {
-                    self.graph.row_offset.saturating_sub(1)
-                } else {
-                    (self.graph.row_offset + 1).min(shown.len().saturating_sub(1))
-                };
-                self.execute(&format!("operandi.graph.view rowOffset:{off}"));
-            } else if scroll.abs() > 0. {
-                let k = (1.0 - scroll as f64 * 0.002).clamp(0.5, 2.0);
-                let (cf, cv) = (map.f(p.x), map.v(p.y));
-                self.graph.view = Some([
-                    cf - (cf - map.f0) * k,
-                    cf + (map.f1 - cf) * k,
-                    cv - (cv - map.v0) * k,
-                    cv + (map.v1 - cv) * k,
-                ]);
+            self.graph_wheel(ui, map, shown, p);
+        }
+        if self.graph_clicks(&response, pointer, mods, mode, &hits) {
+            return;
+        }
+        if response.drag_started()
+            && let Some(p) = pointer
+        {
+            self.graph.drag = Some(self.graph_drag_start(&response, p, map, mods, mode, &hits));
+        }
+        if response.dragged()
+            && let Some(p) = pointer
+        {
+            self.graph_drag_move(p, map);
+        }
+        if response.drag_stopped() {
+            self.graph_drag_stop(map, mods, mode, &hits);
+        }
+        // GE-73: right-click: the key menu (a key under the pointer joins
+        // the selection first).
+        if response.secondary_clicked()
+            && let Some(p) = pointer
+            && let Some((i, t, _)) = hits.key_under(p)
+            && !hits.is_selected(i, t)
+        {
+            self.execute(&format!(
+                "operandi.key.select keys:{} mode:add",
+                hits.key_line(i, t)
+            ));
+        }
+        if self.graph.drag.is_none() {
+            let mut picked: Option<String> = None;
+            response.context_menu(|ui| graph_menu(ui, &mut picked, !hits.selected.is_empty()));
+            if let Some(line) = picked {
+                self.execute(&line);
             }
         }
+        // GE-21: keys over the graph, from the routing seam.
+        if hover.is_some() && !self.text_editor_focused(ui.ctx()) {
+            let lines =
+                ui.input_mut(|i| crate::anim_keys::take_keys(i, crate::anim_keys::GRAPH_KEYS));
+            for line in lines {
+                self.execute(line);
+            }
+        }
+    }
+
+    /// Wheel: zoom at the pointer (GE-20); Stacked: Ctrl+wheel sets the
+    /// rows in view, Shift+wheel steps through them (GE-82).
+    fn graph_wheel(&mut self, ui: &Ui, map: Map, shown: &[Shown], p: Pos2) {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y + i.smooth_scroll_delta.x);
+        let wheel_mods = ui.input(|i| i.modifiers);
+        if self.graph.stacked && scroll.abs() > 0. && (wheel_mods.command || wheel_mods.ctrl) {
+            let rows = if self.graph.rows == 0 {
+                6
+            } else {
+                self.graph.rows
+            };
+            let rows = if scroll > 0. {
+                rows.saturating_sub(1)
+            } else {
+                rows + 1
+            };
+            self.execute(&format!("operandi.graph.view rows:{}", rows.clamp(1, 12)));
+        } else if self.graph.stacked && scroll.abs() > 0. && wheel_mods.shift {
+            let off = if scroll > 0. {
+                self.graph.row_offset.saturating_sub(1)
+            } else {
+                (self.graph.row_offset + 1).min(shown.len().saturating_sub(1))
+            };
+            self.execute(&format!("operandi.graph.view rowOffset:{off}"));
+        } else if scroll.abs() > 0. {
+            let k = (1.0 - scroll as f64 * 0.002).clamp(0.5, 2.0);
+            let (cf, cv) = (map.f(p.x), map.v(p.y));
+            self.graph.view = Some([
+                cf - (cf - map.f0) * k,
+                cf + (map.f1 - cf) * k,
+                cv - (cv - map.v0) * k,
+                cv + (map.v1 - cv) * k,
+            ]);
+        }
+    }
+
+    /// Double-click, click and middle-click on the graph (GE-30, GE-31,
+    /// GE-51). True when a double-click was handled and the frame's input
+    /// is done.
+    fn graph_clicks(
+        &mut self,
+        response: &Response,
+        pointer: Option<Pos2>,
+        mods: Modifiers,
+        mode: &str,
+        hits: &GraphHits,
+    ) -> bool {
         if response.double_clicked()
             && let Some(p) = pointer
-            && let Some((i, t, _)) = key_under(p)
+            && let Some((i, t, _)) = hits.key_under(p)
         {
             if mods.shift {
                 // GE-51: Shift+double-click resets the handles to Auto.
-                self.execute(&format!("operandi.key.select keys:{}", key_line(i, t)));
+                self.execute(&format!("operandi.key.select keys:{}", hits.key_line(i, t)));
                 self.execute("operandi.key.autoHandles slopes:true");
-            } else if let Some(c) = &shown[i].curve {
+            } else if let Some(c) = &hits.shown[i].curve {
                 // GE-30: every key on its curve.
-                let all: Vec<String> = c.keys.iter().map(|k| key_line(i, k.time)).collect();
+                let all: Vec<String> = c.keys.iter().map(|k| hits.key_line(i, k.time)).collect();
                 self.execute(&format!("operandi.key.select keys:{}", all.join(",")));
             }
-            return;
+            return true;
         }
         if response.clicked()
             && let Some(p) = pointer
         {
-            match key_under(p) {
+            match hits.key_under(p) {
                 Some((i, t, _)) => {
                     let line = format!(
                         "operandi.key.select keys:{} mode:{}",
-                        key_line(i, t),
+                        hits.key_line(i, t),
                         if mode == "toggle" { "add" } else { mode }
                     );
                     self.execute(&line);
@@ -1029,340 +1033,352 @@ impl Operandi {
         if (response.middle_clicked() || ctrl_alt_click)
             && let Some(p) = pointer
         {
-            let near = shown.iter().enumerate().min_by(|(ia, a), (ib, b)| {
-                let d = |i: usize, s: &Shown| {
-                    let m = curve_map(i, s);
-                    let v = s.curve.as_ref().map_or(s.value, |c| {
-                        c.value_at(animation::at_frames(rate, m.f(p.x)))
-                    });
-                    (m.y(v) - p.y).abs()
-                };
-                d(*ia, a).total_cmp(&d(*ib, b))
-            });
-            if let Some((i, s)) = near {
+            self.graph_add_key_at(p, hits);
+        }
+        false
+    }
+
+    /// GE-31: a key on the curve nearest `p`, at its frame (and at the
+    /// pointer's value when `p` is off the curve).
+    fn graph_add_key_at(&mut self, p: Pos2, hits: &GraphHits) {
+        let (shown, curve_map, rate) = (hits.shown, hits.curve_map, hits.rate);
+        let near = shown.iter().enumerate().min_by(|(ia, a), (ib, b)| {
+            let d = |i: usize, s: &Shown| {
                 let m = curve_map(i, s);
-                let f = m.f(p.x).round();
-                let on_curve = s.curve.as_ref().is_some_and(|c| {
-                    (m.y(c.value_at(animation::at_frames(rate, f))) - p.y).abs() < 8.
+                let v = s.curve.as_ref().map_or(s.value, |c| {
+                    c.value_at(animation::at_frames(rate, m.f(p.x)))
                 });
-                let value = if on_curve {
-                    String::new()
-                } else if self.graph.normalised && shown.len() > 1 {
-                    // GE-33: no single value scale.
-                    return;
-                } else {
-                    format!(" value:{}", m.v(p.y))
-                };
-                self.execute(&format!(
-                    "operandi.key.add channel:{} frame:{}{value}",
-                    s.key.text(),
-                    fmt(f)
-                ));
-            }
-        }
-        if response.drag_started()
-            && let Some(p) = pointer
-        {
-            let middle = response.dragged_by(PointerButton::Middle);
-            let right = response.dragged_by(PointerButton::Secondary);
-            let primary = response.dragged_by(PointerButton::Primary);
-            let boxed = self.box_bounds(shown).filter(|_| primary);
-            self.graph.drag = if right && mods.alt && (mods.ctrl || mods.command) {
-                // GE-20: box zoom.
-                Some(Drag::BoxZoom { from: p, to: p })
-            } else if let Some(b) = boxed
-                && let Some(part) = box_part(box_rect(&map, b), p)
-            {
-                Some(Drag::BoxScale {
-                    part,
-                    bounds: b,
-                    from: p,
-                    to: p,
-                })
-            } else if primary
-                && mods.shift
-                && (mods.ctrl || mods.command)
-                && key_under(p)
-                    .is_some_and(|(i, t, _)| selected.contains(&(shown[i].key.clone(), t)))
-            {
-                // GE-31: drop copies along the drag.
-                Some(Drag::Copies { from: p, to: p })
-            } else if mods.alt && middle && mods.shift {
-                Some(Drag::Zoom {
-                    last: p,
-                    time: false,
-                })
-            } else if mods.alt && right && mods.shift {
-                Some(Drag::Zoom {
-                    last: p,
-                    time: true,
-                })
-            } else if mods.alt && (middle || right) {
-                Some(Drag::Pan { last: p })
-            } else if mods.shift && (middle || right) {
-                Some(Drag::Scale {
-                    at: p,
-                    to: p,
-                    time: right,
-                })
-            } else if let Some((channel, time, incoming)) =
-                handle_under(p).filter(|_| response.dragged_by(PointerButton::Primary))
-            {
-                Some(Drag::Handle {
-                    channel,
-                    time,
-                    incoming,
-                    to: p,
-                })
-            } else if let Some((i, t, _)) = key_under(p) {
-                if !selected.contains(&(shown[i].key.clone(), t)) {
-                    self.execute(&format!(
-                        "operandi.key.select keys:{} mode:{mode}",
-                        key_line(i, t)
-                    ));
-                }
-                Some(Drag::Keys {
-                    from: p,
-                    to: p,
-                    axes: (!middle, !right),
-                })
-            } else if middle || right {
-                // GE-40: on empty graph, middle moves values, right times.
-                Some(Drag::Keys {
-                    from: p,
-                    to: p,
-                    axes: (right, middle),
-                })
-            } else {
-                Some(Drag::Box { from: p, to: p })
+                (m.y(v) - p.y).abs()
             };
-        }
-        if response.dragged()
-            && let Some(p) = pointer
-        {
-            match &mut self.graph.drag {
-                Some(Drag::Keys { to, .. })
-                | Some(Drag::BoxScale { to, .. })
-                | Some(Drag::Copies { to, .. })
-                | Some(Drag::BoxZoom { to, .. })
-                | Some(Drag::Box { to, .. })
-                | Some(Drag::Handle { to, .. })
-                | Some(Drag::Scale { to, .. }) => *to = p,
-                Some(Drag::Pan { last }) => {
-                    let d = p - *last;
-                    let (df, dv) = (
-                        -(d.x as f64) / map.per_frame(),
-                        d.y as f64 / map.per_value(),
-                    );
-                    self.graph.view = Some([map.f0 + df, map.f1 + df, map.v0 + dv, map.v1 + dv]);
-                    *last = p;
-                }
-                Some(Drag::Zoom { last, time }) => {
-                    let d = (p.x - last.x) as f64;
-                    let k = (1.0 - d * 0.005).clamp(0.5, 2.0);
-                    let (cf, cv) = (
-                        map.f((map.rect.left() + map.rect.right()) / 2.),
-                        map.v(map.rect.center().y),
-                    );
-                    self.graph.view = Some(if *time {
-                        [
-                            cf - (cf - map.f0) * k,
-                            cf + (map.f1 - cf) * k,
-                            map.v0,
-                            map.v1,
-                        ]
-                    } else {
-                        [
-                            map.f0,
-                            map.f1,
-                            cv - (cv - map.v0) * k,
-                            cv + (map.v1 - cv) * k,
-                        ]
-                    });
-                    *last = p;
-                }
-                _ => {}
-            }
-        }
-        if response.drag_stopped() {
-            match self.graph.drag.take() {
-                Some(Drag::BoxScale {
-                    part,
-                    bounds,
-                    from,
-                    to,
-                }) => {
-                    let (b, moved) = scaled_box(bounds, part, from, to, &map, mods);
-                    if moved {
-                        let tf = (b[1] - b[0]) / (bounds[1] - bounds[0]);
-                        let vf = (b[3] - b[2]) / (bounds[3] - bounds[2]);
-                        // Scale around the old box's low corner, then move
-                        // it onto the new one's.
-                        self.execute(&format!(
-                            "operandi.key.transform timeFactor:{tf} timePivot:{} valueFactor:{vf} valuePivot:{} frames:{} value:{}",
-                            bounds[0],
-                            bounds[2],
-                            fmt((b[0] - bounds[0]).round()),
-                            b[2] - bounds[2]
-                        ));
-                    }
-                }
-                Some(Drag::Copies { from, to }) => {
-                    let df = ((to.x - from.x) as f64 / map.per_frame()).round();
-                    let dv = -((to.y - from.y) as f64) / map.per_value();
-                    if df != 0. {
-                        self.execute(&format!(
-                            "operandi.key.dropCopies frames:{} value:{dv}",
-                            fmt(df)
-                        ));
-                    }
-                }
-                Some(Drag::BoxZoom { from, to }) => {
-                    let r = Rect::from_two_pos(from, to);
-                    if r.width() > 4. && r.height() > 4. {
-                        self.graph.view = Some([
-                            map.f(r.left()),
-                            map.f(r.right()),
-                            map.v(r.bottom()),
-                            map.v(r.top()),
-                        ]);
-                    }
-                }
-                Some(Drag::Keys { from, to, axes }) => {
-                    let df = if axes.0 {
-                        ((to.x - from.x) as f64 / map.per_frame()).round()
-                    } else {
-                        0.
-                    };
-                    let dv = if axes.1 && !self.graph.normalised && !self.graph.stacked {
-                        -((to.y - from.y) as f64) / map.per_value()
-                    } else {
-                        0.
-                    };
-                    if df != 0. || dv.abs() > 1e-12 {
-                        let link = if self.graph.link { " link:true" } else { "" };
-                        self.execute(&format!(
-                            "operandi.key.offset frames:{} value:{dv}{link}",
-                            fmt(df)
-                        ));
-                    }
-                }
-                Some(Drag::Box { from, to }) => {
-                    let r = Rect::from_two_pos(from, to);
-                    let inside: Vec<String> = keys
-                        .iter()
-                        .filter(|(_, _, at)| r.contains(*at))
-                        .map(|(i, t, _)| key_line(*i, *t))
-                        .collect();
-                    if inside.is_empty() {
-                        if mode == "replace" {
-                            self.execute("operandi.key.select mode:clear");
-                        }
-                    } else {
-                        let m = if mode == "toggle" { "add" } else { mode };
-                        self.execute(&format!(
-                            "operandi.key.select keys:{} mode:{m}",
-                            inside.join(",")
-                        ));
-                    }
-                }
-                Some(Drag::Handle {
-                    channel,
-                    time,
-                    incoming,
-                    to,
-                }) => {
-                    let i = shown.iter().position(|s| s.key == channel);
-                    if let Some(i) = i
-                        && let Some(c) = &shown[i].curve
-                        && let Some(j) = c.key_at(time)
-                    {
-                        let m = curve_map(i, &shown[i]);
-                        let at = pos2(m.x(animation::frames(rate, time)), m.y(c.keys[j].value));
-                        let (dx, dy) = (to.x - at.x, at.y - to.y);
-                        let df = dx as f64 / m.per_frame();
-                        let dvv = dy as f64 / m.per_value();
-                        let df = if incoming {
-                            df.min(-1e-3)
-                        } else {
-                            df.max(1e-3)
-                        };
-                        let slope = dvv / df;
-                        // Weight: the handle's time length against a third
-                        // of the segment on that side.
-                        let seg = if incoming {
-                            j.checked_sub(1).map(|p| {
-                                animation::frames(rate, time)
-                                    - animation::frames(rate, c.keys[p].time)
-                            })
-                        } else {
-                            c.keys.get(j + 1).map(|n| {
-                                animation::frames(rate, n.time) - animation::frames(rate, time)
-                            })
-                        };
-                        let weight = seg.map(|s| (df.abs() / (s / 3.)).clamp(0.01, 3.));
-                        self.execute(&format!(
-                            "operandi.key.select keys:{}@{}",
-                            channel.text(),
-                            fmt(animation::frames(rate, time))
-                        ));
-                        let mut line = format!(
-                            "operandi.key.handle side:{} slope:{slope}",
-                            if incoming { "in" } else { "out" }
-                        );
-                        if let Some(w) = weight
-                            && (w - c.keys[j].weight_out.max(c.keys[j].weight_in)).abs() > 0.05
-                        {
-                            line.push_str(&format!(" weight:{w:.3}"));
-                        }
-                        self.execute(&line);
-                    }
-                }
-                Some(Drag::Scale { at, to, time }) => {
-                    if time {
-                        let factor = (1. + (to.x - at.x) as f64 / 200.).max(0.05);
-                        self.execute(&format!(
-                            "operandi.key.scale factor:{factor:.4} frame:{}",
-                            fmt(map.f(at.x).round())
-                        ));
-                    } else {
-                        let factor = 1. - (to.y - at.y) as f64 / 200.;
-                        self.execute(&format!(
-                            "operandi.key.scaleValue factor:{factor:.4} pivot:{}",
-                            map.v(at.y)
-                        ));
-                    }
-                }
-                _ => {}
-            }
-        }
-        // GE-73: right-click: the key menu (a key under the pointer joins
-        // the selection first).
-        if response.secondary_clicked()
-            && let Some(p) = pointer
-            && let Some((i, t, _)) = key_under(p)
-            && !selected.contains(&(shown[i].key.clone(), t))
-        {
+            d(*ia, a).total_cmp(&d(*ib, b))
+        });
+        if let Some((i, s)) = near {
+            let m = curve_map(i, s);
+            let f = m.f(p.x).round();
+            let on_curve = s
+                .curve
+                .as_ref()
+                .is_some_and(|c| (m.y(c.value_at(animation::at_frames(rate, f))) - p.y).abs() < 8.);
+            let value = if on_curve {
+                String::new()
+            } else if self.graph.normalised && shown.len() > 1 {
+                // GE-33: no single value scale.
+                return;
+            } else {
+                format!(" value:{}", m.v(p.y))
+            };
             self.execute(&format!(
-                "operandi.key.select keys:{} mode:add",
-                key_line(i, t)
+                "operandi.key.add channel:{} frame:{}{value}",
+                s.key.text(),
+                fmt(f)
             ));
         }
-        if self.graph.drag.is_none() {
-            let mut picked: Option<String> = None;
-            response.context_menu(|ui| graph_menu(ui, &mut picked, !selected.is_empty()));
-            if let Some(line) = picked {
-                self.execute(&line);
-            }
+    }
+
+    /// What a drag that starts at `p` does (GE-20, GE-31, GE-40..44,
+    /// GE-50). A key under the pointer that isn't selected is selected
+    /// first.
+    fn graph_drag_start(
+        &mut self,
+        response: &Response,
+        p: Pos2,
+        map: Map,
+        mods: Modifiers,
+        mode: &str,
+        hits: &GraphHits,
+    ) -> Drag {
+        let middle = response.dragged_by(PointerButton::Middle);
+        let right = response.dragged_by(PointerButton::Secondary);
+        let primary = response.dragged_by(PointerButton::Primary);
+        let boxed = self.box_bounds(hits.shown).filter(|_| primary);
+        if right && mods.alt && (mods.ctrl || mods.command) {
+            // GE-20: box zoom.
+            return Drag::BoxZoom { from: p, to: p };
         }
-        // GE-21: keys over the graph, from the routing seam.
-        if hover.is_some() && !self.text_editor_focused(ui.ctx()) {
-            let lines =
-                ui.input_mut(|i| crate::anim_keys::take_keys(i, crate::anim_keys::GRAPH_KEYS));
-            for line in lines {
-                self.execute(line);
-            }
+        if let Some(b) = boxed
+            && let Some(part) = box_part(box_rect(&map, b), p)
+        {
+            return Drag::BoxScale {
+                part,
+                bounds: b,
+                from: p,
+                to: p,
+            };
         }
+        if primary
+            && mods.shift
+            && (mods.ctrl || mods.command)
+            && hits
+                .key_under(p)
+                .is_some_and(|(i, t, _)| hits.is_selected(i, t))
+        {
+            // GE-31: drop copies along the drag.
+            return Drag::Copies { from: p, to: p };
+        }
+        if mods.alt && (middle || right) {
+            return if mods.shift {
+                // Alt+Shift+middle zooms values, Alt+Shift+right times.
+                Drag::Zoom {
+                    last: p,
+                    time: !middle,
+                }
+            } else {
+                Drag::Pan { last: p }
+            };
+        }
+        if mods.shift && (middle || right) {
+            return Drag::Scale {
+                at: p,
+                to: p,
+                time: right,
+            };
+        }
+        if primary && let Some((channel, time, incoming)) = hits.handle_under(p) {
+            return Drag::Handle {
+                channel,
+                time,
+                incoming,
+                to: p,
+            };
+        }
+        if let Some((i, t, _)) = hits.key_under(p) {
+            if !hits.is_selected(i, t) {
+                self.execute(&format!(
+                    "operandi.key.select keys:{} mode:{mode}",
+                    hits.key_line(i, t)
+                ));
+            }
+            return Drag::Keys {
+                from: p,
+                to: p,
+                axes: (!middle, !right),
+            };
+        }
+        if middle || right {
+            // GE-40: on empty graph, middle moves values, right times.
+            return Drag::Keys {
+                from: p,
+                to: p,
+                axes: (right, middle),
+            };
+        }
+        Drag::Box { from: p, to: p }
+    }
+
+    /// A drag in progress: the pointer's place, or the view for pan and
+    /// zoom drags.
+    fn graph_drag_move(&mut self, p: Pos2, map: Map) {
+        match &mut self.graph.drag {
+            Some(Drag::Keys { to, .. })
+            | Some(Drag::BoxScale { to, .. })
+            | Some(Drag::Copies { to, .. })
+            | Some(Drag::BoxZoom { to, .. })
+            | Some(Drag::Box { to, .. })
+            | Some(Drag::Handle { to, .. })
+            | Some(Drag::Scale { to, .. }) => *to = p,
+            Some(Drag::Pan { last }) => {
+                let d = p - *last;
+                let (df, dv) = (
+                    -(d.x as f64) / map.per_frame(),
+                    d.y as f64 / map.per_value(),
+                );
+                self.graph.view = Some([map.f0 + df, map.f1 + df, map.v0 + dv, map.v1 + dv]);
+                *last = p;
+            }
+            Some(Drag::Zoom { last, time }) => {
+                let d = (p.x - last.x) as f64;
+                let k = (1.0 - d * 0.005).clamp(0.5, 2.0);
+                let (cf, cv) = (
+                    map.f((map.rect.left() + map.rect.right()) / 2.),
+                    map.v(map.rect.center().y),
+                );
+                self.graph.view = Some(if *time {
+                    [
+                        cf - (cf - map.f0) * k,
+                        cf + (map.f1 - cf) * k,
+                        map.v0,
+                        map.v1,
+                    ]
+                } else {
+                    [
+                        map.f0,
+                        map.f1,
+                        cv - (cv - map.v0) * k,
+                        cv + (map.v1 - cv) * k,
+                    ]
+                });
+                *last = p;
+            }
+            _ => {}
+        }
+    }
+
+    /// A drag let go: its one command (GE-45, UIC-161), or the view.
+    fn graph_drag_stop(&mut self, map: Map, mods: Modifiers, mode: &str, hits: &GraphHits) {
+        match self.graph.drag.take() {
+            Some(Drag::BoxScale {
+                part,
+                bounds,
+                from,
+                to,
+            }) => {
+                let (b, moved) = scaled_box(bounds, part, from, to, &map, mods);
+                if moved {
+                    let tf = (b[1] - b[0]) / (bounds[1] - bounds[0]);
+                    let vf = (b[3] - b[2]) / (bounds[3] - bounds[2]);
+                    // Scale around the old box's low corner, then move
+                    // it onto the new one's.
+                    self.execute(&format!(
+                        "operandi.key.transform timeFactor:{tf} timePivot:{} valueFactor:{vf} valuePivot:{} frames:{} value:{}",
+                        bounds[0],
+                        bounds[2],
+                        fmt((b[0] - bounds[0]).round()),
+                        b[2] - bounds[2]
+                    ));
+                }
+            }
+            Some(Drag::Copies { from, to }) => {
+                let df = ((to.x - from.x) as f64 / map.per_frame()).round();
+                let dv = -((to.y - from.y) as f64) / map.per_value();
+                if df != 0. {
+                    self.execute(&format!(
+                        "operandi.key.dropCopies frames:{} value:{dv}",
+                        fmt(df)
+                    ));
+                }
+            }
+            Some(Drag::BoxZoom { from, to }) => {
+                let r = Rect::from_two_pos(from, to);
+                if r.width() > 4. && r.height() > 4. {
+                    self.graph.view = Some([
+                        map.f(r.left()),
+                        map.f(r.right()),
+                        map.v(r.bottom()),
+                        map.v(r.top()),
+                    ]);
+                }
+            }
+            Some(Drag::Keys { from, to, axes }) => self.graph_drop_keys(map, from, to, axes),
+            Some(Drag::Box { from, to }) => self.graph_drop_box(from, to, mode, hits),
+            Some(Drag::Handle {
+                channel,
+                time,
+                incoming,
+                to,
+            }) => self.graph_drop_handle(&channel, time, incoming, to, hits),
+            Some(Drag::Scale { at, to, time }) => {
+                if time {
+                    let factor = (1. + (to.x - at.x) as f64 / 200.).max(0.05);
+                    self.execute(&format!(
+                        "operandi.key.scale factor:{factor:.4} frame:{}",
+                        fmt(map.f(at.x).round())
+                    ));
+                } else {
+                    let factor = 1. - (to.y - at.y) as f64 / 200.;
+                    self.execute(&format!(
+                        "operandi.key.scaleValue factor:{factor:.4} pivot:{}",
+                        map.v(at.y)
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// GE-40/45: the selected keys moved by the drag, one command.
+    fn graph_drop_keys(&mut self, map: Map, from: Pos2, to: Pos2, axes: (bool, bool)) {
+        let df = if axes.0 {
+            ((to.x - from.x) as f64 / map.per_frame()).round()
+        } else {
+            0.
+        };
+        let dv = if axes.1 && !self.graph.normalised && !self.graph.stacked {
+            -((to.y - from.y) as f64) / map.per_value()
+        } else {
+            0.
+        };
+        if df != 0. || dv.abs() > 1e-12 {
+            let link = if self.graph.link { " link:true" } else { "" };
+            self.execute(&format!(
+                "operandi.key.offset frames:{} value:{dv}{link}",
+                fmt(df)
+            ));
+        }
+    }
+
+    /// GE-30: the keys inside the dragged box are selected.
+    fn graph_drop_box(&mut self, from: Pos2, to: Pos2, mode: &str, hits: &GraphHits) {
+        let r = Rect::from_two_pos(from, to);
+        let inside: Vec<String> = hits
+            .keys
+            .iter()
+            .filter(|(_, _, at)| r.contains(*at))
+            .map(|(i, t, _)| hits.key_line(*i, *t))
+            .collect();
+        if inside.is_empty() {
+            if mode == "replace" {
+                self.execute("operandi.key.select mode:clear");
+            }
+        } else {
+            let m = if mode == "toggle" { "add" } else { mode };
+            self.execute(&format!(
+                "operandi.key.select keys:{} mode:{m}",
+                inside.join(",")
+            ));
+        }
+    }
+
+    /// GE-50: a handle let go at `to`: its slope and weight, one command.
+    fn graph_drop_handle(
+        &mut self,
+        channel: &ChannelKey,
+        time: Tick,
+        incoming: bool,
+        to: Pos2,
+        hits: &GraphHits,
+    ) {
+        let (shown, rate) = (hits.shown, hits.rate);
+        let i = shown.iter().position(|s| s.key == *channel);
+        let Some(i) = i else { return };
+        let Some(c) = &shown[i].curve else { return };
+        let Some(j) = c.key_at(time) else { return };
+        let m = (hits.curve_map)(i, &shown[i]);
+        let at = pos2(m.x(animation::frames(rate, time)), m.y(c.keys[j].value));
+        let (dx, dy) = (to.x - at.x, at.y - to.y);
+        let df = dx as f64 / m.per_frame();
+        let dvv = dy as f64 / m.per_value();
+        let df = if incoming {
+            df.min(-1e-3)
+        } else {
+            df.max(1e-3)
+        };
+        let slope = dvv / df;
+        // Weight: the handle's time length against a third
+        // of the segment on that side.
+        let seg = if incoming {
+            j.checked_sub(1)
+                .map(|p| animation::frames(rate, time) - animation::frames(rate, c.keys[p].time))
+        } else {
+            c.keys
+                .get(j + 1)
+                .map(|n| animation::frames(rate, n.time) - animation::frames(rate, time))
+        };
+        let weight = seg.map(|s| (df.abs() / (s / 3.)).clamp(0.01, 3.));
+        self.execute(&format!(
+            "operandi.key.select keys:{}@{}",
+            channel.text(),
+            fmt(animation::frames(rate, time))
+        ));
+        let mut line = format!(
+            "operandi.key.handle side:{} slope:{slope}",
+            if incoming { "in" } else { "out" }
+        );
+        if let Some(w) = weight
+            && (w - c.keys[j].weight_out.max(c.keys[j].weight_in)).abs() > 0.05
+        {
+            line.push_str(&format!(" weight:{w:.3}"));
+        }
+        self.execute(&line);
     }
 
     /// GE-02/93: the time strip under the graph; scrubbing it scrubs the
@@ -1925,6 +1941,110 @@ fn handle_end(
     let dir = if incoming { -1. } else { 1. };
     let (f, v) = (fk + dir * len, k.value + dir * len * slope);
     Some(pos2(m.x(f), m.y(v)))
+}
+
+/// The selection mode a click or box drag uses (GE-30): Shift adds,
+/// Ctrl/Cmd removes, both toggle.
+fn select_mode(mods: Modifiers) -> &'static str {
+    if mods.shift && (mods.command || mods.ctrl) {
+        "toggle"
+    } else if mods.shift {
+        "add"
+    } else if mods.command || mods.ctrl {
+        "remove"
+    } else {
+        "replace"
+    }
+}
+
+/// What the pointer can hit on the graph this frame (graph_input).
+struct GraphHits<'a> {
+    shown: &'a [Shown],
+    curve_map: &'a dyn Fn(usize, &Shown) -> Map,
+    rate: operandi_core::time_tick::FrameRate,
+    selected: Vec<(ChannelKey, Tick)>,
+    /// Every key on screen: (curve index, key time, position).
+    keys: Vec<(usize, Tick, Pos2)>,
+}
+
+impl<'a> GraphHits<'a> {
+    fn new(
+        shown: &'a [Shown],
+        curve_map: &'a dyn Fn(usize, &Shown) -> Map,
+        rate: operandi_core::time_tick::FrameRate,
+        selected: Vec<(ChannelKey, Tick)>,
+    ) -> Self {
+        let mut keys: Vec<(usize, Tick, Pos2)> = Vec::new();
+        for (i, s) in shown.iter().enumerate() {
+            if let Some(c) = &s.curve {
+                let m = curve_map(i, s);
+                let shown_c = if c.cycle { c.cycled() } else { c.clone() };
+                for (j, k) in c.keys.iter().enumerate() {
+                    // GE-X7: keys out of view can't be hit.
+                    let f = animation::frames(rate, k.time);
+                    if f < m.f0 - 1. || f > m.f1 + 1. {
+                        continue;
+                    }
+                    keys.push((
+                        i,
+                        k.time,
+                        pos2(
+                            m.x(animation::frames(rate, k.time)),
+                            m.y(shown_c.keys[j].value),
+                        ),
+                    ));
+                }
+            }
+        }
+        Self {
+            shown,
+            curve_map,
+            rate,
+            selected,
+            keys,
+        }
+    }
+
+    fn key_under(&self, p: Pos2) -> Option<(usize, Tick, Pos2)> {
+        self.keys
+            .iter()
+            .find(|(_, _, at)| at.distance(p) <= KEY_R + 3.)
+            .cloned()
+    }
+
+    /// A selected key's handle end near `p`: (channel, key time, in side).
+    fn handle_under(&self, p: Pos2) -> Option<(ChannelKey, Tick, bool)> {
+        for (i, s) in self.shown.iter().enumerate() {
+            let Some(c) = &s.curve else { continue };
+            let m = (self.curve_map)(i, s);
+            for (j, k) in c.keys.iter().enumerate() {
+                if !self.selected.contains(&(s.key.clone(), k.time)) {
+                    continue;
+                }
+                for incoming in [true, false] {
+                    if handle_end(&m, c, j, incoming, self.rate)
+                        .is_some_and(|e| e.distance(p) <= 5.)
+                    {
+                        return Some((s.key.clone(), k.time, incoming));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn is_selected(&self, i: usize, t: Tick) -> bool {
+        self.selected.contains(&(self.shown[i].key.clone(), t))
+    }
+
+    /// `channel@frame`, as the key commands take it.
+    fn key_line(&self, i: usize, t: Tick) -> String {
+        format!(
+            "{}@{}",
+            self.shown[i].key.text(),
+            fmt(animation::frames(self.rate, t))
+        )
+    }
 }
 
 fn draw_curve(

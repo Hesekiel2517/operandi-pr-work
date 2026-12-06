@@ -52,7 +52,6 @@
 179 crates/operandi-app/src/materials/shading_panel/properties.rs shader_properties
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 282 crates/operandi-app/src/nodes/graph_editor.rs graph_area
-463 crates/operandi-app/src/nodes/graph_editor.rs graph_input
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
 449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
 152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas
