@@ -452,6 +452,27 @@ impl Bridge {
         .collect()
     }
 
+    /// `scene_save`: writes the scene and, beside it, its simulation cache
+    /// as the app's Save does (PHYS-Q06); a copy gets one too.
+    fn scene_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let (path, copy) = scene_save_args(args)?;
+        self.editor.save_committed(std::path::Path::new(path))?;
+        let cache = self.editor.physics_save_cache(std::path::Path::new(path));
+        if !copy {
+            self.document = Document {
+                path: Some(path.into()),
+                saved: self.editor.scene.clone(),
+            };
+        }
+        Ok(match cache {
+            Ok(None) => json!({"saved": path}),
+            Ok(Some(warning)) => json!({"saved": path, "warning": warning}),
+            Err(e) => {
+                json!({"saved": path, "warning": format!("The simulation cache wasn't saved: {e}")})
+            }
+        })
+    }
+
     /// MCP `tools/call`. Returns structured JSON, or an error message that
     /// the protocol layer reports with `isError: true`.
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
@@ -487,26 +508,7 @@ impl Bridge {
                 };
                 Ok(self.summary())
             }
-            "scene_save" => {
-                let (path, copy) = scene_save_args(args)?;
-                self.editor.save_committed(std::path::Path::new(path))?;
-                // The simulation cache goes beside it, as the app's Save does
-                // (PHYS-Q06); a copy gets one too.
-                let cache = self.editor.physics_save_cache(std::path::Path::new(path));
-                if !copy {
-                    self.document = Document {
-                        path: Some(path.into()),
-                        saved: self.editor.scene.clone(),
-                    };
-                }
-                match cache {
-                    Ok(None) => Ok(json!({"saved": path})),
-                    Ok(Some(warning)) => Ok(json!({"saved": path, "warning": warning})),
-                    Err(e) => Ok(
-                        json!({"saved": path, "warning": format!("The simulation cache wasn't saved: {e}")}),
-                    ),
-                }
-            }
+            "scene_save" => self.scene_save(args),
             "preset_save" => {
                 use operandi_core::preset::{PresetKind, PresetSource};
                 let path = req_str(args, "path")?;
