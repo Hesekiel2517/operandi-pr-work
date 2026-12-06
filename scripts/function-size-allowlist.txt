@@ -194,7 +194,6 @@
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
-167 crates/operandi-core/src/polygons/vertex_normals.rs vertex_normals
 165 crates/operandi-core/src/preset.rs preset_candidate
 167 crates/operandi-core/src/preset/convert.rs analyse
 161 crates/operandi-core/src/preset/library.rs list_folder
@@ -231,7 +230,6 @@
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
-163 crates/operandi-core/src/slicing/slice.rs preview
 154 crates/operandi-core/src/subdivision/patches.rs new
 232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts
