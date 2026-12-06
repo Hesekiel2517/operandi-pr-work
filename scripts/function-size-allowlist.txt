@@ -15,7 +15,6 @@
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 205 crates/operandi-app/src/commands/mcp.rs mcp_begin
 156 crates/operandi-app/src/controls/colour_field.rs show
-431 crates/operandi-app/src/controls/tree_list.rs body
 172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
