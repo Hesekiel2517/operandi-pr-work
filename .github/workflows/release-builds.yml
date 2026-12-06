@@ -11,7 +11,7 @@
 #
 # Machines:
 #   Linux:   GitHub's ubuntu-latest, through linux-build.yml (older-Linux
-#            container; the first run builds Cycles for hours, later ones
+#            container; the first run builds Cycles for about an hour, later ones
 #            reuse the cached build)
 #   Windows: Jason's Windows PC (labels self-hosted, Windows, X64), with the
 #            tools from docs/RELEASE_BUILDS.md installed

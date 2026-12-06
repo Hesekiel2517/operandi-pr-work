@@ -86,8 +86,8 @@ the Mac version only for now (it isn't built for Windows or Linux yet).
   Linux machine (`.github/workflows/linux-build.yml`), in the older-Linux
   container, so the AppImage runs on most distributions. The first build
   (and the first after Cycles or the container changes) compiles Cycles
-  with every GPU kernel and takes a few hours; GitHub keeps that work in
-  its cache, so later builds take well under an hour.
+  with every GPU kernel and takes about an hour; GitHub keeps that work in
+  its cache, so later builds take about half an hour.
 - **Windows**: the Windows machine needs the tools from
   `docs/RELEASE_BUILDS.md` ("Windows VM") and a GitHub runner:
   1. On GitHub: the repo > Settings > Actions > Runners > New self-hosted

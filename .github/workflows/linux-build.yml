@@ -14,15 +14,13 @@
 #
 # The repo is public, so GitHub's machines cost no minutes. The first run
 # (or the first after Cycles, its patches or the container change) builds
-# Cycles with every GPU kernel, which takes a few hours on GitHub's 4-core
-# machine; the result is cached, and later runs take about 30-45 minutes.
+# Cycles with every GPU kernel; the first run on 2026-12-06 took 56 minutes
+# in all. The Cycles build is cached, so later runs skip it (about 30
+# minutes).
 name: Linux build
 run-name: Linux build ${{ inputs.ref }} (${{ inputs.request_id }})
 
 on:
-  # TEMPORARY (remove before merging): lets this branch test the workflow.
-  push:
-    branches: [linux-build-github]
   workflow_dispatch:
     inputs:
       ref:
@@ -97,7 +95,7 @@ jobs:
 
       - name: Build the AppImage
         env:
-          OPERANDI_DEFAULT_UPDATE_CHANNEL: ${{ inputs.channel || (github.event_name == 'push' && 'test' || '') }}
+          OPERANDI_DEFAULT_UPDATE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -eu
           podman --version
