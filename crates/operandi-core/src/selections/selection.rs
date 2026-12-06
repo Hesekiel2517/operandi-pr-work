@@ -144,6 +144,30 @@ impl Scene {
         if mode == Mode::Item {
             return Err("This selection command requires a component context".into());
         }
+        // All and Invert need no neighbours: answered straight from the
+        // counts, without the per-component lists the others read.
+        if matches!(
+            operation,
+            SelectionOperation::All | SelectionOperation::Invert
+        ) {
+            let invert = operation == SelectionOperation::Invert;
+            match mode {
+                Mode::Vertex => {
+                    let all = all_or_rest(mesh.vertices.len(), &self.selection.vertices, invert);
+                    self.selection.vertices = all.into();
+                }
+                Mode::Edge => {
+                    let all = all_or_other_edges(&mesh.edges(), &self.selection.edges, invert);
+                    self.selection.edges = all.into();
+                }
+                Mode::Polygon => {
+                    let all = all_or_rest(mesh.faces.len(), &self.selection.faces, invert);
+                    self.selection.faces = all.into();
+                }
+                Mode::Item => unreachable!(),
+            }
+            return Ok(());
+        }
         let edges = mesh.edges();
         let selected: BTreeSet<usize> = match mode {
             Mode::Vertex => self
@@ -209,13 +233,9 @@ impl Scene {
             SelectionOperation::Loop | SelectionOperation::Ring => {
                 self.loop_or_ring(&p, operation)?
             }
-            SelectionOperation::All => (mode, (0..p.members.len()).collect()),
-            SelectionOperation::Invert => (
-                mode,
-                (0..p.members.len())
-                    .filter(|i| !p.selected.contains(i))
-                    .collect(),
-            ),
+            SelectionOperation::All | SelectionOperation::Invert => {
+                unreachable!("answered above")
+            }
             SelectionOperation::Connected | SelectionOperation::InvertConnected => {
                 connected(&p, operation)
             }
@@ -450,6 +470,41 @@ impl Scene {
 /// The mode a selection command leaves the scene in and the components it
 /// selects (points, indices into the edge list, or polygons).
 type Picks = (Mode, Vec<usize>);
+
+/// Select All (`invert` off) or Invert for points or polygons: every
+/// index below `count`, without the `selected` ones when inverting, in
+/// rising order. `selected` is valid for the mesh (the caller validated).
+fn all_or_rest(count: usize, selected: &[u32], invert: bool) -> Vec<u32> {
+    if !invert {
+        return (0..count as u32).collect();
+    }
+    let mut picked = vec![false; count];
+    for &i in selected {
+        picked[i as usize] = true;
+    }
+    (0..count as u32).filter(|&i| !picked[i as usize]).collect()
+}
+
+/// `all_or_rest` for edges: `edges` is the mesh's sorted edge list.
+fn all_or_other_edges(
+    edges: &[(u32, u32)],
+    selected: &[(u32, u32)],
+    invert: bool,
+) -> Vec<(u32, u32)> {
+    if !invert {
+        return edges.to_vec();
+    }
+    let mut picked = vec![false; edges.len()];
+    for e in selected {
+        if let Ok(i) = edges.binary_search(e) {
+            picked[i] = true;
+        }
+    }
+    (edges.iter().zip(&picked))
+        .filter(|&(_, &p)| !p)
+        .map(|(&e, _)| e)
+        .collect()
+}
 
 /// What a selection command reads: the active mesh and its current
 /// selection in the current mode, as indices.
@@ -1141,5 +1196,23 @@ impl LoopIncidence {
             }
         }
         reached.len() == fan.len()
+    }
+}
+
+#[cfg(test)]
+mod all_or_invert_tests {
+    use super::*;
+
+    #[test]
+    fn all_and_invert_come_in_rising_order() {
+        assert_eq!(all_or_rest(4, &[2, 0], false), [0, 1, 2, 3]);
+        assert_eq!(all_or_rest(4, &[2, 0], true), [1, 3]);
+        assert_eq!(all_or_rest(0, &[], true), [0u32; 0]);
+        let edges = [(0, 1), (0, 2), (1, 2)];
+        assert_eq!(all_or_other_edges(&edges, &[(1, 2)], false), edges);
+        assert_eq!(
+            all_or_other_edges(&edges, &[(1, 2), (0, 1)], true),
+            [(0, 2)]
+        );
     }
 }

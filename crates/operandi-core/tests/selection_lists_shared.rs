@@ -122,3 +122,48 @@ fn probe_command_cost_with_everything_selected() {
         e.scene.selection.faces.len() * 4
     );
 }
+
+/// The most memory this process has held so far, in MB (Linux only; 0
+/// elsewhere).
+fn peak_memory_mb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            let line = s.lines().find(|l| l.starts_with("VmHWM:"))?;
+            line.split_whitespace().nth(1)?.parse::<u64>().ok()
+        })
+        .map_or(0, |kb| kb / 1024)
+}
+
+/// Select All and Invert on `PROBE_POLYGONS` polygons (default 13
+/// million), nothing selected to start with: time and how far the
+/// memory peak rises. Run like the probe above, with
+/// `selection_lists_shared::probe_select_all`.
+#[test]
+#[ignore = "opt-in timing probe"]
+fn probe_select_all_and_invert() {
+    let polygons: u32 = std::env::var("PROBE_POLYGONS")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(13_000_000);
+    let columns = 4000;
+    let mut e = all_selected(columns, polygons / columns);
+    e.scene.selection.faces = Vec::new().into();
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.;
+    for (name, operation) in [
+        ("SELECT ALL", SelectionOperation::All),
+        ("INVERT", SelectionOperation::Invert),
+        ("SELECT ALL AGAIN", SelectionOperation::All),
+    ] {
+        let before = peak_memory_mb();
+        let t = std::time::Instant::now();
+        e.dispatch(Command::Selection(operation)).unwrap();
+        println!(
+            "{name} ms {:.1}, peak memory +{} MB (to {} MB), {} selected",
+            ms(t),
+            peak_memory_mb() - before,
+            peak_memory_mb(),
+            e.scene.selection.faces.len()
+        );
+    }
+}
