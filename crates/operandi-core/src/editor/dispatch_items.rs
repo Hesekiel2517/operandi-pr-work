@@ -13,7 +13,7 @@ impl Editor {
         let label = self.item_command_meshes_and_backdrops(cmd)?;
         // Deleted items leave every group.
         self.scene.prune_groups();
-        if let Err(e) = self.scene.validate() {
+        if let Err(e) = self.identities.validate_scene(&self.scene) {
             self.scene = before;
             return Err(e);
         }

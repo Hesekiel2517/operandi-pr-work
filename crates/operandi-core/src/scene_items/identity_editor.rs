@@ -114,6 +114,13 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        // The item list's trail starts over with each outermost command:
+        // what the command touches is then known against the scene as it
+        // was here, which is the one its undo step starts from and the one
+        // the identities last saw (stamped_items.rs, huge-scene D3).
+        if self.session.dispatch_depth == 0 {
+            self.scene.items.rebase();
+        }
         let result = self.dispatch_transaction_yielding(cmd, report);
         // #542: a command that took the selection off a mesh lets go of
         // its picked Mesh Stack op (meshop_row_leave.rs).

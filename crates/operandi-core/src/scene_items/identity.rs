@@ -50,6 +50,16 @@ pub struct FaceHandle {
     pub face: FaceId,
 }
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
+/// The last scene that passed `Scene::validate` here. Two runtimes that
+/// differ only in what they remember having checked are the same runtime,
+/// so it always compares equal.
+#[derive(Clone, Debug, Default)]
+struct Passed(Option<Scene>);
+impl PartialEq for Passed {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IdentityRuntime {
     pub current: IdentityScene,
@@ -58,6 +68,9 @@ pub struct IdentityRuntime {
     pub epoch: u64,
     allocation: AllocationBank,
     observed: Option<Scene>,
+    /// Remembered so that one command doesn't validate the same scene
+    /// twice (`validate_scene`).
+    passed: Passed,
     pub(crate) record_before: Option<IdentityScene>,
 }
 /// One allocation owner per open document. Editor clones are private staging
@@ -854,58 +867,129 @@ impl IdentityRuntime {
             .ok_or("Session identity budget exhausted")?;
         Ok(crate::LazyIdentity::block(mesh, scope, first))
     }
-    pub fn synchronize(&mut self, scene: &Scene) -> Result<()> {
+    /// `Scene::validate`, skipped for the scene that last passed here:
+    /// validity depends on nothing but the scene, and a command checks its
+    /// result and then synchronizes the same scene. With 100,000 items one
+    /// pass is 85 ms; comparing with the remembered copy is a few stamps
+    /// (the copy shares the scene's lists, so it costs no memory either).
+    pub(crate) fn validate_scene(&mut self, scene: &Scene) -> Result<()> {
+        if self.passed.0.as_ref() == Some(scene) {
+            return Ok(());
+        }
         scene.validate()?;
+        self.passed = Passed(Some(scene.clone()));
+        Ok(())
+    }
+    pub fn synchronize(&mut self, scene: &Scene) -> Result<()> {
+        self.validate_scene(scene)?;
+        let observed = self.observed.as_ref() == Some(scene);
         if self.epoch == 0 {
             self.epoch = NEXT_EPOCH
                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |x| x.checked_add(1))
                 .map_err(|_| "Document epoch budget exhausted")?;
         }
-        if self.observed.as_ref() == Some(scene) {
+        if observed {
             return self.validate_current(scene);
         }
         let changed_existing = self.observed.is_some();
-        let mut meshes = BTreeMap::new();
-        for item in &scene.items {
-            let before = self.observed.as_ref().and_then(|s| s.item(item.id));
-            // A mesh whose points only moved keeps its identities: a moved
-            // point is the same point, and its polygons, corners and edges
-            // are the same components (Jason, 2026-11-03). Topology changes
-            // still issue new ones.
-            // A Static Mesh keeps its (empty) identities while it stays
-            // one; Change Type either way numbers the item anew.
-            let fixed = item.is_static_mesh() && before.is_some_and(|i| i.is_static_mesh());
-            let retyped = before.is_some_and(|i| i.is_static_mesh() != item.is_static_mesh());
-            let compare = !fixed && !retyped;
-            let moved_only = compare && before.is_some_and(|i| positions_only(&i.mesh, &item.mesh));
-            let unchanged = fixed || (compare && before.is_some_and(|i| i.mesh == item.mesh));
-            let ids = if unchanged || moved_only {
-                let ids = self
-                    .current
-                    .meshes
-                    .get(&item.id)
-                    .cloned()
-                    .ok_or("Missing unchanged identity")?;
-                if moved_only {
-                    // These identities passed against the previous mesh,
-                    // which has the same polygons and edges as this one:
-                    // equivalent to `validate_layout`, so a drag doesn't
-                    // re-check every ID each frame.
-                    ids.moved_to(identity_mesh(item))
-                } else {
-                    ids
-                }
-            } else {
-                self.allocate_mesh(identity_mesh(item), item.id)?
-            };
-            meshes.insert(item.id, ids);
+        let before = self.observed.take();
+        let synchronized = self.synchronize_items(before.as_ref(), scene);
+        if synchronized.is_err() {
+            self.observed = before;
         }
-        self.current = IdentityScene { meshes };
+        synchronized?;
         self.observed = Some(scene.clone());
         if changed_existing {
             self.advance()?;
         }
         self.validate_current(scene)
+    }
+    /// Gives every item of `scene` its identities, `observed` being the
+    /// scene they were last brought up to date with.
+    fn synchronize_items(&mut self, observed: Option<&Scene>, scene: &Scene) -> Result<()> {
+        if let Some(observed) = observed
+            && self.synchronize_trail(observed, scene)?
+        {
+            return Ok(());
+        }
+        let mut meshes = BTreeMap::new();
+        for item in &scene.items {
+            let before = observed.and_then(|s| s.item(item.id));
+            meshes.insert(item.id, self.identities_after(before, item)?);
+        }
+        self.current = IdentityScene { meshes };
+        Ok(())
+    }
+    /// `item`'s identities, given the item it was when last observed.
+    fn identities_after(
+        &mut self,
+        before: Option<&crate::Item>,
+        item: &crate::Item,
+    ) -> Result<crate::LazyIdentity> {
+        // A mesh whose points only moved keeps its identities: a moved
+        // point is the same point, and its polygons, corners and edges
+        // are the same components (Jason, 2026-11-03). Topology changes
+        // still issue new ones.
+        // A Static Mesh keeps its (empty) identities while it stays
+        // one; Change Type either way numbers the item anew.
+        let fixed = item.is_static_mesh() && before.is_some_and(|i| i.is_static_mesh());
+        let retyped = before.is_some_and(|i| i.is_static_mesh() != item.is_static_mesh());
+        let compare = !fixed && !retyped;
+        let moved_only = compare && before.is_some_and(|i| positions_only(&i.mesh, &item.mesh));
+        let unchanged = fixed || (compare && before.is_some_and(|i| i.mesh == item.mesh));
+        if !(unchanged || moved_only) {
+            return self.allocate_mesh(identity_mesh(item), item.id);
+        }
+        let ids = self
+            .current
+            .meshes
+            .get(&item.id)
+            .cloned()
+            .ok_or("Missing unchanged identity")?;
+        Ok(if moved_only {
+            // These identities passed against the previous mesh,
+            // which has the same polygons and edges as this one:
+            // equivalent to `validate_layout`, so a drag doesn't
+            // re-check every ID each frame.
+            ids.moved_to(identity_mesh(item))
+        } else {
+            ids
+        })
+    }
+    /// The short way round `synchronize`'s loop over every item, for a
+    /// scene whose item list says which items were touched since the
+    /// observed one (stamped_items.rs, huge-scene D3): only those get
+    /// their identities looked at again, in place. Every other item is
+    /// equal to the observed one, and the loop would hand it the
+    /// identities it already has. False, with nothing changed, when the
+    /// list can't say or an item's id changed: run the loop.
+    fn synchronize_trail(&mut self, observed: &Scene, scene: &Scene) -> Result<bool> {
+        let Some(trail) = scene.items.changed_since(&observed.items) else {
+            return Ok(false);
+        };
+        // The loop also drops identities of items that are gone; with
+        // one entry per item there are none to drop.
+        let same_ids = trail
+            .iter()
+            .all(|&k| scene.items[k as usize].id == observed.items[k as usize].id);
+        if !same_ids || self.current.meshes.len() != scene.items.len() {
+            return Ok(false);
+        }
+        // Worked out first, so an error leaves the identities as they were.
+        let mut fresh = Vec::new();
+        for &k in trail {
+            let (before, item) = (&observed.items[k as usize], &scene.items[k as usize]);
+            if before.mesh == item.mesh && before.is_static_mesh() == item.is_static_mesh() {
+                // Keeps its identities as they are; they must exist.
+                if !self.current.meshes.contains_key(&item.id) {
+                    return Err("Missing unchanged identity".into());
+                }
+                continue;
+            }
+            fresh.push((item.id, self.identities_after(Some(before), item)?));
+        }
+        self.current.meshes.extend(fresh);
+        Ok(true)
     }
     pub fn validate_current(&self, scene: &Scene) -> Result<()> {
         self.current.validate(scene)?;
