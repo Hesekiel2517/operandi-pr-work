@@ -382,6 +382,7 @@ core/editor -> core/materials
 core/editor -> core/meshblend
 core/editor -> core/meshops
 core/editor -> core/painting
+core/editor -> core/physics
 core/editor -> core/polygons
 core/editor -> core/preset
 core/editor -> core/primitives
@@ -547,6 +548,7 @@ core/scene_items -> core/materials
 core/scene_items -> core/materialx
 core/scene_items -> core/meshops
 core/scene_items -> core/painting
+core/scene_items -> core/physics
 core/scene_items -> core/polygons
 core/scene_items -> core/render
 core/scene_items -> core/rigging

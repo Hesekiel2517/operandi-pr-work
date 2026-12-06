@@ -543,6 +543,12 @@ pub struct Scene {
     /// Where each item is in `items`, remembered (`item_index`). Not saved.
     #[serde(skip)]
     pub index: crate::scene_index::ItemIndex,
+    /// The simulated world placement of physics bodies at the current
+    /// time (physics_runtime.rs): `world_matrix` shows them in place of
+    /// their own transform, which stays their setup pose. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub physics_poses: crate::physics_items::PhysicsPoses,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
@@ -590,6 +596,7 @@ impl Default for Scene {
             selection_items: Default::default(),
             last_mesh: Default::default(),
             index: Default::default(),
+            physics_poses: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
         }
@@ -1283,7 +1290,16 @@ impl Scene {
             next = item.parent;
         }
         let mut matrix = DMat4::IDENTITY;
+        // Checked once, so a scene with nothing simulated (nearly every
+        // one) pays one length test per call, not a lookup per ancestor.
+        let simulated = !self.physics_poses.is_empty();
         for item in chain.iter().rev() {
+            // A simulated body is where the solver put it; its children
+            // follow it.
+            if simulated && let Some(world) = self.physics_poses.get(item.id) {
+                matrix = world;
+                continue;
+            }
             matrix *= self.local_matrix(item);
             // A target or a Physical Sun turns the item in world space
             // (LP-04, LP-SUN-01); its children follow.

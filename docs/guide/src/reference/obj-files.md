@@ -48,9 +48,9 @@ When the OBJ names a material library with `mtllib`, Operandi reads it from the 
 | `illum 1` | smoothing off |
 | `map_Kd`, `map_Ks`, `map_Ka`, `map_bump`, `map_d` | an image layer on **Diffuse Color**, **Specular Color**, **Luminous Color**, **Bump** or **Transparent Amount** (inverted), stacked above the material in the order the lines come |
 
-Picture paths are read from the OBJ's folder; a picture that isn't there still gets its layer, named **(none) (Image)**, so you can pick the picture yourself. Other lines (`Tr`, `Ni`, `Ke`, `Pr`, `Pm`, map options such as `-bm` or `-s`) are skipped. Colors and roughness outside 0 to 1 are brought into range. Your scene's **Base Material** stays, and shades polygons whose material the library doesn't define. Importing the same file again leaves materials that already have a group as they are.
+Picture paths are read from the OBJ's folder; a picture that isn't there still gets its layer, named **(none) (Image)**, so you can pick the picture yourself. Other lines (`Tr`, `Ni`, `Ke`, `Pr`, `Pm`, map options such as `-bm` or `-s`) are skipped. Colors and roughness outside 0 to 1 are brought into range. Your scene's **Base Material** stays, and shades polygons that have no material name. Importing the same file again leaves materials that already have a group as they are.
 
-Without a library, or when the file isn't found, the polygons still get their material names, but no groups are added.
+A material name the polygons use that the library doesn't define, or every name when there is no library or the file isn't found, still gets its own `<name> (Material)` group, below the library's groups in the order the names first come in the OBJ. Its **Material** layer has plain grey starting values, ready for you to edit.
 
 ## Tips
 

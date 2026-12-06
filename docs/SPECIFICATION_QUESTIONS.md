@@ -11067,6 +11067,17 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
 
+## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
+
+- Built (core): bodies (Dynamic, Kinematic, Collider) as a property block on mesh and locator items, the Dynamics Solver item, `operandi.physics.*` commands, the scene adapter (scale baked into shapes, a locator's shape from its size), live play steps the solver, scrubbing reads the cache, setup edits make the cache stale, a kinematic key change makes it stale from the first changed frame, Bake to Keys (one undo step), the `.opsim` file beside the scene, native version 95.
+- **PHYS-Q01** No reference names exist for the body block, the solver item or the commands. Built with Operandi's own `operandi.physics.*` names and labels (Make Dynamic, Make Kinematic, Make Collider, Dynamics Solver). *Provisional* until the name map has rows.
+- **PHYS-Q02** Defaults: density 1000 kg/m³, friction 0.5, bounce 0, 4 substeps, 8 iterations, gravity −9.81 m/s² on Y, a checkpoint every 10 frames, locator size 1 m, collider shape Auto. *Provisional.*
+- **PHYS-Q03** A scene with no solver: Make Dynamic/Kinematic/Collider add one in the same undo step. Several solvers: a body without its own pick belongs to the first. *Provisional.*
+- **PHYS-Q04** Frames not simulated show the setup pose; frames after the solver's end hold the last frame; the start frame always shows the setup. *Provisional.*
+- **PHYS-Q05** Bake to Keys turns the baked bodies Kinematic, so they follow their keys and still push the others (instead of removing the body). Keys are linear, thinned to 0.1 mm and 0.01°. *Provisional.*
+- **PHYS-Q06** The spec keeps an unsaved scene's cache in a temporary folder that moves on the first save. Built: the cache lives in memory and is written as `<scene>.opsim` on save; Save As writes it beside the new file. A crash loses an unsaved scene's cache. *Provisional.*
+- **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
+
 ## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
 
 - Built: IRS-02..05, IRS-09, IRS-11, IRS-12 (under the default Action Center the Rotate rings, and Transform's, are the item's gimbal: one ring per rotation channel about the axis it turns the item about now, in the item's rotation order; `item_pivots::gimbal_axes`, `Editor::item_ring_axes`), IRS-10's rings (the last selected item's). Already the core's rule: IRS-01, IRS-06..08 (one channel per ring, pivot fixed), IRS-13..19 for one item.
@@ -11076,9 +11087,10 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 
 ## OBJ .mtl materials (research spec obj-mtl-materials-2026-12-06, MTL-01..28, branch obj-mtl-materials)
 
-- Built: MTL-01..05, MTL-07 (Open), MTL-08, MTL-11..17, MTL-19..28, and the Ignore Ambient Color option (OI-07, row no longer greyed; dialog, preference, `ignoreAmbient:`). Groups are made at import (`interchange/obj_mtl.rs`), not on the first Shader Tree edit.
+- Built: MTL-01..05, MTL-07 (Open), MTL-11..17, MTL-19..28, and the Ignore Ambient Color option (OI-07, row no longer greyed; dialog, preference, `ignoreAmbient:`). Groups are made at import (`interchange/obj_mtl.rs`), not on the first Shader Tree edit.
 - **MTL-D1** (approved departure, Jason 2026-12-06, MTL-Q02): the scene keeps its Base Material after opening an OBJ whose .mtl was read.
 - **MTL-D2** (approved departure, Jason 2026-12-06, MTL-Q03): `_NNN` sequences in names are not decoded (MTL-09); names come in as written.
+- **MTL-D3** (approved departure, Jason 2026-12-06): every `usemtl` name a polygon uses that no library definition has (or every name, with no library or a missing one) gets a plain group at import, below the library's groups in first-use order: "<name> (Material)" holding a new Material with the tag's stored or default values. The reference gives such a name no group (MTL-08, MTL-03). Before this the groups only appeared, grey, on the first Shader Tree edit. A `newmtl` with no statements that polygons use counts as undefined. Names are noted while the reader counts lines (no polygon pass).
 - **MTL-I1** Colours (`Kd`, `Ks`, `Ka`) and roughness outside 0..1 are clamped: Operandi's Material fields take 0 to 1 (MTL-13, MTL-15, MTL-Q04). *Provisional.*
 - **MTL-I2** File > Import into a scene that already has a group for a material tag keeps that group and adds none (the preset rule PB-Q6); the reference always adds a new group on top (MTL-10, MTL-06 clash names). Needs `preset_candidate` (allowlisted) split first; follow-up. *Provisional.*
 - **MTL-I3** Picture colour space is the Image Map's default (MTL-Q05 unmeasured). *Provisional.*
