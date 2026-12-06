@@ -305,3 +305,80 @@ fn open_speed_probe() {
         std::thread::available_parallelism().map_or(1, |n| n.get())
     );
 }
+
+#[test]
+#[ignore = "scratch"]
+fn finish_stage_probe() {
+    use glam::DVec2;
+    let n: u32 = 2000;
+    let mut mesh = Mesh::default();
+    for j in 0..=n {
+        for i in 0..=n {
+            mesh.vertices.push(DVec3::new(
+                i as f64,
+                j as f64,
+                ((i * 7 + j * 3) % 11) as f64 * 0.1,
+            ));
+        }
+    }
+    let mut faces = Vec::new();
+    let mut uvs = Vec::new();
+    let mut normals = Vec::new();
+    for j in 0..n {
+        for i in 0..n {
+            let a = j * (n + 1) + i;
+            for tri in [[a, a + 1, a + n + 2], [a, a + n + 2, a + n + 1]] {
+                faces.push(Face {
+                    vertices: tri.to_vec(),
+                    uv: None,
+                    material: "Default".into(),
+                    smooth: true,
+                    part: None,
+                    material_label: None,
+                });
+                uvs.push(
+                    tri.iter()
+                        .map(|&p| Some(DVec2::new(p as f64, 0.0)))
+                        .collect(),
+                );
+                normals.push(vec![Some(DVec3::Z); 3]);
+            }
+        }
+    }
+    mesh.faces = faces.into();
+    mesh.uv_maps.insert("Texture".into(), uvs);
+    mesh.attributes.normal_map_order = vec!["Surface Normal".into()];
+    mesh.attributes
+        .corner_normals
+        .insert("Surface Normal".into(), normal_rows_from_options(normals));
+    let time = |name: &str, run: &mut dyn FnMut()| {
+        let t = std::time::Instant::now();
+        run();
+        println!("  {name}: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+    };
+    println!("{} triangles", mesh.faces.len());
+    time("has_keyholes", &mut || assert!(!has_keyholes(&mesh)));
+    time("degenerate scan (normals)", &mut || {
+        use rayon::prelude::*;
+        let d = (0..mesh.faces.len())
+            .into_par_iter()
+            .filter(|&f| mesh.normal(f) == DVec3::ZERO)
+            .count();
+        assert_eq!(d, 0);
+    });
+    time("edge exceptions", &mut || {
+        assert!(interchange::edge_exceptions(&mesh).is_empty())
+    });
+    time("attributes.validate", &mut || {
+        mesh.attributes.validate(&mesh).unwrap()
+    });
+    time("validate (whole, edges remembered)", &mut || {
+        mesh.validate().unwrap()
+    });
+    let mut notes = Vec::new();
+    let mut copy = mesh.clone();
+    time("finish_mesh (whole, fresh copy)", &mut || {
+        interchange::finish_mesh(&mut copy, "probe", &mut notes).unwrap()
+    });
+    time("pack", &mut || drop(PackedMesh::from_mesh(&mesh).unwrap()));
+}
