@@ -450,7 +450,12 @@ fn split_face(mesh: &mut Mesh, fi: usize, i: usize, j: usize) -> Result<()> {
         map[fi] = pick_rows(&row, &first);
         map.push(pick_rows(&row, &second));
     }
-    fn split_rows<R: crate::CornerRow>(rows: &mut Vec<R>, fi: usize, first: &[usize], second: &[usize]) {
+    fn split_rows<R: crate::CornerRow>(
+        rows: &mut Vec<R>,
+        fi: usize,
+        first: &[usize],
+        second: &[usize],
+    ) {
         let row = rows[fi].clone();
         rows[fi] = first.iter().map(|&c| row[c].clone()).collect();
         rows.push(second.iter().map(|&c| row[c].clone()).collect());
