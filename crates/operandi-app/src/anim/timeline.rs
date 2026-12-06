@@ -645,6 +645,34 @@ impl Operandi {
     // ------------------------------------------------------------ markers
 
     fn marker_row(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let (shown, hit) = self.draw_markers(ui, rect, scale);
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
+        let response = ui.interact(
+            band,
+            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
+            Sense::click_and_drag(),
+        );
+        if let Some((id, _)) = hit
+            && let Some(m) = shown.iter().find(|m| m.id == id)
+            && !m.label.is_empty()
+        {
+            response.clone().on_hover_text(m.label.clone());
+        }
+        let p = response.interact_pointer_pos();
+        self.marker_drags(ui, &response, scale, &shown, hit);
+        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+        self.marker_menu(&response, at, &shown, hit);
+    }
+
+    /// TL-50/51: the marker row's markers drawn; returns the markers shown
+    /// and the one under the pointer (with its hit box).
+    fn draw_markers(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        scale: Scale,
+    ) -> (Vec<animation::Marker>, Option<(u64, Rect)>) {
         let rate = self.editor.scene.time.rate;
         let painter = ui.painter_at(rect);
         // TL-51: where the next marker goes.
@@ -744,18 +772,19 @@ impl Operandi {
                 hit = Some((m.id, r));
             }
         }
-        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
-        let response = ui.interact(
-            band,
-            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
-            Sense::click_and_drag(),
-        );
-        if let Some((id, _)) = hit
-            && let Some(m) = shown.iter().find(|m| m.id == id)
-            && !m.label.is_empty()
-        {
-            response.clone().on_hover_text(m.label.clone());
-        }
+        (shown, hit)
+    }
+
+    /// TL-50..53: clicks and drags on the marker row.
+    fn marker_drags(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        scale: Scale,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let p = response.interact_pointer_pos();
         let shift = ui.input(|i| i.modifiers.shift);
         if response.clicked() {
@@ -828,7 +857,17 @@ impl Operandi {
                 _ => {}
             }
         }
-        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+    }
+
+    /// TL-54: the marker row's right-click menu at frame `at`.
+    fn marker_menu(
+        &mut self,
+        response: &Response,
+        at: f64,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let target = hit
             .map(|(id, _)| id)
             .or_else(|| self.editor.anim.selected_markers.iter().next().copied())
@@ -1022,6 +1061,13 @@ impl Operandi {
     }
 
     fn track_rows(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let handles = self.draw_tracks(ui, rect, scale);
+        self.track_input(ui, rect, scale, &handles);
+    }
+
+    /// TL-40..43: the track rows drawn (labels, keys, the box and the
+    /// drag's readout); returns the key handles: (row, frame, keys).
+    fn draw_tracks(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) -> Vec<Handle> {
         let rate = self.editor.scene.time.rate;
         let rows = self.track_list();
         let painter = ui.painter_at(rect);
@@ -1168,6 +1214,13 @@ impl Operandi {
                 );
             }
         }
+        handles
+    }
+
+    /// TL-41..45: clicks and drags on the track rows.
+    fn track_input(&mut self, ui: &mut Ui, rect: Rect, scale: Scale, handles: &[Handle]) {
+        let rate = self.editor.scene.time.rate;
+        let selected = self.editor.live_selected_keys();
         let band = Rect::from_min_max(
             pos2(scale.x0 - 6., rect.min.y),
             pos2(scale.x1 + 6., rect.max.y),
