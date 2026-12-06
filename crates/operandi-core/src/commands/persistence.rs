@@ -19,7 +19,14 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = PACKED_NORMALS_VERSION;
+const CURRENT_VERSION: u32 = BLOCKS_VERSION;
+/// Version 94: a scene with big mesh lists is saved with them outside its
+/// JSON, as raw blocks (block_file.rs). Not a thing a scene holds but a
+/// way its file is laid out, so it is the writer that stamps it
+/// (`write_document`), not `native_version`; a scene encoded in memory,
+/// a preset and a scene with no big mesh are plain JSON at their older
+/// number.
+const BLOCKS_VERSION: u32 = 94;
 /// Version 93: big vertex normal maps written packed (mesh_pack.rs), as
 /// points, polygons and UV maps have been since 34. A v92 build reads a
 /// normal map only as arrays and would refuse the packed form; a scene
@@ -1204,12 +1211,36 @@ fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) 
 /// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
 /// scene itself).
 fn write_document(scene: &Scene, layout: Layout, out: &mut dyn Write) -> Result<()> {
-    let doc = document_out(scene, None)?;
+    let mut doc = document_out(scene, None)?;
+    // Big mesh lists go outside the JSON, as raw blocks (block_file.rs).
+    if has_v34_packed(scene) || has_v93_packed_normals(scene) {
+        doc.version = doc.version.max(BLOCKS_VERSION);
+        let head = super::block_file::head_line(doc.format, doc.version);
+        return super::block_file::write(out, &head, layout == Layout::Lines, &doc);
+    }
     match layout {
         Layout::Lines => serde_json::to_writer_pretty(out, &doc),
         Layout::Tight => serde_json::to_writer(out, &doc),
     }
     .map_err(|e| e.to_string())
+}
+
+/// The format a journal's mesh file names on its first line.
+const MESH_PART_FORMAT: &str = "Operandi mesh";
+
+/// Writes one mesh of a recovery journal kept in parts (journal_parts.rs),
+/// its lists as raw blocks.
+pub(super) fn write_mesh_part(mesh: &crate::MeshSlot, out: &mut dyn Write) -> Result<()> {
+    let head = super::block_file::head_line(MESH_PART_FORMAT, CURRENT_VERSION);
+    super::block_file::write(out, &head, false, mesh)
+}
+
+/// Reads a mesh file of a recovery journal: one `write_mesh_part` wrote,
+/// or the plain JSON of the builds before it.
+pub(super) fn read_mesh_part(file: operandi_files::FileBytes) -> Result<crate::MeshSlot> {
+    super::block_file::read(std::sync::Arc::new(file), |json| {
+        serde_json::from_slice(json).map_err(|e| e.to_string())
+    })
 }
 
 /// How much of a streamed save is gathered before it goes to the file
@@ -1333,11 +1364,11 @@ fn take_journal_parts(doc: &mut Document, read: Option<PartReader>) -> Result<()
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
     match decode_document(bytes, false, None)? {
         (scene, None) => Ok(scene),
-        (_, Some(_)) => {
-            Err("This is an Operandi preset, not a scene; load it with File > Load Preset…".into())
-        }
+        (_, Some(_)) => Err(PRESET_NOT_SCENE.into()),
     }
 }
+const PRESET_NOT_SCENE: &str =
+    "This is an Operandi preset, not a scene; load it with File > Load Preset…";
 /// What to tell the user when `bytes` is an Operandi file of a version
 /// newer than this build reads; `None` for any other file.
 fn newer_file(bytes: &[u8]) -> Option<String> {
@@ -1359,6 +1390,31 @@ fn decode_document(
     if bytes.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
+    super::block_file::read_borrowed(bytes, |json| {
+        decode_json(json, keep_broken_polygons, journal_parts)
+    })
+}
+/// [`decode_document`] for a file read from disk, whose bytes the lists
+/// kept in blocks are read straight out of (block_file.rs).
+fn decode_file(
+    file: operandi_files::FileBytes,
+    keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+    if file.len() as u64 > MAX_LOAD_BYTES {
+        return Err(too_big());
+    }
+    super::block_file::read(std::sync::Arc::new(file), |json| {
+        decode_json(json, keep_broken_polygons, journal_parts)
+    })
+}
+/// Decodes a document from its JSON (all of a plain file; the JSON part
+/// of one kept in blocks, which the caller has made readable).
+fn decode_json(
+    bytes: &[u8],
+    keep_broken_polygons: bool,
+    journal_parts: Option<PartReader>,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     // A newer build's file usually fails to parse here (a field or a
     // packed form this build doesn't know), so the version is looked at
     // first on that path: "saved by a newer Operandi" is the message the
@@ -1749,7 +1805,7 @@ fn check_newer_features(doc: &Document) -> Result<()> {
 /// keeps in a file of its own from `read` (journal_parts.rs). A journal
 /// written whole, as older builds wrote them, reads the same.
 pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Scene> {
-    let (mut scene, preset) = decode_document(&read_limited(path)?, false, Some(read))?;
+    let (mut scene, preset) = decode_file(read_limited(path)?, false, Some(read))?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a recovery journal".into());
     }
@@ -1761,7 +1817,10 @@ pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Sce
 /// project the file is in (`project_paths::resolve`), so in memory every
 /// path is absolute again.
 pub fn load(path: &Path) -> Result<Scene> {
-    let mut scene = decode(&read_limited(path)?)?;
+    let mut scene = match decode_file(read_limited(path)?, false, None)? {
+        (scene, None) => scene,
+        (_, Some(_)) => return Err(PRESET_NOT_SCENE.into()),
+    };
     crate::project_paths::resolve(&mut scene, path);
     scene.pack_static();
     Ok(scene)
@@ -1771,7 +1830,7 @@ pub fn load(path: &Path) -> Result<Scene> {
 /// in their order and with their points, for Mesh Cleanup to fix
 /// (`mesh_cleanup::keep_broken_polygons`). Never used by File > Open.
 pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
-    let (mut scene, preset) = decode_document(&read_limited(path)?, true, None)?;
+    let (mut scene, preset) = decode_file(read_limited(path)?, true, None)?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a scene".into());
     }
@@ -1845,8 +1904,7 @@ fn destination_header(reader: impl Read) -> Result<(Option<String>, Option<u64>)
 /// Read a preset file (PB-50). A scene file is refused: scenes aren't
 /// presets (PB-31 opens them as their own scene instead).
 pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
-    let bytes = read_limited(path)?;
-    match decode_document(&bytes, false, None)? {
+    match decode_file(read_limited(path)?, false, None)? {
         (mut scene, Some(header)) => {
             // A picture named relative to the preset (a content pack that
             // keeps its maps next to its presets, convert.rs) is found from
@@ -1886,6 +1944,10 @@ pub fn read_preset_header(path: &Path) -> Result<crate::preset::PresetHeader> {
     file.take(PREFIX)
         .read_to_end(&mut prefix)
         .map_err(|e| e.to_string())?;
+    // Only scenes are kept in blocks, and their header isn't at the head.
+    if super::block_file::starts_as_blocks(&prefix) {
+        return Err("That's a scene file, not a preset".into());
+    }
     let marker = b"\n  \"scene\":";
     if let Some(at) = prefix.windows(marker.len()).position(|w| w == marker) {
         let mut head = prefix[..at].to_vec();
@@ -2144,6 +2206,126 @@ mod stream_tests {
         scene
     }
 
+    /// A scene of one flat grid of `n` by `n` quads, each corner with a
+    /// normal and a UV.
+    fn grid_scene(n: usize) -> Scene {
+        use crate::NormalRow;
+        let mut mesh = crate::Mesh::default();
+        for z in 0..=n {
+            for x in 0..=n {
+                mesh.vertices.push(glam::DVec3::new(x as f64, 0., z as f64));
+            }
+        }
+        let at = |x: usize, z: usize| (z * (n + 1) + x) as u32;
+        let mut faces = Vec::new();
+        for z in 0..n {
+            for x in 0..n {
+                faces.push(crate::Face {
+                    vertices: vec![at(x, z), at(x, z + 1), at(x + 1, z + 1), at(x + 1, z)],
+                    uv: None,
+                    material: "Default".into(),
+                    smooth: false,
+                    part: None,
+                    material_label: None,
+                });
+            }
+        }
+        mesh.faces = faces.into();
+        let rows = vec![NormalRow::from(vec![Some(glam::DVec3::Y); 4]); n * n];
+        let a = &mut mesh.attributes;
+        a.corner_normals.insert("normal".into(), rows);
+        let uvs = (0..n * n)
+            .map(|i| vec![Some(glam::DVec2::new(i as f64, 0.25)); 4])
+            .collect();
+        mesh.uv_maps.insert("Texture".into(), uvs);
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh = mesh.into();
+        scene
+    }
+
+    /// A scene with a big mesh is saved with its lists as raw blocks
+    /// (version 94): smaller than the base64 form, no blob left in the
+    /// JSON, and it reads back the same from the file and from memory,
+    /// in both layouts.
+    #[test]
+    fn a_big_scene_is_saved_in_blocks_and_reads_back() {
+        let dir = folder("blocks");
+        let scene = grid_scene(40);
+        let (lines, tight) = (dir.join("lines.opscene"), dir.join("tight.opscene"));
+        save(&lines, &scene).unwrap();
+        assert!(save_unless_called_off(&tight, &scene, || true).unwrap());
+        for path in [&lines, &tight] {
+            let bytes = std::fs::read(path).unwrap();
+            let head = format!("{{\"format\":\"Operandi\",\"version\":{BLOCKS_VERSION},");
+            assert!(bytes.starts_with(head.as_bytes()));
+            assert!(bytes.ends_with(b"OPBLOCK1"));
+            assert!(!bytes.windows(7).any(|w| w == b"\"blobs\""));
+            assert!(bytes.len() < encode(&scene).unwrap().len());
+            assert_eq!(load(path).unwrap(), scene);
+            assert_eq!(decode(&bytes).unwrap(), scene);
+            // What looks at the head of a file finds a scene of this
+            // version, and no preset.
+            let header = destination_header(&bytes[..]).unwrap();
+            assert_eq!(
+                header,
+                (Some("Operandi".into()), Some(BLOCKS_VERSION.into()))
+            );
+            assert!(read_preset_header(path).unwrap_err().contains("scene file"));
+        }
+        // Saving over a scene kept in blocks is allowed (the destination
+        // check reads its head).
+        save(&lines, &scene).unwrap();
+        // The scene encoded in memory, and a small scene's file, stay
+        // plain JSON at their older number.
+        let plain: serde_json::Value = serde_json::from_slice(&encode(&scene).unwrap()).unwrap();
+        assert_eq!(plain["version"], PACKED_NORMALS_VERSION);
+        let small = dir.join("small.opscene");
+        save(&small, &cube_scene()).unwrap();
+        assert!(std::fs::read(&small).unwrap().starts_with(b"{\n"));
+    }
+
+    /// A file kept in blocks that was cut short or changed on disk is
+    /// refused with a message, whichever part was hit.
+    #[test]
+    fn a_damaged_block_file_is_refused() {
+        let dir = folder("damaged");
+        let path = dir.join("a.opscene");
+        save(&path, &grid_scene(40)).unwrap();
+        let whole = std::fs::read(&path).unwrap();
+        let json_at = u64::from_le_bytes(whole[whole.len() - 28..][..8].try_into().unwrap());
+        // A byte of a block, a byte of the JSON, and the foot's offsets.
+        for at in [200, json_at as usize + 40, whole.len() - 28] {
+            let mut bytes = whole.clone();
+            bytes[at] ^= 0x55;
+            std::fs::write(&path, &bytes).unwrap();
+            let said = load(&path).unwrap_err();
+            assert!(
+                said.contains("damaged") || said.contains("outside the file"),
+                "{at}: {said}"
+            );
+        }
+        // Cut short: the foot is gone, so it isn't a scene at all.
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        assert!(load(&path).is_err());
+    }
+
+    /// A save in blocks that is called off part way stops, leaves the
+    /// earlier file alone and nothing else behind.
+    #[test]
+    fn a_block_save_called_off_leaves_the_earlier_file() {
+        let dir = folder("blocks-off");
+        let path = dir.join("a.opscene");
+        save(&path, &cube_scene()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        // Yes before the save starts, no at its first piece.
+        let once = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 1;
+        assert!(!save_unless_called_off(&path, &grid_scene(40), once).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
     /// A streamed save writes the bytes `encode` gives, so files keep
     /// their shape.
     #[test]
@@ -2162,38 +2344,7 @@ mod stream_tests {
     /// whether or not this build can parse it.
     #[test]
     fn big_normal_maps_are_packed_at_version_93() {
-        use crate::NormalRow;
-        // A flat grid of `n` by `n` quads, each corner with a normal.
-        let scene_of = |n: usize| {
-            let mut mesh = crate::Mesh::default();
-            for z in 0..=n {
-                for x in 0..=n {
-                    mesh.vertices.push(glam::DVec3::new(x as f64, 0., z as f64));
-                }
-            }
-            let at = |x: usize, z: usize| (z * (n + 1) + x) as u32;
-            let mut faces = Vec::new();
-            for z in 0..n {
-                for x in 0..n {
-                    faces.push(crate::Face {
-                        vertices: vec![at(x, z), at(x, z + 1), at(x + 1, z + 1), at(x + 1, z)],
-                        uv: None,
-                        material: "Default".into(),
-                        smooth: false,
-                        part: None,
-                        material_label: None,
-                    });
-                }
-            }
-            mesh.faces = faces.into();
-            let rows = vec![NormalRow::from(vec![Some(glam::DVec3::Y); 4]); n * n];
-            let a = &mut mesh.attributes;
-            a.corner_normals.insert("normal".into(), rows);
-            let mut scene = Scene::default();
-            scene.new_mesh().unwrap();
-            scene.items.last_mut().unwrap().mesh = mesh.into();
-            scene
-        };
+        let scene_of = grid_scene;
         let big = scene_of(32);
         assert!(crate::mesh_pack::packs(32 * 32));
         let bytes = encode(&big).unwrap();

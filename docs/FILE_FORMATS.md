@@ -11,6 +11,14 @@ branch big-scene-save) a mesh's points, polygons or a UV map with 1024 or
 more entries is written as a packed object of base64 little-endian numbers
 (`mesh_pack.rs`), about 160 bytes a UV-mapped quad instead of about 600.
 Smaller meshes stay plain arrays; readers take either form at any version.
+Since version 93 (2026-12-06) a big vertex normal map is packed the same
+way, and since version 94 a scene file with any packed list keeps those
+lists outside its JSON as raw bytes (`commands/block_file.rs`): one line
+naming the format and version, the lists' bytes block after block, the
+JSON document (whose packed objects name their blocks by place, length and
+CRC-32), then a foot saying where the JSON starts. A file without that
+foot is plain JSON, as before: small scenes, presets, older files. A
+recovery journal's mesh files are kept the same way.
 Writing has no size limit (it was 64 MiB); reading checks each packed
 array's length and string indices and runs `Scene::validate`, and refuses
 files over 256 GiB, a guard against a damaged size only (it was 4 GiB
