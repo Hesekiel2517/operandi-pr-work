@@ -7,6 +7,8 @@ use operandi_core::item_pivots::gimbal_axes;
 use operandi_core::*;
 
 const TOLERANCE: f64 = 5e-5;
+/// The sine and cosine of the parent's 45° turn.
+const S: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 fn near(a: DVec3, b: DVec3) -> bool {
     a.distance(b) < TOLERANCE
@@ -56,11 +58,7 @@ fn an_unturned_childs_rings_are_its_parents_axes() {
     let (e, _, child) = scene_s(DVec3::ZERO, RotationOrder::Zxy);
     assert_axes(
         gimbal_axes(&e.scene, child, DVec3::ZERO).unwrap(),
-        [
-            dvec3(0.7071, 0., -0.7071),
-            DVec3::Y,
-            dvec3(0.7071, 0., 0.7071),
-        ],
+        [dvec3(S, 0., -S), DVec3::Y, dvec3(S, 0., S)],
     );
 }
 
@@ -86,7 +84,7 @@ fn a_turned_childs_rings_follow_its_rotation_order() {
         [
             dvec3(-0.1063, 0.5868, -0.8027),
             dvec3(-0.5417, 0.6428, 0.5417),
-            dvec3(0.7071, 0., 0.7071),
+            dvec3(S, 0., S),
         ],
     );
     let own_x = e.scene.world_matrix(child).unwrap().x_axis.truncate();
@@ -119,14 +117,7 @@ fn a_parents_uneven_scale_does_not_lean_the_rings() {
     let (mut e, parent, child) = scene_s(DVec3::ZERO, RotationOrder::Zxy);
     e.scene.item_mut(parent).unwrap().transform.scale = dvec3(2., 1., 1.);
     let axes = gimbal_axes(&e.scene, child, DVec3::ZERO).unwrap();
-    assert_axes(
-        axes,
-        [
-            dvec3(0.7071, 0., -0.7071),
-            DVec3::Y,
-            dvec3(0.7071, 0., 0.7071),
-        ],
-    );
+    assert_axes(axes, [dvec3(S, 0., -S), DVec3::Y, dvec3(S, 0., S)]);
 }
 
 #[test]
