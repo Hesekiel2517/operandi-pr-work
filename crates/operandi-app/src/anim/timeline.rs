@@ -24,6 +24,8 @@ const RANGE_H: f32 = 9.;
 const MARKER_H: f32 = 16.;
 const BUTTONS_H: f32 = 26.;
 const ROW_H: f32 = 16.;
+/// How far either side of a marker a click or drag still grabs it (px).
+const MARKER_HIT_MARGIN: f32 = 6.;
 /// Heights the strip grows through (TL-02).
 const SHORT: f32 = RULER_H + RANGE_H + BUTTONS_H + 10.;
 const WITH_MARKERS: f32 = SHORT + MARKER_H + 6.;
@@ -597,8 +599,11 @@ impl Operandi {
             return;
         }
         let p = response.interact_pointer_pos();
+        // A drag grabs what was under the pointer when the button went
+        // down, not where it is once it has moved far enough to count as
+        // a drag (egui's threshold, several pixels).
         if response.drag_started()
-            && let Some(p) = p
+            && let Some(p) = press_origin(ui).or(p)
         {
             let f = scale.f(p.x);
             self.timeline.drag = Some(if (p.x - xa).abs() < 6. {
@@ -757,8 +762,7 @@ impl Operandi {
                     );
                 }
             }
-            let r =
-                Rect::from_min_max(pos2(xa - 6., rect.min.y), pos2(xb.max(xa) + 6., rect.max.y));
+            let r = hit_box(xa, xb, rect);
             if m.show_label && !m.label.is_empty() {
                 painter.text(
                     c + vec2(7., 0.),
@@ -803,8 +807,17 @@ impl Operandi {
                 fmt(scale.f(p.x).round())
             ));
         }
+        // The marker grabbed is the one under the press point (see
+        // range_bar).
+        let origin = press_origin(ui).or(p);
+        let grabbed = origin.and_then(|o| {
+            shown
+                .iter()
+                .find(|m| marker_hit_box(m, rate, scale, response.rect).contains(o))
+                .map(|m| m.id)
+        });
         if response.drag_started()
-            && let (Some(p), Some((id, _))) = (p, hit)
+            && let (Some(p), Some(id)) = (origin, grabbed)
         {
             let f = scale.f(p.x);
             if response.dragged_by(PointerButton::Secondary) {
@@ -1281,8 +1294,9 @@ impl Operandi {
             self.execute(line);
             self.execute("operandi.time.keyTime reset:true");
         }
+        // A drag starts at the press point (see range_bar).
         if response.drag_started()
-            && let Some(p) = pointer
+            && let Some(p) = press_origin(ui).or(pointer)
         {
             if response.dragged_by(PointerButton::Secondary) && shift {
                 self.timeline.drag = Some(Drag::Scale {
@@ -2114,4 +2128,51 @@ fn time_range_field(
             ));
         }
     }
+}
+
+#[cfg(test)]
+impl Operandi {
+    /// Tests: where frame `frame` sits across the strip, and the middle
+    /// of the marker row, the range bar and the first track row (the
+    /// tall strip's layout in `timeline_ui`).
+    pub(crate) fn timeline_test_points(&self, frame: f64) -> (f32, [f32; 3]) {
+        let full = self.timeline.rect;
+        let scale = self.timeline_scale(full.min.x + LABEL_W, full.max.x - 10.);
+        let top = full.min.y + 6.;
+        (
+            scale.x(frame),
+            [
+                top + MARKER_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H + 1. + ROW_H / 2.,
+            ],
+        )
+    }
+}
+
+/// Where the primary or any button went down this press, if it did.
+fn press_origin(ui: &Ui) -> Option<Pos2> {
+    ui.input(|i| i.pointer.press_origin())
+}
+
+/// TL-50: a marker's hit box in the marker row: its span plus a margin.
+fn hit_box(xa: f32, xb: f32, row: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(xa - MARKER_HIT_MARGIN, row.min.y),
+        pos2(xb.max(xa) + MARKER_HIT_MARGIN, row.max.y),
+    )
+}
+
+/// A marker's hit box at rest (no drag offset), for the press point.
+fn marker_hit_box(
+    m: &animation::Marker,
+    rate: operandi_core::time_tick::FrameRate,
+    scale: Scale,
+    row: Rect,
+) -> Rect {
+    let (xa, xb) = (
+        scale.x(animation::frames(rate, m.time)),
+        scale.x(animation::frames(rate, m.end())),
+    );
+    hit_box(xa, xb, row)
 }
