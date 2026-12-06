@@ -58,6 +58,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         crate::physics_constraint_ui::CONSTRAINT_TAB if label != "Name" => {
             Some("operandi.physics.constraint.set")
         }
+        crate::physics_force_ui::FORCE_TAB if label != "Name" => Some("operandi.physics.force.set"),
         _ => None,
     }
 }
@@ -223,6 +224,17 @@ impl Operandi {
         });
         crate::form::rows::section(ui, "Start Motion", false, |ui| {
             motion_rows(ui, &mut next, item.can_be_body() && !item.is_mesh());
+        });
+        let goals: Vec<(Option<u64>, String)> = self
+            .editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.can_be_body())
+            .map(|i| (Some(i.id), i.name.clone()))
+            .collect();
+        crate::form::rows::section(ui, "Goal", false, |ui| {
+            crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals);
         });
         let solvers: Vec<(Option<u64>, String)> = std::iter::once((None, "First Solver".into()))
             .chain(
@@ -616,6 +628,11 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
+        (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),
+        (old.goal_stiffness != new.goal_stiffness)
+            .then_some(BodyEdit::GoalStiffness(new.goal_stiffness)),
+        (old.goal_damping != new.goal_damping).then_some(BodyEdit::GoalDamping(new.goal_damping)),
+        (old.goal_turn != new.goal_turn).then_some(BodyEdit::GoalTurn(new.goal_turn)),
     ];
     edits.into_iter().flatten().next()
 }

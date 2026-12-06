@@ -1252,12 +1252,21 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The constraint; default the selected ones.
 - **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
   - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
+- **`operandi.physics.force.add`** — Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.
+  - `type` (string): directional, wind, radial, newton, drag, vortex or turbulence; default directional.
+  - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
+- **`operandi.physics.force.set`** — Set one setting of the selected (or given) Dynamics Forces. One undo step.
+  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies or enable.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m.
+  - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
 - **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
 - **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
   - `item` (integer): Only this body; default every dynamic body.
-- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings and every Dynamics Constraint (with whether it has broken by the current frame) as JSON. No arguments.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame) and every Dynamics Force as JSON. No arguments.
+- **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
+  - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
   - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).

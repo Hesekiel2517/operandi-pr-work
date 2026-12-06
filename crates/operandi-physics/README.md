@@ -30,7 +30,9 @@ Setup, sent by core (`src/setup.rs`):
 | `ColliderDesc` | shape (box, sphere, capsule; from stage 1 convex hull, triangle mesh for unmoved bodies, convex decomposition), offset from its body, friction, restitution, margin, collision group |
 | `KinematicTrack` | a kinematic body's pose per frame, evaluated by core; physics fills the substeps |
 | `ConstraintDesc` | stage 2: a joint between body A and body B (or the world) with one frame in world space at the start frame; fixed (glue), ball, hinge and slider about or along the frame's X axis with limits and a velocity motor, spring; break force and torque; collide connected (`src/constraint.rs`) |
-| `SimSetup` | all of the above, `validate()`, `setup_hash()` |
+| `ForceDesc` | stage 3: a force field with a frame (Y is its direction or axis): directional, wind, radial, Newton, drag, vortex, turbulence; strength per mass or in newtons; sphere, box, cylinder or linear falloff with a curve; optional body list and per-frame track (`src/forces.rs`) |
+| `GoalDesc` | stage 3: a damped spring pulling a dynamic body's origin (and optionally its turn) to a pose per frame |
+| `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
@@ -68,6 +70,14 @@ every frame after the start stale. Stale frames stay visible until they
 are simulated again. A run resumes from the nearest checkpoint (every
 `checkpoint_interval` frames, plus one where a cancelled run stopped), and
 a resumed run gives bit for bit the frames of a straight run.
+
+Stage 3: forces and goals turn into velocity changes before every
+substep, the same way on both solvers. `sim.set_hook(hook)` attaches a
+`StepHook` (`src/hooks.rs`) that reads the bodies before each substep and
+pushes them; its `key()` must match `SimSetup::hook_key`, which goes into
+the setup hash, so a changed hook makes the cache stale.
+`events_between(before, now, min_impulse)` (`src/events.rs`) reads impacts
+and broken constraints from two cached frames.
 
 Stage 1 helpers for core:
 

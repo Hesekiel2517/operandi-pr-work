@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue, operandi.physics.force.add, operandi.physics.force.set, operandi.physics.events ; template: concept ; since: 0.1.0 -->
 # Rigid-body physics
 
 Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics Solver** works out how they move frame by frame, and the timeline plays the result back like any other animation.
@@ -90,6 +90,43 @@ The constraint's tab in **Properties** has its settings:
 | **Break Force**, **Break Torque** | Switch one on and the constraint breaks for good when it is pulled or twisted harder than this. The tab says when it is broken at the current frame. |
 
 A constraint rides along with Body A while the simulation plays. Like bodies, its own position is where it starts. Both solver methods run every constraint type.
+
+## Push bodies with forces
+
+A **force** pushes dynamic bodies without touching them: wind across a table, a magnet's pull, a whirlpool, a gust that tumbles them at random.
+
+1. Choose **Animate > Dynamics > Add Wind Force** (or another type). The **Force** item appears at the middle of what is selected, or at the origin.
+2. Move and rotate it. Most forces push along the item's **Y axis**, drawn as an arrow; a vortex turns around it.
+3. Simulate. Animate the force item, and its push moves with it.
+
+| Type | What it does |
+|---|---|
+| **Directional** | A steady push along Y, like a second gravity. |
+| **Wind** | Air moving along Y at **Speed**: it pulls slower bodies up to that speed and leaves faster ones alone. |
+| **Radial** | Pushes away from the item; a negative strength pulls in. |
+| **Newton** | Pulls towards the item, weaker with distance, like gravity between planets. **Softening** keeps it from getting endless right at the centre. |
+| **Drag** | Slows every body's motion, and its spin with **Spin Drag**. |
+| **Vortex** | Turns bodies around the Y axis; **Inward** also pulls them towards it. |
+| **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
+
+The force's tab in **Properties** has its settings:
+
+| Row | What it does |
+|---|---|
+| **Enable** | Off keeps the force in the scene without pushing. |
+| **Strength** | How hard it pushes. With **Ignore Mass** on (the default) a light and a heavy body get the same push, in m/s²; off, it is a force in newtons and heavy bodies move less. |
+| **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
+| **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
+
+## Pull a body towards a goal
+
+A **goal** makes a dynamic body follow another item, as if a spring tied it there: a ball that chases an animated locator, a piece that settles back into place after a hit.
+
+In the body's **Physics** tab, pick the item in **Goal**. **Goal Strength** sets how hard it pulls, **Goal Damping** how quickly it calms down, and **Goal Turns** also turns the body to the goal's rotation. The goal can be animated; the body still collides on its way.
+
+## See what happened
+
+Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`.
 
 ## Keep the result
 

@@ -49,3 +49,20 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 15. A hinge with Motor on (90 °/s, 1000 N·m) to the world: the cube turns
     about the item's X axis; Limits on at -45° / 45°: it stops there.
     Save, reopen: the constraint and its settings come back.
+16. Forces (stage 3). Four dynamic cubes on a collider floor. Animate >
+    Dynamics > Add Wind Force: a Force item with an arrow along Y and two
+    dotted lines; its Dynamics Force tab shows Type Wind, Strength 2 1/s,
+    Speed 5 m/s. Rotate it 90° about Z: Simulate, the cubes slide sideways.
+    Ctrl+Z removes the force.
+17. Type Vortex: the arrow becomes a ring with a green axis; Simulate: the
+    cubes turn around the item. Falloff Sphere, Size X 1 m: a dotted
+    sphere; only cubes inside move. Invert: only the ones outside move.
+18. All Dynamic Bodies off: the first cube's switch is on, only it moves.
+    Type Turbulence, Seed 3: Simulate twice, the same motion both times.
+19. Goal: a locator animated from 0 to 3 m on X over 48 frames; a cube's
+    Physics tab Goal = that locator: Simulate, the cube follows it and
+    bumps into the others. Goal Turns on and the locator rotated: the cube
+    turns too. Goal on a Collider body: the Goal rows are greyed.
+20. Events: drop a cube from 3 m onto the floor: a light tick appears above
+    the cache bar where it lands. A breaking glue (step 14) gives a red
+    tick. Save, reopen: force, goal and their settings come back.
