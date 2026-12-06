@@ -50,7 +50,6 @@
 282 crates/operandi-app/src/nodes/graph_editor.rs graph_area
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
 449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
-152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
 171 crates/operandi-app/src/painting_ui/painting.rs commands
 172 crates/operandi-app/src/painting_ui/painting.rs images_window
