@@ -132,7 +132,6 @@
 265 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
 167 crates/operandi-core/src/geometry/heat_geodesic.rs heat_distances
 161 crates/operandi-core/src/geometry/mesh.rs triangulate
-212 crates/operandi-core/src/geometry/mesh_attributes.rs validate
 249 crates/operandi-core/src/interchange/gltf_material.rs material
 213 crates/operandi-core/src/interchange/gltf_scene.rs inputs
 158 crates/operandi-core/src/interchange/gltf_scene.rs mesh
