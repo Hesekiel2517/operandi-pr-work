@@ -610,7 +610,13 @@ impl crate::Editor {
         let mut changed = false;
         let mut unprotected = None;
         let mut restored = Vec::new();
-        for index in 0..self.scene.items.len() {
+        // Found first: the loop writes to the items it fixes.
+        let candidates: Vec<usize> = self
+            .scene
+            .items_changed_from(initial)
+            .map(|(index, ..)| index)
+            .collect();
+        for index in candidates {
             let item = &self.scene.items[index];
             let Some(old) = initial.item(item.id) else {
                 continue;
