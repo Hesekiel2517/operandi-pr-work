@@ -109,9 +109,10 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
 
-/// MTL-04, MTL-05, MTL-07, MTL-08: a group per definition with
-/// statements, in definition order below the Base Shader, the Base
-/// Material kept (MTL-Q02, Jason); a usemtl with no definition gets none.
+/// MTL-04, MTL-05, MTL-07: a group per definition with statements, in
+/// definition order below the Base Shader, the Base Material kept
+/// (MTL-Q02, Jason); a usemtl with no definition gets a plain group below
+/// them (MTL-D3, Jason, departing from MTL-08).
 #[test]
 fn each_definition_becomes_a_group_in_library_order() {
     let path = write(
@@ -127,11 +128,15 @@ fn each_definition_becomes_a_group_in_library_order() {
             "Paint Red (Material)",
             "Chrome (Material)",
             "Spare (Material)",
+            "Missing (Material)",
             "Base Material"
         ]
     );
     assert!(!has_group(scene, "Empty"));
-    assert!(!has_group(scene, "Missing"));
+    let (_, missing_material, missing, layers) = group(scene, "Missing");
+    assert_eq!(missing_material, "Material (4)");
+    assert_eq!(missing, plain_channels());
+    assert!(layers.is_empty());
     let mesh = &scene
         .items
         .iter()
@@ -216,19 +221,58 @@ fn ignore_ambient_skips_ka_only() {
     assert_eq!(red.diffuse_color, [0.8, 0.1, 0.05]);
 }
 
-/// MTL-03: no mtllib, or a library that isn't there: no groups, no
-/// error, the usual tree; tags kept.
+/// The Material a first Shader Tree edit gives a tag with no stored
+/// material: what a plain group (MTL-D3) holds.
+fn plain_channels() -> MaterialChannels {
+    let mut m = super::obj_mtl::new_material();
+    m.copy_from(&crate::Material::default());
+    m
+}
+
+/// MTL-03 with MTL-D3 (Jason): no mtllib, or a library that isn't there:
+/// no error, and a plain group per usemtl name in first-use order, the
+/// tree a first edit would make; tags kept. No usemtl: the usual tree.
 #[test]
-fn no_library_means_no_groups() {
+fn no_library_gives_plain_groups() {
+    let plain = [
+        "Base Shader",
+        "Paint Red (Material)",
+        "Chrome (Material)",
+        "Missing (Material)",
+        "Base Material",
+    ];
     let bare = OBJ.replace("mtllib bike.mtl\n", "");
     let path = write("bare", &[("bare.obj", bare.as_bytes())]);
     let imported = import(&path).unwrap();
-    assert!(imported.scene.shader_tree.is_default());
+    assert_eq!(top_names(&imported.scene), plain);
+    assert_eq!(group(&imported.scene, "Chrome").2, plain_channels());
     assert!(imported.notes.is_empty(), "{:?}", imported.notes);
     let path = write("missing", &[("missing.obj", OBJ.as_bytes())]);
     let imported = import(&path).unwrap();
-    assert!(imported.scene.shader_tree.is_default());
+    assert_eq!(top_names(&imported.scene), plain);
     assert!(imported.notes.is_empty(), "{:?}", imported.notes);
+    let untagged = bare.replace("usemtl ", "# usemtl ");
+    let path = write("untagged", &[("untagged.obj", untagged.as_bytes())]);
+    assert!(import(&path).unwrap().scene.shader_tree.is_default());
+}
+
+/// MTL-D3: the plain groups match what the first Shader Tree edit used to
+/// make for the same tags, apart from their names.
+#[test]
+fn plain_groups_match_a_first_edit() {
+    let bare = OBJ.replace("mtllib bike.mtl\n", "");
+    let path = write("first-edit", &[("bare.obj", bare.as_bytes())]);
+    let imported = import(&path).unwrap().scene;
+    let mut lazy = imported.clone();
+    lazy.shader_tree = Scene::default().shader_tree;
+    let mapped = lazy.render_shader_tree().into_owned();
+    for tag in ["Paint Red", "Chrome", "Missing"] {
+        let id = mapped.material_for_tag(tag).unwrap();
+        let NodeKind::Material(m) = &mapped.get(id).unwrap().kind else {
+            panic!("a Material");
+        };
+        assert_eq!(group(&imported, tag).2, **m, "{tag}");
+    }
 }
 
 /// MTL-01, MTL-02: only the mtllib's file name counts, beside the OBJ;
@@ -256,6 +300,9 @@ fn libraries_are_found_by_file_name_beside_the_obj() {
             "Base Shader",
             "One (Material)",
             "Two (Material)",
+            "Paint Red (Material)",
+            "Chrome (Material)",
+            "Missing (Material)",
             "Base Material"
         ]
     );
@@ -285,6 +332,9 @@ fn a_name_defined_twice_gives_two_groups() {
             "Base Shader",
             "Mid (Material)",
             "Mid (Material) (2)",
+            "Paint Red (Material)",
+            "Chrome (Material)",
+            "Missing (Material)",
             "Base Material"
         ]
     );
@@ -504,4 +554,38 @@ fn mtllib_lines_come_in_file_order_once() {
     )
     .unwrap();
     assert_eq!(statements.libraries, ["bike.mtl", "more.mtl"]);
+}
+
+/// MTL-D3: the usemtl names the reader notes while counting are the ones
+/// polygons carry, in first-use order, however the file is cut into
+/// pieces; a name switched away from before any polygon is left out.
+#[test]
+fn used_material_names_match_the_polygons_at_any_piece_size() {
+    let text = format!(
+        "{OBJ}usemtl Unused\nusemtl \nf 1 2 3\nusemtl Chrome\nf 1 2 3\nusemtl Glass\n\
+g tail\nf 1 2 3\nusemtl Last\n"
+    );
+    let bytes = text.as_bytes();
+    let mut notes = Vec::new();
+    let mesh = &super::obj_read::read_in_pieces(
+        bytes,
+        "t",
+        super::obj_read::ObjItems::Meshes { groups: false },
+        true,
+        &mut notes,
+        bytes.len(),
+        Steps::none(),
+    )
+    .unwrap()[0];
+    let mut expected: Vec<String> = Vec::new();
+    for face in &mesh.faces {
+        if !face.material.is_empty() && !expected.contains(&face.material) {
+            expected.push(face.material.clone());
+        }
+    }
+    assert_eq!(expected, ["Paint Red", "Chrome", "Missing", "Glass"]);
+    for piece_bytes in 1..=bytes.len() {
+        let statements = super::obj_read::statements_in_pieces(bytes, piece_bytes).unwrap();
+        assert_eq!(statements.materials, expected, "pieces of {piece_bytes}");
+    }
 }
