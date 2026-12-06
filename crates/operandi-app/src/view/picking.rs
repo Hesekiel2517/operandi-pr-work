@@ -521,9 +521,7 @@ impl SurfaceCache {
     ) -> std::collections::HashMap<u64, (glam::DMat4, std::sync::Arc<Part>)> {
         let mut ahead = self.small_warmed(scene);
         let mut waiting = small_waiting(scene, Some(smooth), parts);
-        waiting.retain(|(item, matrix)| {
-            !ahead.get(&item.id).is_some_and(|(at, _)| at == matrix)
-        });
+        waiting.retain(|(item, matrix)| !ahead.get(&item.id).is_some_and(|(at, _)| at == matrix));
         if waiting.len() >= PARALLEL_PARTS {
             ahead.extend(build_parts(waiting));
         }
@@ -703,7 +701,12 @@ impl SurfaceCache {
                 let small_made = small
                     .as_ref()
                     .is_none_or(|(at, made)| *at != stamp || made.get().is_some());
-                !small_made || self.warming.borrow().iter().any(|(_, made)| made.get().is_none())
+                !small_made
+                    || self
+                        .warming
+                        .borrow()
+                        .iter()
+                        .any(|(_, made)| made.get().is_none())
             }
             // Not yet held still for `WARM_AFTER`, or not yet seen.
             _ => true,
@@ -724,9 +727,13 @@ impl SurfaceCache {
         let shared = self.shared.borrow();
         let big = small_waiting(scene, None, &self.parts.borrow()).len() >= PARALLEL_PARTS
             || scene.items.iter().any(|item| {
-                scene.world_matrix(item.id).is_ok_and(|m| own_space(item, m))
+                scene
+                    .world_matrix(item.id)
+                    .is_ok_and(|m| own_space(item, m))
                     && !shared.get(&item.mesh.cache_id()).is_some_and(|of_mesh| {
-                        of_mesh.iter().any(|p| p.0.fits(item, SharedKey::drawn(item, Some(false))))
+                        of_mesh
+                            .iter()
+                            .any(|p| p.0.fits(item, SharedKey::drawn(item, Some(false))))
                     })
             });
         self.big_rebuild.set(Some((stamp, big)));
