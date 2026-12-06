@@ -23,13 +23,22 @@ reused. The OBJ files also serve the same timing in other applications.
 `crates/operandi-app/src/tools/huge_scene_tests.rs`, one scene per process
 (so its memory peak is its own), on a real graphics card with nothing on
 screen: import, first picture (every item drawn), orbit (a full turn,
-120 frames), select one polygon (a click), select all, hide, unhide, move
+120 frames), select one polygon (a click), first edit (the first point
+drag and drop on the freshly loaded scene, then undone), select all, hide, unhide, move
 one point (Move tool drag, 30 frames), drop, undo, redo, journal write,
 save, close, and the whole run. `picture_in_view` is when no item inside
 the view still waits as a box (before the whole fill ends). Scene b is
 then imported again and filled with an orbit drag held through every
 frame (`fill_orbiting`): its longest frame is what a user feels turning
-the view while it loads.
+the view while it loads. Last, scene b opens once more in a fresh app
+seen from straight above and close up, about 16 of its 2,000 parts in
+view (`import_zoomed`, `first_picture_zoomed`, `picture_in_view_zoomed`):
+the only picture with most items off screen, where building what's on
+screen first pays.
+
+The app's build spreading is on throughout: each frame builds for at
+most `FILL_TIME`, and while items still wait the test pauses 33 ms between
+frames as the app does. An action's time runs until its picture is whole.
 
 Each prints a `HUGE <scene> <action>` line with:
 
@@ -40,9 +49,10 @@ Each prints a `HUGE <scene> <action>` line with:
   on Windows, physical footprint on macOS, resident on Linux;
   `graphics/process_memory.rs`); for `whole_run`, the system's own peak;
 - `card_mb`: the card's memory after it, where the driver says;
-- `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk.
-
-Draw calls aren't counted yet: the renderer has no counter.
+- `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk;
+- `draws`: mesh draw calls per drawn frame (`graphics/draw_calls.rs`;
+  overlays, grid and backdrop aren't counted), where the action draws
+  frames. Limits hold it too (floor 16).
 
 After the first picture, select all and redo, a `MEMORY <scene> <after>`
 line says where the memory goes by category (G4,

@@ -157,15 +157,16 @@ fi
         echo
         echo "## $label"
         echo
-        echo "| Action | Seconds | Longest frame ms | Frame ms | Worst 5% ms | Peak MB | Card MB | Sent to card MB | Written MB |"
-        echo "|---|---|---|---|---|---|---|---|---|"
+        echo "| Action | Seconds | Longest frame ms | Frame ms | Worst 5% ms | Peak MB | Card MB | Sent to card MB | Written MB | Draw calls a frame |"
+        echo "|---|---|---|---|---|---|---|---|---|---|"
         grep "^HUGE $label " "$RESULTS" | awk '{
             delete v
             for (i = 4; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
             card = ("card_mb" in v) ? sprintf("%.0f", v["card_mb"]) : "?"
-            printf "| %s | %.2f | %.0f | %.1f | %.1f | %.0f | %s | %.0f | %.0f |\n",
+            draws = ("draws" in v) ? sprintf("%.0f", v["draws"]) : ""
+            printf "| %s | %.2f | %.0f | %.1f | %.1f | %.0f | %s | %.0f | %.0f | %s |\n",
                 $3, v["seconds"], v["stall_ms"], v["frame_ms"], v["frame_p95_ms"],
-                v["peak_mb"], card, v["uploaded_mb"], v["written_mb"]
+                v["peak_mb"], card, v["uploaded_mb"], v["written_mb"], draws
         }'
     done
     if grep -qh '^MEMORY' "$OUT"/*-1.log 2>/dev/null; then
@@ -217,6 +218,7 @@ elif [ "$WRITE_LIMITS" = 1 ]; then
                 if (m == "seconds") floor = 0.25
                 else if (m == "stall_ms" || m == "frame_p95_ms") floor = 50
                 else if (m == "peak_mb" || m == "written_mb") floor = 64
+                else if (m == "draws") floor = 16
                 else continue
                 # Frame limits only where the action draws frames.
                 if ((m == "stall_ms" || m == "frame_p95_ms") && kv[2] == 0) continue

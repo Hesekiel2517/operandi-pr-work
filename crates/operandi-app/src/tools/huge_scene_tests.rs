@@ -57,6 +57,9 @@ struct Measured {
     card_mb: Option<f64>,
     uploaded_mb: f64,
     written_mb: f64,
+    /// Mesh draw calls per drawn frame (graphics/draw_calls.rs), where the
+    /// action draws frames.
+    draws: Option<f64>,
 }
 
 impl Measured {
@@ -82,6 +85,9 @@ impl Measured {
         ]);
         if let Some(card) = self.card_mb {
             m.insert("card_mb", card);
+        }
+        if let Some(draws) = self.draws {
+            m.insert("draws", draws);
         }
         m
     }
@@ -120,8 +126,11 @@ impl Run {
     ) {
         self.watch.take();
         let uploaded = a.rebuild_totals().uploaded;
+        let calls = draw_calls(a);
         let t = Instant::now();
         let (frames, written) = action(self, a);
+        let draws =
+            (!frames.is_empty()).then(|| (draw_calls(a) - calls) as f64 / frames.len() as f64);
         let m = Measured {
             seconds: t.elapsed().as_secs_f64(),
             frames,
@@ -129,6 +138,7 @@ impl Run {
             card_mb: crate::gpu_memory::sample(&self.card).map(|s| s.used as f64 / MB),
             uploaded_mb: a.rebuild_totals().uploaded.saturating_sub(uploaded) as f64 / MB,
             written_mb: written as f64 / MB,
+            draws,
         };
         self.report(name, m);
     }
@@ -177,7 +187,6 @@ impl Run {
     /// seconds until no item inside the view still waits (the on-screen
     /// picture complete), which can come before the whole fill.
     fn until_filled(&self, a: &mut Operandi, orbit: bool) -> (Vec<f64>, Option<f64>) {
-        a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
         let bounds = item_bounds(a);
         let c = a.viewport_rect.center();
         let press = |pos, pressed| Event::PointerButton {
@@ -207,12 +216,28 @@ impl Run {
             if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs_f64() > ACTION_MOST_SECS {
                 break;
             }
+            // An orbit drag draws frame after frame, as the app does while
+            // the pointer moves; a still view waits between looks.
+            if !orbit {
+                std::thread::sleep(FILL_LOOK);
+            }
         }
         if orbit {
             self.frame(a, vec![press(c, false)]);
         }
-        a.gpu_memory.fill.time = None;
         (frames, in_view)
+    }
+
+    /// Frames, a look apart, until no item waits to be built: what an
+    /// action costs until its picture is whole. None when nothing waits.
+    fn settle(&self, a: &mut Operandi) -> Vec<f64> {
+        let t = Instant::now();
+        let mut out = Vec::new();
+        while a.gpu_memory.fill.waiting > 0 && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            out.push(self.frame(a, vec![]));
+        }
+        out
     }
 
     /// `frames` frames of `step`, stopping early past [`ACTION_MOST_SECS`].
@@ -235,9 +260,13 @@ impl Run {
     }
 
     /// A command as the command line runs it, then the frame that shows it.
+    /// The frames after it until the picture is whole count too (builds
+    /// spread over frames as in the app: `fresh_app`).
     fn command(&self, a: &mut Operandi, line: &str) -> Vec<f64> {
         a.execute(line);
-        vec![self.frame(a, vec![])]
+        let mut frames = vec![self.frame(a, vec![])];
+        frames.extend(self.settle(a));
+        frames
     }
 }
 
@@ -336,6 +365,24 @@ fn drag_one_point(run: &Run, a: &mut Operandi) -> Vec<f64> {
     frames
 }
 
+/// The first point drag on the freshly loaded scene, and its drop: what a
+/// user pays the first time they edit a big mesh (it may have to turn
+/// into its editable form first). Undone afterwards, unmeasured, and
+/// back in Polygon mode, so the actions after it see the scene as
+/// loaded; `move_point` later times a drag on a mesh already edited.
+fn first_edit(run: &mut Run, a: &mut Operandi) {
+    run.measure(a, "first_edit", |run, a| {
+        let mut frames = drag_one_point(run, a);
+        a.run(Command::Drop);
+        frames.push(run.frame(a, vec![]));
+        frames.extend(run.settle(a));
+        (frames, 0)
+    });
+    run.command(a, "Undo");
+    a.run(Command::Mode(Mode::Polygon));
+    run.frame(a, vec![]);
+}
+
 /// Writes `scene` the way the recovery journal does, into a scratch
 /// folder, and returns the bytes on disk.
 fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
@@ -346,6 +393,12 @@ fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
     let _ = std::fs::remove_file(&path);
     assert!(written.is_ok(), "journal write failed: {:?}", written.err());
     bytes
+}
+
+/// Mesh draw calls so far (gpu.rs `ViewportGpu::draw_calls`, a running
+/// total): read before and after an action, the difference is its calls.
+fn draw_calls(a: &Operandi) -> u64 {
+    a.viewport_gpu.as_ref().map_or(0, |g| g.draw_calls())
 }
 
 /// Saves `scene` into a scratch folder and returns the bytes on disk.
@@ -405,8 +458,10 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         frames.push(run.frame(a, vec![crate::tests::pointer(c, true, Modifiers::NONE)]));
         frames.push(run.frame(a, vec![crate::tests::pointer(c, false, Modifiers::NONE)]));
         frames.push(run.frame(a, vec![]));
+        frames.extend(run.settle(a));
         (frames, 0)
     });
+    first_edit(run, a);
     run.measure(a, "select_all", |run, a| (run.command(a, "select.all"), 0));
     run.readout(a, "select_all");
     run.measure(a, "hide", |run, a| (run.command(a, "hide.sel"), 0));
@@ -414,7 +469,9 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "move_point", |run, a| (drag_one_point(run, a), 0));
     run.measure(a, "drop", |run, a| {
         a.run(Command::Drop);
-        (vec![run.frame(a, vec![])], 0)
+        let mut frames = vec![run.frame(a, vec![])];
+        frames.extend(run.settle(a));
+        (frames, 0)
     });
     run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
     run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
@@ -427,6 +484,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     });
     if run.shape == Shape::ManyParts {
         fill_while_orbiting(run, a, path);
+        fill_zoomed_in(run, a, path);
     }
 }
 
@@ -451,6 +509,66 @@ fn fill_while_orbiting(run: &mut Run, a: &mut Operandi, path: &std::path::Path) 
             ..Default::default()
         };
         run.report("fill_orbiting_in_view", m);
+    }
+}
+
+/// How long the app waits between frames while items are still to build
+/// (F, 2026-12-06): frames back to back would take a core from the
+/// background build.
+const FILL_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// An empty app drawing on `card` as the app runs: its memory watch, a
+/// perspective view.
+fn fresh_app(card: &egui_wgpu::RenderState) -> Operandi {
+    let mut a = Operandi::empty();
+    // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
+    a.gpu_memory.with_the_apps_waits();
+    // Builds spread over frames, each frame building for at most this long,
+    // as in the app (gpu_memory.rs `Fill`); tests otherwise build
+    // everything inside one frame.
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(card.clone()));
+    a.camera.view = crate::camera::View::Perspective;
+    a
+}
+
+/// How far the zoomed-in view reaches each side of the field's centre:
+/// two parts' spacing (huge_scene_shapes.rs SPACING, 2.5), so about 16 of
+/// scene b's 2,000 parts are in view.
+const ZOOM_HALF: f64 = 5.0;
+
+/// Scene b once more, in a fresh app, seen from straight above and close
+/// up: a few parts in view and nearly all off screen, as a user working
+/// on one corner of a big scene. Building what's on screen first
+/// (graphics, #639) shows here and nowhere else: every other picture
+/// frames the whole scene.
+fn fill_zoomed_in(run: &mut Run, a: &mut Operandi, path: &std::path::Path) {
+    // Let go of the old scene and its card buffers first.
+    drop(std::mem::replace(a, Operandi::empty()));
+    *a = fresh_app(&run.card);
+    run.frame(a, vec![]);
+    run.measure(a, "import_zoomed", |_, a| {
+        a.import_interchange(path.to_path_buf());
+        (Vec::new(), 0)
+    });
+    a.camera.yaw = 0.;
+    a.camera.pitch = crate::camera::ORBIT_PITCH;
+    let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
+    let centre = (lo + hi) * 0.5;
+    let half = glam::DVec3::new(ZOOM_HALF, (hi.y - lo.y) * 0.5, ZOOM_HALF);
+    a.fit_view_to(centre - half, centre + half);
+    let mut in_view = None;
+    run.measure(a, "first_picture_zoomed", |run, a| {
+        let (frames, seen) = run.until_filled(a, false);
+        in_view = seen;
+        (frames, 0)
+    });
+    if let Some(seconds) = in_view {
+        let m = Measured {
+            seconds,
+            ..Default::default()
+        };
+        run.report("picture_in_view_zoomed", m);
     }
 }
 
@@ -565,11 +683,7 @@ fn huge_scene_actions() {
         scale,
         results: Vec::new(),
     };
-    let mut a = Operandi::empty();
-    // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
-    a.gpu_memory.with_the_apps_waits();
-    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
-    a.camera.view = crate::camera::View::Perspective;
+    let mut a = fresh_app(&state);
     run.frame(&mut a, vec![]);
     crate::graphics::memory_readout::note_start();
 
@@ -608,10 +722,14 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 19] = [
+    const ACTIONS: [&str; 23] = [
         "import",
+        "first_edit",
         "first_picture",
         "picture_in_view",
+        "import_zoomed",
+        "first_picture_zoomed",
+        "picture_in_view_zoomed",
         "import_again",
         "fill_orbiting",
         "fill_orbiting_in_view",
@@ -634,7 +752,7 @@ fn the_limits_file_reads_and_names_real_actions() {
         assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
         assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
         assert!(
-            metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb",
+            metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb" || l.metric == "draws",
             "{l:?}"
         );
         assert!(l.most > 0., "{l:?}");
