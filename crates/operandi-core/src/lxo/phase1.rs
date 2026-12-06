@@ -21,7 +21,16 @@
 //! visible and are reported (Q-LX-06).
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, Report, Result};
-use crate::{Face, Mesh, MeshCrease, PolygonRepresentation, Scene, scene::Transform};
+use crate::{
+    Face,
+    Mesh,
+    MeshCrease,
+    PolygonRepresentation,
+    Scene,
+    // Items are built here as their data and pushed as that
+    // (`StampedItems::push` takes either).
+    scene::{ItemData as Item, Transform},
+};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -918,7 +927,7 @@ fn scene(
             }
             Mesh::default()
         };
-        scene.items.push(crate::Item::from(crate::ItemData {
+        scene.items.push(Item {
             id: u64::from(id) + 1,
             name,
             source_id: Some(id),
@@ -947,7 +956,7 @@ fn scene(
             parent,
             transform,
             mesh: mesh.into(),
-        }));
+        });
     }
     // A mesh preset's layers without an item: meshes in place, named after
     // the layer.
@@ -962,7 +971,7 @@ fn scene(
         report.notes.extend(pivot_note(&name, layer.pivot));
         let (mesh, note) = build_mesh(layer, &name, None)?;
         report.notes.extend(note);
-        scene.items.push(crate::Item::from(crate::ItemData {
+        scene.items.push(Item {
             id: next,
             name,
             source_id: None,
@@ -995,7 +1004,7 @@ fn scene(
                 ..Default::default()
             },
             mesh: mesh.into(),
-        }));
+        });
     }
     let joints = rig_plan.joints.len() + rig_plan.goals.len();
     if locators > joints {

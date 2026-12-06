@@ -188,6 +188,14 @@ impl Item {
     pub fn same(a: &Self, b: &Self) -> bool {
         std::sync::Arc::ptr_eq(&a.0, &b.0)
     }
+    /// `ItemData::is_locked` and `ItemData::is_joint`, for callers that
+    /// pass them as functions over items (`is_some_and(Item::is_locked)`).
+    pub fn is_locked(&self) -> bool {
+        self.0.is_locked()
+    }
+    pub fn is_joint(&self) -> bool {
+        self.0.is_joint()
+    }
     /// The data's allocation: an identity for as long as some handle
     /// keeps it alive.
     pub fn addr(&self) -> usize {
