@@ -203,13 +203,53 @@ fn list_bytes(a: &MeshAttributes) -> usize {
 }
 
 /// The allocations already counted.
-#[derive(Default)]
-pub(crate) struct Tally {
+pub(crate) struct Tally<'a> {
     stamps: HashSet<u64>,
     shared: HashSet<usize>,
+    /// The current scene while its items are still to be walked: see
+    /// `need_root`.
+    root: Option<&'a Scene>,
+    /// Take no short way: the current scene is walked first and every
+    /// list item by item. What debug builds hold the short ways against.
+    thorough: bool,
 }
 
-impl Tally {
+impl<'a> Tally<'a> {
+    /// A tally for the history of `root`, the current scene. Nothing the
+    /// current scene holds is charged to a step.
+    fn of(root: &'a Scene) -> Self {
+        let mut tally = Self {
+            stamps: HashSet::new(),
+            shared: HashSet::new(),
+            root: Some(root),
+            thorough: false,
+        };
+        tally.shared.insert(root.items.addr());
+        tally
+    }
+
+    /// `of`, taking no short way.
+    fn thorough(root: &'a Scene) -> Self {
+        let mut tally = Self::of(root);
+        tally.thorough = true;
+        tally.need_root();
+        tally
+    }
+
+    /// Walks the current scene's items, the first time something asks
+    /// whether the current scene holds an allocation too. That walk looks
+    /// at every item and its mesh, which for 100,000 items cost more than
+    /// the rest of a command, and a history whose steps name the few
+    /// items they changed (`add_scene`) and changed no mesh never asks
+    /// (huge-scene D7).
+    fn need_root(&mut self) {
+        if let Some(root) = self.root.take() {
+            for i in 0..root.items.len() {
+                self.add_item(root, i, None);
+            }
+        }
+    }
+
     /// Counts `scene`'s allocations not seen yet and returns their bytes.
     /// `previous` is the scene walked just before: items whose mesh is the
     /// same slot at the same place are skipped without hashing, which keeps
@@ -224,17 +264,51 @@ impl Tally {
         // every list that hasn't changed that item (`Item`), so it is
         // charged once too.
         let mut bytes = scene.items.capacity() * size_of::<Item>();
-        for (i, item) in scene.items.iter().enumerate() {
-            if !self.shared.insert(item.addr()) {
-                continue;
+        // A list that knows which items were touched since `previous`, or
+        // the other way round (the trail in stamped_items.rs), has every
+        // other item in common with it: only the touched ones are looked
+        // at, so a long history of a scene with very many items is walked
+        // by its changes, not by its size (huge-scene D7). (An item whose
+        // open mesh copy was shed, `static_mesh::shed_open_copies`, is a
+        // fresh handle the trail doesn't name; its few bytes go uncounted.)
+        let touched = previous.filter(|_| !self.thorough).and_then(|p| {
+            scene
+                .items
+                .changed_since(&p.items)
+                .or_else(|| p.items.changed_since(&scene.items))
+        });
+        match touched {
+            Some(touched) => {
+                for &i in touched {
+                    bytes += self.add_item(scene, i as usize, previous);
+                }
             }
-            bytes += size_of::<crate::ItemData>();
-            if previous
-                .and_then(|p| p.items.get(i))
-                .is_some_and(|p| MeshSlot::same(&p.mesh, &item.mesh))
-            {
-                continue;
+            None => {
+                self.need_root();
+                for i in 0..scene.items.len() {
+                    bytes += self.add_item(scene, i, previous);
+                }
             }
+        }
+        bytes
+    }
+
+    /// `add_scene` for the item at `i`.
+    fn add_item(&mut self, scene: &Scene, i: usize, previous: Option<&Scene>) -> usize {
+        let Some(item) = scene.items.get(i) else {
+            return 0;
+        };
+        let before = previous.and_then(|p| p.items.get(i));
+        // The same item as in the scene walked just before: counted there,
+        // and known without a look in the set.
+        let same = !self.thorough && before.is_some_and(|b| Item::same(b, item));
+        if same || !self.shared.insert(item.addr()) {
+            return 0;
+        }
+        let mut bytes = size_of::<crate::ItemData>();
+        if !before.is_some_and(|b| MeshSlot::same(&b.mesh, &item.mesh)) {
+            // Another item of the current scene may share this mesh.
+            self.need_root();
             bytes += self.add_mesh(&item.mesh);
         }
         bytes
@@ -280,9 +354,28 @@ pub(crate) fn step_costs(
     undo: &[std::sync::Arc<crate::Checkpoint>],
     redo: &[std::sync::Arc<crate::Checkpoint>],
 ) -> Vec<usize> {
-    let mut tally = Tally::default();
+    let costs = step_costs_with(Tally::of(scene), scene, undo, redo);
+    // Huge-scene D4, here too: in debug builds, so in every test run, the
+    // short ways are held against the walk that takes none. A packed mesh
+    // excuses a difference: an item whose open copy was shed is a fresh
+    // handle that the list's trail doesn't name (`add_scene`).
+    debug_assert!(
+        costs == step_costs_with(Tally::thorough(scene), scene, undo, redo)
+            || std::iter::once(scene)
+                .chain(undo.iter().chain(redo).flat_map(|s| [&s.before, &s.after]))
+                .any(|s| s.items.iter().any(|i| i.mesh.is_packed())),
+        "the undo memory count missed something"
+    );
+    costs
+}
+
+fn step_costs_with<'a>(
+    mut tally: Tally<'a>,
+    scene: &'a Scene,
+    undo: &'a [std::sync::Arc<crate::Checkpoint>],
+    redo: &'a [std::sync::Arc<crate::Checkpoint>],
+) -> Vec<usize> {
     let mut previous = scene;
-    tally.add_scene(scene, None);
     for step in redo {
         tally.add_scene(&step.before, Some(previous));
         tally.add_scene(&step.after, Some(&step.before));

@@ -596,10 +596,13 @@ impl WorldFrame<'_> {
         }
         // Items left waiting: another frame builds more. One being built
         // behind the frames: a frame looks for it again shortly (frames
-        // one after another would take a core from the build).
+        // one after another would take a core from the build). So does
+        // one that waited for another mesh's build: the frame that takes
+        // that build is the last to see a build running, and an item it
+        // walked before then stayed a box until the pointer next moved.
         if self.gpu_memory.fill.waits_its_turn() {
             ctx.request_repaint();
-        } else if self.resident_cache.building_behind() {
+        } else if self.resident_cache.building_behind() || self.gpu_memory.fill.waits_behind() {
             ctx.request_repaint_after(BEHIND_LOOK);
         }
         self.gpu_memory.fill.end(view_started.elapsed());

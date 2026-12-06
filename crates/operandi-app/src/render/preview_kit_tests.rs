@@ -4,13 +4,16 @@
 //! that can't draw live. The renderer is a Python stand-in; the real
 //! helper's live test is in operandi-cycles (`live_hydra_tests`).
 use crate::Operandi;
+#[cfg(unix)]
 use crate::render::preview::Status;
 use crate::render_kit_tests::TABLE;
 use crate::tests::{box_app, draw};
 use eframe::egui::{self, Vec2};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// A live helper that logs every command and, unless paused, draws one
 /// finished picture (sRGB 188, about half linear) for the newest view and
@@ -71,6 +74,7 @@ fn folder(tag: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 fn has_python() -> bool {
     let found = std::process::Command::new("python3")
         .arg("--version")
@@ -122,6 +126,7 @@ fn app() -> (Operandi, egui::Context) {
 
 /// Polls the Preview until `done`. Other tests' apps reload the (empty)
 /// kit folder meanwhile, so `table` goes back before each poll.
+#[cfg(unix)]
 fn poll_until(
     a: &mut Operandi,
     ctx: &egui::Context,
@@ -144,6 +149,7 @@ fn poll_until(
 }
 
 /// The commands the helper got, in order.
+#[cfg(unix)]
 fn commands(a: &Operandi) -> Vec<String> {
     let folder = a.preview.kit_folder().expect("a live session");
     std::fs::read_to_string(folder.join("commands.log"))

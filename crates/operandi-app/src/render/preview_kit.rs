@@ -246,14 +246,14 @@ impl KitPreview {
     }
 
     /// The session's folder (tests read the stand-in helper's log there).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn folder(&self) -> std::path::PathBuf {
         lock(&self.session).folder().to_path_buf()
     }
 
     /// The snapshot builder has sent every scene queued and let go of the
     /// session, so the next pause or camera goes out at once (tests).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn scene_sent(&self) -> bool {
         let b = lock(&self.built);
         b.done == b.queued

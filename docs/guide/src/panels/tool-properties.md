@@ -12,7 +12,8 @@ on the left. Every tool page in this guide lists its rows.
   Polygon**).
 - Its settings. A typed value updates the tool's result when you press
   **Return** or **Tab**, or click somewhere else; **Esc** puts the old
-  value back. Dragging a field's arrows updates it as you drag.
+  value back. Dragging a field's arrows updates it as you drag;
+  clicking the right arrow steps it up once, the left arrow down.
   Fields take expressions, such as `250 mm` or `1 m/4`.
 - Sections for the falloff and other layers the tool uses, when it has
   them. In the **3D view**, a falloff's points (a **Linear** falloff's
