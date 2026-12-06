@@ -1081,6 +1081,9 @@ struct Operandi {
     /// Counts gestures that write several items as one undo step
     /// (Item Transform over a multi-selection).
     fold_serial: u64,
+    /// Instancer copies picked in the view (Instancer, instance id), for
+    /// single-copy overrides and Detach Selected (instance_override.rs).
+    picked_copies: Vec<(u64, u64)>,
     recovery_warning: Option<String>,
     journal_blocked: bool,
     /// The keys that fire in the current layout: `global_keys.actions` with
@@ -1883,6 +1886,7 @@ impl Operandi {
             text_editors: Default::default(),
             dialog_memory: Default::default(),
             fold_serial: 0,
+            picked_copies: Vec::new(),
             recovery_warning: None,
             journal_blocked: false,
             bindings: input::default_bindings(),

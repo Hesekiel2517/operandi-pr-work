@@ -148,6 +148,12 @@ pub enum Command {
         item: u64,
         settings: Box<crate::duplication::generator::Generator>,
     },
+    /// Detach Selected: an Instancer's copies (instance ids) become real
+    /// items (instance_override.rs).
+    DetachInstances {
+        item: u64,
+        ids: Vec<u64>,
+    },
     /// A Push Apart's settings (Properties, push_apart.rs).
     SetPushApart {
         item: u64,

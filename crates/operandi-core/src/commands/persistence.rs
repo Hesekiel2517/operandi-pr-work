@@ -22,15 +22,17 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 const CURRENT_VERSION: u32 = GENERATOR_VERSION;
 /// Version 97: Surface and Curve Generator items (`Item::generator`) and
 /// Push Apart items (`Item::push_apart`), and Instancers with Any Item
-/// Type on. An
+/// Type on, per-instance time or copy overrides. An
 /// older build would refuse the unknown field; a scene without one keeps
 /// its older number.
 const GENERATOR_VERSION: u32 = 97;
 fn has_v97_generators(scene: &Scene) -> bool {
-    scene
-        .items
-        .iter()
-        .any(|i| i.makes_points() || i.replicator.as_ref().is_some_and(|r| r.any_item))
+    scene.items.iter().any(|i| {
+        i.makes_points()
+            || i.replicator.as_ref().is_some_and(|r| {
+                r.any_item || !r.time.is_default() || !r.overrides.is_empty() || !r.lod.is_default()
+            })
+    })
 }
 /// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
 /// items and the body block on mesh and locator items. A v95 build would

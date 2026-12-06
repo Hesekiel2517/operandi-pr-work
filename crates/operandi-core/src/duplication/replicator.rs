@@ -176,6 +176,16 @@ pub struct Replicator {
     /// only meshes. Native version 97.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub any_item: bool,
+    /// Per-instance time (instance_time.rs). Native version 97.
+    #[serde(skip_serializing_if = "super::instance_time::InstanceTime::is_default")]
+    pub time: super::instance_time::InstanceTime,
+    /// Single-copy overrides by instance id (instance_override.rs).
+    /// Native version 97.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub overrides: std::collections::BTreeMap<u64, super::instance_override::InstanceOverride>,
+    /// Viewport level of detail (instance_lod.rs). Native version 97.
+    #[serde(skip_serializing_if = "super::instance_lod::InstanceLod::is_default")]
+    pub lod: super::instance_lod::InstanceLod,
 }
 
 impl Default for Replicator {
@@ -198,6 +208,9 @@ impl Default for Replicator {
             display_density: 100.,
             seed: 401,
             any_item: false,
+            time: Default::default(),
+            overrides: Default::default(),
+            lod: Default::default(),
         }
     }
 }
@@ -282,6 +295,11 @@ impl Replicator {
             .any(|v| !v.weight.is_finite() || v.weight < 0.)
         {
             return Err("Variant weights are numbers from 0 up".into());
+        }
+        self.time.validate()?;
+        self.lod.validate()?;
+        for o in self.overrides.values() {
+            o.validate()?;
         }
         Ok(())
     }
@@ -704,6 +722,16 @@ fn place(
             VariantPick::Random => by_weight(random(seed, k, 1)),
         };
         let member = members[pick.min(members.len() - 1)];
+        // A single-copy override: hidden, another variant, an offset.
+        let tweak = rep.overrides.get(&id);
+        if tweak.is_some_and(|o| o.hidden) {
+            continue;
+        }
+        let member = tweak
+            .and_then(|o| o.variant)
+            .filter(|m| members.contains(m))
+            .unwrap_or(member);
+        let tweak = tweak.map_or(DMat4::IDENTITY, |o| o.matrix());
         let rp = rep.random_position;
         let offset = DVec3::new(
             signed(seed, k, 2) * rp.x,
@@ -756,7 +784,7 @@ fn place(
             Copy {
                 id,
                 source: member,
-                world: point * random * own,
+                world: point * tweak * random * own,
             },
         ));
     }
@@ -786,14 +814,32 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         }
         let hierarchy = item.replicator.as_ref().is_some_and(|r| r.hierarchy);
         let made = copies(scene, rep, display);
+        // Per-instance time: each copy reads its prototype from the scene
+        // posed at its own time (instance_time.rs).
+        let timing = item
+            .replicator
+            .as_deref()
+            .filter(|r| !r.time.is_default() && !scene.animation.channels.is_empty());
+        let wanted: Vec<crate::time_tick::Tick> = match timing {
+            Some(r) => made
+                .iter()
+                .map(|c| {
+                    r.time
+                        .copy_time(scene, |ch| random(r.seed, c.id as usize, ch))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let (poses, times) = super::instance_time::Poses::new(scene, &wanted);
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
         // Ids past the id space (a generator's hashed ids) keep their low
         // bits, so they too stay put.
         let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
-        for copy in made {
-            let Some(source) = scene.item(copy.source) else {
+        for (n, copy) in made.into_iter().enumerate() {
+            let at = times.get(n).map_or(scene, |t| poses.at(*t));
+            let Some(source) = at.item(copy.source) else {
                 continue;
             };
             let Ok(transform) =
@@ -802,7 +848,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
                 continue;
             };
             let id = copy_id(rep, slots.take(Some(copy.id & Slots::MASK)));
-            let mut c = virtual_copy(scene, source, id);
+            let mut c = virtual_copy(at, source, id);
             c.transform = transform;
             c.parent = None;
             out.items.push(c);
@@ -813,9 +859,9 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
                 while i < map.len() {
                     let (old, new) = map[i];
                     i += 1;
-                    for child in scene.items.iter().filter(|c| c.parent == Some(old)) {
+                    for child in at.items.iter().filter(|c| c.parent == Some(old)) {
                         let cid = copy_id(rep, slots.take(None));
-                        let mut c = virtual_copy(scene, child, cid);
+                        let mut c = virtual_copy(at, child, cid);
                         c.parent = Some(new);
                         out.items.push(c);
                         map.push((child.id, cid));
@@ -825,6 +871,38 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         }
     }
     Some(out)
+}
+
+/// The instance id of the copy the evaluated scene shows as item
+/// `shown` (`display`: the viewport's copies or the render's), for picking
+/// one copy; `None` for a prototype's child copy or no copy. Mirrors how
+/// [`expand`] numbers copies.
+pub fn copy_instance(scene: &Scene, shown: u64, display: bool) -> Option<u64> {
+    let rep = copy_replicator(shown)?;
+    let item = scene.item(rep)?;
+    let hierarchy = item.replicator.as_ref().is_some_and(|r| r.hierarchy);
+    let made = copies(scene, rep, display);
+    let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
+    for copy in made {
+        if scene.item(copy.source).is_none()
+            || crate::duplicate_items::local_transform(DMat4::IDENTITY, copy.world).is_err()
+        {
+            continue;
+        }
+        if copy_id(rep, slots.take(Some(copy.id & Slots::MASK))) == shown {
+            return Some(copy.id);
+        }
+        if hierarchy {
+            let mut stack = vec![copy.source];
+            while let Some(at) = stack.pop() {
+                for child in scene.items.iter().filter(|c| c.parent == Some(at)) {
+                    slots.take(None);
+                    stack.push(child.id);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Copy numbers within one Replicator's part of the id space: an instance
@@ -871,7 +949,7 @@ impl Slots {
 
 /// A copy of `item` as the evaluated scene shows it: a Mesh Instance of
 /// what it shows (or a plain copy of a non-mesh item).
-fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> crate::Item {
+pub(crate) fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> crate::Item {
     let mut c = item.clone();
     c.id = id;
     c.visible = true;
@@ -897,7 +975,7 @@ pub fn box_lines(mesh: &crate::Shared<Mesh>) -> crate::MeshSlot {
 }
 struct BoxLines(crate::MeshSlot);
 
-fn box_mesh(m: &Mesh) -> Mesh {
+pub(super) fn box_mesh(m: &Mesh) -> Mesh {
     let (lo, hi) = m
         .vertices
         .iter()

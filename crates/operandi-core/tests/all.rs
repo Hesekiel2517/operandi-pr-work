@@ -410,6 +410,12 @@ mod incidence_effects;
 mod inset_clean_spec;
 #[path = "inset_shift_tools.rs"]
 mod inset_shift_tools;
+#[path = "instance_lod.rs"]
+mod instance_lod;
+#[path = "instance_override.rs"]
+mod instance_override;
+#[path = "instance_time.rs"]
+mod instance_time;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]

@@ -64,7 +64,31 @@ More on the **Instancer** tab:
   chooses Random (by weight), Point Map (Mesh Paint's choice per point)
   or Sequential (in turn by id). **Add Variant** and the × button edit
   the list; **Use Prototype** goes back to the Prototype alone.
-- Click a copy in the view to select its Instancer.
+  **Any Item Type** lets the Prototype (or a group's members and the
+  variants) be lights, cameras and locators too; a locator with
+  **Hierarchy** copies everything under it. The **Time** rows give each
+  copy its own time in the prototype's animation: **Time Offset** (every
+  copy that many seconds behind), **Random Time Offset** (up to that much
+  more, per copy), **Speed** and **Random Speed** (percent), and **Time
+  Loop** (Hold, Loop or Ping-Pong within the scene's range). Copies of
+  flickering lights or a rig of moving parts then don't move in
+  lockstep. Deformed meshes still show the scene's time.
+  **Viewport Detail** keeps big fields quick to navigate: past the
+  **Detail Distance** from the view (or everywhere, at 0) copies draw as
+  a **Proxy** (a lighter mesh you pick, placed like each copy), a
+  **Bounding Box** or a small **Point** marker. Renders and Freeze always
+  use the full copies.
+- Click a copy in the view to select its Instancer. With the extended
+  options on, that click also picks the copy (Shift+click adds more of
+  the same Instancer's copies) for the **Picked Copies** rows: with one
+  copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale** and
+  **Copy Variant** change only that copy; **Hide Copies** hides the picked
+  copies, **Reset Copies** gives them back what the Instancer gives them,
+  and **Clear Overrides** does that for every copy. **Detach Selected**
+  turns the picked copies into ordinary items beside the Instancer and
+  hides them there. Overrides stay on their copy when points elsewhere
+  change if the copies have stable ids (a generator's points, or
+  **Assign Instance Ids**).
 - To turn the copies into ordinary instance items, right-click the
   Instancer (or its group) in the Items list and choose **Freeze
   Instancer**.

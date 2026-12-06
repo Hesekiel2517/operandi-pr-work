@@ -105,6 +105,16 @@ impl Operandi {
                 .unwrap_or(&self.editor.scene);
             // G8 RP-3: Replicators' copies draw as wire boxes unless this
             // view's Replicators option shades them.
+            // RP2-Q11: Instancers' viewport level of detail (proxy, box or
+            // point past their distance from this view's eye).
+            let lod_snapshot = operandi_core::duplication::instance_lod::viewport_lod(
+                display_scene,
+                self.camera.basis().0,
+            );
+            let (display_scene, lod_boxes) = match &lod_snapshot {
+                Some((scene, boxes)) => (scene, Some(boxes)),
+                None => (display_scene, None),
+            };
             let boxed_snapshot = self.boxed_replicas(display_scene);
             let display_scene = boxed_snapshot.as_ref().unwrap_or(display_scene);
             // The picking surface is built only when something this frame
@@ -242,6 +252,7 @@ impl Operandi {
                         // the graphics card's shaded pass has no triangles
                         // for, so they go through the box strokes here.
                         || self.replica_boxed(*id)
+                        || lod_boxes.is_some_and(|b| b.contains(id))
                 })
                 .collect();
             let held: std::collections::BTreeSet<u64> =
