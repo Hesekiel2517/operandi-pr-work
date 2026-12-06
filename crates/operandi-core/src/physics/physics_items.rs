@@ -424,6 +424,17 @@ impl SolverEdit {
     }
 }
 
+/// The physics block of an item (`ItemCommon::physics`): what kind of
+/// physics item it is, with its settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PhysicsData {
+    /// A dynamic, kinematic or collider body (a mesh or transform locator).
+    Body(PhysicsBody),
+    /// A Dynamics Solver's settings (a `DynamicsSolver` locator).
+    Solver(DynamicsSolver),
+}
+
 impl Item {
     /// A Dynamics Solver item.
     pub fn is_dynamics_solver(&self) -> bool {
@@ -434,11 +445,34 @@ impl Item {
         if !self.is_dynamics_solver() {
             return None;
         }
-        self.common.dynamics_solver.as_deref()
+        match self.common.physics.as_deref() {
+            Some(PhysicsData::Solver(s)) => Some(s),
+            _ => None,
+        }
+    }
+    /// A Dynamics Solver's settings to change.
+    pub fn dynamics_solver_mut(&mut self) -> Option<&mut DynamicsSolver> {
+        if !self.is_dynamics_solver() {
+            return None;
+        }
+        match self.common.physics.as_deref_mut() {
+            Some(PhysicsData::Solver(s)) => Some(s),
+            _ => None,
+        }
     }
     /// The physics block of a mesh or locator body.
     pub fn physics_body(&self) -> Option<&PhysicsBody> {
-        self.common.physics.as_deref()
+        match self.common.physics.as_deref() {
+            Some(PhysicsData::Body(b)) => Some(b),
+            _ => None,
+        }
+    }
+    /// A body's physics block to change.
+    pub fn physics_body_mut(&mut self) -> Option<&mut PhysicsBody> {
+        match self.common.physics.as_deref_mut() {
+            Some(PhysicsData::Body(b)) => Some(b),
+            _ => None,
+        }
     }
     /// Whether this item can carry a physics block: a mesh item (not a
     /// Static Mesh's edit rule matters here: placing it is allowed) or a
@@ -546,7 +580,7 @@ impl Scene {
     pub fn add_dynamics_solver(&mut self) -> Result<u64> {
         let id = self.add_locator_kind(LocatorKind::DynamicsSolver, SOLVER_NAME)?;
         let item = self.item_mut(id).expect("just added");
-        item.common.dynamics_solver = Some(Box::default());
+        item.common.physics = Some(Box::new(PhysicsData::Solver(DynamicsSolver::default())));
         item.transform = Transform::default();
         Ok(id)
     }

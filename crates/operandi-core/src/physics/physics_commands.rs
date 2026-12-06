@@ -10,7 +10,8 @@ use glam::DVec3;
 use serde_json::{Map, Value, json};
 
 use crate::physics_items::{
-    BodyEdit, BodyRole, ColliderChoice, MassMode, PhysicsBody, SolverEdit, solver_range,
+    BodyEdit, BodyRole, ColliderChoice, MassMode, PhysicsBody, PhysicsData, SolverEdit,
+    solver_range,
 };
 use crate::{Command, Editor, Result, Scene};
 
@@ -56,7 +57,9 @@ impl Editor {
             PhysicsCommand::Remove { items } => {
                 let items = bodies_among(&self.scene, &items)?;
                 self.physics_edit_items("Remove Physics", &items, |item| {
-                    item.common.physics = None;
+                    if item.physics_body().is_some() {
+                        item.common.physics = None;
+                    }
                 })
             }
             PhysicsCommand::EditBody { items, edit } => {
@@ -78,7 +81,7 @@ impl Editor {
                     self.refuse_moving_meshes(&items)?;
                 }
                 self.physics_edit_items(edit.label(), &items, |item| {
-                    if let Some(body) = item.common.physics.as_mut() {
+                    if let Some(body) = item.physics_body_mut() {
                         edit.apply(body);
                     }
                 })
@@ -102,7 +105,7 @@ impl Editor {
                 }
                 let before = self.scene.clone();
                 let solver = self.scene.item_mut(item).expect("checked");
-                let settings = solver.common.dynamics_solver.as_mut().expect("checked");
+                let settings = solver.dynamics_solver_mut().expect("checked");
                 edit.apply(settings);
                 if let (Some(start), Some(end)) = (settings.start, settings.end)
                     && start > end
@@ -135,10 +138,12 @@ impl Editor {
         }
         for &id in &items {
             let item = self.scene.item_mut(id).expect("checked");
-            item.common
-                .physics
-                .get_or_insert_with(|| Box::new(PhysicsBody::default()))
-                .role = role;
+            if item.physics_body().is_none() {
+                item.common.physics = Some(Box::new(PhysicsData::Body(PhysicsBody::default())));
+            }
+            if let Some(body) = item.physics_body_mut() {
+                body.role = role;
+            }
         }
         self.record(role.make_label().into(), before);
         Ok(())
