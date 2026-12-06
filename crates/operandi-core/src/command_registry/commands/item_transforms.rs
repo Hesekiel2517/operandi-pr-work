@@ -125,6 +125,23 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("layer", "integer", "The Image Map layer's id."),
         ],
         ),
+    script("operandi.shader.addGroup", Shading, "Adds a Material Group masking polygon tag tag: (type: Material, Part or Selection Set; default Material), named after the tag, placed as Add Layer places a Group relative to layer: (default the top). One undo step.")
+        .operandi()
+        .args(&[
+            arg("tag", ArgType::Text, N),
+            opt("type", ArgType::Text, N, Some("Material")),
+            opt("layer", INT, N, None),
+        ])
+        .undo()
+        .headless(
+            "Add a Material Group masking a polygon tag to the Shader Tree.",
+            &[
+                jreq("tag", "string", "The polygon tag the group masks."),
+                jopt("type", "string", "Material (default), Part or Selection Set."),
+                jopt("layer", "integer", "The selected layer it is placed relative to."),
+            ],
+        )
+        .example("operandi.shader.addGroup tag:Wood"),
     script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). One undo step.")
         .operandi()
         .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None)])
@@ -313,6 +330,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("clip.addStill", Shading, "Loads a picture file as a scene image entry only (what dropping a picture outside a 3D view does, BD-60).")
         .args(&[arg("filename", ArgType::Path, N)])
         .undo(),
+    script("operandi.shader.tree", Shading, "Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind.")
+        .on_editor(
+            "Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag).",
+            &[],
+            crate::materials::shader_tree_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.shader.tree"),
     script("image.list", Shading, "Reports the scene's images: name, file path and pixel size.")
         .operandi().query(),
 ];

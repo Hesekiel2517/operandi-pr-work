@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.shader.create ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.shader.create, operandi.shader.addGroup, operandi.shader.tree ; template: concept ; since: 0.1.0 -->
 # Kit materials
 
 A renderer kit (API 3) can add its own kinds of material: materials its
@@ -78,3 +78,29 @@ enabled one whose Material Groups all match.
 
 As for kit items, `values` has every value the kind declares, with
 defaults for any the layer doesn't have yet.
+
+## Finding and adding Material Groups
+
+A kit that turns a scene's materials into its own (say, from a file
+another renderer wrote) needs the Material Groups they belong in:
+
+- `operandi.shader.tree` answers every layer as JSON, top row first:
+  `layer` (its id), `parent`, `depth`, `name`, `type`, `enable` and
+  `library`; a Material Group also its `tag_type` and `tag`, and a kit
+  material its `kit` kind.
+- `operandi.shader.addGroup tag:<name>` adds a Material Group masking that
+  polygon tag (`type:` Material, Part or Selection Set; default
+  Material), named after the tag and placed as Add Layer places a Group
+  relative to `layer:`. One undo step.
+
+Then `operandi.shader.create <kit>.<name> layer:<group id>` puts the kit
+material inside the group, and `item.channel <key> <value> layer:<id>`
+sets its values.
+
+```python
+import operandi
+rows = operandi.query("operandi.shader.tree")["layers"]
+wood = next((r["layer"] for r in rows if r.get("tag") == "Wood"), None)
+if wood is None:
+    operandi.run("operandi.shader.addGroup", tag="Wood")
+```
