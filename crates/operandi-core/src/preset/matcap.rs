@@ -338,9 +338,9 @@ fn sphere_item(mesh: Mesh) -> crate::Item {
 /// material set up by `set`; returns the scene and the group.
 fn sphere_scene(set: impl FnOnce(&mut MaterialChannels)) -> Result<(Scene, u64)> {
     let mut scene = Scene::default();
-    scene.items.push(crate::Item::from(sphere_item(sphere(
-        SIDES, RINGS, SPHERE_TAG,
-    )?)));
+    scene
+        .items
+        .push(sphere_item(sphere(SIDES, RINGS, SPHERE_TAG)?));
     scene.next_id = 2;
     let group = scene.shader_tree.add(NewLayer::Group, None)?;
     let mut node = scene.shader_tree.get(group).ok_or("no group")?.clone();

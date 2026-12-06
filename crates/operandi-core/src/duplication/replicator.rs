@@ -731,7 +731,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
             let mut c = virtual_copy(scene, source, id);
             c.transform = transform;
             c.parent = None;
-            out.items.push(crate::Item::from(c));
+            out.items.push(c);
             if hierarchy {
                 // The prototype's children (all levels) under each copy.
                 let mut map = vec![(source.id, id)];
@@ -743,7 +743,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
                         let cid = copy_id(rep, slots.take(None));
                         let mut c = virtual_copy(scene, child, cid);
                         c.parent = Some(new);
-                        out.items.push(crate::Item::from(c));
+                        out.items.push(c);
                         map.push((child.id, cid));
                     }
                 }
@@ -1096,7 +1096,7 @@ pub(crate) fn freeze(
             let name = scene.free_name(&format!("{} Instances", item.name));
             let mut g = blank(&item, gid, name);
             g.locator = Some(crate::locator::LocatorKind::Group);
-            scene.items.push(crate::Item::from(g));
+            scene.items.push(g);
             gid
         }
     };

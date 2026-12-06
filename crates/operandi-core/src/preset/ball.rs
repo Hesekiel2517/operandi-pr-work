@@ -321,14 +321,10 @@ fn studio(
     ball_set: impl FnOnce(&mut crate::shader_tree::MaterialChannels),
 ) -> Result<(Scene, u64)> {
     let mut scene = Scene::default();
+    scene.items.push(mesh_item(1, "Floor", floor(40.)));
     scene
         .items
-        .push(crate::Item::from(mesh_item(1, "Floor", floor(40.))));
-    scene.items.push(crate::Item::from(mesh_item(
-        2,
-        "Ball",
-        cutaway_ball(48, 24, BALL_TAG)?,
-    )));
+        .push(mesh_item(2, "Ball", cutaway_ball(48, 24, BALL_TAG)?));
     scene.next_id = 3;
     let floor = tag_group(&mut scene, FLOOR_TAG, |m| {
         m.diffuse_color = [0.5, 0.5, 0.5];

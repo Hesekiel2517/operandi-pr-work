@@ -284,7 +284,7 @@ pub(crate) fn place_items(
         g.elements = Default::default();
         g.transform = Default::default();
         g.parent = Some(id);
-        made.push(crate::Item::from(g));
+        made.push(g);
         Some(made[0].id)
     } else {
         None
@@ -328,7 +328,7 @@ pub(crate) fn place_items(
         copy.transform = local_transform(under, copy_world)?;
         copy.name = copy_name(&base, &mut taken);
         previous = Some((new_id, copy_world));
-        made.push(crate::Item::from(copy));
+        made.push(copy);
         if options.hierarchy {
             made.extend(copy_descendants(
                 scene, id, new_id, instance, ids, &mut taken,
