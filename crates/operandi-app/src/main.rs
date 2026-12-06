@@ -3933,7 +3933,11 @@ impl Operandi {
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
         // What this frame opened of a Static Mesh to build or read it goes
-        // back to its packed form (static_mesh.rs, HS-11).
+        // back to its packed form (static_mesh.rs, HS-11). Undo steps share
+        // the item list, so the copies a read opened are shed from all of
+        // them first; packing through the shared list would copy it and
+        // leave the steps holding the open meshes.
+        self.editor.shed_open_copies();
         self.editor.scene.pack_static();
         // Big meshes' picking parts, built ahead while nothing changes.
         self.warm_picking(ctx);

@@ -129,8 +129,9 @@ fn undo_keeps_the_newest_steps_that_fit_its_memory_budget() {
         e.dispatch(Command::NewMesh).unwrap();
     }
     assert_eq!(e.history.undo.len(), 6);
-    // Each step keeps two copies of about 55 items.
-    let step = 2 * 55 * std::mem::size_of::<operandi_core::Item>();
+    // Each step keeps one list of about 55 items of its own: the list it
+    // ends with is the next step's start (stamped_items.rs).
+    let step = 55 * std::mem::size_of::<operandi_core::Item>();
     e.trim_undo_memory_to(3 * step);
     assert!(
         (2..=3).contains(&e.history.undo.len()),

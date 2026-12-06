@@ -118,6 +118,11 @@ impl Editor {
         // #542: a command that took the selection off a mesh lets go of
         // its picked Mesh Stack op (meshop_row_leave.rs).
         self.leave_op_row_of_deselected_mesh();
+        // HS-11: what the command read-opened of a packed mesh goes back,
+        // also when it failed and in the undo steps that share the items.
+        if self.session.dispatch_depth == 0 {
+            self.shed_open_copies();
+        }
         result
     }
     fn dispatch_transaction_yielding(

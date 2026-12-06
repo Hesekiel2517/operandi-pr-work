@@ -13,11 +13,21 @@
 //! - Different stamps say nothing: compare the items as before. A cache
 //!   that finds them equal can remember the new stamp.
 //!
+//! Copies also share the list itself (workstream D2): a copy is a
+//! pointer, and the first mutable access to a shared copy gives it a list
+//! of its own, at the moment it takes its fresh stamp. Every command
+//! copies the scene several times and every undo step keeps two copies;
+//! with 100,000 items each copy was 100 ms and 180 MB, whether or not the
+//! command touched an item. So ask for `&mut` access only to change
+//! something: a loop that borrows every item mutably "just in case"
+//! copies the whole list.
+//!
 //! `Item` holds no interior mutability (no cells or locks; a mesh slot's
 //! lazily opened copy has the same contents), so nothing changes the items
 //! without going through `&mut`.
 use crate::Item;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Stamps count up from 1, shared by every list, so two lists never get
@@ -30,12 +40,20 @@ fn next_stamp() -> u64 {
 
 /// The scene's items (`Scene::items`). Reads and edits go through the
 /// `Vec<Item>` it derefs to; saved files see the plain list.
-#[derive(Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct StampedItems {
-    items: Vec<Item>,
-    #[serde(skip, default = "next_stamp")]
+    items: Arc<Vec<Item>>,
     stamp: u64,
+}
+
+impl Serialize for StampedItems {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.items.serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for StampedItems {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::deserialize(deserializer).map(Self::from)
+    }
 }
 
 impl StampedItems {
@@ -56,9 +74,30 @@ impl StampedItems {
         (**self).remove(index)
     }
 
-    /// The plain list, giving up the stamp.
+    /// True when both are the same allocation: a copy neither side has
+    /// borrowed mutably since.
+    pub fn same(a: &Self, b: &Self) -> bool {
+        Arc::ptr_eq(&a.items, &b.items)
+    }
+
+    /// The list's allocation: an identity for as long as some handle
+    /// keeps that allocation alive.
+    pub fn addr(&self) -> usize {
+        Arc::as_ptr(&self.items) as usize
+    }
+
+    /// Swaps in `items`, which the caller knows to equal the current ones
+    /// (the same items without their lazily opened mesh copies,
+    /// `static_mesh::shed_open_copies`), so the stamp is kept.
+    pub(crate) fn replace_with_equal(&mut self, items: Vec<Item>) {
+        debug_assert_eq!(self.items.len(), items.len());
+        self.items = Arc::new(items);
+    }
+
+    /// The plain list, giving up the stamp: the list itself when nothing
+    /// else shares it, else a copy.
     pub fn into_vec(self) -> Vec<Item> {
-        self.items
+        Arc::unwrap_or_clone(self.items)
     }
 }
 
@@ -86,14 +125,14 @@ impl std::fmt::Debug for StampedItems {
 /// Equal stamps answer at once; otherwise the items are compared.
 impl PartialEq for StampedItems {
     fn eq(&self, other: &Self) -> bool {
-        self.stamp == other.stamp || self.items == other.items
+        self.stamp == other.stamp || Self::same(self, other) || self.items == other.items
     }
 }
 
 impl From<Vec<Item>> for StampedItems {
     fn from(items: Vec<Item>) -> Self {
         Self {
-            items,
+            items: Arc::new(items),
             stamp: next_stamp(),
         }
     }
@@ -101,7 +140,7 @@ impl From<Vec<Item>> for StampedItems {
 
 impl From<StampedItems> for Vec<Item> {
     fn from(list: StampedItems) -> Self {
-        list.items
+        list.into_vec()
     }
 }
 
@@ -118,11 +157,30 @@ impl std::ops::Deref for StampedItems {
     }
 }
 
-/// Any mutable access may change the items: a fresh stamp.
+/// Room left for new items when a shared list is copied to be changed:
+/// a sixteenth of its length, and never fewer than four.
+const HEADROOM_SHARE: usize = 16;
+const HEADROOM_LEAST: usize = 4;
+
+fn headroom(len: usize) -> usize {
+    (len / HEADROOM_SHARE).max(HEADROOM_LEAST)
+}
+
+/// Any mutable access may change the items: a fresh stamp, and a list
+/// of its own when a copy still shares this one.
 impl std::ops::DerefMut for StampedItems {
     fn deref_mut(&mut self) -> &mut Vec<Item> {
         self.stamp = next_stamp();
-        &mut self.items
+        if Arc::get_mut(&mut self.items).is_none() {
+            // A plain copy is exactly full, so the usual next step, adding
+            // an item, would move the whole list a second time and leave
+            // it at twice the size; that slack would then sit in every
+            // undo step sharing the list.
+            let mut own = Vec::with_capacity(self.items.len() + headroom(self.items.len()));
+            own.extend(self.items.iter().cloned());
+            self.items = Arc::new(own);
+        }
+        Arc::get_mut(&mut self.items).expect("made unshared above")
     }
 }
 
@@ -130,7 +188,7 @@ impl IntoIterator for StampedItems {
     type Item = Item;
     type IntoIter = std::vec::IntoIter<Item>;
     fn into_iter(self) -> Self::IntoIter {
-        self.items.into_iter()
+        self.into_vec().into_iter()
     }
 }
 
@@ -178,6 +236,23 @@ mod tests {
             item.visible = true;
         }
         assert_ne!(scene.items.stamp(), before);
+    }
+
+    #[test]
+    fn copies_share_the_list_until_one_is_edited() {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        let copy = scene.clone();
+        assert!(StampedItems::same(&scene.items, &copy.items));
+        let _ = scene.items.iter().count();
+        assert!(StampedItems::same(&scene.items, &copy.items));
+        scene.items[0].name = "Box".into();
+        assert!(!StampedItems::same(&scene.items, &copy.items));
+        assert_eq!(copy.items[0].name, "Mesh");
+        // The plain list of a shared copy is a copy; the other is whole.
+        let again = copy.clone();
+        assert_eq!(again.items.into_vec().len(), 1);
+        assert_eq!(copy.items.len(), 1);
     }
 
     #[test]

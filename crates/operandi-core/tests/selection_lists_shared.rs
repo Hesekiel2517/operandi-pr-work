@@ -64,6 +64,17 @@ fn a_command_that_leaves_the_selection_alone_copies_none_of_it() {
         assert_eq!(address(&step.before.selection.faces), selected, "before");
         assert_eq!(address(&step.after.selection.faces), selected, "after");
     }
+    // A command that changes only the selection leaves the item list
+    // shared with the step before it.
+    let items = address(&e.scene.items);
+    e.dispatch(Command::Selection(SelectionOperation::Invert))
+        .unwrap();
+    let step = e.history.undo.last().unwrap();
+    assert!(e.scene.selection.faces.is_empty());
+    assert_eq!(address(&e.scene.items), items, "scene items");
+    assert_eq!(address(&step.before.items), items, "items before");
+    assert_eq!(address(&step.after.items), items, "items after");
+    e.dispatch(Command::Undo).unwrap();
     // Undo and redo hand the same list back.
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(address(&e.scene.selection.faces), selected, "undo");
@@ -166,4 +177,57 @@ fn probe_select_all_and_invert() {
             e.scene.selection.faces.len()
         );
     }
+}
+
+/// `PROBE_ITEMS` (default 100,000) small meshes in one scene: what
+/// copying and comparing the scene and running a command cost when it is
+/// the item count that is large.
+#[test]
+#[ignore = "opt-in timing probe"]
+fn probe_command_cost_with_many_items() {
+    let items: usize = std::env::var("PROBE_ITEMS")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(100_000);
+    let mut e = all_selected(2, 2);
+    let first = e.scene.items[0].clone();
+    for k in 1..items {
+        let mut item = first.clone();
+        item.id = e.scene.next_id;
+        item.name = format!("Mesh {k}");
+        e.scene.next_id += 1;
+        e.scene.items.push(item);
+    }
+    e.synchronize_identities().unwrap();
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.;
+    const ROUNDS: usize = 5;
+    println!(
+        "ITEM BYTES {} x {items}",
+        std::mem::size_of::<operandi_core::Item>()
+    );
+    let t = std::time::Instant::now();
+    for _ in 0..ROUNDS {
+        std::hint::black_box(e.scene.clone());
+    }
+    println!("SCENE COPY ms {:.2}", ms(t) / ROUNDS as f64);
+    let copy = e.scene.clone();
+    let t = std::time::Instant::now();
+    for _ in 0..ROUNDS {
+        assert!(std::hint::black_box(&e.scene) == std::hint::black_box(&copy));
+    }
+    println!("SCENE COMPARE ms {:.2}", ms(t) / ROUNDS as f64);
+    drop(copy);
+    let before = peak_memory_mb();
+    let t = std::time::Instant::now();
+    e.dispatch(Command::Rename("First".into())).unwrap();
+    println!("FIRST RENAME COMMAND ms {:.2}", ms(t));
+    let t = std::time::Instant::now();
+    for k in 1..ROUNDS {
+        e.dispatch(Command::Rename(format!("Name {k}"))).unwrap();
+    }
+    println!("RENAME COMMAND ms {:.2}", ms(t) / (ROUNDS - 1) as f64);
+    println!(
+        "PEAK MEMORY +{} MB over {ROUNDS} undo steps",
+        peak_memory_mb() - before
+    );
 }
