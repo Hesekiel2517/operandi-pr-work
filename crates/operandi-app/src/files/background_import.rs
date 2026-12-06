@@ -11,6 +11,7 @@
 //!
 //! USD files keep importing at once: their reader is a C++ library this
 //! hasn't been checked with off the main thread yet.
+use crate::files::import_memory::MemoryGuard;
 use crate::files::kit_import_ui::Destination;
 use crate::*;
 use operandi_core::interchange::{self, IoOptions, Steps};
@@ -46,7 +47,12 @@ impl Operandi {
             // defaults: hand it the preferences (units, up axis, groups)
             // this import was asked with.
             interchange::set_io_options(io);
-            interchange::import_watched(&worker_path, &Default::default(), Steps::new(watch))
+            // Stops with a message, instead of the app being closed by
+            // the system, when the file needs more memory than is left.
+            let guard = MemoryGuard::new(watch);
+            let result =
+                interchange::import_watched(&worker_path, &Default::default(), Steps::new(&guard));
+            guard.explain(result)
         });
     }
 }
