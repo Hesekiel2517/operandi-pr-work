@@ -319,7 +319,8 @@ impl Operandi {
                 g.kind,
                 input::GestureKind::Navigate(input::NavigationKind::Orbit)
             ) {
-                self.note_orbit_place(ui.input(|i| i.time), pos);
+                let first = g.last == g.start;
+                self.note_orbit_place(ui.ctx(), first, ui.input(|i| i.time), pos);
             }
             ui.ctx().request_repaint();
             g.last = pos;

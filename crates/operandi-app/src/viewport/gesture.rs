@@ -304,8 +304,6 @@ impl Operandi {
             self.run(Command::EndSelection { cancel: true });
         }
         self.navigation = None;
-        // A cancelled orbit isn't thrown (orbit_throw.rs).
-        self.view_motion.orbit_places.clear();
         // A stroke the pointer left keeps what it did.
         self.finish_sculpt_stroke();
         self.finish_mesh_paint_stroke();

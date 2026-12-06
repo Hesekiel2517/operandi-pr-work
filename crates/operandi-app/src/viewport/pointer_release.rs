@@ -33,9 +33,10 @@ impl Operandi {
             if kind == input::NavigationKind::Orbit {
                 let now = ui.input(|i| i.time);
                 if pos != g.last {
-                    self.note_orbit_place(now, pos);
+                    let first = g.last == g.start;
+                    self.note_orbit_place(ui.ctx(), first, now, pos);
                 }
-                self.throw_orbit(now, pos, g.modifiers);
+                self.throw_orbit(ui.ctx(), now, pos, g.modifiers);
             }
         }
         if let input::GestureKind::Pose(d) = &g.kind {

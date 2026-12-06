@@ -137,7 +137,7 @@ fn a_thrown_orbit_keeps_turning_then_stops() {
     let (mut a, ctx) = perspective_app();
     orbit_drag(&mut a, &ctx, vec2(12., 0.), 8, 0);
     assert!(
-        matches!(a.view_motion.moving, Some(Motion::Coast { .. })),
+        matches!(a.view_motion, Some(Motion::Coast { .. })),
         "let go while moving: the view is thrown"
     );
     let mut yaw = a.camera.yaw;
@@ -160,7 +160,7 @@ fn a_thrown_orbit_keeps_turning_then_stops() {
     for _ in 0..400 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }
-    assert!(a.view_motion.moving.is_none(), "the coast ends by itself");
+    assert!(a.view_motion.is_none(), "the coast ends by itself");
     let yaw = a.camera.yaw;
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(a.camera.yaw, yaw);
@@ -170,10 +170,7 @@ fn a_thrown_orbit_keeps_turning_then_stops() {
 fn holding_the_pointer_still_before_letting_go_stops_the_view() {
     let (mut a, ctx) = perspective_app();
     orbit_drag(&mut a, &ctx, vec2(12., 0.), 8, 10);
-    assert!(
-        a.view_motion.moving.is_none(),
-        "a held pointer throws nothing"
-    );
+    assert!(a.view_motion.is_none(), "a held pointer throws nothing");
     let yaw = a.camera.yaw;
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(a.camera.yaw, yaw);
@@ -185,7 +182,7 @@ fn a_click_a_key_or_esc_stops_a_thrown_view() {
         let (mut a, ctx) = perspective_app();
         let p = orbit_drag(&mut a, &ctx, vec2(0., 12.), 8, 0);
         draw(&mut a, &ctx, SIZE, vec![]);
-        assert!(a.view_motion.moving.is_some(), "{stop}: thrown");
+        assert!(a.view_motion.is_some(), "{stop}: thrown");
         let events = match stop {
             "click" => vec![
                 pointer(p, true, Modifiers::NONE),
@@ -195,7 +192,7 @@ fn a_click_a_key_or_esc_stops_a_thrown_view() {
             _ => vec![key(Key::Escape)],
         };
         draw(&mut a, &ctx, SIZE, events);
-        assert!(a.view_motion.moving.is_none(), "{stop} stops the turn");
+        assert!(a.view_motion.is_none(), "{stop} stops the turn");
         let pose = (a.camera.yaw, a.camera.pitch);
         draw(&mut a, &ctx, SIZE, vec![]);
         assert_eq!((a.camera.yaw, a.camera.pitch), pose, "{stop}");
@@ -207,7 +204,7 @@ fn with_orbit_momentum_off_the_view_stops_on_release() {
     let (mut a, ctx) = perspective_app();
     a.input_preferences.options.orbit_momentum = false;
     orbit_drag(&mut a, &ctx, vec2(12., 0.), 8, 0);
-    assert!(a.view_motion.moving.is_none());
+    assert!(a.view_motion.is_none());
 }
 
 #[test]
@@ -226,7 +223,7 @@ fn pan_and_zoom_drags_are_never_thrown() {
             draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
         }
         draw(&mut a, &ctx, SIZE, vec![pointer(p, false, mods)]);
-        assert!(a.view_motion.moving.is_none(), "{mods:?}");
+        assert!(a.view_motion.is_none(), "{mods:?}");
     }
 }
 
@@ -234,8 +231,28 @@ fn pan_and_zoom_drags_are_never_thrown() {
 fn a_plain_alt_orbit_is_never_thrown() {
     let (mut a, ctx) = perspective_app();
     orbit_drag_with(&mut a, &ctx, Modifiers::ALT, vec2(12., 0.), 8, 0);
-    assert!(a.view_motion.moving.is_none(), "only Alt+Cmd throws");
+    assert!(a.view_motion.is_none(), "only Alt+Cmd throws");
     let yaw = a.camera.yaw;
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(a.camera.yaw, yaw);
+}
+
+#[test]
+fn a_cancelled_orbit_leaves_nothing_for_the_next_one_to_throw() {
+    let (mut a, ctx) = perspective_app();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let mut p = a.viewport_rect.center();
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
+    draw(&mut a, &ctx, SIZE, vec![pointer(p, true, THROW)]);
+    for _ in 0..8 {
+        p += vec2(12., 0.);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
+    }
+    // A dialog or focus change cancels the fast drag mid-way.
+    a.end_gesture();
+    draw(&mut a, &ctx, SIZE, vec![pointer(p, false, THROW)]);
+    // A slow drag straight after is no throw: the cancelled drag's places
+    // don't count towards its speed.
+    orbit_drag(&mut a, &ctx, vec2(1., 0.), 2, 0);
+    assert!(a.view_motion.is_none(), "nothing thrown");
 }

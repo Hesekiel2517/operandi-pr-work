@@ -6,7 +6,8 @@
 //! where it is. Any click, key or Esc stops a turning view at once.
 //!
 //! The pointer's last few places during the drag give the speed at the
-//! release (`Samples`); the turn then runs from `tick_view_motion` as
+//! release (`Samples`, kept in egui's memory for the drag rather than on
+//! `Operandi`, whose constructor is on the function-size allowlist); the turn then runs from `tick_view_motion` as
 //! `view_nav::Motion::Coast`, one orbit step per frame through the same
 //! `navigate_from` the drag used, so Orbit Selected, Trackball Rotation
 //! and Free Orbit act on the coast exactly as on the drag. Camera and
@@ -15,7 +16,7 @@
 use crate::Operandi;
 use crate::input::NavigationKind;
 use crate::view_nav::Motion;
-use eframe::egui::{Modifiers, Pos2, Vec2};
+use eframe::egui::{Context, Id, Modifiers, Pos2, Vec2};
 use std::collections::VecDeque;
 
 /// The stretch before the release whose movement gives the throw's speed,
@@ -33,6 +34,11 @@ pub(crate) const MAX_SPEED: f32 = 4000.;
 pub(crate) const TAU: f64 = 0.45;
 /// The turn ends once it is slower than this (points per second).
 pub(crate) const STOP_SPEED: f32 = 6.;
+
+/// Where an orbit drag's `Samples` live in egui's memory.
+fn places_id() -> Id {
+    Id::new("orbit-throw-places")
+}
 
 /// The pointer's recent places during an orbit drag, with the frame time
 /// (seconds) each was read at.
@@ -104,17 +110,26 @@ pub(crate) fn coast_step(velocity: Vec2, dt: f64) -> (Vec2, Vec2) {
 }
 
 impl Operandi {
-    /// An orbit drag's pointer read at `pos`, at frame time `t`.
-    pub(crate) fn note_orbit_place(&mut self, t: f64, pos: Pos2) {
-        self.view_motion.orbit_places.note(t, pos);
+    /// An orbit drag's pointer read at `pos`, at frame time `t`. `first`:
+    /// the drag's first move, which forgets an earlier drag's places (one
+    /// that was cancelled, never released).
+    pub(crate) fn note_orbit_place(&mut self, ctx: &Context, first: bool, t: f64, pos: Pos2) {
+        ctx.data_mut(|d| {
+            let places = d.get_temp_mut_or_default::<Samples>(places_id());
+            if first {
+                places.clear();
+            }
+            places.note(t, pos);
+        });
     }
 
     /// An orbit drag pressed with `mods` let go at `pos`, at frame time
     /// `now`: with Alt and Cmd held, a pointer still moving throws the view
     /// (Orbit Momentum on). A plain Alt orbit stops where it is let go.
-    pub(crate) fn throw_orbit(&mut self, now: f64, pos: Pos2, mods: Modifiers) {
-        let velocity = self.view_motion.orbit_places.throw_velocity(now);
-        self.view_motion.orbit_places.clear();
+    pub(crate) fn throw_orbit(&mut self, ctx: &Context, now: f64, pos: Pos2, mods: Modifiers) {
+        let velocity = ctx
+            .data_mut(|d| d.remove_temp::<Samples>(places_id()))
+            .and_then(|places| places.throw_velocity(now));
         if !(mods.alt && mods.mac_cmd)
             || !self.input_preferences.options.orbit_momentum
             || self.camera.looks_through()
@@ -122,7 +137,7 @@ impl Operandi {
             return;
         }
         if let Some(velocity) = velocity {
-            self.view_motion.moving = Some(Motion::Coast {
+            self.view_motion = Some(Motion::Coast {
                 at: pos,
                 velocity,
                 last: now,
@@ -154,7 +169,7 @@ impl Operandi {
         if velocity.length() < STOP_SPEED {
             return false;
         }
-        self.view_motion.moving = Some(Motion::Coast {
+        self.view_motion = Some(Motion::Coast {
             at,
             velocity,
             last: now,
