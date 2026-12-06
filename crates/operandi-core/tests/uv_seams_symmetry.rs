@@ -66,7 +66,7 @@ fn row(n: u32) -> Mesh {
 fn seam_maps_add_select_clear_delete_and_stay_out_of_selection_sets() {
     let mut e = editor_with(cube(), Mode::Edge);
     let edge = mesh(&e).edges()[0];
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     e.dispatch(Command::UvSeam(SeamEdit::Add("Body".into())))
         .unwrap();
     assert_eq!(seam_maps(mesh(&e)), vec!["Body".to_string()]);
@@ -108,7 +108,7 @@ fn unwrap_cuts_at_a_seam_map() {
         .copied()
         .filter(|&(a, b)| m.vertices[a as usize].y > 0.5 && m.vertices[b as usize].y > 0.5)
         .collect();
-    e.scene.selection.edges = top;
+    e.scene.selection.edges = top.into();
     e.dispatch(Command::UvSeam(SeamEdit::Add("UV Seam".into())))
         .unwrap();
     e.scene.selection.edges.clear();
@@ -153,7 +153,7 @@ fn seam_marker_marks_the_loop_from_the_selected_edge() {
         }
     }
     let mut e = editor_with(m, Mode::Edge);
-    e.scene.selection.edges = vec![(8, 9)];
+    e.scene.selection.edges = vec![(8, 9)].into();
     e.dispatch(Command::UvSeam(SeamEdit::Marker("UV Seam".into())))
         .unwrap();
     assert_eq!(seam_edges(mesh(&e), "UV Seam").len(), 8, "the middle ring");
@@ -170,7 +170,7 @@ fn uv_symmetry_mirrors_a_uv_edit_to_its_partner() {
     }))
     .unwrap();
     // Point 2 sits at U 0.25; its partner (point 6) at U 0.75.
-    e.scene.selection.vertices = vec![2];
+    e.scene.selection.vertices = vec![2].into();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     e.dispatch(Command::UvToolSpace(Some(None))).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -223,7 +223,7 @@ fn center_welds_the_uvs_on_the_line_and_symmetrize_copies_across() {
 #[test]
 fn select_tile_and_nudge_move_islands_a_tile_at_a_time() {
     let mut e = editor_with(row(2), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::UvOp(uv_ops::UvOp::NudgeTile { du: 1, dv: 0 }))
         .unwrap();
     assert!((mesh(&e).uv_maps["Texture"][0][0].unwrap() - DVec2::new(1., 0.)).length() < 1e-12);

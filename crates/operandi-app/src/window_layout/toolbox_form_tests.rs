@@ -594,7 +594,7 @@ fn edge_tab_click_tools_and_bridge_light_from_their_commands() {
     // Set Position... opens Set Vertex Position.
     a.run(Command::Cancel);
     let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![e];
+    a.editor.scene.selection.edges = vec![e].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, "Set Position", Modifiers::NONE);
     assert!(a.set_position.is_some(), "{}", a.status);
@@ -653,7 +653,7 @@ fn click_tall(a: &mut Operandi, ctx: &Context, line: &str, mods: Modifiers) {
 fn polygon_tab_rows_run_their_commands_and_light_while_open() {
     let ctx = Context::default();
     let mut a = box_app(&ctx, toolbox::Category::Polygon, Mode::Polygon);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     draw(&mut a, &ctx, TALL, vec![]);
     type Open = fn(&Operandi) -> bool;
     type Close = fn(&mut Operandi);
@@ -731,13 +731,13 @@ fn polygon_tab_rows_run_their_commands_and_light_while_open() {
 fn polygon_tab_modifier_clicks_run_the_plain_line() {
     let ctx = Context::default();
     let mut a = box_app(&ctx, toolbox::Category::Polygon, Mode::Polygon);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     draw(&mut a, &ctx, TALL, vec![]);
     let before = a.editor.scene.active().unwrap().mesh.polygon_count();
     click_tall(&mut a, &ctx, "Triple", Modifiers::SHIFT);
     let after = a.editor.scene.active().unwrap().mesh.polygon_count();
     assert_eq!(after, before + 1, "{}", a.status);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     for line in ["Bevel", "Thicken", "Poly Haul", "Sketch Extrude"] {
         click_tall(&mut a, &ctx, line, Modifiers::NONE);
         assert!(a.line_state(line).unwrap().on, "{line}: {}", a.status);
@@ -839,7 +839,7 @@ fn edit_tab_slide_follows_the_mode_and_rows_wait_for_the_tool() {
         Some("Switch to Vertices or Edges mode (Polygon Slide isn't built yet)")
     );
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     draw(&mut a, &ctx, TALL, vec![]);
     assert!(a.line_enabled("operandi.mode.is vertex"));
     click_tall(&mut a, &ctx, "Edit Slide", Modifiers::NONE);
@@ -1055,7 +1055,7 @@ fn create_tab_cells_light_and_merge_explains() {
     for line in ["Ruler", "Curve", "Ellipsoid", "Arc", "Paste Tool"] {
         if line == "Paste Tool" {
             a.run(Command::Mode(Mode::Polygon));
-            a.editor.scene.selection.faces = vec![0];
+            a.editor.scene.selection.faces = vec![0].into();
             a.copy_selection();
         }
         click_line(&mut a, &ctx, line, Modifiers::NONE);

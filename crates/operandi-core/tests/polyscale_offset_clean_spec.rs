@@ -16,7 +16,7 @@ fn run(c: &Value) -> std::result::Result<(), String> {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = mesh(input).into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = indices(&input["selected_polygons"]);
+    e.scene.selection.faces = indices(&input["selected_polygons"]).into();
     e.synchronize_identities().unwrap();
     let value = if id == "B3" { -0.1 } else { 0.1 };
     let command = if id == "B4" {
@@ -59,7 +59,7 @@ fn zero_changes_nothing() {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::ScaleOffsetPolygon(0.)).unwrap();
     assert!(e.history.undo.is_empty());

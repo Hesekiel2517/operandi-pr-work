@@ -953,9 +953,9 @@ impl Editor {
             // its points (provisional, PEN-Q-I01).
             candidate.selection.faces = (new_face..faces_now).collect();
             candidate.selection.vertices = if elements == 0 {
-                new_points
+                new_points.into()
             } else {
-                Vec::new()
+                Default::default()
             };
             candidate.selection.edges.clear();
         }

@@ -160,7 +160,7 @@ fn plus_on_a_vertex_row_switches_to_vertex_mode() {
         "mode switch and selection: one step"
     );
     // Minus in another mode edits that mode's list and stays put.
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     run(
         &mut e,
         "operandi.statistics.select row:polygons.vertices:4 action:remove",

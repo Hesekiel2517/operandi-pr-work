@@ -99,7 +99,8 @@ fn n28_bridge_with_symmetry_bridges_each_sides_pair() {
         edge(&before, [-2., 1.], [-1., 1.]),
         edge(&before, [1., 1.2], [2., 1.2]),
         edge(&before, [-1., 1.2], [-2., 1.2]),
-    ];
+    ]
+    .into();
     e.dispatch(Command::ArmBridge).unwrap();
     e.dispatch(Command::Apply).unwrap();
     let after = mesh(&e);
@@ -122,7 +123,8 @@ fn n28_one_sided_pair_bridges_its_mirror_too() {
     e.scene.selection.edges = vec![
         edge(&before, [2., 1.], [1., 1.]),
         edge(&before, [1., 1.2], [2., 1.2]),
-    ];
+    ]
+    .into();
     e.dispatch(Command::ArmBridge).unwrap();
     e.dispatch(Command::Apply).unwrap();
     let after = mesh(&e);
@@ -145,7 +147,7 @@ fn n29_bevel_keeps_named_selection_sets() {
         .insert("R-Ear".into(), [0u32, 1].into_iter().collect());
     e.scene.active_mut().unwrap().mesh = m.into();
     e.dispatch(Command::Symmetry(Symmetry::default())).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.shift = 0.2;
@@ -192,11 +194,11 @@ fn n30_a_piece_across_the_plane_takes_its_plus_half() {
             .unwrap()
             .center
     };
-    e.scene.selection.faces = vec![2, 1];
+    e.scene.selection.faces = vec![2, 1].into();
     let c = centre(&e);
     assert!((c.x - 1.).abs() < 1e-9, "{c}");
     // The two end polygons: the + half whatever the pick order (ACS-01).
-    e.scene.selection.faces = vec![0, 3];
+    e.scene.selection.faces = vec![0, 3].into();
     let c = centre(&e);
     assert!((c.x - 1.5).abs() < 1e-9, "{c}");
 }

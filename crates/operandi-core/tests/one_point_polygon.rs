@@ -47,7 +47,7 @@ fn editor_with_point_polygon() -> Editor {
     e.scene.active_mut().unwrap().mesh = cube_and_point().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![8];
+    e.scene.selection.vertices = vec![8].into();
     command_exec::run(&mut e, "poly.make", &Map::new()).unwrap();
     e
 }

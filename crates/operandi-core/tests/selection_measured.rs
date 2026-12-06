@@ -116,11 +116,11 @@ fn box_fixture() -> Editor {
 }
 fn polygons(e: &mut Editor, picks: &[u32]) {
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = picks.to_vec();
+    e.scene.selection.faces = picks.to_vec().into();
 }
 fn points(e: &mut Editor, picks: &[u32]) {
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = picks.to_vec();
+    e.scene.selection.vertices = picks.to_vec().into();
 }
 fn run(e: &mut Editor, op: SelectionOperation) {
     e.dispatch(Command::Selection(op)).unwrap();
@@ -200,7 +200,7 @@ fn sel_bt01_02_row_and_rectangle() {
 
     let mut e = grid4();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(0, 1), (3, 4)];
+    e.scene.selection.edges = vec![(0, 1), (3, 4)].into();
     run(&mut e, SelectionOperation::Between);
     let got: BTreeSet<_> = e.scene.selection.edges.iter().copied().collect();
     assert_eq!(
@@ -286,7 +286,7 @@ fn sel_lp01_polygon_loops() {
 fn sel_lp03_04_edge_and_point_loops() {
     let mut e = grid4();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(1, 6)];
+    e.scene.selection.edges = vec![(1, 6)].into();
     run(&mut e, SelectionOperation::Loop);
     let got: BTreeSet<_> = e.scene.selection.edges.iter().copied().collect();
     assert_eq!(

@@ -664,7 +664,7 @@ mod tests {
                 .sum::<usize>()
         };
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1, 2];
+        a.editor.scene.selection.faces = vec![1, 2].into();
         a.execute_from(operandi_core::Source::Key, "poly.flip");
         a.execute_from(operandi_core::Source::Key, "app.undo");
         let s = a.report_tool_state();

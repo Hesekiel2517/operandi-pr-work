@@ -36,7 +36,7 @@ fn editor(mesh: Mesh, selected: &[u32]) -> Editor {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selected.to_vec();
+    e.scene.selection.faces = selected.to_vec().into();
     e.scene.validate().unwrap();
     e.history.undo.clear();
     e
@@ -165,7 +165,7 @@ fn other_modes_follow_the_observed_spec() {
     // A Vertex selection names nothing, silently (decided Q-PT-02).
     let mut e = editor(two_quads([None, None]), &[]);
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     let before = e.clone();
     e.dispatch(assign("A")).unwrap();
     assert!(e.scene == before.scene);

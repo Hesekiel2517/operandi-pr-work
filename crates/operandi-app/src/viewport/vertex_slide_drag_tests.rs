@@ -18,7 +18,7 @@ fn rect() -> Rect {
 fn sliding_app(points: &[u32]) -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = points.to_vec();
+    a.editor.scene.selection.vertices = points.to_vec().into();
     a.activate(Tool::VertexSlide);
     a.camera.view = View::Perspective;
     a.camera.yaw = 0.6;

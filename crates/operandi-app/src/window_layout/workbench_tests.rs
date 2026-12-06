@@ -26,7 +26,7 @@ fn app(ctx: &Context) -> (PathBuf, Operandi) {
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     draw(&mut a, ctx, SIZE, vec![]);
     (root, a)
 }

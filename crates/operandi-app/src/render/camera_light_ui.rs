@@ -1819,7 +1819,7 @@ impl Operandi {
         let id = match item {
             Some(id) if scene.item(id).is_some_and(|i| i.light.is_some()) => id,
             Some(id) => {
-                self.status = format!("Item {id} is not a light");
+                self.status = format!("ItemData {id} is not a light");
                 return;
             }
             None => match selected_light(scene) {
@@ -1860,7 +1860,7 @@ impl Operandi {
             .iter()
             .any(|i| i.id == id && i.camera.is_some())
         {
-            return Err(format!("Item {id} is not a camera or light"));
+            return Err(format!("ItemData {id} is not a camera or light"));
         }
         self.keep_own_view();
         self.camera.light = None;
@@ -2611,7 +2611,9 @@ mod tests {
         let frame = item_frame(&a.editor.scene, after.id).unwrap();
         assert!((frame.position - eye).length() < 1e-9);
         assert!((frame.forward - forward).length() < 1e-9);
-        assert!((after.camera.unwrap().target_distance - 4.0 * 0.9f64.powi(3)).abs() < 1e-9);
+        assert!(
+            (after.camera.clone().unwrap().target_distance - 4.0 * 0.9f64.powi(3)).abs() < 1e-9
+        );
         // Undo puts the camera back, and the view follows it.
         a.run(Command::Undo);
         assert_eq!(camera_item(&a), before);

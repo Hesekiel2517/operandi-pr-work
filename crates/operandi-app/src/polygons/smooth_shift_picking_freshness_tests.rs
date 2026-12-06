@@ -148,7 +148,7 @@ fn run(tool: Tool) {
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.category = toolbox::Category::Polygon;
     a.camera.view = View::Perspective;
     a.frame(false);
@@ -258,7 +258,7 @@ fn run(tool: Tool) {
     click(&mut a, &ctx, at);
     let s = &a.editor.scene.selection;
     assert_eq!(
-        (s.mode, s.faces.clone()),
+        (s.mode, s.faces.to_vec()),
         (Mode::Polygon, vec![wall]),
         "{tool:?}"
     );

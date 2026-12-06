@@ -28,7 +28,7 @@ fn last(e: &Editor) -> u64 {
 fn pick(e: &mut Editor, ids: &[u64]) {
     let (primary, earlier) = ids.split_last().unwrap();
     e.scene.select_item(Some(*primary));
-    e.scene.selection.also = earlier.to_vec();
+    e.scene.selection.also = earlier.to_vec().into();
 }
 
 /// An arm along X: shoulder at (-0.3,0,0), elbow at the origin, wrist at

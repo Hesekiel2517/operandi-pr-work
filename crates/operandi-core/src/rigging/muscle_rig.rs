@@ -668,7 +668,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             }
             for &m in &muscles {
                 if !e.scene.item(m).is_some_and(muscle::is_muscle) {
-                    return Err(format!("Item {m} isn't a muscle"));
+                    return Err(format!("ItemData {m} isn't a muscle"));
                 }
             }
             e.anim_step("Mirror Muscle", |e| {

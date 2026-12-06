@@ -45,11 +45,11 @@ fn flip_then_align_preserves_full_scene_corner_data_and_history() {
     );
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::FlipPolygons).unwrap();
     // Face 0 selected first is the Align reference.
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let before = e.scene.clone();
     let ids_before = e.identities.current.clone();
     let mut expected = before.clone();

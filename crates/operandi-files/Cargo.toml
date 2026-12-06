@@ -6,3 +6,5 @@ license = "GPL-3.0-or-later"
 description = "Operandi's one safe file writer: a save fully replaces the old file or leaves it untouched"
 
 [dependencies]
+# Big scene files are read through a mapping (lib.rs `view_whole`).
+memmap2 = "0.9"

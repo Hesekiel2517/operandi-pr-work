@@ -118,7 +118,7 @@ fn slim_fills_make_the_same_pictures() {
             true,
             Box::new(move |a: &mut Operandi| {
                 polygons(a);
-                a.editor.scene.selection.faces = vec![100, 101, 117, 5];
+                a.editor.scene.selection.faces = vec![100, 101, 117, 5].into();
             }),
             nothing(),
             false,
@@ -127,7 +127,7 @@ fn slim_fills_make_the_same_pictures() {
             "selected after drawing slim",
             true,
             Box::new(polygons),
-            Box::new(|a: &mut Operandi| a.editor.scene.selection.faces = vec![3, 40, 41]),
+            Box::new(|a: &mut Operandi| a.editor.scene.selection.faces = vec![3, 40, 41].into()),
             false,
         ),
     ];

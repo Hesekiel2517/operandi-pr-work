@@ -107,7 +107,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(target));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }
@@ -455,7 +455,7 @@ fn col_b03_active_tool_and_fields_survive_every_route() {
 fn col_b04_boundary_and_connected_selections_heal() {
     // A boundary polygon collapses; the mesh outline changes but stays valid.
     let mut boundary = fixture();
-    boundary.scene.selection.faces = vec![1];
+    boundary.scene.selection.faces = vec![1].into();
     let mut a = app(&boundary);
     a.execute("poly.collapse");
     assert_eq!(a.status, "Collapse: 1 polygon collapsed");
@@ -467,7 +467,7 @@ fn col_b04_boundary_and_connected_selections_heal() {
     // Two adjacent polygons form one piece and collapse to one point. The
     // neighbour sharing two of its edges with the piece closes up entirely.
     let mut two = fixture();
-    two.scene.selection.faces = vec![0, 2];
+    two.scene.selection.faces = vec![0, 2].into();
     let mut b = app(&two);
     b.execute("poly.collapse");
     assert_eq!(b.status, "Collapse: 2 polygons collapsed");
@@ -496,7 +496,7 @@ fn col_b04_cube_face_becomes_a_pyramid_and_empty_selection_refuses() {
         .unwrap()
         .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.scene.validate().unwrap();
     let mut a = app(&e);
     a.execute("poly.collapse");

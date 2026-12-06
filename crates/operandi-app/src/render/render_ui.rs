@@ -430,7 +430,7 @@ impl Operandi {
         let camera = match overrides.camera {
             Some(id) => {
                 if !scene.items.iter().any(|i| i.id == id && i.camera.is_some()) {
-                    return Err(format!("Item {id} is not a camera"));
+                    return Err(format!("ItemData {id} is not a camera"));
                 }
                 Some(id)
             }

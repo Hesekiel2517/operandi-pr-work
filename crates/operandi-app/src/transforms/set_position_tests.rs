@@ -163,7 +163,7 @@ fn pen_part_position_composition_and_active_pen_refusal() {
     assert!(a.editor.history.undo == undo);
     assert!(a.editor.history.redo == redo);
     a.execute("tool.drop");
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.execute("poly.setPart {Original Part}");
     let before = a.editor.scene.clone();
     assert!(before.items.iter().any(|item| Some(item.id) == unrelated));

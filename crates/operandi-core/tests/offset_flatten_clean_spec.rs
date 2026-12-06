@@ -24,8 +24,8 @@ fn run(c: &Value) -> std::result::Result<(), String> {
         Mode::Polygon
     };
     e.dispatch(Command::Mode(mode)).unwrap();
-    e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]);
-    e.scene.selection.vertices = indices(&c["selection"]["sel_vertices"]);
+    e.scene.selection.faces = indices(&c["selection"]["sel_polygons"]).into();
+    e.scene.selection.vertices = indices(&c["selection"]["sel_vertices"]).into();
     e.dispatch(Command::FlattenNgons)
         .map_err(|x| format!("refused: {x}"))?;
     let got = &e.scene.active().unwrap().mesh;

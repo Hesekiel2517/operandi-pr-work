@@ -7,7 +7,7 @@ fn par_t13_scene_keyboard_owns_object_not_components_and_history_roundtrip() {
     for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
         let mut a = box_app();
         a.editor.scene.selection.mode = mode;
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         let original = a.editor.scene.items[0].clone();
         a.run(Command::NewMesh);
         let target = a.editor.scene.selection.item.unwrap();
@@ -30,12 +30,12 @@ fn par_t13_scene_keyboard_owns_object_not_components_and_history_roundtrip() {
         assert!(ctx.memory(|m| m.has_focus(Id::new("scene-list-focus"))));
         let before = a.editor.scene.clone();
         draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Backspace)]);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         assert_eq!(a.editor.scene.selection.mode, mode);
         a.run(Command::Undo);
         assert_eq!(a.editor.scene, before);
         a.run(Command::Redo);
-        assert_eq!(a.editor.scene.items, vec![original.clone()]);
+        assert_eq!(*a.editor.scene.items, vec![original.clone()]);
         a.run(Command::Undo);
         let p = std::env::temp_dir().join(format!("operandi-par-delete-{mode:?}.opscene"));
         assert!(a.save(p.clone()));
@@ -514,7 +514,7 @@ fn free_center_handle_and_click_away_center() {
     // Free move: the selection follows the pointer, not one axis.
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
     let ctx = Context::default();
     theme::install(&ctx);
@@ -549,7 +549,7 @@ fn free_center_handle_and_click_away_center() {
     // Rotate after a press away from the model turns about that point.
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Rotate);
     for _ in 0..2 {
         draw(&mut a, &ctx, size, vec![]);
@@ -599,7 +599,7 @@ fn item_transform_edits_every_selected_item_and_shows_mixed() {
         transform: moved,
     });
     a.editor.scene.selection.item = Some(first);
-    a.editor.scene.selection.also = vec![second];
+    a.editor.scene.selection.also = vec![second].into();
     let before = a.editor.scene.clone();
     let ctx = Context::default();
     theme::install(&ctx);

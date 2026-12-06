@@ -5,6 +5,11 @@ use operandi_core::*;
 
 /// A flat grid of `n` x `n` quads as the only mesh, in Polygon mode.
 fn grid(n: u32) -> Editor {
+    grid_with(n, false)
+}
+
+/// `grid`, with a normal per corner when `normals` is set.
+fn grid_with(n: u32, normals: bool) -> Editor {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     let mut mesh = Mesh::default();
@@ -31,6 +36,12 @@ fn grid(n: u32) -> Editor {
         })
         .collect();
     mesh.faces = faces.into();
+    if normals {
+        let rows = (0..n * n).map(|_| NormalRow::filled(4, DVec3::Y)).collect();
+        mesh.attributes
+            .corner_normals
+            .insert("Imported Normals".into(), rows);
+    }
     e.scene.active_mut().unwrap().mesh = MeshSlot::new(mesh);
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
     e.history.undo.clear();
@@ -100,5 +111,62 @@ fn free_memory_caps_the_history() {
         e.history.undo.len() <= 2,
         "{} steps of {one_step} bytes",
         e.history.undo.len()
+    );
+}
+
+/// An edit of the mesh's attributes alone: a new weight map, every point
+/// set.
+fn new_weight_map(k: usize) -> Command {
+    Command::NewWeightMap {
+        name: format!("Weight {k}"),
+        value: Some(0.5),
+    }
+}
+
+#[test]
+fn corner_normals_are_charged() {
+    // Huge-scene B3: a step that rewrites the normals keeps its own copy
+    // of them, and is charged for it, not for an empty attributes box.
+    let rows = 10_000;
+    let mut plain = grid_with(100, false);
+    plain.dispatch(new_weight_map(0)).unwrap();
+    let mut normals = grid_with(100, true);
+    normals.dispatch(new_weight_map(0)).unwrap();
+    let extra = normals.undo_memory_bytes() - plain.undo_memory_bytes();
+    assert!(
+        extra >= rows * std::mem::size_of::<NormalRow>(),
+        "the normal rows are counted: {extra} extra bytes"
+    );
+}
+
+/// Resident memory of this process, in bytes (Linux only).
+fn resident_bytes() -> usize {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
+    let pages: usize = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
+    pages * 4096
+}
+
+/// Huge-scene B3 probe: after 20 edits of a normals-heavy mesh, the
+/// reported undo bytes against how much the process really grew. Linux
+/// only, alone:
+/// `cargo test --release --workspace -- undo_bytes_match_growth --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "memory probe"]
+fn undo_bytes_match_growth() {
+    let mut e = grid_with(300, true);
+    e.history.undo_memory_budget = Some(usize::MAX);
+    e.dispatch(new_weight_map(0)).unwrap();
+    let before = resident_bytes();
+    let reported_before = e.undo_memory_bytes();
+    for k in 1..=20 {
+        e.dispatch(new_weight_map(k)).unwrap();
+    }
+    let grew = resident_bytes() - before;
+    let reported = e.undo_memory_bytes() - reported_before;
+    println!(
+        "B3 20 edits: process grew {:.1} MB, undo reports {:.1} MB ({:.0}%)",
+        grew as f64 / 1e6,
+        reported as f64 / 1e6,
+        reported as f64 * 100. / grew as f64
     );
 }

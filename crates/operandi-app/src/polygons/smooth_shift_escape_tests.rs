@@ -59,7 +59,7 @@ fn armed_with(tool: Tool, ctx: &Context, bindings: &[(&str, &str)]) -> Operandi 
     a.run(Command::Apply);
     a.run(Command::Drop);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.category = toolbox::Category::Polygon;
     a.camera.view = View::Perspective;
     a.frame(false);

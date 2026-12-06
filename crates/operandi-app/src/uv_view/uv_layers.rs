@@ -157,17 +157,17 @@ fn selection_layers(data: &UvData, sel: &operandi_core::Selection) -> Arc<Layer>
     let key = SelectionKey {
         mode: sel.mode,
         faces: if sel.mode == Mode::Polygon {
-            sel.faces.clone()
+            sel.faces.to_vec()
         } else {
             Vec::new()
         },
         edges: if sel.mode == Mode::Edge {
-            sel.edges.clone()
+            sel.edges.to_vec()
         } else {
             Vec::new()
         },
         vertices: if sel.mode == Mode::Vertex {
-            sel.vertices.clone()
+            sel.vertices.to_vec()
         } else {
             Vec::new()
         },

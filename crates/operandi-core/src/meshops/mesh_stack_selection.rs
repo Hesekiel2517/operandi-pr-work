@@ -26,6 +26,7 @@
 use crate::mesh_stack::MeshStack;
 use crate::mesh_stack_editor::OpRow;
 use crate::meshop_types::SelElement;
+use crate::selections::shared_list::SharedList;
 use crate::{Command, Editor, Mesh, Mode, Result, Scene, Shared};
 use std::borrow::Cow;
 
@@ -50,9 +51,9 @@ pub struct StackSelection {
     /// Points, edges and polygons at `level` when it was made; a change
     /// clears it (MSS-32).
     pub counts: [usize; 3],
-    pub vertices: Vec<u32>,
-    pub edges: Vec<(u32, u32)>,
-    pub faces: Vec<u32>,
+    pub vertices: SharedList<u32>,
+    pub edges: SharedList<(u32, u32)>,
+    pub faces: SharedList<u32>,
 }
 impl StackSelection {
     pub fn is_empty(&self) -> bool {
@@ -396,8 +397,8 @@ impl Editor {
             return Ok(None);
         }
         let mut picked: Vec<u32> = match (element, self.scene.selection.mode) {
-            (SelElement::Polygon, Mode::Polygon) => s.faces.clone(),
-            (SelElement::Point, Mode::Vertex) => s.vertices.clone(),
+            (SelElement::Polygon, Mode::Polygon) => s.faces.to_vec(),
+            (SelElement::Point, Mode::Vertex) => s.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
                 let edges = mesh.edges();
                 s.edges

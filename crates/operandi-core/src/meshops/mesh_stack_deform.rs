@@ -37,7 +37,7 @@ fn points(ctx: &OpContext) -> Result<BTreeSet<u32>> {
 fn runs(ctx: &OpContext) -> Result<(Vec<df::Run>, Vec<u32>)> {
     let selection = Selection {
         mode: Mode::Polygon,
-        faces: ctx.chosen_or_all()?,
+        faces: ctx.chosen_or_all()?.into(),
         ..Default::default()
     };
     Ok(df::align_runs(ctx.input, &selection))

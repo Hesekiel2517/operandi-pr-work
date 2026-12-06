@@ -32,7 +32,7 @@ fn close(a: DVec3, b: DVec3) -> bool {
 fn a_polygon_gives_the_plane_facing_it_through_its_middle() {
     for (normal, plane) in [(DVec3::Y, 0), (DVec3::X, 1), (DVec3::Z, 2), (-DVec3::Y, 0)] {
         let mut e = cube_editor(Mode::Polygon);
-        e.scene.selection.faces = vec![face_facing(&e, normal)];
+        e.scene.selection.faces = vec![face_facing(&e, normal)].into();
         let w = fit_workplane(&e.scene).unwrap();
         assert!(w.fixed);
         assert_eq!(w.plane, plane, "face facing {normal}");
@@ -60,7 +60,7 @@ fn edges_and_points_use_the_polygons_around_them() {
     let edges: Vec<(u32, u32)> = (0..top.len())
         .map(|i| (top[i], top[(i + 1) % top.len()]))
         .collect();
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     let w = fit_workplane(&e.scene).unwrap();
     assert_eq!(w.plane, 0);
     assert!(close(w.center, DVec3::Y));
@@ -70,7 +70,7 @@ fn edges_and_points_use_the_polygons_around_them() {
     let side = e.scene.active().unwrap().mesh.faces[face_facing(&e, DVec3::X) as usize]
         .vertices
         .clone();
-    e.scene.selection.vertices = side;
+    e.scene.selection.vertices = side.into();
     let w = fit_workplane(&e.scene).unwrap();
     assert_eq!(w.plane, 1);
     assert!(close(w.center, DVec3::X));
@@ -79,7 +79,7 @@ fn edges_and_points_use_the_polygons_around_them() {
 #[test]
 fn a_moved_and_turned_mesh_is_fitted_in_world_space() {
     let mut e = cube_editor(Mode::Polygon);
-    e.scene.selection.faces = vec![face_facing(&e, DVec3::Y)];
+    e.scene.selection.faces = vec![face_facing(&e, DVec3::Y)].into();
     let item = e.scene.active_mut().unwrap();
     item.transform.translation = DVec3::new(5., 0., 0.);
     // A quarter turn about Z takes the top face (+Y) to -X.
@@ -114,7 +114,7 @@ fn a_slanted_normal_takes_the_nearest_major_plane() {
 #[test]
 fn the_fitted_plane_is_accepted_by_the_workplane_command() {
     let mut e = cube_editor(Mode::Polygon);
-    e.scene.selection.faces = vec![face_facing(&e, DVec3::Z)];
+    e.scene.selection.faces = vec![face_facing(&e, DVec3::Z)].into();
     let w = fit_workplane(&e.scene).unwrap();
     e.dispatch(Command::Workplane(w.clone())).unwrap();
     assert_eq!(e.scene.workplane, w);

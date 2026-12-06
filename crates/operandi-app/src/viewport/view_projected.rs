@@ -158,6 +158,7 @@ impl Operandi {
                     && self.preset_browser.drag.is_none()
                     && (self.rollovers_on() || self.drop_drag.is_some())
                     && surface_cache.settled(display_scene)
+                    && !surface_cache.hover_waits(&self.editor.scene)
             })
             .and_then(|p| {
                 // A drop drag targets any item; selection rollovers

@@ -172,7 +172,7 @@ fn uvt10_only_the_selected_polygons_get_new_uvs_and_undo_restores() {
     ];
     m.uv_maps.insert("Texture".into(), old.clone());
     let mut e = editor_with(m, Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, Tool::UvProject, |p| {
         p.uv_project.kind = ProjectionKind::Barycentric
     });
@@ -331,7 +331,7 @@ fn every_relax_mode_pulls_a_crumpled_uv_back_towards_its_place() {
 #[test]
 fn relax_with_edge_selection_not_ignored_holds_that_island() {
     let mut e = editor_with(crumpled(), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     let before = uvs(&e, "Texture");
     run(&mut e, Tool::UvRelax, |p| {
         p.uv_relax.iterations = 30;

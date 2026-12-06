@@ -466,7 +466,7 @@ mod tests {
         }
         a.editor.dispatch(Command::Mode(Mode::Edge)).unwrap();
         // Each side's facing edges: 2-3 / 4-5 and 10-11 / 12-13.
-        a.editor.scene.selection.edges = vec![(2, 3), (10, 11), (4, 5), (12, 13)];
+        a.editor.scene.selection.edges = vec![(2, 3), (10, 11), (4, 5), (12, 13)].into();
         a.editor.dispatch(Command::ArmBridge).unwrap();
         assert!(
             a.bridge_eligibility_cached().is_err(),
@@ -502,7 +502,7 @@ mod tests {
             });
         }
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![0, 1];
+        a.editor.scene.selection.faces = vec![0, 1].into();
         a.editor.history.undo.clear();
         a.execute("Bridge");
         a
@@ -917,7 +917,7 @@ mod tests {
         }
         a.editor.synchronize_identities().unwrap();
         a.editor.scene.selection.mode = Mode::Edge;
-        a.editor.scene.selection.edges = vec![(2, 3), (4, 5)];
+        a.editor.scene.selection.edges = vec![(2, 3), (4, 5)].into();
         a.editor.scene.workplane = operandi_core::scene::Workplane {
             fixed: true,
             plane: 1,

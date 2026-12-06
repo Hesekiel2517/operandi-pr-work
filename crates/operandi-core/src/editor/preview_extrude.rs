@@ -29,7 +29,7 @@ impl Editor {
         // With every selected polygon left out by a zero-weight corner
         // nothing moves, as with no extent.
         if (!apply && p.extent == DVec3::ZERO) || plan.extruded.is_empty() {
-            self.extrude_moved_caps = scene.selection.faces.clone();
+            self.extrude_moved_caps = scene.selection.faces.to_vec();
             self.scene = scene;
             if let Some(ids) = &live.identity_base {
                 self.identities.current = ids.clone();
@@ -146,9 +146,9 @@ impl Editor {
         moved_caps.extend_from_slice(&left_out);
         scene.selection.faces = if apply {
             caps.extend_from_slice(&left_out);
-            caps
+            caps.into()
         } else {
-            moved_caps.clone()
+            moved_caps.clone().into()
         };
         if topology_changed {
             scene.selection.vertices.clear();
@@ -197,7 +197,7 @@ fn extrude_selected_faces(scene: &Scene, live: &Live) -> Result<Vec<u32>> {
     let faces: Vec<u32> = if scene.selection.faces.is_empty() {
         (0..item.mesh.faces.len() as u32).collect()
     } else {
-        scene.selection.faces.clone()
+        scene.selection.faces.to_vec()
     };
     let targets = faces
         .iter()

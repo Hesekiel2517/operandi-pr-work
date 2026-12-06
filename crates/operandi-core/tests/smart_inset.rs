@@ -265,7 +265,7 @@ fn editor_mesh(e: &Editor) -> Mesh {
 #[test]
 fn the_tool_previews_drops_and_undoes_in_one_step() {
     let mut e = cube_editor();
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     let before = editor_mesh(&e);
     e.dispatch(Command::Activate(Tool::SmartInset)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();

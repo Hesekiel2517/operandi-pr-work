@@ -603,7 +603,7 @@ impl Editor {
         if self.scene.selection.faces.is_empty() {
             return Err("Select polygons before Triple".into());
         }
-        Ok((item.id, self.scene.selection.faces.clone()))
+        Ok((item.id, self.scene.selection.faces.to_vec()))
     }
     /// One atomic edit. Untouched faces keep their indices and identities;
     /// the selection becomes the resulting triangles in source selection order.

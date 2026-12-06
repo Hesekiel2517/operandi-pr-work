@@ -197,8 +197,8 @@ fn mirrored_region_picks_use_the_secondary_mesh_memberships() {
             .symmetric_counterpart(b, hit, e.active_symmetry())
             .unwrap();
         match mirror {
-            Component::Edge(x, y) => e.scene.selection.edges = vec![(x, y)],
-            Component::Polygon(f) => e.scene.selection.faces = vec![f],
+            Component::Edge(x, y) => e.scene.selection.edges = vec![(x, y)].into(),
+            Component::Polygon(f) => e.scene.selection.faces = vec![f].into(),
             _ => unreachable!(),
         }
         let command = match (mode, hit) {
@@ -217,7 +217,7 @@ fn mirrored_region_picks_use_the_secondary_mesh_memberships() {
             _ => unreachable!(),
         };
         if !perimeter.is_empty() {
-            e.scene.selection.others.entry(b).or_default().faces = perimeter.clone();
+            e.scene.selection.others.entry(b).or_default().faces = perimeter.clone().into();
         }
         let (mut sole, sole_id) = editor(mesh, Symmetry::x());
         assert_eq!(sole_id, b);
@@ -225,7 +225,7 @@ fn mirrored_region_picks_use_the_secondary_mesh_memberships() {
             .unwrap();
         // Seed the same perimeter on both versions, bypassing ordinary
         // picks so this specifically exercises symmetry on the region pick.
-        sole.scene.selection.faces = perimeter.clone();
+        sole.scene.selection.faces = perimeter.clone().into();
         if mode == "fill" {
             assert!(!e.scene.selection.faces_of(b).contains(&13));
         }
