@@ -84,23 +84,25 @@ thread_local! {
 /// Smallest half-width of the Linear falloff wedge's open end, in points,
 /// so the wedge stays visible when the falloff points at the camera.
 const FALLOFF_WEDGE_MIN_HALF_WIDTH: f32 = 6.;
+/// Half of the wedge's nominal full width, one quarter of its screen length.
+const FALLOFF_WEDGE_HALF_WIDTH_RATIO: f32 = 0.125;
 /// Original-compatible A1: handles have a size in the scene.
 const WORLD_SIZE_HANDLES: &str = "A1";
 
-/// Screen outline of a Linear falloff: a point at the Start handle `a`
-/// widening to an open end across the End handle `b`, about a quarter of
-/// the on-screen length wide. Returns `[tip, left, right]`.
-fn linear_falloff_wedge(a: Pos2, b: Pos2) -> [Pos2; 3] {
-    let d = b - a;
-    let length = d.length();
-    // Seen end-on the direction is lost; any perpendicular will do.
-    let across = if length > 1e-3 {
-        vec2(-d.y, d.x) / length
+/// Screen outline of a Linear falloff, wide at Start where the effect is
+/// strongest and tapering to a point at End. Returns `[tip, left, right]`.
+fn linear_falloff_wedge(start: Pos2, end: Pos2) -> [Pos2; 3] {
+    // Below this screen length in points, use a fixed direction for the end-on view.
+    const MIN_PROJECTED_LENGTH: f32 = 1e-3;
+    let axis = start - end;
+    let length = axis.length();
+    let across = if length > MIN_PROJECTED_LENGTH {
+        vec2(-axis.y, axis.x) / length
     } else {
         vec2(1., 0.)
     };
-    let half = (length * 0.125).max(FALLOFF_WEDGE_MIN_HALF_WIDTH);
-    [a, b + across * half, b - across * half]
+    let half = (length * FALLOFF_WEDGE_HALF_WIDTH_RATIO).max(FALLOFF_WEDGE_MIN_HALF_WIDTH);
+    [end, start + across * half, start - across * half]
 }
 
 /// Filled arrowhead ending at `tip`, pointing from `from`.
@@ -270,22 +272,28 @@ fn selected_vertex_mask(count: usize, selected: &[u32]) -> Vec<bool> {
 mod falloff_wedge_tests {
     use super::{FALLOFF_WEDGE_MIN_HALF_WIDTH, linear_falloff_wedge};
     use crate::egui::pos2;
+
+    // Rounding tolerance for screen-space geometry in points.
+    const SCREEN_TOLERANCE: f32 = 1e-4;
+
     #[test]
-    fn wedge_starts_at_a_point_and_opens_a_quarter_length_across_the_end() {
-        let (a, b) = (pos2(10., 20.), pos2(110., 20.));
-        let [tip, left, right] = linear_falloff_wedge(a, b);
-        assert_eq!(tip, a);
-        // The open end crosses the End handle at right angles.
-        assert_eq!((left + (right - left) / 2.), b);
-        assert!((left - right).dot(b - a).abs() < 1e-4);
-        assert!(((left - right).length() - 25.).abs() < 1e-4);
+    fn wedge_tapers_from_a_quarter_length_across_start_to_the_end_tip() {
+        let (start, end) = (pos2(10., 20.), pos2(110., 20.));
+        let [tip, left, right] = linear_falloff_wedge(start, end);
+        assert_eq!(tip, end);
+        assert_eq!((left + (right - left) / 2.), start);
+        assert!((left - right).dot(end - start).abs() < SCREEN_TOLERANCE);
+        assert!(((left - right).length() - 25.).abs() < SCREEN_TOLERANCE);
     }
     #[test]
     fn wedge_stays_visible_when_short_or_seen_end_on() {
-        for b in [pos2(13., 20.), pos2(10., 20.)] {
-            let [_, left, right] = linear_falloff_wedge(pos2(10., 20.), b);
+        let start = pos2(10., 20.);
+        for end in [pos2(13., 20.), start] {
+            let [tip, left, right] = linear_falloff_wedge(start, end);
+            assert_eq!(tip, end);
+            assert_eq!((left + (right - left) / 2.), start);
             let width = (left - right).length();
-            assert!((width - 2. * FALLOFF_WEDGE_MIN_HALF_WIDTH).abs() < 1e-4);
+            assert!((width - 2. * FALLOFF_WEDGE_MIN_HALF_WIDTH).abs() < SCREEN_TOLERANCE);
             assert!(left.is_finite() && right.is_finite());
         }
     }
