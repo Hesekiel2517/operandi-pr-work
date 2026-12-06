@@ -1168,6 +1168,9 @@ struct Operandi {
     journal_error_shown: bool,
     autosave_error_shown: bool,
 }
+/// Half the size of the box Fit frames when there is nothing to frame: a
+/// 2 m box centred on the origin, (-1,-1,-1)..(1,1,1) (FE-01, #607).
+const EMPTY_FIT_HALF_SIZE: DVec3 = DVec3::splat(1.);
 /// Shortest gap between two crash-recovery journal writes, for every scene
 /// (Jason, 2026-11-09: 15 s; was 1 s, which meant ~800 MB a second while
 /// editing a 5-million-polygon scene).
@@ -3051,7 +3054,7 @@ impl Operandi {
             }
         }
         if points.is_empty() {
-            self.status = "Nothing visible to frame".into();
+            self.frame_nothing(selection);
             return;
         }
         let lo = points
@@ -3063,6 +3066,17 @@ impl Operandi {
             .copied()
             .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
         self.fit_view_to(lo, hi);
+    }
+    /// Fit with nothing to frame (#607). Shift+A with nothing selected
+    /// does what A does (FE-05); A with no visible geometry (an empty
+    /// scene, every mesh hidden; cameras and lights don't count) frames a
+    /// fixed box at the origin, keeping the view's rotation (FE-01..04).
+    fn frame_nothing(&mut self, selection: bool) {
+        if selection {
+            self.frame(false);
+            return;
+        }
+        self.fit_view_to(-EMPTY_FIT_HALF_SIZE, EMPTY_FIT_HALF_SIZE);
     }
     /// Frame's last step: centre the view on the box `lo`..`hi` and back
     /// off until it fits.

@@ -837,6 +837,14 @@ impl Operandi {
                 self.camera.distance
             }
             / (r.height() as f64 * 0.9);
+        if let Some((u, v)) = self.gimbal_ring_plane(axis) {
+            return Some(RingFrame {
+                center,
+                radius,
+                u,
+                v,
+            });
+        }
         // #156: while a ring is dragged the rings turn with the rotation.
         let turn = self.ring_drag_turn();
         Some(RingFrame {
@@ -845,6 +853,36 @@ impl Operandi {
             u: turn * self.handle_axis((axis + 1) % 3),
             v: turn * self.handle_axis((axis + 2) % 3),
         })
+    }
+    /// The axis ring `axis` of the live Rotate or Transform tool turns
+    /// about: an item's gimbal axis in Item mode under the default Action
+    /// Center (IRS-02, GitHub #610), else the handle frame's.
+    pub(crate) fn ring_axis(&self, axis: usize) -> DVec3 {
+        match self.editor.item_ring_axes() {
+            Some(gimbal) => gimbal.col(axis % 3),
+            None => self.handle_axis(axis),
+        }
+    }
+    /// The two directions spanning gimbal ring `axis` (IRS-02): square to
+    /// the ring's own axis, and turned about it by the tool's angle on
+    /// that axis so the ring's marker travels with the item (#156).
+    /// `None` when the rings aren't an item's gimbal.
+    fn gimbal_ring_plane(&self, axis: usize) -> Option<(DVec3, DVec3)> {
+        let gimbal = self.editor.item_ring_axes()?;
+        let l = self.editor.session.live.as_ref()?;
+        let normal = gimbal.col(axis).try_normalize()?;
+        let start = gimbal
+            .col((axis + 1) % 3)
+            .reject_from(normal)
+            .try_normalize()
+            .unwrap_or_else(|| normal.any_orthonormal_vector());
+        let angles = if l.tool == Tool::Transform {
+            l.params.rotation_delta
+        } else {
+            l.params.delta
+        };
+        let u = glam::DQuat::from_axis_angle(normal, angles[axis].to_radians()) * start;
+        Some((u, normal.cross(u)))
     }
     pub(crate) fn rotation_ring(&self, axis: usize, r: Rect) -> Vec<Pos2> {
         let Some(ring) = self.ring_frame(axis, r) else {

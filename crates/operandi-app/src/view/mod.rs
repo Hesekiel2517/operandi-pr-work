@@ -32,6 +32,8 @@ pub(crate) mod duplicate_view;
 #[cfg(test)]
 pub(crate) mod extend_handles_tests;
 #[cfg(test)]
+pub(crate) mod fit_empty_scene_tests;
+#[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]
 pub(crate) mod gizmo_grab_tests;
