@@ -178,8 +178,8 @@ use view::{
 #[allow(unused_imports)]
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, path_slice_view, path_tool_view, picking, selection_normals, slice_view,
-    snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
     view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
@@ -526,6 +526,8 @@ struct Operandi {
     nav_pointer: Option<eframe::egui::Pos2>,
     /// A turning view (view_nav.rs).
     view_motion: Option<view_nav::Motion>,
+    /// The pointer's recent places in an orbit drag (orbit_throw.rs).
+    orbit_places: orbit_throw::Samples,
     /// LCK-25 Show Locked Mesh Items: locked geometry in its own colour.
     show_locked: bool,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
@@ -1573,6 +1575,7 @@ impl Operandi {
             camera: Camera::default(),
             nav_pointer: None,
             view_motion: None,
+            orbit_places: Default::default(),
             show_locked: true,
             show_falloffs: true,
             falloff_draw_armed: false,
