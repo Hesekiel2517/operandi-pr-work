@@ -24,6 +24,8 @@ const RANGE_H: f32 = 9.;
 const MARKER_H: f32 = 16.;
 const BUTTONS_H: f32 = 26.;
 const ROW_H: f32 = 16.;
+/// How far either side of a marker a click or drag still grabs it (px).
+const MARKER_HIT_MARGIN: f32 = 6.;
 /// Heights the strip grows through (TL-02).
 const SHORT: f32 = RULER_H + RANGE_H + BUTTONS_H + 10.;
 const WITH_MARKERS: f32 = SHORT + MARKER_H + 6.;
@@ -599,8 +601,11 @@ impl Operandi {
             return;
         }
         let p = response.interact_pointer_pos();
+        // A drag grabs what was under the pointer when the button went
+        // down, not where it is once it has moved far enough to count as
+        // a drag (egui's threshold, several pixels).
         if response.drag_started()
-            && let Some(p) = p
+            && let Some(p) = press_origin(ui).or(p)
         {
             let f = scale.f(p.x);
             self.timeline.drag = Some(if (p.x - xa).abs() < 6. {
@@ -647,6 +652,34 @@ impl Operandi {
     // ------------------------------------------------------------ markers
 
     fn marker_row(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let (shown, hit) = self.draw_markers(ui, rect, scale);
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
+        let response = ui.interact(
+            band,
+            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
+            Sense::click_and_drag(),
+        );
+        if let Some((id, _)) = hit
+            && let Some(m) = shown.iter().find(|m| m.id == id)
+            && !m.label.is_empty()
+        {
+            response.clone().on_hover_text(m.label.clone());
+        }
+        let p = response.interact_pointer_pos();
+        self.marker_drags(ui, &response, scale, &shown, hit);
+        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+        self.marker_menu(&response, at, &shown, hit);
+    }
+
+    /// TL-50/51: the marker row's markers drawn; returns the markers shown
+    /// and the one under the pointer (with its hit box).
+    fn draw_markers(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        scale: Scale,
+    ) -> (Vec<animation::Marker>, Option<(u64, Rect)>) {
         let rate = self.editor.scene.time.rate;
         let painter = ui.painter_at(rect);
         // TL-51: where the next marker goes.
@@ -731,8 +764,7 @@ impl Operandi {
                     );
                 }
             }
-            let r =
-                Rect::from_min_max(pos2(xa - 6., rect.min.y), pos2(xb.max(xa) + 6., rect.max.y));
+            let r = hit_box(xa, xb, rect);
             if m.show_label && !m.label.is_empty() {
                 painter.text(
                     c + vec2(7., 0.),
@@ -746,18 +778,19 @@ impl Operandi {
                 hit = Some((m.id, r));
             }
         }
-        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
-        let response = ui.interact(
-            band,
-            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
-            Sense::click_and_drag(),
-        );
-        if let Some((id, _)) = hit
-            && let Some(m) = shown.iter().find(|m| m.id == id)
-            && !m.label.is_empty()
-        {
-            response.clone().on_hover_text(m.label.clone());
-        }
+        (shown, hit)
+    }
+
+    /// TL-50..53: clicks and drags on the marker row.
+    fn marker_drags(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        scale: Scale,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let p = response.interact_pointer_pos();
         let shift = ui.input(|i| i.modifiers.shift);
         if response.clicked() {
@@ -776,8 +809,17 @@ impl Operandi {
                 fmt(scale.f(p.x).round())
             ));
         }
+        // The marker grabbed is the one under the press point (see
+        // range_bar).
+        let origin = press_origin(ui).or(p);
+        let grabbed = origin.and_then(|o| {
+            shown
+                .iter()
+                .find(|m| marker_hit_box(m, rate, scale, response.rect).contains(o))
+                .map(|m| m.id)
+        });
         if response.drag_started()
-            && let (Some(p), Some((id, _))) = (p, hit)
+            && let (Some(p), Some(id)) = (origin, grabbed)
         {
             let f = scale.f(p.x);
             if response.dragged_by(PointerButton::Secondary) {
@@ -830,7 +872,17 @@ impl Operandi {
                 _ => {}
             }
         }
-        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+    }
+
+    /// TL-54: the marker row's right-click menu at frame `at`.
+    fn marker_menu(
+        &mut self,
+        response: &Response,
+        at: f64,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let target = hit
             .map(|(id, _)| id)
             .or_else(|| self.editor.anim.selected_markers.iter().next().copied())
@@ -1024,6 +1076,13 @@ impl Operandi {
     }
 
     fn track_rows(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let handles = self.draw_tracks(ui, rect, scale);
+        self.track_input(ui, rect, scale, &handles);
+    }
+
+    /// TL-40..43: the track rows drawn (labels, keys, the box and the
+    /// drag's readout); returns the key handles: (row, frame, keys).
+    fn draw_tracks(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) -> Vec<Handle> {
         let rate = self.editor.scene.time.rate;
         let rows = self.track_list();
         let painter = ui.painter_at(rect);
@@ -1170,6 +1229,13 @@ impl Operandi {
                 );
             }
         }
+        handles
+    }
+
+    /// TL-41..45: clicks and drags on the track rows.
+    fn track_input(&mut self, ui: &mut Ui, rect: Rect, scale: Scale, handles: &[Handle]) {
+        let rate = self.editor.scene.time.rate;
+        let selected = self.editor.live_selected_keys();
         let band = Rect::from_min_max(
             pos2(scale.x0 - 6., rect.min.y),
             pos2(scale.x1 + 6., rect.max.y),
@@ -1230,8 +1296,9 @@ impl Operandi {
             self.execute(line);
             self.execute("operandi.time.keyTime reset:true");
         }
+        // A drag starts at the press point (see range_bar).
         if response.drag_started()
-            && let Some(p) = pointer
+            && let Some(p) = press_origin(ui).or(pointer)
         {
             if response.dragged_by(PointerButton::Secondary) && shift {
                 self.timeline.drag = Some(Drag::Scale {
@@ -2063,4 +2130,51 @@ fn time_range_field(
             ));
         }
     }
+}
+
+#[cfg(test)]
+impl Operandi {
+    /// Tests: where frame `frame` sits across the strip, and the middle
+    /// of the marker row, the range bar and the first track row (the
+    /// tall strip's layout in `timeline_ui`).
+    pub(crate) fn timeline_test_points(&self, frame: f64) -> (f32, [f32; 3]) {
+        let full = self.timeline.rect;
+        let scale = self.timeline_scale(full.min.x + LABEL_W, full.max.x - 10.);
+        let top = full.min.y + 6.;
+        (
+            scale.x(frame),
+            [
+                top + MARKER_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H + 1. + ROW_H / 2.,
+            ],
+        )
+    }
+}
+
+/// Where the primary or any button went down this press, if it did.
+fn press_origin(ui: &Ui) -> Option<Pos2> {
+    ui.input(|i| i.pointer.press_origin())
+}
+
+/// TL-50: a marker's hit box in the marker row: its span plus a margin.
+fn hit_box(xa: f32, xb: f32, row: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(xa - MARKER_HIT_MARGIN, row.min.y),
+        pos2(xb.max(xa) + MARKER_HIT_MARGIN, row.max.y),
+    )
+}
+
+/// A marker's hit box at rest (no drag offset), for the press point.
+fn marker_hit_box(
+    m: &animation::Marker,
+    rate: operandi_core::time_tick::FrameRate,
+    scale: Scale,
+    row: Rect,
+) -> Rect {
+    let (xa, xb) = (
+        scale.x(animation::frames(rate, m.time)),
+        scale.x(animation::frames(rate, m.end())),
+    );
+    hit_box(xa, xb, row)
 }

@@ -817,19 +817,36 @@ impl Operandi {
             .insert(format!("item-{key}-arrows"), arrows);
         let start_id = Id::new(("item-scrub-start", &key));
         type Starts = (Vec<(u64, [f64; 3])>, crate::scrub::Scrub, u64);
+        let kind = match prefix {
+            "translation" => crate::scrub::Kind::Distance,
+            "rotation" => crate::scrub::Kind::Angle,
+            _ => crate::scrub::Kind::Scalar,
+        };
+        let starts = || -> Vec<(u64, [f64; 3])> {
+            selected
+                .iter()
+                .map(|i| (i.id, [0, 1, 2].map(|a| channel(&i.transform, prefix, a))))
+                .collect()
+        };
+        // UIC-53: a click on the right arrow steps the value up, on the
+        // left arrow down (10 cm, 5°, 0.1; ten times that with Shift), as
+        // one undo step. Each selected item steps from its own value, as
+        // a drag moves them.
+        if let Some(step) = crate::scrub::click_step(&drag, kind, ui.input(|i| i.modifiers)) {
+            self.fold_serial = self.fold_serial.wrapping_add(1);
+            let gesture = 0x17E6_0000_0000_0000 ^ self.fold_serial;
+            if let Err(error) =
+                self.set_transform_channel(prefix, axis, step, Some(&starts()), mode, gesture)
+            {
+                self.status = error;
+            }
+            return;
+        }
         if drag.drag_started() {
             self.fold_serial = self.fold_serial.wrapping_add(1);
             let gesture = 0x17E4_0000_0000_0000 ^ self.fold_serial;
-            let starts: Vec<(u64, [f64; 3])> = selected
-                .iter()
-                .map(|i| (i.id, [0, 1, 2].map(|a| channel(&i.transform, prefix, a))))
-                .collect();
+            let starts = starts();
             // UIC-54: detents follow the primary item's value.
-            let kind = match prefix {
-                "translation" => crate::scrub::Kind::Distance,
-                "rotation" => crate::scrub::Kind::Angle,
-                _ => crate::scrub::Kind::Scalar,
-            };
             let scrub = crate::scrub::Scrub::new(&key, kind, current, String::new());
             ui.data_mut(|d| d.insert_temp::<Starts>(start_id, (starts, scrub, gesture)));
         }

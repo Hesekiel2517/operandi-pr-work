@@ -1,6 +1,7 @@
 //! #540, OI-14..20: an OBJ file's normals (`vn`) always come in, as each
 //! mesh's "Surface Normal" vertex normal map, which shading uses in place
-//! of the normals worked out from the shape. There is no option for it.
+//! of the normals worked out from the shape, unless Import Normals is off
+//! (Jason 2026-12-06, an Operandi-only option for testing problems).
 //!
 //! Acceptance criteria:
 //! 1. `f v/vt/vn` and `f v//vn` corners get the file's normals, exactly as
@@ -12,6 +13,9 @@
 //!    normal map.
 //! 4. A Z-up scene turns the normals with the points.
 //! 5. A normal index past the file's normals is refused with its line.
+//! 6. Import Normals off: no normal map, shading from the shape, and the
+//!    same polygons, points and UVs as with it on; a bad normal index is
+//!    still refused (the file reads or fails the same either way).
 use glam::DVec3;
 use operandi_core::interchange::{self, IMPORTED_NORMAL_MAP, IoOptions};
 use operandi_core::shading::{SmoothingSettings, mesh_corner_normals};
@@ -151,4 +155,25 @@ fn repeated_corners_skipped_polygons_and_objects_keep_normals_in_step() {
     assert_eq!(xs(first, 0), [1., 2., 3.]);
     assert_eq!(xs(first, 1), [4., 3., 2.]);
     assert_eq!(xs(second, 0), [3., 1., 4.]);
+}
+
+#[test]
+fn import_normals_off_skips_them_and_shades_from_the_shape() {
+    let off = IoOptions {
+        obj_import_normals: false,
+        ..Default::default()
+    };
+    let on = import("on.obj", LEANING, IoOptions::default()).unwrap();
+    let mesh = import("off.obj", LEANING, off.clone()).unwrap();
+    assert!(mesh.attributes.corner_normals.is_empty());
+    assert!(mesh.attributes.normal_map_order.is_empty());
+    assert_eq!(mesh.vertices, on.vertices);
+    assert_eq!(mesh.faces, on.faces);
+    assert_eq!(mesh.uv_maps, on.uv_maps);
+    // The flat quad now shades flat (+Z), not with the leaning normals.
+    let shaded = mesh_corner_normals(&mesh, &SmoothingSettings::default());
+    assert!(close(shaded[0][0], DVec3::Z), "{:?}", shaded[0][0]);
+    let bad = "v 0 0 0\nv 1 0 0\nv 1 1 0\nvn 0 0 1\nf 1//1 2//1 3//2\n";
+    let error = import("bad-off.obj", bad, off).unwrap_err();
+    assert!(error.contains("OBJ line 5"), "{error}");
 }

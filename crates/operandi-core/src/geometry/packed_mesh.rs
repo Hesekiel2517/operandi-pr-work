@@ -27,6 +27,9 @@ use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+mod builder;
+pub use builder::PackedBuilder;
+
 /// Meshes with fewer polygons than this stay in their full form: packing
 /// them saves too little to be worth the work. The same limit the scene
 /// file packing uses (`mesh_pack::PACK_MIN`).

@@ -22,7 +22,8 @@ possible.
 - `shared.rs`: copy-on-write sharing of big payloads between undo steps,
   live-tool bases and instances.
 - `packed_mesh.rs`, `mesh_pack.rs`, `mesh_slot.rs`: compact storage of big
-  meshes, in memory and in scene files.
+  meshes, in memory and in scene files. `packed_mesh/builder.rs`
+  (`PackedBuilder`) builds a packed mesh directly, for importers.
 - `slice_cut.rs`: the shared cutting engine of the Slice tools.
 - `heat_geodesic.rs`, `fxhash.rs`, `topology.rs`: helpers.
 

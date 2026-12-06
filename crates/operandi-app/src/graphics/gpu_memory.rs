@@ -226,6 +226,11 @@ impl Fill {
         self.waiting_behind += 1;
         self.waiting_polygons += polygons;
     }
+    /// Whether some item this view showed as a box waits for a build
+    /// behind the frames (`behind`).
+    pub fn waits_behind(&self) -> bool {
+        self.waiting_behind > 0
+    }
     /// Whether some item waits for a later frame to build it (`admit`
     /// turned it away), not just for a build behind the frames to end.
     pub fn waits_its_turn(&self) -> bool {

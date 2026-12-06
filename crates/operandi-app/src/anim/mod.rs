@@ -20,3 +20,5 @@ pub(crate) mod playblast_output;
 #[cfg(test)]
 pub(crate) mod time_settings_tests;
 pub(crate) mod timeline;
+#[cfg(test)]
+pub(crate) mod timeline_drag_tests;

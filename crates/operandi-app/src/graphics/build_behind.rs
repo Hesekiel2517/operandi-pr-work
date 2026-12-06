@@ -11,15 +11,30 @@
 //! One job runs at a time: each build already uses every core, and two
 //! at once would hold two meshes' lists in memory together.
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+/// How long a job may go unasked for (`Behind::poll`) before it is let
+/// go (`Behind::keep_asked`). Its item is asked for in every frame that
+/// draws it, a few times a second at the least while it builds, so a job
+/// this long unasked belongs to an item the frames no longer build: it
+/// was built another way meanwhile, or draws as a box to save memory.
+/// Left in place it kept every other giant mesh waiting, as boxes, for
+/// good (a tester's 47-million-triangle scene, 2026-12-06).
+pub(crate) const UNASKED: Duration = Duration::from_secs(1);
 
 /// The job running behind the frames, if any, and whose it is.
 pub(crate) struct Behind<T> {
     job: Option<(u64, Receiver<T>)>,
+    /// When the job's item last asked for it (`poll`), or it started.
+    asked: Option<Instant>,
 }
 
 impl<T> Default for Behind<T> {
     fn default() -> Self {
-        Self { job: None }
+        Self {
+            job: None,
+            asked: None,
+        }
     }
 }
 
@@ -51,6 +66,7 @@ impl<T: Send + 'static> Behind<T> {
             .is_ok();
         if started {
             self.job = Some((id, result));
+            self.asked = Some(Instant::now());
         }
         started
     }
@@ -60,6 +76,7 @@ impl<T: Send + 'static> Behind<T> {
         let Some((_, result)) = self.job.as_ref().filter(|(of, _)| *of == id) else {
             return Poll::None;
         };
+        self.asked = Some(Instant::now());
         let poll = match result.try_recv() {
             Ok(done) => Poll::Done(done),
             Err(TryRecvError::Empty) => return Poll::Building,
@@ -78,6 +95,17 @@ impl<T: Send + 'static> Behind<T> {
     /// thread finishes and the result is dropped).
     pub fn keep(&mut self, wanted: impl Fn(u64) -> bool) {
         if self.job.as_ref().is_some_and(|(id, _)| !wanted(*id)) {
+            self.job = None;
+        }
+    }
+}
+
+impl<T> Behind<T> {
+    /// Lets the job go when its item hasn't asked for it for `unasked`
+    /// (`UNASKED`): its thread finishes and the result is dropped, and
+    /// the next item's job can start.
+    pub fn keep_asked(&mut self, unasked: Duration) {
+        if self.job.is_some() && self.asked.is_none_or(|at| at.elapsed() >= unasked) {
             self.job = None;
         }
     }
@@ -112,6 +140,25 @@ mod tests {
         assert!(behind.start(8, || 1));
         behind.keep(|id| id != 8);
         assert!(!behind.busy() && behind.start(9, || 2));
+    }
+
+    /// A job its item stops asking for is let go, so the next can start;
+    /// one still asked for stays.
+    #[test]
+    fn a_job_nobody_asks_for_is_let_go() {
+        let mut behind = Behind::default();
+        let (_hold, wait) = channel::<()>();
+        assert!(behind.start(7, move || {
+            wait.recv().ok();
+            1
+        }));
+        assert!(matches!(behind.poll(7), Poll::Building));
+        behind.keep_asked(Duration::from_secs(3600));
+        assert!(behind.busy(), "a job just asked for was let go");
+        // Another item's asking doesn't count.
+        assert!(matches!(behind.poll(8), Poll::None));
+        behind.keep_asked(Duration::ZERO);
+        assert!(!behind.busy() && behind.start(8, || 2));
     }
 
     /// A job whose thread panicked is lost, not waited for.
