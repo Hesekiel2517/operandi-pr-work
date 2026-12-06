@@ -262,3 +262,46 @@ fn a_big_packed_mesh_opens_to_the_same_mesh() {
     assert_eq!(packed.corners().len(), mesh.faces.len() * 4);
     assert_eq!(&packed.corners()[4..8], mesh.faces[1].vertices.as_slice());
 }
+
+/// Opt-in: how long opening a packed 2M-quad mesh takes, beside building
+/// the same polygon records one after another (what opening did before it
+/// used every core).
+/// `cargo test --release -p operandi-core --test mesh_slot -- --ignored --nocapture open_speed`
+#[test]
+#[ignore = "opt-in speed probe"]
+fn open_speed_probe() {
+    let packed = PackedMesh::from_mesh(&dressed(1415)).unwrap();
+    let best = |run: &dyn Fn() -> usize| {
+        (0..5)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                std::hint::black_box(run());
+                t.elapsed().as_secs_f64() * 1e3
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let one_core = best(&|| {
+        let faces: Vec<Face> = (0..packed.polygon_count())
+            .map(|f| Face {
+                vertices: packed.polygon(f).to_vec(),
+                uv: packed
+                    .has_face_uv(f)
+                    .then(|| (0..4).filter_map(|c| packed.face_uv(f, c)).collect()),
+                material: packed.material(f).to_owned(),
+                smooth: packed.smooth(f),
+                part: packed.part(f).map(str::to_owned),
+                material_label: packed.material_label(f).map(str::to_owned),
+            })
+            .collect();
+        let map = packed.uv_map("Texture").unwrap();
+        let uvs: Vec<Vec<Option<glam::DVec2>>> = (0..faces.len())
+            .map(|f| (0..4).map(|c| map.get(f, c)).collect())
+            .collect();
+        faces.len() + uvs.len() + packed.points().to_vec().len()
+    });
+    let every_core = best(&|| packed.to_mesh().faces.len());
+    println!(
+        "open 2M quads: {one_core:.0} ms one after another, {every_core:.0} ms with to_mesh ({} cores)",
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    );
+}
