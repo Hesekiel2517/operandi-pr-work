@@ -68,45 +68,49 @@ fn part_name(stamp: u64) -> String {
     format!("{}-{stamp}.{PART_EXTENSION}", run_token())
 }
 
+/// How many mesh files are written at once. Encoding and syncing 1,301
+/// files one after another took 36 s on a 47-million-triangle scene; a
+/// few at a time shares the work between cores, and no more than a few,
+/// because a packed mesh is opened into a temporary copy while it is
+/// written and the journal must not cost the memory it is there to save.
+const PART_WRITERS: usize = 4;
+
 /// Writes the journal of `scene` at `path`; `None`, with the previous
 /// journal untouched, when `go_on` (asked before every piece of every
 /// file) called it off.
-pub fn save(path: &Path, scene: &Scene, go_on: impl Fn() -> bool) -> Result<Option<Written>> {
+pub fn save(
+    path: &Path,
+    scene: &Scene,
+    go_on: impl Fn() -> bool + Sync,
+) -> Result<Option<Written>> {
     persistence::guard_destination(path, scene)?;
     persistence::check_for_save(scene)?;
     let folder = parts_folder(path);
     let mut skeleton = scene.clone();
     let mut parts = Vec::new();
     let mut names = BTreeSet::new();
-    let mut done = Written::default();
-    for item in &mut skeleton.items {
+    let mut missing = Vec::new();
+    for (at, item) in skeleton.items.iter_mut().enumerate() {
         if item.mesh.polygon_count() < PART_POLYGONS {
             continue;
         }
         let name = part_name(item.mesh.stamp());
         // Two items sharing a mesh share its file.
-        if names.insert(name.clone()) {
-            let file = folder.join(&name);
-            if file.exists() {
-                done.kept += 1;
-            } else {
-                std::fs::create_dir_all(&folder)
-                    .map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
-                let mesh = &item.mesh;
-                let whole = persistence::stream_atomic(&file, &go_on, |out| {
-                    serde_json::to_writer(out, mesh).map_err(|e| e.to_string())
-                })?;
-                if !whole {
-                    return Ok(None);
-                }
-                done.written += 1;
-            }
+        if names.insert(name.clone()) && !folder.join(&name).exists() {
+            missing.push((folder.join(&name), at));
         }
         parts.push(JournalPart {
             item: item.id,
             file: name,
         });
         item.mesh = MeshSlot::default();
+    }
+    let done = Written {
+        written: missing.len(),
+        kept: names.len() - missing.len(),
+    };
+    if !write_parts(&folder, &missing, scene, &go_on)? {
+        return Ok(None);
     }
     let whole = persistence::stream_atomic(path, &go_on, |out| {
         persistence::write_journal_document(&skeleton, &parts, out)
@@ -116,6 +120,35 @@ pub fn save(path: &Path, scene: &Scene, go_on: impl Fn() -> bool) -> Result<Opti
     }
     remove_unnamed(&folder, &names);
     Ok(Some(done))
+}
+
+/// Writes each `missing` mesh file (its path and its item's place in
+/// `scene.items`), [`PART_WRITERS`] at a time; false when `go_on` called
+/// one of them off.
+fn write_parts(
+    folder: &Path,
+    missing: &[(PathBuf, usize)],
+    scene: &Scene,
+    go_on: &(impl Fn() -> bool + Sync),
+) -> Result<bool> {
+    use rayon::prelude::*;
+    if missing.is_empty() {
+        return Ok(true);
+    }
+    std::fs::create_dir_all(folder)
+        .map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
+    let write = |(file, at): &(PathBuf, usize)| {
+        let mesh = &scene.items[*at].mesh;
+        persistence::stream_atomic(file, go_on, |out| {
+            serde_json::to_writer(out, mesh).map_err(|e| e.to_string())
+        })
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(PART_WRITERS)
+        .build()
+        .map_err(|e| format!("Cannot start the journal's writers: {e}"))?;
+    let whole: Result<Vec<bool>> = pool.install(|| missing.par_iter().map(write).collect());
+    Ok(whole?.into_iter().all(|whole| whole))
 }
 
 /// Removes the mesh files in `folder` that the journal just written
@@ -308,8 +341,8 @@ mod tests {
         save(&path, &scene, || true).unwrap();
         let earlier = scene.clone();
         scene.items[0].mesh = grid(41).into();
-        let asked = std::cell::Cell::new(0);
-        let twice = || asked.replace(asked.get() + 1) < 2;
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let twice = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2;
         assert_eq!(save(&path, &scene, twice).unwrap(), None);
         assert_eq!(load(&path).unwrap(), earlier);
     }
