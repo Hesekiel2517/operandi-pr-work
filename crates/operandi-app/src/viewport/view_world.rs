@@ -408,6 +408,10 @@ impl WorldFrame<'_> {
     ) {
         let display_scene = self.display_scene;
         let selection = &display_scene.selection;
+        // After a material edit: the items it didn't touch keep their
+        // geometry, the others count as changed below.
+        self.resident_cache
+            .carry_looks_of(display_scene.items.iter());
         let small = |i: &operandi_core::Item| {
             self.resident.contains(&i.id)
                 && !self.boxed.contains(&i.id)
@@ -421,7 +425,9 @@ impl WorldFrame<'_> {
         };
         // Nothing to build ahead in most frames: found before the
         // selected items are gathered.
-        let changed = |i: &operandi_core::Item| self.resident_cache.mesh_changed(i);
+        let changed = |i: &operandi_core::Item| {
+            self.resident_cache.mesh_changed(i) || self.resident_cache.looks_changed(i)
+        };
         if !unbuilt && !display_scene.items.iter().any(changed) {
             self.resident_cache.prebuild(&[], &display_scene.smoothing);
             return;
@@ -590,10 +596,13 @@ impl WorldFrame<'_> {
         }
         // Items left waiting: another frame builds more. One being built
         // behind the frames: a frame looks for it again shortly (frames
-        // one after another would take a core from the build).
+        // one after another would take a core from the build). So does
+        // one that waited for another mesh's build: the frame that takes
+        // that build is the last to see a build running, and an item it
+        // walked before then stayed a box until the pointer next moved.
         if self.gpu_memory.fill.waits_its_turn() {
             ctx.request_repaint();
-        } else if self.resident_cache.building_behind() {
+        } else if self.resident_cache.building_behind() || self.gpu_memory.fill.waits_behind() {
             ctx.request_repaint_after(BEHIND_LOOK);
         }
         self.gpu_memory.fill.end(view_started.elapsed());

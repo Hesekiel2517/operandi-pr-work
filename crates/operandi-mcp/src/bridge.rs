@@ -452,6 +452,150 @@ impl Bridge {
         .collect()
     }
 
+    /// `scene_new`: a fresh scene, with an empty mesh unless `empty_mesh: false`.
+    fn scene_new(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        *self = if opt_bool(args, "empty_mesh")?.unwrap_or(true) {
+            Self::new()
+        } else {
+            Self::default()
+        };
+        Ok(self.summary())
+    }
+
+    /// `scene_load`: opens a scene file as the new document.
+    fn scene_load(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let path = req_str(args, "path")?;
+        // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is.
+        let scene = persistence::load_for_bridge(std::path::Path::new(path))?;
+        self.editor = Editor {
+            scene: scene.clone(),
+            ..Default::default()
+        };
+        self.document = Document {
+            path: Some(path.into()),
+            saved: scene,
+        };
+        Ok(self.summary())
+    }
+
+    /// `scene_save`: writes the scene; a copy leaves the document path alone.
+    fn scene_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let (path, copy) = scene_save_args(args)?;
+        self.editor.save_committed(std::path::Path::new(path))?;
+        if !copy {
+            self.document = Document {
+                path: Some(path.into()),
+                saved: self.editor.scene.clone(),
+            };
+        }
+        Ok(json!({"saved": path}))
+    }
+
+    /// `preset_save`: saves items, an assembly, an environment, render
+    /// settings or a material as a preset.
+    fn preset_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        use operandi_core::preset::{PresetKind, PresetSource};
+        let path = req_str(args, "path")?;
+        let kind = PresetKind::from_script_name(req_str(args, "kind")?)
+            .ok_or("kind must be item, assembly, environment, renderSettings or material")?;
+        let lights = opt_bool(args, "lights")?.unwrap_or(true);
+        let meshes = opt_bool(args, "meshes")?.unwrap_or(false);
+        let cameras = opt_bool(args, "cameras")?.unwrap_or(false);
+        let node = opt_u64(args, "node")?;
+        let source = match kind {
+            PresetKind::Item => PresetSource::Items,
+            PresetKind::Assembly => PresetSource::Assembly,
+            // Lights on unless lights:false; meshes only when asked.
+            PresetKind::Environment => PresetSource::Environment {
+                lights,
+                meshes,
+                cameras,
+            },
+            PresetKind::RenderSettings => PresetSource::RenderSettings,
+            PresetKind::Material => {
+                PresetSource::Material(node.ok_or("node is required for a material preset")?)
+            }
+        };
+        let notes = self
+            .editor
+            .save_preset(std::path::Path::new(path), source)?;
+        Ok(json!({"saved": path, "kind": kind.script_name(), "notes": notes}))
+    }
+
+    /// `preset_load`: loads a preset into the scene as one undo step.
+    fn preset_load(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let path = req_str(args, "path")?;
+        let preset = persistence::load_preset(std::path::Path::new(path))?;
+        let group = opt_u64(args, "group")?;
+        self.staged(|e| {
+            e.dispatch(Command::LoadPreset {
+                preset: Box::new(preset),
+                group,
+            })
+        })
+    }
+
+    /// `python_run`: runs Python against a staged copy and returns what it printed.
+    fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let code = req_str(args, "code")?.to_owned();
+        let mut printed = String::new();
+        let mut out = self.staged(|e| {
+            let outcome = operandi_python::run_blocking(
+                &mut operandi_python::EditorHost(e),
+                operandi_python::Source::file_text(code, "<bridge>"),
+            );
+            printed = outcome.output;
+            match outcome.error {
+                None => Ok(()),
+                Some(tb) => Err(format!("{printed}{tb}")),
+            }
+        })?;
+        out["output"] = json!(printed);
+        Ok(out)
+    }
+
+    /// `scene_import`: imports a file and reports what came in.
+    fn scene_import(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut report = Value::Null;
+        let mut out = self.staged(|e| {
+            report = crate::import::scene_import(e, args)?;
+            Ok(())
+        })?;
+        out["imported"] = report["imported"].take();
+        out["notes"] = report["notes"].take();
+        Ok(out)
+    }
+
+    /// `shader_layer_add`: adds a shader tree layer and returns its id.
+    fn shader_layer_add(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut id = 0;
+        let mut out = self.staged(|e| {
+            id = crate::shading::layer_add(e, args)?;
+            Ok(())
+        })?;
+        out["layer"] = json!(id);
+        Ok(out)
+    }
+
+    /// `undo` / `redo`: steps history `count` times, refusing past the end.
+    fn undo_redo(&mut self, name: &str, args: &Map<String, Value>) -> Result<Value> {
+        let count = opt_u64(args, "count")?.unwrap_or(1);
+        let available = if name == "undo" {
+            self.editor.history.undo.len()
+        } else {
+            self.editor.history.redo.len()
+        };
+        if count as usize > available {
+            return Err(format!("Only {available} step(s) to {name}"));
+        }
+        let cmd = if name == "undo" {
+            Command::Undo
+        } else {
+            Command::Redo
+        };
+        self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
+    }
+
     /// MCP `tools/call`. Returns structured JSON, or an error message that
     /// the protocol layer reports with `isError: true`.
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
@@ -463,96 +607,12 @@ impl Bridge {
         match name {
             "scene_info" => Ok(self.scene_info()),
             "mesh_get" => self.mesh_get(args),
-            "scene_new" => {
-                *self = if opt_bool(args, "empty_mesh")?.unwrap_or(true) {
-                    Self::new()
-                } else {
-                    Self::default()
-                };
-                Ok(self.summary())
-            }
-            "scene_load" => {
-                let path = req_str(args, "path")?;
-                // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is.
-                let scene = persistence::load_for_bridge(std::path::Path::new(path))?;
-                self.editor = Editor {
-                    scene: scene.clone(),
-                    ..Default::default()
-                };
-                self.document = Document {
-                    path: Some(path.into()),
-                    saved: scene,
-                };
-                Ok(self.summary())
-            }
-            "scene_save" => {
-                let (path, copy) = scene_save_args(args)?;
-                self.editor.save_committed(std::path::Path::new(path))?;
-                if !copy {
-                    self.document = Document {
-                        path: Some(path.into()),
-                        saved: self.editor.scene.clone(),
-                    };
-                }
-                Ok(json!({"saved": path}))
-            }
-            "preset_save" => {
-                use operandi_core::preset::{PresetKind, PresetSource};
-                let path = req_str(args, "path")?;
-                let kind = PresetKind::from_script_name(req_str(args, "kind")?).ok_or(
-                    "kind must be item, assembly, environment, renderSettings or material",
-                )?;
-                let lights = opt_bool(args, "lights")?.unwrap_or(true);
-                let meshes = opt_bool(args, "meshes")?.unwrap_or(false);
-                let cameras = opt_bool(args, "cameras")?.unwrap_or(false);
-                let node = opt_u64(args, "node")?;
-                let source = match kind {
-                    PresetKind::Item => PresetSource::Items,
-                    PresetKind::Assembly => PresetSource::Assembly,
-                    // Lights on unless lights:false; meshes only when asked.
-                    PresetKind::Environment => PresetSource::Environment {
-                        lights,
-                        meshes,
-                        cameras,
-                    },
-                    PresetKind::RenderSettings => PresetSource::RenderSettings,
-                    PresetKind::Material => PresetSource::Material(
-                        node.ok_or("node is required for a material preset")?,
-                    ),
-                };
-                let notes = self
-                    .editor
-                    .save_preset(std::path::Path::new(path), source)?;
-                Ok(json!({"saved": path, "kind": kind.script_name(), "notes": notes}))
-            }
-            "preset_load" => {
-                let path = req_str(args, "path")?;
-                let preset = persistence::load_preset(std::path::Path::new(path))?;
-                let group = opt_u64(args, "group")?;
-                self.staged(|e| {
-                    e.dispatch(Command::LoadPreset {
-                        preset: Box::new(preset),
-                        group,
-                    })
-                })
-            }
-            "python_run" => {
-                let code = req_str(args, "code")?.to_owned();
-                let mut printed = String::new();
-                let mut out = self.staged(|e| {
-                    let outcome = operandi_python::run_blocking(
-                        &mut operandi_python::EditorHost(e),
-                        operandi_python::Source::file_text(code, "<bridge>"),
-                    );
-                    printed = outcome.output;
-                    match outcome.error {
-                        None => Ok(()),
-                        Some(tb) => Err(format!("{printed}{tb}")),
-                    }
-                })?;
-                out["output"] = json!(printed);
-                Ok(out)
-            }
+            "scene_new" => self.scene_new(args),
+            "scene_load" => self.scene_load(args),
+            "scene_save" => self.scene_save(args),
+            "preset_save" => self.preset_save(args),
+            "preset_load" => self.preset_load(args),
+            "python_run" => self.python_run(args),
             "select" => self.staged(|e| select(e, args)),
             "selection_op" => self.staged(|e| selection_op(e, args)),
             "tool_run" => self.staged(|e| tool_run(e, args)),
@@ -577,16 +637,7 @@ impl Bridge {
                 operandi_core::command_exec::run(e, given, given_args)
             }),
             "primitive_add" => self.staged(|e| crate::primitives::primitive_add(e, args)),
-            "scene_import" => {
-                let mut report = Value::Null;
-                let mut out = self.staged(|e| {
-                    report = crate::import::scene_import(e, args)?;
-                    Ok(())
-                })?;
-                out["imported"] = report["imported"].take();
-                out["notes"] = report["notes"].take();
-                Ok(out)
-            }
+            "scene_import" => self.scene_import(args),
             "command_help" => {
                 crate::commands::check_keys(name, args, &["command"])?;
                 crate::commands::help(&self.editor, args.get("command").and_then(Value::as_str))
@@ -604,35 +655,11 @@ impl Bridge {
             "material_get" => crate::shading::material_get(&self.editor, args),
             "material_set" => self.staged(|e| crate::shading::material_set(e, args)),
             "shader_layer_set" => self.staged(|e| crate::shading::layer_set(e, args)),
-            "shader_layer_add" => {
-                let mut id = 0;
-                let mut out = self.staged(|e| {
-                    id = crate::shading::layer_add(e, args)?;
-                    Ok(())
-                })?;
-                out["layer"] = json!(id);
-                Ok(out)
-            }
+            "shader_layer_add" => self.shader_layer_add(args),
             "subdivision_set" => self.staged(|e| crate::shading::subdivision_set(e, args)),
             py if py.starts_with("pymeshop_") => crate::pymeshop::call(self, py, args),
             app if APP_TOOLS.contains(&app) => Err(format!("{app} {APP_ONLY}")),
-            "undo" | "redo" => {
-                let count = opt_u64(args, "count")?.unwrap_or(1);
-                let available = if name == "undo" {
-                    self.editor.history.undo.len()
-                } else {
-                    self.editor.history.redo.len()
-                };
-                if count as usize > available {
-                    return Err(format!("Only {available} step(s) to {name}"));
-                }
-                let cmd = if name == "undo" {
-                    Command::Undo
-                } else {
-                    Command::Redo
-                };
-                self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
-            }
+            "undo" | "redo" => self.undo_redo(name, args),
             _ => Err(format!("Unknown tool {name}")),
         }
     }

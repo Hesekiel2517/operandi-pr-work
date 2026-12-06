@@ -1371,6 +1371,73 @@ fn frames_until_built(resident: &mut Resident, item: &Item) -> crate::gpu_scene:
     panic!("the build behind the frames never arrived");
 }
 
+/// A material edit that changes what a big part shows builds the part
+/// again behind the frames, whatever its size past the small ones built
+/// ahead, and shows it in its old colours meanwhile; an edit that leaves
+/// its surfaces alone builds nothing (gpu_scene.rs `carry_looks`,
+/// `builds_behind`). A many-part model froze for seconds on every colour
+/// change (2026-12-06).
+#[test]
+fn a_material_edit_builds_a_big_part_behind_the_frames() {
+    use operandi_core::shader_tree::NodeKind;
+    let (mut scene, ..) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let recolour = |scene: &mut operandi_core::Scene, tag: &str, colour: [f64; 3]| {
+        let grey = operandi_core::Material::default();
+        let id = scene.shader_tree.ensure_material(tag, &grey).unwrap();
+        let mut node = scene.shader_tree.get(id).unwrap().clone();
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = colour;
+            m.diffuse_amount = 1.;
+        }
+        scene.shader_tree.replace(node).unwrap();
+    };
+    let mut mesh = (*scene.items[0].mesh).clone();
+    for face in mesh.faces.iter_mut() {
+        face.material = "Red".into();
+    }
+    scene.items[0].mesh = mesh.into();
+    let source = scene.items[0].clone();
+    recolour(&mut scene, "Red", [1., 0., 0.]);
+    recolour(&mut scene, "Other", [0., 0., 1.]);
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    resident.set_materials(MaterialLooks::of(&scene));
+    let (built, generation, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 1);
+    let red = built.fill[0].color;
+
+    // A material the part doesn't show: kept as it is.
+    recolour(&mut scene, "Other", [0., 1., 1.]);
+    resident.set_materials(MaterialLooks::of(&scene));
+    let (kept, same, ..) = frames_until_built(&mut resident, &source);
+    assert!(Arc::ptr_eq(&kept, &built) && same == generation);
+    assert!(!resident.building_behind());
+    assert_eq!(resident.builds(), 1);
+
+    // Its own material: the frame shows what it had, then the new build.
+    recolour(&mut scene, "Red", [0., 1., 0.]);
+    resident.set_materials(MaterialLooks::of(&scene));
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let (old, same, ..) = resident
+        .item_patched(
+            &source,
+            DMat4::IDENTITY,
+            None,
+            None,
+            None,
+            &s,
+            false,
+            &|_| false,
+        )
+        .expect("what it had, meanwhile");
+    assert!(Arc::ptr_eq(&old, &built) && same == generation);
+    assert!(resident.building_behind());
+    let (rebuilt, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 2);
+    assert_ne!(rebuilt.fill[0].color, red);
+}
+
 /// A giant mesh is built behind the frames (build_behind.rs; any big
 /// mesh here): the frame that first meets it has nothing to draw and
 /// goes on, a later one takes the build, which is the one a frame would
@@ -1430,6 +1497,43 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     crate::gpu_scene::set_behind_from(None);
     assert_eq!(resident.builds(), 2);
     assert!(rebuilt.fill == in_frame(&fewer).fill);
+}
+
+/// A build behind the frames whose mesh stops asking for it (it draws as
+/// a box to save memory, or was built another way meanwhile) doesn't keep
+/// the other giant meshes waiting for good: it is let go, and theirs run.
+#[test]
+fn a_build_nobody_takes_does_not_hold_up_the_other_meshes() {
+    let (_, first, _) = source_and_instance();
+    let mut second = showing(&first, &nudged(&first.mesh));
+    second.id = first.id + 7;
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, drawn: &Item| {
+        resident.begin_items(
+            [&first, &second]
+                .into_iter()
+                .map(|i| (i.id, i.mesh.shared().addr(), i.id)),
+            [first.id].into_iter(),
+            true,
+        );
+        resident.item_patched(drawn, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    assert!(frame(&mut resident, &first).is_none() && resident.building_behind());
+    // From here on only the second mesh is drawn.
+    let started = std::time::Instant::now();
+    let mut built = None;
+    while built.is_none() && started.elapsed() < std::time::Duration::from_secs(30) {
+        built = frame(&mut resident, &second);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    crate::gpu_scene::set_behind_from(None);
+    assert!(built.is_some(), "the second mesh waited for good");
+    assert!(resident.holds(second.id) && !resident.holds(first.id));
 }
 
 /// An edit made while a giant mesh is still being built behind the

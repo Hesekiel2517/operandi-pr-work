@@ -196,7 +196,12 @@ it.
 If a graphics card fails partway (a driver too old, not enough memory),
 Cycles finishes on the CPU and stays there until you restart Operandi.
 The Render window's **Device** statistics show what rendered each
-picture.
+picture. When you chose **Automatic** or **Graphics Card** but the
+picture rendered on the CPU anyway, the device name is followed by the
+reason, for example "(no graphics card Cycles can render on)". That
+means this copy of Operandi has no support for your card, or the card
+failed: check that your graphics driver is up to date, and report it
+if it keeps happening.
 
 ## Renderer Libraries
 
