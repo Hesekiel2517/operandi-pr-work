@@ -3256,7 +3256,8 @@ impl Resident {
     /// filled in over most of a minute (2026-12-04).
     ///
     /// An item is built ahead when it was never built, or when what is
-    /// held for it was built from another mesh (`mesh_changed`): the Mesh
+    /// held for it was built from another mesh and can't be patched
+    /// (`mesh_changed`): the Mesh
     /// Instances of a mesh an edit just changed, which the drawing thread
     /// otherwise builds again one at a time in the same frame (5,000
     /// instances took 4 to 10 seconds when a one-point drag was dropped;
@@ -3322,12 +3323,18 @@ impl Resident {
     }
 
     /// Whether geometry is held for `item` that was built from another
-    /// mesh than it shows now: its mesh was edited since, or (a Mesh
-    /// Instance) its source's was. Constant time (a pointer compare).
+    /// mesh than it shows now (its mesh was edited since, or, a Mesh
+    /// Instance, its source's was) and that an edit can't be patched into
+    /// (`edit_polygons`: the lists were given back, or are in the light
+    /// form), so drawing it builds it again. One whose lists are kept is
+    /// patched instead, and building it ahead would only be thrown away.
+    /// Constant time.
     pub fn mesh_changed(&self, item: &Item) -> bool {
-        self.items
-            .get(&item.id)
-            .is_some_and(|e| e.key.mesh != KeyMesh::of(item))
+        self.items.get(&item.id).is_some_and(|e| {
+            let g = &e.geometry;
+            e.key.mesh != KeyMesh::of(item)
+                && (g.released || !g.indices.is_empty() || !g.strokes.is_empty())
+        })
     }
 
     /// Items the walk took from those built ahead, so far (tests).

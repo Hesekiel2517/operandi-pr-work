@@ -1395,6 +1395,18 @@ fn instances_of_an_edited_mesh_are_built_ahead() {
     }
     assert_eq!(ahead.taken_ahead(), 2, "both taken, neither built in turn");
     assert_eq!(ahead.prebuilt_waiting(), 0);
+    // Built for the next edit to patch: that edit builds nothing ahead
+    // (an undo once built every instance ahead only to patch it anyway,
+    // 2.8 GB more at its peak on 5,000 instances).
+    let mut mesh: Mesh = (**a.mesh.shared()).clone();
+    mesh.vertices[5].z -= 0.25;
+    let back: operandi_core::MeshSlot = mesh.into();
+    let (mut c, mut d) = (a.clone(), b.clone());
+    c.mesh = back.clone();
+    d.mesh = back;
+    assert!(!ahead.mesh_changed(&c) && !ahead.mesh_changed(&d));
+    ahead.prebuild(&[(&c, at), (&d, at)], &s);
+    assert_eq!(ahead.prebuilt_waiting(), 0);
 }
 
 /// Items built ahead take the light wire, as the ones built in turn do
