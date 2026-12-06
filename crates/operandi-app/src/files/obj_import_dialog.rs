@@ -32,7 +32,7 @@ pub(crate) const TITLE: &str = "Import OBJ";
 /// The command the dialog's OK runs (a placeholder name, like
 /// `operandi.usd.import`).
 pub(crate) const COMMAND: &str = "operandi.obj.import";
-const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [static:true|false] [into:new|current] imports an OBJ file with those options and never asks; units, groups and static left out follow Preferences > File I/O > Wavefront OBJ. static:true makes Static Mesh items (groups then don't split). into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
+const HELP: &str = "Help: operandi.obj.import [filename:<file.obj>] [units:m|cm|mm|in] [groups:true|false] [static:true|false] [ignoreAmbient:true|false] [into:new|current] imports an OBJ file with those options and never asks; units, groups, static and ignoreAmbient left out follow Preferences > File I/O > Wavefront OBJ. static:true makes Static Mesh items (groups then don't split). ignoreAmbient:true skips the .mtl's ambient (Ka) colors. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename it opens the file panel.";
 /// `units:` values, in `FileUnit::ALL` order (the dialog's choice order).
 const UNIT_ARGS: [&str; 4] = ["m", "cm", "mm", "in"];
 const INTO_ARGS: [&str; 2] = ["new", "current"];
@@ -45,16 +45,14 @@ pub(crate) fn is_obj(path: &Path) -> bool {
 
 /// OI-02: the rows, in order.
 pub(crate) fn rows() -> Vec<form::Row> {
-    use form::{Row, When};
+    use form::Row;
     let units: Vec<&str> = FileUnit::ALL.iter().map(|u| u.label()).collect();
     vec![
-        // OI-07: greyed until Operandi reads .mtl files.
-        Row::check("ignoreAmbient", "Ignore Ambient Color", false)
-            .when(When::Never)
-            .tip(
-                "Not available yet: needs .mtl material reading. On, a material's \
-                 ambient (Ka) color is skipped instead of becoming its luminous color",
-            ),
+        // OI-07, OI-09, MTL-16.
+        Row::check("ignoreAmbient", "Ignore Ambient Color", false).tip(
+            "On: a .mtl material's ambient (Ka) color is skipped. Off: it becomes \
+             the material's Luminous Color at intensity 1, so the material glows",
+        ),
         // OI-06, HS-15.
         Row::check("staticMesh", "Import as Static Mesh", false).tip(
             "The file comes in as Static Mesh items: triangles that can be placed \
@@ -73,15 +71,23 @@ pub(crate) fn rows() -> Vec<form::Row> {
     ]
 }
 
-/// The command line for importing `path` `to` a scene with `units`,
-/// `groups` and `static_mesh` (`None`: the preference's, OI-12).
-fn line(
-    path: &Path,
-    to: Destination,
+/// The options a command line gives (`None`: the preference's, OI-12).
+#[derive(Clone, Copy, Default)]
+struct LineOptions {
     units: Option<FileUnit>,
     groups: Option<bool>,
     static_mesh: Option<bool>,
-) -> String {
+    ignore_ambient: Option<bool>,
+}
+
+/// The command line for importing `path` `to` a scene with `options`.
+fn line(path: &Path, to: Destination, options: LineOptions) -> String {
+    let LineOptions {
+        units,
+        groups,
+        static_mesh,
+        ignore_ambient,
+    } = options;
     let mut line = format!(
         "{COMMAND} filename:{}",
         operandi_core::command_record::quote(&path.to_string_lossy())
@@ -95,6 +101,9 @@ fn line(
     }
     if let Some(static_mesh) = static_mesh {
         line.push_str(&format!(" static:{static_mesh}"));
+    }
+    if let Some(ignore) = ignore_ambient {
+        line.push_str(&format!(" ignoreAmbient:{ignore}"));
     }
     if matches!(to, Destination::Current { .. }) {
         line.push_str(" into:current");
@@ -112,9 +121,12 @@ pub(crate) fn command_line(path: &Path, to: Destination, values: &form::Values) 
     line(
         path,
         to,
-        Some(unit),
-        Some(values.bool("groups")),
-        Some(values.bool("staticMesh")),
+        LineOptions {
+            units: Some(unit),
+            groups: Some(values.bool("groups")),
+            static_mesh: Some(values.bool("staticMesh")),
+            ignore_ambient: Some(values.bool("ignoreAmbient")),
+        },
     )
 }
 
@@ -137,7 +149,7 @@ impl Operandi {
     /// have already passed unsaved-work protection (Open/Import).
     pub(crate) fn ask_obj_import(&mut self, path: PathBuf, to: Destination) {
         if self.file_io_preferences.obj_suppress_dialog {
-            self.execute(&line(&path, to, None, None, None));
+            self.execute(&line(&path, to, LineOptions::default()));
             return;
         }
         if self.has_modal() {
@@ -155,7 +167,7 @@ impl Operandi {
     /// with the preferences, anything else as File > Open does.
     pub(crate) fn open_without_asking(&mut self, path: PathBuf) {
         if is_obj(&path) {
-            self.execute(&line(&path, Destination::NewScene, None, None, None));
+            self.execute(&line(&path, Destination::NewScene, LineOptions::default()));
         } else {
             self.open(path);
         }
@@ -205,7 +217,14 @@ impl Operandi {
         let bound = operandi_core::command_args::bind(
             COMMAND,
             args,
-            &["filename", "units", "groups", "into", "static"],
+            &[
+                "filename",
+                "units",
+                "groups",
+                "into",
+                "static",
+                "ignoreAmbient",
+            ],
         )?;
         let current = pick(bound[3], &INTO_ARGS)? == Some(1);
         let Some(path) = bound[0].map(PathBuf::from) else {
@@ -227,6 +246,10 @@ impl Operandi {
             Some(v) => operandi_core::command_args::boolean("static", v)?,
             None => prefs.obj_static_mesh,
         };
+        let ignore_ambient = match bound[5] {
+            Some(v) => operandi_core::command_args::boolean("ignoreAmbient", v)?,
+            None => prefs.obj_ignore_ambient,
+        };
         if !is_obj(&path) {
             return Err(format!("{COMMAND} reads .obj files"));
         }
@@ -245,6 +268,7 @@ impl Operandi {
             obj_import_units: units,
             obj_groups_as_meshes: groups,
             obj_static_mesh: static_mesh,
+            obj_ignore_ambient: ignore_ambient,
             ..prefs
         };
         self.import_obj(path, to, io);
@@ -323,10 +347,10 @@ mod tests {
             .collect()
     }
 
-    /// OI-02, OI-06, OI-07: four rows in order, the one that isn't built
-    /// greyed with its reason, every row with a tooltip.
+    /// OI-02, OI-06, OI-07: four rows in order, all working now that .mtl
+    /// files are read (MTL-16), every row with a tooltip.
     #[test]
-    fn oi_02_rows_in_order_with_unbuilt_ones_greyed() {
+    fn oi_02_rows_in_order_with_tooltips() {
         let rows = rows();
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
@@ -338,8 +362,8 @@ mod tests {
                 "Import Units",
             ]
         );
-        assert_eq!(rows[0].when, form::When::Never);
-        assert!(rows[0].tooltip.contains("needs .mtl material reading"));
+        assert_eq!(rows[0].when, form::When::Always);
+        assert!(rows[0].tooltip.contains("ambient (Ka) color"));
         assert_eq!(rows[1].when, form::When::Always);
         assert!(rows[1].tooltip.contains("Static Mesh items"));
         assert!(rows.iter().all(|r| !r.tooltip.is_empty()));

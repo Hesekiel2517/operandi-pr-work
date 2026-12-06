@@ -34,6 +34,9 @@ pub struct FileIoPreferences {
     /// HS-15: OBJ imports that don't ask (scripts, the dialog suppressed)
     /// make Static Mesh items. Off; files saved before it had no entry.
     pub obj_static_mesh: bool,
+    /// OI-09, MTL-16: OBJ imports that don't ask skip a .mtl's ambient
+    /// (Ka) colors. Off; files saved before it had no entry.
+    pub obj_ignore_ambient: bool,
     /// OI-11: interactive OBJ imports skip the Import OBJ dialog and use
     /// these preferences. Off; files saved before it had no entry.
     pub obj_suppress_dialog: bool,
@@ -69,6 +72,7 @@ impl Default for FileIoPreferences {
             obj_import_units: o.obj_import_units,
             obj_groups_as_meshes: o.obj_groups_as_meshes,
             obj_static_mesh: o.obj_static_mesh,
+            obj_ignore_ambient: o.obj_ignore_ambient,
             obj_suppress_dialog: false,
             obj_export_units: o.obj_export_units,
             obj_save_groups: o.obj_save_groups,
@@ -95,6 +99,7 @@ impl FileIoPreferences {
             obj_import_units: self.obj_import_units,
             obj_groups_as_meshes: self.obj_groups_as_meshes,
             obj_static_mesh: self.obj_static_mesh,
+            obj_ignore_ambient: self.obj_ignore_ambient,
             obj_export_units: self.obj_export_units,
             obj_save_groups: self.obj_save_groups,
             obj_save_mtl: self.obj_save_mtl,
@@ -188,6 +193,14 @@ fn obj_section(
 ) {
     use crate::form::rows;
     rows::section(ui, "Wavefront OBJ", false, |ui| {
+        rows::check_d(
+            ui,
+            "Ignore Ambient Color",
+            &mut f.obj_ignore_ambient,
+            d.obj_ignore_ambient,
+            "A .mtl material's ambient (Ka) color is skipped instead of becoming \
+             its Luminous Color at intensity 1",
+        );
         rows::check_d(
             ui,
             "Import as Static Mesh",

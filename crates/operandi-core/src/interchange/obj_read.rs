@@ -41,8 +41,26 @@ pub(super) fn read_watched(
     items: ObjItems,
     notes: &mut Vec<String>,
     steps: Steps,
-) -> Result<Vec<RawMesh>> {
-    read_in_pieces(bytes, stem, items, notes, PIECE_BYTES, steps)
+) -> Result<(Vec<RawMesh>, MaterialStatements)> {
+    let mut statements = MaterialStatements::default();
+    let meshes = read_pieces(
+        bytes,
+        stem,
+        items,
+        notes,
+        PIECE_BYTES,
+        steps,
+        &mut statements,
+    )?;
+    Ok((meshes, statements))
+}
+
+/// The file's material statements, for its materials (obj_mtl.rs): every
+/// `mtllib` line's text, each once, in file order. Noted while counting,
+/// so a 4 GB file takes no extra pass for them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct MaterialStatements {
+    pub libraries: Vec<String>,
 }
 
 /// What the file's objects and groups become.
@@ -101,6 +119,7 @@ const PASS_SPLIT: f32 = 0.61;
 
 /// [`read_watched`], cutting the text into pieces of about `piece_bytes` (tests
 /// use tiny pieces so small files cross many piece borders).
+#[cfg(test)]
 pub(super) fn read_in_pieces(
     bytes: &[u8],
     stem: &str,
@@ -108,6 +127,28 @@ pub(super) fn read_in_pieces(
     notes: &mut Vec<String>,
     piece_bytes: usize,
     steps: Steps,
+) -> Result<Vec<RawMesh>> {
+    let mut statements = MaterialStatements::default();
+    read_pieces(
+        bytes,
+        stem,
+        items,
+        notes,
+        piece_bytes,
+        steps,
+        &mut statements,
+    )
+}
+
+/// [`read_in_pieces`], also noting the file's material `statements`.
+fn read_pieces(
+    bytes: &[u8],
+    stem: &str,
+    items: ObjItems,
+    notes: &mut Vec<String>,
+    piece_bytes: usize,
+    steps: Steps,
+    statements: &mut MaterialStatements,
 ) -> Result<Vec<RawMesh>> {
     let pass =
         |share: f32, text: &str| steps.within(READING_CONTENTS, BUILDING_MESHES, share, text);
@@ -120,6 +161,7 @@ pub(super) fn read_in_pieces(
         .collect();
     let pieces: Vec<&str> = texts.iter().map(|t| t.as_ref()).collect();
     let counts: Vec<PieceCounts> = pieces.par_iter().map(|p| count_piece(p)).collect();
+    *statements = material_statements(&counts);
     // OI-10: only Import Groups as Separate Meshes splits on `g`; with it
     // off a file of groups and no objects is one mesh.
     let split_on_groups = items == ObjItems::Meshes { groups: true };
@@ -242,6 +284,19 @@ struct PieceCounts {
     lines_and_points: usize,
     /// Each state change with the number of this piece's polygons before it.
     changes: Vec<(usize, StateChange)>,
+    /// The text after each `mtllib`, in order.
+    libraries: Vec<String>,
+}
+
+/// Every piece's `mtllib` lines, each once, in file order.
+fn material_statements(counts: &[PieceCounts]) -> MaterialStatements {
+    let mut out = MaterialStatements::default();
+    for library in counts.iter().flat_map(|c| &c.libraries) {
+        if !out.libraries.contains(library) {
+            out.libraries.push(library.clone());
+        }
+    }
+    out
 }
 
 /// A line with its comment cut off and trimmed, and its first word.
@@ -282,6 +337,10 @@ fn count_piece(piece: &str) -> PieceCounts {
                 StateChange::Group(keyword == "o", line[keyword.len()..].trim().to_owned())
             }
             "usemtl" => StateChange::Material(line["usemtl".len()..].trim().to_owned()),
+            "mtllib" => {
+                c.libraries.push(line["mtllib".len()..].trim().to_owned());
+                continue;
+            }
             "s" => StateChange::Smooth(smooth_word(line.split_whitespace().nth(1))),
             _ => continue,
         };
