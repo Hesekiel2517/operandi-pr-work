@@ -1782,11 +1782,17 @@ impl ViewportGpu {
         // The clusters were measured before the points moved.
         b.wire = None;
         b.fill_cull = None;
+        // (A wire kept one record per stroke has its blocks in those.)
+        let wire = if b.per_stroke {
+            &geometry.strokes
+        } else {
+            &geometry.edges
+        };
         uploaded += upload_ranges(
             &b.edges,
             &self.edge_arena,
             queue,
-            &geometry.edges,
+            wire,
             &merged(&patch.edges),
             EDGE_STRIDE,
             edge_vertex,
@@ -1928,7 +1934,14 @@ impl ViewportGpu {
         let pulled = self
             .pull_pipelines
             .as_ref()
-            .filter(|_| per_stroke && crate::graphics::wire_pull::wanted())
+            // (Not for a mesh being edited, which keeps its polygons'
+            // blocks: an edit rewrites records, and a point table would
+            // have to be made again.)
+            .filter(|_| {
+                per_stroke
+                    && geometry.edge_ranges.is_empty()
+                    && crate::graphics::wire_pull::wanted()
+            })
             .and_then(|pipelines| {
                 let features = geometry.wire.as_ref().map_or(&[][..], |w| &w.features);
                 let strokes = &geometry.strokes;
@@ -4397,7 +4410,8 @@ fn stroke_store(
         "Operandi resident strokes",
         &bytes,
         EDGE_STRIDE,
-        wgpu::BufferUsages::VERTEX,
+        // (Written to again when an edit rewrites a polygon's records.)
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     );
     (Store::Own(chunks), strokes.len() as u32, bytes.len() as u64)
 }
