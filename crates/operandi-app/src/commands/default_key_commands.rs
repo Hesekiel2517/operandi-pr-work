@@ -173,18 +173,24 @@ pub(crate) fn register(r: &mut Commands) {
     });
     on(r, &["unparent"], |a, _| a.unparent_selected(false));
     on(r, &["unparent in place"], |a, _| a.unparent_selected(true));
-    // GL-02: Group Locator is Operandi's locator.
+    // LS-01: Add Locator makes a plain Locator (it made a Group Locator
+    // before Operandi had one).
     on(r, &["add locator"], |a, _| {
         a.run(Command::AddItem(
-            operandi_core::item_list::AddItemKind::GroupLocator,
+            operandi_core::item_list::AddItemKind::Locator,
         ))
     });
+    // MSS-Q11: Ctrl+G over the Mesh Stack panel.
+    on(r, &["group stack rows"], |a, _| a.group_picked_stack_rows());
     on(r, &["select item channels"], |a, _| {
         a.select_item_channels()
     });
     on(r, &["select animated items"], |a, _| {
         a.select_animated_items()
     });
+    // The key defaults' Reset Work Plane (End, unbound here: WP-RESET-Q1),
+    // also the Setup toolset's Work Plane row.
+    on(r, &["operandi.workPlane.reset"], |a, _| a.reset_workplane());
     on(r, &["smaller handles"], |a, _| a.step_handle_scale(false));
     on(r, &["larger handles"], |a, _| a.step_handle_scale(true));
     on(r, &["toggle handle style"], |a, _| {

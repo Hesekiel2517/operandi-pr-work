@@ -153,8 +153,12 @@ fn command_line_adds_items_and_runs_patterns() {
     assert_eq!(a.editor.scene.active().unwrap().name, "Spot Light");
     a.execute("item.pattern hide *light");
     assert!(!a.editor.scene.active().unwrap().visible);
-    a.execute("item.add locator");
+    a.execute("item.add nosuchtype");
     assert!(a.status.contains("item.create <type>"), "{}", a.status);
+    // LS-01: "locator" is the plain Locator's type name.
+    a.execute("item.add locator");
+    assert!(a.editor.scene.active().unwrap().is_plain_locator());
+    assert_eq!(a.editor.scene.active().unwrap().name, "Locator");
 }
 
 #[test]

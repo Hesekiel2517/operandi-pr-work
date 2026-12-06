@@ -18,6 +18,9 @@ pub struct ToolSession {
     /// N25: Edge Extend was started by a click, so its rows exist even at
     /// zero offset (click_start.rs).
     pub extend_from_click: bool,
+    /// DT-11 / DT-20: the transform tool an Edge-mode Ctrl+Shift drag
+    /// switched to Edge Extend from; the release brings it back.
+    pub extend_drag_return: Option<Tool>,
     /// An open tool preset row (Soft Move, Twist, Flex, Flare ...): its
     /// live tool is the row's tool, and the pipe slots it took go back on
     /// drop (tool_preset.rs).

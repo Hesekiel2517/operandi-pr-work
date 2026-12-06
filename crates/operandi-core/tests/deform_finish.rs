@@ -577,8 +577,8 @@ fn jitter_tool_previews_commits_one_step_and_cancel_restores() {
     let mut e = grid_editor(4);
     let before = pts(&e);
     e.dispatch(Command::Activate(Tool::Jitter)).unwrap();
-    // DP starting values: Range 0 changes nothing; the button's Seed 666.
-    assert_eq!(live(&e).jitter.seed, JITTER_BUTTON_SEED);
+    // DP starting values: Range 0 changes nothing; Seed 137 (TX-06).
+    assert_eq!(live(&e).jitter.seed, JITTER_TOOL_SEED);
     assert_eq!(pts(&e), before);
     let mut p = live(&e);
     p.jitter.range = DVec3::splat(0.2);

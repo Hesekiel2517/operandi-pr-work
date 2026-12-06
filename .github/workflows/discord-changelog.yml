@@ -1,0 +1,58 @@
+# Posts the new version's CHANGELOG.md section to the Operandi Discord when
+# a release is published (scripts/release.sh makes the release; this needs
+# nothing from it). The text is the `## X.Y.Z` section of CHANGELOG.md on
+# main (release.sh releases main, so it is the tagged one), so rename
+# "Unreleased" to the version before releasing. A missing or empty section
+# fails the run and posts nothing.
+#
+# The rolling "Test build" pre-release (scripts/test-build.sh) is left out:
+# only tags starting with v count. Pre-releases (v0.2.0-beta.1) are posted.
+# Started by hand (Actions tab) it posts the section of the tag you give,
+# e.g. to post again after fixing the changelog on main.
+#
+# It needs one secret, DISCORD_WEBHOOK_URL: in Discord, the channel's
+# settings > Integrations > Webhooks > New Webhook > Copy Webhook URL; on
+# GitHub, the repo's Settings > Secrets and variables > Actions > New
+# repository secret. Without it the run fails and nothing is posted.
+#
+# Runs on GitHub's Linux machine (a few seconds, Python's standard library
+# only, no third-party actions besides checkout). Only for the maintainer
+# (manfriday).
+name: Changelog to Discord
+run-name: Changelog to Discord ${{ github.event.release.tag_name || inputs.tag }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag whose changelog to post, e.g. v0.1.2"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    if: >-
+      github.actor == 'manfriday' &&
+      startsWith(github.event.release.tag_name || inputs.tag, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/discord-changelog.py
+          sparse-checkout-cone-mode: false
+
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_URL: ${{ github.event.release.html_url || format('{0}/{1}/releases/tag/{2}', github.server_url, github.repository, inputs.tag) }}
+        run: python3 scripts/discord-changelog.py "$TAG"

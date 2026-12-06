@@ -15,6 +15,24 @@ The path tools work along a path you click out in the view: a smooth **Curve**, 
    [B-Spline](../modeling/b-spline.md) and [Pen](../modeling/pen.md) tools.
 4. Press **Q**, or click **Drop Tool**, to keep the result.
 
+## Follow a curve you already have
+
+Already drew the curve? Use it as the path instead of clicking a new one.
+
+1. Select the polygons to extrude. The curve can be in another visible mesh that isn't selected, or in the same mesh: then click the curve first and Shift-click the polygons.
+2. Click **Curve Extrude** (or Curve Clone, or a Bezier or B-Spline version), then click once in empty space in the view. That click takes the curve as the path; it doesn't add a point.
+3. Press **Q**, or click **Drop Tool**, to keep the result.
+
+You can also pick any curve in the scene from **Follow Curve** in the path section of the tool's properties. The list shows every curve, by item name.
+
+Either way the curve's points are copied into the path, so the tool switches to the curve's own kind (a straight-line curve becomes a Pen path). The original curve is left alone. You can still drag the copied points in the view; the path is then your own, and **Follow Curve** goes back to **None (draw in the view)**.
+
+Where the result goes depends on **Start at Source**. On (the default for Curve, Bezier and B-Spline Extrude), the curve's shape starts at your polygons, wherever the curve itself sits. Off, the sweep runs along the curve where it is.
+
+**Align to Normal** (under Path Steps, off by default) first turns the polygons so they face along the start of the path. Along a curve that twists through space, each step turns the polygons only as much as the curve bends there, so nothing spins about the curve on its own.
+
+To keep the result tied to the curve, so that it follows when you reshape the curve later, use the **Curve Extrude** step in the Mesh Stack instead, with the curve's mesh as its **Path Item** (see [Tool steps in the Mesh Stack](../panels/mesh-stack-tool-steps.md)).
+
 ## The tools
 
 | Path | Extrude | Clone | Instance | Instancer | Transform |

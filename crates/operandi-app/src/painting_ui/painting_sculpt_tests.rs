@@ -153,14 +153,19 @@ fn a3_mask_paint_holds_points_from_the_push_brush_and_undoes_in_one_step() {
     a.activate_sculpt(SculptBrush::Push);
     a.sculpt.settings.brush_mut(SculptBrush::Push).tip.size = 400.;
     let c = screen(&a, DVec3::ZERO);
-    stroke(&mut a, &ctx, c, vec2(4., 0.), 3);
+    // SF-04: the first dab lands one spacing (a tenth of the 400 px
+    // radius) along.
+    stroke(&mut a, &ctx, c, vec2(45., 0.), 3);
     let v = points(&a);
-    assert!(v[at(15, 20)].z.abs() < 1e-9, "masked: {}", v[at(15, 20)].z);
+    // The soft tip (SF-01) leaves the mask a hair under 100 % there, so
+    // the masked side moves only a sliver of what the free side does.
+    let (masked, free) = (v[at(15, 20)].z.abs(), v[at(30, 20)].z.abs());
+    assert!(masked < 0.05 * free, "masked: {masked}, free: {free}");
     assert!(v[at(30, 20)].z.abs() > 1e-4, "free: {}", v[at(30, 20)].z);
     // Undo the push, invert the mask, push again: now the left moves.
     a.execute("app.undo");
     a.execute("operandi.paint.maskSet invert:true");
-    stroke(&mut a, &ctx, c, vec2(4., 0.), 3);
+    stroke(&mut a, &ctx, c, vec2(45., 0.), 3);
     let v = points(&a);
     assert!(v[at(15, 20)].z.abs() > 1e-4);
     assert!(v[at(30, 20)].z.abs() < 1e-9);
@@ -201,16 +206,18 @@ fn ctrl_mask_paint_erases_and_the_mask_shows_red() {
         modifiers: ctrl,
     };
     crate::tests::draw_held(&mut a, &ctx, SIZE, vec![ev(c, true)], ctrl);
+    // SF-04: the first dab lands one spacing (12 px for a 120 px brush)
+    // along.
     for k in 1..6 {
         crate::tests::draw_held(
             &mut a,
             &ctx,
             SIZE,
-            vec![Event::PointerMoved(c + vec2(k as f32 * 2., 0.))],
+            vec![Event::PointerMoved(c + vec2(k as f32 * 3., 0.))],
             ctrl,
         );
     }
-    crate::tests::draw_held(&mut a, &ctx, SIZE, vec![ev(c + vec2(10., 0.), false)], ctrl);
+    crate::tests::draw_held(&mut a, &ctx, SIZE, vec![ev(c + vec2(15., 0.), false)], ctrl);
     let mask = a.editor.scene.paint.masks.get(&id).unwrap();
     assert!(
         mask[at(20, 20)] < 0.5,
@@ -262,7 +269,8 @@ fn a1_texture_tip_on_push_through_the_sculpt_tab_pushes_the_picture() {
         "operandi.paint.sculptTipSet image:{img} useAsMask:true offset:0.5"
     ));
     let c = screen(&a, DVec3::ZERO);
-    stroke(&mut a, &ctx, c, vec2(1., 0.), 1);
+    // SF-04: one spacing (20 px for a 200 px brush) before the first dab.
+    stroke(&mut a, &ctx, c, vec2(21., 0.), 3);
     let v = points(&a);
     assert!(
         v[at(20, 20)].z.abs() > 1e-4,

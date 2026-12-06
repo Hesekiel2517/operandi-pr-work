@@ -9,6 +9,11 @@
       "label": "Create Environment"
     },
     {
+      "command": "item.create locator",
+      "label": "Create Locator",
+      "tooltip": "Create Locator · adds a Locator: a guide drawn as an axis cross or a custom shape, for rig controls and constraint targets"
+    },
+    {
       "command": "reference.add",
       "label": "Add Reference…",
       "tooltip": "Add Reference… · links a USD file (or another scene or model) as a Reference item"

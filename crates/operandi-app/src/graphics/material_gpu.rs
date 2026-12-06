@@ -53,9 +53,8 @@ pub fn bindings() -> String {
 }
 
 /// The scene bind group layout's material entries.
-/// `vertex`: the vertex stage reads them too (the fill's displacement,
-/// VM-Q11); the patch pipelines leave them to the fragment stage, which
-/// keeps their vertex stage under Metal's 16 buffers.
+/// `vertex`: the vertex stage reads them too (the fill's and the
+/// patches' displacement, VM-Q11).
 pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let stages = if vertex {
         wgpu::ShaderStages::VERTEX_FRAGMENT

@@ -520,6 +520,59 @@ fn fal_b3_01_edge_extrude_weighs_each_end() {
     }
 }
 
+/// BF-04 (FAL-O-F3-edge-extrude-border-linear): border edges running into
+/// a zero-weight end extrude (no longer refused): at that end the new
+/// polygons use the original point, so nothing has zero length or area,
+/// and the edges with two zero-weight ends stay selected. (Border edges
+/// get Operandi's ridge, Q-EX-03, so the geometry isn't the reference's.)
+#[test]
+#[cfg(operandi_specs)]
+fn bf04_edge_extrude_reuses_the_point_at_a_zero_weight_end() {
+    let c = case("FAL-O-F3-edge-extrude-border-linear");
+    let mut e = editor(&c, Mode::Edge);
+    e.scene.selection.edges = case_edges(&c);
+    let before = e.scene.active().unwrap().mesh.vertices.clone();
+    e.dispatch(Command::Activate(Tool::EdgeExtrude)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    (p.inset, p.shift) = (0.2, 1.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    let error = e.session.live.as_ref().unwrap().preview_error.clone();
+    assert_eq!(error, None, "refused");
+    e.dispatch(Command::Drop).unwrap();
+    let mesh = &e.scene.active().unwrap().mesh;
+    mesh.validate().unwrap();
+    assert!(mesh.faces.len() > 5, "extruded");
+    // One point at x = 3 on the border: the original, no copy beside it.
+    let at3 = DVec3::new(3., 0., 0.);
+    assert!(before.iter().any(|p| p.distance(at3) < 1e-9));
+    let n = mesh
+        .vertices
+        .iter()
+        .filter(|p| p.distance(at3) < 1e-9)
+        .count();
+    assert_eq!(n, 1);
+    for f in 0..mesh.faces.len() {
+        assert_ne!(mesh.normal(f), DVec3::ZERO, "polygon {f} has no area");
+    }
+    let edge = |a: DVec3, b: DVec3| {
+        let k = |p: DVec3| {
+            mesh.vertices
+                .iter()
+                .position(|q| q.distance(p) < 1e-9)
+                .unwrap() as u32
+        };
+        let (a, b) = (k(a), k(b));
+        (a.min(b), a.max(b))
+    };
+    for (a, b) in [(3., 4.), (4., 5.)] {
+        let e2 = edge(DVec3::new(a, 0., 0.), DVec3::new(b, 0., 0.));
+        assert!(
+            e.scene.selection.edges.contains(&e2),
+            "{e2:?} stays selected"
+        );
+    }
+}
+
 /// FOM-08: Vertex Slide slides each point its weight's share of the
 /// distance; zero-weight points stay.
 #[test]

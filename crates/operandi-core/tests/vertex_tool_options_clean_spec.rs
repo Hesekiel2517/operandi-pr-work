@@ -32,14 +32,24 @@ fn vertex_bevel_defaults() {
 #[test]
 fn vertex_extrude_defaults() {
     // VTO-D0-04: Extrude (shift) 0, Use Material off, Material Name empty.
-    // Width starts above 0 so the Extrude arrow alone extrudes
-    // (provisional EXW-Q01; the recorded default is 0, VTO-Q03 open).
+    // Width starts at 0, the reference's default (LO-05).
     let mut e = editor();
     e.dispatch(Command::Activate(Tool::VertexExtrude)).unwrap();
     let p = params(&e);
     assert_eq!(p.shift, 0.);
+    assert_eq!(p.inset, 0.);
     assert!(!p.vertex_use_material);
     assert_eq!(p.vertex_material, "");
+}
+
+#[test]
+fn edge_extrude_width_starts_at_zero() {
+    // LO-05: the reference's Edge Extrude Width is 0 after a reset too.
+    let mut e = editor();
+    e.scene.selection.mode = Mode::Edge;
+    e.scene.selection.edges = vec![(0, 1)];
+    e.dispatch(Command::Activate(Tool::EdgeExtrude)).unwrap();
+    assert_eq!(params(&e).inset, 0.);
 }
 
 #[test]

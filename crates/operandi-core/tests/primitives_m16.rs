@@ -117,6 +117,9 @@ fn m16_flat_base_is_kept_and_target_refusals_are_atomic() {
         let base = e.scene.clone();
         for normal in 0..3 {
             e.dispatch(Command::Activate(tool)).unwrap();
+            // Start from the tool's own radius, not the flat one the last
+            // pass finished with (TPN-07).
+            e.dispatch(Command::ResetPrimitive).unwrap();
             let mut p = e.session.live.as_ref().unwrap().params.clone();
             p.radial.as_mut().unwrap().radius[normal] = 0.;
             e.dispatch(Command::Preview(p.clone())).unwrap();

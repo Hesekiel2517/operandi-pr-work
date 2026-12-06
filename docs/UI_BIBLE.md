@@ -317,6 +317,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   The mode bar shows only the top and bottom arrows. Press Esc to cancel.
   The panel menu's **Dock at Left/Right/Top/Bottom** entries use the same
   outer-edge targets as the drag. [ref] [Owner-approved, 2026-11-20]
+- **UIC-323** When the mode bar is too narrow for all its parts, the ones
+  that don't fit move, from the end, into a **»** button at the bar's end.
+  Its menu lists them one per line, and they work there as in the bar;
+  widening the window puts them back. Nothing in the bar is ever clipped
+  out of reach (#445; same idea as the tab row's ▾, UIC-155).
+  [The maintainer's OK, 2026-12-03]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -413,6 +419,19 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   right press does nothing. With a linear falloff the right drag sets its
   end (press) and start (release); with a radial falloff it sets the
   radii. Shift and Alt keep their own meanings. [OP] (Jason 2026-12-01.)
+- **UIC-321** Rotate rings, on every tool that draws them, show their
+  depth: the part of a ring nearer the camera than the handle's centre is
+  drawn thicker and brighter, the part behind it thinner and fainter, so
+  a ring's tilt reads in a perspective view. While a ring is dragged, a
+  5° piece of it is drawn thick and turns with the rotation, showing how
+  far it has gone; it isn't drawn at rest. The widths, fade and marker
+  length are named constants (`ring_depth.rs`). [OP] (Sylvain's proposal,
+  approved by the maintainer 2026-12-02, GitHub #392.)
+- **UIC-322** On Move and Transform the plane circles (plane-handle spec
+  PH-07) sit at the corner of the square the rotation ring fills in their
+  plane, on the side of the plane's two positive axes, outside the ring,
+  so a press on a circle never lands on a ring. Scale's circles and
+  centre circle keep their place. [OP] (Same approval, GitHub #392.)
 
 ## 8. Dialogs (command option boxes)
 
@@ -605,6 +624,10 @@ small header row at the top holds the preset pop-ups.
   and the field spans the row; rows whose labels fit keep the three
   columns. Any label or button text cut off with "…" shows its full text
   in the tooltip. (The maintainer, 2026-11-30.)
+  A vector row's first label (UIC-114) splits instead: only the name
+  goes on the line above, and the axis letter stays in the label column
+  beside its field, lined up with the next rows (the maintainer,
+  2026-12-05, #611).
 - **UIC-112** **Channel status light:** a small circle sits between label
   and field on every row whose value is a channel (something that can be
   keyed, linked or driven). It is the channel's status light, the same
@@ -950,7 +973,9 @@ Added 2026-11-14, the maintainer's OK.
   picker). It sits inside the main window, not its own OS window, and has no
   title bar, and never tears off (UIC-187). It closes when the pointer leaves (UIC-62), on Esc, on a click
   outside, or when its key or button is pressed again. One unpinned popover
-  at a time: opening another closes the first. [OP]
+  at a time: opening another closes the first. [OP] Viewport Properties
+  opened with O is centred on the pointer, not hung by its corner near it
+  (the maintainer 2026-12-02, #427 for GitHub #212).
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that

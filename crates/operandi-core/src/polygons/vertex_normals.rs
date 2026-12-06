@@ -127,9 +127,8 @@ pub fn custom_corner_normal(mesh: &Mesh, f: usize, c: usize) -> Option<DVec3> {
         .corner_normals
         .get(name)?
         .get(f)?
-        .get(c)
-        .copied()
-        .flatten()
+        .get(c)?
+        .get()
         .filter(|n| n.is_finite() && *n != DVec3::ZERO)
 }
 
@@ -199,15 +198,15 @@ pub fn recalculate(mesh: &Mesh, o: &NormalOptions) -> Result<Mesh> {
     };
     let normals: Vec<DVec3> = (0..mesh.faces.len()).map(|f| mesh.normal(f)).collect();
     let around = mesh.point_faces();
-    let mut rows: Vec<Vec<Option<DVec3>>> = Vec::with_capacity(mesh.faces.len());
+    let mut rows: Vec<crate::NormalRow> = Vec::with_capacity(mesh.faces.len());
     for (f, face) in mesh.faces.iter().enumerate() {
         if mesh.is_polyline(f) || normals[f] == DVec3::ZERO {
-            rows.push(vec![None; face.vertices.len()]);
+            rows.push(crate::NormalRow::absent(face.vertices.len()));
             continue;
         }
-        let mut row = Vec::with_capacity(face.vertices.len());
+        let mut row = crate::NormalRow::new();
         for &v in &face.vertices {
-            row.push(Some(corner(mesh, o, &hard, &normals, around.of(v), f, v)));
+            row.push(corner(mesh, o, &hard, &normals, around.of(v), f, v));
         }
         rows.push(row);
     }
@@ -813,7 +812,7 @@ pub fn morph_to_normals(mesh: &Mesh, morph: &str, o: &NormalOptions) -> Result<M
             if let Some(d) = offsets.get(v).map(|d| d.normalize_or_zero())
                 && d != DVec3::ZERO
             {
-                rows[f][c] = Some(d);
+                rows[f][c] = d.into();
             }
         }
     }
@@ -909,6 +908,20 @@ impl NormalRequest {
 pub struct NormalCommand {
     pub request: NormalRequest,
     pub options: NormalOptions,
+}
+
+/// Transfer Normals' source mesh placed by `to_local` (the active mesh's
+/// space), its own normal map turned with it.
+fn placed_source(source: &Mesh, to_local: glam::DMat4) -> Mesh {
+    let mut placed = crate::duplicate::transformed_copy(source, to_local, false);
+    // The source's own normal map turns with it.
+    let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
+    for rows in placed.attributes.corner_normals.values_mut() {
+        for n in rows.iter_mut().flatten() {
+            *n = n.map(|n| (turn * n).normalize_or_zero());
+        }
+    }
+    placed
 }
 
 impl crate::Editor {
@@ -1037,14 +1050,7 @@ impl crate::Editor {
                     glam::DMat4::IDENTITY
                 };
                 let source = scene.item(source_id).ok_or("Missing item")?;
-                let mut placed = crate::duplicate::transformed_copy(&source.mesh, to_local, false);
-                // The source's own normal map turns with it.
-                let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
-                for rows in placed.attributes.corner_normals.values_mut() {
-                    for n in rows.iter_mut().flatten().flatten() {
-                        *n = (turn * *n).normalize_or_zero();
-                    }
-                }
+                let placed = placed_source(&source.mesh, to_local);
                 let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, &options);
                 let points: Vec<u32> = {
                     let m = &scene.item(active).ok_or("Missing mesh")?.mesh;

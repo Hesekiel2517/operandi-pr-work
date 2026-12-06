@@ -1,4 +1,8 @@
 //! Sparse authored attributes. Missing entries remain absent (never assigned zero).
+pub use crate::geometry::normal_rows::{
+    CornerNormal, CornerRow, NormalRow, absent_normal_rows, normal_rows_from_options,
+    normal_rows_to_options,
+};
 use crate::{Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3, DVec4};
 use serde::{Deserialize, Serialize};
@@ -87,7 +91,7 @@ pub struct MeshAttributes {
     /// directional ownership rather than assuming lexical or active-map order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub normal_map_order: Vec<String>,
-    pub corner_normals: BTreeMap<String, Vec<Vec<Option<DVec3>>>>,
+    pub corner_normals: BTreeMap<String, Vec<NormalRow>>,
     pub point_weights: BTreeMap<String, BTreeMap<u32, f64>>,
     pub point_colors: BTreeMap<String, BTreeMap<u32, DVec4>>,
     /// Explicit observed degenerate cage faces, not a global validation bypass.
@@ -637,18 +641,14 @@ fn append_normals(target: &Mesh, generated: &Mesh, attr: &mut MeshAttributes) ->
         }
     }
     for name in generated.attributes.corner_normals.keys() {
-        attr.corner_normals.entry(name.clone()).or_insert_with(|| {
-            target
-                .faces
-                .iter()
-                .map(|f| vec![None; f.vertices.len()])
-                .collect()
-        });
+        attr.corner_normals
+            .entry(name.clone())
+            .or_insert_with(|| absent_normal_rows(&target.faces));
     }
     for (name, map) in &mut attr.corner_normals {
         match generated.attributes.corner_normals.get(name) {
-            Some(new) => map.extend(new.clone()),
-            None => map.extend(generated.faces.iter().map(|f| vec![None; f.vertices.len()])),
+            Some(new) => map.extend(new.iter().cloned()),
+            None => map.extend(absent_normal_rows(&generated.faces)),
         }
     }
     Ok(())
@@ -802,8 +802,10 @@ mod tests {
         a.representations = vec![PolygonRepresentation::Face];
         a.uv_records
             .insert("uv".into(), vec![vec![Some(3), None, None]]);
-        a.corner_normals
-            .insert("normal".into(), vec![vec![Some(DVec3::Z), None, None]]);
+        a.corner_normals.insert(
+            "normal".into(),
+            vec![vec![Some(DVec3::Z), None, None].into()],
+        );
         a.normal_map_order = vec!["normal".into()];
         a.creases.push(MeshCrease {
             a: 0,

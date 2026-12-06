@@ -274,8 +274,8 @@ pub(crate) fn hermite_point(
 }
 /// Retain surviving face records and append absent generated corners. Point
 /// records/definitions remain untouched. No map interpolation or zero filling.
-fn remap_corners<T: Clone>(
-    maps: &mut BTreeMap<String, Vec<Vec<Option<T>>>>,
+fn remap_corners<R: crate::CornerRow<Corner: Default>>(
+    maps: &mut BTreeMap<String, Vec<R>>,
     donors: &[Option<usize>],
     faces: &[Face],
 ) {
@@ -286,7 +286,7 @@ fn remap_corners<T: Clone>(
             .zip(faces)
             .map(|(d, f)| {
                 d.map(|i| old[i].clone())
-                    .unwrap_or_else(|| vec![None; f.vertices.len()])
+                    .unwrap_or_else(|| R::absent(f.vertices.len()))
             })
             .collect();
     }

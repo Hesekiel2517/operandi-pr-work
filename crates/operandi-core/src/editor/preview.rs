@@ -28,7 +28,33 @@ impl Editor {
         self.keep_inferred_source();
         result?;
         // Constrain to Background acts after the tool's own change.
-        self.constrain_preview()
+        self.constrain_preview()?;
+        self.slip_preview_uvs();
+        Ok(())
+    }
+    /// Slip UVs (spec transform-parity-2026-12-03 TX-01): on a tool that
+    /// offers it, in a component mode, every moved point takes the UVs of
+    /// the drag's base surface where it now sits. Runs on the finished
+    /// preview, so falloff, Symmetry and Constrain are all in the move.
+    fn slip_preview_uvs(&mut self) {
+        let Some(live) = self.session.live.as_ref() else {
+            return;
+        };
+        let p = &live.params;
+        if !p.slip_uvs
+            || p.uv.is_some()
+            || self.scene.selection.mode == Mode::Item
+            || !crate::transforms::transform_options::slips_uvs(live.tool)
+        {
+            return;
+        }
+        for item in self.scene.items.iter_mut() {
+            if let Some(before) = live.base.item(item.id)
+                && !crate::Shared::same(before.mesh.shared(), item.mesh.shared())
+            {
+                crate::uv::slip_uvs::slip_moved_points(&before.mesh, &mut item.mesh);
+            }
+        }
     }
     pub(super) fn preview_tool(&mut self, p: Parameters, apply: bool) -> Result<()> {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
@@ -168,7 +194,7 @@ impl Editor {
             Tool::Bevel => self.preview_bevel(&mut scene, &p, apply)?,
             Tool::Tweak => self.preview_tweak(&mut scene, live, &mut p)?,
             Tool::Transform | Tool::Move | Tool::Rotate | Tool::Scale => {
-                self.preview_transform(&mut scene, live, &p)?
+                self.preview_transform(&mut scene, live, &mut p)?
             }
         }
         self.finish_preview(scene, p, twist_note)
@@ -184,7 +210,10 @@ impl Editor {
     ) -> Result<()> {
         // A drag that only moves points skips re-checking every polygon.
         if let Some(live) = &self.session.live {
-            for item in &scene.items {
+            // (A packed mesh, a Static Mesh, answers `validate` from the
+            // slot without being opened: nothing to prove, and opening
+            // it here unpacked it on every frame of a drag.)
+            for item in scene.items.iter().filter(|i| !i.mesh.has_packed()) {
                 if let Some(before) = live.base.item(item.id) {
                     item.mesh.shared().prove_points_moved(before.mesh.shared());
                 }
@@ -253,7 +282,7 @@ impl Editor {
                 }
                 None => field.weight_at_local(
                     world.transform_point3(centre),
-                    centre,
+                    crate::falloff::own_space(world).transform_point3(centre),
                     0,
                     Default::default(),
                 ),

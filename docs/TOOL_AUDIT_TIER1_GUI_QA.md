@@ -30,8 +30,10 @@ the report, on a throwaway scene. Each line: do this → expect that.
 1. Select an edge loop, Slide. Panel shows Stop Negative Slide, greyed Loop
    Slide (on) and Merge Vertices (on), greyed Duplicate, Preserve
    Curvature, Tension, Slip UVs.
-2. Stop Negative Slide on: drag backwards → nothing moves; drag past the
-   next loop → stops and merges there.
+2. Stop Negative Slide on (ESS-01..04): drag backwards → slides the other
+   way; drag past the next loop either way → stops and merges there. With
+   Distance on an uneven loop, typing a big amount stops every point at
+   the shortest edge's length.
 3. Textured cube (checker): Slip UVs on, slide a loop → the checker stays
    still; off → the checker stretches.
 4. Vertex Slide on one point: Loop Slide off, Percent 150 → the point

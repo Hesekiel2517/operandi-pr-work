@@ -86,6 +86,7 @@ impl Editor {
             // The action-centre layer: tools that work about a frame
             // capture it now.
             placed_centre: None,
+            main_axis: None,
             action_frame: if let Some(frame) = bend_frame {
                 Some(frame)
             } else if t.card().layers.action_centre == crate::tool_card::ActionCentre::Frame {
@@ -486,21 +487,12 @@ impl Editor {
         } else {
             params
         };
-        // Edge and Vertex Extrude start with a Width, so dragging the Extrude
-        // arrow alone extrudes (Width 0 changes nothing). Provisional
-        // (EXW-Q01).
+        // Edge and Vertex Extrude start with Width 0, as the reference does
+        // after a reset (LO-05, LO-Q1): the tool does nothing until a Width
+        // is dragged or typed.
         let params = match t {
-            Tool::EdgeExtrude => Parameters {
-                inset: crate::edge_extrude_start_width(&item.mesh, &self.scene.selection.edges)
-                    .unwrap_or(0.),
-                ..params
-            },
-            Tool::VertexExtrude => Parameters {
-                inset: crate::vertex_extrude_start_width(
-                    &item.mesh,
-                    &self.scene.selection.vertices,
-                )
-                .unwrap_or(0.),
+            Tool::EdgeExtrude | Tool::VertexExtrude => Parameters {
+                inset: 0.,
                 ..params
             },
             _ => params,
@@ -600,6 +592,9 @@ impl Editor {
                 .as_ref()
                 .filter(|p| p.tool == t)
                 .and_then(|p| p.row().actor.copier);
+            // EC-01 / EC-33: a selected or background curve becomes the
+            // path on the first click in empty space, not on activation
+            // (`path_tools::from_curve::click_curve`, used by the view).
             Parameters {
                 duplicate: Box::new(duplicate),
                 ..params
@@ -645,7 +640,12 @@ impl Editor {
             .ok_or("Activate Bevel or Extrude first")?;
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
-        if !live.tool.card().continues && !live.tool.repeats_on_middle() {
+        // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
+        // keeps the last slide and starts another.
+        if !live.tool.card().continues
+            && !live.tool.repeats_on_middle()
+            && live.tool != Tool::VertexSlide
+        {
             return Err(format!(
                 "{} can't continue on its result",
                 live.tool.label()
@@ -697,6 +697,7 @@ impl Editor {
             Some(self.pivot_frame(&next.base, next.tool)?)
         };
         next.placed_centre = None;
+        next.main_axis = None;
         // Inside Bevel's tool session the finished bevel stays a step of the
         // tool's own (`tweak_before`); Drop records the session from its
         // start (`tweak_session_base`).
@@ -749,15 +750,22 @@ impl Editor {
 impl Editor {
     /// Jason decision 2026-11-01 (BOX-Q09/SP-Q08/CYL-Q11): primitives
     /// start with the segment settings they had last time, like Cone and
-    /// Ellipsoid; Reset restores the starting values. Size and position
-    /// still come from the drag. The Cube's rounding and Axis come back
-    /// too, and the Sphere's mode.
+    /// Ellipsoid; Reset restores the starting values. A drag still gives
+    /// its own size and position; until then the panel shows the ones the
+    /// tool finished with last time, which is what Apply uses (TPN-07).
+    /// The Cube's rounding and Axis come back too, and the Sphere's mode.
     fn remembered_primitive_settings(&self, t: Tool, params: Parameters) -> Parameters {
         let params = match t {
-            Tool::Box | Tool::Sphere | Tool::Cylinder => Parameters {
-                make_uvs: !self.primitive_uvs_off[primitive_slot(t)],
-                ..params
-            },
+            Tool::Box | Tool::Sphere | Tool::Cylinder => {
+                let mut params = Parameters {
+                    make_uvs: !self.primitive_uvs_off[primitive_slot(t)],
+                    ..params
+                };
+                if let Some(place) = self.primitive_place[primitive_slot(t)] {
+                    place.put(&mut params);
+                }
+                params
+            }
             _ => params,
         };
         match t {

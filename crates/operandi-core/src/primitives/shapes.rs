@@ -77,8 +77,8 @@ impl ShapeParameters {
     }
     pub fn geometry(&self) -> Result<Mesh> {
         match self {
-            Self::Torus(p) => torus_geometry(p),
-            Self::Capsule(p) => capsule_geometry(p),
+            Self::Torus(p) => torus_mesh(p),
+            Self::Capsule(p) => capsule_mesh(p),
             Self::Arc(p) => arc_geometry(p),
             Self::Tube(p) => tube_geometry(p),
             Self::Text(p) => crate::text::text_geometry(p),
@@ -237,6 +237,9 @@ pub struct TorusParameters {
     /// shape_falloff.rs); the weights come from the tool falloff or the
     /// op's own copy.
     pub falloff: crate::ShapeFalloff,
+    /// Flip Plane, UV Distortion Compensation and Gaps (spec
+    /// transform-parity-2026-12-03 PR-02..04).
+    pub common: crate::PrimitiveCommon,
 }
 impl Default for TorusParameters {
     fn default() -> Self {
@@ -252,6 +255,7 @@ impl Default for TorusParameters {
             axis: 1,
             make_uvs: true,
             falloff: crate::ShapeFalloff::default(),
+            common: crate::PrimitiveCommon::default(),
         }
     }
 }
@@ -294,6 +298,15 @@ impl TorusParameters {
     pub fn max(&self) -> DVec3 {
         self.position + self.radius()
     }
+    /// PR-01: typing Min or Max keeps the other bound where it is; Position
+    /// and Size follow (Size across the axis is the Cross Section, and Ring
+    /// Radius follows it as `set_radius` says).
+    pub fn set_bound(&mut self, axis: usize, max: bool, value: f64) -> Result<()> {
+        let (centre, half) = edited_bounds(self.min()[axis], self.max()[axis], max, value)?;
+        self.position[axis] = centre;
+        self.set_radius(axis, half);
+        Ok(())
+    }
     pub fn normalized(mut self) -> Self {
         self.sides = self.sides.max(3);
         self.segments = self.segments.max(3);
@@ -325,6 +338,64 @@ impl TorusParameters {
             u64::from(self.sides.max(3)) * u64::from(self.segments.max(3)),
         )
     }
+}
+
+/// The Torus with its UV options applied (PR-03, PR-04): the tool, its
+/// MeshOp and the unit Torus all build through this.
+pub fn torus_mesh(parameters: &TorusParameters) -> Result<Mesh> {
+    let mut mesh = torus_geometry(parameters)?;
+    if parameters.make_uvs {
+        let p = parameters;
+        // U runs round the ring at the tube's centre, V round the tube.
+        let extent = DVec2::new(
+            TAU * p.ring_radius,
+            crate::primitives::primitive_common::ellipse_perimeter(p.cross_section, p.height),
+        );
+        finish_uv_options(&mut mesh, &p.common, extent)?;
+    }
+    Ok(mesh)
+}
+
+/// The Capsule with its UV options applied (PR-03, PR-04; provisional for
+/// the Capsule, as the spec says).
+pub fn capsule_mesh(parameters: &CapsuleParameters) -> Result<Mesh> {
+    let mut mesh = capsule_geometry(parameters)?;
+    if parameters.make_uvs {
+        let p = parameters;
+        let a = p.axis.min(2);
+        let (ru, rv) = (p.radius[(a + 2) % 3], p.radius[(a + 1) % 3]);
+        let half = p.radius[a].abs();
+        let end = p.end_size.clamp(0., half);
+        let ellipse = crate::primitives::primitive_common::ellipse_perimeter;
+        // U round the body; V pole to pole: the straight body plus a
+        // quarter of each end's profile, twice.
+        let extent = DVec2::new(
+            ellipse(ru, rv),
+            2. * (half - end) + ellipse(end, 0.5 * (ru + rv)) / 2.,
+        );
+        finish_uv_options(&mut mesh, &p.common, extent)?;
+    }
+    Ok(mesh)
+}
+
+/// One axis's new (centre, half size) after typing its Min or Max.
+fn edited_bounds(min: f64, max: f64, edit_max: bool, value: f64) -> Result<(f64, f64)> {
+    let (min, max) = if edit_max { (min, value) } else { (value, max) };
+    if !value.is_finite() || max < min {
+        return Err("Min can't be above Max".into());
+    }
+    Ok((0.5 * (min + max), 0.5 * (max - min)))
+}
+
+fn finish_uv_options(
+    mesh: &mut Mesh,
+    common: &crate::PrimitiveCommon,
+    extent: DVec2,
+) -> Result<()> {
+    if common.uv_compensation {
+        crate::primitives::primitive_common::compensate_sheet(mesh, extent);
+    }
+    common.finish_uvs(mesh)
 }
 
 /// NPR-TOR-01/02 (shape, order), -04 (axis), -05 (bulge; formula
@@ -415,6 +486,9 @@ pub struct CapsuleParameters {
     /// shape_falloff.rs); the weights come from the tool falloff or the
     /// op's own copy.
     pub falloff: crate::ShapeFalloff,
+    /// Flip Plane, UV Distortion Compensation and Gaps (spec
+    /// transform-parity-2026-12-03 PR-02..04).
+    pub common: crate::PrimitiveCommon,
 }
 impl Default for CapsuleParameters {
     fn default() -> Self {
@@ -430,6 +504,7 @@ impl Default for CapsuleParameters {
             axis: 1,
             make_uvs: true,
             falloff: crate::ShapeFalloff::default(),
+            common: crate::PrimitiveCommon::default(),
         }
     }
 }
@@ -439,6 +514,14 @@ impl CapsuleParameters {
     }
     pub fn max(&self) -> DVec3 {
         self.position + self.radius
+    }
+    /// PR-01: typing Min or Max keeps the other bound where it is; Position
+    /// and Size (Radius) follow.
+    pub fn set_bound(&mut self, axis: usize, max: bool, value: f64) -> Result<()> {
+        let (centre, half) = edited_bounds(self.min()[axis], self.max()[axis], max, value)?;
+        self.position[axis] = centre;
+        self.radius[axis] = half;
+        Ok(())
     }
     pub fn normalized(mut self) -> Self {
         self.sides = self.sides.max(3);

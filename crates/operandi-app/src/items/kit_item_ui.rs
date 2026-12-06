@@ -37,13 +37,9 @@ impl Operandi {
         let mut change = None;
         let mut dragged = false;
         crate::form::rows::section(ui, &kind.label, false, |ui| {
-            let locked = crate::unavailable::first([
-                crate::unavailable::unless(
-                    self.editor.session.live.is_none(),
-                    crate::unavailable::TOOL_ACTIVE,
-                ),
-                crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED),
-            ]);
+            // UIC-307: lit with a tool on; the value's command settles the
+            // tool's work and starts it again.
+            let locked = crate::unavailable::unless(!item.is_locked(), crate::unavailable::LOCKED);
             ui.gated_ui(locked, |ui| {
                 for f in &kind.fields {
                     let value = data.values.get(&f.key).cloned();

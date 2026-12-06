@@ -10,8 +10,8 @@
 //! op's row that holds the group, with that row's settings and values in a
 //! **Group Row** section. Rows drag to reorder inside their own group.
 //!
-//! Provisional (MSS-Q10): dragging a row into or out of a group isn't
-//! built yet; Remove it and Add it from Existing instead.
+//! Grouping existing rows, and dragging rows into or out of a group, are
+//! in mesh_stack_group_rows_ui.rs (MSS-Q11).
 use crate::mesh_stack_ui::OpKey;
 use crate::tree_list::{DropAt, TreeEvent, TreeRow};
 use crate::*;

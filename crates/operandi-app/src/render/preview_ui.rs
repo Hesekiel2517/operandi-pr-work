@@ -238,6 +238,12 @@ impl PreviewState {
         self.kit.as_ref().map(KitPreview::folder)
     }
 
+    /// The live session's builder has sent its scene (tests).
+    #[cfg(test)]
+    pub(crate) fn kit_scene_sent(&self) -> bool {
+        self.kit.as_ref().is_some_and(KitPreview::scene_sent)
+    }
+
     /// The picture's top-left pixel, linear RGBA (tests).
     #[cfg(test)]
     pub(crate) fn first_pixel(&self) -> Option<[f32; 4]> {

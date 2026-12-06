@@ -3199,3 +3199,74 @@ fn floating_panel_tabs_float_out_and_floating_panels_merge() {
     let items = next.dock_slot(Pane::Items).unwrap();
     assert!(next.dock_tile_in_window(items, first, usize::MAX).is_err());
 }
+
+/// GitHub #391 (astnll): the Properties tab dragged out beside the Items
+/// list (no UI build mode, as in the report) becomes a panel of its own
+/// whose header couldn't be dragged again; only Float Panel freed it.
+#[test]
+fn a_panel_docked_beside_another_can_be_moved_again() {
+    use crate::layouts_tests::{data_root, launch};
+    use crate::panel_registry::PanelKind as K;
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    idle(&mut a, &ctx);
+    let i = a.lower_frame.tabs.iter().position(|&k| k == K::Properties);
+    let from = a.lower_frame.rects[i.expect("the Properties tab")].center();
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Left));
+    drag_raw(&mut a, &ctx, from, to, Modifiers::NONE);
+    let key = (a.views.dock_tabs.iter())
+        .find(|(_, slot)| slot.kind == "Properties")
+        .map(|(&key, _)| key)
+        .expect("Properties is a panel of its own");
+    let items = || dock_leaf(&a, Pane::Items);
+    let first = dock_leaf(&a, Pane::DockTab(key));
+    assert!(
+        first.right() <= items().left() + 1.,
+        "{first:?} left of the Items list"
+    );
+    // Again, by its header: below the Items list this time.
+    let inset = toolbox::DOCK_PANEL_INSET;
+    let header = first.min + vec2(inset + 30., inset + 11.);
+    let to = a.compass_point(Dot::Side(Panel::Items), Zone::Edge(Side::Bottom));
+    drag_raw(&mut a, &ctx, header, to, Modifiers::NONE);
+    let second = dock_leaf(&a, Pane::DockTab(key));
+    let items = dock_leaf(&a, Pane::Items);
+    assert!(
+        second.top() >= items.bottom() - 1.,
+        "moved again: {second:?} under {items:?} ({})",
+        a.status
+    );
+}
+
+/// #445: once a side panel is docked somewhere else, the window's room
+/// is shared out by the panel tree. A narrower window then takes the room
+/// from the view, on the very first frame at the new size, and a panel at
+/// its minimum width keeps it.
+#[test]
+fn a_redocked_side_panel_keeps_its_minimum_width_as_the_window_narrows() {
+    let (mut a, ctx) = one_view();
+    let to = a.compass_point(Dot::View(0), Zone::Edge(Side::Left));
+    drag_dot(
+        &mut a,
+        &ctx,
+        Dot::Side(Panel::Properties),
+        to,
+        Modifiers::NONE,
+    );
+    assert!(a.layouts.mixed_dock, "{}", a.status);
+    idle(&mut a, &ctx);
+    let narrow = vec2(900., 700.);
+    for frame in 0..3 {
+        crate::tests::draw(&mut a, &ctx, narrow, vec![]);
+        for pane in [Pane::Properties, Pane::Items, Pane::Toolbox] {
+            let width = dock_leaf(&a, pane).width();
+            let [min, _] = pane.dock_min_size();
+            assert!(
+                width >= min - 0.5,
+                "frame {frame}: {pane:?} is {width} wide, under its {min}"
+            );
+        }
+        let view = dock_leaf(&a, Pane::Viewport(0)).width();
+        assert!(view >= Pane::Viewport(0).min_size()[0], "view {view}");
+    }
+}

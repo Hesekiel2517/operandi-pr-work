@@ -9,6 +9,8 @@
 //! The amount is a fraction of each rail (Percent, ES-01) or a distance along
 //! it (ES-03), and is not clamped: points may pass the far end (ES-05). A
 //! point that lands exactly on its rail's far end merges with it (ES-04).
+//! Stop Negative Slide ("Stop at Edges") limits the slide in both directions
+//! (ESS-01..04, see [`Rails::moves`]).
 //!
 //! Tool-audit Tier 1 options ([`SlideExtras`], shared with Vertex Slide; all
 //! provisional, TA1-Q04..Q06): Stop Negative Slide, Loop Slide (Vertex Slide
@@ -27,8 +29,11 @@ pub const MAX_SEGMENTS: u32 = 256;
 /// recorded defaults, ES-D-01).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SlideExtras {
-    /// Clamp the amount to 0..1 of each rail: negative slides do nothing
-    /// and no point passes its rail's far end.
+    /// Stop at the neighbouring edges. Edge Slide (ESS-01..04): both signs
+    /// slide; Percent is limited to ±100 %, Distance to the shortest rail
+    /// on the side slid to across the whole selection. Vertex Slide (not
+    /// measured, unchanged): negative amounts do nothing and no point
+    /// passes its rail's far end.
     pub stop_negative: bool,
     /// Vertex Slide: Percent stays within ±100 %. A Distance is never
     /// clamped by this (ES-05: only Stop clamps), and off it changed nothing
@@ -59,7 +64,24 @@ pub struct SlideExtras {
     /// Linear's Use Handle Vector. Saved and shown; it changes no geometry
     /// (SL-04, provisional: the measured cases showed no difference).
     pub use_handle_vector: bool,
+    /// Snapping (SL-03, default off): stored only. A typed amount ignores
+    /// it; snapping a drag is provisional and not built.
+    pub snapping: bool,
+    /// Handle Line Size (SL-03): the handle line's on-screen thickness, in
+    /// pixels. Stored only; changes no geometry.
+    pub handle_line_size: f64,
+    /// Relax (SL-02, 0..1, default 0): only when sliding in a UV map.
+    /// Stored; what it does to the slid UVs is a hands-on check (SSP-Q02).
+    pub uv_relax: f64,
+    /// Projection (SL-02, default off): only when sliding in a UV map.
+    /// Stored only, like Relax (SSP-Q02).
+    pub uv_projection: bool,
 }
+
+/// Handle Line Size's default, from the reference's recorded value
+/// (SL-03).
+pub const HANDLE_LINE_SIZE: f64 = 2.5;
+
 impl Default for SlideExtras {
     fn default() -> Self {
         Self {
@@ -73,6 +95,10 @@ impl Default for SlideExtras {
             linear: false,
             direction: DVec3::ZERO,
             use_handle_vector: false,
+            snapping: false,
+            handle_line_size: HANDLE_LINE_SIZE,
+            uv_relax: 0.,
+            uv_projection: false,
         }
     }
 }
@@ -86,6 +112,12 @@ impl SlideExtras {
         }
         if self.segments > MAX_SEGMENTS {
             return Err(format!("Segments must be at most {MAX_SEGMENTS}"));
+        }
+        if !self.handle_line_size.is_finite() || self.handle_line_size <= 0. {
+            return Err("Handle Line Size must be more than 0".into());
+        }
+        if !self.uv_relax.is_finite() || !(0. ..=1.).contains(&self.uv_relax) {
+            return Err("Relax must be between 0% and 100%".into());
         }
         Ok(())
     }
@@ -213,7 +245,7 @@ pub fn edge_slide_extra(
     if !selected.is_subset(&existing) {
         return Err("A selected edge no longer exists".into());
     }
-    if amount == 0. || (extras.stop_negative && amount < 0.) {
+    if amount == 0. {
         return Ok((mesh.clone(), selected.into_iter().collect()));
     }
     let rails = Rails::new(mesh, &selected);
@@ -310,6 +342,14 @@ impl Rails {
     }
 
     /// Where every chain point goes for `amount`.
+    ///
+    /// With Stop Negative Slide both signs still slide (ESS-01); only the
+    /// size of the amount is limited, before any falloff weight (ESS-Q1,
+    /// provisional): Percent to 100 % of each rail (ESS-02), Distance to
+    /// the shortest rail among all the slid points, even across separate
+    /// edge groups (ESS-03). Points whose rail is that long land on its end
+    /// and merge (ES-04); the rest stop short. Linear mode takes the same
+    /// limits (ESS-Q2, provisional).
     pub(crate) fn moves(
         &self,
         mesh: &Mesh,
@@ -318,35 +358,49 @@ impl Rails {
         weights: Option<&[f64]>,
         extras: &SlideExtras,
     ) -> Vec<SlideMove> {
-        let mut out = Vec::with_capacity(self.group.len());
+        let rail = |v: u32, t: u32| mesh.vertices[v as usize].distance(mesh.vertices[t as usize]);
         let toward = extras.direction * amount.signum();
-        for &v in self.group.keys() {
-            let target = if extras.linear {
-                self.linear_target(mesh, v, toward)
-            } else {
-                self.target(v, amount > 0.)
-            };
-            let Some(t) = target else {
-                continue;
-            };
-            let length = mesh.vertices[v as usize].distance(mesh.vertices[t as usize]);
-            let share = weights.map_or(1., |w| w[v as usize]);
-            let mut fraction = share
-                * if by_distance {
-                    amount.abs() / length.max(f64::MIN_POSITIVE)
+        let targets: Vec<(u32, u32)> = self
+            .group
+            .keys()
+            .filter_map(|&v| {
+                let target = if extras.linear {
+                    self.linear_target(mesh, v, toward)
                 } else {
-                    amount.abs()
+                    self.target(v, amount > 0.)
                 };
-            if extras.stop_negative {
-                fraction = fraction.clamp(0., 1.);
-            }
-            out.push(SlideMove {
-                point: v,
-                target: t,
-                fraction,
-            });
+                target.map(|t| (v, t))
+            })
+            .collect();
+        let mut size = amount.abs();
+        if extras.stop_negative {
+            let limit = if by_distance {
+                targets
+                    .iter()
+                    .map(|&(v, t)| rail(v, t))
+                    .fold(f64::INFINITY, f64::min)
+            } else {
+                STOP_PERCENT_LIMIT
+            };
+            size = size.min(limit);
         }
-        out
+        targets
+            .into_iter()
+            .map(|(v, t)| {
+                let share = weights.map_or(1., |w| w[v as usize]);
+                let fraction = share
+                    * if by_distance {
+                        size / rail(v, t).max(f64::MIN_POSITIVE)
+                    } else {
+                        size
+                    };
+                SlideMove {
+                    point: v,
+                    target: t,
+                    fraction,
+                }
+            })
+            .collect()
     }
 }
 
@@ -438,6 +492,9 @@ fn rail_ends(
     }
     (left, right)
 }
+
+/// Stop Negative Slide's Percent limit: the whole rail, either way (ESS-02).
+const STOP_PERCENT_LIMIT: f64 = 1.;
 
 /// Below this difference the two sides count as equally near the origin.
 const SIDE_TIE: f64 = 1e-9;

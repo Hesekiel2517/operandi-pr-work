@@ -534,12 +534,13 @@ fn with_strips(
     for tries in 0..4 {
         let scale = 1. / f64::from(1u32 << tries);
         let w = width * scale;
-        // The widest strip, overrides included, has to fit.
+        // The widest strip, overrides and taper ends included, has to fit
+        // (#115 B-8: a tapered strip narrows as a whole, keeping its shape).
         let widest = recipe
             .strips
             .iter()
             .filter(|o| o.enabled)
-            .filter_map(|o| o.width)
+            .filter_map(|o| o.taper_widths(width).map(|(a, b)| a.max(b)).or(o.width))
             .fold(w, |a, ow| a.max(ow * scale));
         if widest > room {
             continue;
@@ -551,6 +552,9 @@ fn with_strips(
                 profile: o
                     .and_then(|o| o.profile)
                     .map_or(profile, |p| if recipe.design_mode { 0. } else { p * 100. }),
+                taper: o
+                    .and_then(|o| o.taper_widths(width))
+                    .map(|(a, b)| (a * scale, b * scale)),
             }
         });
         let report = super::check::st10(&built.mesh, w, Some(&built.kind));

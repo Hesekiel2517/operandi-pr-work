@@ -308,7 +308,7 @@ fn ca_t14_supported_single_subset_source_preservation_and_t15_persistence() {
         "OriginalNormals".into(),
         src.faces
             .iter()
-            .map(|f| vec![Some(DVec3::Z); f.vertices.len()])
+            .map(|f| operandi_core::NormalRow::filled(f.vertices.len(), DVec3::Z))
             .collect(),
     );
     for name in ["Texture", "AltUV", "SparseUV"] {

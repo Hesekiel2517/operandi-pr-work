@@ -350,6 +350,8 @@ fn cancelled_recovery_survives_close_scene_and_quit() {
     b.keep_journals();
     b.close_active_scene();
     assert_eq!(scenes::journal_files(&b.environment).len(), 2);
+    // Each relaunch is a new run: the one before it has quit.
+    drop(b);
     // Cancel, then edit, discard and quit.
     let mut c = relaunch(&a);
     c.keep_journals();
@@ -357,10 +359,41 @@ fn cancelled_recovery_survives_close_scene_and_quit() {
     c.continue_quit();
     assert!(c.allow_close);
     assert_eq!(scenes::journal_files(&c.environment).len(), 2);
+    drop(c);
     // Both journals are still offered.
     let d = relaunch(&a);
     assert_eq!(d.recovery.as_ref(), Some(&first));
     assert_eq!(d.recovery_more, vec![second]);
+}
+
+/// Two copies of the app running on one data folder (2026-12-04): the
+/// second writes its own journal, isn't offered the first copy's live one,
+/// and quitting it never deletes it. Once the first copy is gone (a
+/// crash), the next launch offers its work.
+#[test]
+fn a_second_running_copy_leaves_the_first_copys_journal_alone() {
+    let base = app();
+    let mut first = relaunch(&base);
+    edit(&mut first);
+    first.journal();
+    let unsaved = first.editor.scene.clone();
+    let first_journal = first.journal_path();
+    assert!(first_journal.exists());
+
+    let mut second = relaunch(&base);
+    assert!(second.recovery.is_none(), "the first copy is still running");
+    edit(&mut second);
+    second.journal();
+    assert_ne!(second.journal_path(), first_journal);
+    assert!(second.journal_path().exists());
+    second.continue_quit();
+    assert!(second.allow_close);
+    assert!(!second.journal_path().exists(), "its own journal went");
+    assert!(first_journal.exists(), "the first copy's is untouched");
+
+    drop(first); // crashed, journal left behind
+    let third = relaunch(&base);
+    assert_eq!(third.recovery.as_ref(), Some(&unsaved));
 }
 
 /// Astra P7-002: a damaged first journal doesn't hide the healthy ones,
@@ -418,6 +451,72 @@ fn a_damaged_journal_neither_hides_healthy_ones_nor_gets_deleted() {
     d.discard_journals();
     assert!(!files[0].exists());
     assert!(files[1].exists(), "an unreadable journal is never deleted");
+}
+
+/// A big journal isn't read before Recover Scene asks (a huge scene's
+/// took a launch minutes): OK reads it off the frame and opens the scene,
+/// and its journal becomes the open scene's without being written again.
+#[test]
+fn a_big_journal_is_read_only_after_recover_scenes_ok() {
+    let mut a = app();
+    edit(&mut a);
+    a.journal();
+    let unsaved = a.editor.scene.clone();
+    let files = scenes::journal_files(&a.environment);
+    let written = std::fs::metadata(&files[0]).unwrap().modified().unwrap();
+
+    let mut b = Operandi::with_environment(a.environment.clone());
+    b.initialize_new_document();
+    b.offer_recovery(0);
+    assert!(b.recovery.is_none(), "not read yet");
+    assert_eq!(b.scenes.recovery.found, files);
+    assert!(b.recovery_asking() && b.has_modal());
+    b.recover_unread();
+    assert!(b.recovery_asking(), "reading still owns the input");
+    while !b.scenes.recovery.reading.as_ref().unwrap().finished() {
+        std::thread::yield_now();
+    }
+    b.recovery_read_done();
+    assert!(!b.recovery_asking());
+    assert_eq!(b.editor.scene, unsaved);
+    assert!(b.dirty());
+    assert!(b.journal_path().exists());
+    assert_eq!(
+        std::fs::metadata(b.journal_path())
+            .unwrap()
+            .modified()
+            .unwrap(),
+        written,
+        "the journal was kept, not written again"
+    );
+
+    // Discard deletes a journal it never read; Cancel keeps it.
+    let mut c = Operandi::with_environment(a.environment.clone());
+    c.initialize_new_document();
+    c.scenes.owner = Default::default();
+    c.offer_recovery(0);
+    let found = c.scenes.recovery.found.clone();
+    c.keep_journals();
+    assert!(!c.recovery_asking() && found.iter().all(|p| p.exists()));
+    let mut d = Operandi::with_environment(a.environment.clone());
+    d.initialize_new_document();
+    d.offer_recovery(0);
+    if !d.scenes.recovery.found.is_empty() {
+        let found = d.scenes.recovery.found.clone();
+        d.discard_journals();
+        assert!(found.iter().all(|p| !p.exists()));
+    }
+}
+
+/// A journal write rests nine times its own length (15 s at least), so a
+/// scene that takes a minute to write is written every ten minutes at
+/// most.
+#[test]
+fn a_slow_journal_write_is_followed_by_a_long_rest() {
+    let s = std::time::Duration::from_secs;
+    assert_eq!(crate::journal_gap(s(0)), s(15));
+    assert_eq!(crate::journal_gap(s(1)), s(15));
+    assert_eq!(crate::journal_gap(s(60)), s(600));
 }
 
 #[test]

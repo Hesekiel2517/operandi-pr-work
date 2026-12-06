@@ -556,9 +556,6 @@ pub struct EdgeBevelOp {
     /// Fraction (1 = 100%).
     pub depth: f64,
     pub bound_extend: bool,
-    /// Edge Bevel's Loop Slide (EBC-Q-LS1), on by default as on the tool;
-    /// ops saved before it existed load with it on, as they were built.
-    pub loop_slide: bool,
 }
 impl Default for EdgeBevelOp {
     fn default() -> Self {
@@ -574,12 +571,13 @@ impl Default for EdgeBevelOp {
             coplanar: false,
             depth: 1.,
             bound_extend: true,
-            loop_slide: true,
         }
     }
 }
-/// [`EdgeBevelOp`] as saved: older scenes have `level` and no `segments`
-/// or `loopSlide`.
+/// [`EdgeBevelOp`] as saved: older scenes have `level` and no `segments`;
+/// scenes saved between 2026-11-24 and 2026-12-03 have `loopSlide`, which
+/// is read and ignored (Edge Bevel's Loop Slide was removed, Jason
+/// 2026-12-03: the bevel always keeps its width).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct EdgeBevelOpSaved {
@@ -597,8 +595,8 @@ struct EdgeBevelOpSaved {
     coplanar: bool,
     depth: f64,
     bound_extend: bool,
-    #[serde(default)]
-    loop_slide: Option<bool>,
+    #[serde(default, rename = "loopSlide")]
+    _loop_slide: Option<bool>,
 }
 impl From<EdgeBevelOpSaved> for EdgeBevelOp {
     fn from(s: EdgeBevelOpSaved) -> Self {
@@ -617,7 +615,6 @@ impl From<EdgeBevelOpSaved> for EdgeBevelOp {
             coplanar: s.coplanar,
             depth: s.depth,
             bound_extend: s.bound_extend,
-            loop_slide: s.loop_slide.unwrap_or(true),
         }
     }
 }
@@ -652,7 +649,6 @@ impl TypedOp for EdgeBevelOp {
                 shape: bevel_shape(self.shape)?,
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                loop_slide: self.loop_slide,
                 ..Default::default()
             },
         };
@@ -737,9 +733,8 @@ impl TypedOp for EdgeChamferOp {
                 },
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                // Edge Chamfer has no Mitering (support edges) or Loop Slide.
+                // Edge Chamfer has no Mitering (support edges).
                 support: 0.,
-                loop_slide: true,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -914,7 +909,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("segments", "Segments", FieldKind::Count { min: 1, max: 64 }),
         choice("shape", "Edge Shape", &["Round", "Square", "Sharp"]),
         Field::new("depth", "Depth", FieldKind::Percent),
-        check("loopSlide", "Loop Slide"),
     ];
     bevel.extend(material());
     // Saved and kept, not built yet (MOQ-26).

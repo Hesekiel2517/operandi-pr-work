@@ -40,8 +40,9 @@ fn scale_handles_reach_zero_and_grow_back() {
         Tool::Scale,
         rect(),
     );
+    let grown = 50. * crate::viewport::FREE_SCALE_PER_PX;
     assert!(
-        (delta(&a) - DVec3::splat(0.5)).abs().max_element() < 1e-9,
+        (delta(&a) - DVec3::splat(grown)).abs().max_element() < 1e-9,
         "{}",
         delta(&a)
     );

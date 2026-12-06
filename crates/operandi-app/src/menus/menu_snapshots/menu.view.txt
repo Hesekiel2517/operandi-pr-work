@@ -113,10 +113,10 @@ UV View
   Align Selected	Ctrl+A
   Fit and Align Selected	Shift+Ctrl+A
 ---
-Hide Selected	H (greyed: Drop or Cancel the active tool first)
-Hide Unselected	Shift+H (greyed: Drop or Cancel the active tool first)
-Hide Invert	Ctrl+H (greyed: Drop or Cancel the active tool first)
-Unhide	U (greyed: Drop or Cancel the active tool first)
+Hide Selected	H
+Hide Unselected	Shift+H
+Hide Invert	Ctrl+H
+Unhide	U
 [x] Show Locked Mesh Items
 [x] Show Falloffs
 > Tool Handles

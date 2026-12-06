@@ -329,8 +329,9 @@ fn col_b02_saved_input_map_remap_and_legacy_maps() {
     let ctx = context();
     let mut a = app(&source);
     a.show_bindings = true;
-    a.bindings_draft = a.bindings.clone();
-    a.bindings_draft
+    a.input_map_ui.bindings_draft = a.bindings.clone();
+    a.input_map_ui
+        .bindings_draft
         .insert("Polygon Collapse".into(), "Alt+Backspace".into());
     frame(&mut a, &ctx, vec![]);
     frame(&mut a, &ctx, vec![]);

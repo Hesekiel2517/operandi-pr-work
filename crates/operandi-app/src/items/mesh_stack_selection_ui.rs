@@ -15,7 +15,7 @@ use crate::mesh_stack_ui::OpKey;
 use crate::tree_list::{Cell, DropAt, RowIcon, TreeRow};
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::mesh_stack_editor::{OpRef, OpRow, SelOpEdit};
+use operandi_core::mesh_stack_editor::{IndexEdit, OpRef, SelOpEdit};
 use operandi_core::meshop_selection::{Blend, GROUP_LABEL, SelKind, SelOp};
 use operandi_core::meshop_selection_items::SelLink;
 use operandi_core::meshop_types::SelElement;
@@ -50,6 +50,11 @@ pub(crate) struct StackInputs {
     pub(crate) falloff_group_row: Option<(u64, u64)>,
     /// The falloff group the Add Falloff browser adds to, instead of the op.
     pub(crate) add_falloff_in_group: Option<u64>,
+    /// Selection or falloff rows picked together with Ctrl / Shift, all in
+    /// one list (mesh_stack_group_rows_ui.rs).
+    pub(crate) rows_picked: Vec<crate::mesh_stack_ui::OpKey>,
+    /// The last list row clicked: where a Shift+click range starts.
+    pub(crate) rows_anchor: Option<crate::mesh_stack_ui::OpKey>,
 }
 
 /// The Add browser for an op's Selection input.
@@ -60,6 +65,11 @@ pub(crate) const SELECTION_SLOT: &str = "Selection";
 pub(crate) const ADD_SELECTION_ROW: &str = "(Add Selection)";
 /// Why a row's Invert and Blend Mode are greyed while it's off (UIC-92).
 const ROW_OFF: &str = "Turn Enable on to use this selection row";
+/// MSS-97: why Select by Index's buttons are greyed.
+const INDEX_ROW_NOT_PICKED: &str =
+    "Pick this row in the Mesh Stack list (Ctrl+click its operation to keep that picked too)";
+const NOTHING_SELECTED: &str =
+    "Select elements in the viewport first, with this row picked (on the operation's input)";
 
 /// The Add browser's contents (MSS-20): a New entry per selection type and
 /// the scene's selection items under Existing. Ids are `new:<label>` and
@@ -129,6 +139,9 @@ fn row_summary(link: &SelLink) -> String {
     if let Some(from) = link.convert {
         out.push_str(&format!(", from {}", from.plural()));
     }
+    if link.tight {
+        out.push_str(", tight");
+    }
     out
 }
 
@@ -160,6 +173,22 @@ impl Operandi {
     fn stack_op(&self, r: OpRef) -> Option<&operandi_core::mesh_stack::MeshOp> {
         let s = self.editor.scene.item(r.item)?.mesh_stack.as_ref()?;
         s.ops.get(s.index_of(r.op)?)
+    }
+
+    /// The selection row picked on its own (MSS-94), on the active mesh,
+    /// with no op row picked.
+    pub(crate) fn picked_row_alone(&self) -> Option<(OpRef, usize)> {
+        let active = self.editor.scene.active()?.id;
+        self.editor
+            .picked_sel_row()
+            .filter(|(r, _)| r.item == active && self.editor.meshop_row.is_none())
+    }
+
+    /// Selection row `n` of `op`'s tab name.
+    pub(crate) fn row_tab_name(&self, op: OpRef, n: usize) -> Option<String> {
+        tab_names(&self.editor.scene, self.stack_op(op)?)
+            .into_iter()
+            .nth(n)
     }
 
     /// The selected op's selection tabs (MSS-03), as (tab name, row).
@@ -198,17 +227,12 @@ impl Operandi {
         let scene = &self.editor.scene;
         let names = tab_names(scene, op);
         let r = OpRef { item, op: op.id };
-        let row_picked = self.editor.meshop_row
-            == Some(OpRow {
-                item,
-                op: Some(op.id),
-            });
+        let picked_row = self.editor.picked_sel_row();
         // Top to bottom as they stack: the last row is evaluated first.
         for (n, link) in op.selection.iter().enumerate().rev() {
             let key = OpKey::Sel(item, op.id, n);
-            let picked = row_picked
-                && self.mesh_stack_toggled.selection == Some((r, n))
-                && self.mesh_stack_toggled.group_row.is_none();
+            // MSS-94: picked on its own, apart from its op's row.
+            let picked = picked_row == Some((r, n)) && self.mesh_stack_toggled.group_row.is_none();
             rows.push(self.link_row(key, 2, names[n].clone(), link, picked));
             self.group_rows(r, link.item, 3, rows);
         }
@@ -312,26 +336,39 @@ impl Operandi {
                 self.add_to_group(op, group, edit);
                 return;
             }
+            // MSS-94: the new row is picked, with its op when that was.
+            let with_op = self.editor.meshop_row
+                == Some(operandi_core::mesh_stack_editor::OpRow {
+                    item: op.item,
+                    op: Some(op.op),
+                });
             self.run(Command::MeshOpSelOp { op, edit });
             if let Some(n) = self
                 .stack_op(op)
                 .and_then(|o| o.selection.len().checked_sub(1))
             {
-                self.pick_op_selection(op, n);
+                self.pick_op_selection_with(op, n, with_op);
             }
         }
     }
 
-    /// Selects op `op` with its selection row `n`'s tab in front.
+    /// Picks op `op`'s selection row `n` on its own (MSS-94), its tab in
+    /// front.
     pub(crate) fn pick_op_selection(&mut self, op: OpRef, n: usize) {
-        self.run(Command::MeshOpSelect(Some(OpRow {
-            item: op.item,
-            op: Some(op.op),
-        })));
+        self.pick_op_selection_with(op, n, false);
+    }
+
+    /// Picks op `op`'s selection row `n`, with the op too when `with_op`
+    /// (MSS-94/95), its tab in front.
+    pub(crate) fn pick_op_selection_with(&mut self, op: OpRef, n: usize, with_op: bool) {
+        if let Err(e) = self.editor.meshop_select_row(Some((op, n)), with_op) {
+            self.status = e;
+            return;
+        }
         self.mesh_stack_toggled.selection = Some((op, n));
         self.mesh_stack_toggled.group_row = None;
         self.mesh_stack_falloff = None;
-        if let Some((name, _)) = self.op_selection_tabs().into_iter().find(|(_, m)| *m == n) {
+        if let Some(name) = self.row_tab_name(op, n) {
             self.properties_tab = name;
         }
     }
@@ -474,6 +511,11 @@ impl Operandi {
         let active = self.editor.primitive_weights();
         let mut next = current.clone();
         let mut remove = false;
+        // MSS-96/97: Select by Index's buttons, live while this row is
+        // picked; all but Clear need a selection at its level.
+        let row_picked = self.editor.picked_sel_row() == Some((op, n));
+        let has_selection = self.editor.stack_selection().is_some_and(|s| !s.is_empty());
+        let mut index_edit = None;
         rows::scope(ui, "mesh-op-selection-row", |ui| {
             rows::section(ui, "Selection Row", false, |ui| {
                 row_settings(ui, &mut next);
@@ -491,6 +533,9 @@ impl Operandi {
                     &below,
                     active.as_ref(),
                 );
+                if matches!(current.kind, SelKind::Index { .. }) {
+                    index_edit = index_buttons(ui, what, row_picked, has_selection);
+                }
                 rows::value(
                     ui,
                     "Used By",
@@ -502,6 +547,10 @@ impl Operandi {
             });
         });
         let top = link.item;
+        if let Some(edit) = index_edit {
+            self.run(Command::MeshOpIndex { op, edit });
+            return;
+        }
         if remove {
             self.remove_selection_row(op, n);
             return;
@@ -525,6 +574,47 @@ impl Operandi {
         self.run(Command::MeshOpSelOp { op, edit });
         self.editor.history.undo_fold = previous;
     }
+}
+
+/// Select by Index's buttons, in MSS-96's order: Set, Clear, Add,
+/// Remove. Greyed with their reason (UIC-92) unless the row is picked;
+/// Set, Add and Remove also need elements selected (MSS-97). Clicking
+/// in the viewport never changes the row by itself (MSS-99).
+fn index_buttons(
+    ui: &mut egui::Ui,
+    what: &str,
+    row_picked: bool,
+    has_selection: bool,
+) -> Option<IndexEdit> {
+    use crate::form::rows;
+    let not_picked = crate::unavailable::unless(row_picked, INDEX_ROW_NOT_PICKED);
+    let empty = crate::unavailable::first([
+        not_picked,
+        crate::unavailable::unless(has_selection, NOTHING_SELECTED),
+    ]);
+    let set_tip = format!("Use the {what} selected in the viewport");
+    let add_tip = format!("Add the {what} selected in the viewport");
+    let remove_tip = format!("Take the selected {what} out");
+    let buttons = [
+        ("Set", IndexEdit::Set, empty, set_tip.as_str()),
+        (
+            "Clear",
+            IndexEdit::Clear,
+            not_picked,
+            "Empty it: the whole mesh",
+        ),
+        ("Add", IndexEdit::Add, empty, add_tip.as_str()),
+        ("Remove", IndexEdit::Remove, empty, remove_tip.as_str()),
+    ];
+    let mut out = None;
+    for (label, edit, gate, tip) in buttons {
+        ui.gated_ui(gate, |ui| {
+            if rows::button(ui, label).on_hover_text(tip).clicked() {
+                out = Some(edit);
+            }
+        });
+    }
+    out
 }
 
 /// A selection row's own settings (MSS-10, MSS-14): Enable, then Invert
@@ -572,10 +662,19 @@ pub(crate) fn row_settings(ui: &mut egui::Ui, s: &mut SelOp) {
             &mut s.convert,
             &None,
             &kinds,
-            "Pick in another kind, then convert to this operation's: an edge counts when one \
-             of its polygons is picked, a polygon when one of its edges is, a point when it is \
-             on a picked polygon or edge. Points convert to the edges and polygons they fully \
-             cover",
+            "Pick in another kind, then convert to this operation's (MSS-110): going down, \
+             every edge or point of a picked polygon and both ends of a picked edge count; \
+             going up, only edges and polygons whose points or edges are all picked",
+        );
+        // GitHub #502 (MSS-111, Operandi's own, Jason 2026-12-05).
+        rows::check_d(
+            ui,
+            "Tight Conversion",
+            &mut s.tight,
+            false,
+            "When this row's polygons become edges or points, keep only what is inside them: \
+             edges two picked polygons share and points with such edges all round, not the \
+             outline",
         );
     });
 }

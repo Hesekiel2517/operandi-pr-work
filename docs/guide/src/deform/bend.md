@@ -24,6 +24,7 @@
 | **Center** | The action centre: where the bend starts. | where you click |
 | **Deform Space** | Works out the axis from the mesh as shown deformed. | On |
 | **Axis** | The axis the bend curls round. | Y |
+| **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
 
 **Reset** puts the bend back to its starting values.
 

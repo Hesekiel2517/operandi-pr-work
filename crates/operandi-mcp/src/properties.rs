@@ -175,6 +175,8 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         "backdrop"
     } else if i.is_group_locator() {
         "groupLocator"
+    } else if i.is_plain_locator() {
+        "locator"
     } else {
         "mesh"
     };

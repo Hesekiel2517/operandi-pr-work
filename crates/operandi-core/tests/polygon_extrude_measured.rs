@@ -198,10 +198,10 @@ const ORDER_ONLY: &[&str] = &[
     "PE-O-M-thick-quad",
     "PE-O-M-thick-two-adjacent",
 ];
-/// Not built yet (logged): a shift in the polygon's own plane merges the
-/// points that land on existing ones (PE-O-02); Operandi keeps them apart.
-/// Three polygons on one edge (PE-N-01/02): Operandi refuses non-manifold
-/// meshes as input.
+/// Kernel only, so different by design: the editor merges the points a
+/// sideways shift lands on afterwards (BF-Q1, `extrude_weld.rs`, checked in
+/// `extrude_landed_points.rs` and the oracle replay). Three polygons on
+/// one edge (PE-N-01/02): Operandi refuses non-manifold meshes as input.
 const NOT_BUILT: &[&str] = &[
     "PE-O-E1-nonplanar-shiftX",
     "PE-O-E5-moved-item",

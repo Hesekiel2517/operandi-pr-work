@@ -49,10 +49,13 @@ size.
 | **Polygon Type** | The kind of polygons made. | Face |
 | **Axis** | The axis the poles sit on. | Y |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
 | **Handle Mode** | Side handles resize from the centre. | Resize from Center |
 | **Min**, **Max** | The sphere's lowest and highest corner. | from Position and Radius |
 
-Rows in grey aren't available yet; they show their value only. They are **Distortion Compensation**, **Gaps** and **Show Corner**.
+**Show Corner** isn't available yet; it shows its value only.
 
 - **Reset Tool Attributes** puts **Sides** and **Segments** back to their
   starting values; later uses start from them too.

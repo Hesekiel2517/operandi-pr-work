@@ -30,8 +30,8 @@
 //!   `controller_dyna_space_op.animatedDynamicSpace`.
 //! - Which controllers start Dynamic: the Biped preset's
 //!   `rsacAnimationSpace` (`Presets/Rigs/Biped.lxp`): the IK hands, the
-//!   reverse feet (RevHeel) and the arm and leg pole vectors. (Its Base
-//!   and head aim target are Dynamic too; this port has neither yet.)
+//!   reverse feet (RevHeel), the arm and leg pole vectors, the Base and
+//!   the head's aim target (leftovers batch 2b).
 //!
 //! The switcher is Operandi's own Dynamic Parent piece (RG-20..23,
 //! rig_commands.rs): parent 0 is World, target `i` is parent `i + 1`.
@@ -52,9 +52,11 @@ use crate::{Result, acs3_links as links};
 use glam::DMat4;
 
 /// The pieces (with their side) whose controllers start Dynamic.
-const STARTS_DYNAMIC: [(&str, &str); 4] = [
+const STARTS_DYNAMIC: [(&str, &str); 6] = [
     ("arm", "ikHand"),
     ("arm", "pole"),
+    ("base", "main"),
+    ("head", "target"),
     ("leg", "ikHeel"),
     ("leg", "pole"),
 ];
@@ -132,14 +134,17 @@ fn space_world(scene: &Scene, p: &Piece, index: usize) -> DMat4 {
 /// The posed space `ctrl`'s own transform lives in: its switcher's parent
 /// and offset when Dynamic, else its parent's posed world.
 pub fn parent_space(scene: &Scene, ctrl: u64) -> DMat4 {
-    if let Some(p) = switcher(scene, ctrl).filter(|p| p.flag("enable")) {
+    let space = if let Some(p) = switcher(scene, ctrl).filter(|p| p.flag("enable")) {
         let index = p.num("parent").round() as usize;
-        return space_world(scene, p, index) * p.offset_matrix();
-    }
-    scene
-        .item(ctrl)
-        .and_then(|i| i.parent)
-        .map_or(DMat4::IDENTITY, |p| evaluated_world(scene, p))
+        space_world(scene, p, index) * p.offset_matrix()
+    } else {
+        scene
+            .item(ctrl)
+            .and_then(|i| i.parent)
+            .map_or(DMat4::IDENTITY, |p| evaluated_world(scene, p))
+    };
+    // Isolate Orientation turns that space (acs3_isolate.rs).
+    crate::rigging::acs3_isolate::apply_posed(scene, ctrl, space)
 }
 
 /// Puts controller `id` at posed world `world` through whatever space it

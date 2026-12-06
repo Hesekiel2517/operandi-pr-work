@@ -179,3 +179,125 @@ Stack tab in front.
     Blend; **Select Falloff Item** lets you drag its shape.
 15. Delete one falloff item that's inside a group (Items list, Delete):
     its row leaves the group, and Ctrl+Z brings both back.
+16. Grouping rows in place: give a Bevel step three selections. Click the
+    bottom one, Ctrl+click the middle one (both show selected), then
+    right-click > **Group**: a new group takes their place with both
+    inside, in order; the result in the viewport doesn't change.
+    Shift+click picks a range in the same list.
+17. Right-click the group row > **Ungroup**: its rows come back in its
+    place. Ctrl+Z, Ctrl+Shift+Z.
+18. Drag a row onto a group row: it goes into the group, on top. Drag a
+    row from inside the group onto the step's **Selection** row: it comes
+    out on top of the step's rows. Drag a group onto a group it holds:
+    nothing happens.
+19. Repeat 16-18 with two falloffs on a Push step (right-click > Group,
+    Ungroup, drags in and out).
+
+## Grow / Shrink and Boundary Edges (GitHub #494, 2026-12-05)
+
+Start: a new mesh with a Plane step (5 x 5 segments), then a Polygon
+Bevel step, the Mesh Stack tab in front.
+
+1. Add Selection > New lists **Grow / Shrink** and **Boundary Edges**
+   after Select Conditional Loop. Their rows start on Override.
+2. Add a Select by Index of the centre polygon, then Grow / Shrink above
+   it with Steps 1: the bevel takes the 3 x 3 block; Steps 2: the whole
+   plane. Steps -1 over a 3 x 3 Select by Index: only the centre.
+3. Set Grow / Shrink's Blend Mode to Subtract: nothing is bevelled.
+4. On an Edge Bevel step: Select by Index with Convert From Polygons
+   over a 2 x 2 block, then Boundary Edges above it: the block's outline
+   (8 edges) bevels. Set Boundary Edges to Subtract: only the 4 inner
+   edges.
+5. Save, reopen: both rows and their values are kept. Ctrl+Z undoes a
+   Steps change in one step.
+
+## Picking selection rows apart from their step (GitHub #494, 2026-12-05)
+
+Start: a new mesh with a Cube step and a Polygon Bevel step; give the
+Bevel two Select by Index rows. Polygons mode, Mesh Stack tab in front.
+
+1. Click the upper Select by Index row: only it is highlighted (not the
+   Bevel row), and Properties shows only its tab. The viewport shows the
+   cube without the bevel (the step's input).
+2. Its tab has Set, Clear, Add, Remove in that order. With nothing
+   selected, Set / Add / Remove are greyed (hover: why); Clear isn't.
+3. Click two cube polygons: the row doesn't change. Press Set: the
+   upper row (not the lower one) now holds them and the bevel follows.
+   Add / Remove / Clear change that row too.
+4. Click the Bevel row: the selection row is no longer highlighted, and
+   Properties shows Mesh Op plus one tab per selection row; on those
+   tabs the buttons are greyed.
+5. Ctrl+click one of its selection rows: both are highlighted, the tabs
+   stay, and that row's buttons work. Ctrl+click the Bevel row while a
+   selection row is picked alone: both are highlighted.
+6. The Bevel's Mesh Op tab no longer shows the Select by Index line and
+   buttons, only its list of selections and Add Selection.
+7. Green highlight: pick the lower Select by Index row: the polygons it
+   holds are outlined in green on the cube. Pick the upper row: the
+   lower row's polygons plus its own (both Add). Clear the upper row:
+   only the lower row's show. Pick the Bevel row alone: no green.
+8. Edges / points: on an Edge Bevel step, a Select by Index row's edges
+   are drawn as thick green lines; on a vertex step, points as small
+   green crosses. A Select by Border row on a closed cube: no green
+   (whole mesh, nothing to outline).
+9. Preferences > Colors: Selection Operations changes the green.
+
+## Ghosted view, Hide and the Base Mesh row (GitHub #494, 2026-12-05)
+
+Start: a new mesh with a Cube step and a Polygon Bevel step. Polygons
+mode, Mesh Stack tab in front.
+
+1. The list's header shows **Ghosted** and **Hide**, both on. Click the
+   Cube row: the viewport shows the plain cube; no ghost.
+2. Turn **Hide** off: the bevelled result shows as a faint light-blue
+   see-through fill over the cube. Click on the ghost where it sticks
+   out past the cube: nothing is picked from it.
+3. Preferences > Display > Ghosted Mesh Drawing: Drawing Style now reads
+   Shade. Set Wireframe: the ghost becomes light-blue edges. Set Hide:
+   the header's Hide button turns on. Opacity 50: the ghost is stronger.
+   Colors > Ghosted Mesh changes its colour.
+4. Click the Bevel row (the top): no ghost (it is the result).
+5. Turn **Ghosted** off, click the Cube row: the viewport shows the
+   bevelled result and polygons are picked on it.
+6. Switch to Items mode. Click the **Base Mesh** row: Edit Base Mesh is
+   on (Base button lit), the mode is Polygons, Ghosted turned back on,
+   and the empty Base Mesh shows with the ghost (Hide off).
+7. Click the Bevel row: Edit Base Mesh turns off.
+8. Right-click the mesh in the Items list: **Edit Base Mesh** turns it
+   on; the same menu then says **Stop Editing Base Mesh**.
+
+## Tight Conversion (GitHub #502, 2026-12-05)
+
+Start: a new mesh with a Cube step, a Polygon Bevel step (Inset 0.1,
+Shift 0.1), then a Loop Slice step, the Mesh Stack tab in front.
+
+1. On the Loop Slice step add **Select by Previous Operation** naming the
+   bevel's side polygons: the slice cuts every edge those polygons touch
+   (rims included).
+2. Turn **Tight Conversion** on in that row's tab: only the edges running
+   across the side polygons are sliced; the row's tooltip says "tight".
+3. On a Polygon Bevel step add a Select by Index of edges with **Convert
+   From** Edges, picking one polygon's four edges: the bevel takes only
+   that polygon (all its edges are picked; Tight Conversion changes
+   nothing here). Pick three of its edges: no polygon.
+4. Ctrl+Z / Ctrl+Shift+Z flip the setting back and forth; save and
+   reopen keeps it.
+
+
+## Falloffs under Stack Helpers, Ctrl+G grouping (2026-12-05)
+
+Start: a new mesh with a Cube step and a Push step, the Mesh Stack tab in
+front, the Items list showing.
+
+1. On the Push step add a **Linear** falloff: it doesn't appear at the top
+   of the Items list; the mesh's **Stack Helpers** row (open it) lists it.
+   Click it there: it's selected and its falloff tab shows.
+2. Add a second mesh with a Push step and link the same falloff
+   (**Existing**): it moves back to the top of the Items list.
+3. On the first Push step add two more falloffs, click one row,
+   Ctrl+click the other, move the pointer over the Mesh Stack and press
+   **Ctrl+G**: they become a falloff group in place. Ctrl+Z undoes it.
+4. Do the same with two selection rows on a Polygon Bevel step. Right-click
+   a row: **Group** shows the key **Ctrl+G**.
+5. With the pointer over the 3D view in Items mode, Ctrl+G still parents
+   the selected items to a new Group Locator.

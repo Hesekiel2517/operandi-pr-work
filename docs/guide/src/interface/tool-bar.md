@@ -37,9 +37,11 @@ name. You can change how the buttons look in **Compact** and in
    tabs never cover the view's menus, axes or info text.
 4. **Tool Properties**: the active tool's settings. In **Open** they sit
    under the tools. In **Compact** they open as a popover when you pick a
-   tool and stay until you drop the tool. Drag its title strip to move it
-   and its bottom-right corner to resize it; it comes back where and how
-   big you left it, even after a restart. Its circle drops the tool.
+   tool and stay until you drop the tool. It opens at least as wide as the
+   tool bar is in **Open** by default, however narrow the bar is. Drag its
+   title strip to move it and its bottom-right corner to resize it; it
+   comes back where and how big you left it, even after a restart. Its
+   circle drops the tool.
    **Collapsed** uses the same popover.
 
 Stacked buttons (the ones with a small corner mark) work the same in every
@@ -140,6 +142,15 @@ tab. The order is kept for that tool set (**Model**, **Brush**, …) in
 every layout, and **Ctrl+Tab** steps through the tabs in the new order.
 To go back to the built-in order, right-click any tab and choose
 **Reset Tab Order**.
+
+### Other panels in the tool bar's column
+
+You can dock another panel (**Properties**, for example) into the tool
+bar's column, between the tools and **Tool Properties**. The tool bar
+still narrows and switches modes as usual: while it is narrow (**Compact**,
+**Collapsed**, or **Open** below about 150 points) the docked panel hides
+along with **Tool Properties**, and it comes back when the tool bar is
+wide again.
 
 ### Keep Tool Properties in a panel of its own
 

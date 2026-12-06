@@ -21,6 +21,15 @@ impl Operandi {
             None => "Nothing selected: work plane back to automatic".into(),
         };
     }
+    /// `operandi.workPlane.reset`: back to the automatic plane through the
+    /// origin, as Work Plane Settings > Reset / Automatic.
+    pub(crate) fn reset_workplane(&mut self) {
+        let plane = operandi_core::Workplane::default();
+        if plane != self.editor.scene.workplane {
+            self.run(Command::Workplane(plane));
+        }
+        self.status = "Work plane back to automatic".into();
+    }
     pub(crate) fn actual_plane(&self) -> u8 {
         if self.editor.scene.workplane.fixed {
             return self.editor.scene.workplane.plane;

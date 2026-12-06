@@ -136,20 +136,31 @@ impl Editor {
             p.shift
         };
         let weights = self.falloff_weights(scene, item.id)?;
-        // FOM-08/FOM-10: each point slides its weight's share of the
-        // distance, and still merges when that share reaches its neighbour.
-        let (mut mesh, selected) = crate::vertex_commands::vertex_slide_weighted(
-            &item.mesh,
-            &points,
-            rail,
-            amount,
-            crate::vertex_commands::SlideOptions {
-                by_distance: p.edge_slide_distance,
-                merge: p.vertex_slide_merge,
-            },
-            &p.slide_extras,
-            weights.as_deref(),
-        )?;
+        // VS-EDGE-16: the normal arrow moves each point along its normal.
+        let (mut mesh, selected) = if p.vertex_slide_along_normal {
+            crate::vertex_commands::vertex_slide_along_normals(
+                &item.mesh,
+                &points,
+                amount,
+                weights.as_deref(),
+            )?
+        } else {
+            // FOM-08/FOM-10: each point slides its weight's share of the
+            // distance, and still merges when that share reaches its
+            // neighbour.
+            crate::vertex_commands::vertex_slide_weighted(
+                &item.mesh,
+                &points,
+                rail,
+                amount,
+                crate::vertex_commands::SlideOptions {
+                    by_distance: p.edge_slide_distance,
+                    merge: p.vertex_slide_merge,
+                },
+                &p.slide_extras,
+                weights.as_deref(),
+            )?
+        };
         let merged = mesh.vertices.len() != item.mesh.vertices.len();
         if !merged {
             // SYM3-12: the rail is mirrored for the partner side.

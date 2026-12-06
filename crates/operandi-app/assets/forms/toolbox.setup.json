@@ -105,6 +105,11 @@
       }
     },
     {
+      "command": "Add Locator",
+      "label": "Locator",
+      "tooltip": "Locator{binding} · add a Locator after the selected item"
+    },
+    {
       "divider": "Duplicate",
       "id": "setup-duplicate"
     },
@@ -226,6 +231,60 @@
             "label": "Ground Align",
             "icon": "ground-align",
             "noShortcut": true
+          }
+        ]
+      }
+    },
+    {
+      "divider": "Match",
+      "id": "setup-match"
+    },
+    {
+      "command": "item.drop action:match",
+      "label": "Match",
+      "tooltip": "Match · select the items to change, then the item to match last: they take its world position, rotation and scale · item.drop"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "item.drop action:match_position",
+            "label": "Position",
+            "tooltip": "Match Position · select the items to change, then the item to match last: they take its world position · item.drop"
+          },
+          {
+            "command": "item.drop action:match_rotation",
+            "label": "Rotation",
+            "tooltip": "Match Rotation · select the items to change, then the item to match last: they take its world rotation · item.drop"
+          },
+          {
+            "command": "item.drop action:match_scale",
+            "label": "Scale",
+            "tooltip": "Match Scale · select the items to change, then the item to match last: they take its world scale · item.drop"
+          }
+        ]
+      }
+    },
+    {
+      "divider": "Work Plane",
+      "id": "setup-work-plane"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.workPlane.alignToSelection",
+            "label": "Align to Selection",
+            "tooltip": "Align Work Plane to Selection{binding} · fix the work plane through the selection, in the major plane that faces it"
+          },
+          {
+            "command": "operandi.workPlane.reset",
+            "label": "Reset",
+            "tooltip": "Reset Work Plane{binding} · back to the automatic work plane through the origin"
           }
         ]
       }

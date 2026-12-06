@@ -1085,13 +1085,5 @@ pub(crate) fn ffmpeg() -> Option<PathBuf> {
 
 /// TL-71: the system player opens the result.
 fn open_in_system(path: &std::path::Path) {
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(path).spawn();
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", ""])
-        .arg(path)
-        .spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let _ = crate::system_open::open(path.as_os_str());
 }

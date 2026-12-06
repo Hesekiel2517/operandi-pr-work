@@ -305,9 +305,15 @@ fn run_mirror(e: &mut Editor, root: u64, rig: &CharacterRig, a: &Args) -> Result
     if !(tol.is_finite() && tol > 0.) {
         return Err("tolerance is a distance above 0".into());
     }
+    // ACS3's symType: default (by place) or topology.
+    let by = match text(a, "symmetry").unwrap_or("position") {
+        "position" | "default" => bind::MirrorMatch::Position(tol),
+        "topology" => bind::MirrorMatch::Topology,
+        other => return Err(format!("symmetry is position or topology, not {other}")),
+    };
     form_step(e, root, "Mirror Weights", |e| {
         for &m in &meshes {
-            bind::mirror_weights(&mut e.scene, rig, m, from, only.as_deref(), tol)?;
+            bind::mirror_weights(&mut e.scene, rig, m, from, only.as_deref(), by)?;
         }
         Ok(true)
     })
@@ -336,4 +342,56 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         let bound = bind::is_bound(&e.scene, rig, mesh);
         Ok(json!({ "rig": root, "item": mesh, "bound": bound, "joints": joints }).to_string())
     })())
+}
+
+/// One joint's row in the Bind Map dialog: its role, name and the map
+/// Bind from Maps would give it now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BindMapRow {
+    pub role: String,
+    pub name: String,
+    pub map: Option<String>,
+}
+
+/// What the Bind Map dialog edits (ACS3's per-joint map popups,
+/// `rs.bind.mapBindLocator`): an unbound mesh, its usable weight maps and
+/// each joint's match.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BindMapChoice {
+    pub rig: u64,
+    pub mesh: u64,
+    pub maps: Vec<String>,
+    pub joints: Vec<BindMapRow>,
+}
+
+/// The Bind Map dialog's choice for the selection: the last selected mesh
+/// and the selected (else newest) rig; refused when the mesh is bound
+/// already or has no weight maps.
+pub fn bind_map_choice(scene: &Scene) -> Result<BindMapChoice> {
+    let root = target_rig(scene, &Args::new())?;
+    let rig = scene.character_rig(root).ok_or(NO_RIG)?;
+    let mesh = *picked_meshes(scene).last().ok_or("Select a mesh")?;
+    if skin_op(scene, mesh).is_ok() {
+        return Err("The mesh is bound already; Unbind it first".into());
+    }
+    let maps = bind::usable_maps(scene, mesh);
+    if maps.is_empty() {
+        return Err("The mesh has no weight maps to bind with".into());
+    }
+    let joints = bind::map_matches(scene, rig, mesh, &BTreeMap::new())?
+        .into_iter()
+        .map(|m| BindMapRow {
+            name: scene
+                .item(m.joint)
+                .map_or_else(|| m.role.clone(), |i| i.name.clone()),
+            role: m.role,
+            map: m.map,
+        })
+        .collect();
+    Ok(BindMapChoice {
+        rig: root,
+        mesh,
+        maps,
+        joints,
+    })
 }

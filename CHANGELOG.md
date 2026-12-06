@@ -5,6 +5,23 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Keys: each key now carries where it works (a panel, selection modes, a
+  tool), and where two could apply the more specific one wins. The Input
+  Map file now saves only your changes, so keys added in an update
+  arrive without overwriting yours.
+- Panel keys: with the pointer over the Items list, L adds a Locator in
+  any selection mode. Over the 3D view L keeps its job (Loop in Vertex,
+  Edge and Polygon mode). It's an extra key under Add Locator in the
+  Input Map.
+- Input Map: any action can have more keys, each with its own place
+  (anywhere, over a view, over the Items list), selection modes and tool
+  state; the **+** on a row adds one and says what the key already does
+  there. Clashing keys now warn and stay instead of blocking Save; your
+  own key wins over a factory one. New guide page: The Input Map.
+- Map Command to Key: right-click a line in the Command History (History,
+  Results or Commands) to give it a key, with any arguments it has.
+  Scripts get operandi.key.bind, operandi.key.unbind and
+  operandi.key.query.
 - UV views stay responsive on big meshes: the UV map is worked out once
   per edit and drawn by the graphics card, so a 486k-quad map redraws in
   a few milliseconds instead of seconds, and the Overlap overlay on

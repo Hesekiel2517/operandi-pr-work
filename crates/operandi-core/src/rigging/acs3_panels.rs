@@ -35,6 +35,7 @@ use crate::acs3_controllers::{Look, Shape, set_world};
 use crate::character_rig::{CharacterRig, Part, Side, add_locator};
 use crate::locator::LocatorKind;
 use crate::rig::Piece;
+use crate::rigging::acs3_isolate as isolate;
 use crate::rigging::acs3_links::{self as links, Channel};
 use crate::scene::Scene;
 use crate::{acs3_ik, ik};
@@ -55,6 +56,11 @@ pub const SOFT_IK: &str = "SoftIK";
 pub const SPINE_STRETCH: &str = "StretchAmount";
 /// Whether a neck's or finger's own controllers show.
 pub const SHOW_CONTROLLERS: &str = "IndControllersVisible";
+/// How far a limb's IK/FK blend steps (1: IK only at 100%, as ACS3 starts).
+pub const AUTO_STEPPED: &str = "AutoSteppedBlending";
+/// The Base panel's Cycle Mode (ACS3 carries it for root motion; nothing in
+/// the Biped reads it).
+pub const CYCLE_MODE: &str = "CycleMode";
 
 /// Whether `role` is a panel controller.
 pub fn is_role(role: &str) -> bool {
@@ -81,6 +87,9 @@ pub fn look(role: &str) -> Option<Look> {
             offset: DVec3::ZERO,
         },
         "leg" => ring(0.0125),
+        "head" | "eyes" => ring(0.0125),
+        "shoulder" => ring(0.01),
+        "base" => ring(0.02),
         "spine" => ring(0.014),
         "neck" => ring(0.0125),
         _ => ring(0.008),
@@ -93,6 +102,9 @@ pub fn role(module: &str, side: Side) -> String {
 }
 
 fn name(module: &str, side: Side) -> String {
+    if module == "eyes" {
+        return "EyesController_Panel (Ctrl)".into();
+    }
     let side = match side {
         Side::Left => "Left.",
         Side::Right => "Right.",
@@ -115,14 +127,37 @@ pub fn channels(module: &str) -> Vec<Channel> {
                 "IK/FK Blend",
                 acs3_ik::default_blend(module),
             ));
+            out.push(links::percent(AUTO_STEPPED, "Auto Stepped Blending", 1.));
             out.push(links::percent(IK_STRETCH, "IK Stretching", 0.));
-            if module == "leg" {
-                out.push(links::percent(SOFT_IK, "Soft IK", 0.));
-            }
+            out.push(isolate::channel());
+            out.push(links::percent(SOFT_IK, "Soft IK", 0.));
             out.extend(crate::rigging::acs3_twist::channels(module));
         }
-        "spine" => out.push(links::percent(SPINE_STRETCH, "Stretch Amount", 0.)),
-        _ => out.push(links::boolean(SHOW_CONTROLLERS, "Show Controllers", true)),
+        "spine" => {
+            out.push(links::percent(SPINE_STRETCH, "Stretch Amount", 0.));
+            out.push(isolate::channel());
+        }
+        "head" | "eyes" => {
+            // ACS3's Advanced Joint panel (acs3_aim.rs).
+            use crate::rigging::acs3_aim as aim;
+            out.push(links::percent(aim::TARGETING, "Targeting", 0.));
+            out.push(links::percent(aim::STEPPED, "Stepped Blending", 0.));
+            out.push(links::percent(aim::PIN, "Pin To Target", 0.));
+            out.push(links::percent(aim::TARGET_STRETCH, "Stretch Amount", 0.));
+            out.push(isolate::channel());
+        }
+        "shoulder" => {
+            // ACS3's Aim At Joint panel, plus Targeting (ours, ACSF-Q51).
+            use crate::rigging::acs3_aim as aim;
+            out.push(links::percent(aim::TARGETING, "Targeting", 0.));
+            out.push(links::percent(aim::PIN, "Pin To Target", 0.));
+            out.push(links::percent(aim::AUTO_STRETCH, "Auto Stretch Amount", 0.));
+        }
+        "base" => out.push(links::boolean(CYCLE_MODE, "Cycle Mode", false)),
+        _ => {
+            out.push(isolate::channel());
+            out.push(links::boolean(SHOW_CONTROLLERS, "Show Controllers", true));
+        }
     }
     out
 }
@@ -258,17 +293,15 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
             };
             let panel = add(scene, module, side, root_c, p)?;
             if let Some(ik) = ik_piece(scene, root_c) {
-                links::link(scene, &tag, (panel, IKFK), (ik, "blend"))?;
+                stepped_blend(scene, &tag, panel, (ik, "blend"))?;
                 links::link(scene, &tag, (panel, IK_STRETCH), (ik, "stretch"))?;
-                if module == "leg" {
-                    links::link(scene, &tag, (panel, SOFT_IK), (ik, "soft"))?;
-                }
+                links::link(scene, &tag, (panel, SOFT_IK), (ik, "soft"))?;
                 let mut ends = vec![end_c];
                 if let Some(t) = c("footToes") {
                     ends.push(t);
                 }
                 for r in turn_pieces(scene, &ends) {
-                    links::link(scene, &tag, (panel, IKFK), (r, "influence"))?;
+                    stepped_blend(scene, &tag, panel, (r, "influence"))?;
                 }
             }
             crate::rigging::acs3_twist::build(scene, &rig, module, side, panel, &tag)?;
@@ -308,19 +341,51 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     }
     // ---- the neck: behind its first segment.
     if let (Some(seg), Some(seg_j)) = (rig.controller("neck.C.seg1"), rig.joint("neck.C.seg1")) {
-        add(
-            scene,
-            "neck",
-            c,
-            seg,
-            at(scene, seg_j) - forward * (0.08 * size),
-        )?;
+        let p = at(scene, seg_j) - forward * (0.08 * size);
+        add(scene, "neck", c, seg, p)?;
+    }
+
+    // ---- the head (behind it) and the Base (on the ground, to the
+    // character's right of the Root).
+    if let (Some(hc), Some(hj)) = (rig.controller("head.C.base"), rig.joint("head.C.base")) {
+        let p = at(scene, hj) - forward * (0.12 * size);
+        add(scene, "head", c, hc, p)?;
+    }
+    let base = rig.controller(crate::rigging::acs3_base::ROLE);
+    if let Some(main) = base.or_else(|| rig.controller("root.C.main")) {
+        let p = at(scene, main) - right * (0.25 * size);
+        add(scene, "base", c, main, p)?;
+    }
+    // ---- the eyes (above them, on the head) and each shoulder (above it).
+    if let (Some(hc), Some(ej)) = (rig.controller("head.C.base"), rig.joint("eyes.C.base")) {
+        add(scene, "eyes", c, hc, at(scene, ej) + up * (0.05 * size))?;
+    }
+    for side in [Side::Left, Side::Right] {
+        let r = |p: &str| format!("shoulder.{}.{p}", side.token());
+        if let (Some(sc), Some(sj)) = (rig.controller(&r("base")), rig.joint(&r("base"))) {
+            let p = at(scene, sj) + up * (0.05 * size);
+            add(scene, "shoulder", side, sc, p)?;
+        }
     }
 
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers.retain(|p| !is_role(&p.role));
     c.controllers.extend(made);
-    Ok(())
+    let rig = c.clone();
+    isolate::build(scene, root, &rig, &tag)
+}
+
+/// `to` takes a limb panel's IK/FK blend, stepped by Auto Stepped
+/// Blending: ACS3's `IKBlendingOutputAmount` Linear Blend from the blend
+/// (`inputA`) to its floor (`inputB`, `IKFKBlendOutput_mathFloor`).
+fn stepped_blend(scene: &mut Scene, tag: &str, panel: u64, to: (u64, &str)) -> Result<u64> {
+    links::expression(
+        scene,
+        tag,
+        &[("b", panel, IKFK), ("s", panel, AUTO_STEPPED)],
+        "b * (1 - s) + floor(b) * s",
+        to,
+    )
 }
 
 /// A limb's FK chain (root, middle, end controller pieces).

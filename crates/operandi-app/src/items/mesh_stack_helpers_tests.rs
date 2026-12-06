@@ -3,7 +3,7 @@ use crate::items::mesh_stack_helpers_ui::STACK_HELPERS;
 use crate::items_tree::ItemKey;
 use crate::tree_list::Selected;
 use crate::*;
-use operandi_core::mesh_stack_editor::{OpRef, OpRow};
+use operandi_core::mesh_stack_editor::OpRef;
 
 /// A mesh with two Polygon Bevel ops; the bottom one has two selections.
 fn stacked() -> (Operandi, u64, OpRef, OpRef) {
@@ -112,15 +112,111 @@ fn a_click_on_a_helper_picks_its_first_row() {
     let key = ItemKey::Helper(s, item, id);
     a.stack_helper_click(key);
     assert_eq!(a.editor.scene.selection.item, Some(item));
-    assert_eq!(
-        a.editor.meshop_row,
-        Some(OpRow {
-            item,
-            op: Some(low.op)
-        })
-    );
+    // MSS-94: the row is picked on its own.
+    assert_eq!(a.editor.meshop_row, None);
+    assert_eq!(a.editor.picked_sel_row(), Some((low, 1)));
     assert_eq!(a.mesh_stack_toggled.selection, Some((low, 1)));
     assert_eq!(a.properties_tab, "Select by Normal");
     let row = a.item_rows().into_iter().find(|r| r.key == key).unwrap();
     assert_eq!(row.selected, Selected::Primary);
+}
+
+/// MSS-51: a falloff only this mesh's ops use leaves the top of the list
+/// and shows under Stack Helpers (a group's rows too); a click selects the
+/// falloff item. Once a second mesh links it, it's top-level again.
+#[test]
+fn falloffs_only_this_mesh_uses_list_under_stack_helpers() {
+    use operandi_core::meshop_tool_chain::{FalloffEdit, FalloffKind};
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.run(Command::MeshOpCreate("xfrm.push.item".into()));
+    let item = a.editor.scene.items[0].id;
+    let op = OpRef {
+        item,
+        op: a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id,
+    };
+    let s = a.scenes.active_tab().id;
+    let fall = |a: &mut Operandi, edit: FalloffEdit| a.run(Command::MeshOpFalloff(Box::new(edit)));
+    fall(&mut a, FalloffEdit::AddGroup { op });
+    let chain = |a: &Operandi| -> Vec<u64> {
+        let s = a
+            .editor
+            .scene
+            .item(item)
+            .unwrap()
+            .mesh_stack
+            .as_ref()
+            .unwrap();
+        s.ops[0].falloffs.iter().map(|l| l.falloff).collect()
+    };
+    let group = chain(&a)[0];
+    let inner = FalloffEdit::Add {
+        op,
+        kind: FalloffKind::Linear,
+    };
+    fall(
+        &mut a,
+        FalloffEdit::InGroup {
+            op,
+            group,
+            edit: Box::new(inner),
+        },
+    );
+    let linear = a.editor.scene.falloff_group(group).unwrap()[0].falloff;
+    let top_level = |a: &Operandi| -> Vec<u64> {
+        a.item_rows()
+            .iter()
+            .filter_map(|r| match r.key {
+                ItemKey::Item(_, id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    };
+    let falloff_rows = |a: &Operandi| -> Vec<u64> {
+        a.item_rows()
+            .iter()
+            .filter_map(|r| match r.key {
+                ItemKey::HelperFalloff(_, _, id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(top_level(&a), [item], "the falloffs left the top level");
+    assert!(
+        a.item_rows()
+            .iter()
+            .any(|r| r.key == ItemKey::Helpers(s, item)),
+        "falloffs alone give a Stack Helpers row"
+    );
+    a.toggle_stack_helpers(item);
+    assert_eq!(falloff_rows(&a), [group, linear], "group, then its rows");
+    let key = ItemKey::HelperFalloff(s, item, linear);
+    a.stack_helper_click(key);
+    assert_eq!(a.editor.scene.selection.item, Some(linear));
+    let row = a.item_rows().into_iter().find(|r| r.key == key).unwrap();
+    assert_eq!(row.selected, Selected::Primary);
+    // A second mesh links the linear falloff: it's shared, top-level again.
+    a.run(Command::NewMesh);
+    a.run(Command::MeshOpCreate("xfrm.push.item".into()));
+    let other = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .rfind(|i| i.mesh_stack.is_some())
+        .unwrap();
+    let other = OpRef {
+        item: other.id,
+        op: other.mesh_stack.as_ref().unwrap().ops[0].id,
+    };
+    fall(
+        &mut a,
+        FalloffEdit::Link {
+            op: other,
+            falloff: linear,
+        },
+    );
+    assert!(top_level(&a).contains(&linear));
+    assert!(!top_level(&a).contains(&group));
+    assert_eq!(falloff_rows(&a), [group]);
 }

@@ -580,25 +580,43 @@ fn edge_slide_takes_percent_and_distance() {
     let xs = loop_xs(&mut b, &before);
     assert_eq!(xs.len(), 4);
     assert!(xs.iter().all(|x| (x.abs() - 0.25).abs() < 1e-9), "{xs:?}");
+    let forward = xs;
     assert_eq!(undo_len(&mut b), undo + 1);
     call(&mut b, "undo", json!({})).unwrap();
     // Distance interpolation: 0.1 m along each 0.5 m rail.
-    tool(&mut b, "edge.slide", json!({"slide": {"distance": 0.1}})).unwrap();
+    tool(
+        &mut b,
+        "edge.slide",
+        json!({"slide": {"interpolation": "distance", "distance": 0.1}}),
+    )
+    .unwrap();
     let xs = loop_xs(&mut b, &before);
     assert!(xs.iter().all(|x| (x.abs() - 0.1).abs() < 1e-9), "{xs:?}");
     call(&mut b, "undo", json!({})).unwrap();
-    // Stop Negative Slide: a negative percent does nothing.
+    // BF-05: a Distance with the reset (Percent) Interpolation changes
+    // nothing.
+    let steps = undo_len(&mut b);
+    tool(&mut b, "edge.slide", json!({"slide": {"distance": 0.1}})).unwrap();
+    assert_eq!(mesh(&mut b), before);
+    if undo_len(&mut b) > steps {
+        call(&mut b, "undo", json!({})).unwrap();
+    }
+    // Stop Negative Slide (ESS-01): a negative percent still slides, to
+    // the other side.
     tool(
         &mut b,
         "edge.slide",
         json!({"slide": {"interpolation": "percent", "percent": -0.5, "stop": true}}),
     )
     .unwrap();
-    let xs = loop_xs(&mut b, &before);
-    assert!(xs.iter().all(|x| x.abs() < 1e-9), "{xs:?}");
+    let back = loop_xs(&mut b, &before);
+    assert!(
+        back.iter().zip(&forward).all(|(x, f)| (x + f).abs() < 1e-9),
+        "{back:?} vs {forward:?}"
+    );
+    call(&mut b, "undo", json!({})).unwrap();
     assert_eq!(mesh(&mut b), before);
     for (bad, words) in [
-        (json!({"merge": false}), "Merge"),
         (json!({"mode": "sideways"}), "radial or linear"),
         (json!({"direction": [1, 0, 0]}), "linear"),
         (json!({"reverse": true}), "reverse"),
@@ -608,6 +626,20 @@ fn edge_slide_takes_percent_and_distance() {
         let e = tool(&mut b, "edge.slide", json!({"slide": bad.clone()})).expect_err("refused");
         assert!(e.contains(words), "{bad}: {e}");
     }
+    assert_eq!(mesh(&mut b), before);
+    // BF-06 (ES-O-ES-percent1.0-merge0): Merge off doesn't apply in
+    // Radial; the slide runs as with Merge on.
+    tool(&mut b, "edge.slide", json!({"slide": {"percent": 0.5}})).unwrap();
+    let merged_on = mesh(&mut b);
+    call(&mut b, "undo", json!({})).unwrap();
+    tool(
+        &mut b,
+        "edge.slide",
+        json!({"slide": {"percent": 0.5, "merge": false}}),
+    )
+    .unwrap();
+    assert_eq!(mesh(&mut b), merged_on);
+    call(&mut b, "undo", json!({})).unwrap();
     assert_eq!(mesh(&mut b), before);
     // Duplicate (SL-05) leaves the loop and adds a copy: four more points.
     let points = |m: &Value| m["vertices"].as_array().unwrap().len();
@@ -1437,5 +1469,29 @@ fn command_help_lists_relax_and_hide() {
     for name in ["hide.sel", "hide.unsel", "hide.invert", "unhide"] {
         call(&mut b, "command_help", json!({"command": name}))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
+/// BF-07 (TH11): the Thicken tool run with its Thicken box off keeps only
+/// the shifted surface, as Smooth Shift does; on a closed cube that's the
+/// cube's six polygons, not twelve.
+#[test]
+fn thicken_tool_with_thicken_off_drops_the_originals() {
+    for (thicken, polygons) in [(false, 6), (true, 12)] {
+        let mut b = Bridge::new();
+        cube(&mut b, [0., 0., 0.]);
+        call(
+            &mut b,
+            "select",
+            json!({"mode": "polygon", "faces": [0, 1, 2, 3, 4, 5]}),
+        )
+        .unwrap();
+        tool(
+            &mut b,
+            "Thicken",
+            json!({"smooth_shift": {"offset": 0.1, "thicken": thicken}}),
+        )
+        .unwrap();
+        assert_eq!(faces(&mut b), polygons, "thicken {thicken}");
     }
 }

@@ -787,7 +787,7 @@ impl Scene {
             // The farthest point from the origin bounds every world point
             // (remembered per mesh allocation), so a drag frame skips placing
             // each point unless the bound comes near the budget.
-            let reach = i.mesh.shared().reach();
+            let reach = i.mesh.reach();
             let within = (0..3).all(|row| {
                 let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
                 let far = linear * reach + world_matrix.col(3)[row].abs();
@@ -820,12 +820,19 @@ impl Scene {
         }
         if let Some(id) = self.selection.item {
             let item = self.item(id).ok_or("Invalid selected item")?;
-            crate::multi_active::check_components(
-                &item.mesh,
-                &self.selection.vertices,
-                &self.selection.edges,
-                &self.selection.faces,
-            )?;
+            // (Nothing selected: nothing to check, and a packed mesh
+            // stays packed.)
+            let none = self.selection.vertices.is_empty()
+                && self.selection.edges.is_empty()
+                && self.selection.faces.is_empty();
+            if !none {
+                crate::multi_active::check_components(
+                    &item.mesh,
+                    &self.selection.vertices,
+                    &self.selection.edges,
+                    &self.selection.faces,
+                )?;
+            }
         } else if !self.selection.vertices.is_empty()
             || !self.selection.edges.is_empty()
             || !self.selection.faces.is_empty()

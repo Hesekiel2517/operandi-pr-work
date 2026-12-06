@@ -793,9 +793,63 @@ const M3_VERTEX_ACTIONS: &[&str] = &[
     "Vertex Collapse",
     "Vertex Remove",
 ];
+/// The input map saved at `path`: a version 2 diff (keymap_file.rs) on
+/// today's factory keys, or a version 1 whole map brought up to date by
+/// the migrations below. A missing or damaged file is the factory map.
+#[cfg(test)]
 pub fn load_bindings(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
-    let mut stored: std::collections::BTreeMap<String, String> = std::fs::read(path)
-        .ok()
+    load_keys(path).actions
+}
+
+/// Same chord, including the keypad/main-row distinction.
+pub fn same_chord(a: &str, b: &str) -> bool {
+    match (chord(a), chord(b)) {
+        (Some(x), Some(y)) => {
+            use crate::input_devices::custom_modifiers::named;
+            format!("{x:?}") == format!("{y:?}")
+                && a.contains("Numpad") == b.contains("Numpad")
+                && named(a) == named(b)
+        }
+        _ => false,
+    }
+}
+
+/// Every key saved at `path`: the rows' chords (as `load_bindings`) and
+/// the extra keys. A version 1 file had no extra keys: the factory's.
+/// A version 2 file is a diff on the factory keys plus the key maps in
+/// the Key Maps folder beside it (G9, key_map_files.rs).
+pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
+    use crate::input_devices::{key_map_files, keymap_file};
+    let Some(bytes) = std::fs::read(path).ok() else {
+        // No map of the user's own yet: the factory and Key Maps folder.
+        return key_map_files::base_beside(path);
+    };
+    if let Some(file) = keymap_file::read(&bytes) {
+        return keymap_file::apply_onto(key_map_files::base_beside(path), &file);
+    }
+    let bytes = Some(bytes);
+    keymap_file::Keys {
+        actions: migrate_version_1(bytes),
+        extras: crate::input_devices::keymap::default_extra_keys(),
+        modifiers: vec![],
+    }
+}
+
+/// `keys` as the bytes of the input map file at `path`: only what differs
+/// from the factory keys and the Key Maps folder beside it
+/// (keymap_file.rs, key_map_files.rs). Other areas save maps through this.
+pub fn keymap_json(
+    path: &std::path::Path,
+    keys: &crate::input_devices::keymap_file::Keys,
+) -> Result<Vec<u8>, String> {
+    use crate::input_devices::{key_map_files, keymap_file};
+    keymap_file::to_json_from(&key_map_files::base_beside(path), keys)
+}
+
+/// A version 1 file's whole map (`bytes`, if any), with the keys added
+/// since it was saved.
+fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<String, String> {
+    let mut stored: std::collections::BTreeMap<String, String> = bytes
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     // Pies became forms (UIC-311): a map saved before then names the
@@ -1026,6 +1080,8 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                 mods.mac_cmd = true;
                 mods.command = true;
             }
+            // A custom modifier key (G13); `matches_chord` checks it's held.
+            _ if crate::input_devices::custom_modifiers::is_key_name(part) => {}
             _ => return None,
         }
     }
@@ -1083,7 +1139,7 @@ pub fn matches_chord(text: &str, key: eframe::egui::Key, mods: Modifiers) -> boo
             && expected.shift == mods.shift
             && expected.ctrl == mods.ctrl
             && expected.mac_cmd == mods.mac_cmd
-    })
+    }) && crate::input_devices::custom_modifiers::agree(text, key)
 }
 /// The macOS app menu's Preferences… key equivalent (#67), from the input
 /// map's Preferences binding: "," (shown as ⌘, and handled by the menu)
@@ -1145,11 +1201,14 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Between"
         | "Next Loop"
         | "Previous Loop"
-        | "Select Symmetrical" => mode != operandi_core::Mode::Item && !live,
+        // UIC-307: with a tool on too (the maintainer, 2026-12-05). The
+        // command settles the tool's work and starts it again, as the
+        // menus and buttons for these do.
+        | "Select Symmetrical" => mode != operandi_core::Mode::Item,
         "Symmetrize Positive"
         | "Symmetrize Negative"
         | "Symmetrize Polygons Positive"
-        | "Symmetrize Polygons Negative" => !live,
+        | "Symmetrize Polygons Negative" => true,
         "Flip" => mode == operandi_core::Mode::Polygon && !live,
         // Like Flip: Polygon mode, nothing live (Item mode runs from the
         // command line on the whole mesh).
@@ -1310,27 +1369,37 @@ pub fn unavailable_reason(action: &str, mode: operandi_core::Mode, live: bool) -
     })
 }
 
-/// Whether two actions can both be available in some selection mode and tool
-/// state. Actions that never overlap (for example Edge Extrude and polygon
-/// Extrude) may share a chord, as context shortcuts do.
+/// Whether some key press could reach keys for both actions: their
+/// default scopes overlap (a selection mode, tool state and panel in
+/// both). A saved map's key is kept from a newcomer that would shadow it
+/// there (`load_bindings`, `parity_keys`).
 pub fn contexts_overlap(a: &str, b: &str) -> bool {
-    use operandi_core::Mode;
-    // Render window keys never apply in the main window, and back.
-    let viewer = crate::image_viewer_ui::is_viewer_action;
-    if viewer(a) != viewer(b) {
-        return false;
-    }
-    [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item]
-        .into_iter()
-        .any(|mode| {
-            [false, true]
-                .into_iter()
-                .any(|live| available(a, mode, live) && available(b, mode, live))
-        })
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).overlaps(&Scope::of_action(b))
 }
 
-/// Input-map validity: every chord parses, and actions sharing a chord never
-/// overlap in context.
+/// Whether keys for two actions clash: they overlap and neither is more
+/// specific (a more specific key simply wins where both apply, IM-22).
+/// Actions that never clash (Edge Extrude and polygon Extrude, a view key
+/// and a global one) may share a chord.
+pub fn keys_clash(a: &str, b: &str) -> bool {
+    use crate::input_devices::keymap::Scope;
+    Scope::of_action(a).clashes(&Scope::of_action(b))
+}
+
+/// Whether every chord parses and none takes a File-menu key: what Save
+/// Input Map needs. Clashing keys are allowed (Jason 2026-12-04, "warn
+/// and keep both", IM-35); the Input Map warns about them.
+pub fn chords_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
+    bindings
+        .iter()
+        .filter(|(_, b)| !b.is_empty())
+        .all(|(action, binding)| chord(binding).is_some() && !reserved_file_chord(action, binding))
+}
+
+/// No clashes at all: every chord parses, and actions sharing a chord
+/// never clash ([`keys_clash`]). The factory map always is.
+#[cfg(test)]
 pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> bool {
     let mut by_chord: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
     for (action, binding) in bindings.iter().filter(|(_, b)| !b.is_empty()) {
@@ -1349,7 +1418,7 @@ pub fn bindings_valid(bindings: &std::collections::BTreeMap<String, String>) -> 
         actions
             .iter()
             .enumerate()
-            .all(|(i, a)| actions[i + 1..].iter().all(|b| !contexts_overlap(a, b)))
+            .all(|(i, a)| actions[i + 1..].iter().all(|b| !keys_clash(a, b)))
     })
 }
 
@@ -1362,8 +1431,11 @@ impl GestureKind {
             axis, maximum, params, jump,
         ))
     }
-    pub fn segments(params: operandi_core::Parameters, plane: u8) -> Self {
-        Self::Primitive(crate::primitive_input::Gesture::Segments(params, plane))
+    pub fn segments(
+        params: operandi_core::Parameters,
+        mode: crate::primitive_input::SegmentsDrag,
+    ) -> Self {
+        Self::Primitive(crate::primitive_input::Gesture::Segments(params, mode))
     }
 }
 #[cfg(test)]
@@ -1476,7 +1548,7 @@ mod platform_tests {
         for (i, (a, x)) in parsed.iter().enumerate() {
             for (b, y) in &parsed[i + 1..] {
                 assert!(
-                    format!("{x:?}") != format!("{y:?}") || !contexts_overlap(a, b),
+                    format!("{x:?}") != format!("{y:?}") || !keys_clash(a, b),
                     "{a} and {b} share a chord off macOS"
                 );
             }
@@ -1510,7 +1582,7 @@ mod unavailable_reason_tests {
             "Switch to Polygons mode first"
         );
         assert_eq!(
-            why("Grow", Mode::Polygon, true),
+            why("Detriangulate", Mode::Polygon, true),
             crate::unavailable::TOOL_ACTIVE
         );
         assert_eq!(

@@ -421,6 +421,10 @@ impl crate::Editor {
         if self.scene.render == settings {
             return Ok(());
         }
+        // UIC-307: with a tool on, the scene is the tool's preview, so the
+        // edit can't be recorded beside it. Refusing here lets a panel's or
+        // script's command settle the tool first (tool_yield.rs).
+        self.require_idle()?;
         let mut candidate = self.scene.clone();
         candidate.render = settings;
         let before = std::mem::replace(&mut self.scene, candidate);

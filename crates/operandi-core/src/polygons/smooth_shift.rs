@@ -1107,6 +1107,42 @@ fn remap<T: Clone + PartialEq>(
     let _ = out;
     (points, maps, seam)
 }
+
+/// `transfer`'s vertex normal maps: each output corner takes its source
+/// corner's normal, or its point's where the corner has none.
+fn transfer_normal_maps(
+    source: &Mesh,
+    out: &mut Mesh,
+    chosen: &BTreeSet<usize>,
+    caps: &BTreeMap<usize, Vec<u32>>,
+    origins: &[u32],
+    faces: &[OutputFace],
+) {
+    for (name, map) in &source.attributes.corner_normals {
+        let (points, mut maps, _) = remap(
+            source,
+            out,
+            chosen,
+            caps,
+            origins,
+            faces,
+            &BTreeMap::new(),
+            &crate::normal_rows_to_options(map),
+            false,
+        );
+        for (fi, f) in faces.iter().enumerate() {
+            for (ci, &v) in f.corners.iter().enumerate() {
+                if maps[fi][ci].is_none() {
+                    maps[fi][ci] = points.get(&v).copied();
+                }
+            }
+        }
+        out.attributes
+            .corner_normals
+            .insert(name.clone(), crate::normal_rows_from_options(maps));
+    }
+}
+
 fn transfer(
     source: &Mesh,
     out: &mut Mesh,
@@ -1233,27 +1269,7 @@ fn transfer(
         }
         out.attributes.uv_records.insert(name.clone(), result);
     }
-    for (name, map) in &a.corner_normals {
-        let (points, mut maps, _) = remap(
-            source,
-            out,
-            chosen,
-            caps,
-            origins,
-            faces,
-            &BTreeMap::new(),
-            map,
-            false,
-        );
-        for (fi, f) in faces.iter().enumerate() {
-            for (ci, &v) in f.corners.iter().enumerate() {
-                if maps[fi][ci].is_none() {
-                    maps[fi][ci] = points.get(&v).copied();
-                }
-            }
-        }
-        out.attributes.corner_normals.insert(name.clone(), maps);
-    }
+    transfer_normal_maps(source, out, chosen, caps, origins, faces);
     for name in a
         .point_weights
         .keys()

@@ -554,6 +554,61 @@ fn built_in_scene_items(
     Ok(Some(cmd))
 }
 
+/// `item.drop`: `action` is a key such as "match_position"; Place needs
+/// `ray_origin` and `ray_direction` (world).
+///
+/// Without `destination` (the Setup toolset's Match buttons), the last
+/// selected item is the destination and the items selected before it are
+/// the sources (provisional, DA-Q-MATCH-BUTTON in
+/// docs/SPECIFICATION_QUESTIONS.md). With `destination`, `sources`
+/// defaults to the whole item selection in order.
+fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
+    let action = req_str(a, "action")?;
+    let action =
+        crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
+    let sel = &e.scene.selection;
+    let mut selected: Vec<u64> = sel
+        .item
+        .into_iter()
+        .chain(sel.also.iter().copied())
+        .collect();
+    let destination = match opt_u64(a, "destination")? {
+        Some(id) => id,
+        None => {
+            if selected.len() < 2 {
+                return Err(format!(
+                    "{}: select the items to change, then the item to match last",
+                    action.label()
+                ));
+            }
+            selected.pop().expect("two or more selected")
+        }
+    };
+    let sources = match a.get("sources") {
+        None | Some(Value::Null) => selected,
+        Some(v) => v
+            .as_array()
+            .ok_or("sources is an array of item ids")?
+            .iter()
+            .map(|id| id.as_u64().ok_or("sources is an array of item ids"))
+            .collect::<std::result::Result<Vec<u64>, _>>()?,
+    };
+    let ray = match (a.get("ray_origin"), a.get("ray_direction")) {
+        (Some(o), Some(d)) => Some(crate::drop_action::Ray {
+            origin: vec3(o)?,
+            direction: vec3(d)?,
+        }),
+        (None, None) => None,
+        _ => return Err("Give both ray_origin and ray_direction".into()),
+    };
+    Ok(Command::DropAction {
+        action,
+        sources,
+        destination,
+        ray,
+    })
+}
+
 /// `built_in`, continued: environment lights, visibility, parenting, Drop Action and item transforms.
 fn built_in_item_edits(
     e: &mut Editor,
@@ -604,43 +659,8 @@ fn built_in_item_edits(
             parent: opt_u64(a, "parent")?,
             keep_position: opt_bool(a, "keep_position")?.unwrap_or(true),
         },
-        // Drop Action (drop-action-2026-11-06): `action` is a key such as
-        // "match_position"; `sources` defaults to the item selection in
-        // order; Place needs `ray_origin` and `ray_direction` (world).
-        "item.drop" => {
-            let action = req_str(a, "action")?;
-            let action = crate::DropAction::from_key(action)
-                .ok_or(format!("Unknown drop action {action}"))?;
-            let sources = match a.get("sources") {
-                None | Some(Value::Null) => {
-                    let sel = &e.scene.selection;
-                    sel.item
-                        .into_iter()
-                        .chain(sel.also.iter().copied())
-                        .collect()
-                }
-                Some(v) => v
-                    .as_array()
-                    .ok_or("sources is an array of item ids")?
-                    .iter()
-                    .map(|id| id.as_u64().ok_or("sources is an array of item ids"))
-                    .collect::<std::result::Result<Vec<u64>, _>>()?,
-            };
-            let ray = match (a.get("ray_origin"), a.get("ray_direction")) {
-                (Some(o), Some(d)) => Some(crate::drop_action::Ray {
-                    origin: vec3(o)?,
-                    direction: vec3(d)?,
-                }),
-                (None, None) => None,
-                _ => return Err("Give both ray_origin and ray_direction".into()),
-            };
-            Command::DropAction {
-                action,
-                sources,
-                destination: opt_u64(a, "destination")?.ok_or("destination is required")?,
-                ray,
-            }
-        }
+        // Drop Action (drop-action-2026-11-06); see `drop_action_command`.
+        "item.drop" => drop_action_command(e, a)?,
         "item.transform" => {
             let id = match opt_u64(a, "item")? {
                 Some(id) => id,
@@ -1069,6 +1089,9 @@ fn built_in_vertices(
                 None => active(e)?,
             };
             let name = req_str(a, "type")?;
+            if let Some(retype) = crate::static_mesh::set_type(e, id, name) {
+                return Ok(Some(retype));
+            }
             let kind = crate::camera_light::LightKind::ALL
                 .iter()
                 .copied()

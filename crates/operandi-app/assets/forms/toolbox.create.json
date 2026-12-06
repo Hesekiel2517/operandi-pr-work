@@ -170,6 +170,7 @@
               "shift": {
                 "line": "Plane Item",
                 "label": "Plane Item",
+                "icon": "prim-plane",
                 "tag": "Item",
                 "tooltip": "Plane Item · add a 1 m square plane facing up as a new mesh item at the scene origin, no drag\n{variants}"
               }

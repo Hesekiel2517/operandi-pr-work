@@ -254,7 +254,7 @@ fn made_mesh(mesh: &Mesh, corners: [MakeCorner; 4], source: Option<usize>) -> Me
         map.push(vec![None; 4]);
     }
     for map in attributes.corner_normals.values_mut() {
-        map.push(vec![None; 4]);
+        map.push(crate::NormalRow::absent(4));
     }
     for map in attributes.typed_maps.values_mut() {
         if !map.corners.is_empty() {

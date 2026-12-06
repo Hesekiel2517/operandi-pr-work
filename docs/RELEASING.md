@@ -48,8 +48,22 @@ Publish on GitHub; `--platforms mac,linux` builds only those. A version with
 a dash (`v0.2.0-beta.1`) is marked as a pre-release.
 
 To release a new version: change `version = "..."` in
-`crates/operandi-app/Cargo.toml`, commit, push, then run the script with
-the same number.
+`crates/operandi-app/Cargo.toml`, rename `## Unreleased` in `CHANGELOG.md`
+to `## <version> (<date>)`, commit, push, then run the script with the
+same number.
+
+**Discord:** once the release is published (a `--draft` one when you press
+Publish), the "Changelog to Discord" workflow
+(`.github/workflows/discord-changelog.yml`) posts that version's
+`CHANGELOG.md` section to Discord. It needs the `DISCORD_WEBHOOK_URL`
+secret (the workflow file says where to get it). If the section is missing,
+the run fails and posts nothing: fix `CHANGELOG.md` on `main`, then start
+the workflow by hand from the Actions tab with the tag.
+
+Between releases, the "Discord updates" workflow
+(`.github/workflows/discord-updates.yml`) posts to the same channel after
+every push to `main` ("Just landed on main") and after every new test build
+("New test build", with the download link), in What's new wording.
 
 **While the repo is private, only its collaborators can see the release.**
 Everyone else gets "page not found" until the repo goes public.

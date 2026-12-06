@@ -273,6 +273,17 @@ pub(super) struct Layouts {
     /// The mode bar's grip last frame (tests) and a drag Esc cancelled.
     #[cfg(test)]
     pub(crate) mode_bar_rect: Option<Rect>,
+    /// The mode bar's parts in its overflow menu last frame, and the
+    /// menu's button (tests; mode_bar_overflow.rs).
+    #[cfg(test)]
+    pub(crate) mode_bar_hidden: Vec<crate::window_layout::mode_bar_overflow::ModeBarPart>,
+    #[cfg(test)]
+    pub(crate) mode_bar_overflow_rect: Option<Rect>,
+    /// Each part drawn in the open overflow menu, with the room it took
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) mode_bar_menu_parts:
+        Vec<(crate::window_layout::mode_bar_overflow::ModeBarPart, Rect)>,
     pub(crate) mode_bar_drag: Option<egui::PointerButton>,
     /// UIC-15: a layout reset is waiting for confirmation.
     pub confirm_reset: Option<String>,
@@ -505,6 +516,12 @@ impl Layouts {
             shares_at_press: None,
             #[cfg(test)]
             mode_bar_rect: None,
+            #[cfg(test)]
+            mode_bar_hidden: Vec::new(),
+            #[cfg(test)]
+            mode_bar_overflow_rect: None,
+            #[cfg(test)]
+            mode_bar_menu_parts: Vec::new(),
             mode_bar_drag: None,
             confirm_reset: None,
             confirm_reset_keys: false,

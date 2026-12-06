@@ -71,10 +71,14 @@ impl ToolFields for LiveFields {
         if operandi_core::camera_light::tool_shows_item_channels(tool) {
             app.channel_fields(&mut f);
         }
-        // IT-04/05: Negative Scale lets an item's scale go below zero.
-        if matches!(tool, Tool::Scale | Tool::Transform)
-            && app.editor.scene.selection.mode == Mode::Item
-        {
+        // IT-04/05: Negative Scale lets an item's scale go below zero; on
+        // meshes (TX-04) it mirrors the points instead of stopping at 0 %.
+        if matches!(tool, Tool::Scale | Tool::Transform) && p.params.uv.is_none() {
+            let tip = if app.editor.scene.selection.mode == Mode::Item {
+                "Allow negative item scale (mirroring the item)"
+            } else {
+                "Allow scale below 0 %, mirroring the points; off, it stops at 0 %"
+            };
             f.field(
                 tf::check(
                     "negative_scale",
@@ -82,9 +86,17 @@ impl ToolFields for LiveFields {
                     |p: &LiveP| p.params.negative_scale,
                     |p, on| p.params.negative_scale = on,
                 )
-                .tip("Allow negative item scale (mirroring the item)"),
+                .tip(tip)
+                // Scale's own option greys with it (UIC-117; Jason
+                // 2026-12-05: grey switched-off parts, don't hide them).
+                .enabled_if(
+                    tool != Tool::Transform || p.params.transform_parts.scale,
+                    operandi_core::editor::transform_options::TURN_ON_SCALE,
+                ),
             );
         }
+        // Parity batch 4: switches, Slip UVs and the hands-on rows.
+        app.transform_option_rows(tool, &p.params, &mut f);
         f.separator();
         if matches!(tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
             f.note(app.center_axis_note())
@@ -162,18 +174,27 @@ pub(crate) fn live_title<P>(app: &Operandi, tool: Tool) -> tf::Item<P> {
     ))
 }
 
+/// Why Apply is greyed once a click has started the tool (UIC-117).
+const APPLY_STARTED: &str =
+    "Apply works before the tool starts; edits now change this result. Drop it to keep it";
+
 /// Drop Tool and Cancel, and the typing hint, under every live tool.
 pub(crate) fn live_footer<P>(app: &Operandi, f: &mut ToolForm<P>) {
     // CS-01/21: an armed tool says how to start it and offers Apply, which
     // runs it once with these values and leaves it armed (Extrude has its
-    // own Apply row).
-    if let Some(status) = app.editor.armed_status() {
-        f.note(status);
-        if app.editor.armed_tool() != Some(Tool::Extrude) {
-            f.buttons(vec![tf::Button::command("Apply", Command::Apply).tip(
-                "Run the tool once with these values; it stays ready for a click",
-            )]);
-        }
+    // own Apply row). TPN-04: once a click has started it, Apply stays in
+    // its place, greyed with the reason (UIC-117).
+    let armed = app.editor.armed_status();
+    if let Some(status) = &armed {
+        f.note(status.clone());
+    }
+    let own_apply_row = live_tool(app).is_some_and(|live| live.tool == Tool::Extrude);
+    if !own_apply_row && (armed.is_some() || app.editor.started_from_armed()) {
+        f.buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Run the tool once with these values; it stays ready for a click")
+                .enabled_if(armed.is_some(), APPLY_STARTED),
+        ]);
     }
     let drop = app.shortcut("Drop");
     // UIC-04: the hint describes the rollback performed by Cancel.
@@ -531,6 +552,15 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         f.separator();
         crate::tools::edge_slide_panel::edge_slide_mode_rows(p, f);
     }
+    // ESS-06: Edge Slide's tip carries "Stop at Edges", the option's
+    // other name, so searching for it finds the option. Vertex Slide's
+    // behaviour (and tip) is unmeasured and stays as it was.
+    let stop_tip = if edges {
+        "Stop at Edges: slide either way, but stop at the neighbouring edges \
+         (Percent up to 100%, Distance up to the shortest edge)"
+    } else {
+        "Keep the slide between 0 and 100%: negative amounts do nothing"
+    };
     f.separator().field(
         check(
             "slide_stop_negative",
@@ -538,7 +568,7 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
             |p| p.slide_extras.stop_negative,
             |p, on| p.slide_extras.stop_negative = on,
         )
-        .tip("Keep the slide between 0 and 100%: negative amounts do nothing"),
+        .tip(stop_tip),
     );
     let loop_tip = if edges {
         "Kept with the tool's settings; an edge slide comes out the same either way"
@@ -605,6 +635,10 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         )
         .tip("Slid points take new UVs so the texture stays still (every UV map)"),
     );
+    if edges {
+        crate::tools::edge_slide_panel::edge_slide_handle_rows(f);
+        crate::tools::edge_slide_panel::edge_slide_uv_rows(p, f);
+    }
 }
 
 impl Operandi {
@@ -813,16 +847,7 @@ impl Operandi {
             }
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));
-                if p.edge_slide_distance {
-                    f.field(dist(
-                        "edge_slide_distance",
-                        "Distance",
-                        |p| p.shift,
-                        |p, v| p.shift = v,
-                    ));
-                } else {
-                    f.field(plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v));
-                }
+                edge_slide_amounts(p, &mut f);
                 f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
                 slide_extras(p, &mut f, true);
                 // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
@@ -1597,6 +1622,32 @@ impl Operandi {
     }
 }
 
+/// Edge Slide's Percent and Distance rows. Both are always shown; the one
+/// Interpolation doesn't use is greyed at 0 and ignored (UIC-117, BF-05:
+/// a Distance typed in Percent mode moves nothing).
+fn edge_slide_amounts(p: &Parameters, f: &mut Form) {
+    let by_distance = p.edge_slide_distance;
+    let percent = if by_distance {
+        plain("shift", "Percent", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Percent")
+    } else {
+        plain("shift", "Percent", |p| p.shift, |p, v| p.shift = v)
+    };
+    let distance = if by_distance {
+        dist(
+            "edge_slide_distance",
+            "Distance",
+            |p| p.shift,
+            |p, v| p.shift = v,
+        )
+    } else {
+        dist("edge_slide_distance", "Distance", |_| 0., |_, _| {})
+            .enabled_if(false, "Only when Interpolation is Distance")
+    };
+    f.field(percent);
+    f.field(distance);
+}
+
 /// Edge Slide and Vertex Slide's Interpolation: switching resets the
 /// amount to 0.
 pub(crate) fn interpolation(key: &str) -> tf::Field<Parameters> {
@@ -1758,22 +1809,11 @@ fn edge_bevel_form(
         .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
     );
     if bevel {
-        // A tester's request (2026-11-24), on by default: the measured
-        // result (EBC-Q-LS1, EBC-B3-03).
-        f.field(
-            check(
-                "edge_bevel_loop_slide",
-                "Loop Slide",
-                |p| p.edge_bevel.loop_slide,
-                |p, on| p.edge_bevel.loop_slide = on,
-            )
-            .tip("On: where an unbevelled edge runs between two bevelled edges, the new point slides along it, keeping the edge flow. Off: the point goes an even width from both edges and that edge bends to reach it"),
-        )
         // How corners where rounded strips meet are filled (a tester's
         // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
         // Mitering as Neutral and Balanced as Default, by the tester
-        // (2026-11-25).
-        .field(
+        // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
+        f.field(
             pick(
                 "edge-bevel-corner",
                 "Mitering Style",

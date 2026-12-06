@@ -206,6 +206,10 @@ pub enum Command {
     /// before it has been applied (Jason, 2026-11-03: a click away from the
     /// model puts the handle there; provisional, VAC-Q02).
     SetActionCenter(DVec3),
+    /// RBQ-2: Automatic's main axis for the live transform tool (0 X, 1 Y,
+    /// 2 Z of its frame), as a placement press in a Perspective view sets
+    /// it: the axis that points most along the view (ACR-Q46).
+    SetActionMainAxis(u8),
     /// A click in a 3D view that places the live tool's centre (CS-20,
     /// BN-24/30a/30b): `point` is where the click landed (snapped point,
     /// mesh surface or work plane) and `plane` the view's work plane
@@ -391,6 +395,12 @@ pub enum Command {
         item: u64,
         points: Vec<glam::DVec3>,
     },
+    /// A Locator's or Group Locator's Display Size and Shape settings
+    /// (locator_shape.rs, LS-08), replaced whole, one undo step.
+    EditLocatorShape {
+        item: u64,
+        shape: Box<crate::render::locator_shape::LocatorShape>,
+    },
     /// A VDB Volume's settings (volume.rs), replaced whole, one undo step.
     EditVolume {
         item: u64,
@@ -556,6 +566,13 @@ pub enum Command {
         transform: crate::scene::Transform,
     },
     Rename(String),
+    /// #447: rename `items` (the Items list menu on a multi-selection);
+    /// the first gets `name`, the others numbered copies of it
+    /// (`Scene::rename_items`).
+    RenameItems {
+        items: Vec<u64>,
+        name: String,
+    },
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as
@@ -577,6 +594,13 @@ pub enum Command {
     /// transform changes; without it the transform is kept and it moves.
     SetParent {
         item: u64,
+        parent: Option<u64>,
+        keep_position: bool,
+    },
+    /// #447: SetParent on each of `items` in one undo step (the Items
+    /// list menu on a multi-selection).
+    SetParents {
+        items: Vec<u64>,
         parent: Option<u64>,
         keep_position: bool,
     },
@@ -681,6 +705,11 @@ pub enum Command {
     LoadPreset {
         preset: Box<crate::preset::Preset>,
         group: Option<crate::shader_tree::NodeId>,
+    },
+    /// File > Import: add another file's items to the scene, shown but not
+    /// selected (preset/import_scene.rs). One undo step.
+    ImportScene {
+        scene: Box<crate::Scene>,
     },
     /// Add a material preset's layers to the shader tree without replacing
     /// anything (`operandi.materialx.import`): directly above `beside`, in

@@ -178,6 +178,9 @@ impl Editor {
                     AddItemKind::GroupLocator => {
                         self.scene.add_group_locator()?;
                     }
+                    AddItemKind::Locator => {
+                        self.scene.add_locator()?;
+                    }
                     AddItemKind::Environment => {
                         self.scene.add_environment()?;
                     }
@@ -209,6 +212,7 @@ impl Editor {
                     AddItemKind::Camera => "New Camera",
                     AddItemKind::Light(_) => "New Light",
                     AddItemKind::GroupLocator => "New Group Locator",
+                    AddItemKind::Locator => "New Locator",
                     AddItemKind::Environment => "New Environment",
                     AddItemKind::Volume => "New VDB Volume",
                     AddItemKind::Splats => "New Gaussian Splats",
@@ -307,6 +311,11 @@ impl Editor {
                 } else {
                     "Make Splat Proxy"
                 }
+            }
+            Command::EditLocatorShape { item, shape } => {
+                self.scene.refuse_locked(&[item])?;
+                self.scene.set_locator_shape(item, *shape)?;
+                "Locator Shape"
             }
             Command::EditVolume { item, volume } => {
                 self.scene.refuse_locked(&[item])?;
@@ -664,40 +673,9 @@ impl Editor {
                     "Duplicate Items"
                 }
             }
-            Command::DuplicateItem => {
-                let id = self
-                    .scene
-                    .selection
-                    .item
-                    .ok_or("Select an item to duplicate")?;
-                let next = self.scene.next_id.max(self.next_item_id);
-                if next >= u64::MAX - 1 || self.scene.items.len() >= crate::MAX_SCENE_ITEMS {
-                    return Err("Scene item/identity budget exhausted".into());
-                }
-                let source = self.scene.item(id).ok_or("Select an item to duplicate")?;
-                let mut copy = source.clone();
-                let base = source.name.clone();
-                let name = (2..)
-                    .map(|n| format!("{base} ({n})"))
-                    .find(|name| self.scene.items.iter().all(|i| &i.name != name))
-                    .unwrap_or(base);
-                copy.id = next;
-                copy.name = name;
-                copy.source_id = None;
-                copy.usd_origin = None;
-                copy.source_display_name = None;
-                // ENV §6: a copied environment gets its own layer
-                // ids and Environment Material name.
-                if let Some(env) = copy.environment.as_mut() {
-                    self.scene.renumber_environment(env)?;
-                }
-                self.scene.items.push(copy);
-                self.scene.place_after(id, next);
-                self.scene.next_id = next + 1;
-                self.next_item_id = self.scene.next_id;
-                self.scene.select_item(Some(next));
-                "Duplicate Item"
-            }
+            // #447: every selected item, as Duplicate Hierarchy and
+            // Instance do.
+            Command::DuplicateItem => self.duplicate_selected_items()?,
             cmd => self.item_command_hierarchy(cmd)?,
         })
     }
@@ -829,6 +807,22 @@ impl Editor {
                 } else {
                     "Unparent"
                 }
+            }
+            Command::SetParents {
+                items,
+                parent,
+                keep_position,
+            } => {
+                self.scene.set_parents(&items, parent, keep_position)?;
+                if parent.is_some() {
+                    "Parent"
+                } else {
+                    "Unparent"
+                }
+            }
+            Command::RenameItems { items, name } => {
+                self.scene.rename_items(&items, &name)?;
+                "Rename Items"
             }
             Command::ParentToGroupLocator => {
                 // LCK-05: a locked item keeps its links.

@@ -293,6 +293,9 @@ fn frame_all_with_a_creation_tool_frames_the_new_shape() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         let (mut a, ctx) = scene_with_far_cube();
         a.activate(tool);
+        // The Cube would start where the far cube finished (TPN-07);
+        // Reset puts it back at its starting size at the origin.
+        a.run(Command::ResetPrimitive);
         frame(&mut a, &ctx, vec![]);
         // Nothing drawn: the tool's centre, close in.
         a.camera.target = DVec3::splat(40.);

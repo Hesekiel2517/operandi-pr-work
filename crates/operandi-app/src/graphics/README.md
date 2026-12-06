@@ -49,11 +49,31 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   Smaller items are built at their places. Don't assume an item's cached
   points are world points: go through `ItemGeometry::built` and the
   placement the cache returns.
-- **A big mesh's fill may be indexed.** One nobody is editing stores
-  distinct corners and corner numbers (`ItemGeometry::indices`,
-  `gpu_arena::Store::Indexed`); `fill.len()` is then not its triangle
+- **A fill may be indexed, whatever the mesh's size.** A mesh nobody is
+  editing stores distinct corners and corner numbers
+  (`ItemGeometry::indices`; on the card `gpu_arena::Store::Indexed` for a
+  big mesh, `Store::SharedIndexed` in the shared buffers for a small
+  one); `fill.len()` is then not its triangle
   count (use `fill_corners()`), and it has no per-polygon blocks, so its
-  first edit builds it again as plain triangles.
+  first edit builds it again as plain triangles. A fill past
+  `INDEXED_PIECE` corners is indexed in pieces (`index_pieces`), each
+  piece's numbers counted from its own first corner.
+- **A mesh nobody edits keeps its wire one record per stroke.** From
+  `LIGHT_WIRE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
+  polygons (gpu_scene.rs `per_stroke`; less on a small card, where an
+  edited mesh keeps six corners only under a quarter of the budget,
+  `heavy_wire_limit`), `ItemGeometry::strokes` holds one
+  `EdgeVertex` per stroke instead of six in `edges`. On the card it is a
+  table of its distinct stroke ends (after a small table of its styles,
+  colour and width) plus a 12-byte record per stroke naming two of them,
+  its style, whether the fade keeps it, and coarse side normals for
+  Topology Mode; drawn as six plain vertices a stroke whose vertex stage
+  reads both lists (wire_pull.rs, `vs_pull*` in gpu.rs). Where the vertex
+  stage can't read lists, the table doesn't fit one binding, or the wire
+  has more than `STYLES_MOST` styles, 40-byte records drawn as six-corner
+  instances (`vs_stroke*`). Such an item has no
+  `edge_ranges`, so an edit builds it again. The picture must match the
+  six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

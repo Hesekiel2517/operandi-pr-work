@@ -291,12 +291,14 @@ fn show_when_hides_a_form_or_section_while_its_command_is_off() {
     );
     assert_eq!(lines(false), ["Move", "[Always]", "Scale"]);
     // In the app the answer is the command's own enable state (UIC-223):
-    // the island buttons are off while a tool is live.
+    // Select Symmetrical is off until Symmetry is on. (The island buttons
+    // were the example until UIC-307 lit them with a tool on.)
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
-    assert!(a.line_enabled(UV));
-    a.activate(Tool::Move);
-    assert!(!a.line_enabled(UV));
+    const SYMMETRICAL: &str = "Select Symmetrical";
+    assert!(!a.line_enabled(SYMMETRICAL));
+    a.editor.symmetry.axis = Some(0);
+    assert!(a.line_enabled(SYMMETRICAL));
 }
 
 #[test]
@@ -419,14 +421,17 @@ fn uv_tab_buttons_run_their_lines() {
     );
     assert!(a.line_state("Rotate").unwrap().on);
     assert!(!a.line_state("Move").unwrap().on);
-    // While a tool is live the island buttons are greyed with the reason,
-    // and a click does nothing.
-    let why = a.line_state(UV).unwrap().unavailable;
-    assert_eq!(why.as_deref(), Some(crate::unavailable::TOOL_ACTIVE));
+    // UIC-307: with a tool live the island buttons stay lit, a click runs
+    // and the tool is still on afterwards.
+    assert_eq!(a.line_state(UV).unwrap().unavailable, None);
     let steps = a.editor.history.undo.len();
     draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, UV, Modifiers::NONE);
-    assert_eq!(a.editor.history.undo.len(), steps);
+    assert!(a.editor.history.undo.len() > steps, "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Rotate)
+    );
 }
 
 #[test]

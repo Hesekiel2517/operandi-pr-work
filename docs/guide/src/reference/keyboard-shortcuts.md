@@ -7,7 +7,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 - **Ctrl** is the **Cmd** key on a Mac, as everywhere in this guide.
 - **Control** is the Control key on every system, a Mac's too.
 - **Alt** is the **Option** key on a Mac keyboard.
-- Some keys appear on more than one row. They do different things depending on the selection mode, the tool or the window under the pointer: **B** is **Bevel** in Polygon mode, **Edge Bevel** in Edge mode and **Vertex Bevel** in Vertex mode.
+- Some keys appear on more than one row. They do different things depending on the selection mode, the tool or the panel under the pointer: **B** is **Bevel** in Polygon mode, **Edge Bevel** in Edge mode and **Vertex Bevel** in Vertex mode, and **L** adds a Locator over the Items list. Where two keys could apply, the more specific one wins: a key for one tool beats a key for a panel, which beats a key for some selection modes, which beats a key that works everywhere.
 
 | Action | Key |
 |---|---|
@@ -190,3 +190,12 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Key Selected Items | **Shift+S** |
 | Key Position | **Shift+W** |
 | Key Rotation | **Shift+E** |
+
+## Panel and extra keys
+
+These keys work only where the second column says, and there they win over the same key's job in the table above.
+
+| Action | Where | Key |
+|---|---|---|
+| Add Locator | Over the Items list · any mode · no active tool | **L** |
+| Group Stack Rows | Over the Mesh Stack · any mode | **Control+G** |

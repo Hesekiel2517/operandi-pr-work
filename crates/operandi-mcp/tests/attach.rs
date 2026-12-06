@@ -167,3 +167,30 @@ fn attach_without_a_running_app_explains() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("MCP Bridge"));
 }
+
+/// A second copy of the app gets the next free address instead of no
+/// bridge, `running` lists both, and a freed address is reused first
+/// (Jason, 2026-12-04).
+#[test]
+fn a_second_server_takes_the_next_free_address() {
+    use operandi_mcp::server::{numbered_socket_path, running};
+    let base = socket("next");
+    let first = Server::start_next_free(&base, || {}).unwrap();
+    let second = Server::start_next_free(&base, || {}).unwrap();
+    assert_eq!((first.number(), first.path()), (1, base.as_path()));
+    assert_eq!(second.number(), 2);
+    assert_eq!(second.path(), numbered_socket_path(&base, 2));
+    assert!(second.path().to_string_lossy().ends_with("-next-2.sock"));
+    let listed = running(&base);
+    assert_eq!(
+        listed.iter().map(|r| r.number).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    assert_eq!(listed[1].pid, Some(std::process::id()));
+    assert!(UnixStream::connect(second.path()).is_ok());
+
+    drop(first);
+    assert_eq!(running(&base).len(), 1, "a stopped server isn't listed");
+    let third = Server::start_next_free(&base, || {}).unwrap();
+    assert_eq!(third.number(), 1, "the freed default address is reused");
+}

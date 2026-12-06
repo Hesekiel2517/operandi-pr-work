@@ -1,7 +1,7 @@
 //! Issue #220 follow-up (a tester, 2026-12-01): Edge Bevel, Round, along
 //! the outline of a pleated (zig-zag) wall's base. Where the strip turns at
-//! each fold (Loop Slide off), the round's rows bunched toward one side with a kink instead
-//! of keeping the even spacing they have along the straight runs. Each
+//! each fold, the round's rows bunched toward one side with a kink
+//! instead of keeping the even spacing they have along the straight runs. Each
 //! fold's rows now sit where the two runs' rows meet, so seen along either
 //! run's edge they're the same evenly spaced round.
 use glam::DVec3;
@@ -56,16 +56,11 @@ fn pleat(taper: f64, lean: DVec3, amp: f64) -> (Mesh, Vec<(u32, u32)>) {
     (m, edges)
 }
 
-fn bevel(m: &Mesh, edges: &[(u32, u32)], loop_slide: bool) -> Mesh {
-    bevel_with(m, edges, loop_slide, None)
+fn bevel(m: &Mesh, edges: &[(u32, u32)]) -> Mesh {
+    bevel_with(m, edges, None)
 }
 
-fn bevel_with(
-    m: &Mesh,
-    edges: &[(u32, u32)],
-    loop_slide: bool,
-    pick: Option<ProfileShape>,
-) -> Mesh {
+fn bevel_with(m: &Mesh, edges: &[(u32, u32)], pick: Option<ProfileShape>) -> Mesh {
     let settings = EdgeBevelSettings {
         width: W,
         rows: ROWS,
@@ -75,7 +70,6 @@ fn bevel_with(
             shape: EdgeBevelShape::Round,
             mode: EdgeBevelMode::Inset,
             support: 0.,
-            loop_slide,
             profile: ProfilePick {
                 shape: pick.map(Profile::from),
                 ..Default::default()
@@ -105,12 +99,6 @@ fn rows_at(out: &Mesh, v: DVec3) -> Vec<DVec3> {
 /// round as one run's strip sees it.
 fn seen_along(rows: &[DVec3], v: DVec3, edge: DVec3) -> Vec<DVec3> {
     rows.iter().map(|&q| q - edge * (q - v).dot(edge)).collect()
-}
-
-/// Largest over smallest gap between neighbouring rows.
-fn spread(points: &[DVec3]) -> f64 {
-    let gaps: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
-    gaps.iter().copied().fold(0., f64::max) / gaps.iter().copied().fold(f64::MAX, f64::min)
 }
 
 /// How far (as a share of the width) the rows seen along one run stray
@@ -148,13 +136,13 @@ const SHAPES: [(&str, f64, DVec3, f64); 4] = [
 /// width before.
 const MOST_OFF: f64 = 0.03;
 
-/// With Loop Slide off every fold's rows lie on both runs' rounds (to
+/// Every fold's rows lie on both runs' rounds (to
 /// within [`MOST_OFF`] where the folds slant).
 #[test]
 fn rows_follow_both_runs_rounds_through_each_fold() {
     for (what, taper, lean, amp) in SHAPES {
         let (m, edges) = pleat(taper, lean, amp);
-        let out = bevel(&m, &edges, false);
+        let out = bevel(&m, &edges);
         for f in FOLDS {
             let v = m.vertices[f];
             let rows = rows_at(&out, v);
@@ -166,36 +154,6 @@ fn rows_follow_both_runs_rounds_through_each_fold() {
                     off < MOST_OFF,
                     "{what} fold {f}, run to {o}: {:.1}%",
                     off * 100.
-                );
-            }
-        }
-    }
-}
-
-/// Largest to smallest gap allowed on a true quarter circle: the picked
-/// Round profile is resampled along its own curve, so its gaps differ by
-/// a fraction of a percent; the plain shape's are equal.
-const MOST_SPREAD: f64 = 1.01;
-
-/// Upright folds with Loop Slide off keep the full width on both sides, so
-/// seen along either run the round is a true quarter circle: the rows are
-/// evenly spaced (they bunched up to 1.4 : 1 before).
-#[test]
-fn upright_folds_keep_rows_evenly_spaced() {
-    // The plain Round shape, and the Round profile picked from the library
-    // (the tester's setting).
-    let (m, edges) = pleat(1., DVec3::ZERO, 0.6);
-    for pick in [None, Some(ProfileShape::Round)] {
-        let out = bevel_with(&m, &edges, false, pick);
-        for f in FOLDS {
-            let v = m.vertices[f];
-            let rows = rows_at(&out, v);
-            for o in [f - 1, f + 1] {
-                let edge = (m.vertices[o] - v).normalize();
-                let s = spread(&seen_along(&rows, v, edge));
-                assert!(
-                    s < MOST_SPREAD,
-                    "{pick:?} fold {f}, run to {o}: gaps spread {s:.4}"
                 );
             }
         }

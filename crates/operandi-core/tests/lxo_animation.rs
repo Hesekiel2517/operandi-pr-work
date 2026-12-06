@@ -3,8 +3,9 @@
 //! on edges no polygon has, zero-area polygons), and the scene's
 //! animation and rig.
 //!
-//! Every file here is written by this test from the format's layout; no
-//! saved Modo scenes are used.
+//! Every file here is written by this test from the format's layout; the
+//! one exception, `lcs_fixtures_match_the_cases`, reads the channel-set
+//! spec's saved fixtures from the private specs checkout.
 use operandi_core::lxo;
 
 // --- writing --------------------------------------------------------------
@@ -665,4 +666,175 @@ fn sc72_workspaces_and_node_places_come_in_with_their_names_and_order() {
 /// Points per reference unit (schematic_import.rs `SCALE`).
 fn lxo_schematic_scale() -> f32 {
     6.
+}
+
+// --- channel sets (spec lxo-channel-sets-2026-12-05) -----------------------
+
+/// A channel-set member (LCS-04): `chanGroups`, `(none)`, the member
+/// item, its channel, the position in the set and the cross-set index.
+fn member(item: u32, channel: &str, position: u32) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    text(&mut d, "chanGroups");
+    text(&mut d, "(none)");
+    u32(&mut d, item);
+    text(&mut d, channel);
+    u32(&mut d, position);
+    u32(&mut d, 0);
+    (*b"CLNK", d)
+}
+
+/// A `group` item of kind `gtyp` with `subs` (LCS-01, LCS-03).
+fn group(f: &mut File, name: &str, id: u32, gtyp: &str, subs: &[([u8; 4], Vec<u8>)]) {
+    let mut all = subs.to_vec();
+    all.push(tag(b"GTYP", gtyp));
+    all.push(tag(b"UNIQ", "group035"));
+    f.item("group", name, id, &all);
+}
+
+/// Two locators with their transform items: LocA (1) moved by 10 and 11,
+/// LocB (2) scaled by 12.
+fn channel_set_scene() -> File {
+    let mut f = File::new(&["Default"], &NAMES);
+    f.item("locator", "LocA", 1, &[]);
+    f.item("locator", "LocB", 2, &[]);
+    transform(&mut f, 10, "translation", 1, 2, [0., 0., 0.], &[]);
+    transform(&mut f, 11, "rotation", 1, 1, [0., 0., 0.], &[]);
+    transform(&mut f, 12, "scale", 2, 0, [1., 1., 1.], &[]);
+    f
+}
+
+#[test]
+fn lcs_channel_sets_come_in_with_order_members_and_the_current_set() {
+    let mut f = channel_set_scene();
+    // Written in creation order, members out of file order (LCS-05), a
+    // repeat (LCS-08), a member that no longer resolves (LCS-09) and a
+    // whole-item member (LCS-11).
+    group(
+        &mut f,
+        "Rig",
+        30,
+        "chanset",
+        &[
+            member(11, "rot.Y", 1),
+            member(10, "pos.X", 0),
+            member(12, "scl.Z", 2),
+            member(10, "pos.X", 3),
+            member(99, "pos.Y", 4),
+            link("itemGroups", 2),
+        ],
+    );
+    group(&mut f, "Keys", 31, "keyset", &[member(10, "pos.Z", 0)]);
+    group(&mut f, "Empty", 32, "chanset", &[]);
+    // The key set is current for its kind, the second channel set for
+    // channel sets (LCS-12).
+    f.item(
+        "scene",
+        "Scene",
+        40,
+        &[
+            link("currentGroups", 31),
+            link("currentGroups", 32),
+            link("groups", 30),
+            link("groups", 31),
+            link("groups", 32),
+        ],
+    );
+    let c = import(&f.bytes()).unwrap();
+    let s = &c.scene;
+    let id = |n: &str| s.items.iter().find(|i| i.name == n).unwrap().id;
+    let sets = &s.animation.channel_sets;
+    let names: Vec<&str> = sets.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["Rig", "Empty"], "the key set is left out");
+    let rig: Vec<(u64, &str)> = sets[0]
+        .members
+        .iter()
+        .map(|k| (k.item, k.channel.as_str()))
+        .collect();
+    assert_eq!(
+        rig,
+        [
+            (id("LocA"), "pos.X"),
+            (id("LocA"), "rot.Y"),
+            (id("LocB"), "scl.Z")
+        ]
+    );
+    assert!(sets[1].members.is_empty());
+    assert_eq!(s.animation.current_set, Some(sets[1].id));
+    // Set ids are new item ids, not any item's.
+    for set in sets {
+        assert!(s.items.iter().all(|i| i.id != set.id));
+        assert!(set.id < s.next_id);
+    }
+    let notes = c.report.notes.join("\n");
+    assert!(notes.contains("2 channel sets imported"), "{notes}");
+    assert_eq!(
+        c.report
+            .omissions
+            .get("channel set members with no Operandi channel not imported"),
+        Some(&2)
+    );
+}
+
+#[test]
+fn lcs_no_channel_sets_and_no_current_link() {
+    let f = channel_set_scene();
+    let c = import(&f.bytes()).unwrap();
+    assert!(c.scene.animation.channel_sets.is_empty());
+    assert_eq!(c.scene.animation.current_set, None);
+
+    // Sets but no currentGroups link to one: no current set (LCS-12).
+    let mut f = channel_set_scene();
+    group(&mut f, "Only", 30, "chanset", &[member(10, "pos.Y", 0)]);
+    let c = import(&f.bytes()).unwrap();
+    assert_eq!(c.scene.animation.channel_sets.len(), 1);
+    assert_eq!(c.scene.animation.current_set, None);
+}
+
+/// The Modo-saved fixtures (spec lxo-channel-sets-2026-12-05, cases.json):
+/// every set's name and members in order, and the current set. Members on
+/// channels Operandi doesn't have (a mesh's `visible`) are dropped
+/// (LCS-07).
+#[cfg(operandi_specs)]
+#[test]
+fn lcs_fixtures_match_the_cases() {
+    let dir = concat!(
+        env!("OPERANDI_SPECS_DIR"),
+        "/specifications/lxo-channel-sets-2026-12-05"
+    );
+    let cases: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{dir}/cases.json")).unwrap())
+            .unwrap();
+    for case in cases["fixtures"].as_array().unwrap() {
+        let file = case["file"].as_str().unwrap();
+        let bytes = std::fs::read(format!("{dir}/fixtures/{file}")).unwrap();
+        let c = import(&bytes).unwrap_or_else(|e| panic!("{file}: {e:?}"));
+        let s = &c.scene;
+        let name_of = |id: u64| s.items.iter().find(|i| i.id == id).unwrap().name.clone();
+        let sets = &s.animation.channel_sets;
+        let want = case["channel_sets"].as_array().unwrap();
+        assert_eq!(sets.len(), want.len(), "{file}");
+        for (set, w) in sets.iter().zip(want) {
+            assert_eq!(set.name, w["name"].as_str().unwrap(), "{file}");
+            let got: Vec<(String, String)> = set
+                .members
+                .iter()
+                .map(|k| (name_of(k.item), k.channel.clone()))
+                .collect();
+            let expected: Vec<(String, String)> = w["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        m["owner"].as_str().unwrap().to_owned(),
+                        m["channel"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .filter(|(_, ch)| ch != "visible")
+                .collect();
+            assert_eq!(got, expected, "{file} {}", set.name);
+        }
+        let current = s.current_channel_set().map(|x| x.name.as_str());
+        assert_eq!(current, case["current_set"].as_str(), "{file}");
+    }
 }

@@ -51,7 +51,13 @@ fn actual_corner_rows(
         "txuv" | "texture" => rows(actual.uv_maps.get(name), |v| v.to_array().to_vec()),
         "weight" => rows(a.corner_weights.get(name), |v| vec![*v]),
         "rgba" => rows(a.corner_colors.get(name), |v| v.to_array().to_vec()),
-        "normal" => rows(a.corner_normals.get(name), |v| v.to_array().to_vec()),
+        "normal" => rows(
+            a.corner_normals
+                .get(name)
+                .map(|rows| operandi_core::normal_rows_to_options(rows))
+                .as_ref(),
+            |v: &glam::DVec3| v.to_array().to_vec(),
+        ),
         _ => Err(format!("unadmitted map kind {kind}")),
     }
 }
@@ -129,7 +135,7 @@ fn relabel_for_control(
     for (new, &old) in face_order.iter().enumerate() {
         new_face[old] = new as u32;
     }
-    fn rotate<T: Clone>(rows: &[Vec<T>], order: &[usize], start: &[usize]) -> Vec<Vec<T>> {
+    fn rotate<R: operandi_core::CornerRow>(rows: &[R], order: &[usize], start: &[usize]) -> Vec<R> {
         order
             .iter()
             .zip(start)

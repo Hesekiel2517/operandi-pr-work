@@ -651,6 +651,27 @@ fn hm06_ctrl_shift_in_polygon_mode_drags_a_copy() {
     assert_eq!(rig.a.editor.scene.selection.faces, vec![9]);
 }
 
+/// DT-08 (measured): Ctrl+Shift drag in empty space, off every handle,
+/// copies the face and moves the copy 1:1 with the pointer, as on a
+/// handle; the original stays.
+#[test]
+fn dt08_ctrl_shift_drag_off_the_handles_copies() {
+    let mut rig = Rig::new();
+    rig.activate(Tool::Move);
+    let before = rig.a.editor.scene.active().unwrap().mesh.clone();
+    let corner = rig.corner();
+    assert_eq!(rig.a.handle_hit(corner, rig.a.viewport_rect), None);
+    rig.drag(corner, vec2(0., -100.), Modifiers::CTRL | Modifiers::SHIFT);
+    let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh.faces.len(), before.faces.len() + 1, "{}", rig.a.status);
+    assert_eq!(mesh.vertices[..16], before.vertices[..16], "original stays");
+    let copy = &mesh.faces[9].vertices;
+    let moved = mesh.vertices[copy[0] as usize];
+    let was = before.vertices[before.faces[4].vertices[0] as usize];
+    assert!(moved.y > was.y, "the copy moved up: {moved} from {was}");
+    assert_eq!(rig.a.editor.scene.selection.faces, vec![9]);
+}
+
 #[test]
 fn hm06_ctrl_shift_with_no_whole_polygon_is_refused() {
     let mut rig = Rig::new();
@@ -658,7 +679,9 @@ fn hm06_ctrl_shift_with_no_whole_polygon_is_refused() {
     rig.a.editor.scene.selection.vertices = vec![5];
     rig.a.editor.history.undo.clear();
     rig.frame(vec![]);
-    rig.activate(Tool::Move);
+    // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
+    // instead; Scale (and Rotate) still copy whole polygons.
+    rig.activate(Tool::Scale);
     let faces = rig.a.editor.scene.active().unwrap().mesh.faces.len();
     let tip = rig.handle_tip(0);
     rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
@@ -674,7 +697,9 @@ fn hm06_ctrl_shift_in_vertex_mode_copies_fully_selected_polygons() {
     // Points of polygon 4 (5, 6, 10, 9) and one stray point.
     rig.a.editor.scene.selection.vertices = vec![0, 5, 6, 9, 10];
     rig.frame(vec![]);
-    rig.activate(Tool::Move);
+    // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
+    // instead; Scale (and Rotate) still copy whole polygons.
+    rig.activate(Tool::Scale);
     let tip = rig.handle_tip(0);
     rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
     let mesh = &rig.a.editor.scene.active().unwrap().mesh;
