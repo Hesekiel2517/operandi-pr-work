@@ -1512,6 +1512,13 @@ fn control_command(context: &str, surface: &str, label: &str) -> Option<String> 
     if shading && shading_claims(label) {
         return Some("item.channel".to_owned());
     }
+    // The physics tabs' buttons and rows (physics_ui.rs).
+    if let Some(c) = surface
+        .strip_prefix("properties/")
+        .and_then(|tab| crate::physics_ui::control_command(tab, label))
+    {
+        return Some(c.into());
+    }
     // An Image Map's Browse… (#56) runs its own command.
     if surface == "properties/Texture" && label == "Browse…" {
         return Some("operandi.texture.loadImage".into());

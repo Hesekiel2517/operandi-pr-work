@@ -252,18 +252,20 @@ fn properties_labels_right_align_and_side_tabs_follow_the_selection() {
     a.upper_frame.show_page(0);
     draw(&mut a, &ctx, SIZE, vec![]);
     draw(&mut a, &ctx, SIZE, vec![]);
-    assert_eq!(
-        a.property_tabs(),
-        vec![
-            "Mesh",
-            "Surface",
-            "Display",
-            "Assembly",
-            "User Channels",
-            "Tags"
-        ]
-    );
-    assert_eq!(a.properties_tab_rects.len(), 6);
+    // A physics build adds the Physics tab after Surface (physics_ui.rs).
+    let mut expected = vec![
+        "Mesh",
+        "Surface",
+        "Display",
+        "Assembly",
+        "User Channels",
+        "Tags",
+    ];
+    if cfg!(feature = "physics") {
+        expected.insert(2, crate::physics_ui::PHYSICS_TAB);
+    }
+    assert_eq!(a.property_tabs(), expected);
+    assert_eq!(a.properties_tab_rects.len(), expected.len());
     let surface = a.properties_tab_rects[1].center();
     click(&mut a, &ctx, surface);
     assert_eq!(a.properties_tab, "Surface");

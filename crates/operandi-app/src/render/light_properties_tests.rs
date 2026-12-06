@@ -55,17 +55,19 @@ fn new_light(a: &mut Operandi, kind: LightKind) -> u64 {
 #[test]
 fn every_item_kind_gets_display_and_assembly_tabs() {
     let mut a = box_app();
-    assert_eq!(
-        a.property_tabs(),
-        [
-            "Mesh",
-            "Surface",
-            "Display",
-            "Assembly",
-            "User Channels",
-            "Tags"
-        ]
-    );
+    // A physics build adds the Physics tab after Surface (physics_ui.rs).
+    let mut expected = vec![
+        "Mesh",
+        "Surface",
+        "Display",
+        "Assembly",
+        "User Channels",
+        "Tags",
+    ];
+    if cfg!(feature = "physics") {
+        expected.insert(2, crate::physics_ui::PHYSICS_TAB);
+    }
+    assert_eq!(a.property_tabs(), expected);
     new_light(&mut a, LightKind::Directional);
     assert_eq!(
         a.property_tabs(),

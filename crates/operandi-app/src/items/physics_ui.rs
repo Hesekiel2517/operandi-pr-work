@@ -35,6 +35,30 @@ const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
 const LOCATOR_ONLY: &str = "Only used by locators: a mesh's shape comes from its points";
 const DYNAMIC_ONLY: &str = "Only used by dynamic bodies";
 
+/// The registered command a physics tab's button or row runs (UIC-164):
+/// buttons their own, the body rows `operandi.physics.set` and the solver
+/// rows `operandi.physics.solver.set` (through `Command::Physics`).
+#[cfg(test)]
+pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
+    let button = match label {
+        "Make Dynamic" => Some("operandi.physics.makeDynamic"),
+        "Make Kinematic" => Some("operandi.physics.makeKinematic"),
+        "Make Collider" => Some("operandi.physics.makeCollider"),
+        "Remove Physics" => Some("operandi.physics.remove"),
+        "Simulate" => Some("operandi.physics.simulate"),
+        "Clear Cache" => Some("operandi.physics.clearCache"),
+        "Bake to Keys" => Some("operandi.physics.bake"),
+        "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
+        _ => None,
+    };
+    match tab {
+        _ if button.is_some() => button,
+        PHYSICS_TAB if label != "Name" => Some("operandi.physics.set"),
+        SOLVER_TAB if label != "Name" => Some("operandi.physics.solver.set"),
+        _ => None,
+    }
+}
+
 /// A Simulate running on its worker thread, kept in egui's memory.
 #[derive(Clone)]
 struct RunningJob {
@@ -118,12 +142,14 @@ impl Operandi {
         };
         let Some(body) = item.physics_body().cloned() else {
             ui.weak("Not a physics body. Make it one:");
-            for role in BodyRole::ALL {
+            // UIC-164: each button runs its registered command.
+            for (role, line) in [
+                (BodyRole::Dynamic, "operandi.physics.makeDynamic"),
+                (BodyRole::Kinematic, "operandi.physics.makeKinematic"),
+                (BodyRole::Collider, "operandi.physics.makeCollider"),
+            ] {
                 if crate::option_row::button(ui, role.make_label()).clicked() {
-                    self.run(Command::Physics(PhysicsCommand::Make {
-                        items: self.editor.scene.picked_items(),
-                        role,
-                    }));
+                    self.run_command_line(line);
                 }
             }
             return;
