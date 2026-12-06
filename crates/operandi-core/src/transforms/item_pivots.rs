@@ -132,6 +132,78 @@ fn target_ids(scene: &Scene) -> Result<(Vec<u64>, bool)> {
     })
 }
 
+/// The item an Item-mode transform's one handle is drawn for: the primary
+/// item (the one selected last), or the first item the tool moves when the
+/// primary is left out.
+fn primary_item(scene: &Scene) -> Result<u64> {
+    let active = scene
+        .active()
+        .ok_or("Select a mesh; empty item selection targets nothing")?
+        .id;
+    Ok(match scene.item_transform_targets() {
+        Some(ids) if !ids.is_empty() && !ids.contains(&active) => ids[0],
+        _ => active,
+    })
+}
+
+/// The world axes item `id`'s three rotation channels turn it about right
+/// now, one per column (X, Y, Z), with `extra` (radians) added to its
+/// channels: a gimbal (IRS-02, GitHub #610). For the rotation order
+/// "A first, then B, then C" the last channel C turns about the parent
+/// frame's C axis, B about that axis carried round by C, and A about the
+/// item's own A axis (carried by C and B). The three are in general not
+/// square to each other, and two of them line up when the middle channel
+/// is a quarter turn (gimbal lock, IRS-12). The parent frame is the
+/// parent's axes with its scale taken out (IRS-11), turned by the item's
+/// rig pivot; the World's for an item without a parent (IRS-09).
+pub fn gimbal_axes(scene: &Scene, id: u64, extra: DVec3) -> Result<DMat3> {
+    let item = scene.item(id).ok_or("Select an item")?;
+    let parent = match item.parent {
+        Some(parent) => own_axes(scene.world_matrix(parent)?),
+        None => DMat3::IDENTITY,
+    };
+    let frame = parent * scene.item_pivot_offset(id).1;
+    let angles = item.transform.rotation + extra;
+    let [first, middle, last] = item.transform.rotation_order().axes();
+    let unit = |axis: usize| DVec3::AXES[axis];
+    let turn = |axis: usize| DMat3::from_axis_angle(unit(axis), angles[axis]);
+    let mut axes = DMat3::ZERO;
+    *axes.col_mut(last) = frame * unit(last);
+    *axes.col_mut(middle) = frame * turn(last) * unit(middle);
+    *axes.col_mut(first) = frame * turn(last) * turn(middle) * unit(first);
+    if !axes.is_finite() {
+        return Err("The rotation rings must be finite".into());
+    }
+    Ok(axes)
+}
+
+impl crate::Editor {
+    /// The axes the live Rotate or Transform tool's three rings turn about
+    /// when they are an item's gimbal (`gimbal_axes`, IRS-02): Item mode
+    /// under the default Action Center, where each ring adds its angle to
+    /// one rotation channel of every item the tool turns (IRS-06,
+    /// IRS-10). They are the primary item's, with the tool's angles so
+    /// far, so the rings follow the item as it turns. `None` otherwise:
+    /// the rings then lie in the handle frame's planes.
+    pub fn item_ring_axes(&self) -> Option<DMat3> {
+        let live = self.session.live.as_ref()?;
+        let angles = match live.tool {
+            Tool::Rotate => live.params.delta,
+            Tool::Transform => live.params.rotation_delta,
+            _ => return None,
+        };
+        if live.params.uv.is_some() || live.base.selection.mode != crate::Mode::Item {
+            return None;
+        }
+        let targets = &self.live_pivots()?.ok()?.item_targets;
+        if targets.is_empty() || targets.iter().any(|t| t.edit == ItemEdit::About) {
+            return None;
+        }
+        let primary = primary_item(&live.base).ok()?;
+        gimbal_axes(&live.base, primary, angles.map(f64::to_radians)).ok()
+    }
+}
+
 /// Where an Item-mode transform's one handle sits and how its arrows
 /// point: the frame of the primary item (the one selected last), or of the
 /// first item the tool moves when the primary is left out.
@@ -140,14 +212,7 @@ pub fn handle_frame(
     scene: &Scene,
     placed: Option<DVec3>,
 ) -> Result<ActionFrame> {
-    let active = scene
-        .active()
-        .ok_or("Select a mesh; empty item selection targets nothing")?
-        .id;
-    let primary = match scene.item_transform_targets() {
-        Some(ids) if !ids.is_empty() && !ids.contains(&active) => ids[0],
-        _ => active,
-    };
+    let primary = primary_item(scene)?;
     let mut frame = item_frame(context, scene, primary, placed)?;
     // GitHub #506: with one item under the default Action Center the
     // values go into its channels, so a child moves in its parent's space
