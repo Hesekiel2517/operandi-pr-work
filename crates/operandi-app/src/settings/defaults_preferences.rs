@@ -530,7 +530,7 @@ impl crate::Operandi {
             let mut kinds = std::collections::BTreeSet::new();
             for i in scene.items.iter().filter(|i| scene.shows(i)) {
                 let summary = i.mesh.face_summary();
-                if summary.smooth < i.mesh.faces.len() {
+                if summary.smooth < i.mesh.polygon_count() {
                     kinds.insert(false);
                 }
                 if summary.smooth > 0 {
@@ -998,7 +998,7 @@ mod tests {
             snapping_state: true,
         };
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![0, 1];
+        a.editor.scene.selection.faces = vec![0, 1].into();
         let lines = a.overlay_lines(r);
         assert_eq!(lines[0], "2 Polygons");
         assert_eq!(lines[1], "GL: 12");
@@ -1020,14 +1020,14 @@ mod tests {
         let s = &mut a.editor.scene.selection;
         s.mode = Mode::Polygon;
         assert_eq!(a.selection_summary(), "All Polygons", "nothing selected");
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         assert_eq!(a.selection_summary(), "1 Polygon");
         a.editor.scene.selection.mode = Mode::Vertex;
-        a.editor.scene.selection.vertices = vec![0, 1, 2];
+        a.editor.scene.selection.vertices = vec![0, 1, 2].into();
         assert_eq!(a.selection_summary(), "3 Vertices");
         a.editor.scene.selection.mode = Mode::Edge;
         assert_eq!(a.selection_summary(), "All Edges");
-        a.editor.scene.selection.edges = vec![(0, 1)];
+        a.editor.scene.selection.edges = vec![(0, 1)].into();
         assert_eq!(a.selection_summary(), "1 Edge");
         a.editor.scene.selection.mode = Mode::Item;
         let name = a.editor.scene.active().unwrap().name.clone();

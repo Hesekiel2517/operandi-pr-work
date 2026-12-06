@@ -159,7 +159,7 @@ pub(crate) fn general_reduction_count(mesh: &Mesh, selected: &[u32]) -> Result<u
             || at
                 .corner_normals
                 .values()
-                .any(|m| m[fi].iter().any(Option::is_some))
+                .any(|m| m[fi].iter().any(|n| n.is_some()))
             || at
                 .typed_maps
                 .values()
@@ -422,6 +422,34 @@ pub(crate) fn reduce_general(
     build(mesh, &set, &tris, &removed, requested, count)
 }
 
+/// A corner map's rows for `build`'s output polygons: its owner's row, or
+/// an unassigned one for a polygon of the reduced set.
+fn rows_for<R: crate::CornerRow<Corner: Default>>(
+    rows: &[R],
+    faces: &[Face],
+    owners: &[usize],
+    set: &BTreeSet<usize>,
+) -> Vec<R> {
+    faces
+        .iter()
+        .zip(owners)
+        .map(|(f, &o)| {
+            if set.contains(&o) {
+                R::absent(f.vertices.len())
+            } else {
+                rows[o].clone()
+            }
+        })
+        .collect()
+}
+
+/// A point map's records under each kept point's new index (`build`).
+fn remap_points<T: Clone>(m: &BTreeMap<u32, T>, remap: &[Option<u32>]) -> BTreeMap<u32, T> {
+    m.iter()
+        .filter_map(|(&v, x)| remap[v as usize].map(|w| (w, x.clone())))
+        .collect()
+}
+
 /// Assemble the output mesh and its correspondence.
 fn build(
     mesh: &Mesh,
@@ -499,24 +527,6 @@ fn build(
         .iter()
         .map(|(k, rows)| (k.clone(), corner_rows(rows)))
         .collect();
-    fn rows_for<T: Clone>(
-        rows: &[Vec<Option<T>>],
-        faces: &[Face],
-        owners: &[usize],
-        set: &BTreeSet<usize>,
-    ) -> Vec<Vec<Option<T>>> {
-        faces
-            .iter()
-            .zip(owners)
-            .map(|(f, &o)| {
-                if set.contains(&o) {
-                    vec![None; f.vertices.len()]
-                } else {
-                    rows[o].clone()
-                }
-            })
-            .collect()
-    }
     let mut attrs = mesh.attributes.clone();
     let at = &mut attrs;
     let src = &mesh.attributes;
@@ -546,11 +556,6 @@ fn build(
             .iter()
             .filter_map(|(&v, x)| remap[v as usize].map(|w| (w, x.clone())))
             .collect();
-    }
-    fn remap_points<T: Clone>(m: &BTreeMap<u32, T>, remap: &[Option<u32>]) -> BTreeMap<u32, T> {
-        m.iter()
-            .filter_map(|(&v, x)| remap[v as usize].map(|w| (w, x.clone())))
-            .collect()
     }
     for (k, m) in &src.point_uvs {
         at.point_uvs.insert(k.clone(), remap_points(m, &remap));

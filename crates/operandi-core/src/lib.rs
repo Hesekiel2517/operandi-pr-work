@@ -76,7 +76,7 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, persistence, user_defaults,
+    command_runtime, journal_parts, persistence, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -416,6 +416,7 @@ pub use undo_history::History;
 // The rest stays under `sculpt::` (its `Stroke` would clash with egui's in
 // the app's glob imports).
 pub use sculpt::{SculptBrush, SculptEdit, SculptItemEdit, SculptSettings};
+pub use selections::shared_list::SharedList;
 pub use shared::Shared;
 pub use symmetry::{Side, SymmetrizeSide, Symmetry};
 pub use tool_card::ToolCard;

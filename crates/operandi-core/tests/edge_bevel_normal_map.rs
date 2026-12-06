@@ -35,7 +35,7 @@ fn hardened_tunnel() -> (Mesh, Edges, Edges) {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = m.clone().into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![at(0.5), at(-0.5)];
+    e.scene.selection.faces = vec![at(0.5), at(-0.5)].into();
     e.dispatch(Command::ArmBridge).unwrap();
     e.dispatch(Command::Apply).unwrap();
     let t: Mesh = (*e.scene.active().unwrap().mesh).clone();
@@ -71,7 +71,7 @@ fn editor(mesh: &Mesh, edges: &[(u32, u32)], tool: Tool) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.clone().into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = edges.to_vec();
+    e.scene.selection.edges = edges.to_vec().into();
     e.dispatch(Command::Activate(tool)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.chamfer.offset = 0.05;
@@ -124,11 +124,11 @@ fn untouched_polygons_keep_their_normals_and_new_ones_are_unassigned() {
         } else {
             // A rebuilt polygon's corners all carry a normal from its
             // source corners (the hardened map has every corner set).
-            assert!(after[fi].iter().all(Option::is_some), "polygon {fi}");
+            assert!(after[fi].iter().all(|n| n.is_some()), "polygon {fi}");
         }
     }
     for rows in &after[t.faces.len()..] {
-        assert!(rows.iter().all(Option::is_none));
+        assert!(rows.iter().all(|n| n.is_none()));
     }
 }
 

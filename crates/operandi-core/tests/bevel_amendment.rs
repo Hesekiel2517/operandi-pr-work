@@ -73,7 +73,7 @@ fn attributed_chamfer_source() -> Mesh {
     source
         .attributes
         .corner_normals
-        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8]]);
+        .insert("Normals".into(), vec![vec![Some(DVec3::Z); 8].into()]);
     source.attributes.normal_map_order = vec!["Normals".into()];
     source.attributes.smoothing_labels = vec![Some("Source smoothing".into())];
     source.attributes.creases.push(MeshCrease {
@@ -145,7 +145,7 @@ fn bv_valid_planar_repair_survivors_history_context_and_native_roundtrip() {
         );
         assert!(
             a.corner_normals["Normals"][f].len() == n
-                && a.corner_normals["Normals"][f].iter().all(Option::is_some)
+                && a.corner_normals["Normals"][f].iter().all(|n| n.is_some())
         );
     }
     assert_eq!(
@@ -215,7 +215,7 @@ fn bv_valid_planar_repair_survivors_history_context_and_native_roundtrip() {
     let mut e = Editor::default();
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = source.clone().into();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let original = e.scene.clone();
     let p = Parameters {
         shift: 0.2,
@@ -336,7 +336,7 @@ fn grouped_bevel_of_a_whole_closed_box_grows_it() {
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Polygon;
     for faces in [Vec::new(), all.clone()] {
-        e.scene.selection.faces = faces;
+        e.scene.selection.faces = faces.into();
         e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();
         p.group_polygons = true;

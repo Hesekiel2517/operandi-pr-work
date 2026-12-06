@@ -329,7 +329,7 @@ impl PatternAction {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// Whether the Item List shows this item. An item type with no
     /// transform doesn't go there: Environment items live only in the
     /// Shader Tree's Environments section (ENVIRONMENT-PLACEMENT §1).

@@ -233,6 +233,47 @@ fn the_handle_is_the_primary_items_frame() {
     close(handle.basis.x_axis, DVec3::X, "World axes");
 }
 
+/// GitHub #610: under the default Action Center the Rotate rings are the
+/// item's gimbal (IRS-02). Each drawn ring lies square to the axis its
+/// rotation channel turns about, and a ring drag turns about that axis.
+#[test]
+fn the_default_action_centers_rings_are_the_items_gimbal() {
+    let mut rig = Rig::new(CenterMode::None, AxisOrientation::World);
+    // The first item alone, turned so no two of its rings are square.
+    let turned = DVec3::new(30f64, 40., 50.).map(f64::to_radians);
+    rig.a
+        .editor
+        .scene
+        .item_mut(rig.first)
+        .unwrap()
+        .transform
+        .rotation = turned;
+    rig.a.run(Command::SelectItems(vec![rig.first]));
+    rig.a.camera.view = View::Perspective;
+    rig.activate(Tool::Rotate);
+    let gimbal = rig.a.editor.item_ring_axes().expect("gimbal rings");
+    assert!(
+        gimbal.x_axis.dot(gimbal.z_axis).abs() > 0.1,
+        "the first and last rings are not square to each other"
+    );
+    for axis in 0..3 {
+        let ring = rig.a.ring_frame(axis, rig.a.viewport_rect).unwrap();
+        close(ring.center, FIRST, "on the item's pivot");
+        close(
+            ring.u.cross(ring.v),
+            gimbal.col(axis),
+            "the ring's own axis",
+        );
+        close(rig.a.ring_axis(axis), gimbal.col(axis), "the drag's axis");
+    }
+    // Any other Action Center keeps the rings in its frame's planes.
+    assert!(rig.a.run_ok(Command::ActionContext(ActionContext::LOCAL)));
+    rig.frame(vec![]);
+    assert_eq!(rig.a.editor.item_ring_axes(), None);
+    let frame = rig.a.transform_handle_frame().unwrap();
+    close(rig.a.ring_axis(2), frame.basis.z_axis, "the frame's Z");
+}
+
 /// Screen chosen in Item mode starts on the primary item's pivot (not the
 /// middle of the view), with the view's axes.
 #[test]

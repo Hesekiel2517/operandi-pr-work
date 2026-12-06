@@ -46,7 +46,7 @@ fn editor(mesh: Mesh) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e
 }
 fn id(e: &Editor) -> u64 {

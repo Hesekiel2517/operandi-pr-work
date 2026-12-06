@@ -127,9 +127,8 @@ pub fn custom_corner_normal(mesh: &Mesh, f: usize, c: usize) -> Option<DVec3> {
         .corner_normals
         .get(name)?
         .get(f)?
-        .get(c)
-        .copied()
-        .flatten()
+        .get(c)?
+        .get()
         .filter(|n| n.is_finite() && *n != DVec3::ZERO)
 }
 
@@ -199,15 +198,15 @@ pub fn recalculate(mesh: &Mesh, o: &NormalOptions) -> Result<Mesh> {
     };
     let normals: Vec<DVec3> = (0..mesh.faces.len()).map(|f| mesh.normal(f)).collect();
     let around = mesh.point_faces();
-    let mut rows: Vec<Vec<Option<DVec3>>> = Vec::with_capacity(mesh.faces.len());
+    let mut rows: Vec<crate::NormalRow> = Vec::with_capacity(mesh.faces.len());
     for (f, face) in mesh.faces.iter().enumerate() {
         if mesh.is_polyline(f) || normals[f] == DVec3::ZERO {
-            rows.push(vec![None; face.vertices.len()]);
+            rows.push(crate::NormalRow::absent(face.vertices.len()));
             continue;
         }
-        let mut row = Vec::with_capacity(face.vertices.len());
+        let mut row = crate::NormalRow::new();
         for &v in &face.vertices {
-            row.push(Some(corner(mesh, o, &hard, &normals, around.of(v), f, v)));
+            row.push(corner(mesh, o, &hard, &normals, around.of(v), f, v));
         }
         rows.push(row);
     }
@@ -405,9 +404,9 @@ pub struct Picked {
 impl Picked {
     pub fn of(selection: &crate::Selection) -> Self {
         Self {
-            vertices: selection.vertices.clone(),
-            edges: selection.edges.clone(),
-            faces: selection.faces.clone(),
+            vertices: selection.vertices.to_vec(),
+            edges: selection.edges.to_vec(),
+            faces: selection.faces.to_vec(),
         }
     }
 }
@@ -813,7 +812,7 @@ pub fn morph_to_normals(mesh: &Mesh, morph: &str, o: &NormalOptions) -> Result<M
             if let Some(d) = offsets.get(v).map(|d| d.normalize_or_zero())
                 && d != DVec3::ZERO
             {
-                rows[f][c] = Some(d);
+                rows[f][c] = d.into();
             }
         }
     }
@@ -911,6 +910,97 @@ pub struct NormalCommand {
     pub options: NormalOptions,
 }
 
+/// Transfer Normals' source mesh placed by `to_local` (the active mesh's
+/// space), its own normal map turned with it.
+fn placed_source(source: &Mesh, to_local: glam::DMat4) -> Mesh {
+    let mut placed = crate::duplicate::transformed_copy(source, to_local, false);
+    // The source's own normal map turns with it.
+    let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
+    for rows in placed.attributes.corner_normals.values_mut() {
+        for n in rows.iter_mut().flatten() {
+            *n = n.map(|n| (turn * n).normalize_or_zero());
+        }
+    }
+    placed
+}
+
+/// Select Hard / Soft Edges: the active mesh's edges of `kind` become
+/// the edge selection, in Edge mode.
+fn select_hard_or_soft(
+    scene: &mut crate::Scene,
+    active: u64,
+    kind: EdgeKind,
+    mode: SelectMode,
+) -> Result<()> {
+    let mesh = scene.item(active).ok_or("Missing mesh")?.mesh.clone();
+    let edges = select_edges(&mesh, &scene.selection.edges, kind, mode);
+    let s = &mut scene.selection;
+    s.mode = crate::Mode::Edge;
+    s.tag = None;
+    s.edges = edges.into();
+    Ok(())
+}
+
+/// Spin Polygon Vertex Indices on the selected polygons of the active
+/// mesh (every polygon outside Polygon mode or with none selected).
+fn spin_selected(scene: &mut crate::Scene, active: u64, offset: i32) -> Result<()> {
+    let faces = if scene.selection.mode == crate::Mode::Polygon {
+        scene.selection.faces.clone()
+    } else {
+        Default::default()
+    };
+    let item = scene.item_mut(active).ok_or("Missing mesh")?;
+    let mesh = spin_polygon_indices(&item.mesh, &faces, offset)?;
+    item.mesh = mesh.into();
+    Ok(())
+}
+
+/// Transfer Normals: copies the first other background mesh's normals to
+/// the active mesh's selected points (every point with none selected),
+/// matched by distance; `world` places the source by both items'
+/// transforms.
+fn transfer_normals(
+    scene: &mut crate::Scene,
+    active: u64,
+    world: bool,
+    options: &NormalOptions,
+) -> Result<()> {
+    let source_id = crate::background_constraint::background_ids(scene)
+        .into_iter()
+        .find(|&id| id != active)
+        .ok_or("Transfer Normals: show a background mesh to copy from")?;
+    let to_local = if world {
+        scene.world_matrix(active)?.inverse() * scene.world_matrix(source_id)?
+    } else {
+        glam::DMat4::IDENTITY
+    };
+    let source = scene.item(source_id).ok_or("Missing item")?;
+    let placed = placed_source(&source.mesh, to_local);
+    let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, options);
+    let points: Vec<u32> = {
+        let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
+        match scene.selection.mode {
+            crate::Mode::Vertex if !scene.selection.vertices.is_empty() => {
+                scene.selection.vertices.to_vec()
+            }
+            _ => (0..m.vertices.len() as u32).collect(),
+        }
+    };
+    let item = scene.item_mut(active).ok_or("Missing mesh")?;
+    let mut out = Mesh::clone(&item.mesh);
+    crate::generator_ops::transfer_vertex_map(
+        &mut out,
+        &points,
+        &placed,
+        crate::generator_ops::TransferType::VertexNormal,
+        &name,
+        crate::generator_ops::TransferSampling::Distance,
+    )?;
+    out.validate()?;
+    item.mesh = out.into();
+    Ok(())
+}
+
 impl crate::Editor {
     /// Runs a Vertex Normal Tools request as one undo step.
     pub(crate) fn vertex_normals(&mut self, cmd: NormalCommand) -> Result<()> {
@@ -1004,22 +1094,10 @@ impl crate::Editor {
                 })?;
             }
             NormalRequest::Select { kind, mode } => {
-                let mesh = scene.item(active).ok_or("Missing mesh")?.mesh.clone();
-                let edges = select_edges(&mesh, &scene.selection.edges, *kind, *mode);
-                let s = &mut scene.selection;
-                s.mode = crate::Mode::Edge;
-                s.tag = None;
-                s.edges = edges;
+                select_hard_or_soft(&mut scene, active, *kind, *mode)?;
             }
             NormalRequest::Spin { offset } => {
-                let faces = if scene.selection.mode == crate::Mode::Polygon {
-                    scene.selection.faces.clone()
-                } else {
-                    Vec::new()
-                };
-                edit(&mut scene, active, &|m| {
-                    spin_polygon_indices(m, &faces, *offset)
-                })?;
+                spin_selected(&mut scene, active, *offset)?;
             }
             NormalRequest::MorphToNormals { morph } => {
                 edit(&mut scene, active, &|m| {
@@ -1027,47 +1105,7 @@ impl crate::Editor {
                 })?;
             }
             NormalRequest::Transfer { world } => {
-                let source_id = crate::background_constraint::background_ids(&scene)
-                    .into_iter()
-                    .find(|&id| id != active)
-                    .ok_or("Transfer Normals: show a background mesh to copy from")?;
-                let to_local = if *world {
-                    scene.world_matrix(active)?.inverse() * scene.world_matrix(source_id)?
-                } else {
-                    glam::DMat4::IDENTITY
-                };
-                let source = scene.item(source_id).ok_or("Missing item")?;
-                let mut placed = crate::duplicate::transformed_copy(&source.mesh, to_local, false);
-                // The source's own normal map turns with it.
-                let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
-                for rows in placed.attributes.corner_normals.values_mut() {
-                    for n in rows.iter_mut().flatten().flatten() {
-                        *n = (turn * *n).normalize_or_zero();
-                    }
-                }
-                let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, &options);
-                let points: Vec<u32> = {
-                    let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
-                    match scene.selection.mode {
-                        crate::Mode::Vertex if !scene.selection.vertices.is_empty() => {
-                            scene.selection.vertices.clone()
-                        }
-                        _ => (0..m.vertices.len() as u32).collect(),
-                    }
-                };
-                edit(&mut scene, active, &|m| {
-                    let mut out = m.clone();
-                    crate::generator_ops::transfer_vertex_map(
-                        &mut out,
-                        &points,
-                        &placed,
-                        crate::generator_ops::TransferType::VertexNormal,
-                        &name,
-                        crate::generator_ops::TransferSampling::Distance,
-                    )?;
-                    out.validate()?;
-                    Ok(out)
-                })?;
+                transfer_normals(&mut scene, active, *world, &options)?;
             }
         }
         if scene == before {

@@ -204,8 +204,8 @@ fn delete_command_per_mode_is_one_undo_step() {
             "{mode:?}"
         );
         assert_eq!(e.scene, before);
-        e.scene.selection.vertices = vec![40];
-        e.scene.selection.faces = vec![3];
+        e.scene.selection.vertices = vec![40].into();
+        e.scene.selection.faces = vec![3].into();
         let start = e.scene.clone();
         command_exec::run(&mut e, "delete", &none).unwrap();
         assert_eq!(e.history.undo.last().unwrap().label, "Delete");
@@ -222,7 +222,7 @@ fn delete_command_per_mode_is_one_undo_step() {
     }
     // A lone polygon's points go with it; shared ones stay.
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     command_exec::run(&mut e, "delete", &none).unwrap();
     assert_eq!(
         e.scene.active().unwrap().mesh.vertices.len(),

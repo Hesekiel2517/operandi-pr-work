@@ -48,15 +48,15 @@ fn run(e: &mut Editor, op: SelectionOperation) -> Result<()> {
 fn more_repeats_the_stride_of_the_last_two_picks() {
     let mut e = grid();
     let mesh = e.scene.active().unwrap().mesh.clone();
-    e.scene.selection.faces = vec![face(0, 0), face(1, 0)];
+    e.scene.selection.faces = vec![face(0, 0), face(1, 0)].into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(e.scene.selection.faces, vec![0, 1, 2]);
     // A skipped polygon keeps being skipped.
-    e.scene.selection.faces = vec![face(0, 0), face(2, 0)];
+    e.scene.selection.faces = vec![face(0, 0), face(2, 0)].into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(e.scene.selection.faces, vec![0, 2, 4]);
     // Vertical direction follows the picks, not a fixed axis.
-    e.scene.selection.faces = vec![face(1, 0), face(1, 1)];
+    e.scene.selection.faces = vec![face(1, 0), face(1, 1)].into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(*e.scene.selection.faces.last().unwrap(), face(1, 2));
     assert_eq!(e.scene.active().unwrap().mesh, mesh);
@@ -65,7 +65,8 @@ fn more_repeats_the_stride_of_the_last_two_picks() {
     e.scene.selection.edges = vec![
         edge(vertex(0, 0), vertex(1, 0)),
         edge(vertex(1, 0), vertex(2, 0)),
-    ];
+    ]
+    .into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(
         *e.scene.selection.edges.last().unwrap(),
@@ -74,7 +75,8 @@ fn more_repeats_the_stride_of_the_last_two_picks() {
     e.scene.selection.edges = vec![
         edge(vertex(0, 0), vertex(0, 1)),
         edge(vertex(1, 0), vertex(1, 1)),
-    ];
+    ]
+    .into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(
         *e.scene.selection.edges.last().unwrap(),
@@ -82,7 +84,7 @@ fn more_repeats_the_stride_of_the_last_two_picks() {
     );
     // Vertex loop with a skip.
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![vertex(0, 1), vertex(2, 1)];
+    e.scene.selection.vertices = vec![vertex(0, 1), vertex(2, 1)].into();
     run(&mut e, SelectionOperation::More).unwrap();
     assert_eq!(
         e.scene.selection.vertices,
@@ -93,7 +95,7 @@ fn more_repeats_the_stride_of_the_last_two_picks() {
 #[test]
 fn less_removes_latest_pick_down_to_nothing() {
     let mut e = grid();
-    e.scene.selection.faces = vec![7, 3, 9];
+    e.scene.selection.faces = vec![7, 3, 9].into();
     run(&mut e, SelectionOperation::Less).unwrap();
     assert_eq!(e.scene.selection.faces, vec![7, 3]);
     run(&mut e, SelectionOperation::Less).unwrap();
@@ -107,10 +109,10 @@ fn less_removes_latest_pick_down_to_nothing() {
 #[test]
 fn between_selects_one_row_or_the_rectangle() {
     let mut e = grid();
-    e.scene.selection.faces = vec![face(0, 0), face(3, 0)];
+    e.scene.selection.faces = vec![face(0, 0), face(3, 0)].into();
     run(&mut e, SelectionOperation::Between).unwrap();
     assert_eq!(e.scene.selection.faces, vec![0, 1, 2, 3]);
-    e.scene.selection.faces = vec![face(3, 2), face(1, 0)];
+    e.scene.selection.faces = vec![face(3, 2), face(1, 0)].into();
     run(&mut e, SelectionOperation::Between).unwrap();
     // SEL-BT-02: the two picks first, then the rest of the rectangle.
     let mut got = e.scene.selection.faces.clone();
@@ -126,7 +128,8 @@ fn between_selects_one_row_or_the_rectangle() {
     e.scene.selection.edges = vec![
         edge(vertex(0, 0), vertex(1, 0)),
         edge(vertex(2, 2), vertex(3, 2)),
-    ];
+    ]
+    .into();
     run(&mut e, SelectionOperation::Between).unwrap();
     assert_eq!(e.scene.selection.edges.len(), 9);
     assert!(e.scene.selection.edges.iter().all(|&(a, b)| b == a + 1));
@@ -140,7 +143,7 @@ fn fill_adds_the_enclosed_area_and_keeps_the_perimeter() {
         .filter(|&(x, y)| x == 0 || y == 0 || x == W - 1 || y == H - 1)
         .map(|(x, y)| face(x, y))
         .collect();
-    e.scene.selection.faces = border.clone();
+    e.scene.selection.faces = border.clone().into();
     let item = e.scene.active().unwrap().id;
     let mesh = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::SelectionFill {
@@ -168,7 +171,7 @@ fn fill_adds_the_enclosed_area_and_keeps_the_perimeter() {
     let top = (0..cube.faces.len())
         .find(|&f| cube.normal(f).y > 0.9)
         .unwrap() as u32;
-    e.scene.selection.faces = band.clone();
+    e.scene.selection.faces = band.clone().into();
     e.dispatch(Command::SelectionFill { item, face: top })
         .unwrap();
     assert!(
@@ -184,7 +187,7 @@ fn refusals_are_atomic() {
     let mut e = grid();
     let item = e.scene.active().unwrap().id;
     let refuse = |e: &mut Editor, faces: Vec<u32>, cmd: Command| {
-        e.scene.selection.faces = faces;
+        e.scene.selection.faces = faces.into();
         let before = e.scene.clone();
         assert!(e.dispatch(cmd).is_err());
         assert_eq!(e.scene, before);
@@ -227,7 +230,8 @@ fn refusals_are_atomic() {
     e.scene.selection.edges = vec![
         edge(vertex(0, 0), vertex(1, 0)),
         edge(vertex(3, 1), vertex(3, 2)),
-    ];
+    ]
+    .into();
     let before = e.scene.clone();
     assert!(run(&mut e, SelectionOperation::Between).is_err());
     assert_eq!(e.scene, before);
@@ -240,7 +244,7 @@ fn refusals_are_atomic() {
 #[test]
 fn continuation_is_one_undo_step_and_survives_reopen() {
     let mut e = grid();
-    e.scene.selection.faces = vec![face(0, 0), face(2, 2)];
+    e.scene.selection.faces = vec![face(0, 0), face(2, 2)].into();
     let before = e.scene.clone();
     run(&mut e, SelectionOperation::Between).unwrap();
     let after = e.scene.clone();

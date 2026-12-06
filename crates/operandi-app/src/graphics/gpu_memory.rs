@@ -100,6 +100,8 @@ pub struct Fill {
     started: Option<Instant>,
     /// Items this view left as boxes.
     pub waiting: usize,
+    /// Those of them being built behind the frames (`behind`).
+    waiting_behind: usize,
     /// Polygons of the items this view showed (`count`), and of those it
     /// left as boxes: how far the view has filled in.
     shown_polygons: usize,
@@ -120,6 +122,7 @@ impl Default for Fill {
             began: None,
             started: None,
             waiting: 0,
+            waiting_behind: 0,
             shown_polygons: 0,
             waiting_polygons: 0,
             taken: 0,
@@ -142,6 +145,7 @@ impl Fill {
         self.whole = whole;
         self.started = None;
         self.waiting = 0;
+        self.waiting_behind = 0;
         self.shown_polygons = 0;
         self.waiting_polygons = 0;
         self.taken_before = std::mem::take(&mut self.taken);
@@ -209,6 +213,24 @@ impl Fill {
             self.waiting_polygons += polygons;
         }
     }
+    /// Whether a view may leave items to later frames at all: not one
+    /// that builds everything at once (`time`, `begin`).
+    pub fn waits(&self) -> bool {
+        self.time.is_some() && !self.whole
+    }
+    /// An item of `polygons` is being built behind the frames
+    /// (gpu_scene.rs `built_behind`) and shows as a box meanwhile: it
+    /// waits like one `admit` turned away. (`count` counted it as shown.)
+    pub fn behind(&mut self, polygons: usize) {
+        self.waiting += 1;
+        self.waiting_behind += 1;
+        self.waiting_polygons += polygons;
+    }
+    /// Whether some item waits for a later frame to build it (`admit`
+    /// turned it away), not just for a build behind the frames to end.
+    pub fn waits_its_turn(&self) -> bool {
+        self.waiting > self.waiting_behind
+    }
     /// How much of what the view shows is built, by polygons (0..=1),
     /// while items wait to be built; `None` once it is all built.
     pub fn filled(&self) -> Option<f32> {
@@ -242,6 +264,13 @@ pub struct Sample {
 pub struct MemoryWatch {
     pub stand_ins: BTreeSet<u64>,
     pub last: Option<Sample>,
+    /// Bytes of the items' lists on the card by the app's own count
+    /// (gpu.rs `held_bytes`), when it has one: what prices a triangle.
+    /// The driver's reading says how full the card is, but holds much
+    /// that no triangle pays for (`idle`, other programs, buffers a
+    /// driver hasn't given back), so a price worked out from it was a
+    /// guess (review item O2).
+    pub own: Option<u64>,
     asked: Option<Instant>,
     /// Items not built yet come in over frames.
     pub fill: Fill,
@@ -302,6 +331,7 @@ impl Default for MemoryWatch {
         Self {
             stand_ins: BTreeSet::new(),
             last: None,
+            own: None,
             asked: None,
             fill: Fill::default(),
             calm: if cfg!(test) { Duration::ZERO } else { CALM },
@@ -400,9 +430,14 @@ impl MemoryWatch {
         if held == 0 && self.stand_ins.is_empty() {
             self.idle = used;
         }
+        // The app's own count of the lists' bytes prices a triangle
+        // exactly, however few are built.
+        let own = self.own.filter(|&bytes| bytes > 0 && held > 0);
         // Whether the built triangles are enough to price one by.
-        let trusted = held >= TRUSTED_TRIANGLES;
-        let per = if held > 0 {
+        let trusted = own.is_some() || held >= TRUSTED_TRIANGLES;
+        let per = if let Some(bytes) = own {
+            bytes as f64 / held as f64
+        } else if held > 0 {
             (used - self.idle.min(used)) / held as f64
         } else if pending > 0 {
             PRIOR_PER_TRIANGLE
@@ -654,6 +689,23 @@ pub fn list_budget() -> u64 {
 /// scene, about 20 GB, on a 12 GB card; 2026-12-04).
 #[cfg(not(target_os = "macos"))]
 pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    // Drawing through DirectX 12 instead (huge-scene B5): Windows asks
+    // DXGI. Without a reading, a scene bigger than the card was never
+    // boxed there either.
+    #[cfg(target_os = "windows")]
+    {
+        vulkan_sample(state).or_else(|| dx12_sample(state))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        vulkan_sample(state)
+    }
+}
+
+/// The reading through Vulkan (`sample`); `None` when wgpu draws with
+/// another backend or the driver lacks the budget extension.
+#[cfg(not(target_os = "macos"))]
+fn vulkan_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     use ash::vk;
     use egui_wgpu::wgpu::hal::api::Vulkan;
     let device = &state.device;
@@ -701,7 +753,42 @@ pub fn sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
     card_sample(&heaps, own)
 }
 
-/// One of the driver's memory pools, as `VK_EXT_memory_budget` reports it.
+/// The reading through DXGI when wgpu draws with DirectX 12: the adapter
+/// in use's own count and budget for this app
+/// (`IDXGIAdapter3::QueryVideoMemoryInfo`), for its local memory (the
+/// card's) and non-local memory (the computer's, lent to it). Held to the
+/// same rule as Vulkan's pools (`card_sample`).
+#[cfg(target_os = "windows")]
+fn dx12_sample(state: &egui_wgpu::RenderState) -> Option<Sample> {
+    use egui_wgpu::wgpu::hal::api::Dx12;
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+    };
+    // SAFETY: `as_hal` lends the DirectX 12 adapter wgpu owns for this
+    // call only. We read its memory counters and keep no handle, issue no
+    // commands and change no state.
+    let hal = unsafe { state.adapter.as_hal::<Dx12>() }?;
+    let adapter = hal.raw_adapter();
+    let heaps: Vec<Heap> = [
+        (DXGI_MEMORY_SEGMENT_GROUP_LOCAL, true),
+        (DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, false),
+    ]
+    .into_iter()
+    .filter_map(|(group, on_card)| {
+        let info = adapter.query_video_memory_info(group).ok()?;
+        Some(Heap {
+            on_card,
+            used: info.CurrentUsage,
+            budget: info.Budget,
+        })
+    })
+    .collect();
+    let own = state.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::DiscreteGpu;
+    card_sample(&heaps, own)
+}
+
+/// One of the driver's memory pools, as `VK_EXT_memory_budget` (or DXGI)
+/// reports it.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 struct Heap {
@@ -816,6 +903,7 @@ impl Operandi {
             ..sample
         };
         self.resident_cache.set_card_budget(sample.budget);
+        self.gpu_memory.own = Some(gpu.held_bytes());
         // Geometry kept for items no view shows (gpu_scene.rs `park`) is
         // the first to go: near the budget the views let it go with their
         // next frame (`pressed`), and nothing is planned on a reading that
@@ -885,13 +973,13 @@ impl Operandi {
         // and a big mesh's lists (gpu_scene.rs `OWN_SPACE_POLYGONS`).
         let mut sharers: operandi_core::fxhash::FxHashMap<usize, u64> = Default::default();
         for i in shown() {
-            if lean || i.mesh.faces.len() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
-                *sharers.entry(i.mesh.shared().addr()).or_default() += 1;
+            if lean || i.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
+                *sharers.entry(i.mesh.cache_id()).or_default() += 1;
             }
         }
         shown()
             .map(|i| {
-                let sharers = sharers.get(&i.mesh.shared().addr()).copied().unwrap_or(1);
+                let sharers = sharers.get(&i.mesh.cache_id()).copied().unwrap_or(1);
                 let edited = self.subdivision_cache.edited(i.id);
                 let (triangles, built) = self.resident_cache.weight(i, lean, edited, sharers);
                 (i.id, triangles, built)
@@ -902,6 +990,23 @@ impl Operandi {
 
 #[cfg(test)]
 mod tests {
+    /// Prints the card's reading as the watch sees it, on the backend
+    /// `WGPU_BACKEND` names (huge-scene B5: DirectX 12 had none). Run on
+    /// the machine to check, e.g. on Windows:
+    /// `WGPU_BACKEND=dx12 cargo test --release -p operandi-app -- reading_on_this_card --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a graphics card; prints its reading"]
+    fn reading_on_this_card() {
+        let state = crate::performance_tests::headless_gpu().expect("graphics device");
+        let info = state.adapter.get_info();
+        println!(
+            "B5 {:?} on {:?}: {:?}",
+            info.backend,
+            info.name,
+            super::sample(&state)
+        );
+    }
+
     use super::*;
 
     const GB: u64 = 1 << 30;
@@ -1339,6 +1444,43 @@ mod tests {
         let used = GB + items[1].1 * 180;
         watch.plan(Sample { used, budget }, &items, &none());
         assert!(watch.stand_ins.is_empty());
+    }
+
+    /// The app's own count of what the built lists took prices a
+    /// triangle, not the card's reading, which holds much else (O2).
+    #[test]
+    fn the_apps_own_count_prices_a_triangle() {
+        // An 8 GB card with 2 GB held by other things, and the first
+        // thousand small items built at 58 bytes a triangle.
+        let budget = 8 * GB;
+        let mut items = motorbike();
+        for item in &mut items[1..=1000] {
+            item.2 = true;
+        }
+        let built: u64 = items[1..=1000].iter().map(|i| i.1).sum();
+        let sample = Sample {
+            used: 2 * GB + built * 58,
+            budget,
+        };
+        // By the reading, each built triangle seems to cost over 150
+        // bytes, and what is left to build no longer fits: boxes.
+        let mut watch = MemoryWatch::default();
+        watch.plan(sample, &items, &none());
+        assert!(!watch.stand_ins.is_empty());
+        // By the app's own count it is 58, and the scene fits.
+        let mut watch = MemoryWatch {
+            own: Some(built * 58),
+            ..Default::default()
+        };
+        watch.plan(sample, &items, &none());
+        assert!(watch.stand_ins.is_empty());
+        // Nothing counted yet: the reading prices as before.
+        let mut watch = MemoryWatch {
+            own: Some(0),
+            ..Default::default()
+        };
+        watch.plan(sample, &items, &none());
+        assert!(!watch.stand_ins.is_empty());
     }
 
     #[test]

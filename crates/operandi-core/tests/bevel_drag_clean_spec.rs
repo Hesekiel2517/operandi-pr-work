@@ -14,7 +14,7 @@ fn editor() -> Editor {
         let m = &e.scene.active().unwrap().mesh;
         (0..m.faces.len()).find(|&f| m.normal(f).y > 0.5).unwrap() as u32
     };
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
     e

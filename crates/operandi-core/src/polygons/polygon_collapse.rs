@@ -485,7 +485,7 @@ pub fn collapse_faces(source: &Mesh, selected: &[u32]) -> Result<CollapseOutcome
 }
 
 /// Corner-indexed values of the output faces, in output order.
-fn pick<T: Clone>(values: &[Vec<T>], faces: &[u32], corners: &[Vec<usize>]) -> Vec<Vec<T>> {
+fn pick<R: crate::CornerRow>(values: &[R], faces: &[u32], corners: &[Vec<usize>]) -> Vec<R> {
     faces
         .iter()
         .zip(corners)
@@ -610,7 +610,7 @@ impl Editor {
         if faces.iter().any(|&f| f as usize >= item.mesh.faces.len()) {
             return Err("Selected polygon no longer exists".into());
         }
-        Ok((item.id, faces.clone()))
+        Ok((item.id, faces.to_vec()))
     }
     /// One atomic edit: mesh, stable identities and selection change together
     /// or not at all. The polygon selection is cleared (COL-B01). Remembered

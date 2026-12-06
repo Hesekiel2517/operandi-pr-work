@@ -1,6 +1,7 @@
 //! Static Mesh items (huge-scene-memory spec, HS-11..HS-16): OBJ import
 //! as static meshes, the rule that no command edits one, Change Type and
 //! save/reopen.
+use glam::DVec3;
 use operandi_core::camera_props::TransformReset;
 use operandi_core::interchange::{self, IoOptions};
 use operandi_core::item_common::ItemCommonEdit;
@@ -170,4 +171,134 @@ fn a_static_mesh_survives_save_and_reopen() {
         |scene: &Scene| String::from_utf8_lossy(&persistence::encode(scene).unwrap()).into_owned();
     assert!(text(&e.scene).contains("static_mesh"));
     assert!(!text(&plain).contains("static_mesh"));
+}
+
+/// A grid of `n` x `n` quads as OBJ text, with UVs.
+fn grid_obj(n: usize) -> String {
+    let mut t = String::from("o Grid\nusemtl red\n");
+    for y in 0..=n {
+        for x in 0..=n {
+            t.push_str(&format!("v {x} {y} 0\nvt {x} {y}\n"));
+        }
+    }
+    for y in 0..n {
+        for x in 0..n {
+            let a = y * (n + 1) + x + 1;
+            let (b, c, d) = (a + 1, a + n + 2, a + n + 1);
+            t.push_str(&format!("f {a}/{a} {b}/{b} {c}/{c} {d}/{d}\n"));
+        }
+    }
+    t
+}
+
+/// HS-11: a static mesh is held packed, and stays packed through
+/// commands, copies, undo and save/reopen; reading it opens a copy that
+/// the next command gives back.
+#[test]
+fn hs_11_a_static_mesh_stays_packed() {
+    use operandi_core::mesh_slot::read_opens;
+    let mut e = imported("packed.obj", &grid_obj(24));
+    let id = static_item(&e);
+    let packed = |e: &Editor| e.scene.item(id).unwrap().mesh.is_packed();
+    assert!(packed(&e), "packed on import");
+    let opens = read_opens();
+    // Item-level work and work on other items open nothing.
+    e.dispatch(Command::SelectItem(Some(id))).unwrap();
+    let mut placed = e.scene.item(id).unwrap().transform.clone();
+    placed.translation = DVec3::new(1., 2., 3.);
+    e.dispatch(Command::ItemTransform {
+        item: id,
+        transform: placed,
+    })
+    .unwrap();
+    e.dispatch(Command::AddItem(item_list::AddItemKind::Camera))
+        .unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(read_opens(), opens, "nothing opened it");
+    assert!(packed(&e));
+    // A refused edit leaves it packed too.
+    assert!(
+        e.dispatch(Command::FreezeTransform {
+            items: vec![id],
+            part: TransformReset::All,
+        })
+        .is_err()
+    );
+    assert!(packed(&e));
+    // Reading opens a copy. Scene copies share their items, so they see
+    // it too, undo steps included; the sweep gives it back in all of them
+    // (`Editor::shed_open_copies`), and so does packing the scene itself.
+    assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
+    assert!(!packed(&e));
+    let held = |e: &Editor| {
+        let steps = e.history.undo.iter().chain(&e.history.redo);
+        steps
+            .flat_map(|s| [&s.before, &s.after])
+            .filter(|s| s.items.iter().any(|i| i.mesh.has_spare_open()))
+            .count()
+    };
+    assert!(held(&e) > 0, "an undo step shares the opened item");
+    assert!(e.shed_open_copies() > 0);
+    assert!(packed(&e));
+    assert_eq!(held(&e), 0);
+    assert_eq!(e.shed_open_copies(), 0);
+    assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
+    assert_eq!(e.scene.pack_static(), 1);
+    assert!(packed(&e));
+    // Save and reopen: equal, and packed again.
+    let path = obj("packed.opscene", "");
+    persistence::save(&path, &e.scene).unwrap();
+    let back = persistence::load(&path).unwrap();
+    assert!(back.item(id).unwrap().mesh.is_packed());
+    assert!(back == e.scene);
+    // Change Type back: an ordinary open mesh; undo: packed again.
+    set_type(&mut e, vec![id], false).unwrap();
+    let item = e.scene.item(id).unwrap();
+    assert!(!item.mesh.is_packed() && !item.mesh.has_packed());
+    e.dispatch(Command::Undo).unwrap();
+    assert!(packed(&e));
+}
+
+/// A holder of an item list it can only read (a list shared with undo
+/// steps) sheds read-opened copies by swapping the list: `None` and no
+/// copy while nothing is open, the same items packed again otherwise.
+#[test]
+fn a_shared_item_list_sheds_open_copies_by_being_swapped() {
+    use operandi_core::mesh_slot::read_opens;
+    let e = imported("shed.obj", &grid_obj(24));
+    let id = static_item(&e);
+    let items: std::sync::Arc<Vec<Item>> = std::sync::Arc::new(e.scene.items.to_vec());
+    let sharer = items.clone();
+    let slot = |list: &[Item]| list.iter().find(|i| i.id == id).unwrap().mesh.clone();
+    assert!(
+        static_mesh::shed_open_copies(&items).is_none(),
+        "nothing open"
+    );
+
+    // A read through one holder opens the copy every holder sees.
+    let opens = read_opens();
+    assert_eq!(
+        items.iter().find(|i| i.id == id).unwrap().mesh.faces.len(),
+        2 * 24 * 24
+    );
+    assert_eq!(read_opens(), opens + 1);
+    let open_in = |list: &[Item]| list.iter().any(|i| i.mesh.has_spare_open());
+    assert!(open_in(&items) && open_in(&sharer));
+
+    let shed = static_mesh::shed_open_copies(&items).expect("one item holds an open copy");
+    assert!(!open_in(&shed));
+    assert_eq!(shed.len(), items.len());
+    assert!(shed.iter().zip(items.iter()).all(|(a, b)| a == b));
+    assert_eq!(
+        slot(&shed).stamp(),
+        slot(&items).stamp(),
+        "the same contents"
+    );
+    assert!(static_mesh::shed_open_copies(&shed).is_none());
+    assert_eq!(
+        read_opens(),
+        opens + 1,
+        "shedding and comparing opened nothing"
+    );
 }

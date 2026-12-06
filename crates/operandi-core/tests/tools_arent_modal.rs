@@ -20,7 +20,7 @@ fn fixture() -> Editor {
     let top = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).dot(DVec3::Y) > 0.9)
         .unwrap() as u32;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     e.history.undo.clear();
     e
 }
@@ -371,4 +371,111 @@ fn items_list_and_uv_map_commands_settle_a_dragged_component_tool() {
         );
         assert_eq!(e.scene.items.len(), base.scene.items.len(), "{name}");
     }
+}
+
+/// How far the lopsided corner is pulled. Symmetrize only pairs points
+/// that mirror to within 1% of the mesh's diagonal (SYM-SZ-03; about
+/// 0.035 on this box), so the pull stays inside that.
+const LOPSIDED_PULL: DVec3 = DVec3::new(0.01, 0., 0.02);
+
+/// The fixture with X Symmetry on and one corner pulled slightly out of
+/// place, so the two halves differ and Symmetrize has something to do.
+fn lopsided_fixture() -> Editor {
+    let mut e = fixture();
+    e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    let corner = (0..item.mesh.vertices.len())
+        .find(|&v| {
+            let p = item.mesh.vertices[v];
+            p.x > 0. && p.y < 0. && p.z > 0.
+        })
+        .unwrap();
+    item.mesh.vertices[corner] += LOPSIDED_PULL;
+    e.history.undo.clear();
+    e
+}
+
+#[test]
+fn symmetry_menu_commands_settle_a_dragged_tool() {
+    // UIC-307 part 2: the Symmetry menu's Symmetrize rows and Select
+    // Symmetrical run with Move on and dragged. The drag is kept as its
+    // own step, the command is the next, Move starts again, and undoing
+    // everything gives back the mesh as it started.
+    let start = lopsided_fixture();
+    let mut base = start.clone();
+    base.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = base.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0., 0.5, 0.);
+    base.dispatch(Command::Preview(p)).unwrap();
+    let dragged = points(&base);
+    assert_ne!(dragged, points(&start), "the drag moved nothing");
+    let commands = [
+        (
+            "symmetrize positive",
+            Command::Symmetrize(SymmetrizeSide::Positive),
+            true,
+        ),
+        (
+            "symmetrize negative",
+            Command::Symmetrize(SymmetrizeSide::Negative),
+            true,
+        ),
+        (
+            "symmetrize polygons positive",
+            Command::SymmetrizePolygons {
+                side: SymmetrizeSide::Positive,
+                merge: true,
+            },
+            true,
+        ),
+        ("select symmetrical", Command::SelectSymmetrical, false),
+    ];
+    for (name, command, edits) in commands {
+        let mut e = base.clone();
+        e.dispatch(command)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(tool(&e), Some(Tool::Move), "{name}");
+        assert_eq!(
+            e.session.live.as_ref().unwrap().params.delta,
+            DVec3::ZERO,
+            "{name}: the restarted tool carries the old drag"
+        );
+        if edits {
+            assert_ne!(points(&e), dragged, "{name} changed nothing");
+        }
+        // Drop the restarted tool, then take every step back.
+        e.dispatch(Command::Drop).unwrap();
+        let steps = e.history.undo.len();
+        assert!(steps >= 1, "{name}: the drag left no step");
+        for _ in 0..steps {
+            e.dispatch(Command::Undo).unwrap();
+        }
+        assert_eq!(points(&e), points(&start), "{name}: undo left a mark");
+        assert_eq!(
+            e.scene.active().unwrap().mesh.faces.len(),
+            start.scene.active().unwrap().mesh.faces.len(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_symmetry_tool_takes_over_from_a_dragged_tool() {
+    // The menu's Symmetry Tool row is a tool like any other: picking it
+    // with Move dragged keeps the drag as a step and switches tools.
+    let start = lopsided_fixture();
+    let mut e = start.clone();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0., 0.5, 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    let dragged = points(&e);
+    e.dispatch(Command::Activate(Tool::SymmetryTool)).unwrap();
+    assert_eq!(tool(&e), Some(Tool::SymmetryTool));
+    assert_eq!(points(&e), dragged, "switching tools lost the drag");
+    e.dispatch(Command::Cancel).unwrap();
+    let steps = e.history.undo.len();
+    assert_eq!(steps, 1, "the drag is one step, the untouched tool none");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e), points(&start));
 }

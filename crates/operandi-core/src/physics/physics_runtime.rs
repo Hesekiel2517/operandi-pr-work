@@ -453,7 +453,7 @@ impl Editor {
         shown.physics_poses = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
-            if let Some(body) = shown.item_mut(*id).and_then(|i| i.common.physics.as_mut()) {
+            if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {
                 body.role = BodyRole::Kinematic;
             }
         }

@@ -48,7 +48,7 @@ impl Rig {
         a.editor.scene.active_mut().unwrap().mesh = grid().into();
         a.camera.view = View::Front;
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![4];
+        a.editor.scene.selection.faces = vec![4].into();
         a.editor.history.undo.clear();
         let mut rig = Self {
             a,
@@ -676,7 +676,7 @@ fn dt08_ctrl_shift_drag_off_the_handles_copies() {
 fn hm06_ctrl_shift_with_no_whole_polygon_is_refused() {
     let mut rig = Rig::new();
     rig.a.run(Command::Mode(Mode::Vertex));
-    rig.a.editor.scene.selection.vertices = vec![5];
+    rig.a.editor.scene.selection.vertices = vec![5].into();
     rig.a.editor.history.undo.clear();
     rig.frame(vec![]);
     // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
@@ -695,7 +695,7 @@ fn hm06_ctrl_shift_in_vertex_mode_copies_fully_selected_polygons() {
     let mut rig = Rig::new();
     rig.a.run(Command::Mode(Mode::Vertex));
     // Points of polygon 4 (5, 6, 10, 9) and one stray point.
-    rig.a.editor.scene.selection.vertices = vec![0, 5, 6, 9, 10];
+    rig.a.editor.scene.selection.vertices = vec![0, 5, 6, 9, 10].into();
     rig.frame(vec![]);
     // DT-23: Move's Ctrl+Shift in Vertex mode slides the points
     // instead; Scale (and Rotate) still copy whole polygons.

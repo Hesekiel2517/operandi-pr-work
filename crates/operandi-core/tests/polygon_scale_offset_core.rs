@@ -29,7 +29,7 @@ fn editor_with(mesh: Mesh, selected: Vec<u32>) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     *e.scene.active_mut().unwrap().mesh = mesh;
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selected;
+    e.scene.selection.faces = selected.into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     e
@@ -268,7 +268,10 @@ fn rich() -> Editor {
     );
     a.corner_normals.insert(
         "n".into(),
-        vec![vec![None, None, Some(DVec3::Z), None], vec![None; 3]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![None, None, Some(DVec3::Z), None],
+            vec![None; 3],
+        ]),
     );
     a.typed_maps.insert(
         "vectors".into(),
@@ -305,8 +308,8 @@ fn rich() -> Editor {
     other.name = "Unrelated".into();
     other.transform.translation = DVec3::new(-3., 1., 2.);
     e.scene.selection = selection;
-    e.scene.selection.vertices = vec![2, 7];
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.vertices = vec![2, 7].into();
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     e
@@ -662,7 +665,7 @@ fn shared_points_unsupported_elements_and_data_refuse_atomically() {
         }
     }
     let mut e = editor_with(plain(square(), vec![vec![0, 1, 2, 3]]), vec![0]);
-    e.scene.selection.faces = vec![9];
+    e.scene.selection.faces = vec![9].into();
     // A stale index is rejected by scene validation before any edit.
     assert_refused(e, 0.25, "Invalid component selection");
 }

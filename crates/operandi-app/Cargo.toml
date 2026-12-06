@@ -52,13 +52,25 @@ egui-winit = { version = "=0.33.3", default-features = false }
 # in the build through wgpu, at this version.
 ash = { version = "=0.38.0", default-features = false }
 
-# Listing monitors for the main window's saved place (window_state.rs), and
-# opening links and files with the default app (files/system_open.rs).
-# Already in the build through winit; the two UI features are new.
+# Listing monitors for the main window's saved place (window_state.rs),
+# opening links and files with the default app (files/system_open.rs), and
+# reading this process's memory (graphics/process_memory.rs). Already in
+# the build through winit; the UI and memory features are new.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The app's memory allocator on Windows (main.rs `GLOBAL`): the system's own
+# is very slow with the tens of millions of small blocks a huge mesh makes.
+# MIT (docs/DEPENDENCIES.md).
+mimalloc = { version = "0.1", default-features = false }
+# Reading the graphics card's memory through DXGI when drawing with
+# DirectX 12 (gpu_memory.rs `dx12_sample`). Already in the build through
+# wgpu, at this version.
+windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# This process's footprint and its peak (graphics/process_memory.rs).
+# Already in the build through many crates, at this version.
+libc = "=0.2.191"
 objc2 = "=0.5.3"
 objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorPanel", "NSColorSpace", "NSPanel", "NSWindow", "NSResponder", "NSScreen", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText"] }
 objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange"] }

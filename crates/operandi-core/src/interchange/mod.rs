@@ -1031,12 +1031,14 @@ pub(crate) struct RawMesh {
     pub name: String,
     pub points: Vec<DVec3>,
     pub faces: Vec<RawFace>,
-    /// One per polygon, beside `faces`, when the file gave normals (OBJ
-    /// `vn`, #540, OI-14..20): the normal of each corner that names one,
-    /// as written (not normalised); `None` for a polygon none of whose
-    /// corners names one. Empty when the file has none. They become the
-    /// mesh's [`IMPORTED_NORMAL_MAP`].
-    pub face_normals: Vec<Option<CornerNormals>>,
+    /// One per polygon corner, in `faces` order, when the file gave
+    /// normals (OBJ `vn`, #540, OI-14..20): the normal of each corner that
+    /// names one, as written (not normalised), absent for the others.
+    /// Empty when the file has none. One flat list, not a list per
+    /// polygon: importing moves polygons several times, and a 47M-triangle
+    /// file paid seconds for each list that travelled with them. They
+    /// become the mesh's [`IMPORTED_NORMAL_MAP`].
+    pub corner_normals: Vec<crate::CornerNormal>,
     /// Material settings the file carried, by tag name (glTF).
     pub materials: BTreeMap<String, crate::Material>,
     /// Becomes a Static Mesh item (static_mesh.rs; OBJ's Import as Static
@@ -1071,11 +1073,12 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         if static_mesh {
             mesh = crate::static_mesh::triangulated(&mesh)?;
         }
-        scene.new_mesh()?;
+        // A part the file names takes that name as it is: finding the next
+        // free "Mesh (n)" name reads every item made so far, which made a
+        // file of 100,000 named parts take about a minute (huge-scene B1).
+        let name = (!name.trim().is_empty()).then_some(name);
+        scene.new_mesh_named(name)?;
         let item = scene.items.last_mut().expect("new_mesh added an item");
-        if !name.trim().is_empty() {
-            item.name = name;
-        }
         item.mesh = mesh.into();
         item.common.static_mesh = static_mesh;
         first.get_or_insert(item.id);
@@ -1088,6 +1091,7 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     }
     scene.select_item(first);
     scene.validate()?;
+    scene.pack_static();
     Ok(scene)
 }
 
@@ -1107,9 +1111,18 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if raw.points.iter().any(|p| !p.is_finite()) {
         return Err(format!("{}: non-finite point coordinates", raw.name));
     }
-    let cleaned = clean_faces(raw.faces, raw.face_normals, raw.points.len())
+    let mut normals = normal_rows(&raw.faces, &raw.corner_normals);
+    drop(raw.corner_normals);
+    let cleaned = clean_faces(raw.faces, raw.points.len())
         .ok_or_else(|| format!("{}: polygon refers to a missing point", raw.name))?;
     let skipped = cleaned.iter().filter(|f| f.is_none()).count();
+    if skipped > 0 && !normals.is_empty() {
+        normals = normals
+            .into_iter()
+            .zip(&cleaned)
+            .filter_map(|(row, kept)| kept.is_some().then_some(row))
+            .collect();
+    }
     // Split on every core when every polygon is kept (one at a time this
     // was the longest stretch of importing a 48M-polygon scan). Only a
     // list rayon can index goes straight into its place: leaving out the
@@ -1122,7 +1135,7 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     } else {
         cleaned.into_iter().flatten().collect()
     };
-    let (mut faces, uvs, normals) = split_clean_faces(kept);
+    let (mut faces, uvs) = split_clean_faces(kept);
     if skipped > 0 {
         notes.push(format!(
             "{}: skipped {skipped} point/line element(s) with fewer than 3 corners",
@@ -1159,7 +1172,7 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     if uvs.iter().flatten().any(Option::is_some) {
         mesh.uv_maps.insert(UV_MAP.into(), uvs);
     }
-    if normals.iter().flatten().any(Option::is_some) {
+    if !normals.is_empty() {
         let name = IMPORTED_NORMAL_MAP.to_owned();
         mesh.attributes.normal_map_order = vec![name.clone()];
         mesh.attributes.corner_normals.insert(name, normals);
@@ -1168,18 +1181,61 @@ fn build_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<Mesh>> {
     Ok(Some(mesh))
 }
 
-/// The kept polygons' faces, per-corner UVs and per-corner normals as
-/// three lists (on every core: a scan has tens of millions of polygons).
-#[allow(clippy::type_complexity)]
-fn split_clean_faces(
-    kept: Vec<CleanFace>,
-) -> (Vec<Face>, Vec<Vec<Option<DVec2>>>, Vec<Vec<Option<DVec3>>>) {
-    let (faces, rest): (Vec<Face>, Vec<_>) = kept
-        .into_par_iter()
-        .map(|c| (c.face, (c.uvs, c.normals)))
-        .unzip();
-    let (uvs, normals) = rest.into_par_iter().unzip();
-    (faces, uvs, normals)
+/// The kept polygons' faces and per-corner UVs as two lists (on every
+/// core: a scan has tens of millions of polygons).
+fn split_clean_faces(kept: Vec<CleanFace>) -> (Vec<Face>, Vec<Vec<Option<DVec2>>>) {
+    kept.into_par_iter().map(|c| (c.face, c.uvs)).unzip()
+}
+
+/// The mesh's normal map rows, one per polygon of `faces`, from the
+/// file's flat per-corner list: built once, on every core, straight into
+/// the list the mesh keeps. Each row keeps the corners `clean_face`
+/// keeps. Empty when no corner has a normal.
+fn normal_rows(faces: &[RawFace], corners: &[crate::CornerNormal]) -> Vec<CornerNormals> {
+    if !corners.par_iter().any(|n| n.is_some()) {
+        return Vec::new();
+    }
+    let mut starts = Vec::with_capacity(faces.len());
+    let mut at = 0;
+    for f in faces {
+        starts.push(at);
+        at += f.vertices.len();
+    }
+    // A reader that gives normals gives one per corner.
+    if at != corners.len() {
+        debug_assert!(false, "{} normals for {at} corners", corners.len());
+        return Vec::new();
+    }
+    faces
+        .par_iter()
+        .zip(starts)
+        .map(|(f, start)| kept_corner_normals(&f.vertices, &corners[start..][..f.vertices.len()]))
+        .collect()
+}
+
+/// A polygon's normals for the corners `clean_face` keeps: every corner
+/// but the repeats of a point in a row (last to first too).
+///
+/// OI-14..20: each corner keeps its own normal as written, even when
+/// others of its polygon have none (those fall back to computed normals)
+/// and without normalising it. Shading normalises when it reads, and
+/// skips a zero one (`vertex_normals::custom_corner_normal`).
+fn kept_corner_normals(vertices: &[u32], normals: &[crate::CornerNormal]) -> CornerNormals {
+    let repeats = vertices.windows(2).any(|w| w[0] == w[1])
+        || (vertices.len() > 1 && vertices.first() == vertices.last());
+    if !repeats {
+        return normals.iter().copied().collect();
+    }
+    let mut kept: Vec<(u32, crate::CornerNormal)> = Vec::with_capacity(vertices.len());
+    for (&v, &n) in vertices.iter().zip(normals) {
+        if kept.last().is_none_or(|c| c.0 != v) {
+            kept.push((v, n));
+        }
+    }
+    while kept.len() > 1 && kept.first().map(|c| c.0) == kept.last().map(|c| c.0) {
+        kept.pop();
+    }
+    kept.into_iter().map(|c| c.1).collect()
 }
 
 /// #540 (OI-14..20): OBJ normals are always kept (there is no option);
@@ -1188,11 +1244,9 @@ fn split_clean_faces(
 fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
     let turn = options.file_to_scene();
     for m in &mut meshes {
-        m.face_normals.par_iter_mut().flatten().for_each(|normals| {
-            for n in normals.iter_mut().flatten() {
-                *n = turn * *n;
-            }
-        });
+        m.corner_normals
+            .par_iter_mut()
+            .for_each(|n| *n = n.map(|n| turn * n));
     }
     meshes
 }
@@ -1201,19 +1255,19 @@ fn obj_normals(mut meshes: Vec<RawMesh>, options: &IoOptions) -> Vec<RawMesh> {
 /// OI-14..20).
 pub const IMPORTED_NORMAL_MAP: &str = "Surface Normal";
 
-/// A polygon's normal per corner as a file gave them: `None` where that
-/// corner names none.
-pub(crate) type CornerNormals = Vec<Option<DVec3>>;
+/// A polygon's normal per corner as a file gave them: none where that
+/// corner names none. A compact row from the reader on, so a scan of tens
+/// of millions of triangles makes no list per polygon for its normals.
+pub(crate) type CornerNormals = crate::NormalRow;
 
 /// Polygons with more corners than this are skipped on import.
 const MOST_CORNERS: usize = 4096;
 
-/// A polygon `clean_faces` keeps, with its UV and its normal per corner
-/// (an empty list when no polygon of the file has any).
+/// A polygon `clean_faces` keeps, with its UV per corner (an empty list
+/// when no polygon of the file has any). Its normals: `normal_rows`.
 struct CleanFace {
     face: Face,
     uvs: Vec<Option<DVec2>>,
-    normals: Vec<Option<DVec3>>,
 }
 
 /// `build_mesh`'s polygons, cleaned on every core, in order: repeated
@@ -1221,48 +1275,31 @@ struct CleanFace {
 /// where the file gave every corner a finite one; `None` for a polygon
 /// skipped for having fewer than three distinct corners (or more than
 /// `MOST_CORNERS`). `None` overall when a polygon names a point past
-/// `points`. `normals` is empty or one per polygon (`RawMesh::face_normals`).
-fn clean_faces(
-    faces: Vec<RawFace>,
-    mut normals: Vec<Option<CornerNormals>>,
-    points: usize,
-) -> Option<Vec<Option<CleanFace>>> {
+/// `points`.
+fn clean_faces(faces: Vec<RawFace>, points: usize) -> Option<Vec<Option<CleanFace>>> {
     if faces
         .par_iter()
         .any(|f| f.vertices.iter().any(|&v| v as usize >= points))
     {
         return None;
     }
-    // No UVs (normals) anywhere, as in most scans: no per-corner lists.
-    let any = Present {
-        uv: faces.par_iter().any(|f| f.uv.is_some()),
-        normals: normals.par_iter().any(Option::is_some),
-    };
-    normals.resize(faces.len(), None);
+    // No UVs anywhere, as in most scans: no per-corner lists.
+    let any_uv = faces.par_iter().any(|f| f.uv.is_some());
     Some(
         faces
             .into_par_iter()
-            .zip(normals)
-            .map(|(f, n)| clean_face(f, n, any))
+            .map(|f| clean_face(f, any_uv))
             .collect(),
     )
 }
 
-/// Whether any polygon of a mesh has UVs, and normals.
-#[derive(Clone, Copy)]
-struct Present {
-    uv: bool,
-    normals: bool,
-}
-
-fn clean_face(f: RawFace, normals: Option<CornerNormals>, any: Present) -> Option<CleanFace> {
-    type Corner = (u32, Option<DVec2>, Option<DVec3>);
-    let mut corners: Vec<Corner> = Vec::with_capacity(f.vertices.len());
+/// The corners kept here are the ones `kept_corner_normals` keeps.
+fn clean_face(f: RawFace, any_uv: bool) -> Option<CleanFace> {
+    let mut corners: Vec<(u32, Option<DVec2>)> = Vec::with_capacity(f.vertices.len());
     for (i, &v) in f.vertices.iter().enumerate() {
         let uv = f.uv.as_ref().and_then(|u| u.get(i).copied());
-        let normal = normals.as_ref().and_then(|n| n.get(i).copied().flatten());
         if corners.last().is_none_or(|c| c.0 != v) {
-            corners.push((v, uv, normal));
+            corners.push((v, uv));
         }
     }
     while corners.len() > 1 && corners.first().map(|c| c.0) == corners.last().map(|c| c.0) {
@@ -1273,17 +1310,8 @@ fn clean_face(f: RawFace, normals: Option<CornerNormals>, any: Present) -> Optio
         return None;
     }
     let has_uv = f.uv.is_some() && corners.iter().all(|c| c.1.is_some_and(|u| u.is_finite()));
-    let uvs = if any.uv {
+    let uvs = if any_uv {
         corners.iter().map(|c| c.1.filter(|_| has_uv)).collect()
-    } else {
-        Vec::new()
-    };
-    // OI-14..20: each corner keeps its own normal as written, even when
-    // others of its polygon have none (those fall back to computed
-    // normals) and without normalising it. Shading normalises when it
-    // reads, and skips a zero one (`vertex_normals::custom_corner_normal`).
-    let normals = if any.normals {
-        corners.iter().map(|c| c.2).collect()
     } else {
         Vec::new()
     };
@@ -1295,7 +1323,7 @@ fn clean_face(f: RawFace, normals: Option<CornerNormals>, any: Present) -> Optio
         part: None,
         material_label: None,
     };
-    Some(CleanFace { face, uvs, normals })
+    Some(CleanFace { face, uvs })
 }
 
 /// Has the list at least three different values?

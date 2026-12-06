@@ -54,6 +54,34 @@ pub(crate) struct KeptFace {
     pub corners: Vec<usize>,
 }
 
+/// Per-corner rows of a [`subset`]: each kept polygon's kept corners.
+fn corners<R: crate::CornerRow>(rows: &[R], faces: &[KeptFace]) -> Vec<R> {
+    faces
+        .iter()
+        .map(|f| {
+            let row = &rows[f.source];
+            f.corners.iter().map(|&c| row[c].clone()).collect()
+        })
+        .collect()
+}
+
+/// Per-point records of a [`subset`], under each kept point's new index.
+fn points<T: Clone>(
+    m: &BTreeMap<String, BTreeMap<u32, T>>,
+    id: &impl Fn(u32) -> Option<u32>,
+) -> BTreeMap<String, BTreeMap<u32, T>> {
+    m.iter()
+        .map(|(k, map)| {
+            (
+                k.clone(),
+                map.iter()
+                    .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
 /// A new mesh made of some of `source`'s polygons (or fewer of their
 /// corners) and the points they use, plus `extra_points`. Per-polygon,
 /// per-corner and per-point data follow their element; data of dropped
@@ -101,30 +129,6 @@ pub(crate) fn subset(
         if f.corners.len() == src.vertices.len() {
             whole.insert(f.source, i as u32);
         }
-    }
-    fn corners<T: Clone>(rows: &[Vec<T>], faces: &[KeptFace]) -> Vec<Vec<T>> {
-        faces
-            .iter()
-            .map(|f| {
-                let row = &rows[f.source];
-                f.corners.iter().map(|&c| row[c].clone()).collect()
-            })
-            .collect()
-    }
-    fn points<T: Clone>(
-        m: &BTreeMap<String, BTreeMap<u32, T>>,
-        id: &impl Fn(u32) -> Option<u32>,
-    ) -> BTreeMap<String, BTreeMap<u32, T>> {
-        m.iter()
-            .map(|(k, map)| {
-                (
-                    k.clone(),
-                    map.iter()
-                        .filter_map(|(v, x)| id(*v).map(|i| (i, x.clone())))
-                        .collect(),
-                )
-            })
-            .collect()
     }
     out.uv_maps = source
         .uv_maps

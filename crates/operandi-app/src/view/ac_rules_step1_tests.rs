@@ -54,7 +54,7 @@ fn app(mesh: operandi_core::Mesh, faces: Vec<u32>) -> Operandi {
     a.run(Command::NewMesh);
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = faces;
+    a.editor.scene.selection.faces = faces.into();
     a
 }
 

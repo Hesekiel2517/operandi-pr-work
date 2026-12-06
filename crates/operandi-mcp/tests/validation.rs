@@ -117,17 +117,17 @@ fn validates_item_ids_and_property_targets() {
             (
                 "camera_set",
                 json!({"item": id}),
-                &format!("Item {id} is not a camera"),
+                &format!("ItemData {id} is not a camera"),
             ),
             (
                 "light_set",
                 json!({"item": id}),
-                &format!("Item {id} is not a light"),
+                &format!("ItemData {id} is not a light"),
             ),
             (
                 "backdrop_set",
                 json!({"item": id}),
-                &format!("Item {id} is not a backdrop"),
+                &format!("ItemData {id} is not a backdrop"),
             ),
             (
                 "meshop_set",

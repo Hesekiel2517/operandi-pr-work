@@ -103,7 +103,7 @@ fn a_flat_selection_says_which_axis_it_left() {
                 .all(|&v| mesh.vertices[v as usize].y == 0.5)
         })
         .unwrap() as u32;
-    a.editor.scene.selection.faces = vec![top];
+    a.editor.scene.selection.faces = vec![top].into();
     a.execute("scale.absolute explicit absolute_size_x:2 absolute_size_y:5 absolute_size_z:1");
     assert!(a.status.contains("flat on Y"), "{}", a.status);
     assert_eq!(a.absolute.size, DVec3::new(2., 0., 1.));

@@ -58,7 +58,7 @@ fn editor(grid_size: usize, history: usize, edit_grid: bool) -> Editor {
     let mut scene: Scene = serde_json::from_slice(&fixture).unwrap();
     if edit_grid {
         scene.items[0].mesh = grid(grid_size).into();
-        scene.selection.faces = vec![0];
+        scene.selection.faces = vec![0].into();
         scene.selection.vertices.clear();
         scene.selection.edges.clear();
     } else if grid_size > 0 {

@@ -27,7 +27,7 @@ fn flip_and_triple_both_orders_preserve_payload_identity_history_and_save() {
             vec![vec![Some(0.1), None, Some(0.3), Some(0.4)]],
         );
         e.scene.selection.mode = Mode::Polygon;
-        e.scene.selection.faces = vec![0];
+        e.scene.selection.faces = vec![0].into();
         e.scene.validate().unwrap();
         e.synchronize_identities().unwrap();
         let source = e.scene.clone();

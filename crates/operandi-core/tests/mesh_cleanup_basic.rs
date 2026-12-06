@@ -88,9 +88,9 @@ fn editor_with_interleaved_orphan() -> Editor {
         .insert("pointUV".into(), BTreeMap::from([(4, DVec2::new(7., 9.))]));
     editor.scene.select_item(Some(1));
     editor.scene.selection.mode = Mode::Item;
-    editor.scene.selection.vertices = vec![4, 1, 0];
-    editor.scene.selection.edges = vec![(0, 2), (3, 4)];
-    editor.scene.selection.faces = vec![0];
+    editor.scene.selection.vertices = vec![4, 1, 0].into();
+    editor.scene.selection.edges = vec![(0, 2), (3, 4)].into();
+    editor.scene.selection.faces = vec![0].into();
     editor.scene.validate().unwrap();
     editor.synchronize_identities().unwrap();
     editor
@@ -136,8 +136,8 @@ fn cleanup_maps_sparse_payload_selection_identity_and_history() {
         b: 1,
         weight: 0.5,
     }];
-    expected.selection.vertices = vec![3, 0];
-    expected.selection.edges = vec![(0, 1), (2, 3)];
+    expected.selection.vertices = vec![3, 0].into();
+    expected.selection.edges = vec![(0, 1), (2, 3)].into();
     let unrelated = editor.scene.items[1].clone();
     let ids_before = editor.identities.current.clone();
     let next_before = editor.identities.next_id().unwrap();
@@ -245,8 +245,8 @@ fn cleanup_f01_matches_the_entire_independently_authored_scene() {
     mesh.attributes.relative_morphs.clear();
     mesh.attributes.vertex_sets.clear();
     mesh.attributes.creases.clear();
-    editor.scene.selection.vertices = vec![0, 4];
-    editor.scene.selection.edges = vec![(0, 1), (2, 3)];
+    editor.scene.selection.vertices = vec![0, 4].into();
+    editor.scene.selection.edges = vec![(0, 1), (2, 3)].into();
     editor.scene.validate().unwrap();
     editor.synchronize_identities().unwrap();
     let before = editor.scene.clone();
@@ -264,7 +264,7 @@ fn cleanup_f01_matches_the_entire_independently_authored_scene() {
     mesh.attributes
         .point_uvs
         .insert("pointUV".into(), BTreeMap::new());
-    expected.selection.vertices = vec![0];
+    expected.selection.vertices = vec![0].into();
     editor.dispatch(Command::CleanupFloating(None)).unwrap();
     assert_eq!(editor.scene, expected);
     editor.dispatch(Command::Undo).unwrap();

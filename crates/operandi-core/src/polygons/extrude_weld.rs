@@ -151,7 +151,11 @@ fn drop_repeated_corners(mesh: &mut Mesh, f: usize) -> Option<()> {
             remove(m.get_mut(f), c);
         }
         for m in a.corner_normals.values_mut() {
-            remove(m.get_mut(f), c);
+            if let Some(row) = m.get_mut(f)
+                && c < row.len()
+            {
+                row.remove(c);
+            }
         }
         for m in a.uv_records.values_mut() {
             remove(m.get_mut(f), c);

@@ -71,7 +71,7 @@ impl Scene {
     /// instead of 4.4 GB (a tester's machine, 2026-12-04).
     pub fn ready_to_edit_meshes(&self) -> Vec<u64> {
         let active = self.shown_active_meshes();
-        let polygons = |id: u64| self.item(id).map_or(0, |i| i.mesh.faces.len());
+        let polygons = |id: u64| self.item(id).map_or(0, |i| i.mesh.polygon_count());
         let total: usize = active.iter().map(|&id| polygons(id)).sum();
         if total <= READY_TO_EDIT_POLYGONS {
             return active;

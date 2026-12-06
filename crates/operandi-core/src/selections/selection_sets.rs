@@ -81,20 +81,21 @@ fn has_set(mesh: &Mesh, kind: SetKind, name: &str) -> bool {
 /// edge set never names an edge the mesh does not have. Meshes without edge
 /// sets are untouched.
 pub(crate) fn prune_edge_sets(scene: &mut Scene) {
-    for item in &mut scene.items {
-        if item.mesh.attributes.edge_sets.is_empty() {
+    for k in 0..scene.items.len() {
+        // Read first, and borrow the item mutably only to change it: this
+        // runs for every item after every command, and a mutable borrow
+        // gives the item list a new stamp and, when a scene copy shares
+        // the list, a copy of its own (stamped_items.rs).
+        let item = &scene.items[k];
+        // (Asked without opening a packed mesh.)
+        if item.mesh.read().as_read().attributes().edge_sets.is_empty() {
             continue;
         }
         let edges = item.mesh.edges();
-        let stale = item
-            .mesh
-            .attributes
-            .edge_sets
-            .values()
-            .flatten()
-            .any(|e| edges.binary_search(e).is_err());
+        let sets = &item.mesh.attributes.edge_sets;
+        let stale = (sets.values().flatten()).any(|e| edges.binary_search(e).is_err());
         if stale {
-            for set in item.mesh.attributes.edge_sets.values_mut() {
+            for set in scene.items[k].mesh.attributes.edge_sets.values_mut() {
                 set.retain(|e| edges.binary_search(e).is_ok());
             }
         }

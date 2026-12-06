@@ -420,7 +420,7 @@ fn index_buttons_edit_the_select_by_index_item() {
         .unwrap();
     e.scene.selection.mode = operandi_core::Mode::Polygon;
     e.scene.selection.item = Some(id);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     e.dispatch(Command::MeshOpIndex {
         op: tri,
         edit: IndexEdit::Set,

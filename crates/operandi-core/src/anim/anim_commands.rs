@@ -593,7 +593,7 @@ fn render_range_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool, S
                             .iter()
                             .any(|i| i.id == id && i.camera.is_some())
                         {
-                            return Err(format!("Item {id} is not a camera"));
+                            return Err(format!("ItemData {id} is not a camera"));
                         }
                         Some(animation::PlayblastCamera::Item(id))
                     }

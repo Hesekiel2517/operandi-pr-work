@@ -46,7 +46,7 @@ fn press(key: Key, modifiers: Modifiers) -> Event {
 
 #[test]
 fn a_new_key_never_reaches_beyond_where_its_command_works() {
-    // Loop works in the component modes with no tool.
+    // Loop works in the component modes, tool or no tool (UIC-307).
     let mut form = NewKey::new("Loop");
     assert_eq!(form.modes, [true, true, true, false]);
     form.chord = "Ctrl+Alt+Shift+L".into();
@@ -54,17 +54,14 @@ fn a_new_key_never_reaches_beyond_where_its_command_works() {
     form.tool = ToolState::Any;
     let key = form.binding();
     assert!(!key.scope.when.has(Mode::Item, false), "Items mode");
-    assert!(!key.scope.when.has(Mode::Edge, true), "with a tool");
+    assert!(key.scope.when.has(Mode::Edge, true), "with a tool");
     assert_eq!(
         scope_words(&key.scope),
-        "Anywhere · Vertices, Edges, Polygons · no active tool"
+        "Anywhere · Vertices, Edges, Polygons"
     );
     form.panel = Panel::View;
     form.modes = [false, true, false, false];
-    assert_eq!(
-        scope_words(&form.binding().scope),
-        "Over a view · Edges · no active tool"
-    );
+    assert_eq!(scope_words(&form.binding().scope), "Over a view · Edges");
 }
 
 #[test]

@@ -594,7 +594,7 @@ impl Extrusion<'_> {
                             .position(|&x| x == v)
                             .unwrap()]
                     } else {
-                        Some(DVec3::ZERO)
+                        DVec3::ZERO.into()
                     }
                 })
                 .collect();

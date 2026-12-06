@@ -981,7 +981,7 @@ fn handle_box_centre(base: &Scene, symmetry: crate::Symmetry, edges: bool) -> Op
         // Nothing selected: every point (VE08, GitHub #93).
         (0..mesh.vertices.len() as u32).collect()
     } else {
-        base.selection.vertices.clone()
+        base.selection.vertices.to_vec()
     };
     let points: Vec<u32> = points
         .into_iter()
@@ -1104,7 +1104,7 @@ pub fn selection_normal(base: &Scene, symmetry: crate::Symmetry, of: NormalOf) -
             .flat_map(|&f| mesh.faces[f as usize].vertices.iter().copied())
             .collect(),
         NormalOf::Edges => sel.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
-        NormalOf::Points => sel.vertices.clone(),
+        NormalOf::Points => sel.vertices.to_vec(),
     };
     let touched: Vec<u32> = touched.into_iter().filter(|&v| v < n).collect();
     let side: std::collections::HashSet<u32> = handle_side_points(base, symmetry, &touched)

@@ -1828,16 +1828,16 @@ fn selection_masks(scene: &Scene, items: &[u64]) -> Option<Vec<Vec<bool>>> {
     let mode = sel.mode;
     let selected = |id: u64| crate::ComponentSelection {
         vertices: match mode {
-            Mode::Vertex => sel.vertices_of(id).to_vec(),
-            _ => Vec::new(),
+            Mode::Vertex => sel.vertices_of(id).to_vec().into(),
+            _ => Default::default(),
         },
         edges: match mode {
-            Mode::Edge => sel.edges_of(id).to_vec(),
-            _ => Vec::new(),
+            Mode::Edge => sel.edges_of(id).to_vec().into(),
+            _ => Default::default(),
         },
         faces: match mode {
-            Mode::Polygon => sel.faces_of(id).to_vec(),
-            _ => Vec::new(),
+            Mode::Polygon => sel.faces_of(id).to_vec().into(),
+            _ => Default::default(),
         },
     };
     if mode == Mode::Item || items.iter().all(|&id| selected(id).count(mode) == 0) {

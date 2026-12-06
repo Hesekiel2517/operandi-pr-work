@@ -95,7 +95,7 @@ pub(crate) fn ok(e: &Editor, item: u64) -> Mesh {
 pub(crate) fn direct(base: Mesh, faces: &[u32], command: Command) -> Mesh {
     let (mut e, id) = with_base(base);
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = faces.to_vec();
+    e.scene.selection.faces = faces.to_vec().into();
     e.dispatch(command).unwrap();
     (*e.scene.item(id).unwrap().mesh).clone()
 }

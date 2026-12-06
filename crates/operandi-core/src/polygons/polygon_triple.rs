@@ -311,7 +311,7 @@ fn verify_triangulation(points: &[DVec3], chart: &Chart, triangles: &[[usize; 3]
     Ok(())
 }
 
-fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceSplitOrigin]) -> Vec<Vec<T>> {
+fn corner_rows<R: crate::CornerRow>(rows: &[R], origins: &[FaceSplitOrigin]) -> Vec<R> {
     origins
         .iter()
         .map(|o| match &o.corners {
@@ -321,10 +321,10 @@ fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceSplitOrigin]) -> Vec<Ve
         .collect()
 }
 
-fn per_corner_maps<T: Clone>(
-    maps: &BTreeMap<String, Vec<Vec<T>>>,
+fn per_corner_maps<R: crate::CornerRow>(
+    maps: &BTreeMap<String, Vec<R>>,
     origins: &[FaceSplitOrigin],
-) -> BTreeMap<String, Vec<Vec<T>>> {
+) -> BTreeMap<String, Vec<R>> {
     maps.iter()
         .map(|(name, rows)| (name.clone(), corner_rows(rows, origins)))
         .collect()
@@ -603,7 +603,7 @@ impl Editor {
         if self.scene.selection.faces.is_empty() {
             return Err("Select polygons before Triple".into());
         }
-        Ok((item.id, self.scene.selection.faces.clone()))
+        Ok((item.id, self.scene.selection.faces.to_vec()))
     }
     /// One atomic edit. Untouched faces keep their indices and identities;
     /// the selection becomes the resulting triangles in source selection order.

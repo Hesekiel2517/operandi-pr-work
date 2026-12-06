@@ -725,7 +725,7 @@ fn selected_lights_that_differ_show_mixed_until_edited() {
         edit: LightEdit::Intensity(7.),
     });
     a.editor.scene.selection.item = Some(first);
-    a.editor.scene.selection.also = vec![second];
+    a.editor.scene.selection.also = vec![second].into();
     let texts = properties_texts(&mut a);
     assert!(
         texts.iter().any(|(t, _)| t == crate::form::rows::MIXED),
@@ -769,7 +769,7 @@ fn shared_tab_rows_show_mixed_where_selected_items_differ() {
     });
     extra(&mut a, vec![ids[1]], ExtraEdit::Tooltip("Door".into()));
     a.editor.scene.selection.item = Some(ids[0]);
-    a.editor.scene.selection.also = vec![ids[1]];
+    a.editor.scene.selection.also = vec![ids[1]].into();
     a.properties_tab = "Assembly".into();
     let texts = properties_texts(&mut a);
     let mixed = texts

@@ -406,6 +406,8 @@ mod incidence_effects;
 mod inset_clean_spec;
 #[path = "inset_shift_tools.rs"]
 mod inset_shift_tools;
+#[path = "item_gimbal_rings.rs"]
+mod item_gimbal_rings;
 #[path = "item_groups.rs"]
 mod item_groups;
 #[path = "item_list_header.rs"]
@@ -936,6 +938,8 @@ mod selection_dense_mesh;
 mod selection_falloff;
 #[path = "selection_inference.rs"]
 mod selection_inference;
+#[path = "selection_lists_shared.rs"]
+mod selection_lists_shared;
 #[path = "selection_m15.rs"]
 mod selection_m15;
 #[path = "selection_measured.rs"]

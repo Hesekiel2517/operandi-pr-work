@@ -150,7 +150,7 @@ fn rows() -> Vec<Row> {
     );
     normals.attributes.corner_normals.insert(
         "vert_normals".into(),
-        vec![vec![Some(DVec3::new(1., 0., 1.).normalize()); 4]; 2],
+        vec![vec![Some(DVec3::new(1., 0., 1.).normalize()); 4].into(); 2],
     );
     let tri = mesh(
         &[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],

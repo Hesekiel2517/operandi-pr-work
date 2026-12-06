@@ -1016,7 +1016,7 @@ fn polygon_groups_select_whole_cad_faces_and_their_borders() {
     e.scene.selection.item = Some(cube);
     // Nothing selected: nothing to grow.
     assert!(run(&mut e, "operandi.groups.select tag:PLFG").is_err());
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     run(&mut e, "operandi.groups.select tag:PLFG").unwrap();
     assert_eq!(e.scene.selection.faces, [1, 2, 3, 4, 5]);
     run(&mut e, "operandi.groups.borders tag:PLFG").unwrap();
@@ -1102,7 +1102,7 @@ fn polygon_groups_select_faces_with_their_fillets() {
         )
         .unwrap();
     e.scene.selection.item = Some(ids[0]);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run_line(&mut e, "operandi.groups.select tag:PLFG")
         .unwrap()
         .unwrap();
@@ -1116,7 +1116,7 @@ fn polygon_groups_select_faces_with_their_fillets() {
         "the floor and its fillet"
     );
     // A stricter bend leaves the fillet out.
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run_line(
         &mut e,
         "operandi.groups.select tag:PLFG fillets:true angle:60",

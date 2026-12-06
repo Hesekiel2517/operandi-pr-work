@@ -796,7 +796,7 @@ pub fn select_failure(scene: &mut Scene, failure: Option<(u64, BindFailure)>) {
     {
         scene.select_item(Some(m));
         scene.selection.mode = Mode::Vertex;
-        scene.selection.vertices = f.points;
+        scene.selection.vertices = f.points.into();
     }
 }
 

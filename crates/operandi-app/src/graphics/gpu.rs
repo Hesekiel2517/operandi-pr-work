@@ -797,6 +797,9 @@ struct ResidentBuffers {
     /// A big mesh's fill clusters (`ItemGeometry::fill_cull`); gone once a
     /// drag has patched the fill.
     fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
+    /// Bytes its lists took on the card when sent (`held_bytes`); every
+    /// item drawing the same shared lists carries the same figure.
+    bytes: u64,
     /// Its own placement, made when first needed: a whole selected item's
     /// fill or one drawn by a material program reads more than the matrix.
     placement: Option<Placement>,
@@ -839,6 +842,8 @@ struct Lists {
     shared: bool,
     wire: Option<std::sync::Arc<WireGpu>>,
     fill_cull: Option<std::sync::Arc<crate::gpu_scene::FillCull>>,
+    /// Bytes these lists took on the card when sent (`held_bytes`).
+    bytes: u64,
 }
 /// A big mesh's wire clusters on the card (gpu_scene.rs `WireCull`): the
 /// clusters, and the corner numbers of the strokes that never fade, six
@@ -874,6 +879,7 @@ impl ResidentBuffers {
             shared: self.shared,
             wire: self.wire.clone(),
             fill_cull: self.fill_cull.clone(),
+            bytes: self.bytes,
         }
     }
 }
@@ -988,7 +994,12 @@ fn fill_store(
     Store::indexed(
         device,
         LABEL,
-        geometry.index_pieces.iter().map(|piece| {
+        geometry.index_pieces.iter().enumerate().map(|(k, piece)| {
+            // The pieces before this one are on their way: their staging
+            // copies go before this one's are made (`let_staging_go`).
+            if k > 0 {
+                let_staging_go(queue, u64::MAX);
+            }
             let corners = fill_bytes_in(slim, &geometry.fill[at(&piece.corners)]);
             let numbers = geometry.indices[at(&piece.indices)]
                 .iter()
@@ -997,6 +1008,23 @@ fn fill_store(
             (corners, numbers)
         }),
     )
+}
+/// Bytes of one list past which its staging copies are let go at once
+/// (`let_staging_go`): two of the largest pieces a list is sent in
+/// (gpu_chunks.rs, 128 MB each).
+const STAGING_MOST: u64 = 256 << 20;
+/// Lets the queue's staging copies go after `sent` bytes of a list, when
+/// that is `STAGING_MOST` or more. A buffer made with its contents is
+/// filled through a staging copy of the same size, which the queue keeps
+/// until its next submission, so a giant mesh was briefly held twice over
+/// on its way to the card: 2.65 GB more for a frame on a
+/// 13-million-polygon part, enough to box it on arrival (GPU memory
+/// review B11 / O6, 2026-12-04). An empty submission sends what is
+/// waiting and frees the copies.
+fn let_staging_go(queue: &wgpu::Queue, sent: u64) {
+    if sent >= STAGING_MOST {
+        queue.submit(std::iter::empty());
+    }
 }
 /// Gives a block back to its arena once no item draws from it.
 fn release_store(store: std::sync::Arc<Store>, arena: &mut Arena) {
@@ -1010,6 +1038,100 @@ struct Strokes {
     buffer: VertexChunks,
     count: u32,
     placement: Placement,
+}
+/// One item's point dots or UV seams as this frame draws them
+/// (`ViewportGpu::sync_strokes`).
+struct StrokeList<'a> {
+    id: u64,
+    generation: u64,
+    count: usize,
+    matrix: glam::Mat4,
+    stride: u64,
+    label: &'a str,
+}
+impl StrokeList<'_> {
+    /// Uploads the strokes (`bytes`) on a new generation; sets their
+    /// placement always. The bytes uploaded.
+    fn sync(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        map: &mut operandi_core::fxhash::FxHashMap<u64, Strokes>,
+        bytes: &dyn Fn() -> Vec<u8>,
+    ) -> u64 {
+        let mut sent = 0;
+        if map
+            .get(&self.id)
+            .is_none_or(|b| b.generation != self.generation)
+        {
+            let bytes = bytes();
+            sent = bytes.len() as u64;
+            let buffer = VertexChunks::new(
+                device,
+                self.label,
+                &bytes,
+                self.stride,
+                wgpu::BufferUsages::VERTEX,
+            );
+            let placement = map
+                .remove(&self.id)
+                .map(|b| b.placement)
+                .unwrap_or_else(|| Placement::new(device, queue, layout));
+            map.insert(
+                self.id,
+                Strokes {
+                    generation: self.generation,
+                    buffer,
+                    count: self.count as u32,
+                    placement,
+                },
+            );
+        }
+        if let Some(b) = map.get_mut(&self.id) {
+            b.placement.set(queue, self.matrix, glam::DMat4::IDENTITY);
+        }
+        sent
+    }
+}
+/// Whole selected items: the selection is a uniform, not geometry. The
+/// theme's selection colours as one frame's upload reads them.
+struct WholeLooks {
+    fill_colour: Color32,
+    wire_colour: Color32,
+    /// Selection Style Wires Only / Fill Opacity 0: no fill, the wire
+    /// highlight stays (Preferences > Selection > Highlight).
+    fill_strength: f32,
+}
+impl WholeLooks {
+    fn now() -> Self {
+        Self {
+            fill_colour: crate::theme::viewport::selection_fill(),
+            wire_colour: crate::theme::viewport::selection(),
+            fill_strength: crate::theme::viewport::selection_fill_strength(),
+        }
+    }
+    fn selected_as(&self, fill: bool, wire: bool) -> Selected {
+        Selected {
+            fill: fill && self.fill_strength > 0.,
+            wire,
+            mesh: true,
+            fill_colour: self.fill_colour,
+            wire_colour: self.wire_colour,
+            fill_strength: self.fill_strength,
+        }
+    }
+    /// Item mode's rollover: the same look in the rollover colours.
+    fn rollover_as(&self, fill: bool, wire: bool) -> Selected {
+        Selected {
+            fill,
+            wire,
+            mesh: true,
+            fill_colour: crate::theme::viewport::rollover_face(),
+            wire_colour: crate::theme::viewport::rollover(),
+            fill_strength: 1.,
+        }
+    }
 }
 pub struct ViewportGpu {
     pub(crate) state: egui_wgpu::RenderState,
@@ -1486,6 +1608,13 @@ impl ViewportGpu {
     pub fn uploaded_bytes(&self) -> u64 {
         self.uploaded
     }
+    /// Mesh draw calls made so far, every view and pass together
+    /// (draw_calls.rs). The huge-scene test reads it before and after a
+    /// frame; the difference is that frame's calls.
+    #[cfg(test)]
+    pub fn draw_calls(&self) -> u64 {
+        crate::graphics::draw_calls::total()
+    }
     /// Uploads the items whose geometry changed (a new generation), whole
     /// or only a drag's changed blocks. Returns the bytes sent.
     fn sync_items(&mut self, items: &[WorldItem]) -> u64 {
@@ -1551,6 +1680,20 @@ impl ViewportGpu {
             .filter(|(_, b)| b.shared)
             .map(|(id, b)| (b.generation, *id))
             .collect()
+    }
+    /// Bytes of items' lists the card holds, by our own count: what each
+    /// took when sent, shared lists (`ItemGeometry::shared`) counted once
+    /// however many items draw them. The driver's reading holds everything
+    /// else too (pictures, the views' own buffers, other programs), so it
+    /// can't price a triangle; this can (gpu_memory.rs `MemoryWatch::own`,
+    /// review item O2). Subdivision patches aren't counted.
+    pub fn held_bytes(&self) -> u64 {
+        let mut shared = operandi_core::fxhash::FxHashSet::default();
+        self.resident
+            .values()
+            .filter(|b| !b.shared || shared.insert(b.generation))
+            .map(|b| b.bytes)
+            .sum()
     }
     /// Whether the card holds shared lists of `generation`, for one more
     /// item to draw (gpu_scene.rs `Resident::adopted`).
@@ -1639,11 +1782,17 @@ impl ViewportGpu {
         // The clusters were measured before the points moved.
         b.wire = None;
         b.fill_cull = None;
+        // (A wire kept one record per stroke has its blocks in those.)
+        let wire = if b.per_stroke {
+            &geometry.strokes
+        } else {
+            &geometry.edges
+        };
         uploaded += upload_ranges(
             &b.edges,
             &self.edge_arena,
             queue,
-            &geometry.edges,
+            wire,
             &merged(&patch.edges),
             EDGE_STRIDE,
             edge_vertex,
@@ -1749,6 +1898,7 @@ impl ViewportGpu {
                 shared: lists.shared,
                 wire: lists.wire,
                 fill_cull: lists.fill_cull,
+                bytes: lists.bytes,
                 placement,
                 whole: false,
                 rollover: false,
@@ -1771,6 +1921,7 @@ impl ViewportGpu {
             &geometry.highlight_strokes,
         );
         let sent = sent + highlight_strokes.as_ref().map_or(0, |h| h.bytes);
+        let_staging_go(queue, sent);
         // An indexed fill is packed piece by piece below instead (one
         // copy of a giant mesh's fill at a time, not all of it).
         let slim = slim_fill(geometry);
@@ -1783,7 +1934,14 @@ impl ViewportGpu {
         let pulled = self
             .pull_pipelines
             .as_ref()
-            .filter(|_| per_stroke && crate::graphics::wire_pull::wanted())
+            // (Not for a mesh being edited, which keeps its polygons'
+            // blocks: an edit rewrites records, and a point table would
+            // have to be made again.)
+            .filter(|_| {
+                per_stroke
+                    && geometry.edge_ranges.is_empty()
+                    && crate::graphics::wire_pull::wanted()
+            })
             .and_then(|pipelines| {
                 let features = geometry.wire.as_ref().map_or(&[][..], |w| &w.features);
                 let strokes = &geometry.strokes;
@@ -1806,6 +1964,7 @@ impl ViewportGpu {
             );
             (store, geometry.edges.len() as u32, edges.len() as u64)
         };
+        let_staging_go(queue, edges_sent);
         // The wire's clusters, when it is in buffers of its own.
         let wire = geometry
             .wire
@@ -1847,6 +2006,7 @@ impl ViewportGpu {
             shared: geometry.shared,
             wire,
             fill_cull: geometry.fill_cull.clone(),
+            bytes: 0,
         };
         let fill_sent = geometry.fill.len() as u64 * fill_form(slim).0;
         #[cfg(test)]
@@ -1857,7 +2017,14 @@ impl ViewportGpu {
         {
             *total += more;
         }
-        (lists, sent + fill_sent + numbers + edges_sent)
+        let sent = sent + fill_sent + numbers + edges_sent;
+        (
+            Lists {
+                bytes: sent,
+                ..lists
+            },
+            sent,
+        )
     }
     /// Uploads `items` now, ahead of `draw`, and sends the writes on their
     /// way: the viewport does it every few hundred megabytes of a big
@@ -1884,90 +2051,54 @@ impl ViewportGpu {
         for look in &world.looks {
             self.matcaps.ensure(&self.state.queue, look.matcap);
         }
-        let sent = self.sync_items(&world.items);
+        let sent = self.sync_items(&world.items) + self.sync_strokes(world);
+        let whole = WholeLooks::now();
+        self.sync_item_placements(world, &whole);
+        self.sync_shared_placements(world, &whole);
+        self.bind_patch_placements(world);
+        self.uploaded += sent;
+    }
+    /// The items' point dots and UV seams; the bytes uploaded.
+    fn sync_strokes(&mut self, world: &WorldDraw) -> u64 {
         let device = &self.state.device;
         let queue = &self.state.queue;
         let layout = &self.placement_layout;
-        let uploaded = std::cell::Cell::new(sent);
-        // Upload strokes on a new generation; set their placement always.
-        let strokes = |map: &mut operandi_core::fxhash::FxHashMap<u64, Strokes>,
-                       id: u64,
-                       generation: u64,
-                       count: usize,
-                       matrix: glam::Mat4,
-                       stride: u64,
-                       bytes: &dyn Fn() -> Vec<u8>,
-                       label: &str| {
-            if map.get(&id).is_none_or(|b| b.generation != generation) {
-                let bytes = bytes();
-                uploaded.set(uploaded.get() + bytes.len() as u64);
-                let buffer =
-                    VertexChunks::new(device, label, &bytes, stride, wgpu::BufferUsages::VERTEX);
-                let placement = map
-                    .remove(&id)
-                    .map(|b| b.placement)
-                    .unwrap_or_else(|| Placement::new(device, queue, layout));
-                map.insert(
-                    id,
-                    Strokes {
-                        generation,
-                        buffer,
-                        count: count as u32,
-                        placement,
-                    },
-                );
-            }
-            if let Some(b) = map.get_mut(&id) {
-                b.placement.set(queue, matrix, glam::DMat4::IDENTITY);
-            }
-        };
+        let mut sent = 0;
         for (id, generation, dots, matrix, _) in &world.dots {
-            strokes(
-                &mut self.dot_buffers,
-                *id,
-                *generation,
-                dots.len(),
-                *matrix,
-                DOT_STRIDE,
-                &|| dot_bytes(dots),
-                "Operandi resident points",
-            );
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: dots.len(),
+                matrix: *matrix,
+                stride: DOT_STRIDE,
+                label: "Operandi resident points",
+            };
+            sent += list.sync(device, queue, layout, &mut self.dot_buffers, &|| {
+                dot_bytes(dots)
+            });
         }
         for (id, generation, seams, matrix) in &world.seams {
-            strokes(
-                &mut self.seam_buffers,
-                *id,
-                *generation,
-                seams.len(),
-                *matrix,
-                EDGE_STRIDE,
-                &|| edge_bytes(seams),
-                "Operandi resident UV seams",
-            );
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: seams.len(),
+                matrix: *matrix,
+                stride: EDGE_STRIDE,
+                label: "Operandi resident UV seams",
+            };
+            sent += list.sync(device, queue, layout, &mut self.seam_buffers, &|| {
+                edge_bytes(seams)
+            });
         }
-        // Whole selected items: the selection is a uniform, not geometry.
-        let fill_colour = crate::theme::viewport::selection_fill();
-        let wire_colour = crate::theme::viewport::selection();
-        // Selection Style Wires Only / Fill Opacity 0: no fill, the wire
-        // highlight stays (Preferences > Selection > Highlight).
-        let fill_strength = crate::theme::viewport::selection_fill_strength();
-        let selected_as = |fill: bool, wire: bool| Selected {
-            fill: fill && fill_strength > 0.,
-            wire,
-            mesh: true,
-            fill_colour,
-            wire_colour,
-            fill_strength,
-        };
-        // Item mode's rollover: the same look in the rollover colours.
-        let rollover_as = |fill: bool, wire: bool| Selected {
-            fill,
-            wire,
-            mesh: true,
-            fill_colour: crate::theme::viewport::rollover_face(),
-            wire_colour: crate::theme::viewport::rollover(),
-            fill_strength: 1.,
-        };
+        sent
+    }
+    /// Whole selected items and Item mode's rollover: each item's state,
+    /// and the own placement of the items whose material programs read it
+    /// (`Placement::local`).
+    fn sync_item_placements(&mut self, world: &WorldDraw, whole: &WholeLooks) {
+        let device = &self.state.device;
+        let queue = &self.state.queue;
+        let layout = &self.placement_layout;
         for (id, ..) in &world.items {
             let Some(b) = self.resident.get_mut(id) else {
                 continue;
@@ -1975,8 +2106,6 @@ impl ViewportGpu {
             let selected = world.whole_selected.contains(id);
             b.rollover = !selected && world.whole_rollover.contains(id);
             b.whole = selected || b.rollover;
-            // The item's own placement: only items whose material programs
-            // read it (`Placement::local`).
             if b.programs {
                 let p = b
                     .placement
@@ -1985,9 +2114,9 @@ impl ViewportGpu {
                 p.select(
                     queue,
                     if b.rollover {
-                        rollover_as(true, false)
+                        whole.rollover_as(true, false)
                     } else if b.whole {
-                        selected_as(true, false)
+                        whole.selected_as(true, false)
                     } else {
                         Selected {
                             mesh: true,
@@ -1997,9 +2126,14 @@ impl ViewportGpu {
                 );
             }
         }
-        // One shared placement per matrix and way of drawing the items use
-        // (`Shared`): selecting every item, or dragging them all, writes a
-        // few uniforms instead of one per item.
+    }
+    /// One shared placement per matrix and way of drawing the items use
+    /// (`Shared`): selecting every item, or dragging them all, writes a
+    /// few uniforms instead of one per item.
+    fn sync_shared_placements(&mut self, world: &WorldDraw, whole: &WholeLooks) {
+        let device = &self.state.device;
+        let queue = &self.state.queue;
+        let layout = &self.placement_layout;
         let mut used = std::collections::BTreeSet::new();
         for (id, ..) in &world.items {
             if let Some(b) = self.resident.get(id) {
@@ -2029,14 +2163,17 @@ impl ViewportGpu {
                         mesh: true,
                         ..Selected::NONE
                     },
-                    Shared::WholeFill => selected_as(true, false),
-                    Shared::WholeOutline => selected_as(true, true),
-                    Shared::RolloverFill => rollover_as(true, false),
-                    Shared::RolloverOutline => rollover_as(true, true),
+                    Shared::WholeFill => whole.selected_as(true, false),
+                    Shared::WholeOutline => whole.selected_as(true, true),
+                    Shared::RolloverFill => whole.rollover_as(true, false),
+                    Shared::RolloverOutline => whole.rollover_as(true, true),
                 },
             );
         }
-        // Patches draw through the same shared placements (subd_gpu.rs).
+    }
+    /// Patches draw through the same shared placements (subd_gpu.rs).
+    fn bind_patch_placements(&mut self, world: &WorldDraw) {
+        let device = &self.state.device;
         for (id, ..) in &world.items {
             let Some(b) = self.resident.get_mut(id) else {
                 continue;
@@ -2059,7 +2196,6 @@ impl ViewportGpu {
                 }
             }
         }
-        self.uploaded += uploaded.get();
     }
     /// The placement an item's fill draws through: the shared identity one
     /// when it is where it was built, not drawn whole selected and has no
@@ -3313,11 +3449,14 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.xray_edges);
                 buffer.draw(pass, 0..b.highlight_count);
             }
-            if let Some(strokes) = &b.highlight_strokes {
+            if let Some(strokes) = b.highlight_strokes.as_ref().filter(|s| xray_shows(s.count)) {
                 pass.set_bind_group(3, self.wire_placement(b), &[]);
                 self.draw_highlight_strokes(pass, strokes, WireKind::Xray, &self.xray_edges);
             }
             if b.whole && b.per_stroke {
+                if !xray_shows(b.edge_count) {
+                    continue;
+                }
                 pass.set_bind_group(3, self.shared_placement(b, b.outline_kind()), &[]);
                 self.draw_wire_of(pass, b, None, WireKind::Xray, &self.xray_edges);
             } else if b.whole {
@@ -3918,6 +4057,19 @@ fn shadow_clear_pipeline(
     });
     (table_layout, pipeline)
 }
+/// The most strokes a selection kept one record per stroke shows through
+/// surfaces (selection x-ray). Past it the hidden strokes are several to
+/// a pixel, a flat tint and no longer lines, and blending every one of
+/// them where a surface hides it is most of the frame: 28.8 million took
+/// 320 ms of a 494 ms frame on an M1 Max (a tester's 13.1-million-polygon
+/// part with every polygon selected, 2026-12-05). The selection still
+/// draws where it is in sight.
+const XRAY_STROKES_MOST: u32 = 4_000_000;
+/// Whether a selection of `strokes` strokes shows through surfaces
+/// (`XRAY_STROKES_MOST`).
+fn xray_shows(strokes: u32) -> bool {
+    strokes <= XRAY_STROKES_MOST
+}
 /// A highlight kept one record per stroke on the card: drawn from a point
 /// table where the device can (wire_pull.rs, 12 bytes a stroke), else as
 /// six-corner instances of the records themselves.
@@ -4258,7 +4410,8 @@ fn stroke_store(
         "Operandi resident strokes",
         &bytes,
         EDGE_STRIDE,
-        wgpu::BufferUsages::VERTEX,
+        // (Written to again when an edit rewrites a polygon's records.)
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     );
     (Store::Own(chunks), strokes.len() as u32, bytes.len() as u64)
 }
@@ -5844,6 +5997,14 @@ struct SlimPipelines {
 
 #[cfg(test)]
 mod tests {
+    /// A huge selection's hidden strokes aren't drawn through surfaces
+    /// (`XRAY_STROKES_MOST`); an ordinary one's are.
+    #[test]
+    fn a_huge_selection_draws_no_xray_strokes() {
+        assert!(super::xray_shows(0) && super::xray_shows(super::XRAY_STROKES_MOST));
+        assert!(!super::xray_shows(super::XRAY_STROKES_MOST + 1));
+    }
+
     /// A whole selected item's fill strength (Selection Fill Opacity)
     /// reaches the shader as `place.sel.w`.
     #[test]

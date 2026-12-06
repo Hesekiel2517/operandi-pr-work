@@ -322,6 +322,16 @@ fn users(scene: &Scene) -> BTreeMap<u64, BTreeSet<u64>> {
 /// same order, with the same settings), so each op's private selection
 /// becomes its own items.
 pub fn adopt_legacy(scene: &mut Scene) {
+    // Looked for by reading: borrowing every item mutably after every
+    // command gives the item list a new stamp and, when a scene copy
+    // shares it, a copy of its own (stamped_items.rs).
+    let any_legacy = scene.items.iter().any(|i| {
+        (i.mesh_stack.iter().flat_map(|s| &s.ops))
+            .any(|op| op.selection.iter().any(|l| l.legacy.is_some()))
+    });
+    if !any_legacy {
+        return;
+    }
     let mut kinds = Vec::new();
     for (_, l) in links_mut(scene) {
         if let Some(k) = l.legacy.take() {
@@ -395,9 +405,13 @@ pub fn settle(scene: &mut Scene, before: &Scene) {
                 copies.insert((mesh, id), copy);
             }
         }
-        for (mesh, l) in links_mut(scene) {
-            if let Some(&copy) = copies.get(&(mesh, l.item)) {
-                l.item = copy;
+        // (Only with copies to hand out: see `adopt_legacy` on borrowing
+        // every item mutably.)
+        if !copies.is_empty() {
+            for (mesh, l) in links_mut(scene) {
+                if let Some(&copy) = copies.get(&(mesh, l.item)) {
+                    l.item = copy;
+                }
             }
         }
         // A copied group's rows name that mesh's copies (MSS-81).

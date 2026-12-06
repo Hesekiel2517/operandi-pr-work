@@ -41,7 +41,7 @@ fn add_cube(e: &mut Editor, centre: DVec3, t: scene::Transform, parent: Option<u
 fn select(e: &mut Editor, ids: &[u64]) {
     e.scene.selection.mode = Mode::Item;
     e.scene.selection.item = ids.first().copied();
-    e.scene.selection.also = ids[1..].to_vec();
+    e.scene.selection.also = ids[1..].to_vec().into();
 }
 
 fn world_points(e: &Editor, id: u64) -> Vec<DVec3> {
@@ -366,10 +366,10 @@ fn normals_and_morphs_follow_the_bake() {
     {
         let mesh = &mut e.scene.item_mut(id).unwrap().mesh;
         let n = mesh.faces.len();
-        let rows: Vec<Vec<Option<DVec3>>> = mesh
+        let rows: Vec<operandi_core::NormalRow> = mesh
             .faces
             .iter()
-            .map(|f| vec![Some(DVec3::X); f.vertices.len()])
+            .map(|f| operandi_core::NormalRow::filled(f.vertices.len(), DVec3::X))
             .collect();
         assert_eq!(rows.len(), n);
         let a = &mut mesh.attributes;
@@ -379,7 +379,7 @@ fn normals_and_morphs_follow_the_bake() {
     }
     freeze(&mut e, &[id], TransformReset::Rotation).unwrap();
     let a = &e.scene.item(id).unwrap().mesh.attributes;
-    let n = a.corner_normals["Normals"][0][0].unwrap();
+    let n = a.corner_normals["Normals"][0][0].get().unwrap();
     assert!(n.abs_diff_eq(DVec3::Y, 1e-12), "{n}");
     let d = a.relative_morphs["Morph"][&0];
     assert!(d.abs_diff_eq(DVec3::Y, 1e-12), "{d}");

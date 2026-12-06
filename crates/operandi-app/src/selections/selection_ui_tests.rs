@@ -57,22 +57,19 @@ fn t11_010_visible_surface_policy_including_wire_and_backface() {
 fn t11_005_frame_selection_uses_explicit_vertex_edge_and_empty_targets() {
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Vertex;
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.frame(true);
     assert_eq!(
         a.camera.target,
         a.editor.scene.active().unwrap().mesh.vertices[0]
     );
     assert!(a.camera.distance.is_finite());
+    // Nothing selected: Shift+A fits everything, like A (FE-05, #607).
     a.editor.scene.selection.vertices.clear();
-    let target = a.camera.target;
-    let distance = a.camera.distance;
     a.frame(true);
-    assert_eq!(a.camera.target, target);
-    assert_eq!(a.camera.distance, distance);
-    assert!(a.status.contains("Nothing visible"));
+    assert!(a.camera.target.length() < 1e-9, "{}", a.camera.target);
     a.editor.scene.selection.mode = Mode::Edge;
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     a.frame(true);
     assert_eq!(a.camera.target, DVec3::new(0., -1., -1.));
 }
@@ -126,9 +123,9 @@ fn ecs_empty_click_clears_only_active_components_with_exact_history() {
         for scale in [1., 2.] {
             let mut a = box_app();
             a.editor.scene.selection.mode = mode;
-            a.editor.scene.selection.vertices = vec![1, 0];
-            a.editor.scene.selection.edges = vec![(0, 1), (0, 3)];
-            a.editor.scene.selection.faces = vec![5, 1];
+            a.editor.scene.selection.vertices = vec![1, 0].into();
+            a.editor.scene.selection.edges = vec![(0, 1), (0, 3)].into();
+            a.editor.scene.selection.faces = vec![5, 1].into();
             let original = a.editor.scene.clone();
             let mut cleared = original.clone();
             cleared.clear_components();
@@ -185,7 +182,7 @@ fn ecs_empty_click_clears_only_active_components_with_exact_history() {
 #[test]
 fn ecs_empty_press_cancel_and_navigation_preserve_selection() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     let original = a.editor.scene.clone();
     let history = a.editor.history.undo.len();
     let ctx = Context::default();
@@ -383,7 +380,7 @@ fn shift_arrows_grow_and_shrink_with_move_live() {
         draw(&mut a, &ctx, size, vec![]);
     }
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Move);
     assert_eq!(
         a.editor.session.live.as_ref().map(|l| l.tool),
@@ -437,7 +434,7 @@ fn m15_up_arrow_selects_more_and_shift_cmd_click_fills() {
         by_normal(DVec3::Y),
         by_normal(-DVec3::Z),
     );
-    a.editor.scene.selection.faces = vec![front, top];
+    a.editor.scene.selection.faces = vec![front, top].into();
     draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::ArrowUp)]);
     assert_eq!(a.editor.scene.selection.faces, vec![front, top, back]);
     draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::ArrowDown)]);
@@ -447,7 +444,7 @@ fn m15_up_arrow_selects_more_and_shift_cmd_click_fills() {
     let band: Vec<u32> = (0..mesh.faces.len() as u32)
         .filter(|&f| mesh.normal(f as usize).y.abs() < 0.5)
         .collect();
-    a.editor.scene.selection.faces = band.clone();
+    a.editor.scene.selection.faces = band.clone().into();
     let history = a.editor.history.undo.len();
     let p = a.viewport_rect.center();
     // Jason decision 2026-11-01 (SEL-Q-M3): one Shift+Cmd click fills.
@@ -615,7 +612,7 @@ fn shift_cmd_second_polygon_selects_the_row_between() {
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.camera.view = View::Front;
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let ctx = Context::default();
     let size = vec2(1440., 900.);
     for _ in 0..2 {
@@ -749,7 +746,7 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2, mods: Modifiers) {
 fn sorted_edges(a: &Operandi) -> Vec<(u32, u32)> {
     let mut edges = a.editor.scene.selection.edges.clone();
     edges.sort();
-    edges
+    edges.to_vec()
 }
 
 // Edge mode: double-click selects the edge's loop, Shift+double-click adds

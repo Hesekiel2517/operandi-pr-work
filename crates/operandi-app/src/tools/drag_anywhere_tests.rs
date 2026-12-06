@@ -45,9 +45,9 @@ impl Rig {
         a.camera.view = View::Front;
         a.run(Command::Mode(mode));
         match mode {
-            Mode::Polygon => a.editor.scene.selection.faces = vec![4],
-            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)],
-            _ => a.editor.scene.selection.vertices = vec![5],
+            Mode::Polygon => a.editor.scene.selection.faces = vec![4].into(),
+            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)].into(),
+            _ => a.editor.scene.selection.vertices = vec![5].into(),
         }
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx, size };
@@ -220,7 +220,7 @@ fn edge_tools_drag_anywhere() {
     rig.drag(corner, vec2(40., 0.));
     assert_ne!(rig.params().shift, 0., "{}", rig.a.status);
     let mut rig = Rig::new(Mode::Edge);
-    rig.a.editor.scene.selection.edges = vec![(0, 1)];
+    rig.a.editor.scene.selection.edges = vec![(0, 1)].into();
     rig.activate(Tool::EdgeExtend);
     rig.drag(rig.corner(), vec2(30., -30.));
     assert_ne!(rig.params().delta, DVec3::ZERO, "{}", rig.a.status);
@@ -242,7 +242,7 @@ fn vertex_tools_drag_anywhere() {
     assert!(rig.params().shift > 0., "{}", rig.a.status);
 
     let mut rig = Rig::new(Mode::Vertex);
-    rig.a.editor.scene.selection.faces = vec![4];
+    rig.a.editor.scene.selection.faces = vec![4].into();
     rig.activate(Tool::VertexTear);
     rig.drag(rig.corner(), vec2(30., -30.));
     assert_ne!(rig.params().delta, DVec3::ZERO, "{}", rig.a.status);

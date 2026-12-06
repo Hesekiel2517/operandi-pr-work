@@ -282,3 +282,65 @@ impl Editor {
             .sum()
     }
 }
+
+impl crate::Editor {
+    /// HS-11 with a shared item list: gives back the open copies that
+    /// packed meshes were handed by being read (`MeshSlot::has_spare_open`),
+    /// in the scene and in every undo and redo step that shares its item
+    /// list. Says how many lists were swapped.
+    ///
+    /// A copy of the scene used to copy every item, and a copied mesh slot
+    /// leaves its open copy behind, so only the scene that was read held
+    /// one. Sharing the list (stamped_items.rs) means a read through any
+    /// copy opens the mesh for all of them, and an open copy can't be
+    /// dropped through a shared reference. So each holder swaps in a list
+    /// without them (`static_mesh::shed_open_copies`), every holder of one
+    /// old list getting the same new one, and the old list goes with its
+    /// last holder.
+    ///
+    /// The steps are looked at only when the scene's own list held an open
+    /// copy: that is one look per item of the scene on a normal call.
+    pub fn shed_open_copies(&mut self) -> usize {
+        use crate::scene_items::stamped_items::StampedItems;
+        // Old list address -> (the old list, kept so that its address
+        // isn't used again while we walk, and the list that replaces it).
+        // A list found clean maps to itself.
+        let mut swaps: std::collections::HashMap<usize, (StampedItems, StampedItems)> =
+            std::collections::HashMap::new();
+        // Says whether it made a new list.
+        let mut shed = |items: &mut StampedItems| -> bool {
+            let mut made = false;
+            let fresh = match swaps.get(&items.addr()) {
+                Some((_, fresh)) => fresh.clone(),
+                None => {
+                    let old = items.clone();
+                    let mut fresh = items.clone();
+                    if let Some(list) = crate::static_mesh::shed_open_copies(items) {
+                        fresh.replace_with_equal(list);
+                        made = true;
+                    }
+                    swaps.insert(old.addr(), (old, fresh.clone()));
+                    fresh
+                }
+            };
+            if !StampedItems::same(items, &fresh) {
+                *items = fresh;
+            }
+            made
+        };
+        if !shed(&mut self.scene.items) {
+            return 0;
+        }
+        let mut swapped = 1;
+        let history = &mut self.history;
+        for step in history.undo.iter_mut().chain(history.redo.iter_mut()) {
+            let stale = |scene: &Scene| scene.items.iter().any(|i| i.mesh.has_spare_open());
+            if stale(&step.before) || stale(&step.after) {
+                let step = std::sync::Arc::make_mut(step);
+                swapped += usize::from(shed(&mut step.before.items));
+                swapped += usize::from(shed(&mut step.after.items));
+            }
+        }
+        swapped
+    }
+}

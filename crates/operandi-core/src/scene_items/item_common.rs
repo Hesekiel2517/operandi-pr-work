@@ -134,15 +134,12 @@ pub struct ItemCommon {
     /// constructor stays as it is. Native version 91.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub static_mesh: bool,
-    /// The physics block of a dynamic, kinematic or collider body
-    /// (physics_items.rs). Kept here so every item kind's constructor
-    /// stays as it is. Native version 93.
+    /// The physics a body or Dynamics Solver carries (physics_items.rs):
+    /// one box for every kind, so an item without physics pays one
+    /// pointer. Kept here so every item kind's constructor stays as it is.
+    /// Native version 95.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub physics: Option<Box<crate::physics_items::PhysicsBody>>,
-    /// A Dynamics Solver's settings (physics_items.rs); set only on an
-    /// item whose locator kind is `DynamicsSolver`. Native version 93.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dynamics_solver: Option<Box<crate::physics_items::DynamicsSolver>>,
+    pub physics: Option<Box<crate::physics_items::PhysicsData>>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {
@@ -288,7 +285,7 @@ impl ItemCommon {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// CP-A02: Lock "Yes" refuses item transforms.
     pub fn is_locked(&self) -> bool {
         self.common.assembly.lock == Choice::Yes
@@ -455,6 +452,20 @@ impl Scene {
             if let Some(mesh) = mesh {
                 self.items[index].mesh = mesh.into();
             }
+        }
+        match edit {
+            ItemCommonEdit::StaticMesh(true) => {
+                self.pack_static();
+            }
+            // Editable again: its full form is the one it keeps.
+            ItemCommonEdit::StaticMesh(false) => {
+                for id in ids {
+                    if let Some(item) = self.item_mut(*id).filter(|i| i.mesh.has_packed()) {
+                        item.mesh.shared_mut();
+                    }
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
