@@ -911,6 +911,20 @@ pub struct NormalCommand {
     pub options: NormalOptions,
 }
 
+/// Transfer Normals' source mesh placed by `to_local` (the active mesh's
+/// space), its own normal map turned with it.
+fn placed_source(source: &Mesh, to_local: glam::DMat4) -> Mesh {
+    let mut placed = crate::duplicate::transformed_copy(source, to_local, false);
+    // The source's own normal map turns with it.
+    let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
+    for rows in placed.attributes.corner_normals.values_mut() {
+        for n in rows.iter_mut().flatten().flatten() {
+            *n = (turn * *n).normalize_or_zero();
+        }
+    }
+    placed
+}
+
 impl crate::Editor {
     /// Runs a Vertex Normal Tools request as one undo step.
     pub(crate) fn vertex_normals(&mut self, cmd: NormalCommand) -> Result<()> {
@@ -1037,14 +1051,7 @@ impl crate::Editor {
                     glam::DMat4::IDENTITY
                 };
                 let source = scene.item(source_id).ok_or("Missing item")?;
-                let mut placed = crate::duplicate::transformed_copy(&source.mesh, to_local, false);
-                // The source's own normal map turns with it.
-                let turn = glam::DMat3::from_mat4(to_local).inverse().transpose();
-                for rows in placed.attributes.corner_normals.values_mut() {
-                    for n in rows.iter_mut().flatten().flatten() {
-                        *n = (turn * *n).normalize_or_zero();
-                    }
-                }
+                let placed = placed_source(&source.mesh, to_local);
                 let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, &options);
                 let points: Vec<u32> = {
                     let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
