@@ -473,6 +473,7 @@ fn perf_big_scene() {
     println!("PERF {name}/second_frame_ms {second:.0}");
     println!("PERF {name}/rss_after_first_frame_mb {:.0}", rss_mb());
     println!("{}", memory_line(&name, "first_frame", &card));
+    println!("PERF {name}/memory_readout {}", a.memory_readout().line());
     let items = &a.editor.scene.items;
     println!(
         "PERF {name}/after_first_frame footprint_mb={:.0} static_items={} packed={}",

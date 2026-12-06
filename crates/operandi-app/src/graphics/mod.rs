@@ -44,6 +44,7 @@ pub(crate) mod matcap_render;
 pub(crate) mod material_gpu;
 #[cfg(test)]
 pub(crate) mod material_gpu_tests;
+pub(crate) mod memory_readout;
 pub(crate) mod outline;
 pub(crate) mod process_memory;
 pub(crate) mod session_draw;
