@@ -463,7 +463,13 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
     let meshes = match ext.as_str() {
         // HS-15: straight into packed static items (obj_read/flat.rs).
         "obj" if options.obj_static_mesh => {
-            let mut source = obj_read::read_static_watched(&bytes, &stem, &mut notes, steps)?;
+            let mut source = obj_read::read_static_watched(
+                &bytes,
+                &stem,
+                options.obj_import_normals,
+                &mut notes,
+                steps,
+            )?;
             drop(bytes);
             place_static(&mut source, &options);
             steps.at(BUILDING_MESHES, "Building the meshes")?;
@@ -478,6 +484,7 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
                     obj_read::ObjItems::Meshes {
                         groups: options.obj_groups_as_meshes,
                     },
+                    options.obj_import_normals,
                     &mut notes,
                     steps,
                 )?,
@@ -644,6 +651,11 @@ pub struct IoOptions {
     /// Import as Static Mesh (HS-15): static items instead of editable
     /// meshes; the groups option is then ignored.
     pub obj_static_mesh: bool,
+    /// Import Normals (Jason 2026-12-06, an Operandi-only option): the
+    /// file's `vn` normals come in as the "Surface Normal" map (OI-14..20).
+    /// Off, they're skipped and the polygons shade as from a file without
+    /// `vn` (a lever for testing: normals cost memory on huge files).
+    pub obj_import_normals: bool,
     pub obj_export_units: FileUnit,
     /// Write `g` instead of `o` per mesh.
     pub obj_save_groups: bool,
@@ -703,6 +715,7 @@ impl Default for IoOptions {
             obj_import_units: FileUnit::Meters,
             obj_groups_as_meshes: false,
             obj_static_mesh: false,
+            obj_import_normals: true,
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,
             obj_save_mtl: true,

@@ -85,10 +85,13 @@ pub(in crate::interchange) struct StaticSource {
 }
 
 /// Reads an OBJ file's text for Import as Static Mesh, in pieces of about
-/// `piece_bytes` on every core (the passes of `read_in_pieces`).
+/// `piece_bytes` on every core (the passes of `read_in_pieces`). With
+/// `normals` (Import Normals) off the `vn` lines are still read and
+/// checked, but no corner keeps one.
 pub(in crate::interchange) fn read_static(
     bytes: &[u8],
     stem: &str,
+    normals: bool,
     notes: &mut Vec<String>,
     piece_bytes: usize,
     steps: Steps,
@@ -110,7 +113,7 @@ pub(in crate::interchange) fn read_static(
     let read: Vec<std::result::Result<Polygons, LineError>> = pieces
         .par_iter()
         .zip(&starts)
-        .map(|(piece, start)| read_piece(piece, start, &lists))
+        .map(|(piece, start)| read_piece(piece, start, &lists, normals))
         .collect();
     let first_error = read
         .iter()
@@ -145,8 +148,10 @@ fn read_piece(
     piece: &str,
     start: &PieceStart,
     lists: &FileLists,
+    keep_normals: bool,
 ) -> std::result::Result<Polygons, LineError> {
-    let (has_uv, has_normals) = (!lists.texcoords.is_empty(), !lists.normals.is_empty());
+    let has_uv = !lists.texcoords.is_empty();
+    let has_normals = keep_normals && !lists.normals.is_empty();
     let mut out = Polygons {
         names: vec![start.material.clone()],
         ..Polygons::default()

@@ -20,6 +20,7 @@ fn old_route(text: &str, options: &IoOptions, piece: usize) -> Imported {
         text.as_bytes(),
         "stem",
         ObjItems::Static,
+        options.obj_import_normals,
         &mut notes,
         piece,
         Steps::none(),
@@ -40,8 +41,14 @@ fn old_route(text: &str, options: &IoOptions, piece: usize) -> Imported {
 
 fn new_route(text: &str, options: &IoOptions, piece: usize) -> Imported {
     let mut notes = Vec::new();
-    let mut source =
-        obj_read::read_static(text.as_bytes(), "stem", &mut notes, piece, Steps::none())?;
+    let mut source = obj_read::read_static(
+        text.as_bytes(),
+        "stem",
+        options.obj_import_normals,
+        &mut notes,
+        piece,
+        Steps::none(),
+    )?;
     place_static(&mut source, options);
     let scene = static_scene_from(source, &mut notes, Steps::none())?;
     Ok((scene, notes))
@@ -52,6 +59,7 @@ fn direct_items(text: &str) -> (usize, usize) {
     let mut source = obj_read::read_static(
         text.as_bytes(),
         "stem",
+        true,
         &mut Vec::new(),
         1 << 20,
         Steps::none(),
@@ -288,6 +296,12 @@ fn static_obj_built_directly_is_the_scene_built_before() {
         assert!(items > 0, "{what}");
         same_as_before(&text, &options(FileUnit::Meters, 1), what);
         same_as_before(&text, &options(FileUnit::Centimeters, 2), what);
+        // Import Normals off: no corner keeps its `vn`.
+        let plain = IoOptions {
+            obj_import_normals: false,
+            ..options(FileUnit::Meters, 1)
+        };
+        same_as_before(&text, &plain, what);
     }
 }
 
