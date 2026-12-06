@@ -523,7 +523,7 @@ fn hiding_a_whole_mesh_and_showing_it_builds_nothing() {
     untouched(&a, "shown again");
     assert!(!a.resident_cache.parked(id));
     // A part of the mesh hidden is still built without it.
-    a.editor.scene.selection.faces = vec![3, 4];
+    a.editor.scene.selection.faces = vec![3, 4].into();
     hide(&mut a, operandi_core::ElementOp::Selected);
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     let now = a.resident_cache.cached(id).unwrap().0;
