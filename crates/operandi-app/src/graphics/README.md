@@ -60,12 +60,13 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   first edit builds it again as plain triangles. A fill past
   `INDEXED_PIECE` corners is indexed in pieces (`index_pieces`), each
   piece's numbers counted from its own first corner.
-- **A mesh nobody edits keeps its wire one record per stroke.** From
-  `LIGHT_WIRE_POLYGONS` (not being edited) or `PER_STROKE_ALWAYS_POLYGONS`
-  polygons (gpu_scene.rs `per_stroke`; less on a small card, where an
-  edited mesh keeps six corners only under a quarter of the budget,
-  `heavy_wire_limit`), `ItemGeometry::strokes` holds one
-  `EdgeVertex` per stroke instead of six in `edges`. On the card it is a
+- **A mesh nobody edits, and a big one being edited, keeps its wire one
+  record per stroke.** From `LIGHT_WIRE_POLYGONS` (not being edited) or
+  `OWN_SPACE_POLYGONS` polygons (being edited; gpu_scene.rs `per_stroke`),
+  `ItemGeometry::strokes` holds one `EdgeVertex` per stroke instead of six
+  in `edges`. A big mesh being edited also keeps each polygon's block of
+  records (`edge_ranges`), which an edit rewrites in place, on the card as
+  40-byte instanced records. For a mesh nobody edits, on the card it is a
   table of its distinct stroke ends (after a small table of its styles,
   colour and width) plus a 12-byte record per stroke naming two of them,
   its style, whether the fade keeps it, and coarse side normals for
@@ -76,6 +77,19 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
   six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+- **A giant mesh is built behind the frames** (`build_behind.rs`,
+  gpu_scene.rs `Resident::built_behind`). From `BEHIND_POLYGONS` a mesh
+  that has to be built is built on a thread of its own, one at a time,
+  while the frames go on: `item_patched` gives `None` (the view draws a
+  waiting box) or the geometry the item had, and a later frame takes the
+  build. A build is kept even if the item changed meanwhile: the change
+  is patched into it when it is an edit, else it shows until the next
+  build is there. Frames that must show everything (tests, picture
+  captures: `Fill::waits` is false) still build in the frame.
+  A giant mesh in the light form is also made ready to edit this way
+  (`Resident::made_ready`): when the selection goes to a component mode
+  and it is the active mesh, the form edits patch is built behind the
+  frames, once, so the first click or drag is a patch.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

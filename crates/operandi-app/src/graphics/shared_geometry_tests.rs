@@ -290,9 +290,11 @@ fn selecting_polygons_on_one_instance_colours_only_that_one() {
     let picked = Some((false, [3u32].into(), Default::default()));
     let (own, second, patch, _) = resident.item_placed(&instance, aside(), picked, None, &s, false);
     assert!(patch.is_none() && second != first && !Arc::ptr_eq(&own, &shared));
-    assert!(own.fill != shared.fill && !own.highlight.is_empty());
+    // (A big mesh: its highlight is one record per stroke, as its wire.)
+    assert!(own.fill != shared.fill && !own.highlight_strokes.is_empty());
     let (other, same, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
-    assert!(Arc::ptr_eq(&other, &shared) && same == first && other.highlight.is_empty());
+    assert!(Arc::ptr_eq(&other, &shared) && same == first);
+    assert!(other.highlight.is_empty() && other.highlight_strokes.is_empty());
     assert_eq!((resident.builds(), resident.sharing()), (1, (1, 1)));
 }
 
@@ -358,10 +360,11 @@ fn lists_given_back_are_drawn_by_a_new_instance_only_from_the_card() {
     };
     // The card holds them: the instance draws them, nothing is built.
     let (mut resident, generation) = given_back();
-    let (g, same, patch, _) =
-        resident.item_patched(&instance, aside(), None, None, None, &s, false, &|held| {
+    let (g, same, patch, _) = resident
+        .item_patched(&instance, aside(), None, None, None, &s, false, &|held| {
             held == generation
-        });
+        })
+        .unwrap();
     assert!(g.released && same == generation && patch.is_none());
     assert_eq!((resident.builds(), resident.sharing()), (1, (1, 0)));
     // It doesn't: built, as an item whose own lists the card lost is.
@@ -845,7 +848,11 @@ fn a_faded_big_mesh_sends_every_stroke_that_can_show_once() {
     }
     source.mesh = mesh.into();
     let s = SmoothingSettings::default();
+    // (Six corners a stroke, the form these runs are counted in; the
+    // app's big meshes keep one record a stroke, clustered the same way.)
+    crate::gpu_scene::set_per_stroke_from(Some(usize::MAX));
     let (g, ..) = Resident::default().item(&source, DMat4::IDENTITY, None, None, &s);
+    crate::gpu_scene::set_per_stroke_from(None);
     let cull = g.wire.as_ref().expect("a big mesh's wire is clustered");
     let strokes = g.edges.len() / STROKE_CORNERS;
     assert_eq!(g.edges.len() % STROKE_CORNERS, 0);
@@ -1192,8 +1199,8 @@ fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
 /// A mesh nobody is editing keeps its wire one record per stroke
 /// (gpu_scene.rs `LIGHT_WIRE_POLYGONS`), a sixth of the bytes of six
 /// corners (forced here with `set_per_stroke_from`): the same strokes, in
-/// order. Editing it brings the six corners an edit patches back, and a
-/// mesh too small to matter keeps six corners in the shared buffers.
+/// order. Editing a big one keeps the records, and a mesh too small to
+/// matter keeps six corners in the shared buffers.
 #[test]
 fn meshes_nobody_edits_keep_one_record_per_stroke() {
     let (_, source, _) = source_and_instance();
@@ -1237,14 +1244,313 @@ fn meshes_nobody_edits_keep_one_record_per_stroke() {
     assert!(roomy.strokes.is_empty() && roomy.wire.is_none());
     assert_eq!(short.strokes.len() * corners, roomy.edges.len());
     assert!(short.wire.as_ref().is_some_and(|w| !w.clusters.is_empty()));
-    // Edited: six corners again.
+    // Edited: still one record per stroke, now with each polygon's block
+    // of them, which the next edit rewrites (the test below).
     let edited = build(&source, true, true);
-    assert!(edited.strokes.is_empty() && !edited.edges.is_empty());
+    assert!(edited.edges.is_empty() && !edited.strokes.is_empty());
+    assert_eq!(edited.edge_ranges.len(), source.mesh.faces.len());
+    assert_eq!(
+        edited.edge_ranges.last().map(|r| r.end),
+        Some(edited.strokes.len())
+    );
     // Too small to matter.
     let mut small = source.clone();
     small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
     let small = build(&small, true, false);
     assert!(small.strokes.is_empty() && !small.edges.is_empty());
+}
+
+/// An edit of a big mesh rewrites the moved polygons' stroke records in
+/// place (gpu_scene.rs `ItemGeometry::edge_ranges`): nothing is built
+/// again, the wire is the one a fresh build of the moved mesh makes, and
+/// so is the highlight when a selected polygon moved. Six corners a stroke
+/// were 4.8 of the 5.7 GB a 20-million-triangle mesh sent the card at its
+/// first edit (2026-12-06).
+#[test]
+fn an_edit_of_a_big_mesh_rewrites_its_stroke_records() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let picked = || Some((false, [0u32, 7].into(), Default::default()));
+    for selection in [None, picked()] {
+        let mut resident = Resident::default();
+        begin(&mut resident, &[&source], source.id, &[source.id]);
+        let (built, first, ..) =
+            resident.item_placed(&source, DMat4::IDENTITY, selection.clone(), None, &s, false);
+        assert!(built.edges.is_empty() && !built.strokes.is_empty());
+        let moved = showing(&source, &nudged(&source.mesh));
+        begin(&mut resident, &[&moved], moved.id, &[moved.id]);
+        let (patched, _, patch, _) =
+            resident.item_placed(&moved, DMat4::IDENTITY, selection.clone(), None, &s, true);
+        let patch = patch.expect("an edit patches a big mesh's records");
+        assert_eq!(patch.from, first);
+        assert!(
+            !patch.edges.is_empty() && patch.edges.iter().all(|r| r.end <= patched.strokes.len())
+        );
+        assert_eq!((resident.builds(), resident.patches()), (1, 1));
+        // A fresh build of the moved mesh, by a cache of its own.
+        let mut other = Resident::default();
+        begin(&mut other, &[&moved], moved.id, &[moved.id]);
+        let (fresh, ..) =
+            other.item_placed(&moved, DMat4::IDENTITY, selection.clone(), None, &s, false);
+        assert!(patched.strokes == fresh.strokes && patched.fill == fresh.fill);
+        assert!(patched.edge_ranges == fresh.edge_ranges);
+        // (Polygon 0 is selected and has the moved point.)
+        assert_eq!(patch.highlight, selection.is_some());
+        assert!(patched.highlight_strokes == fresh.highlight_strokes);
+        assert_eq!(patched.highlight_strokes.is_empty(), selection.is_none());
+    }
+}
+
+/// The same on the card: a big mesh being edited has a corner of it
+/// lifted. The card's stroke records and fill are rewritten in place
+/// (nothing is built again, and far less is sent than the mesh), and the
+/// picture is the one a view that only ever saw the lifted mesh makes.
+#[test]
+fn an_edit_of_a_big_mesh_makes_the_picture_of_a_fresh_build() {
+    // The big mesh active in a component mode, its first `lifted` points
+    // raised.
+    let lift = |a: &mut Operandi, source: u64, lifted: usize| {
+        let item = a.editor.scene.item_mut(source).unwrap();
+        let mut mesh = (*item.mesh).clone();
+        for v in mesh.vertices.iter_mut().take(lifted) {
+            v.y += 0.3;
+        }
+        item.mesh = mesh.into();
+    };
+    let start = |lifted: usize| {
+        let (mut a, ctx, source, _) = app(0)?;
+        a.editor.scene.select_item(Some(source));
+        a.run(Command::Mode(Mode::Polygon));
+        lift(&mut a, source, lifted);
+        let first = picture(&mut a, &ctx);
+        Some((a, ctx, source, first))
+    };
+    const LIFTED: usize = 600;
+    let (Some((mut a, ctx, source, flat)), Some((.., fresh))) = (start(0), start(LIFTED)) else {
+        println!("no graphics device");
+        return;
+    };
+    let before = a.rebuild_totals();
+    lift(&mut a, source, LIFTED);
+    let edited = picture(&mut a, &ctx);
+    let after = a.rebuild_totals();
+    assert_eq!(
+        after.gpu_meshes, before.gpu_meshes,
+        "the edit built the mesh again"
+    );
+    assert!(after.patched_polygons > before.patched_polygons);
+    let sent = after.uploaded - before.uploaded;
+    assert!(
+        sent > 0 && sent < before.uploaded / 4,
+        "{sent} of {}",
+        before.uploaded
+    );
+    assert!(differing(&flat, &edited) > 500, "the lift doesn't show");
+    assert!(
+        differing(&edited, &fresh) < 50,
+        "{} pixels differ from a fresh build's",
+        differing(&edited, &fresh)
+    );
+}
+
+/// Frames of `resident` showing `item`, being edited, until one has
+/// geometry to draw and no build is running behind them.
+fn frames_until_built(resident: &mut Resident, item: &Item) -> crate::gpu_scene::Drawn {
+    let s = SmoothingSettings::default();
+    for _ in 0..20_000 {
+        begin(resident, &[item], item.id, &[item.id]);
+        let drawn =
+            resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+                false
+            });
+        if let Some(drawn) = drawn.filter(|_| !resident.building_behind()) {
+            return drawn;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the build behind the frames never arrived");
+}
+
+/// A giant mesh is built behind the frames (build_behind.rs; any big
+/// mesh here): the frame that first meets it has nothing to draw and
+/// goes on, a later one takes the build, which is the one a frame would
+/// have made. A change that can't be patched shows the mesh as it was
+/// until its new build is there.
+#[test]
+fn a_giant_mesh_is_built_behind_the_frames() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let in_frame = |item: &Item| {
+        let mut resident = Resident::default();
+        begin(&mut resident, &[item], item.id, &[item.id]);
+        resident
+            .item_placed(item, DMat4::IDENTITY, None, None, &s, false)
+            .0
+    };
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let first = resident.item_patched(
+        &source,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(first.is_none() && resident.building_behind());
+    let (built, generation, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 1);
+    let fresh = in_frame(&source);
+    assert!(built.fill == fresh.fill && built.strokes == fresh.strokes);
+    // A polygon fewer: no patch can follow that. The frame shows what it
+    // had, then the new build.
+    let mut fewer = (*source.mesh).clone();
+    fewer.faces.pop();
+    let fewer = showing(&source, &fewer.into());
+    begin(&mut resident, &[&fewer], fewer.id, &[fewer.id]);
+    let (old, same, patch, _) = resident
+        .item_patched(
+            &fewer,
+            DMat4::IDENTITY,
+            None,
+            None,
+            None,
+            &s,
+            false,
+            &|_| false,
+        )
+        .expect("what it had, meanwhile");
+    assert!(Arc::ptr_eq(&old, &built) && same == generation && patch.is_none());
+    assert!(resident.building_behind());
+    let (rebuilt, ..) = frames_until_built(&mut resident, &fewer);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!(resident.builds(), 2);
+    assert!(rebuilt.fill == in_frame(&fewer).fill);
+}
+
+/// An edit made while a giant mesh is still being built behind the
+/// frames isn't lost and doesn't start over: the build is taken as it
+/// was started, and the edit patched into it.
+#[test]
+fn an_edit_during_a_build_behind_the_frames_is_patched_into_it() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let first = resident.item_patched(
+        &source,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(first.is_none());
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, ..) = frames_until_built(&mut resident, &moved);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!((resident.builds(), resident.patches()), (1, 1));
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+}
+
+/// A giant mesh built in the light form (nobody was editing) is made
+/// ready when the selection goes to a component mode: the form edits
+/// patch is built behind the frames, once, the frames showing the light
+/// form meanwhile, so the first edit is a patch and not a build.
+#[test]
+fn a_giant_mesh_is_made_ready_to_edit_behind_the_frames() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, item: &Item, editing: bool| {
+        resident.begin_items(
+            [(item.id, item.mesh.shared().addr(), item.id)].into_iter(),
+            [item.id].into_iter(),
+            editing,
+        );
+        resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    // Item mode: the light form, and it stays.
+    let mut light = None;
+    for _ in 0..20_000 {
+        light = frame(&mut resident, &source, false);
+        if light.is_some() && !resident.building_behind() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (light, light_generation, ..) = light.expect("the light form");
+    assert!(!light.patchable(), "built to be edited with nobody editing");
+    assert!(frame(&mut resident, &source, false).is_some() && !resident.building_behind());
+    // A component mode: the frame still shows the light form, and the
+    // editable one is on its way.
+    let (shown, same, ..) = frame(&mut resident, &source, true).expect("the light form");
+    assert!(Arc::ptr_eq(&shown, &light) && same == light_generation);
+    assert!(resident.building_behind());
+    let (ready, generation, ..) = frames_until_built(&mut resident, &source);
+    assert!(ready.patchable() && generation != light_generation);
+    assert_eq!((resident.builds(), resident.made_ready_count()), (2, 1));
+    // The first edit patches it.
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, _, patch, _) = frame(&mut resident, &moved, true).expect("the edit");
+    assert!(patch.is_some() && !resident.building_behind());
+    assert_eq!((resident.builds(), resident.patches()), (2, 1));
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+    crate::gpu_scene::set_behind_from(None);
+}
+
+/// In a view: the first frames show the giant mesh as a box and stay
+/// short; once the build is there, the picture is the one a view that
+/// builds everything in its first frame makes.
+#[test]
+fn a_view_shows_a_giant_mesh_once_it_is_built_behind_the_frames() {
+    let Some((mut whole, whole_ctx, ..)) = app(0) else {
+        println!("no graphics device");
+        return;
+    };
+    let in_frame = picture(&mut whole, &whole_ctx);
+    let (mut a, ctx, ..) = app(0).unwrap();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    // (As the app's views: they may leave items to later frames.)
+    a.gpu_memory.fill.time = Some(std::time::Duration::from_secs(1));
+    let boxed = picture(&mut a, &ctx);
+    assert_eq!(a.rebuild_totals().gpu_meshes, 0, "the first frame built it");
+    assert!(
+        differing(&boxed, &in_frame) > 2_000,
+        "the mesh was drawn at once"
+    );
+    let mut built = boxed;
+    for _ in 0..20_000 {
+        built = picture(&mut a, &ctx);
+        if a.rebuild_totals().gpu_meshes == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    crate::gpu_scene::set_behind_from(None);
+    assert!(
+        differing(&built, &in_frame) < 50,
+        "{} pixels differ from a view that built it in a frame",
+        differing(&built, &in_frame)
+    );
 }
 
 /// A mesh whose fill needs more corners than one buffer holds keeps it in

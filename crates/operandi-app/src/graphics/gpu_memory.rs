@@ -100,6 +100,8 @@ pub struct Fill {
     started: Option<Instant>,
     /// Items this view left as boxes.
     pub waiting: usize,
+    /// Those of them being built behind the frames (`behind`).
+    waiting_behind: usize,
     /// Polygons of the items this view showed (`count`), and of those it
     /// left as boxes: how far the view has filled in.
     shown_polygons: usize,
@@ -120,6 +122,7 @@ impl Default for Fill {
             began: None,
             started: None,
             waiting: 0,
+            waiting_behind: 0,
             shown_polygons: 0,
             waiting_polygons: 0,
             taken: 0,
@@ -142,6 +145,7 @@ impl Fill {
         self.whole = whole;
         self.started = None;
         self.waiting = 0;
+        self.waiting_behind = 0;
         self.shown_polygons = 0;
         self.waiting_polygons = 0;
         self.taken_before = std::mem::take(&mut self.taken);
@@ -208,6 +212,24 @@ impl Fill {
         if waiting {
             self.waiting_polygons += polygons;
         }
+    }
+    /// Whether a view may leave items to later frames at all: not one
+    /// that builds everything at once (`time`, `begin`).
+    pub fn waits(&self) -> bool {
+        self.time.is_some() && !self.whole
+    }
+    /// An item of `polygons` is being built behind the frames
+    /// (gpu_scene.rs `built_behind`) and shows as a box meanwhile: it
+    /// waits like one `admit` turned away. (`count` counted it as shown.)
+    pub fn behind(&mut self, polygons: usize) {
+        self.waiting += 1;
+        self.waiting_behind += 1;
+        self.waiting_polygons += polygons;
+    }
+    /// Whether some item waits for a later frame to build it (`admit`
+    /// turned it away), not just for a build behind the frames to end.
+    pub fn waits_its_turn(&self) -> bool {
+        self.waiting > self.waiting_behind
     }
     /// How much of what the view shows is built, by polygons (0..=1),
     /// while items wait to be built; `None` once it is all built.
