@@ -24,6 +24,40 @@ fn shift_click_on_text_adds_a_plane_item() {
     );
 }
 
+/// While Shift is held the Text button turns into a Plane: its Shift
+/// variant wears the studio's plane icon, not the Text icon.
+#[test]
+fn the_text_buttons_shift_face_is_a_plane() {
+    use crate::form::command_form::{Control, FormRef, Variant};
+    let a = Operandi::empty();
+    fn find(controls: &[Control]) -> Option<&Control> {
+        controls.iter().find_map(|c| {
+            if c.command.as_deref() == Some("Text") {
+                Some(c)
+            } else {
+                match &c.form {
+                    Some(FormRef::Inline(f)) => find(&f.controls),
+                    _ => None,
+                }
+            }
+        })
+    }
+    let form = a.forms.get(toolbox_form::CREATE_FORM).unwrap();
+    let text = find(&form.controls).expect("the Create tab's Text button");
+    match &text.variants.shift {
+        Some(Variant::Shown { line, icon, .. }) => {
+            assert_eq!(line, "Plane Item");
+            assert_eq!(icons::Icon::from_slug(icon), Some(icons::Icon::PrimPlane));
+            assert_eq!(
+                crate::rendered_icons::slug(icons::Icon::PrimPlane),
+                Some("prim-plane"),
+                "drawn from the studio render"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn teapot_tool_and_items_run_from_their_command_lines() {
     let mut a = Operandi::empty();
