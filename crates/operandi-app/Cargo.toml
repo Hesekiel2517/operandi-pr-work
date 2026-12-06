@@ -61,6 +61,10 @@ windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphic
 # is very slow with the tens of millions of small blocks a huge mesh makes.
 # MIT (docs/DEPENDENCIES.md).
 mimalloc = { version = "0.1", default-features = false }
+# Reading the graphics card's memory through DXGI when drawing with
+# DirectX 12 (gpu_memory.rs `dx12_sample`). Already in the build through
+# wgpu, at this version.
+windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.5.3"

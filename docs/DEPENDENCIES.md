@@ -22,6 +22,11 @@ windows-sys 0.52 directly on Windows (same version and features winit already
 uses) and turns on objc2-app-kit's `NSScreen` feature on macOS, to list the
 screens. No new crate.
 
+The graphics-memory watch on DirectX 12 (2026-12-06, `gpu_memory.rs`
+`dx12_sample`) names windows 0.58.0 (MIT OR Apache-2.0) directly on
+Windows with its `Win32_Graphics_Dxgi` feature, the version wgpu-hal
+already uses, to name DXGI's memory segment groups. No new crate.
+
 The environment picture in the 3D view (HDRI, 2026-11-12) names half 2.7.1
 (MIT OR Apache-2.0) directly for its Rgba16Float texture; it was already in
 the tree through exr. No new crate.
