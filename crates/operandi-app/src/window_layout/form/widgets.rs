@@ -323,7 +323,7 @@ fn number(
     }
     // The mini-slider arrows (UIC-90).
     let drag = ui
-        .interact(arrows, id.with("scrub"), Sense::drag())
+        .interact(arrows, id.with("scrub"), Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeHorizontal);
     let colour = if drag.dragged() {
         theme::text()
@@ -365,6 +365,20 @@ fn number(
     }
     if drag.drag_stopped() {
         fields.scrub = None;
+    }
+    // UIC-53: a click on the right arrow steps up, on the left arrow down
+    // (whole numbers by one, other values by ten drag steps; ten times that
+    // with Shift). A factor shown as a percentage steps in percent.
+    let click_kind = match unit.scrub() {
+        crate::scrub::Kind::Scalar if unit.scrub_scale() != 1. => crate::scrub::Kind::Percent,
+        kind => kind,
+    };
+    if let Some(step) = crate::scrub::click_step(&drag, click_kind, ui.input(|i| i.modifiers)) {
+        let v = (*value + step * unit.scrub_scale()).clamp(min, max);
+        if v != *value {
+            *value = v;
+            changed = true;
+        }
     }
     // Min/max labels (an approved change to UIC-90); the row made room.
     if let Some(limits) = super::range_labels::shown(min, max) {

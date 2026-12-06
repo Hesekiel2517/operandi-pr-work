@@ -1,0 +1,455 @@
+//! What core sends to the physics: the setup of one simulation.
+//!
+//! Plain data only, no Operandi types, so the crate knows nothing of the
+//! scene (handoff spec, "Interface"). Units are SI (metres, kilograms,
+//! seconds, radians); core converts. Physics has no scale: core bakes an
+//! item's scale into its collider sizes and restores it on the way out.
+//!
+//! Every name here is provisional until the Dynamics behaviour spec lands.
+//! Room for later domains (points, meshes, volumes): they arrive as new
+//! optional fields on [`SimSetup`] and new shape variants, which is why the
+//! enums are `#[non_exhaustive]` and optional fields are left out of the
+//! serialised form (and so of [`SimSetup::setup_hash`]) while unset.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{PhysicsError, Result};
+
+/// A point or direction in metres, metres per second or radians per second.
+pub type Vec3 = [f32; 3];
+/// A rotation as a unit quaternion, `[x, y, z, w]`.
+pub type Quat = [f32; 4];
+
+/// The rotation that turns nothing.
+pub const IDENTITY_QUAT: Quat = [0.0, 0.0, 0.0, 1.0];
+
+/// How far a quaternion's length may be from 1 before the setup is refused.
+/// Core normalises; this only catches garbage (zero or unnormalised data).
+const QUAT_LENGTH_TOLERANCE: f32 = 1.0e-3;
+
+/// A body's identity: core derives it from the item and keeps it stable
+/// across edits, saves and reloads. Bodies are always processed in
+/// ascending `BodyId` order, which is part of what makes a run
+/// deterministic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct BodyId(pub u64);
+
+/// A frame rate as an exact fraction: `num / den` frames per second
+/// (24/1, 30000/1001 ...). Whole frames only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameRate {
+    pub num: u32,
+    pub den: u32,
+}
+
+impl FrameRate {
+    /// Seconds per frame.
+    pub fn frame_seconds(self) -> f64 {
+        f64::from(self.den) / f64::from(self.num)
+    }
+    /// Frames per second as a float (for file headers and display).
+    pub fn fps(self) -> f64 {
+        f64::from(self.num) / f64::from(self.den)
+    }
+}
+
+/// A position and rotation in world space (or, on a collider, relative to
+/// its body).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pose {
+    pub position: Vec3,
+    pub rotation: Quat,
+}
+
+impl Pose {
+    pub const IDENTITY: Pose = Pose {
+        position: [0.0; 3],
+        rotation: IDENTITY_QUAT,
+    };
+    pub fn at(position: Vec3) -> Pose {
+        Pose {
+            position,
+            rotation: IDENTITY_QUAT,
+        }
+    }
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Pose::IDENTITY
+    }
+}
+
+/// Linear velocity in m/s and angular velocity in rad/s (world axes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Velocity {
+    pub linear: Vec3,
+    pub angular: Vec3,
+}
+
+/// Settings of one simulation (one Dynamics Solver item).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SolverSettings {
+    /// First frame. Its state is the bodies' start poses; nothing steps to it.
+    pub frame_start: i32,
+    /// Last frame simulated (inclusive).
+    pub frame_end: i32,
+    pub frame_rate: FrameRate,
+    /// Fixed solver steps per frame.
+    pub substeps: u32,
+    /// Constraint solver iterations per substep.
+    pub iterations: u32,
+    /// m/s².
+    pub gravity: Vec3,
+    /// Seed for anything random a solver does. Rapier itself uses none yet;
+    /// it is part of the setup so later solvers stay reproducible.
+    pub seed: u64,
+    /// A full solver checkpoint every this many frames (resume points).
+    pub checkpoint_interval: u32,
+}
+
+/// How a body moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum BodyKind {
+    /// Moved by the solver.
+    Dynamic,
+    /// Moved by animation (a [`KinematicTrack`]) or held at its start pose;
+    /// pushes dynamic bodies but is not pushed back.
+    Kinematic,
+    /// Never moves.
+    Static,
+}
+
+/// A dynamic body's mass, given either way round.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MassSpec {
+    /// kg/m³, applied to every collider of the body.
+    Density(f32),
+    /// kg for the whole body, shared over its colliders by volume.
+    Mass(f32),
+}
+
+/// One body (one item made dynamic, kinematic or a collider).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BodyDesc {
+    pub id: BodyId,
+    pub kind: BodyKind,
+    pub mass: MassSpec,
+    pub start_pose: Pose,
+    pub start_velocity: Velocity,
+    /// Whether the solver may put the body to sleep when it comes to rest.
+    pub may_sleep: bool,
+}
+
+/// A collision shape in the collider's own space, centred on its origin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+#[non_exhaustive]
+pub enum ColliderShape {
+    /// A box with these half sizes along x, y and z.
+    Box {
+        half_extents: Vec3,
+    },
+    Sphere {
+        radius: f32,
+    },
+    /// A capsule along the local y axis: a cylinder of `half_height` each way
+    /// from the centre, capped by half spheres of `radius`.
+    Capsule {
+        half_height: f32,
+        radius: f32,
+    },
+    /// The convex hull of these points (stage 1). At least four points not
+    /// all in one plane.
+    ConvexHull {
+        points: Vec<Vec3>,
+    },
+    /// Exactly these triangles (stage 1). Static and kinematic bodies only:
+    /// a moving body needs a volume, so use a hull or a decomposition.
+    TriMesh {
+        points: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+    },
+    /// The mesh split into convex pieces by Parry's VHACD (stage 1), for
+    /// concave moving bodies. Built when the solver starts; slow on big
+    /// meshes.
+    ConvexDecomposition {
+        points: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+    },
+}
+
+impl ColliderShape {
+    /// Volume in m³ of the primitive shapes; mesh shapes get theirs from
+    /// the solver, which builds them.
+    pub fn primitive_volume(&self) -> Option<f32> {
+        use std::f32::consts::PI;
+        match *self {
+            ColliderShape::Box { half_extents: h } => Some(8.0 * h[0] * h[1] * h[2]),
+            ColliderShape::Sphere { radius: r } => Some(4.0 / 3.0 * PI * r * r * r),
+            ColliderShape::Capsule {
+                half_height,
+                radius: r,
+            } => Some(PI * r * r * (2.0 * half_height) + 4.0 / 3.0 * PI * r * r * r),
+            ColliderShape::ConvexHull { .. }
+            | ColliderShape::TriMesh { .. }
+            | ColliderShape::ConvexDecomposition { .. } => None,
+        }
+    }
+
+    /// Whether only a body that never moves by itself may carry it.
+    pub fn needs_unmoved_body(&self) -> bool {
+        matches!(self, ColliderShape::TriMesh { .. })
+    }
+}
+
+/// Which bodies collide: two colliders touch when each one's `member` bits
+/// meet the other's `filter` bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollisionGroup {
+    pub member: u32,
+    pub filter: u32,
+}
+
+impl CollisionGroup {
+    /// Member of every group, collides with every group.
+    pub const ALL: CollisionGroup = CollisionGroup {
+        member: u32::MAX,
+        filter: u32::MAX,
+    };
+}
+
+impl Default for CollisionGroup {
+    fn default() -> Self {
+        CollisionGroup::ALL
+    }
+}
+
+/// One collision shape attached to a body.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColliderDesc {
+    pub body: BodyId,
+    pub shape: ColliderShape,
+    /// Where the shape sits relative to its body's origin.
+    pub offset: Pose,
+    pub friction: f32,
+    /// Bounciness, 0 (none) to 1 (keeps all its speed).
+    pub restitution: f32,
+    /// Contact margin in metres: shapes count as touching this far apart.
+    pub margin: f32,
+    pub group: CollisionGroup,
+}
+
+/// A kinematic body's animated pose, one per frame from `first_frame`,
+/// evaluated by core up front. Physics fills the substeps in between. Before
+/// the first and after the last pose the body holds that pose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KinematicTrack {
+    pub body: BodyId,
+    pub first_frame: i32,
+    pub poses: Vec<Pose>,
+}
+
+impl KinematicTrack {
+    /// The pose at a whole frame, held at either end.
+    pub fn pose_at(&self, frame: i32) -> Option<Pose> {
+        let last = self.poses.len().checked_sub(1)?;
+        let index = i64::from(frame) - i64::from(self.first_frame);
+        let index = index.clamp(0, last as i64) as usize;
+        Some(self.poses[index])
+    }
+}
+
+/// Everything one simulation needs, sent by core in one piece. Physics never
+/// calls back into core during a step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SimSetup {
+    pub settings: SolverSettings,
+    pub bodies: Vec<BodyDesc>,
+    pub colliders: Vec<ColliderDesc>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinematic_tracks: Vec<KinematicTrack>,
+}
+
+impl SimSetup {
+    /// The setup with bodies, colliders and tracks in `BodyId` order (stable,
+    /// so colliders of one body keep their given order). Simulations always
+    /// work on the normalised setup.
+    pub fn normalized(mut self) -> SimSetup {
+        self.bodies.sort_by_key(|b| b.id);
+        self.colliders.sort_by_key(|c| c.body);
+        self.kinematic_tracks.sort_by_key(|t| t.body);
+        self
+    }
+
+    /// A fingerprint of the whole setup. A cache made with another hash is
+    /// stale. Stable across runs and machines: FNV-1a over the canonical JSON
+    /// of the normalised setup.
+    pub fn setup_hash(&self) -> u64 {
+        hash_json(&self.clone().normalized())
+    }
+
+    /// The fingerprint of what shapes the motion from the first frame on:
+    /// everything but the kinematic tracks and the last frame. When only
+    /// those change, frames before the change stay valid; any other change
+    /// makes the whole range stale.
+    pub fn static_hash(&self) -> u64 {
+        let mut setup = self.clone().normalized();
+        setup.kinematic_tracks.clear();
+        setup.settings.frame_end = setup.settings.frame_start;
+        hash_json(&setup)
+    }
+
+    /// Checks everything a solver relies on and says what is wrong.
+    pub fn validate(&self) -> Result<()> {
+        validate_settings(&self.settings)?;
+        let mut ids: Vec<BodyId> = self.bodies.iter().map(|b| b.id).collect();
+        ids.sort();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("body {} appears twice", pair[0].0));
+        }
+        for body in &self.bodies {
+            validate_body(body)?;
+        }
+        let kinds: std::collections::HashMap<BodyId, BodyKind> =
+            self.bodies.iter().map(|b| (b.id, b.kind)).collect();
+        for collider in &self.colliders {
+            if ids.binary_search(&collider.body).is_err() {
+                return invalid(format!("a collider names missing body {}", collider.body.0));
+            }
+            validate_collider(collider)?;
+            if collider.shape.needs_unmoved_body()
+                && kinds.get(&collider.body) == Some(&BodyKind::Dynamic)
+            {
+                return invalid(format!(
+                    "body {} is dynamic but has a triangle mesh collider; use a hull or a decomposition",
+                    collider.body.0
+                ));
+            }
+        }
+        for track in &self.kinematic_tracks {
+            if kinds.get(&track.body) != Some(&BodyKind::Kinematic) {
+                return invalid(format!(
+                    "track for body {} which is not kinematic",
+                    track.body.0
+                ));
+            }
+            if track.poses.iter().any(|p| !pose_ok(p)) {
+                return invalid(format!("track for body {} has a bad pose", track.body.0));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Little FNV-1a, so the hash never changes with a library update.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+pub(crate) fn hash_json<T: Serialize>(value: &T) -> u64 {
+    // Serialising plain structs of numbers and vectors can't fail.
+    let bytes = serde_json::to_vec(value).unwrap_or_default();
+    bytes.iter().fold(FNV_OFFSET, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+    })
+}
+
+fn invalid<T>(message: String) -> Result<T> {
+    Err(PhysicsError::InvalidSetup(message))
+}
+
+fn finite(values: &[f32]) -> bool {
+    values.iter().all(|v| v.is_finite())
+}
+
+fn pose_ok(pose: &Pose) -> bool {
+    let q = pose.rotation;
+    let length = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    finite(&pose.position) && finite(&q) && (length - 1.0).abs() <= QUAT_LENGTH_TOLERANCE
+}
+
+/// A hull needs a volume: four points at least.
+const MIN_HULL_POINTS: usize = 4;
+
+/// Enough finite points, and every triangle corner names one of them.
+fn points_ok(points: &[Vec3], triangles: &[[u32; 3]], min_points: usize) -> bool {
+    points.len() >= min_points
+        && points.iter().all(|p| finite(p))
+        && triangles
+            .iter()
+            .flatten()
+            .all(|&i| (i as usize) < points.len())
+}
+
+fn validate_settings(s: &SolverSettings) -> Result<()> {
+    if s.frame_rate.num == 0 || s.frame_rate.den == 0 {
+        return invalid("the frame rate needs a non-zero numerator and denominator".into());
+    }
+    if s.frame_end < s.frame_start {
+        return invalid("the last frame comes before the first".into());
+    }
+    if s.substeps == 0 || s.iterations == 0 || s.checkpoint_interval == 0 {
+        return invalid("substeps, iterations and checkpoint interval must be at least 1".into());
+    }
+    if !finite(&s.gravity) {
+        return invalid("gravity is not a finite vector".into());
+    }
+    Ok(())
+}
+
+fn validate_body(body: &BodyDesc) -> Result<()> {
+    let id = body.id.0;
+    if !pose_ok(&body.start_pose) {
+        return invalid(format!("body {id} has a bad start pose"));
+    }
+    let v = body.start_velocity;
+    if !finite(&v.linear) || !finite(&v.angular) {
+        return invalid(format!("body {id} has a bad start velocity"));
+    }
+    let amount = match body.mass {
+        MassSpec::Density(d) => d,
+        MassSpec::Mass(m) => m,
+    };
+    if !(amount.is_finite() && amount > 0.0) {
+        return invalid(format!("body {id} needs a positive mass or density"));
+    }
+    Ok(())
+}
+
+fn validate_collider(c: &ColliderDesc) -> Result<()> {
+    let id = c.body.0;
+    let sizes_ok = match &c.shape {
+        ColliderShape::Box { half_extents } => {
+            half_extents.iter().all(|&h| h > 0.0 && h.is_finite())
+        }
+        ColliderShape::Sphere { radius } => *radius > 0.0 && radius.is_finite(),
+        ColliderShape::Capsule {
+            half_height,
+            radius,
+        } => *half_height >= 0.0 && *radius > 0.0 && finite(&[*half_height, *radius]),
+        ColliderShape::ConvexHull { points } => points_ok(points, &[], MIN_HULL_POINTS),
+        ColliderShape::TriMesh { points, triangles }
+        | ColliderShape::ConvexDecomposition { points, triangles } => {
+            !triangles.is_empty() && points_ok(points, triangles, 3)
+        }
+    };
+    if !sizes_ok {
+        return invalid(format!(
+            "a collider of body {id} has a size of zero or less, or bad points"
+        ));
+    }
+    if !pose_ok(&c.offset) {
+        return invalid(format!("a collider of body {id} has a bad offset"));
+    }
+    let numbers = [c.friction, c.restitution, c.margin];
+    if !finite(&numbers) || numbers.iter().any(|&n| n < 0.0) {
+        return invalid(format!(
+            "a collider of body {id} has a negative or bad material value"
+        ));
+    }
+    Ok(())
+}

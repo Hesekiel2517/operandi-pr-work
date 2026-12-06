@@ -1445,6 +1445,43 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     assert!(rebuilt.fill == in_frame(&fewer).fill);
 }
 
+/// A build behind the frames whose mesh stops asking for it (it draws as
+/// a box to save memory, or was built another way meanwhile) doesn't keep
+/// the other giant meshes waiting for good: it is let go, and theirs run.
+#[test]
+fn a_build_nobody_takes_does_not_hold_up_the_other_meshes() {
+    let (_, first, _) = source_and_instance();
+    let mut second = showing(&first, &nudged(&first.mesh));
+    second.id = first.id + 7;
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, drawn: &Item| {
+        resident.begin_items(
+            [&first, &second]
+                .into_iter()
+                .map(|i| (i.id, i.mesh.shared().addr(), i.id)),
+            [first.id].into_iter(),
+            true,
+        );
+        resident.item_patched(drawn, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    assert!(frame(&mut resident, &first).is_none() && resident.building_behind());
+    // From here on only the second mesh is drawn.
+    let started = std::time::Instant::now();
+    let mut built = None;
+    while built.is_none() && started.elapsed() < std::time::Duration::from_secs(30) {
+        built = frame(&mut resident, &second);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    crate::gpu_scene::set_behind_from(None);
+    assert!(built.is_some(), "the second mesh waited for good");
+    assert!(resident.holds(second.id) && !resident.holds(first.id));
+}
+
 /// An edit made while a giant mesh is still being built behind the
 /// frames isn't lost and doesn't start over: the build is taken as it
 /// was started, and the edit patched into it.

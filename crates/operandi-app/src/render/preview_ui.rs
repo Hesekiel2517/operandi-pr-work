@@ -233,19 +233,19 @@ impl PreviewState {
     }
 
     /// The live session's folder (tests).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn kit_folder(&self) -> Option<std::path::PathBuf> {
         self.kit.as_ref().map(KitPreview::folder)
     }
 
     /// The live session's builder has sent its scene (tests).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn kit_scene_sent(&self) -> bool {
         self.kit.as_ref().is_some_and(KitPreview::scene_sent)
     }
 
     /// The picture's top-left pixel, linear RGBA (tests).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn first_pixel(&self) -> Option<[f32; 4]> {
         let p = self.picture.as_ref()?;
         p.rgba.first_chunk::<4>().copied()

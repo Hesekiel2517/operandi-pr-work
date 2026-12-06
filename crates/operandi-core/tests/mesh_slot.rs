@@ -306,6 +306,73 @@ fn open_speed_probe() {
     );
 }
 
+/// Opt-in: packing 8 million triangles with a UV map by way of the full
+/// mesh, against filling the builder directly (E0c).
+/// `cargo test --release -p operandi-core --test mesh_slot -- --ignored --nocapture builder_speed`
+#[test]
+#[ignore = "opt-in speed probe"]
+fn builder_speed_probe() {
+    use glam::DVec2;
+    use operandi_core::packed_mesh::PackedBuilder;
+    let n: u32 = 2000;
+    let points: Vec<DVec3> = (0..=n)
+        .flat_map(|j| (0..=n).map(move |i| DVec3::new(i as f64, j as f64, 0.0)))
+        .collect();
+    let table: Vec<DVec2> = (0..points.len())
+        .map(|p| DVec2::new(p as f64, 0.0))
+        .collect();
+    let triangles = move || {
+        (0..n).flat_map(move |j| {
+            (0..n).flat_map(move |i| {
+                let a = j * (n + 1) + i;
+                [[a, a + 1, a + n + 2], [a, a + n + 2, a + n + 1]]
+            })
+        })
+    };
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+
+    let t = std::time::Instant::now();
+    let mut mesh = Mesh {
+        vertices: points.clone(),
+        ..Mesh::default()
+    };
+    let mut uvs = Vec::new();
+    for tri in triangles() {
+        mesh.faces.push(Face {
+            vertices: tri.to_vec(),
+            uv: None,
+            material: "Default".into(),
+            smooth: true,
+            part: None,
+            material_label: None,
+        });
+        uvs.push(tri.iter().map(|&p| Some(table[p as usize])).collect());
+    }
+    mesh.uv_maps.insert("Texture".into(), uvs);
+    let full = ms(t);
+    let t = std::time::Instant::now();
+    let packed = packed_mesh::PackedMesh::from_mesh(&mesh).unwrap();
+    let pack = ms(t);
+
+    let t = std::time::Instant::now();
+    let count = 2 * (n * n) as usize;
+    let mut builder = PackedBuilder::with_capacity(count, count * 3);
+    builder.set_points(points.clone());
+    for tri in triangles() {
+        builder.push_polygon(&tri, "Default", true, None).unwrap();
+    }
+    builder
+        .uv_map_indexed("Texture", &table, triangles().flatten().map(Some))
+        .unwrap();
+    let direct = builder.finish().unwrap();
+    let build = ms(t);
+    assert!(direct == packed);
+    println!(
+        "{count} triangles: full mesh {full:.0} ms + pack {pack:.0} ms = {:.0} ms; builder {build:.0} ms",
+        full + pack
+    );
+}
+
 /// Opt-in: how long each stage of import's finish step, packing and the
 /// validity check take on 8 million triangles with UVs and normals.
 /// `cargo test --release -p operandi-core --test mesh_slot -- --ignored --nocapture finish_stage`
