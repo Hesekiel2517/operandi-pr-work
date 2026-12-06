@@ -1,5 +1,6 @@
 //! Orbit Momentum (Preferences > Input > Remapping; Leo, 2026-12-06):
-//! let go of an orbit drag while the pointer is still moving and the view
+//! let go of an Alt+Cmd orbit drag (macOS; a plain Alt orbit stops dead)
+//! while the pointer is still moving and the view
 //! keeps turning the same way, slowing down until it stops, as if it had
 //! been thrown. A pointer that stopped before the release leaves the view
 //! where it is. Any click, key or Esc stops a turning view at once.
@@ -14,7 +15,7 @@
 use crate::Operandi;
 use crate::input::NavigationKind;
 use crate::view_nav::Motion;
-use eframe::egui::{Pos2, Vec2};
+use eframe::egui::{Modifiers, Pos2, Vec2};
 use std::collections::VecDeque;
 
 /// The stretch before the release whose movement gives the throw's speed,
@@ -108,12 +109,16 @@ impl Operandi {
         self.orbit_places.note(t, pos);
     }
 
-    /// An orbit drag let go at `pos`, at frame time `now`: a pointer still
-    /// moving throws the view (Orbit Momentum on).
-    pub(crate) fn throw_orbit(&mut self, now: f64, pos: Pos2) {
+    /// An orbit drag pressed with `mods` let go at `pos`, at frame time
+    /// `now`: with Alt and Cmd held, a pointer still moving throws the view
+    /// (Orbit Momentum on). A plain Alt orbit stops where it is let go.
+    pub(crate) fn throw_orbit(&mut self, now: f64, pos: Pos2, mods: Modifiers) {
         let velocity = self.orbit_places.throw_velocity(now);
         self.orbit_places.clear();
-        if !self.input_preferences.options.orbit_momentum || self.camera.looks_through() {
+        if !(mods.alt && mods.mac_cmd)
+            || !self.input_preferences.options.orbit_momentum
+            || self.camera.looks_through()
+        {
             return;
         }
         if let Some(velocity) = velocity {

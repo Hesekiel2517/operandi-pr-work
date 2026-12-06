@@ -137,6 +137,7 @@ You move around with the **Alt** key held down and a mouse drag in the
 | To | Do this |
 |---|---|
 | Orbit (turn around the model) | **Alt** + left drag |
+| Orbit and let the view spin on (Mac) | **Option+Command** + left drag, let go while moving |
 | Pan (slide the view) | **Alt+Shift** + left drag |
 | Zoom | **Alt+Control** + left drag, or turn the scroll wheel |
 | Roll (tilt the view) | **Alt** + middle drag |

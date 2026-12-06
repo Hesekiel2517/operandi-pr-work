@@ -27,14 +27,15 @@ impl Operandi {
             if kind == input::NavigationKind::Orbit && g.start.distance(pos) > 2. {
                 self.orbited(ui.input(|i| i.time));
             }
-            // Orbit Momentum: a pointer still moving throws the view. The
-            // release's own place counts as the drag's last move.
+            // Orbit Momentum: an Alt+Cmd orbit let go while the pointer
+            // still moves throws the view. The release's own place counts
+            // as the drag's last move.
             if kind == input::NavigationKind::Orbit {
                 let now = ui.input(|i| i.time);
                 if pos != g.last {
                     self.note_orbit_place(now, pos);
                 }
-                self.throw_orbit(now, pos);
+                self.throw_orbit(now, pos, g.modifiers);
             }
         }
         if let input::GestureKind::Pose(d) = &g.kind {

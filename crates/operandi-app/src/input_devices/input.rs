@@ -202,6 +202,11 @@ pub struct Navigation {
 pub fn navigation(mods: Modifiers) -> Option<NavigationKind> {
     mods.alt.then_some(if mods.shift {
         NavigationKind::Pan
+    } else if mods.mac_cmd && !mods.ctrl {
+        // Alt+Cmd (macOS): an orbit that can be thrown (Orbit Momentum,
+        // orbit_throw.rs; Leo, 2026-12-06). Departs from NAV-06, where Cmd
+        // zoomed like Ctrl; Alt+Ctrl still zooms.
+        NavigationKind::Orbit
     } else if mods.ctrl || mods.mac_cmd {
         // NAV-06: on macOS both the Control and the Command key.
         NavigationKind::Zoom

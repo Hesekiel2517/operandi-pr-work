@@ -1,6 +1,6 @@
-//! Orbit Momentum (orbit_throw.rs): a thrown orbit keeps turning and
-//! slows to a stop; a held pointer, a click, a key, Esc or the option off
-//! leave the view alone.
+//! Orbit Momentum (orbit_throw.rs): an Alt+Cmd orbit thrown keeps turning
+//! and slows to a stop; a plain Alt orbit, a held pointer, a click, a key,
+//! Esc or the option off leave the view alone.
 use crate::camera::View;
 use crate::orbit_throw::{self, Samples};
 use crate::tests::{box_app, draw, key, pointer};
@@ -80,22 +80,48 @@ fn the_coast_slows_the_same_at_any_frame_rate() {
     assert!(rest.length() < 1e-6);
 }
 
-/// Alt+left drag from the view's centre, `step` points a frame for
+/// Alt+Cmd: the orbit that can be thrown.
+const THROW: Modifiers = Modifiers {
+    alt: true,
+    mac_cmd: true,
+    command: true,
+    ctrl: false,
+    shift: false,
+};
+
+/// Alt+Cmd+left drag from the view's centre, `step` points a frame for
 /// `frames` frames; `hold` empty frames before letting go.
 fn orbit_drag(a: &mut Operandi, ctx: &Context, step: Vec2, frames: usize, hold: usize) -> Pos2 {
+    orbit_drag_with(a, ctx, THROW, step, frames, hold)
+}
+
+fn orbit_drag_with(
+    a: &mut Operandi,
+    ctx: &Context,
+    mods: Modifiers,
+    step: Vec2,
+    frames: usize,
+    hold: usize,
+) -> Pos2 {
     draw(a, ctx, SIZE, vec![]);
     let mut p = a.viewport_rect.center();
     draw(a, ctx, SIZE, vec![Event::PointerMoved(p)]);
-    draw(a, ctx, SIZE, vec![pointer(p, true, Modifiers::ALT)]);
+    draw(a, ctx, SIZE, vec![pointer(p, true, mods)]);
     for _ in 0..frames {
         p += step;
         draw(a, ctx, SIZE, vec![Event::PointerMoved(p)]);
     }
-    assert!(a.navigation.is_some(), "Alt+left drag orbits");
+    assert!(
+        matches!(
+            a.navigation.as_ref().map(|g| &g.kind),
+            Some(input::GestureKind::Navigate(input::NavigationKind::Orbit))
+        ),
+        "{mods:?} + left drag orbits"
+    );
     for _ in 0..hold {
         draw(a, ctx, SIZE, vec![]);
     }
-    draw(a, ctx, SIZE, vec![pointer(p, false, Modifiers::ALT)]);
+    draw(a, ctx, SIZE, vec![pointer(p, false, mods)]);
     assert!(a.navigation.is_none());
     p
 }
@@ -199,4 +225,14 @@ fn pan_and_zoom_drags_are_never_thrown() {
         draw(&mut a, &ctx, SIZE, vec![pointer(p, false, mods)]);
         assert!(a.view_motion.is_none(), "{mods:?}");
     }
+}
+
+#[test]
+fn a_plain_alt_orbit_is_never_thrown() {
+    let (mut a, ctx) = perspective_app();
+    orbit_drag_with(&mut a, &ctx, Modifiers::ALT, vec2(12., 0.), 8, 0);
+    assert!(a.view_motion.is_none(), "only Alt+Cmd throws");
+    let yaw = a.camera.yaw;
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.camera.yaw, yaw);
 }
