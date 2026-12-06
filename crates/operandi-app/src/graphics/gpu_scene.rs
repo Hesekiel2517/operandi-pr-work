@@ -21,7 +21,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use crate::graphics::fill_cone::{self, Cone};
-use crate::graphics::fill_index::{FillIndexer, Indexed};
+use crate::graphics::fill_index::{FillIndexer, Indexed, IndexedRun};
 
 /// A filled-triangle corner in world space: its smooth-shading normal
 /// (the polygon's own for faceted polygons; the shader makes its flat
@@ -943,9 +943,54 @@ pub(crate) fn join_fill_runs(runs: &mut Vec<std::ops::Range<usize>>) {
     }
 }
 
-/// `FillCull` worked out as a fill's corners arrive in order (a parallel
-/// build indexes each run's corners as it joins them, so they are never
-/// all in one list).
+impl FillCull {
+    /// The clusters of `geometry`'s fill as it is kept, plain or indexed,
+    /// worked out on every core: each cluster is `FILL_CLUSTER` corner
+    /// numbers whatever they name, so one never waits for another. The
+    /// same clusters `FillClusters` makes of the corners in order.
+    fn of(geometry: &ItemGeometry) -> Self {
+        use rayon::prelude::*;
+        let (fill, indices, pieces) = (&geometry.fill, &geometry.indices, &geometry.index_pieces);
+        let corners = if indices.is_empty() {
+            fill.len()
+        } else {
+            indices.len()
+        };
+        // Corner number `n`'s position (an indexed fill's numbers count
+        // from their piece's first corner).
+        let position = |n: usize| -> [f32; 3] {
+            if indices.is_empty() {
+                return fill[n].position;
+            }
+            let piece = &pieces[pieces.partition_point(|p| p.indices.end as usize <= n)];
+            fill[(piece.corners.start + indices[n]) as usize].position
+        };
+        let clusters: Vec<FillCluster> = (0..corners.div_ceil(FILL_CLUSTER))
+            .into_par_iter()
+            .map(|k| {
+                let mut one = FillClusters::default();
+                for n in k * FILL_CLUSTER..((k + 1) * FILL_CLUSTER).min(corners) {
+                    one.corner(position(n));
+                }
+                one.close();
+                one.done.clusters[0]
+            })
+            .collect();
+        let measured = FillClusters {
+            done: FillCull {
+                clusters,
+                groups: Vec::new(),
+                corners: corners as u32,
+            },
+            ..Default::default()
+        };
+        measured.finish()
+    }
+}
+
+/// `FillCull` worked out as a fill's corners arrive in order (a build on
+/// one core; a parallel build measures its clusters on every core,
+/// `FillCull::of`).
 #[derive(Default)]
 struct FillClusters {
     done: FillCull,
@@ -961,23 +1006,27 @@ struct FillClusters {
 impl FillClusters {
     fn add(&mut self, fill: &[WorldVertex]) {
         for corner in fill {
-            let p = glam::Vec3::from(corner.position);
-            if self.open == 0 {
-                (self.lo, self.hi) = (p, p);
-            } else {
-                (self.lo, self.hi) = (self.lo.min(p), self.hi.max(p));
-            }
-            self.open += 1;
-            self.triangle.push(corner.position);
-            if let [a, b, c] = self.triangle[..] {
-                self.normals.extend(fill_cone::normal(a, b, c));
-                self.triangle.clear();
-            }
+            self.corner(corner.position);
             if self.open == FILL_CLUSTER {
                 self.close();
             }
         }
         self.done.corners += fill.len() as u32;
+    }
+    /// The next corner of the cluster being measured.
+    fn corner(&mut self, position: [f32; 3]) {
+        let p = glam::Vec3::from(position);
+        if self.open == 0 {
+            (self.lo, self.hi) = (p, p);
+        } else {
+            (self.lo, self.hi) = (self.lo.min(p), self.hi.max(p));
+        }
+        self.open += 1;
+        self.triangle.push(position);
+        if let [a, b, c] = self.triangle[..] {
+            self.normals.extend(fill_cone::normal(a, b, c));
+            self.triangle.clear();
+        }
     }
     fn close(&mut self) {
         let centre = (self.lo + self.hi) * 0.5;
@@ -5568,12 +5617,13 @@ impl<'a> Source<'a> {
 
     /// Whether some polygon's material is see-through, whatever its
     /// selection state (`ItemGeometry::clear`).
-    fn any_clear(&self) -> bool {
-        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.clear))
+    fn any_clear_in(&self, mut polygons: std::ops::Range<usize>) -> bool {
+        polygons.any(|f| self.material_program(f).is_some_and(|p| p.clear))
     }
-    /// Whether some polygon's material has cut-outs (`ItemGeometry::cut`).
-    fn any_cut(&self) -> bool {
-        (0..polygons(self.item)).any(|f| self.material_program(f).is_some_and(|p| p.cut))
+    /// Whether some polygon of `polygons` has a material with cut-outs
+    /// (`ItemGeometry::cut`).
+    fn any_cut_in(&self, mut polygons: std::ops::Range<usize>) -> bool {
+        polygons.any(|f| self.material_program(f).is_some_and(|p| p.cut))
     }
 
     /// Polygon `f`'s context: material tag, part and the masked selection
@@ -5841,8 +5891,11 @@ fn build(
         }
     }
     (out.highlight, out.highlight_ranges) = source.highlight();
-    out.clear = source.any_clear();
-    out.cut = source.any_cut();
+    // (A parallel build's runs found these as they went.)
+    if !parallel {
+        out.clear = source.any_clear_in(0..faces);
+        out.cut = source.any_cut_in(0..faces);
+    }
     if let Some(net) = patches {
         // Polygons that wrote no look (hidden) draw nothing.
         let mut looks = vec![[0, 0, PATCH_HIDDEN, 0, 0, 0]; polygons(item)];
@@ -5889,14 +5942,14 @@ fn build(
             WireCull::of(&out.edges, STROKE_CORNERS)
         }
         .map(Arc::new);
-        // (The parallel build measured them as it joined its runs.)
+        // (The parallel build measured them once its runs were joined.)
         if !parallel {
             let mut clusters = FillClusters::default();
             clusters.add(&out.fill);
             out.fill_cull = Some(Arc::new(clusters.finish()));
         }
     }
-    // (The parallel build indexed its runs as it joined them.)
+    // (The parallel build's runs indexed themselves.)
     if index && !parallel {
         out.index_fill();
     }
@@ -6003,7 +6056,22 @@ fn build_in_parallel(
         if ways.per_stroke {
             edges = one_record_per_stroke(&edges);
         }
-        (fill, edges, ends, source.piece_normals_computed.get())
+        // Indexed here, on this run's core, rather than corner by corner
+        // as the runs are joined (fill_index.rs `push_run`).
+        let fill = if ways.index {
+            RunFill::Indexed(IndexedRun::of(&fill, INDEX_SLOTS))
+        } else {
+            RunFill::Plain(fill)
+        };
+        let range = r * size..((r + 1) * size).min(faces);
+        Run {
+            fill,
+            edges,
+            ends,
+            normals: source.piece_normals_computed.get(),
+            clear: source.any_clear_in(range.clone()),
+            cut: source.any_cut_in(range),
+        }
     };
     let runs = faces.div_ceil(size);
     let mut joined = Joined::new(out, faces, ways);
@@ -6025,7 +6093,26 @@ fn build_in_parallel(
 
 /// One run of `build_in_parallel`: its fill, its wire, each polygon's
 /// ends in both, and the smooth piece normals it worked out.
-type Run = (Vec<WorldVertex>, Vec<EdgeVertex>, Vec<(usize, usize)>, u64);
+struct Run {
+    fill: RunFill,
+    edges: Vec<EdgeVertex>,
+    /// Per polygon, where its fill and wire end in the run's lists.
+    ends: Vec<(usize, usize)>,
+    /// Piece normals worked out.
+    normals: u64,
+    /// `Source::any_clear_in` and `any_cut_in` of the run's polygons, found on
+    /// the run's core: asked of the whole mesh afterwards they were two
+    /// more walks over every polygon on one core (0.6 s of a
+    /// 5-million-triangle mesh's 4 s build, 2026-12-06).
+    clear: bool,
+    cut: bool,
+}
+
+/// A run's fill: every triangle's corners, or indexed already.
+enum RunFill {
+    Plain(Vec<WorldVertex>),
+    Indexed(IndexedRun),
+}
 
 /// `build_in_parallel`'s runs joined in order into an `ItemGeometry`.
 struct Joined {
@@ -6038,7 +6125,7 @@ struct Joined {
     /// Smooth piece normals the runs worked out.
     computed: u64,
     /// The fill's clusters, for a mesh that gets them (`FillCull`).
-    clusters: Option<FillClusters>,
+    clusters: bool,
 }
 impl Joined {
     fn new(out: &mut ItemGeometry, faces: usize, ways: Ways) -> Self {
@@ -6056,10 +6143,20 @@ impl Joined {
             corners: 0,
             index,
             computed: 0,
-            clusters: (faces >= OWN_SPACE_POLYGONS).then(FillClusters::default),
+            clusters: faces >= OWN_SPACE_POLYGONS,
         }
     }
-    fn add(&mut self, out: &mut ItemGeometry, (fill, edges, ends, normals): Run) {
+    fn add(&mut self, out: &mut ItemGeometry, run: Run) {
+        let Run {
+            fill,
+            edges,
+            ends,
+            normals,
+            clear,
+            cut,
+        } = run;
+        out.clear |= clear;
+        out.cut |= cut;
         let per_stroke = self.ways.per_stroke;
         let (fill_base, edge_base) = (self.corners, out.edges.len());
         let (mut fill_at, mut edge_at) = (fill_base, edge_base);
@@ -6070,13 +6167,20 @@ impl Joined {
             }
             (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
         }
-        self.corners += fill.len();
-        if let Some(clusters) = &mut self.clusters {
-            clusters.add(&fill);
-        }
-        match &mut self.index {
-            Some(index) => index.push(&fill),
-            None => out.fill.extend_from_slice(&fill),
+        match (fill, &mut self.index) {
+            (RunFill::Indexed(run), Some(index)) => {
+                self.corners += run.corners();
+                index.push_run(run);
+            }
+            (RunFill::Plain(fill), Some(index)) => {
+                self.corners += fill.len();
+                index.push(&fill);
+            }
+            (RunFill::Plain(fill), None) => {
+                self.corners += fill.len();
+                out.fill.extend_from_slice(&fill);
+            }
+            (RunFill::Indexed(_), None) => unreachable!("a run indexes only an indexed build"),
         }
         if per_stroke {
             out.strokes.extend_from_slice(&edges);
@@ -6088,12 +6192,16 @@ impl Joined {
     /// Keeps the indexed fill (or the plain one, when indexing didn't
     /// save enough); returns the piece normals the runs worked out.
     fn finish(self, out: &mut ItemGeometry) -> u64 {
-        out.fill_cull = self.clusters.map(|c| Arc::new(c.finish()));
         if let Some(index) = self.index {
             match index.finish() {
                 Ok(indexed) => out.set_indexed(indexed),
                 Err(index) => out.fill = index.into_plain(),
             }
+        }
+        // The clusters of the fill as it is kept, on every core (the runs
+        // came in at any number of corners, a cluster is a fixed number).
+        if self.clusters {
+            out.fill_cull = Some(Arc::new(FillCull::of(out)));
         }
         self.computed
     }
@@ -6610,6 +6718,46 @@ fn node_stand_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fill's clusters worked out on every core (`FillCull::of`), from
+    /// the plain fill or from the same fill indexed in pieces, are the
+    /// ones made of its corners in order (`FillClusters`).
+    #[test]
+    fn clusters_made_on_every_core_are_the_ones_made_in_order() {
+        let corner = |k: usize| {
+            let k = k as f32;
+            WorldVertex {
+                position: [(k * 0.37).sin() * 5., (k * 0.11).cos() * 3., k * 0.01],
+                normal: [0., 0., 1.],
+                color: Color32::WHITE,
+                map: Color32::WHITE,
+                uv: [0., 0.],
+                program: 0,
+                tint: Default::default(),
+            }
+        };
+        // A strip: each triangle shares two corners with the one before.
+        // Not a whole number of clusters, and several groups of them.
+        let triangles = FILL_CLUSTER / 3 * FILL_GROUP * 2 + 5;
+        let fill: Vec<WorldVertex> = (0..triangles)
+            .flat_map(|t| [corner(t), corner(t + 1), corner(t + 2)])
+            .collect();
+        let mut in_order = FillClusters::default();
+        in_order.add(&fill);
+        let in_order = in_order.finish();
+        let plain = ItemGeometry {
+            fill: fill.clone(),
+            ..Default::default()
+        };
+        assert_eq!(FillCull::of(&plain), in_order);
+        // Indexed, in pieces of 100 corners at most.
+        let mut index = FillIndexer::new(fill.len(), 1 << 10, 100);
+        index.push(&fill);
+        let mut indexed = ItemGeometry::default();
+        indexed.set_indexed(index.finish().ok().expect("a strip shares its corners"));
+        assert!(indexed.index_pieces.len() > 3);
+        assert_eq!(FillCull::of(&indexed), in_order);
+    }
 
     #[test]
     fn every_mesh_nobody_edits_takes_the_light_wire() {
