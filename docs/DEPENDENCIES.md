@@ -88,6 +88,10 @@ operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
 MIT; Microsoft's mimalloc, built from the source the crate carries), on
 Windows only, default features off.
 
+Mapped reads of big scene files (2026-12-06, branch read-mapped) make
+operandi-files depend directly on memmap2 0.9.12 (MIT OR Apache-2.0),
+already in the tree through the windowing crates. No new crate.
+
 Heavy meshes on every core (2026-11-24, branch heavy-mesh-speed) make
 operandi-core and operandi-app depend directly on rayon 1.12.0 (MIT OR
 Apache-2.0), already in the tree through the vendored craft-psd, with its

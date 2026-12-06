@@ -187,7 +187,7 @@ fn read_part(folder: &Path, part: &JournalPart) -> Result<MeshSlot> {
         return Err("Invalid recovery journal: a mesh file's name isn't one".into());
     }
     let file = folder.join(name);
-    let bytes = operandi_files::read_whole(&file, persistence::MAX_LOAD_BYTES).map_err(|e| {
+    let bytes = operandi_files::view_whole(&file, persistence::MAX_LOAD_BYTES).map_err(|e| {
         format!(
             "The recovery journal's mesh file {} is missing or unreadable: {e}",
             part.file
@@ -381,5 +381,26 @@ mod tests {
         assert_eq!(load(&b).unwrap(), scene);
         remove(&b);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    /// Many mesh files written at once, over and over: every save leaves
+    /// every file it names, and reads back as the scene.
+    #[test]
+    fn many_parts_written_at_once_all_read_back() {
+        const MESHES: usize = 48;
+        const ROUNDS: usize = 12;
+        let dir = folder("many");
+        for round in 0..ROUNDS {
+            let mut scene = Scene::default();
+            for _ in 0..MESHES {
+                scene.new_mesh().unwrap();
+                scene.items.last_mut().unwrap().mesh = grid(33).into();
+            }
+            let path = dir.join(format!("recovery-{round}.opscene"));
+            let done = save(&path, &scene, || true).unwrap().unwrap();
+            assert_eq!(done.written, MESHES);
+            assert_eq!(part_files(&path).len(), MESHES);
+            assert_eq!(load(&path).unwrap(), scene);
+        }
     }
 }
