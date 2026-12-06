@@ -128,7 +128,7 @@ fn middle_drag_before_drawing_explains_itself() {
 fn moving() -> (Operandi, Context) {
     let (mut a, ctx) = setup();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::Move);
     draw(&mut a, &ctx, SIZE, vec![]);
     (a, ctx)
@@ -202,7 +202,7 @@ fn without_a_falloff_right_drag_is_unchanged() {
 fn bevel_with(screen: bool) -> (Operandi, Context) {
     let (mut a, ctx) = setup();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     if screen {
         let r = a.viewport_rect;
         a.run(Command::SpatialFalloff(Some(Falloff::Screen(

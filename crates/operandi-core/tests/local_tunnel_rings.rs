@@ -51,7 +51,7 @@ fn middle_ring_frame(mesh: &Mesh, n: u32, spans: u32) -> DMat3 {
     let edges: Vec<(u32, u32)> = (0..spans).map(|s| (n + s, n + (s + 1) % n)).collect();
     let selection = Selection {
         mode: Mode::Edge,
-        edges,
+        edges: edges.into(),
         ..Default::default()
     };
     let moved: BTreeSet<u32> = (n..2 * n).collect();

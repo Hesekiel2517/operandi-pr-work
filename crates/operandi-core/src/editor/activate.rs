@@ -673,7 +673,7 @@ impl Editor {
         } else if live.tool == Tool::Extrude && live.applied && !self.extrude_moved_caps.is_empty()
         {
             next.base = self.scene.clone();
-            next.base.selection.faces = self.extrude_moved_caps.clone();
+            next.base.selection.faces = self.extrude_moved_caps.clone().into();
         } else {
             next.base = self.scene.clone();
         }

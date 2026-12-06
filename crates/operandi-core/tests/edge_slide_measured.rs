@@ -195,7 +195,7 @@ fn full_slide_merges_selects_and_undoes() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(1, 5), (5, 9), (9, 13)];
+    e.scene.selection.edges = vec![(1, 5), (5, 9), (9, 13)].into();
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();

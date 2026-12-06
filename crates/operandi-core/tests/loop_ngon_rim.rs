@@ -109,7 +109,7 @@ fn loop_ngon_01_double_click_on_the_top_rim_selects_all_eight_edges() {
 fn loop_ngon_01_select_loop_on_either_rim() {
     for (seed, r) in [((9, 10), 1), ((2, 3), 0)] {
         let (mut e, _) = cylinder(1, Caps::Ngon);
-        e.scene.selection.edges = vec![seed];
+        e.scene.selection.edges = vec![seed].into();
         e.dispatch(Command::Selection(SelectionOperation::Loop))
             .unwrap();
         assert_eq!(sorted(&e.scene.selection.edges), ring(r), "rim {r}");
@@ -119,7 +119,7 @@ fn loop_ngon_01_select_loop_on_either_rim() {
 #[test]
 fn loop_ngon_01_several_seeds_join_both_rims() {
     let (mut e, _) = cylinder(2, Caps::Ngon);
-    e.scene.selection.edges = vec![(17, 18), (0, 1)];
+    e.scene.selection.edges = vec![(17, 18), (0, 1)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let mut want = ring(2);
@@ -131,7 +131,7 @@ fn loop_ngon_01_several_seeds_join_both_rims() {
 #[test]
 fn middle_ring_is_a_plain_quad_loop_as_before() {
     let (mut e, _) = cylinder(2, Caps::Ngon);
-    e.scene.selection.edges = vec![(8, 9)];
+    e.scene.selection.edges = vec![(8, 9)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(sorted(&e.scene.selection.edges), ring(1));
@@ -142,7 +142,7 @@ fn a_side_edge_loops_up_the_side_and_stops_at_both_caps() {
     // The vertical loop runs rim to rim; at the three-edge rim points the
     // edge has quads on both sides, so LOOP-NGON-01 doesn't apply.
     let (mut e, _) = cylinder(2, Caps::Ngon);
-    e.scene.selection.edges = vec![(0, 8)];
+    e.scene.selection.edges = vec![(0, 8)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(sorted(&e.scene.selection.edges), vec![(0, 8), (8, 16)]);
@@ -153,7 +153,7 @@ fn triangle_fan_cap_rim_already_loops() {
     // The rim points of a fan cap have four edges, so the straight walk
     // goes around on its own (as before this rule).
     let (mut e, _) = cylinder(1, Caps::Fan);
-    e.scene.selection.edges = vec![(9, 10)];
+    e.scene.selection.edges = vec![(9, 10)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(sorted(&e.scene.selection.edges), ring(1));
@@ -162,7 +162,7 @@ fn triangle_fan_cap_rim_already_loops() {
 #[test]
 fn open_rim_border_loops_as_before() {
     let (mut e, _) = cylinder(1, Caps::Open);
-    e.scene.selection.edges = vec![(9, 10)];
+    e.scene.selection.edges = vec![(9, 10)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(sorted(&e.scene.selection.edges), ring(1));
@@ -181,7 +181,7 @@ fn a_lone_ngon_border_loops_its_rim() {
     }
     mesh.faces.push(face((0..6).collect()));
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(e.scene.selection.edges.len(), 6);
@@ -192,7 +192,7 @@ fn next_loop_reaches_the_rim_then_stops_at_the_cap() {
     // From the middle ring the next loop is a rim (it now loops around the
     // cap); one more step stops at the n-gon, as at any pole.
     let (mut e, _) = cylinder(2, Caps::Ngon);
-    e.scene.selection.edges = ring(1);
+    e.scene.selection.edges = ring(1).into();
     e.dispatch(Command::Selection(SelectionOperation::NextLoop))
         .unwrap();
     let rim = sorted(&e.scene.selection.edges);

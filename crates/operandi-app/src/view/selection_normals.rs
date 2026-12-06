@@ -78,7 +78,7 @@ mod tests {
         a.editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
         assert!(normal_lines(&a.editor.scene).is_empty(), "nothing selected");
         let mesh = a.editor.scene.items[0].mesh.clone();
-        a.editor.scene.selection.faces = vec![0, 2];
+        a.editor.scene.selection.faces = vec![0, 2].into();
         let lines = normal_lines(&a.editor.scene);
         assert_eq!(lines.len(), 2);
         for (line, f) in lines.iter().zip([0usize, 2]) {

@@ -138,7 +138,7 @@ fn rotate_to_ground_turns_the_selected_face_down() {
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
     let mesh = &e.scene.active().unwrap().mesh;
     let up = (0..6).find(|&f| mesh.normal(f).y > 0.9).unwrap() as u32;
-    e.scene.selection.faces = vec![up];
+    e.scene.selection.faces = vec![up].into();
     e.dispatch(Command::GroundAlign(GroundAlign {
         mode: GroundMode::RotateToGround,
         ..Default::default()
@@ -154,7 +154,7 @@ fn quick_align_lines_up_one_axis_and_flattens() {
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
     let mesh = &e.scene.active().unwrap().mesh;
     let top = (0..6).find(|&f| mesh.normal(f).y > 0.9).unwrap() as u32;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     let q = QuickAlign {
         target: DVec3::new(9., 2., 9.),
         kind: QuickAlignKind::Position(1),

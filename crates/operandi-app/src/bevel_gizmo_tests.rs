@@ -93,12 +93,12 @@ fn edge_bevel_follows_an_edges_diagonal_and_a_group() {
     let probe = box_app();
     let [e1, e2] = two_edges(&probe);
     let a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1];
+        a.editor.scene.selection.edges = vec![e1].into();
     });
     let one = normal_of(&a, &faces_with(&a, &[e1.0, e1.1]));
     assert_along(a.handle_axis(0), one, "one edge (its diagonal)");
     let a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1, e2];
+        a.editor.scene.selection.edges = vec![e1, e2].into();
     });
     let two = normal_of(&a, &faces_with(&a, &[e1.0, e1.1]))
         + normal_of(&a, &faces_with(&a, &[e2.0, e2.1]));
@@ -110,12 +110,12 @@ fn vertex_bevel_follows_a_points_normal_and_a_group() {
     let probe = box_app();
     let [(p, q), _] = two_edges(&probe);
     let a = live(Mode::Vertex, Tool::VertexBevel, |a| {
-        a.editor.scene.selection.vertices = vec![p];
+        a.editor.scene.selection.vertices = vec![p].into();
     });
     let corner = normal_of(&a, &faces_with(&a, &[p]));
     assert_along(a.handle_axis(0), corner, "one corner");
     let a = live(Mode::Vertex, Tool::VertexBevel, |a| {
-        a.editor.scene.selection.vertices = vec![p, q];
+        a.editor.scene.selection.vertices = vec![p, q].into();
     });
     let both = corner + normal_of(&a, &faces_with(&a, &[q]));
     assert_along(a.handle_axis(0), both, "two corners (their average)");
@@ -129,7 +129,7 @@ fn edge_bevel_has_a_support_edges_handle() {
     let probe = box_app();
     let [e1, _] = two_edges(&probe);
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1];
+        a.editor.scene.selection.edges = vec![e1].into();
     });
     let handles = a.handles(a.viewport_rect);
     assert!(handles.iter().any(|h| h.0 == 0), "{handles:?}");
@@ -167,7 +167,7 @@ fn edge_bevel_mitering_field_and_script_attribute() {
     let probe = box_app();
     let [e1, _] = two_edges(&probe);
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1];
+        a.editor.scene.selection.edges = vec![e1].into();
     });
     a.fields.insert("chamfer_offset".into(), "0.2 m".into());
     assert!(a.confirm_fields(), "{}", a.status);
@@ -216,7 +216,7 @@ fn edge_bevel_old_loop_slide_scripts_still_run() {
     let probe = box_app();
     let [e1, e2] = two_edges(&probe);
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1, e2];
+        a.editor.scene.selection.edges = vec![e1, e2].into();
     });
     a.fields.insert("chamfer_offset".into(), "0.2 m".into());
     assert!(a.confirm_fields(), "{}", a.status);
@@ -246,7 +246,7 @@ fn edge_bevel_corner_pattern_field_and_script_attribute() {
         .find(|&(a, b)| (a == shared || b == shared) && (a, b) != e1 && (a, b) != e2)
         .unwrap();
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-        a.editor.scene.selection.edges = vec![e1, e2, third];
+        a.editor.scene.selection.edges = vec![e1, e2, third].into();
     });
     let corner = |a: &Operandi| {
         a.editor
@@ -321,7 +321,7 @@ fn edge_bevel_bevel_and_mitering_combine_and_the_handles_follow() {
     let mut results = Vec::new();
     for order in [[0usize, 1], [1, 0]] {
         let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
-            a.editor.scene.selection.edges = vec![e1];
+            a.editor.scene.selection.edges = vec![e1].into();
         });
         let r = a.viewport_rect;
         let start = a.handles(r)[0].1;

@@ -64,7 +64,7 @@ pub struct Mesh {
 }
 /// From this many points or polygons `Mesh::validate` checks them on every
 /// core.
-const PARALLEL_VALIDATE: usize = 1 << 15;
+pub(crate) const PARALLEL_VALIDATE: usize = 1 << 15;
 
 /// The points whose coordinates differ bit for bit between two equally long
 /// point lists, in order. Blocks of points are compared branch-free first, so
@@ -91,9 +91,22 @@ pub fn moved_points(old: &[DVec3], new: &[DVec3]) -> Vec<u32> {
     out
 }
 
+/// The unit normal of the polygon with these corners (zero for one with
+/// no area): `Mesh::normal` for a surface polygon, for a mesh in either
+/// form. Every corner must name a point.
+pub(crate) fn polygon_normal(points: &[DVec3], corners: &[u32]) -> DVec3 {
+    let mut n = DVec3::ZERO;
+    let origin = points[corners[0] as usize];
+    for i in 0..corners.len() {
+        n += (points[corners[i] as usize] - origin)
+            .cross(points[corners[(i + 1) % corners.len()] as usize] - origin);
+    }
+    n.normalize_or_zero()
+}
+
 /// Whether a polygon lists a point twice (without allocating for the
 /// usual few corners).
-fn repeats(v: &[u32]) -> bool {
+pub(crate) fn repeats(v: &[u32]) -> bool {
     if v.len() <= 16 {
         (1..v.len()).any(|i| v[..i].contains(&v[i]))
     } else {
@@ -463,14 +476,7 @@ impl Mesh {
         if self.is_polyline(face) {
             return DVec3::ZERO;
         }
-        let f = &self.faces[face];
-        let mut n = DVec3::ZERO;
-        let origin = self.vertices[f.vertices[0] as usize];
-        for i in 0..f.vertices.len() {
-            n += (self.vertices[f.vertices[i] as usize] - origin)
-                .cross(self.vertices[f.vertices[(i + 1) % f.vertices.len()] as usize] - origin);
-        }
-        n.normalize_or_zero()
+        polygon_normal(&self.vertices, &self.faces[face].vertices)
     }
     pub fn center(&self, face: usize) -> DVec3 {
         let f = &self.faces[face];

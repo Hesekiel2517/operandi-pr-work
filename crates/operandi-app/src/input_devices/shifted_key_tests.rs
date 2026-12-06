@@ -54,7 +54,7 @@ fn shift_close_bracket_runs_close_loop() {
             .unwrap() as u32
     };
     let (front, top) = (by_normal(DVec3::Z), by_normal(DVec3::Y));
-    a.editor.scene.selection.faces = vec![front, top];
+    a.editor.scene.selection.faces = vec![front, top].into();
     frame(&mut a, &ctx, vec![key(Key::CloseCurlyBracket, true)]);
     frame(&mut a, &ctx, vec![key(Key::CloseCurlyBracket, false)]);
     assert_eq!(a.editor.scene.selection.faces.len(), 4, "{}", a.status);

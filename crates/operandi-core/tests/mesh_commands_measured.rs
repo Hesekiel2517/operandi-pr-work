@@ -81,7 +81,7 @@ fn run(o: &Value) -> std::result::Result<Mesh, String> {
     let s = &o["settings"];
     if let Some(p) = sel.get("polygon") {
         e.dispatch(Command::Mode(Mode::Polygon))?;
-        e.scene.selection.faces = list(p);
+        e.scene.selection.faces = list(p).into();
     } else if let Some(edges) = sel.get("edge") {
         e.dispatch(Command::Mode(Mode::Edge))?;
         e.scene.selection.edges = edges
@@ -95,7 +95,7 @@ fn run(o: &Value) -> std::result::Result<Mesh, String> {
             .collect();
     } else if let Some(v) = sel.get("vertex") {
         e.dispatch(Command::Mode(Mode::Vertex))?;
-        e.scene.selection.vertices = list(v);
+        e.scene.selection.vertices = list(v).into();
     }
     let flag = |k: &str| s[k].as_bool().unwrap_or(false);
     let command = match o["tool"].as_str().unwrap() {

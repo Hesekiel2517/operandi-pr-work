@@ -1074,11 +1074,12 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         if static_mesh {
             mesh = crate::static_mesh::triangulated(&mesh)?;
         }
-        scene.new_mesh()?;
+        // A part the file names takes that name as it is: finding the next
+        // free "Mesh (n)" name reads every item made so far, which made a
+        // file of 100,000 named parts take about a minute (huge-scene B1).
+        let name = (!name.trim().is_empty()).then_some(name);
+        scene.new_mesh_named(name)?;
         let item = scene.items.last_mut().expect("new_mesh added an item");
-        if !name.trim().is_empty() {
-            item.name = name;
-        }
         item.mesh = mesh.into();
         item.common.static_mesh = static_mesh;
         first.get_or_insert(item.id);

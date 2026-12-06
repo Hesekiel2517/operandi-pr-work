@@ -23,7 +23,7 @@ fn fixture() -> Editor {
             });
         }
     }
-    editor.scene.selection.faces = vec![0, 1];
+    editor.scene.selection.faces = vec![0, 1].into();
     editor
 }
 #[test]
@@ -62,7 +62,7 @@ fn conversion_and_boundary_are_distinct_and_undoable() {
 fn conversion_requires_complete_defining_membership() {
     let mut e = fixture();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0, 1, 4];
+    e.scene.selection.vertices = vec![0, 1, 4].into();
     e.dispatch(Command::Selection(SelectionOperation::Convert(
         Mode::Polygon,
     )))
@@ -86,7 +86,7 @@ fn conversion_requires_complete_defining_membership() {
 #[test]
 fn connected_excludes_coincident_disconnected_island_and_invert_is_involution() {
     let mut e = fixture();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let original = e.scene.clone();
     e.dispatch(Command::Selection(SelectionOperation::Connected))
         .unwrap();
@@ -105,7 +105,7 @@ fn connected_excludes_coincident_disconnected_island_and_invert_is_involution() 
 #[test]
 fn invalid_or_unsupported_input_is_atomic() {
     let mut e = fixture();
-    e.scene.selection.faces = vec![999];
+    e.scene.selection.faces = vec![999].into();
     let original = e.scene.clone();
     assert!(
         e.dispatch(Command::Selection(SelectionOperation::Boundary))
@@ -187,33 +187,33 @@ fn regular_quad_ring_loop_and_grow_shrink_are_distinct() {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::Selection(SelectionOperation::Grow))
         .unwrap();
     assert_eq!(e.scene.selection.faces.len(), 5);
     e.dispatch(Command::Selection(SelectionOperation::Shrink))
         .unwrap();
     assert_eq!(e.scene.selection.faces, vec![0]);
-    e.scene.selection.faces = vec![0, 2];
+    e.scene.selection.faces = vec![0, 2].into();
     let mesh = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(e.scene.selection.faces.len(), 4);
     assert_eq!(&e.scene.selection.faces[..2], &[0, 2]);
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 3)];
+    e.scene.selection.edges = vec![(0, 3)].into();
     e.dispatch(Command::Selection(SelectionOperation::Ring))
         .unwrap();
     assert_eq!(e.scene.selection.edges.len(), 4);
     assert_eq!(e.scene.active().unwrap().mesh, mesh);
     let mut grid = fixture();
     grid.scene.selection.mode = Mode::Edge;
-    grid.scene.selection.edges = vec![(0, 3)];
+    grid.scene.selection.edges = vec![(0, 3)].into();
     grid.dispatch(Command::Selection(SelectionOperation::Ring))
         .unwrap();
     assert_eq!(grid.scene.selection.edges.len(), 3);
     // (0, 1) is open border: its loop runs round the whole border (PF-03).
-    grid.scene.selection.edges = vec![(0, 1)];
+    grid.scene.selection.edges = vec![(0, 1)].into();
     grid.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let edges = &grid.scene.selection.edges;
@@ -259,7 +259,7 @@ fn close_loop_selects_smaller_separated_region_and_refuses_ties() {
     let b = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).z > 0.9 && (mesh.center(f).y + 0.5).abs() < 1e-9)
         .unwrap();
-    e.scene.selection.faces = vec![a as u32, b as u32];
+    e.scene.selection.faces = vec![a as u32, b as u32].into();
     let original = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::Selection(SelectionOperation::CloseLoop))
         .unwrap();
@@ -310,7 +310,7 @@ fn close_loop_tie_completes_the_ring() {
     let b = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).z > 0.9 && mesh.center(f).y.abs() < 1e-9)
         .unwrap();
-    e.scene.selection.faces = vec![a as u32, b as u32];
+    e.scene.selection.faces = vec![a as u32, b as u32].into();
     let mesh = e.scene.active().unwrap().mesh.clone();
     e.dispatch(Command::Selection(SelectionOperation::CloseLoop))
         .unwrap();
@@ -326,7 +326,7 @@ fn unsupported_topology_and_empty_seeds_report_without_mutation() {
         .as_mut()
         .unwrap()
         .pop();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let original = e.scene.clone();
     // A one-polygon Loop needs a quad to know its direction; a triangle seed
     // reports without changing anything.

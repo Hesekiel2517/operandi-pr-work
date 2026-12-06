@@ -204,7 +204,7 @@ fn selection_after_and_undo() {
         e.dispatch(Command::NewMesh).unwrap();
         e.scene.active_mut().unwrap().mesh = box_mesh.clone().into();
         e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-        e.scene.selection.edges = edges;
+        e.scene.selection.edges = edges.into();
         let before = e.scene.clone();
         e.dispatch(Command::Activate(tool)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();

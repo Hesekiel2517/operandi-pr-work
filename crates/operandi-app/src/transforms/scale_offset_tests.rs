@@ -46,7 +46,7 @@ fn app_with(vertices: Vec<DVec3>) -> Operandi {
         ..Default::default()
     };
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.scene.validate().unwrap();
     a.editor.synchronize_identities().unwrap();
     a.category = toolbox::Category::Polygon;
@@ -136,8 +136,8 @@ fn rich_app() -> Operandi {
     other.transform.translation = DVec3::new(-3., 1., 2.);
     a.editor.scene.selection = selection;
     a.editor.scene.selection.item = id;
-    a.editor.scene.selection.vertices = vec![2, 7];
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.vertices = vec![2, 7].into();
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     a.editor.scene.validate().unwrap();
     a.editor.synchronize_identities().unwrap();
     a
@@ -901,7 +901,7 @@ fn scale_offset_shrinks_connected_polygons_in_place() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![1, 0];
+    a.editor.scene.selection.faces = vec![1, 0].into();
     a.run(Command::ScaleOffsetPolygon(0.25));
     let mesh = &a.editor.scene.active().unwrap().mesh;
     mesh.validate().unwrap();

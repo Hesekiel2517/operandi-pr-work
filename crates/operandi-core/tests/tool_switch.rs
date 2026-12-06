@@ -23,7 +23,7 @@ fn fixture() -> Editor {
         f.material_label = Some(format!("label-{i}"));
         f.smooth = i % 2 == 0;
     }
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     e
 }
 

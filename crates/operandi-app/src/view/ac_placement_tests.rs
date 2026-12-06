@@ -62,7 +62,7 @@ impl Rig {
         a.camera.target = DVec3::new(10., 2., 0.);
         a.camera.distance = 40.;
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         assert!(a.run_ok(Command::ActionContext(ActionContext { center, axis })));
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx };

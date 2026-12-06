@@ -201,7 +201,7 @@ impl Editor {
         selection.mode = Mode::Vertex;
         selection.tag = None;
         selection.edges.clear();
-        selection.vertices = points;
+        selection.vertices = points.into();
         self.publish_polygon_edit_from(item, out, "Fix Black Dots", Vec::new(), before)
     }
 }

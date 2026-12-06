@@ -364,16 +364,19 @@ fn a_big_scene_draws_catmull_clark_meshes_as_patches_unless_edited() {
     // Its geometry is then the patches and each polygon's look: no
     // stored triangles.
     let it = item(&a, ids[0]).clone();
-    let (geometry, ..) = a.resident_cache.item_patched(
-        &it,
-        glam::DMat4::IDENTITY,
-        None,
-        None,
-        Some(&net),
-        &Default::default(),
-        false,
-        &|_| false,
-    );
+    let (geometry, ..) = a
+        .resident_cache
+        .item_patched(
+            &it,
+            glam::DMat4::IDENTITY,
+            None,
+            None,
+            Some(&net),
+            &Default::default(),
+            false,
+            &|_| false,
+        )
+        .unwrap();
     assert!(geometry.fill.is_empty());
     let draw = geometry.patches.as_ref().unwrap();
     assert!(Arc::ptr_eq(&draw.net, &net));

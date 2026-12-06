@@ -181,7 +181,7 @@ pub fn target_faces(scene: &Scene) -> Result<Vec<u32>> {
     let usable = |f: usize| !hidden.get(f).copied().unwrap_or(false) && !mesh.is_polyline(f);
     let s = &scene.selection;
     let chosen: Option<Vec<u32>> = match s.mode {
-        Mode::Polygon if !s.faces.is_empty() => Some(s.faces.clone()),
+        Mode::Polygon if !s.faces.is_empty() => Some(s.faces.to_vec()),
         Mode::Vertex if !s.vertices.is_empty() => {
             let on: BTreeSet<u32> = s.vertices.iter().copied().collect();
             Some(

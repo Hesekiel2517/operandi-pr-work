@@ -110,7 +110,7 @@ fn edge_tab_add_loop_click_and_commands() {
     b.execute("tool.set edge.addPoint off");
     assert_eq!(b.edge_click, None);
     b.run(Command::Mode(Mode::Edge));
-    b.editor.scene.selection.edges = vec![(0, 1)];
+    b.editor.scene.selection.edges = vec![(0, 1)].into();
     b.execute("edge.addPoint position:0.25"); // map percent: 0–1
     assert_eq!(
         b.editor.scene.active().unwrap().mesh.vertices.len(),
@@ -154,7 +154,7 @@ fn edge_extend_handle_drag_and_edge_extrude_fields() {
     a.camera.view = View::Front;
     a.category = toolbox::Category::Edge;
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(2, 3)];
+    a.editor.scene.selection.edges = vec![(2, 3)].into();
     draw(&mut a, &ctx, size, vec![]);
     let row = button_by_line(&a, "Extend").center();
     draw(&mut a, &ctx, size, vec![Event::PointerMoved(row)]);
@@ -222,7 +222,7 @@ fn edge_extend_handle_drag_and_edge_extrude_fields() {
             .unwrap()
             .into();
     b.run(Command::Mode(Mode::Edge));
-    b.editor.scene.selection.edges = vec![(0, 1)];
+    b.editor.scene.selection.edges = vec![(0, 1)].into();
     b.execute("tool.set edge.extrude on");
     assert_eq!(
         b.editor.session.live.as_ref().map(|l| l.tool),
@@ -262,8 +262,8 @@ fn shift_x_is_edge_extrude_in_edge_mode_and_extrude_elsewhere() {
                 .unwrap()
                 .into();
         a.run(Command::Mode(mode));
-        a.editor.scene.selection.edges = vec![(0, 1)];
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.edges = vec![(0, 1)].into();
+        a.editor.scene.selection.faces = vec![1].into();
         a
     };
     let mut edge = cube(Mode::Edge);
@@ -308,7 +308,7 @@ fn slide_shortcut_and_handle_drag() {
     // points and fell back to X), so look from the top to see it.
     a.camera.view = View::Top;
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     draw(&mut a, &ctx, size, vec![]);
     draw(
         &mut a,
@@ -361,7 +361,7 @@ fn edge_weight_tool_starts_at_current_weight_and_records_once() {
             .unwrap()
             .into();
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     a.execute("tool.set edge.crease on");
     assert_eq!(
         a.editor.session.live.as_ref().map(|l| l.tool),
@@ -409,7 +409,7 @@ fn edge_command_rows_shortcuts_and_verbs_share_one_operation() {
         a.category = toolbox::Category::Edge;
         a.run(Command::Mode(Mode::Edge));
         let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![e];
+        a.editor.scene.selection.edges = vec![e].into();
         a.editor.history.undo.clear();
         a
     };
@@ -510,7 +510,7 @@ fn edge_bevel_chamfer_relax_rows_shortcut_handle_and_bridge() {
                 p.y > 0.4 && q.y > 0.4 && p.z > 0.4 && q.z > 0.4
             })
             .unwrap();
-        a.editor.scene.selection.edges = vec![e];
+        a.editor.scene.selection.edges = vec![e].into();
         a.editor.history.undo.clear();
         a
     };
@@ -616,7 +616,7 @@ fn edge_bevel_chamfer_relax_rows_shortcut_handle_and_bridge() {
     }
     .into();
     c.run(Command::Mode(Mode::Edge));
-    c.editor.scene.selection.edges = vec![(1, 2), (4, 7)];
+    c.editor.scene.selection.edges = vec![(1, 2), (4, 7)].into();
     c.execute("tool.set edge.bridge on");
     c.run(Command::Apply);
     assert_eq!(
@@ -681,7 +681,7 @@ fn edge_bevel_chamfer_options_by_command_and_fields() {
             p.y > 0.4 && q.y > 0.4 && p.z > 0.4 && q.z > 0.4
         })
         .unwrap();
-    a.editor.scene.selection.edges = vec![e];
+    a.editor.scene.selection.edges = vec![e].into();
     a.execute("tool.attr edge.chamfer shape square");
     assert_eq!(a.status, "Activate Edge Chamfer first");
     a.execute("tool.set edge.chamfer on");
@@ -756,7 +756,7 @@ fn edge_extrude_handle_drag_from_fresh_tool_extrudes() {
             .unwrap()
             .into();
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     draw(&mut a, &ctx, size, vec![]);
     a.execute("tool.set edge.extrude on");
     assert_eq!(
@@ -815,7 +815,7 @@ fn vertex_extrude_starts_at_width_zero() {
             .unwrap()
             .into();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.execute("tool.set vert.extrude on");
     let l = a.editor.session.live.as_ref().expect("Vertex Extrude live");
     assert_eq!(l.tool, Tool::VertexExtrude, "{}", a.status);
@@ -841,7 +841,7 @@ fn edge_weight_accepts_any_percent() {
             .unwrap()
             .into();
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     a.execute("tool.set edge.crease on");
     a.fields.insert("edge_weight".into(), "-50%".into());
     assert!(a.confirm_fields(), "{}", a.status);
@@ -880,7 +880,7 @@ fn edge_bevel_shape_and_depth_follow_ebc_q12() {
             p.y > 0.4 && q.y > 0.4 && p.z > 0.4 && q.z > 0.4
         })
         .unwrap();
-    a.editor.scene.selection.edges = vec![e];
+    a.editor.scene.selection.edges = vec![e].into();
     for tool in ["edge.bevel", "edge.chamfer"] {
         a.execute(&format!("tool.set {tool} on"));
         let bevel = tool == "edge.bevel";

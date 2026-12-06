@@ -37,7 +37,7 @@ fn first_edge(e: &Editor) -> (u32, u32) {
 #[test]
 fn assign_saves_the_polygon_selection_as_one_undo_step() {
     let mut e = cube(Mode::Polygon);
-    e.scene.selection.faces = vec![2, 0];
+    e.scene.selection.faces = vec![2, 0].into();
     let geometry = e.scene.active().unwrap().mesh.faces.clone();
     assign(&mut e, "  Top  ").unwrap();
     assert_eq!(
@@ -59,9 +59,9 @@ fn assign_saves_the_polygon_selection_as_one_undo_step() {
 #[test]
 fn assign_to_an_existing_name_adds_members() {
     let mut e = cube(Mode::Vertex);
-    e.scene.selection.vertices = vec![0, 1];
+    e.scene.selection.vertices = vec![0, 1].into();
     assign(&mut e, "Ring").unwrap();
-    e.scene.selection.vertices = vec![1, 5];
+    e.scene.selection.vertices = vec![1, 5].into();
     assign(&mut e, "Ring").unwrap();
     assert_eq!(
         attrs(&e).vertex_sets["Ring"]
@@ -86,7 +86,7 @@ fn assign_refuses_item_mode_empty_selection_and_blank_names() {
     );
     e.scene.selection.mode = Mode::Edge;
     assert!(assign(&mut e, "A").unwrap_err().contains("Select edges"));
-    e.scene.selection.edges = vec![first_edge(&e)];
+    e.scene.selection.edges = vec![first_edge(&e)].into();
     assert!(assign(&mut e, "   ").unwrap_err().contains("name"));
     assert!(attrs(&e).edge_sets.is_empty());
 }
@@ -94,16 +94,16 @@ fn assign_refuses_item_mode_empty_selection_and_blank_names() {
 #[test]
 fn sets_are_per_mode_and_use_replaces_adds_and_removes() {
     let mut e = cube(Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     assign(&mut e, "Same").unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![3];
+    e.scene.selection.vertices = vec![3].into();
     assign(&mut e, "Same").unwrap();
     assert_eq!(e.selection_set_names(), vec!["Same".to_string()]);
 
     // Polygon mode recalls the polygon set, not the vertex one.
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     use_set(&mut e, "Same", UseSetMode::Add).unwrap();
     assert_eq!(e.scene.selection.faces, vec![4, 0, 1]);
     use_set(&mut e, "Same", UseSetMode::Remove).unwrap();
@@ -127,7 +127,7 @@ fn sets_are_per_mode_and_use_replaces_adds_and_removes() {
 fn edge_sets_recall_edges() {
     let mut e = cube(Mode::Edge);
     let edge = first_edge(&e);
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     assign(&mut e, "Seam").unwrap();
     assert!(attrs(&e).edge_sets["Seam"].contains(&edge));
     e.scene.selection.edges.clear();
@@ -139,11 +139,11 @@ fn edge_sets_recall_edges() {
 fn delete_removes_sets_but_never_geometry() {
     let mut e = cube(Mode::Polygon);
     for (name, f) in [("A", 0), ("B", 1), ("C", 2)] {
-        e.scene.selection.faces = vec![f];
+        e.scene.selection.faces = vec![f].into();
         assign(&mut e, name).unwrap();
     }
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     assign(&mut e, "V").unwrap();
     e.scene.selection.mode = Mode::Polygon;
     e.dispatch(Command::CreateSelectionSetGroup {
@@ -196,7 +196,7 @@ fn groups_hold_named_sets_or_all_of_them() {
         .contains("Assign")
     );
     for (name, f) in [("A", 0), ("B", 1)] {
-        e.scene.selection.faces = vec![f];
+        e.scene.selection.faces = vec![f].into();
         assign(&mut e, name).unwrap();
     }
     e.dispatch(Command::CreateSelectionSetGroup {
@@ -236,7 +236,7 @@ fn groups_hold_named_sets_or_all_of_them() {
 #[test]
 fn sets_and_groups_save_and_load() {
     let mut e = cube(Mode::Edge);
-    e.scene.selection.edges = vec![first_edge(&e)];
+    e.scene.selection.edges = vec![first_edge(&e)].into();
     assign(&mut e, "Seam").unwrap();
     e.dispatch(Command::CreateSelectionSetGroup {
         name: "Seams".into(),
@@ -244,7 +244,7 @@ fn sets_and_groups_save_and_load() {
     })
     .unwrap();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     assign(&mut e, "Cap").unwrap();
 
     let bytes = persistence::encode(&e.scene).unwrap();
@@ -265,7 +265,7 @@ fn sets_and_groups_save_and_load() {
 #[test]
 fn polygon_and_vertex_sets_alone_keep_the_older_file_version() {
     let mut e = cube(Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assign(&mut e, "Cap").unwrap();
     let text = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
     assert!(text.contains("\"version\": 7"));
@@ -276,9 +276,9 @@ fn an_edge_removed_by_an_edit_leaves_its_sets() {
     let mut e = cube(Mode::Edge);
     let edges = e.scene.active().unwrap().mesh.edges();
     let (gone, kept) = (edges[0], edges[edges.len() - 1]);
-    e.scene.selection.edges = vec![gone, kept];
+    e.scene.selection.edges = vec![gone, kept].into();
     assign(&mut e, "Pair").unwrap();
-    e.scene.selection.edges = vec![gone];
+    e.scene.selection.edges = vec![gone].into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Remove))
         .unwrap();
     let mesh = &e.scene.active().unwrap().mesh;

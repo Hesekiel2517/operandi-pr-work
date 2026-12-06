@@ -71,7 +71,7 @@ fn literal_decoded_sources_and_full_zero_moved_graphs() {
                 .unwrap();
             let mut got = s.clone();
             got.items[0].mesh = out.mesh.clone().into();
-            got.selection.faces = out.caps.clone();
+            got.selection.faces = out.caps.clone().into();
             assert_eq!(
                 got,
                 expected(&format!("{name}-{suffix}")),
@@ -535,7 +535,7 @@ fn failed_save_preserves_live_stage_history_and_current_identities() {
     assert!(e == before);
     e.dispatch(Command::Drop).unwrap();
     let token = e.identity_ticket().unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     assert!(
         e.dispatch_with_ticket(token, Command::SelectPolygonSet("top".into()))
             .is_err()

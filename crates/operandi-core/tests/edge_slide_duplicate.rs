@@ -164,7 +164,7 @@ fn moving_the_item_changes_nothing() {
     e.scene.active_mut().unwrap().transform.translation = DVec3::new(-10., 0., 0.);
     e.scene.selection.mode = Mode::Edge;
     e.synchronize_identities().unwrap();
-    e.scene.selection.edges = COLUMN.to_vec();
+    e.scene.selection.edges = COLUMN.to_vec().into();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.shift = 0.5;
@@ -298,7 +298,7 @@ fn duplicate_through_the_tool_undoes_in_one_step() {
     e.scene.active_mut().unwrap().mesh = g3().into();
     e.scene.selection.mode = Mode::Edge;
     e.synchronize_identities().unwrap();
-    e.scene.selection.edges = COLUMN.to_vec();
+    e.scene.selection.edges = COLUMN.to_vec().into();
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();

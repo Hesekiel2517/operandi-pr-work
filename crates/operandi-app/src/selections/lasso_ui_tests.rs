@@ -83,7 +83,7 @@ fn screen_bounds(a: &Operandi) -> (Pos2, Pos2) {
 fn selected(a: &Operandi) -> Vec<u32> {
     let mut v = a.editor.scene.selection.vertices.clone();
     v.sort_unstable();
-    v
+    v.to_vec()
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn lasso_around_nothing_deselects_but_shift_and_ctrl_keep_the_selection() {
     }
     .into();
     to_vertex_mode(&mut a, &ctx);
-    a.editor.scene.selection.vertices = vec![0, 1];
+    a.editor.scene.selection.vertices = vec![0, 1].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     let r = a.viewport_rect;
     let empty = around(

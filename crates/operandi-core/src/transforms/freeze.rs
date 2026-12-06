@@ -335,7 +335,7 @@ impl crate::Editor {
         let selection = &self.scene.selection;
         let scope = match selection.mode {
             crate::Mode::Polygon if !selection.faces.is_empty() => {
-                FreezeScope::Polygons(selection.faces.clone())
+                FreezeScope::Polygons(selection.faces.to_vec())
             }
             crate::Mode::Vertex if !selection.vertices.is_empty() => {
                 return Err(format!(

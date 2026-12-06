@@ -74,7 +74,7 @@ fn pentagon_and_quad() -> Editor {
 fn pf08_points_move_along_the_newell_normal_onto_the_box_centre_plane() {
     let mut e = pentagon_and_quad();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(5, 6)];
+    e.scene.selection.edges = vec![(5, 6)].into();
     let before: Vec<DVec3> = mesh(&e).vertices.clone();
     let n = newell(&before[..5]);
     let c = bbox_centre(&before[..5]);
@@ -216,7 +216,7 @@ fn g3() -> Editor {
 fn pf10_edge_split_round_a_loop_leaves_nothing_selected() {
     let mut e = g3();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(5, 6), (6, 10), (9, 10), (5, 9)];
+    e.scene.selection.edges = vec![(5, 6), (6, 10), (9, 10), (5, 9)].into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Split))
         .unwrap();
     let m = mesh(&e);
@@ -252,7 +252,7 @@ fn pf12_edge_extend_at_reset_still_adds_the_polygon() {
         ],
     );
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
     e.dispatch(Command::Apply).unwrap();
     e.dispatch(Command::Drop).unwrap();

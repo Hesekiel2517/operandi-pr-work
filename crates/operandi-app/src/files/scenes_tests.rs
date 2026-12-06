@@ -100,7 +100,7 @@ fn a_live_tools_tweak_history_stays_with_its_scene() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.synchronize_identities().unwrap();
     let original = a.editor.scene.clone();
     a.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
@@ -117,7 +117,7 @@ fn a_live_tools_tweak_history_stays_with_its_scene() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     a.editor.synchronize_identities().unwrap();
     a.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
     drag(&mut a, DVec3::X);

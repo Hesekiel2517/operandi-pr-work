@@ -26,7 +26,7 @@ fn make_editor(points: &[(f64, f64)], loops: &[&[u32]], edges: Vec<(u32, u32)>) 
     }
     .into();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     e.scene.validate().unwrap();
     e
 }

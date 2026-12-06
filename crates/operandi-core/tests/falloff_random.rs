@@ -40,7 +40,7 @@ fn three_quads() -> Mesh {
 fn polygons(faces: &[u32]) -> Selection {
     Selection {
         mode: Mode::Polygon,
-        faces: faces.to_vec(),
+        faces: faces.to_vec().into(),
         ..Default::default()
     }
 }
@@ -157,7 +157,7 @@ fn move_reads_the_random_weights() {
     scene.active_mut().unwrap().mesh = three_quads().into();
     let id = scene.selection.item.unwrap();
     scene.selection.mode = Mode::Polygon;
-    scene.selection.faces = vec![0];
+    scene.selection.faces = vec![0].into();
     let stack = ActiveFalloff::new(Falloff::Random(RandomFalloff {
         source: RandomSource::Island,
         ..Default::default()

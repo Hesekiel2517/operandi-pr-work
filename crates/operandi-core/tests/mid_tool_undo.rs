@@ -181,7 +181,7 @@ fn top_face_cube() -> Editor {
         .position(|f| f.vertices.iter().all(|&v| mesh.vertices[v as usize].y > 0.))
         .unwrap() as u32;
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     e.synchronize_identities().unwrap();
     e
 }

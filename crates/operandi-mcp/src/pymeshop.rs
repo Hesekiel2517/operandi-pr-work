@@ -184,10 +184,10 @@ fn resolve(e: &Editor, args: &Map<String, Value>, may_be_none: bool) -> Result<O
         [one] => Ok(Some(*one)),
         [] if may_be_none => Ok(None),
         [] => Err(format!(
-            "Item {item} has no Python Mesh Op (pymeshop_set_code adds one)"
+            "ItemData {item} has no Python Mesh Op (pymeshop_set_code adds one)"
         )),
         many => Err(format!(
-            "Item {item} has {} Python Mesh Ops; give op ({})",
+            "ItemData {item} has {} Python Mesh Ops; give op ({})",
             many.len(),
             many.iter()
                 .map(|r| address(*r))
@@ -373,7 +373,7 @@ fn add_op(e: &mut Editor, item: u64) -> Result<OpRef> {
     let is_mesh = e.scene.item(item).is_some_and(|i| i.takes_mesh_stack());
     if !is_mesh {
         return Err(format!(
-            "Item {item} isn't a mesh that takes mesh operations"
+            "ItemData {item} isn't a mesh that takes mesh operations"
         ));
     }
     if e.scene.selection.item != Some(item) {

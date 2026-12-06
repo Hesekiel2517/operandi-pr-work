@@ -118,7 +118,7 @@ fn side_pairs(m: &Mesh) -> Vec<(u32, u32)> {
 fn edge_join_joins_each_sides_pair() {
     let mut e = editor(Mode::Edge);
     let before = mesh(&e);
-    e.scene.selection.edges = side_pairs(&before);
+    e.scene.selection.edges = side_pairs(&before).into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Join)).unwrap();
     let after = mesh(&e);
     assert_eq!(after.vertices.len(), before.vertices.len() - 4);
@@ -137,7 +137,7 @@ fn edge_join_joins_each_sides_pair() {
 fn edge_join_averaged_meets_halfway_on_both_sides() {
     let mut e = editor(Mode::Edge);
     let before = mesh(&e);
-    e.scene.selection.edges = side_pairs(&before);
+    e.scene.selection.edges = side_pairs(&before).into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::JoinAveraged))
         .unwrap();
     let after = mesh(&e);
@@ -157,7 +157,8 @@ fn pairs_touching_the_centre_line_weld_their_shared_points_once() {
         edge(m, [0., 7.], [-1., 7.]),
         edge(m, [0., 7.2], [1., 7.2]),
         edge(m, [0., 7.2], [-1., 7.2]),
-    ];
+    ]
+    .into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Join)).unwrap();
     let after = mesh(&e);
     assert_eq!(after.vertices.len(), before.vertices.len() - 3);
@@ -175,7 +176,8 @@ fn a_single_pair_on_the_centre_line_joins_as_before() {
     e.scene.selection.edges = vec![
         edge(&before, [-1., 4.], [1., 4.]),
         edge(&before, [-1., 4.2], [1., 4.2]),
-    ];
+    ]
+    .into();
     e.dispatch(Command::EdgeCommand(EdgeCommand::Join)).unwrap();
     let after = mesh(&e);
     assert_eq!(after.vertices.len(), before.vertices.len() - 2);
@@ -200,7 +202,7 @@ fn wrong_selections_refuse_with_what_was_found() {
     let before = mesh(&e);
     let mut three = side_pairs(&before);
     three.pop();
-    e.scene.selection.edges = three;
+    e.scene.selection.edges = three.into();
     let error = e
         .dispatch(Command::EdgeCommand(EdgeCommand::Join))
         .unwrap_err();
@@ -211,7 +213,7 @@ fn wrong_selections_refuse_with_what_was_found() {
     // Two per side plus a centre-line edge is not a pairing either.
     let mut five = side_pairs(&before);
     five.push(edge(&before, [-1., 4.], [1., 4.]));
-    e.scene.selection.edges = five;
+    e.scene.selection.edges = five.into();
     let error = e
         .dispatch(Command::EdgeCommand(EdgeCommand::Join))
         .unwrap_err();
@@ -229,7 +231,7 @@ fn vertex_join_welds_each_side_by_itself() {
     let mut e = editor(Mode::Vertex);
     let before = mesh(&e);
     let p = |x: f64, y: f64| find(&before, dvec3(x, y, 0.));
-    e.scene.selection.vertices = vec![p(1., 1.), p(-1., 1.), p(1., 1.2), p(-1., 1.2)];
+    e.scene.selection.vertices = vec![p(1., 1.), p(-1., 1.), p(1., 1.2), p(-1., 1.2)].into();
     e.dispatch(Command::VertexCommand(VertexCommand::Join {
         average: false,
         options: Default::default(),
