@@ -11046,3 +11046,10 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
+
+## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
+
+- Built: IRS-02..05, IRS-09, IRS-11, IRS-12 (under the default Action Center the Rotate rings, and Transform's, are the item's gimbal: one ring per rotation channel about the axis it turns the item about now, in the item's rotation order; `item_pivots::gimbal_axes`, `Editor::item_ring_axes`), IRS-10's rings (the last selected item's). Already the core's rule: IRS-01, IRS-06..08 (one channel per ring, pivot fixed), IRS-13..19 for one item.
+- **IRS-I1** Several items selected: the Scale handles and Move arrows stay on the World axes (MAM-Q10), not the last selected item's parent frame (IRS-17). The channel values already match. *Provisional.*
+- **IRS-Q1** A drag off the rings (free rotate) under the default Action Center still picks the two handle-frame axes nearest the screen's; the reference's outer ring wasn't measured. *Provisional.*
+- **IRS-I2** New items start in rotation order XYZ here; the spec measured ZXY as the reference's default. Not changed in this branch (it would change what existing scripts and scenes get); for the maintainer.
