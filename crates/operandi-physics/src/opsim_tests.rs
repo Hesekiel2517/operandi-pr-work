@@ -171,3 +171,21 @@ fn resting_bodies_compress_well() {
         report.bytes
     );
 }
+
+/// The file says which path made the frames (Jason's determinism
+/// condition): Rapier is the CPU path; a GPU path keeps its device and
+/// driver.
+#[test]
+fn the_file_records_which_path_made_it() {
+    let dir = scratch("made-by");
+    let path = dir.join("scene.opsim");
+    run(falling_cubes(2, 10), 5).save(&path, 1).unwrap();
+    let block = opsim::read_all(&path).unwrap().remove(0);
+    assert_eq!(block.made_by, solver::ComputePath::Cpu);
+    let gpu = solver::ComputePath::Gpu {
+        device: "Test GPU".into(),
+        driver: "1.2.3".into(),
+    };
+    let raw = opsim::encode_made_by(&gpu);
+    assert_eq!(opsim::decode_made_by(&raw).unwrap(), gpu);
+}

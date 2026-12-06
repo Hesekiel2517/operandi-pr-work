@@ -82,6 +82,11 @@ impl Simulation {
         self.solver.name()
     }
 
+    /// Which path makes this simulation's frames.
+    pub fn compute_path(&self) -> crate::solver::ComputePath {
+        self.solver.compute_path()
+    }
+
     fn start(&self) -> i32 {
         self.setup.settings.frame_start
     }

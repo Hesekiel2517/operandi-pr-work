@@ -8,6 +8,23 @@ use crate::results::{Contact, FrameState};
 use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
 
+/// Which code made a simulation's frames. The CPU path is the reference:
+/// same scene, same result on every machine. A GPU path gives the same
+/// result on the same machine and driver, and stays within a stated
+/// tolerance across machines; so a cache records which one made it, and a
+/// GPU result never silently stands in for a CPU one (Jason, 2026-12-05).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ComputePath {
+    #[default]
+    Cpu,
+    Gpu {
+        /// The graphics card, as its driver names it.
+        device: String,
+        /// The driver version; "same machine" includes it.
+        driver: String,
+    },
+}
+
 /// What a solver knows at the end of a frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolvedFrame {
@@ -24,6 +41,11 @@ pub struct SolvedFrame {
 pub trait Solver: Send {
     /// A short name, stored in the cache file.
     fn name(&self) -> &'static str;
+    /// Which path computes the frames, stored in the cache file. Every
+    /// solver has an exact CPU path; a GPU one says so here.
+    fn compute_path(&self) -> ComputePath {
+        ComputePath::Cpu
+    }
     /// Advances one whole frame (all its substeps) to `frame`.
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame>;
     /// The state as it is now, labelled `frame`.
