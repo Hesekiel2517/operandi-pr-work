@@ -87,6 +87,30 @@ both_solvers! {
         assert!(slid > 1.0, "a slippery box moved only {slid} m");
     }
 
+    fn a_bouncy_ball_bounces_and_a_dead_one_does_not() {
+        // A 0.5 m ball dropped from 2.5 m; with bounce 0.8 it should come
+        // back up about 0.8² of the way (1.6 m), less what the solver loses
+        // (measured: AVBD 1.55 m, Rapier 1.0 m).
+        let rebound = |bounce: f32| {
+            let mut setup = falling_cubes(0, 60);
+            setup.colliders[0].restitution = bounce;
+            setup.bodies.push(body(100, BodyKind::Dynamic, [0.0, 3.0, 0.0]));
+            let mut ball = collider(BodyId(100), ColliderShape::Sphere { radius: 0.5 });
+            ball.restitution = bounce;
+            setup.colliders.push(ball);
+            let sim = run(setup, 60);
+            let heights: Vec<f32> = (1..=60).map(|f| pose_of(&sim, f, 100).position[1] - 0.5).collect();
+            let low = (0..heights.len())
+                .min_by(|&i, &j| heights[i].total_cmp(&heights[j]))
+                .unwrap();
+            heights[low..].iter().copied().fold(0.0, f32::max)
+        };
+        let bouncy = rebound(0.8);
+        let dead = rebound(0.0);
+        assert!((0.9..2.0).contains(&bouncy), "the bouncy ball came back {bouncy} m");
+        assert!(dead < 0.05, "the dead ball came back {dead} m");
+    }
+
     fn the_results_are_the_same_on_every_machine() {
         // Pinned on an Apple-silicon Mac; Linux and Windows CI check the
         // same bits. A change here means the solver's maths changed (or,

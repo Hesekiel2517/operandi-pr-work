@@ -84,6 +84,10 @@ pub(crate) struct Pair {
     pub colliders: [u32; 2],
     pub bodies: [u32; 2],
     pub friction: f32,
+    /// How much of its approach speed a point keeps as it leaves
+    /// (`avbd_restitution`).
+    #[serde(default)]
+    pub restitution: f32,
     /// Multiplies the tuning's stiffness numbers ([`stiffness_scale`]).
     pub scale: f32,
     pub points: Vec<Point>,
@@ -95,6 +99,7 @@ pub(crate) struct ColliderInfo {
     pub shape: SharedShape,
     pub pose: Pose,
     pub friction: f32,
+    pub restitution: f32,
     pub margin: f32,
     pub group: CollisionGroup,
     /// How far it may move this substep, metres.
@@ -220,6 +225,7 @@ pub(crate) fn update_pair(
         colliders: ids,
         bodies: [ca.body, cb.body],
         friction: 0.5 * (ca.friction + cb.friction),
+        restitution: 0.5 * (ca.restitution + cb.restitution),
         scale: stiffness_scale(if scale.is_finite() { scale } else { 1.0 }, h),
         points,
     };

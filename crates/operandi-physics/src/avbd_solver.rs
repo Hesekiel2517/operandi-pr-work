@@ -25,6 +25,7 @@ use crate::avbd_contacts::{
     BodyView, ColliderInfo, Pair, candidate_pairs, deepest, stamp, update_forces, update_pair,
 };
 use crate::avbd_math::{System6, rotation_between, turned};
+use crate::avbd_restitution::{Moving, bounce, normal_speeds};
 use crate::error::{PhysicsError, Result};
 use crate::rapier_solver::{MIN_VOLUME, shared_shape};
 use crate::results::{BodyState, Contact, FrameState};
@@ -143,6 +144,7 @@ impl AvbdSolver {
         let starts = self.start_bodies(frame, t);
         self.find_contacts(&starts);
         self.wake_touched();
+        let came_in = normal_speeds(&self.pairs, &self.moving(&starts));
         let mut views = self.views(&starts);
         let touching = self.pairs_by_body();
         for _ in 0..self.iterations {
@@ -155,7 +157,47 @@ impl AvbdSolver {
                 update_forces(pair, &views);
             }
         }
-        self.finish_bodies(&starts);
+        self.update_velocities(&starts);
+        self.bounce(&came_in);
+        self.settle();
+    }
+
+    /// Every body for the bounce: where it is (or, given `starts`, where it
+    /// began the substep) and how fast it moves.
+    fn moving(&self, starts: &[Start]) -> Vec<Moving> {
+        let mut all = Vec::with_capacity(self.bodies.len());
+        for (i, (body, m)) in self.bodies.iter().zip(&self.motions).enumerate() {
+            let q = starts.get(i).map_or(m.q, |s| s.q);
+            let r = Matrix::from_quat(q);
+            let free = self.moves(i) && body.inertia.determinant() > 0.0;
+            all.push(Moving {
+                q,
+                v: m.v,
+                w: m.w,
+                inv_mass: if free { 1.0 / body.mass } else { 0.0 },
+                inv_inertia: if free {
+                    r * body.inertia.inverse() * r.transpose()
+                } else {
+                    Matrix::ZERO
+                },
+            });
+        }
+        all
+    }
+
+    /// Puts back the bounce the position solve took out
+    /// (`avbd_restitution`). Does nothing when no pair bounces.
+    fn bounce(&mut self, came_in: &[Vec<f32>]) {
+        if came_in.iter().all(Vec::is_empty) {
+            return;
+        }
+        let mut moving = self.moving(&[]);
+        let threshold = 2.0 * self.gravity.length() * self.h;
+        bounce(&self.pairs, came_in, &mut moving, threshold);
+        for (m, after) in self.motions.iter_mut().zip(moving) {
+            m.v = after.v;
+            m.w = after.w;
+        }
     }
 
     /// Saves where every body starts, places kinematic bodies on their
@@ -246,6 +288,7 @@ impl AvbdSolver {
                     shape: c.shape.clone(),
                     pose,
                     friction: c.desc.friction,
+                    restitution: c.desc.restitution,
                     margin: c.desc.margin,
                     group: c.desc.group,
                     travel,
@@ -354,8 +397,8 @@ impl AvbdSolver {
         views[body].dq = rotation_between(s.q, m.q);
     }
 
-    /// Velocities from where the bodies ended up, then sleeping.
-    fn finish_bodies(&mut self, starts: &[Start]) {
+    /// Velocities from where the bodies ended up.
+    fn update_velocities(&mut self, starts: &[Start]) {
         let h = self.h;
         for ((body, m), s) in self.bodies.iter().zip(&mut self.motions).zip(starts) {
             m.v_prev = m.v;
@@ -364,7 +407,14 @@ impl AvbdSolver {
             }
             m.v = (m.x - s.x) / h;
             m.w = rotation_between(s.q, m.q) / h;
-            if body.kind != BodyKind::Dynamic {
+        }
+    }
+
+    /// Bodies slow enough for long enough go to sleep.
+    fn settle(&mut self) {
+        let h = self.h;
+        for (body, m) in self.bodies.iter().zip(&mut self.motions) {
+            if body.kind != BodyKind::Dynamic || m.asleep {
                 continue;
             }
             let slow = m.v.length() < SLEEP_LINEAR && m.w.length() < SLEEP_ANGULAR;

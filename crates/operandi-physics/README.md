@@ -96,8 +96,9 @@ internal. `SolverSettings::method` picks the solver:
   ramps up while they are violated, so tall stacks and a heavy body on a
   light one stay put. Contacts come from Parry, fresh every substep, keyed
   by feature so forces carry over; stiffness scales with the lighter body's
-  mass. Same sleep rule as Rapier. Not yet: restitution (Bounce is
-  ignored), joints (stage 2 is written against the `Solver` trait).
+  mass. Same sleep rule as Rapier. Bounce comes from a velocity pass after
+  each substep (`avbd_restitution.rs`). Not yet: joints (stage 2 is
+  written against the `Solver` trait).
 
 Leaving `method` at Rapier keeps it out of the JSON and the setup hash, so
 older caches stay valid. Both solvers run the shared tests

@@ -9,6 +9,7 @@
 
 mod avbd_contacts;
 mod avbd_math;
+mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
 mod cache;
