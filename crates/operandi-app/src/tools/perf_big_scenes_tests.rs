@@ -9,6 +9,12 @@
 //! --nocapture` (one file per run, so peak memory is that file's).
 //! `OPERANDI_PERF_PHASE_SECS` (default 20) is each phase's budget;
 //! `OPERANDI_PERF_ONLY=orbit` repeats only the orbit, for a profiler.
+//!
+//! Every run starts with a `PERF machine` line (system, card, driver,
+//! backend) and prints `PERF <name>/memory` lines: this process's memory
+//! now and at its peak (commit on Windows, footprint on macOS, resident
+//! on Linux; graphics/process_memory.rs) and the card's use and budget.
+use crate::graphics::process_memory;
 use crate::*;
 use std::time::Instant;
 
@@ -16,47 +22,53 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.
 }
 
-/// Physical footprint of this process in MB, from `top` (as the
-/// watchdog reads it; includes compressed memory).
+/// What this process holds now in MB: commit on Windows, physical
+/// footprint on macOS (compressed memory included), resident on Linux
+/// (graphics/process_memory.rs).
 fn footprint_mb() -> f64 {
-    let out = std::process::Command::new("top")
-        .args([
-            "-l",
-            "1",
-            "-pid",
-            &std::process::id().to_string(),
-            "-stats",
-            "mem",
-        ])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default();
-    let last = out
-        .lines()
-        .last()
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches(['+', '-']);
-    let (num, unit) = last.split_at(last.len().saturating_sub(1));
-    let v: f64 = num.parse().unwrap_or(-1.);
-    match unit {
-        "G" => v * 1024.,
-        "M" => v,
-        "K" => v / 1024.,
-        _ => -1.,
-    }
+    process_memory::read().now as f64 / process_memory::MB
 }
 
-/// Resident memory of this process in MB, from `ps` (no libc here).
+/// Resident memory of this process in MB (working set on Windows).
 fn rss_mb() -> f64 {
-    std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .map_or(-1., |kb| kb / 1024.)
+    process_memory::read().resident as f64 / process_memory::MB
+}
+
+/// The machine a result comes from, printed once before every run: the
+/// same scene gives different numbers on another card, driver or system.
+fn machine_line(info: &egui_wgpu::wgpu::AdapterInfo) -> String {
+    let total = crate::free_memory::total_bytes();
+    format!(
+        "PERF machine os={} cpus={} ram_mb={:.0} memory_figure={} {}",
+        std::env::consts::OS,
+        std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
+        total as f64 / process_memory::MB,
+        process_memory::NOW_NAME,
+        process_memory::card_description(info)
+    )
+}
+
+/// This process's memory now and at its peak, and the card's use and
+/// budget where the driver says (`card_mb=?` where it doesn't).
+fn memory_line(name: &str, at: &str, state: &egui_wgpu::RenderState) -> String {
+    let r = process_memory::read();
+    let card = crate::gpu_memory::sample(state).map_or_else(
+        || "card_used_mb=? card_budget_mb=?".to_string(),
+        |s| {
+            format!(
+                "card_used_mb={:.0} card_budget_mb={:.0}",
+                s.used as f64 / process_memory::MB,
+                s.budget as f64 / process_memory::MB
+            )
+        },
+    );
+    format!(
+        "PERF {name}/memory at={at} {}_mb={:.0} peak_mb={:.0} resident_mb={:.0} {card}",
+        process_memory::NOW_NAME,
+        r.now as f64 / process_memory::MB,
+        r.peak as f64 / process_memory::MB,
+        r.resident as f64 / process_memory::MB,
+    )
 }
 
 fn report(name: &str, times: &mut [f64]) {
@@ -320,7 +332,8 @@ fn perf_big_scene() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(20.),
     };
-    println!("PERF adapter {:?}", state.adapter.get_info().name);
+    println!("{}", machine_line(&state.adapter.get_info()));
+    let card = state.clone();
     let mut a = Operandi::empty();
     // The memory watch as the app runs it: tests have no waits, and
     // without them a mesh boxed on a passing reading comes back and goes
@@ -350,6 +363,7 @@ fn perf_big_scene() {
         );
     }
     println!("PERF {name}/rss_after_import_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "import", &card));
     // OPERANDI_PERF_NO_SUBD: every polygon drawn plain (no subdivision).
     if std::env::var_os("OPERANDI_PERF_NO_SUBD").is_some() {
         let mut cleared = 0;
@@ -458,6 +472,7 @@ fn perf_big_scene() {
     let second = b.frame(&mut a, vec![]);
     println!("PERF {name}/second_frame_ms {second:.0}");
     println!("PERF {name}/rss_after_first_frame_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "first_frame", &card));
     let items = &a.editor.scene.items;
     println!(
         "PERF {name}/after_first_frame footprint_mb={:.0} static_items={} packed={}",
@@ -604,6 +619,7 @@ fn perf_big_scene() {
         a.camera.distance = distance;
     }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "orbit", &card));
     // OPERANDI_PERF_SETTLE: let the memory watch give stand-ins back until
     // their count holds still (5 s, at most 3 minutes), then orbit again.
     if std::env::var_os("OPERANDI_PERF_SETTLE").is_some() {
@@ -741,4 +757,5 @@ fn perf_big_scene() {
     b.frame(&mut a, vec![]);
     println!("PERF {name}/mode_switch_item_ms {:.0}", ms(t));
     println!("PERF {name}/rss_end_mb {:.0}", rss_mb());
+    println!("{}", memory_line(&name, "end", &card));
 }
