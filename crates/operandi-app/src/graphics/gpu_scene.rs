@@ -2599,6 +2599,8 @@ pub struct Resident {
     next_generation: u64,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
+    /// Items the walk took from those built ahead (`prebuild`; tests).
+    taken_ahead: u64,
     /// Patches of moved polygons (speed guards).
     patches: u64,
     /// Cage polygons rewritten by those patches (Window > Frame Time).
@@ -2694,7 +2696,20 @@ pub struct Resident {
     /// Small items built ahead on every core (`prebuild`), with the key
     /// and placement they were built for; `drawn_at` takes one instead of
     /// building when both still match.
-    prebuilt: operandi_core::fxhash::FxHashMap<u64, (Key, DMat4, ItemGeometry)>,
+    prebuilt: operandi_core::fxhash::FxHashMap<u64, Prebuilt>,
+}
+
+/// An item's geometry built ahead on a worker thread (`Resident::prebuild`),
+/// and what it was built for: `drawn_at` takes it only for the same key and
+/// place.
+struct Prebuilt {
+    key: Key,
+    at: DMat4,
+    geometry: ItemGeometry,
+    /// Built as `drawn_at` builds an item an edit changed (plain triangles
+    /// and six-corner wire, which the next edit patches) rather than one
+    /// nobody is editing.
+    edited: bool,
 }
 
 /// Polygons a frame builds ahead on every core, at most (`prebuild`):
@@ -3234,11 +3249,20 @@ impl Resident {
         }
     }
 
-    /// Builds `items` (small, plain items never built yet, at their
-    /// placements, with no selection tint) on every core at once, for
-    /// this frame's `item_patched` to take. A model of a couple of thousand
-    /// parts was built one part at a time on the drawing thread, so its
-    /// first picture filled in over most of a minute (2026-12-04).
+    /// Builds `items` (small, plain items, at their placements, with no
+    /// selection tint) on every core at once, for this frame's
+    /// `item_patched` to take. A model of a couple of thousand parts was
+    /// built one part at a time on the drawing thread, so its first picture
+    /// filled in over most of a minute (2026-12-04).
+    ///
+    /// An item is built ahead when it was never built, or when what is
+    /// held for it was built from another mesh and can't be patched
+    /// (`mesh_changed`): the Mesh
+    /// Instances of a mesh an edit just changed, which the drawing thread
+    /// otherwise builds again one at a time in the same frame (5,000
+    /// instances took 4 to 10 seconds when a one-point drag was dropped;
+    /// huge-scene baseline, 2026-12-06). Those are built in the form
+    /// `drawn_at` gives an edited item (`Prebuilt::edited`).
     pub fn prebuild(&mut self, items: &[(&Item, DMat4)], smoothing: &SmoothingSettings) {
         use rayon::prelude::*;
         self.prebuilt
@@ -3248,30 +3272,32 @@ impl Resident {
         // six corners whatever the watch said, the small parts of a
         // 47-million-triangle scene took 2 GB more of a 12 GB card than
         // built in turn, 2026-12-04.)
-        let patchable = self.indexing.is_none();
+        let lean = self.indexing.is_some();
         // (Read here: tests keep the reference drawing per thread.)
-        let index = !patchable && indexes_fills();
-        let todo: Vec<(&Item, DMat4, Key, bool)> = items
+        let indexes = indexes_fills();
+        let todo: Vec<(&Item, DMat4, Key, bool, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
                 polygons(item) < PARALLEL_BUILD
                     && !own_space(item, *matrix)
-                    && !self.items.contains_key(&item.id)
+                    && (!self.items.contains_key(&item.id) || self.mesh_changed(item))
                     && !self.prebuilt.contains_key(&item.id)
             })
             .map(|&(item, matrix)| {
+                let edited = self.items.contains_key(&item.id);
+                let patchable = edited || !lean;
                 let key = self.key(item, None, false, false, smoothing);
                 let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
-                (item, matrix, key, strokes)
+                (item, matrix, key, strokes, edited)
             })
             .collect();
         if todo.len() < 2 {
             return;
         }
         let state = DrawState::here();
-        let built: Vec<(u64, (Key, DMat4, ItemGeometry))> = todo
+        let built: Vec<(u64, Prebuilt)> = todo
             .into_par_iter()
-            .map(|(item, matrix, key, strokes)| {
+            .map(|(item, matrix, key, strokes, edited)| {
                 let _state = state.lend();
                 let geometry = build(
                     item,
@@ -3282,12 +3308,39 @@ impl Resident {
                     smoothing,
                     &key.materials,
                     strokes,
-                    index,
+                    lean && !edited && indexes,
                 );
-                (item.id, (key, matrix, geometry))
+                let built = Prebuilt {
+                    key,
+                    at: matrix,
+                    geometry,
+                    edited,
+                };
+                (item.id, built)
             })
             .collect();
         self.prebuilt.extend(built);
+    }
+
+    /// Whether geometry is held for `item` that was built from another
+    /// mesh than it shows now (its mesh was edited since, or, a Mesh
+    /// Instance, its source's was) and that an edit can't be patched into
+    /// (`edit_polygons`: the lists were given back, or are in the light
+    /// form), so drawing it builds it again. One whose lists are kept is
+    /// patched instead, and building it ahead would only be thrown away.
+    /// Constant time.
+    pub fn mesh_changed(&self, item: &Item) -> bool {
+        self.items.get(&item.id).is_some_and(|e| {
+            let g = &e.geometry;
+            e.key.mesh != KeyMesh::of(item)
+                && (g.released || !g.indices.is_empty() || !g.strokes.is_empty())
+        })
+    }
+
+    /// Items the walk took from those built ahead, so far (tests).
+    #[cfg(test)]
+    pub fn taken_ahead(&self) -> u64 {
+        self.taken_ahead
     }
 
     /// Items built ahead and not taken yet (tests).
@@ -3374,12 +3427,14 @@ impl Resident {
         };
         let big = polygons(item) >= OWN_SPACE_POLYGONS;
         // Built ahead on every core (`prebuild`) for this key and place.
-        if let Some((built_for, at, mut geometry)) = self.prebuilt.remove(&item.id)
-            && built_for == key
-            && at == matrix
-            && !edited
+        if let Some(built) = self.prebuilt.remove(&item.id)
+            && built.key == key
+            && built.at == matrix
+            && built.edited == edited
             && !big
         {
+            let mut geometry = built.geometry;
+            self.taken_ahead += 1;
             geometry.shared = pooled;
             return self.keep_built(item.id, key, matrix, Arc::new(geometry), edited);
         }

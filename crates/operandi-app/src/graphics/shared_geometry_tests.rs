@@ -1341,6 +1341,74 @@ fn items_built_ahead_are_the_ones_built_in_turn() {
     assert_eq!(ahead.prebuilt_waiting(), 0);
 }
 
+/// The Mesh Instances of a mesh an edit changed are built ahead on every
+/// core too, in the form an edited item is built in turn (plain triangles
+/// and six-corner wire, for the next edit to patch): the walk takes them
+/// and they are the geometry it would have built. Built one at a time,
+/// 5,000 instances took 4 to 10 seconds when a one-point drag was dropped
+/// (huge-scene baseline, 2026-12-06).
+#[test]
+fn instances_of_an_edited_mesh_are_built_ahead() {
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh().unwrap();
+    let mut first = scene.items[0].clone();
+    first.mesh = wavy_grid(12).into();
+    let mut second = first.clone();
+    second.id = first.id + 1;
+    let s = SmoothingSettings::default();
+    let at = DMat4::from_translation(DVec3::new(1., 2., 3.));
+    // Both shown and built, nobody editing them.
+    let shown = |r: &mut Resident, items: [&Item; 2]| {
+        begin(r, &items, first.id, &[]);
+        for item in items {
+            r.item(item, at, None, None, &s);
+        }
+    };
+    let (mut ahead, mut in_turn) = (Resident::default(), Resident::default());
+    shown(&mut ahead, [&first, &second]);
+    shown(&mut in_turn, [&first, &second]);
+    // Nothing changed: nothing to build ahead.
+    assert!(!ahead.mesh_changed(&first));
+    ahead.prebuild(&[(&first, at), (&second, at)], &s);
+    assert_eq!(ahead.prebuilt_waiting(), 0);
+    // An edit reaches both (one point moved; the instances share the mesh).
+    let mut mesh: Mesh = (**first.mesh.shared()).clone();
+    mesh.vertices[5].z += 0.25;
+    let edited: operandi_core::MeshSlot = mesh.into();
+    let (mut a, mut b) = (first.clone(), second.clone());
+    a.mesh = edited.clone();
+    b.mesh = edited;
+    assert!(ahead.mesh_changed(&a) && ahead.mesh_changed(&b));
+    begin(&mut ahead, &[&a, &b], first.id, &[]);
+    begin(&mut in_turn, &[&a, &b], first.id, &[]);
+    ahead.prebuild(&[(&a, at), (&b, at)], &s);
+    assert_eq!(ahead.prebuilt_waiting(), 2);
+    for item in [&a, &b] {
+        let (taken, ..) = ahead.item(item, at, None, None, &s);
+        let (built, ..) = in_turn.item(item, at, None, None, &s);
+        assert_eq!(format!("{:?}", taken.fill), format!("{:?}", built.fill));
+        assert_eq!(format!("{:?}", taken.edges), format!("{:?}", built.edges));
+        assert_eq!(taken.indices, built.indices);
+        assert_eq!(taken.strokes.len(), built.strokes.len());
+        assert_eq!(taken.fill_ranges, built.fill_ranges);
+        assert_eq!(taken.edge_ranges, built.edge_ranges);
+    }
+    assert_eq!(ahead.taken_ahead(), 2, "both taken, neither built in turn");
+    assert_eq!(ahead.prebuilt_waiting(), 0);
+    // Built for the next edit to patch: that edit builds nothing ahead
+    // (an undo once built every instance ahead only to patch it anyway,
+    // 2.8 GB more at its peak on 5,000 instances).
+    let mut mesh: Mesh = (**a.mesh.shared()).clone();
+    mesh.vertices[5].z -= 0.25;
+    let back: operandi_core::MeshSlot = mesh.into();
+    let (mut c, mut d) = (a.clone(), b.clone());
+    c.mesh = back.clone();
+    d.mesh = back;
+    assert!(!ahead.mesh_changed(&c) && !ahead.mesh_changed(&d));
+    ahead.prebuild(&[(&c, at), (&d, at)], &s);
+    assert_eq!(ahead.prebuilt_waiting(), 0);
+}
+
 /// Items built ahead take the light wire, as the ones built in turn do
 /// (they once were built with six corners whatever the memory watch said:
 /// 2 GB more on a 12 GB card, 2026-12-04).
