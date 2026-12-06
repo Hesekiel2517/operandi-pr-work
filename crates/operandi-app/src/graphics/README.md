@@ -17,6 +17,8 @@ watching.
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
   splitting big buffers, and the graphics memory watch.
+- `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
+  only; `ViewportGpu::draw_calls`).
 - `display_shading` lives in [`materials/`](../materials/README.md); the
   per-style colour formula is there.
 - `environment_gpu.rs`, `backdrop_gpu.rs`, `grid.rs` (+ `grid.wgsl`),
