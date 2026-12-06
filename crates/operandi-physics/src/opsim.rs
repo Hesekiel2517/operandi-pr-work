@@ -12,6 +12,7 @@ use std::path::Path;
 use crate::cache::{CachedFrame, SimCache};
 use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
+use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
 use crate::simulation::Simulation;
@@ -34,6 +35,10 @@ const TAG_MADE_BY: [u8; 4] = *b"MADE";
 /// Which constraints are broken at which frames (stage 2); only written
 /// when one is.
 const TAG_BROKEN: [u8; 4] = *b"BRKN";
+/// Every frame's particles (stage 4): a format byte, then the frames and
+/// their systems in postcard form; only written when there are particles.
+const TAG_PARTICLES: [u8; 4] = *b"PRTC";
+const PARTICLES_FORMAT: u8 = 1;
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -153,12 +158,19 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     put_u32(out, s.frame_rate.num);
     put_u32(out, s.frame_rate.den);
     let broken = encode_broken(&sim.cache);
-    let chunks = 2 + u32::from(broken.is_some()) + sim.cache.checkpoints.len() as u32;
+    let particles = encode_particles(&sim.cache)?;
+    let chunks = 2
+        + u32::from(broken.is_some())
+        + u32::from(particles.is_some())
+        + sim.cache.checkpoints.len() as u32;
     put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
     put_chunk(out, TAG_FRAMES, &encode_frames(&sim.cache))?;
     if let Some(raw) = broken {
         put_chunk(out, TAG_BROKEN, &raw)?;
+    }
+    if let Some(raw) = particles {
+        put_chunk(out, TAG_PARTICLES, &raw)?;
     }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
@@ -184,12 +196,14 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     let mut cache = SimCache::default();
     let mut made_by = ComputePath::Cpu;
     let mut broken = None;
+    let mut particles = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
             TAG_MADE_BY => made_by = decode_made_by(&raw)?,
             TAG_FRAMES => decode_frames(&raw, &mut cache)?,
             TAG_BROKEN => broken = Some(raw),
+            TAG_PARTICLES => particles = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -201,6 +215,9 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     // The broken lists belong to frames, so they go on once all are read.
     if let Some(raw) = broken {
         decode_broken(&raw, &mut cache)?;
+    }
+    if let Some(raw) = particles {
+        decode_particles(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -331,6 +348,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
                 frame,
                 bodies,
                 broken: Vec::new(),
+                particles: Vec::new(),
             },
             contacts,
         };
@@ -371,6 +389,44 @@ fn decode_broken(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             .collect::<Result<Vec<_>>>()?;
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved.state.broken = ids;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with particles: `(frame, systems)` pairs, after a format byte.
+fn encode_particles(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<ParticleFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.particles.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.particles))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![PARTICLES_FORMAT];
+    let body = postcard::to_stdvec(&frames)
+        .map_err(|e| PhysicsError::Format(format!("particles: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_particles(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty particle chunk");
+    };
+    if format != PARTICLES_FORMAT {
+        return Ok(()); // a later format: the frames come in without particles
+    }
+    let frames: Vec<(i32, Vec<ParticleFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("particles: {e}")))?;
+    for (frame, systems) in frames {
+        if systems.iter().any(|s| !s.is_consistent()) {
+            return format_error("a particle frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.particles = systems;
         }
     }
     Ok(())

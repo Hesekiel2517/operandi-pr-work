@@ -23,6 +23,8 @@ pub mod fit;
 mod forces;
 pub mod hooks;
 pub mod opsim;
+mod particle_world;
+mod particles;
 mod rapier_joints;
 mod rapier_solver;
 mod results;
@@ -38,6 +40,9 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
+};
+pub use particles::{
+    EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
@@ -60,6 +65,8 @@ mod forces_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(test)]
+mod particle_tests;
 #[cfg(test)]
 mod setup_tests;
 #[cfg(test)]

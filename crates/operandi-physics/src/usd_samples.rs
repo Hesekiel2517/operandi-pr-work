@@ -9,6 +9,7 @@
 use std::fmt::Write;
 
 use crate::collider_mesh::shape_mesh;
+use crate::particles::ParticleSystemDesc;
 use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderDesc, Pose, Quat, Vec3};
 use crate::simulation::Simulation;
@@ -46,6 +47,9 @@ impl Simulation {
                 .filter(|c| c.body == body.id)
                 .collect();
             write_body(&mut out, body.id, &poses, &colliders);
+        }
+        for system in &self.setup.particles {
+            write_particles(&mut out, system, &frames);
         }
         out.push_str("}\n");
         out
@@ -120,6 +124,58 @@ fn write_collider(out: &mut String, index: usize, collider: &ColliderDesc) {
         out,
         "{indent}uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\"]\n        }}"
     );
+}
+
+/// A particle system as a `Points` prim: positions, ids, widths,
+/// orientations and velocities as time samples per frame (stage 4). A
+/// renderer draws spheres; a PointInstancer reads the same ids,
+/// orientations and `primvars:prototype` indices.
+fn write_particles(out: &mut String, system: &ParticleSystemDesc, frames: &[&FrameState]) {
+    let indent = "        ";
+    let _ = writeln!(out, "    def Points \"particles_{}\"\n    {{", system.id.0);
+    let of_system = |f: &&FrameState| {
+        f.particles
+            .iter()
+            .find(|p| p.system == system.id)
+            .map(|p| (f.frame, p.clone()))
+    };
+    let samples: Vec<(i32, crate::particles::ParticleFrame)> =
+        frames.iter().filter_map(of_system).collect();
+    let mut attribute =
+        |kind: &str, name: &str, value: &dyn Fn(&crate::particles::ParticleFrame) -> String| {
+            let _ = writeln!(out, "{indent}{kind} {name}.timeSamples = {{");
+            for (frame, p) in &samples {
+                let _ = writeln!(out, "{indent}    {frame}: [{}],", value(p));
+            }
+            let _ = writeln!(out, "{indent}}}");
+        };
+    attribute("point3f[]", "points", &|p| {
+        join(p.positions.iter().map(|&v| vec3(v)))
+    });
+    attribute("int64[]", "ids", &|p| {
+        join(p.ids.iter().map(u64::to_string))
+    });
+    attribute("float[]", "widths", &|p| {
+        join(
+            p.scales
+                .iter()
+                .map(|s| (2.0 * system.radius * s).to_string()),
+        )
+    });
+    attribute("vector3f[]", "velocities", &|p| {
+        join(p.velocities.iter().map(|&v| vec3(v)))
+    });
+    attribute("quatf[]", "primvars:orientation", &|p| {
+        join(p.orientations.iter().map(|&q| quat(q)))
+    });
+    attribute("int[]", "primvars:prototype", &|p| {
+        join(p.prototypes.iter().map(u32::to_string))
+    });
+    let _ = writeln!(out, "    }}");
+}
+
+fn join(items: impl Iterator<Item = String>) -> String {
+    items.collect::<Vec<_>>().join(", ")
 }
 
 fn vec3(v: Vec3) -> String {

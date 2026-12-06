@@ -27,6 +27,10 @@ pub struct FrameState {
     /// broken, a constraint stays broken.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub broken: Vec<ConstraintId>,
+    /// Every particle system at the end of this frame (stage 4), in id
+    /// order; empty without particles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub particles: Vec<crate::particles::ParticleFrame>,
 }
 
 impl FrameState {

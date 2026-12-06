@@ -117,6 +117,7 @@ pub fn falling_cubes(count: u64, frame_end: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        particles: Vec::new(),
     }
 }
 
@@ -142,6 +143,7 @@ pub fn mixed_shapes(frame_end: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        particles: Vec::new(),
     };
     for (i, shape) in shapes.into_iter().enumerate() {
         let id = 200 + i as u64;

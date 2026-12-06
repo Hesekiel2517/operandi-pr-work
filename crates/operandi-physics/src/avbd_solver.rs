@@ -584,6 +584,7 @@ impl AvbdSolver {
             frame,
             bodies,
             broken: broken(&self.joints, &self.joint_states),
+            particles: Vec::new(),
         }
     }
 

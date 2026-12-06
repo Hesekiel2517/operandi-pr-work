@@ -13,10 +13,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::cache::SimCache;
 use crate::debug_draw::Segment;
 use crate::error::{PhysicsError, Result};
+use crate::events::{SimEvent, events_between};
+use crate::particle_world::{Impact, ParticleWorld};
+use crate::particles::ParticleFrame;
 use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
 use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
-use crate::solver::{Solver, new_solver_reusing};
+use crate::solver::{SolvedFrame, Solver, new_solver_reusing};
 
 /// A cached frame as core sees it.
 #[derive(Clone, Copy, Debug)]
@@ -44,6 +47,11 @@ pub struct Simulation {
     /// The user's step hook, handed to every solver this simulation
     /// starts.
     hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>,
+    /// The particle systems (stage 4), stepped after the solver; `None`
+    /// without any.
+    particles: Option<ParticleWorld>,
+    /// The particles where the solver is now (`solver_at`).
+    particle_state: Vec<ParticleFrame>,
 }
 
 impl Simulation {
@@ -54,7 +62,10 @@ impl Simulation {
         let setup = setup.normalized();
         let mut shapes = ShapeCache::default();
         let solver = new_solver_reusing(&setup, &mut shapes)?;
+        let particles = ParticleWorld::new(&setup, &mut shapes)?;
         let mut sim = Simulation {
+            particles,
+            particle_state: Vec::new(),
             shapes,
             outlines: OnceLock::new(),
             hash: setup.setup_hash(),
@@ -102,7 +113,10 @@ impl Simulation {
     /// Caches and checkpoints the solver's untouched state as the start frame.
     fn cache_start_frame(&mut self) -> Result<()> {
         let start = self.start();
-        self.cache.store_frame(self.solver.current(start));
+        let mut solved = self.solver.current(start);
+        self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.particles = self.particle_state.clone();
+        self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, self.solver.snapshot()?);
         self.solver_at = Some(start);
         Ok(())
@@ -167,7 +181,8 @@ impl Simulation {
                 on_progress(p);
                 return Ok(p);
             }
-            let solved = self.solver.step_frame(frame)?;
+            let mut solved = self.solver.step_frame(frame)?;
+            self.step_particles(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -199,7 +214,46 @@ impl Simulation {
         let at = checkpoint;
         self.solver.restore(snapshot)?;
         self.solver_at = Some(at);
+        // A cached frame holds the particles' whole state.
+        self.particle_state = match self.cache.frames.get(&at) {
+            Some(c) if !c.solved.state.particles.is_empty() => c.solved.state.particles.clone(),
+            _ => self.particles.as_ref().map_or_else(Vec::new, |w| w.start()),
+        };
         Ok(at)
+    }
+
+    /// Steps the particles into `frame` against the bodies of the frame
+    /// before (cached) and of `solved`, and puts them in `solved`.
+    fn step_particles(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(world) = &self.particles else {
+            return;
+        };
+        let before = self.cache.frames.get(&(frame - 1)).map(|c| FrameView {
+            state: &c.solved.state,
+            contacts: &c.solved.contacts,
+            status: FrameStatus::Valid,
+        });
+        let now = FrameView {
+            state: &solved.state,
+            contacts: &solved.contacts,
+            status: FrameStatus::Valid,
+        };
+        let impacts: Vec<Impact> = events_between(before, now, 0.0)
+            .into_iter()
+            .filter_map(|e| match e {
+                SimEvent::Impact { point, impulse, .. } => Some(Impact { point, impulse }),
+                _ => None,
+            })
+            .collect();
+        let before_state = before.map_or(&solved.state, |b| b.state);
+        world.step(
+            &mut self.particle_state,
+            before_state,
+            &solved.state,
+            &impacts,
+            frame,
+        );
+        solved.state.particles = self.particle_state.clone();
     }
 
     /// A checkpoint where the solver is now, unless one is there already.
@@ -233,6 +287,7 @@ impl Simulation {
         }
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
         self.solver = new_solver_reusing(&new, &mut self.shapes)?;
+        self.particles = ParticleWorld::new(&new, &mut self.shapes)?;
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;

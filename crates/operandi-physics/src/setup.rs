@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
+use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
 
 /// A point or direction in metres, metres per second or radians per second.
 pub type Vec3 = [f32; 3];
@@ -319,6 +320,10 @@ pub struct SimSetup {
     /// the hook attached before it steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_key: Option<u64>,
+    /// Particle systems (stage 4), stepped after the bodies each frame.
+    /// Left out while empty, like constraints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub particles: Vec<ParticleSystemDesc>,
 }
 
 impl SimSetup {
@@ -332,6 +337,10 @@ impl SimSetup {
         self.constraints.sort_by_key(|c| c.id);
         self.forces.sort_by_key(|f| f.id);
         self.goals.sort_by_key(|g| g.body);
+        self.particles.sort_by_key(|p| p.id);
+        for p in &mut self.particles {
+            p.emitters.sort_by_key(|e| e.id);
+        }
         self
     }
 
@@ -399,7 +408,31 @@ impl SimSetup {
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
-        self.validate_forces(&ids, &kinds)
+        self.validate_forces(&ids, &kinds)?;
+        self.validate_particles(&ids)
+    }
+
+    fn particle_ids(&self) -> Vec<ParticleSystemId> {
+        let mut ids: Vec<ParticleSystemId> = self.particles.iter().map(|p| p.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_particles(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.particle_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("particle system {} appears twice", pair[0].0));
+        }
+        if let Some(id) = ids
+            .iter()
+            .find(|p| bodies.binary_search(&BodyId(p.0)).is_ok())
+        {
+            return invalid(format!("{} is both a body and a particle system", id.0));
+        }
+        for system in &self.particles {
+            validate_system(system, |s| ids.binary_search(&s).is_ok(), pose_ok)?;
+        }
+        Ok(())
     }
 
     fn validate_forces(
@@ -421,7 +454,11 @@ impl SimSetup {
             {
                 return invalid(format!("force {} has a bad frame", force.id.0));
             }
-            validate_force(force, |b| ids.binary_search(&b).is_ok())?;
+            let systems = self.particle_ids();
+            validate_force(force, |b| {
+                ids.binary_search(&b).is_ok()
+                    || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
+            })?;
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();
         goal_bodies.sort();

@@ -242,6 +242,21 @@ impl ForceField {
     /// The velocity change of every probe for the substep of `h` seconds
     /// that ends `t` (0 to 1) through the step to `frame`.
     pub fn pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
+        let mut pushes = self.force_pushes(probes, frame, t, h, true);
+        if let Some(hook) = &self.hook {
+            add_hook_pushes(hook.as_ref(), probes, &mut pushes, frame, t, h);
+        }
+        pushes
+    }
+
+    /// The forces' velocity change on particles (stage 4): no goals and no
+    /// hook. Every probe carries its system's id, which a force's body
+    /// list may name.
+    pub fn pushes_on_points(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
+        self.force_pushes(probes, frame, t, h, false)
+    }
+
+    fn force_pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32, goals: bool) -> Vec<Push> {
         let time =
             (frame - 1 - self.frame_start) as f32 * self.frame_seconds + t * self.frame_seconds;
         let forces: Vec<(&ForceDesc, Pose, f32)> = self
@@ -252,7 +267,7 @@ impl ForceField {
                 (f, pose, strength)
             })
             .collect();
-        let mut pushes: Vec<Push> = probes
+        probes
             .iter()
             .map(|p| {
                 let mut push = Push::default();
@@ -266,18 +281,14 @@ impl ForceField {
                     // Angular drag is a rate, never a torque.
                     add(&mut push.angular, scale_v(ang, h));
                 }
-                if let Some(goal) = self.goal_of(p.id) {
+                if goals && let Some(goal) = self.goal_of(p.id) {
                     let g = goal_push(goal, frame, t, p, h);
                     add(&mut push.linear, g.linear);
                     add(&mut push.angular, g.angular);
                 }
                 push
             })
-            .collect();
-        if let Some(hook) = &self.hook {
-            add_hook_pushes(hook.as_ref(), probes, &mut pushes, frame, t, h);
-        }
-        pushes
+            .collect()
     }
 
     fn goal_of(&self, id: BodyId) -> Option<&GoalDesc> {
