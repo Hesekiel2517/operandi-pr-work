@@ -149,6 +149,7 @@ at the top of `src/`.
 | User layouts, layout bar, quick switcher, pieces, content arrow (`operandi.layout.*`, `operandi.viewport.*`, `operandi.panel.kind`) | `operandi-app/src/window_layout/layouts_edit.rs` |
 | Final renders (Cycles) | `operandi-cycles/src/lib.rs`, `operandi-cycles/cycles/operandi_cycles.{h,cpp}` |
 | 3D painting (painting builds only): images, image commands, PSD | `operandi-paint/src/` (pixels, blend, io, psd), `operandi-core/src/painting/paint.rs`, `operandi-app/src/painting_ui/painting.rs`; vendored `vendor/craft-psd` |
+| Physics (stage 0, not linked by the app yet): interface types, Rapier solver, stepper and checkpoints, `.opsim` cache, debug drawing, headless runner `operandi-physics-run` | `operandi-physics/src/` (`setup.rs`, `results.rs`, `simulation.rs`, `rapier_solver.rs`, `opsim.rs`, `debug_draw.rs`, `usd_samples.rs`, `runner.rs`), `operandi-physics/README.md` |
 | MCP bridge | `operandi-mcp/src/bridge.rs`, `operandi-app/src/commands/mcp.rs` |
 | Cable Geometry (curves to cable meshes) | `operandi-core/src/meshops/meshop_cable_geometry.rs`, core in `operandi-core/src/cable/cable_*.rs`; guide `docs/guide/src/curve/cable-geometry.md` |
 | Cable Grow (curves grow as lines along a tree) | `operandi-core/src/meshops/meshop_cable_grow.rs`, core in `operandi-core/src/cable/cable_grow_tree.rs`; guide `docs/guide/src/curve/cable-grow.md` |

@@ -1,0 +1,23 @@
+[package]
+name = "operandi-physics"
+version = "0.1.0"
+edition = "2024"
+# The stepper and cache are ported from aisPhysics (MIT); see NOTICE.
+license = "GPL-3.0-or-later AND MIT"
+description = "Operandi's physics: plain-data interface, solvers, stepping and the .opsim cache"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The stage 0-1 solver (Apache-2.0). `enhanced-determinism` gives the same
+# result on every machine (handoff spec, "Determinism"); `serde-serialize`
+# lets a checkpoint hold the solver's whole state.
+rapier3d = { version = "0.36", features = ["enhanced-determinism", "serde-serialize"] }
+# Rapier's collision library (Apache-2.0). Used directly from stage 1
+# (convex hulls, decomposition); named now so its features match Rapier's.
+parry3d = { version = "0.31", features = ["enhanced-determinism", "serde-serialize"] }
+# Checkpoints: a compact binary form of the solver's state (MIT OR Apache-2.0).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+# .opsim chunk compression (BSD-3-Clause; the bundled zstd C library is
+# BSD-3-Clause / BSD-2-Clause).
+zstd = { version = "0.13", default-features = false }

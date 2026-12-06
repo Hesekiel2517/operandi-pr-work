@@ -1,0 +1,237 @@
+//! `Simulation`: the one thing core talks to. It owns the setup, a solver
+//! and the cache, steps frames on request, keeps checkpoints, marks frames
+//! stale when the setup changes and resumes from the nearest checkpoint.
+//!
+//! The stepping loop is ported from aisPhysics (`live.py`, FrameStepper and
+//! LiveSession's stop) under the MIT licence; its copyright and permission
+//! notice is in LICENSES/MIT-aisPhysics.txt. Unlike the original it
+//! never calls back into the scene: kinematic poses come in the setup.
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::cache::SimCache;
+use crate::debug_draw::Segment;
+use crate::error::{PhysicsError, Result};
+use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
+use crate::setup::SimSetup;
+use crate::shape_cache::ShapeCache;
+use crate::solver::{Solver, new_solver_reusing};
+
+/// A cached frame as core sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameView<'a> {
+    pub state: &'a FrameState,
+    pub contacts: &'a [Contact],
+    /// Valid or stale (a missing frame has no view).
+    pub status: FrameStatus,
+}
+
+pub struct Simulation {
+    /// Normalised (`BodyId` order).
+    pub(crate) setup: SimSetup,
+    pub(crate) hash: u64,
+    pub(crate) cache: SimCache,
+    solver: Box<dyn Solver>,
+    /// Built hulls and decompositions, kept for the next solver start.
+    shapes: ShapeCache,
+    /// Each collider's debug outline in its own space, in collider order;
+    /// filled on the first debug drawing after a setup change.
+    pub(crate) outlines: OnceLock<Vec<Vec<Segment>>>,
+    /// The frame the solver's state belongs to; `None` when it must be
+    /// restored from a checkpoint before it can step.
+    solver_at: Option<i32>,
+}
+
+impl Simulation {
+    /// A simulation at its first frame: that frame (the start poses) is
+    /// cached and checkpointed, nothing is stepped yet.
+    pub fn new(setup: SimSetup) -> Result<Simulation> {
+        setup.validate()?;
+        let setup = setup.normalized();
+        let mut shapes = ShapeCache::default();
+        let solver = new_solver_reusing(&setup, &mut shapes)?;
+        let mut sim = Simulation {
+            shapes,
+            outlines: OnceLock::new(),
+            hash: setup.setup_hash(),
+            setup,
+            cache: SimCache::default(),
+            solver,
+            solver_at: None,
+        };
+        sim.cache_start_frame()?;
+        Ok(sim)
+    }
+
+    /// How many built mesh shapes are kept for the next solver start.
+    #[cfg(test)]
+    pub(crate) fn kept_shapes(&self) -> usize {
+        self.shapes.len()
+    }
+
+    pub fn setup(&self) -> &SimSetup {
+        &self.setup
+    }
+
+    pub fn setup_hash(&self) -> u64 {
+        self.hash
+    }
+
+    pub fn solver_name(&self) -> &'static str {
+        self.solver.name()
+    }
+
+    fn start(&self) -> i32 {
+        self.setup.settings.frame_start
+    }
+
+    fn end(&self) -> i32 {
+        self.setup.settings.frame_end
+    }
+
+    /// Caches and checkpoints the solver's untouched state as the start frame.
+    fn cache_start_frame(&mut self) -> Result<()> {
+        let start = self.start();
+        self.cache.store_frame(self.solver.current(start));
+        self.cache.store_checkpoint(start, self.solver.snapshot()?);
+        self.solver_at = Some(start);
+        Ok(())
+    }
+
+    /// A cached frame, valid or stale. Never steps.
+    pub fn frame(&self, frame: i32) -> Option<FrameView<'_>> {
+        let cached = self.cache.frames.get(&frame)?;
+        Some(FrameView {
+            state: &cached.solved.state,
+            contacts: &cached.solved.contacts,
+            status: if cached.stale {
+                FrameStatus::Stale
+            } else {
+                FrameStatus::Valid
+            },
+        })
+    }
+
+    /// Valid, stale or missing for every frame of the range.
+    pub fn cache_status(&self) -> CacheStatus {
+        let frames = (self.start()..=self.end())
+            .map(|f| match self.cache.frames.get(&f) {
+                None => FrameStatus::Missing,
+                Some(c) if c.stale => FrameStatus::Stale,
+                Some(_) => FrameStatus::Valid,
+            })
+            .collect();
+        CacheStatus {
+            frame_start: self.start(),
+            frames,
+        }
+    }
+
+    /// Simulates until every frame up to `target` (clamped to the range) is
+    /// valid. Checks `cancel` before each frame: a cancelled run keeps every
+    /// frame it finished and leaves a checkpoint there, so the next run
+    /// carries on without re-stepping. `on_progress` hears about every frame.
+    pub fn advance_to(
+        &mut self,
+        target: i32,
+        cancel: &AtomicBool,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<Progress> {
+        let target = target.clamp(self.start(), self.end());
+        let Some(first_missing) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
+            return Ok(progress(0, 0, Outcome::Finished));
+        };
+        let from = self.resume_solver_at(first_missing - 1)?;
+        let total = u32::try_from(target - from).unwrap_or(0);
+        for (done, frame) in (from + 1..=target).enumerate() {
+            let done = done as u32;
+            if cancel.load(Ordering::Relaxed) {
+                self.checkpoint_here()?;
+                let p = progress(done, total - done, Outcome::Cancelled);
+                on_progress(p);
+                return Ok(p);
+            }
+            let solved = self.solver.step_frame(frame)?;
+            self.solver_at = Some(frame);
+            if !self.cache.is_valid(frame) {
+                self.cache.store_frame(solved);
+            }
+            if (frame - self.start()) % self.setup.settings.checkpoint_interval as i32 == 0 {
+                self.cache.store_checkpoint(frame, self.solver.snapshot()?);
+            }
+            on_progress(progress(done + 1, total - done - 1, Outcome::Running));
+        }
+        let p = progress(total, 0, Outcome::Finished);
+        on_progress(p);
+        Ok(p)
+    }
+
+    /// Brings the solver to a frame at or before `frame` from which stepping
+    /// can go on: where it already is, or the nearest checkpoint. Returns
+    /// that frame. Frames between it and `frame` are valid and get stepped
+    /// again (to the same result) without being rewritten.
+    fn resume_solver_at(&mut self, frame: i32) -> Result<i32> {
+        let (checkpoint, snapshot) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
+            PhysicsError::Solver(format!("no checkpoint at or before frame {frame}"))
+        })?;
+        if let Some(at) = self.solver_at
+            && (checkpoint..=frame).contains(&at)
+            && (at + 1..=frame).all(|f| self.cache.is_valid(f))
+        {
+            return Ok(at);
+        }
+        let at = checkpoint;
+        self.solver.restore(snapshot)?;
+        self.solver_at = Some(at);
+        Ok(at)
+    }
+
+    /// A checkpoint where the solver is now, unless one is there already.
+    fn checkpoint_here(&mut self) -> Result<()> {
+        if let Some(at) = self.solver_at
+            && !self.cache.checkpoints.contains_key(&at)
+        {
+            self.cache.store_checkpoint(at, self.solver.snapshot()?);
+        }
+        Ok(())
+    }
+
+    /// Takes a changed setup. Frames from `from_frame` on turn stale when
+    /// only kinematic tracks (or the last frame) changed; any other change
+    /// turns the whole range stale. Stale frames stay visible until they are
+    /// simulated again.
+    pub fn update_setup(&mut self, new: SimSetup, from_frame: i32) -> Result<()> {
+        new.validate()?;
+        let new = new.normalized();
+        let new_hash = new.setup_hash();
+        if new_hash == self.hash {
+            return Ok(());
+        }
+        let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
+        self.solver = new_solver_reusing(&new, &mut self.shapes)?;
+        self.setup = new;
+        self.hash = new_hash;
+        self.outlines = OnceLock::new();
+        self.cache.keep_range(self.start(), self.end());
+        if only_tracks_or_end {
+            // The start frame never depends on a track.
+            self.cache.mark_stale_from(from_frame.max(self.start() + 1));
+            // The start checkpoint survives; the next run resumes from the
+            // nearest one before the change with the new tracks.
+            self.solver_at = None;
+        } else {
+            self.cache.mark_stale_from(self.start());
+            self.cache_start_frame()?;
+        }
+        Ok(())
+    }
+}
+
+fn progress(done: u32, left: u32, outcome: Outcome) -> Progress {
+    Progress {
+        done,
+        left,
+        outcome,
+    }
+}
