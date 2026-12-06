@@ -47,10 +47,7 @@
 202 crates/operandi-app/src/materials/shading_panel/properties.rs output_properties
 179 crates/operandi-app/src/materials/shading_panel/properties.rs shader_properties
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
-282 crates/operandi-app/src/nodes/graph_editor.rs graph_area
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
-449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
-152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
 171 crates/operandi-app/src/painting_ui/painting.rs commands
 172 crates/operandi-app/src/painting_ui/painting.rs images_window
@@ -74,8 +71,6 @@
 246 crates/operandi-app/src/render/render_passes_ui.rs passes_toolbar
 157 crates/operandi-app/src/render/render_ui.rs poll_render
 337 crates/operandi-app/src/render/render_ui.rs prepare_render
-167 crates/operandi-app/src/rigging/schematic_ui.rs schematic_popups
-530 crates/operandi-app/src/rigging/schematic_ui.rs schematic_ui
 242 crates/operandi-app/src/settings/preferences.rs colors_page
 172 crates/operandi-app/src/settings/preferences.rs reset_page
 184 crates/operandi-app/src/settings/selection_preferences.rs selection_page

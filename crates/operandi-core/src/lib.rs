@@ -2,6 +2,7 @@
 mod transforms;
 #[allow(unused_imports)]
 pub use transforms::workplane_fit;
+pub use transforms::workplane_frame;
 #[allow(unused_imports)]
 pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
@@ -34,6 +35,12 @@ pub(crate) use selections::{
     mode_eligibility, selection_continuation, selection_neighbour_loop, selection_polygon_loop,
     selection_symmetry,
 };
+mod physics;
+#[cfg(feature = "physics")]
+#[allow(unused_imports)]
+pub(crate) use physics::{physics_adapter, physics_bake};
+#[allow(unused_imports)]
+pub use physics::{physics_commands, physics_items, physics_runtime};
 mod splats;
 #[allow(unused_imports)]
 pub use splats::{splat_cloud, splat_deform, splat_filter, splat_sort};

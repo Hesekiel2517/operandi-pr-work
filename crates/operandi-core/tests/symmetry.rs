@@ -786,6 +786,7 @@ fn sym_b2_07_09_topology_work_plane_arbitrary() {
         if s["Work Plane"].as_bool() == Some(true) {
             symmetry.work_plane = true;
             e.dispatch(Command::Workplane(scene::Workplane {
+                rotation: None,
                 fixed: true,
                 plane: 0,
                 center: vec3(&s["Work Plane center m"]),

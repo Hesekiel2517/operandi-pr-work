@@ -875,6 +875,30 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0., theme::workspace::list());
     let places = layout(g);
+    update_graph_view(ui, g, w, rect, &response, &places);
+    let boxes = graph_screen_boxes(g, w, &places);
+    draw_graph_wires(&painter, g, &boxes, w.zoom);
+    draw_graph_boxes(&painter, g, &boxes, w.zoom, w.selected);
+    if response.clicked() {
+        w.selected = response
+            .interact_pointer_pos()
+            .and_then(|p| graph_box_at(&boxes, p));
+    }
+}
+
+fn graph_box_at(boxes: &[Rect], pointer: Pos2) -> Option<usize> {
+    // The last box drawn wins when boxes overlap.
+    boxes.iter().rposition(|bounds| bounds.contains(pointer))
+}
+
+fn update_graph_view(
+    ui: &Ui,
+    g: &StoredGraph,
+    w: &mut GraphWindow,
+    rect: Rect,
+    response: &egui::Response,
+    places: &[Pos2],
+) {
     // Fit the graph on first show.
     if w.zoom <= 0. {
         let (lo, hi) = places.iter().zip(&g.material.nodes).fold(
@@ -908,12 +932,18 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             w.zoom = z;
         }
     }
+}
+
+fn graph_screen_boxes(g: &StoredGraph, w: &GraphWindow, places: &[Pos2]) -> Vec<Rect> {
     let to_screen = |p: Pos2| pos2(p.x * w.zoom + w.pan.x, p.y * w.zoom + w.pan.y);
-    let boxes: Vec<Rect> = places
+    places
         .iter()
         .zip(&g.material.nodes)
         .map(|(p, n)| Rect::from_min_size(to_screen(*p), vec2(NODE_W, node_height(n, g)) * w.zoom))
-        .collect();
+        .collect()
+}
+
+fn draw_graph_wires(painter: &egui::Painter, g: &StoredGraph, boxes: &[Rect], zoom: f32) {
     let socket_at = |i: usize, key: &str, output: bool| -> Option<Pos2> {
         let n = &g.material.nodes[i];
         let list = if output {
@@ -923,7 +953,7 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         };
         let k = list.iter().position(|s| s == key)?;
         let b = boxes[i];
-        let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
+        let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
         Some(pos2(if output { b.right() } else { b.left() }, y))
     };
     // Links under the boxes.
@@ -943,7 +973,7 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         ) else {
             continue;
         };
-        let dx = ((q.x - p.x).abs() * 0.5).max(30. * w.zoom);
+        let dx = ((q.x - p.x).abs() * 0.5).max(30. * zoom);
         let curve = egui::epaint::CubicBezierShape::from_points_stroke(
             [p, p + vec2(dx, 0.), q - vec2(dx, 0.), q],
             false,
@@ -952,19 +982,27 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         );
         painter.add(curve);
     }
-    let font = FontId::proportional((11. * w.zoom).clamp(6., 16.));
-    let small = FontId::proportional((10. * w.zoom).clamp(5., 14.));
-    let mut clicked = None;
-    for (i, (n, b)) in g.material.nodes.iter().zip(&boxes).enumerate() {
+}
+
+fn draw_graph_boxes(
+    painter: &egui::Painter,
+    g: &StoredGraph,
+    boxes: &[Rect],
+    zoom: f32,
+    selected: Option<usize>,
+) {
+    let font = FontId::proportional((11. * zoom).clamp(6., 16.));
+    let small = FontId::proportional((10. * zoom).clamp(5., 14.));
+    for (i, (n, b)) in g.material.nodes.iter().zip(boxes).enumerate() {
         // A MaterialX node renders through the MaterialX translation.
         let supported = operandi_core::node_graph::is_supported(&n.idname)
             || operandi_core::materialx::view::category(&n.idname).is_some();
-        let selected = w.selected == Some(i);
-        painter.rect_filled(*b, 4. * w.zoom, theme::panel());
-        let header = Rect::from_min_size(b.min, vec2(b.width(), 22. * w.zoom));
+        let is_selected = selected == Some(i);
+        painter.rect_filled(*b, 4. * zoom, theme::panel());
+        let header = Rect::from_min_size(b.min, vec2(b.width(), 22. * zoom));
         painter.rect_filled(
             header,
-            4. * w.zoom,
+            4. * zoom,
             if supported {
                 theme::orange().gamma_multiply(0.35)
             } else {
@@ -973,10 +1011,10 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         );
         painter.rect_stroke(
             *b,
-            4. * w.zoom,
+            4. * zoom,
             Stroke::new(
-                if selected { 2_f32 } else { 1_f32 },
-                if selected {
+                if is_selected { 2_f32 } else { 1_f32 },
+                if is_selected {
                     theme::orange()
                 } else {
                     theme::text().gamma_multiply(0.3)
@@ -985,17 +1023,17 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             egui::StrokeKind::Inside,
         );
         painter.text(
-            header.left_center() + vec2(6. * w.zoom, 0.),
+            header.left_center() + vec2(6. * zoom, 0.),
             Align2::LEFT_CENTER,
             &n.name,
             font.clone(),
             theme::text(),
         );
         for (k, s) in sockets_in(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
-            painter.circle_filled(pos2(b.left(), y), 3. * w.zoom, theme::text());
+            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
+            painter.circle_filled(pos2(b.left(), y), 3. * zoom, theme::text());
             painter.text(
-                pos2(b.left() + 6. * w.zoom, y),
+                pos2(b.left() + 6. * zoom, y),
                 Align2::LEFT_CENTER,
                 s,
                 small.clone(),
@@ -1003,25 +1041,15 @@ fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
             );
         }
         for (k, s) in sockets_out(n, g).iter().enumerate() {
-            let y = b.top() + (28. + 16. * k as f32 + 8.) * w.zoom;
-            painter.circle_filled(pos2(b.right(), y), 3. * w.zoom, theme::text());
+            let y = b.top() + (28. + 16. * k as f32 + 8.) * zoom;
+            painter.circle_filled(pos2(b.right(), y), 3. * zoom, theme::text());
             painter.text(
-                pos2(b.right() - 6. * w.zoom, y),
+                pos2(b.right() - 6. * zoom, y),
                 Align2::RIGHT_CENTER,
                 s,
                 small.clone(),
                 theme::text().gamma_multiply(0.8),
             );
         }
-        if response.clicked()
-            && response
-                .interact_pointer_pos()
-                .is_some_and(|p| b.contains(p))
-        {
-            clicked = Some(i);
-        }
-    }
-    if response.clicked() {
-        w.selected = clicked;
     }
 }

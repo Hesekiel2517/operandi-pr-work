@@ -1,11 +1,12 @@
-//! Issue #142: the Work Plane button and Work Plane Settings run
-//! `operandi.workPlane.alignToSelection` (UIC-220/221), which fits the work
-//! plane to the selection and goes back to automatic with nothing selected.
+//! The Work Plane button (WP-10..12) and its command lines: grey aligns
+//! the plane to the selection (`operandi.workPlane.alignToSelection`), lit
+//! resets it (`operandi.workPlane.reset`), and a click always shows the
+//! plane (Jason, 2026-12-06).
 use crate::*;
 use operandi_core::workplane_fit::ALIGN_TO_SELECTION;
 
-#[test]
-fn the_align_line_fits_the_work_plane_and_resets_it() {
+/// A 2 m cube around the origin with its +X face selected.
+fn cube_app() -> Operandi {
     let mut a = Operandi::empty();
     a.editor.scene.new_mesh().unwrap();
     a.editor.scene.active_mut().unwrap().mesh =
@@ -19,19 +20,51 @@ fn the_align_line_fits_the_work_plane_and_resets_it() {
         .find(|&f| mesh.normal(f).dot(DVec3::X) > 0.99)
         .unwrap() as u32;
     a.editor.scene.selection.faces = vec![side].into();
+    a
+}
 
+#[test]
+fn the_align_line_fits_the_work_plane() {
+    let mut a = cube_app();
     a.execute(ALIGN_TO_SELECTION);
     let w = &a.editor.scene.workplane;
     assert!(w.fixed, "{}", a.status);
     assert_eq!(w.plane, 1);
     assert!(w.center.distance(DVec3::X) < 1e-9);
 
+    // WP-13, WP-27: nothing selected still fixes a plane, through the
+    // visible polygons.
     a.editor.scene.selection.faces.clear();
     a.execute(ALIGN_TO_SELECTION);
+    let w = &a.editor.scene.workplane;
+    assert!(w.fixed);
+    assert!(w.center.length() < 1e-9);
+}
+
+#[test]
+fn the_button_toggles_and_always_shows_the_plane() {
+    let mut a = cube_app();
+    a.viewport_preferences.workplane_display = false;
+    a.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
+    a.toggle_workplane();
+    assert!(a.editor.scene.workplane.fixed, "grey click aligns: lit");
+    assert!(
+        a.viewport_preferences.workplane_display,
+        "the click shows the plane"
+    );
+    assert_ne!(
+        a.display.settings.drawing.work_plane,
+        crate::view::view_display::WorkPlaneShow::Never
+    );
+    let history = a.editor.history.undo.len();
+    a.toggle_workplane();
     assert_eq!(
         a.editor.scene.workplane,
-        operandi_core::Workplane::default()
+        operandi_core::Workplane::default(),
+        "lit click resets: grey"
     );
+    assert!(a.viewport_preferences.workplane_display, "still shown");
+    assert_eq!(a.editor.history.undo.len(), history + 1, "an undo step");
 }
 
 #[test]
@@ -52,6 +85,7 @@ fn the_align_line_is_a_registered_ui_command() {
 fn the_reset_line_puts_the_work_plane_back_to_automatic() {
     let mut a = Operandi::empty();
     a.run(Command::Workplane(operandi_core::Workplane {
+        rotation: None,
         fixed: true,
         plane: 2,
         center: DVec3::new(1., 2., 3.),

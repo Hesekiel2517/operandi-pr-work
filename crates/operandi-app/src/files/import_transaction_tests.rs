@@ -121,11 +121,6 @@ fn component_selection_clears_redo() {
     assert_eq!(redo(&app), 0, "polygon selection clears redo");
     app.run(Command::Rename("C".into()));
     app.run(Command::Undo);
-    app.run(Command::Workplane(Workplane {
-        fixed: true,
-        plane: 1,
-        center: DVec3::new(0., 0.5, 0.),
-    }));
     app.run(Command::ActionContext(ActionContext {
         center: CenterMode::Origin,
         axis: AxisOrientation::World,
@@ -135,9 +130,16 @@ fn component_selection_clears_redo() {
         delta: DVec3::new(0.25, 0.5, 0.75),
         ..Default::default()
     }));
-    assert_eq!(
-        redo(&app),
-        1,
-        "workplane, context, Move and preview keep redo"
-    );
+    assert_eq!(redo(&app), 1, "context, Move and preview keep redo");
+    // A work plane change is an undo step (Jason, 2026-12-06), so it
+    // clears redo like any other edit.
+    app.run(Command::Cancel);
+    assert_eq!(redo(&app), 1, "a cancelled Move keeps redo");
+    app.run(Command::Workplane(Workplane {
+        rotation: None,
+        fixed: true,
+        plane: 1,
+        center: DVec3::new(0., 0.5, 0.),
+    }));
+    assert_eq!(redo(&app), 0, "a work plane change clears redo");
 }

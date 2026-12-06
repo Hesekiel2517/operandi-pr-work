@@ -778,6 +778,7 @@ fn faded_grid_reaches_the_grid_shader() {
             r,
             crate::grid::Display {
                 plane: 0,
+                turn: None,
                 center: DVec3::ZERO,
                 axes: false,
                 workplane: false,

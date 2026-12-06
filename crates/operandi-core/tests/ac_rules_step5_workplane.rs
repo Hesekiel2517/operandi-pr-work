@@ -25,6 +25,7 @@ fn mode(key: &str) -> ActionContext {
 
 fn set_plane(e: &mut Editor, fixed: bool, plane: u8) {
     e.dispatch(Command::Workplane(scene::Workplane {
+        rotation: None,
         fixed,
         plane,
         center: dvec3(0.5, 0.25, -1.),

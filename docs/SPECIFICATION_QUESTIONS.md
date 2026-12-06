@@ -10716,6 +10716,17 @@ No spec; built from Leo's report that the reference's Work Plane button aligns t
 - **WP-FIT-Q2 Nothing selected.** Built: a click goes back to the automatic plane through the origin. *Provisional.*
 - **WP-FIT-Q3 Settings.** Built: right-click on the button opens Work Plane Settings (as Snapping's button). *Provisional.*
 
+## Work Plane stage 1 (spec work-plane-2026-12-06 v1, 2026-12-06, branch work-plane-button)
+
+Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a click always shows the plane (Jason, 2026-12-06); plane changes are undo steps and a turned plane is saved (native version 95). WP-FIT-Q1..Q3 above are replaced by this.
+
+- **WP-Q2 (built as recommended)** several polygons: Z along the first polygon's longest edge. *Provisional.*
+- **WP-Q3 (built as recommended)** two points or one edge: Z along the line, normal as near world up as it can be. *Provisional.*
+- **WP-Q4 (built as recommended)** normals that cancel, or nothing at all: the major plane facing the view. *Provisional.*
+- **WP-Q5 (built as recommended)** several items: the first selected item's position and axes. *Provisional.*
+- **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
+- **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
+
 ## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
 
 Built from the public LWO2/LWOB format documents; nothing here claims Modo parity.
@@ -11047,6 +11058,17 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
+
+## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
+
+- Built (core): bodies (Dynamic, Kinematic, Collider) as a property block on mesh and locator items, the Dynamics Solver item, `operandi.physics.*` commands, the scene adapter (scale baked into shapes, a locator's shape from its size), live play steps the solver, scrubbing reads the cache, setup edits make the cache stale, a kinematic key change makes it stale from the first changed frame, Bake to Keys (one undo step), the `.opsim` file beside the scene, native version 95.
+- **PHYS-Q01** No reference names exist for the body block, the solver item or the commands. Built with Operandi's own `operandi.physics.*` names and labels (Make Dynamic, Make Kinematic, Make Collider, Dynamics Solver). *Provisional* until the name map has rows.
+- **PHYS-Q02** Defaults: density 1000 kg/m³, friction 0.5, bounce 0, 4 substeps, 8 iterations, gravity −9.81 m/s² on Y, a checkpoint every 10 frames, locator size 1 m, collider shape Auto. *Provisional.*
+- **PHYS-Q03** A scene with no solver: Make Dynamic/Kinematic/Collider add one in the same undo step. Several solvers: a body without its own pick belongs to the first. *Provisional.*
+- **PHYS-Q04** Frames not simulated show the setup pose; frames after the solver's end hold the last frame; the start frame always shows the setup. *Provisional.*
+- **PHYS-Q05** Bake to Keys turns the baked bodies Kinematic, so they follow their keys and still push the others (instead of removing the body). Keys are linear, thinned to 0.1 mm and 0.01°. *Provisional.*
+- **PHYS-Q06** The spec keeps an unsaved scene's cache in a temporary folder that moves on the first save. Built: the cache lives in memory and is written as `<scene>.opsim` on save; Save As writes it beside the new file. A crash loses an unsaved scene's cache. *Provisional.*
+- **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
 
 ## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
 

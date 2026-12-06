@@ -87,18 +87,23 @@ report a problem.
     grid works the same way.
 15. **Work Plane**: the plane that new shapes are drawn and placed on.
     Unless you fix it, Operandi turns it to face the view; here it is the
-    upright **XY** plane. Click **Work Plane** in the **Mode bar** to lay
-    it on what you have selected: it moves to the middle of the selection
-    and turns to the main plane (XZ, YZ or XY) that faces it most, and
-    stays there until you change it. Click it with nothing selected to go
-    back to the automatic plane. The work plane can't yet tilt to a
-    slanted selection; it takes the nearest of the three. Right-click
-    **Work Plane** for its settings (**Align to Selection** and
-    **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`, and
-    `operandi.workPlane.reset` goes back to automatic. The work plane shows only while
-    **Show Work Plane** is on (in those settings, or **Preferences >
-    Display**), which is off in a new install.
+    upright **XY** plane. The **Work Plane** button in the **Mode bar**
+    is grey while the plane is automatic and lit while it is fixed.
+    Click it while it's grey to lay the plane on what you have selected:
+    it moves onto the selection and turns to face it, even when the
+    selection is slanted, and stays there while you orbit. One polygon
+    puts the plane on that polygon, with its lines along the polygon's
+    longest side; points, edges and items work too, and with nothing
+    selected it lies on the visible mesh. Click it while it's lit to go
+    back to the automatic plane. Every click also turns on **Show Work
+    Plane**, so you see where the plane is. Each change is one undo step,
+    and a fixed plane is saved with the scene. Option-click or
+    right-click **Work Plane** for its settings (**Align to Selection**
+    and **Reset / Automatic** are there too). In scripts and the Input
+    Map the same actions are `operandi.workPlane.alignToSelection` and
+    `operandi.workPlane.reset`. For now the drawing tools still place
+    points on the nearest of the three main planes through the plane's
+    centre when it is tilted; only the grid shows the tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),

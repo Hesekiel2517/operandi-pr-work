@@ -240,6 +240,9 @@ pub struct Editor {
     /// Mesh Stack results (mesh_stack.rs): a cache shared by clones, never part
     /// of the scene (SAFE-03).
     pub mesh_stack: crate::mesh_stack::Runtime,
+    /// The physics simulations and their caches (physics_runtime.rs): never
+    /// part of the scene or undo.
+    pub physics: crate::physics_runtime::PhysicsRuntime,
     /// The scene's evaluation graph (eval_state.rs): a cache, never part
     /// of the scene or undo (AR-04, AR-15).
     pub eval: crate::eval_state::EvalState,
