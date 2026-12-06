@@ -1464,7 +1464,9 @@ impl Operandi {
             if incoming { "in" } else { "out" }
         );
         if let Some(w) = weight {
-            line.push_str(&format!(" weight:{w:.3}"));
+            // In full: `handle_drag_values` already rounded it, and the
+            // preview drew this exact weight.
+            line.push_str(&format!(" weight:{w}"));
         }
         self.execute(&line);
     }
@@ -2012,10 +2014,16 @@ impl Operandi {
     }
 }
 
+/// A dragged handle's weight is kept to this step (a thousandth, as the
+/// drop's command line has always written it).
+const WEIGHT_STEP: f64 = 0.001;
+
 /// GE-50: key `j`'s `incoming` (else out) handle dragged to `to`, as
 /// the `operandi.key.handle` numbers: its slope (value per frame) and,
 /// when it changed by more than 0.05, its weight (the handle's time
-/// length against a third of the segment on that side).
+/// length against a third of the segment on that side), rounded to
+/// `WEIGHT_STEP`. The preview and the drop both take these exact
+/// numbers, so the curve doesn't move when the handle is let go.
 fn handle_drag_values(
     m: &Map,
     c: &Curve,
@@ -2044,7 +2052,7 @@ fn handle_drag_values(
             .map(|n| animation::frames(rate, n.time) - animation::frames(rate, time))
     };
     let weight = seg
-        .map(|s| (df.abs() / (s / 3.)).clamp(0.01, 3.))
+        .map(|s| ((df.abs() / (s / 3.)).clamp(0.01, 3.) / WEIGHT_STEP).round() * WEIGHT_STEP)
         .filter(|w| (w - c.keys[j].weight_out.max(c.keys[j].weight_in)).abs() > 0.05);
     (slope, weight)
 }

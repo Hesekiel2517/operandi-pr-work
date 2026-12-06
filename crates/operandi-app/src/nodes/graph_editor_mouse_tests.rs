@@ -242,3 +242,32 @@ fn dragging_a_slope_handle_reshapes_the_curve_as_it_moves() {
     let after = &a.editor.scene.animation.channels[&y].curve;
     assert_eq!(*after, during, "status {}", a.status);
 }
+
+/// #719 review: a handle dragged across as well as up changes its weight
+/// too; the curve drawn while dragging is still exactly the one kept
+/// (the weight isn't rounded only on the way to the command).
+#[test]
+fn a_handle_drag_that_changes_the_weight_keeps_the_drawn_curve() {
+    let (mut a, ctx, y) = bounce_app();
+    let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+    click(&mut a, &ctx, p);
+    let end = a.graph_handle_screen_pos(&y, 12., false).unwrap();
+    // Further out in time and up: a longer handle at a new angle.
+    let to = end + vec2((end.x - p.x) * 0.73, -37.);
+    press_and_move(&mut a, &ctx, end, to, 5);
+    let during = drawn_curve(&a, &y);
+    let rate = a.editor.scene.time.rate;
+    let j = during.key_at(animation::at_frames(rate, 12.)).unwrap();
+    assert!(
+        (during.keys[j].weight_out - 1.).abs() > 0.05,
+        "the drag changes the weight: {:?}",
+        during.keys[j]
+    );
+    draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+    frames(&mut a, &ctx, 1);
+    assert_eq!(
+        a.editor.scene.animation.channels[&y].curve, during,
+        "status {}",
+        a.status
+    );
+}
