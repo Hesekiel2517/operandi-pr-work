@@ -3507,6 +3507,15 @@ bool better_gpu(const DeviceInfo &a, const DeviceInfo &b)
  * that is present, allowed and hasn't failed this run, otherwise the CPU. */
 DeviceInfo pick_device(const OcSettings &s)
 {
+  /* Cycles must know where its GPU kernels (shipped precompiled, or
+   * compiled from its sources on first use) are BEFORE its first device
+   * scan: that scan checks each GPU back end for kernels once and keeps the
+   * answer for the whole run. Set later, a scan that looked next to the
+   * program found none and every render stayed on the CPU (Windows test
+   * build, 2026-12-06). */
+  if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
+    path_init(s.resource_path);
+  }
   if (s.use_gpu != OC_DEVICE_CPU && !gpu_failed) {
     const vector<DeviceInfo> gpus = Device::available_devices(DEVICE_MASK_METAL | DEVICE_MASK_CUDA |
                                                               DEVICE_MASK_OPTIX | DEVICE_MASK_HIP |
@@ -3575,12 +3584,6 @@ int render(OcSession &state,
   if (rx >= s.width || ry >= s.height || rw > s.width - rx || rh > s.height - ry) {
     set_error(error, error_len, "The render region must lie inside the picture");
     return 1;
-  }
-
-  /* GPU kernels are compiled from Cycles' sources on first use (then
-   * cached), so Cycles must know where they are. */
-  if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
-    path_init(s.resource_path);
   }
 
   const DeviceInfo device = pick_device(s);
