@@ -1236,6 +1236,20 @@ fn decode_document(
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
     check_newer_features(&doc)?;
+    check_features_from_28(&doc)?;
+    for item in &doc.scene.items {
+        item.elements.validate(&item.mesh)?;
+    }
+    if doc.version < RENDER_SETTINGS_VERSION && !doc.scene.render.is_default() {
+        return Err("Render settings require native version 27".into());
+    }
+    doc.scene.render.validate()?;
+    check_features_to_26(&doc)?;
+    settle_document(doc, keep_broken_polygons)
+}
+/// `decode_document`'s refusals of a file that holds what its version
+/// can't (native versions 28 and up), newest first.
+fn check_features_from_28(doc: &Document) -> Result<()> {
     if doc.version < SELECTION_ITEMS_VERSION && !doc.scene.selection_items.is_empty() {
         return Err("Mesh Stack selection items require native version 75".into());
     }
@@ -1353,13 +1367,10 @@ fn decode_document(
     if doc.version < GEOMETRY_LOCK_VERSION && has_v28_locks(&doc.scene) {
         return Err("Locked geometry requires native version 28".into());
     }
-    for item in &doc.scene.items {
-        item.elements.validate(&item.mesh)?;
-    }
-    if doc.version < RENDER_SETTINGS_VERSION && !doc.scene.render.is_default() {
-        return Err("Render settings require native version 27".into());
-    }
-    doc.scene.render.validate()?;
+    Ok(())
+}
+/// The same for native versions 26 and down.
+fn check_features_to_26(doc: &Document) -> Result<()> {
     if doc.version < GRADIENT_VERSION && has_v26_gradients(&doc.scene) {
         return Err("Gradient, Vertex Map, Variation, Process and Occlusion layers, group Scale, Render Outputs and the newer Material settings require native version 26".into());
     }
@@ -1462,6 +1473,14 @@ fn decode_document(
     {
         return Err("Relative morphs and smoothing labels require native version 5".into());
     }
+    Ok(())
+}
+/// The scene of a parsed and checked document, brought up to date from
+/// its version, checked and with its materials' saved graphs opened.
+fn settle_document(
+    doc: Document,
+    keep_broken_polygons: bool,
+) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     let mut scene = doc.scene;
     // First, so everything below reads the angles as they were saved.
     if doc.version < XYZ_FIRST_VERSION {

@@ -123,7 +123,6 @@
 252 crates/operandi-core/src/commands/command_line.rs parse_sculpt
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
-279 crates/operandi-core/src/commands/persistence.rs decode_document
 267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
 168 crates/operandi-core/src/duplication/duplicate.rs weld_new
 172 crates/operandi-core/src/duplication/replicator.rs copies
