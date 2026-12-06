@@ -195,6 +195,34 @@ fn in_group(channel: &str, group: &str) -> bool {
     channel.split_once('.').is_some_and(|(g, _)| g == group)
 }
 
+/// #669: after a Reset of `part` on item `id`, each reset channel that
+/// has keys gets a key at the current frame with its reset value (0 for
+/// Position and Rotation, 1 for Scale); one already there is replaced and
+/// keys on other frames stay. Without it the keys (from Bake to Keys, say)
+/// would put the old values straight back. Channels with no keys get none;
+/// their value is reset already. Setup mode keys nothing.
+fn key_reset_channels(scene: &mut Scene, id: u64, part: TransformReset) {
+    if scene.animation.setup {
+        return;
+    }
+    let groups = reset_groups(part);
+    let keyed: Vec<animation::ChannelKey> = scene
+        .animation
+        .item_channels(id)
+        .filter(|(k, c)| !c.curve.is_empty() && groups.iter().any(|g| in_group(&k.channel, g)))
+        .map(|(k, _)| k.clone())
+        .collect();
+    let now = scene.time.current;
+    for k in keyed {
+        let Some(value) = animation::read(scene, &k) else {
+            continue;
+        };
+        if let Some(c) = scene.animation.channels.get_mut(&k) {
+            c.curve.set(now, value);
+        }
+    }
+}
+
 /// "1 locked item skipped" / "3 locked items skipped".
 fn locked_note(n: usize) -> String {
     format!("{n} locked item{} skipped", if n == 1 { "" } else { "s" })
@@ -229,20 +257,21 @@ impl Editor {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.transform = part.apply(&item.transform);
             }
-            // #669: the reset channels lose their keys too, or the keys
-            // would put the old values straight back (after Bake to Keys,
-            // say). Same undo step.
-            let groups = reset_groups(part);
-            self.scene
-                .animation
-                .channels
-                .retain(|k, _| k.item != *id || !groups.iter().any(|g| in_group(&k.channel, g)));
+            key_reset_channels(&mut self.scene, *id, part);
         }
         // Rule 4.2.11 / section 7: no change, no undo step.
         if self.scene == before {
             return Ok(());
         }
+        // #669: Reset keys only the animated channels it put back, whatever
+        // Auto Key says, so Auto Key stays out of this step (it would key
+        // the unanimated ones too with Auto Key set to all). Setup mode
+        // still goes through Auto Key's path, which turns the edit into
+        // setup values instead of keys.
+        let quiet = self.anim.quiet;
+        self.anim.quiet = !self.scene.animation.setup;
         self.record(part.step_label("Reset"), before);
+        self.anim.quiet = quiet;
         Ok(())
     }
 

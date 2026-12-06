@@ -72,8 +72,10 @@ button's name) shows in full in its tooltip.
 - **Freeze** the transform into the mesh, or **Reset** it to zero, with the
   **Reset** and **Freeze** buttons under **Item Transform**: each opens a
   list of Position, Rotation, Scale and All.
-  Reset also removes the keys of the channels it puts back, so an
-  animated (or baked) transform stays reset.
+  On an animated (or baked) channel, Reset also sets a key with the reset
+  value at the current frame, replacing a key already there; keys on other
+  frames stay. A channel without keys is just set. Auto Key makes no
+  difference.
 
 ## Related
 
