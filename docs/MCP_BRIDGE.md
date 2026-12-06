@@ -2023,7 +2023,6 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
-
 <!-- /command-args -->
 
 ### Commands made headless on 2026-11-11 (branch mcp-gaps)
