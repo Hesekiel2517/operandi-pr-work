@@ -187,7 +187,6 @@ impl Run {
     /// seconds until no item inside the view still waits (the on-screen
     /// picture complete), which can come before the whole fill.
     fn until_filled(&self, a: &mut Operandi, orbit: bool) -> (Vec<f64>, Option<f64>) {
-        a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
         let bounds = item_bounds(a);
         let c = a.viewport_rect.center();
         let press = |pos, pressed| Event::PointerButton {
@@ -217,12 +216,28 @@ impl Run {
             if a.gpu_memory.fill.waiting == 0 || t.elapsed().as_secs_f64() > ACTION_MOST_SECS {
                 break;
             }
+            // An orbit drag draws frame after frame, as the app does while
+            // the pointer moves; a still view waits between looks.
+            if !orbit {
+                std::thread::sleep(FILL_LOOK);
+            }
         }
         if orbit {
             self.frame(a, vec![press(c, false)]);
         }
-        a.gpu_memory.fill.time = None;
         (frames, in_view)
+    }
+
+    /// Frames, a look apart, until no item waits to be built: what an
+    /// action costs until its picture is whole. None when nothing waits.
+    fn settle(&self, a: &mut Operandi) -> Vec<f64> {
+        let t = Instant::now();
+        let mut out = Vec::new();
+        while a.gpu_memory.fill.waiting > 0 && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            out.push(self.frame(a, vec![]));
+        }
+        out
     }
 
     /// `frames` frames of `step`, stopping early past [`ACTION_MOST_SECS`].
@@ -245,9 +260,13 @@ impl Run {
     }
 
     /// A command as the command line runs it, then the frame that shows it.
+    /// The frames after it until the picture is whole count too (builds
+    /// spread over frames as in the app: `fresh_app`).
     fn command(&self, a: &mut Operandi, line: &str) -> Vec<f64> {
         a.execute(line);
-        vec![self.frame(a, vec![])]
+        let mut frames = vec![self.frame(a, vec![])];
+        frames.extend(self.settle(a));
+        frames
     }
 }
 
@@ -356,6 +375,7 @@ fn first_edit(run: &mut Run, a: &mut Operandi) {
         let mut frames = drag_one_point(run, a);
         a.run(Command::Drop);
         frames.push(run.frame(a, vec![]));
+        frames.extend(run.settle(a));
         (frames, 0)
     });
     run.command(a, "Undo");
@@ -438,6 +458,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         frames.push(run.frame(a, vec![crate::tests::pointer(c, true, Modifiers::NONE)]));
         frames.push(run.frame(a, vec![crate::tests::pointer(c, false, Modifiers::NONE)]));
         frames.push(run.frame(a, vec![]));
+        frames.extend(run.settle(a));
         (frames, 0)
     });
     first_edit(run, a);
@@ -448,7 +469,9 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "move_point", |run, a| (drag_one_point(run, a), 0));
     run.measure(a, "drop", |run, a| {
         a.run(Command::Drop);
-        (vec![run.frame(a, vec![])], 0)
+        let mut frames = vec![run.frame(a, vec![])];
+        frames.extend(run.settle(a));
+        (frames, 0)
     });
     run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
     run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
@@ -489,12 +512,21 @@ fn fill_while_orbiting(run: &mut Run, a: &mut Operandi, path: &std::path::Path) 
     }
 }
 
+/// How long the app waits between frames while items are still to build
+/// (F, 2026-12-06): frames back to back would take a core from the
+/// background build.
+const FILL_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
+
 /// An empty app drawing on `card` as the app runs: its memory watch, a
 /// perspective view.
 fn fresh_app(card: &egui_wgpu::RenderState) -> Operandi {
     let mut a = Operandi::empty();
     // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
     a.gpu_memory.with_the_apps_waits();
+    // Builds spread over frames, each frame building for at most this long,
+    // as in the app (gpu_memory.rs `Fill`); tests otherwise build
+    // everything inside one frame.
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
     a.viewport_gpu = Some(gpu::ViewportGpu::new(card.clone()));
     a.camera.view = crate::camera::View::Perspective;
     a

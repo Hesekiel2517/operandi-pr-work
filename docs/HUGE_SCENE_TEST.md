@@ -36,6 +36,10 @@ view (`import_zoomed`, `first_picture_zoomed`, `picture_in_view_zoomed`):
 the only picture with most items off screen, where building what's on
 screen first pays.
 
+The app's build spreading is on throughout: each frame builds for at
+most `FILL_TIME`, and while items still wait the test pauses 33 ms between
+frames as the app does. An action's time runs until its picture is whole.
+
 Each prints a `HUGE <scene> <action>` line with:
 
 - `seconds`;
