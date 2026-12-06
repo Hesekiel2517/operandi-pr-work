@@ -4053,12 +4053,7 @@ impl Resident {
     /// few small compares, and the fill is a plain triangle list.
     pub fn drawn_triangles(&self, item: &Item) -> Option<u64> {
         let e = self.items.get(&item.id)?;
-        let current = e.key.mesh == KeyMesh::of(item)
-            && e.key.elements == item.elements
-            && e.key
-                .subdivision
-                .as_ref()
-                .is_none_or(|s| *s == item.subdivision.clone().unwrap_or_default());
+        let current = e.key.elements == item.elements && self.same_surface(item);
         current.then_some(
             (e.fill_corners / 3) as u64
                 + e.geometry.patches.as_ref().map_or(0, |p| p.net.triangles()),
@@ -4202,6 +4197,19 @@ impl Resident {
         (self.patched_pieces, self.patch_piece_normals)
     }
 
+    /// Whether the geometry held for `item` was built from its mesh as it
+    /// is now, at its subdivision settings, whatever was hidden or locked
+    /// then. Constant time, like `drawn_triangles`.
+    fn same_surface(&self, item: &Item) -> bool {
+        self.items.get(&item.id).is_some_and(|e| {
+            e.key.mesh == KeyMesh::of(item)
+                && e.key
+                    .subdivision
+                    .as_ref()
+                    .is_none_or(|s| *s == item.subdivision.clone().unwrap_or_default())
+        })
+    }
+
     /// The scene's items the drawing view doesn't show (an eye turned
     /// off, Show Meshes off in this view) whose geometry here is still
     /// theirs (`drawn_triangles`), none while `room` is false: `retain`
@@ -4210,6 +4218,11 @@ impl Resident {
     /// mesh of tens of millions of triangles again took half a minute
     /// (a tester's scene, 2026-12-04), and two views of which one hid
     /// the meshes built every item again each frame.
+    ///
+    /// So does a shown item whose every polygon is hidden: the views skip
+    /// it (view_world.rs `add_items`), and Unhide finds the geometry it
+    /// had before, where building a 20-million-triangle mesh again took 8
+    /// to 27 seconds (huge-scene baseline, 2026-12-06).
     pub fn park<'a>(
         &mut self,
         items: impl Iterator<Item = &'a Item>,
@@ -4221,7 +4234,16 @@ impl Resident {
         if room {
             parked.extend(
                 items
-                    .filter(|i| !shown.contains(&i.id) && self.drawn_triangles(i).is_some())
+                    .filter(|i| {
+                        if shown.contains(&i.id) {
+                            // Shown, but with nothing to draw
+                            // (`hidden_whole`): what it had built waits
+                            // for Unhide.
+                            hidden_whole(i) && self.same_surface(i)
+                        } else {
+                            self.drawn_triangles(i).is_some()
+                        }
+                    })
                     .map(|i| i.id),
             );
         }
@@ -5623,6 +5645,16 @@ impl<'a> Source<'a> {
         }
         (out, ranges)
     }
+}
+
+/// Whether every polygon of `item`'s mesh is hidden (Hide Selected on a
+/// whole mesh), so no view has anything of its surface to draw. The hidden
+/// set holds each polygon once (element_state.rs), so its length says so;
+/// polygons hidden through their points or edges alone don't count, and
+/// such an item is built as before.
+pub fn hidden_whole(item: &Item) -> bool {
+    let polygons = item.mesh.polygon_count();
+    polygons > 0 && item.elements.hidden.faces.len() == polygons
 }
 
 /// The polygons whose selection coloring differs between two selection

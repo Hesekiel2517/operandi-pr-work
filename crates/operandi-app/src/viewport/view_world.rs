@@ -437,10 +437,13 @@ impl WorldFrame<'_> {
         // How many of `draw.items` the graphics card already has
         // (a big scene uploads as it builds, below).
         let mut sent = 0;
+        // A mesh with every polygon hidden draws nothing and builds
+        // nothing: what it had built stays parked for Unhide
+        // (gpu_scene.rs `Resident::park`).
         for item in display_scene
             .items
             .iter()
-            .filter(|i| resident.contains(&i.id))
+            .filter(|i| resident.contains(&i.id) && !crate::gpu_scene::hidden_whole(i))
         {
             let Ok(matrix) = display_scene.world_matrix(item.id) else {
                 continue;
