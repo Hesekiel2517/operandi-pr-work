@@ -437,11 +437,12 @@ fn build_meshes(
         mesh.attributes.extrude_edge_uses = crate::interchange::edge_exceptions(&mesh);
         mesh.validate()
             .map_err(|e| Error::new("invalid_mesh", 0, &format!("{}: {e}", item.name)))?;
+        // Named as the file names it, without a free-name scan of every
+        // item made so far (huge-scene B1).
         scene
-            .new_mesh()
+            .new_mesh_named(Some(item.name.clone()))
             .map_err(|e| Error::new("resource_limit", 0, &e))?;
         let new = scene.items.last_mut().unwrap();
-        new.name = item.name.clone();
         new.common.editor_color = item.color;
         new.transform.zxy = true;
         new.visible = match values.get(&layer.item).and_then(|v| v.get("visible")) {
