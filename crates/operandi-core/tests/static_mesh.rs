@@ -226,11 +226,24 @@ fn hs_11_a_static_mesh_stays_packed() {
         .is_err()
     );
     assert!(packed(&e));
-    // Reading opens a copy; a copy of the scene doesn't carry it, and
-    // the sweep gives it back.
+    // Reading opens a copy. Scene copies share their items, so they see
+    // it too, undo steps included; the sweep gives it back in all of them
+    // (`Editor::shed_open_copies`), and so does packing the scene itself.
     assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
     assert!(!packed(&e));
-    assert!(e.scene.clone().item(id).unwrap().mesh.is_packed());
+    let held = |e: &Editor| {
+        let steps = e.history.undo.iter().chain(&e.history.redo);
+        steps
+            .flat_map(|s| [&s.before, &s.after])
+            .filter(|s| s.items.iter().any(|i| i.mesh.has_spare_open()))
+            .count()
+    };
+    assert!(held(&e) > 0, "an undo step shares the opened item");
+    assert!(e.shed_open_copies() > 0);
+    assert!(packed(&e));
+    assert_eq!(held(&e), 0);
+    assert_eq!(e.shed_open_copies(), 0);
+    assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
     assert_eq!(e.scene.pack_static(), 1);
     assert!(packed(&e));
     // Save and reopen: equal, and packed again.

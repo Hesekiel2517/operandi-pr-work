@@ -80,6 +80,20 @@ impl StampedItems {
         Arc::ptr_eq(&a.items, &b.items)
     }
 
+    /// The list's allocation: an identity for as long as some handle
+    /// keeps that allocation alive.
+    pub fn addr(&self) -> usize {
+        Arc::as_ptr(&self.items) as usize
+    }
+
+    /// Swaps in `items`, which the caller knows to equal the current ones
+    /// (the same items without their lazily opened mesh copies,
+    /// `static_mesh::shed_open_copies`), so the stamp is kept.
+    pub(crate) fn replace_with_equal(&mut self, items: Vec<Item>) {
+        debug_assert_eq!(self.items.len(), items.len());
+        self.items = Arc::new(items);
+    }
+
     /// The plain list, giving up the stamp: the list itself when nothing
     /// else shares it, else a copy.
     pub fn into_vec(self) -> Vec<Item> {
