@@ -196,6 +196,35 @@ fn check_options(o: &EdgeInsertOptions) -> Result<()> {
 /// source corner (index, weight), and the output point.
 type OutCorner = (usize, Option<(usize, f64)>, u32);
 
+/// Polygon `fi`'s rows of the maps with no meaningful interpolation (vertex
+/// normals, UV records, typed corner maps), rebuilt for its new corners:
+/// a kept corner keeps its value and an inserted one stays unassigned.
+fn leave_new_corners_unassigned(out: &mut Mesh, fi: usize, corners: &[OutCorner]) {
+    for map in out.attributes.corner_normals.values_mut() {
+        let old = map[fi].clone();
+        map[fi] = corners
+            .iter()
+            .map(|&(i, w, _)| w.map_or(old[i], |_| None))
+            .collect();
+    }
+    for map in out.attributes.uv_records.values_mut() {
+        let old = map[fi].clone();
+        map[fi] = corners
+            .iter()
+            .map(|&(i, w, _)| w.map_or(old[i], |_| None))
+            .collect();
+    }
+    for map in out.attributes.typed_maps.values_mut() {
+        if !map.corners.is_empty() {
+            let old = map.corners[fi].clone();
+            map.corners[fi] = corners
+                .iter()
+                .map(|&(i, w, _)| w.map_or(old[i].clone(), |_| None))
+                .collect();
+        }
+    }
+}
+
 fn check_position(t: f64) -> Result<()> {
     if !t.is_finite() || t <= 0. || t >= 1. {
         return Err("Position must be strictly between 0% and 100%".into());
@@ -334,30 +363,7 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
                 })
                 .collect();
         }
-        // Classes without a meaningful interpolation stay unassigned.
-        for map in out.attributes.corner_normals.values_mut() {
-            let old = map[fi].clone();
-            map[fi] = corners
-                .iter()
-                .map(|&(i, w, _)| w.map_or(old[i], |_| None))
-                .collect();
-        }
-        for map in out.attributes.uv_records.values_mut() {
-            let old = map[fi].clone();
-            map[fi] = corners
-                .iter()
-                .map(|&(i, w, _)| w.map_or(old[i], |_| None))
-                .collect();
-        }
-        for map in out.attributes.typed_maps.values_mut() {
-            if !map.corners.is_empty() {
-                let old = map.corners[fi].clone();
-                map.corners[fi] = corners
-                    .iter()
-                    .map(|&(i, w, _)| w.map_or(old[i].clone(), |_| None))
-                    .collect();
-            }
-        }
+        leave_new_corners_unassigned(&mut out, fi, &corners);
     }
     // Cut polygons between their two inserted points.
     for &(fi, [first, second]) in splits {

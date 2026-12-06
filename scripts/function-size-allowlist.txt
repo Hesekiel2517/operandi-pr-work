@@ -119,7 +119,7 @@
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
 215 crates/operandi-core/src/cable/cable_sim_bake.rs bake
 333 crates/operandi-core/src/cable/cable_topology.rs plan
-181 crates/operandi-core/src/commands/clipboard.rs subset
+157 crates/operandi-core/src/commands/clipboard.rs subset
 187 crates/operandi-core/src/commands/command_line.rs batch2_falloff_args
 252 crates/operandi-core/src/commands/command_line.rs parse_sculpt
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
@@ -130,7 +130,6 @@
 172 crates/operandi-core/src/duplication/replicator.rs copies
 179 crates/operandi-core/src/edges/diagonal_redirect.rs diagonal_redirect_geometry
 219 crates/operandi-core/src/edges/edge_bevel_junctions.rs corner_patch_wrapped
-165 crates/operandi-core/src/edges/edge_insert.rs apply
 265 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
 167 crates/operandi-core/src/geometry/heat_geodesic.rs heat_distances
 161 crates/operandi-core/src/geometry/mesh.rs triangulate
@@ -167,7 +166,6 @@
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
-172 crates/operandi-core/src/meshops/generator_ops.rs transfer_vertex_map
 203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
 182 crates/operandi-core/src/meshops/mesh_stack_builtin.rs builtin
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
@@ -193,12 +191,12 @@
 155 crates/operandi-core/src/polygons/polygon_merge.rs remap_mesh
 157 crates/operandi-core/src/polygons/polygon_triple.rs remap_mesh
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
-204 crates/operandi-core/src/polygons/reduction_qem.rs build
+181 crates/operandi-core/src/polygons/reduction_qem.rs build
 228 crates/operandi-core/src/polygons/reduction_qem.rs reduce_general
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
-220 crates/operandi-core/src/polygons/smooth_shift.rs transfer
+200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
-173 crates/operandi-core/src/polygons/vertex_normals.rs vertex_normals
+167 crates/operandi-core/src/polygons/vertex_normals.rs vertex_normals
 165 crates/operandi-core/src/preset.rs preset_candidate
 167 crates/operandi-core/src/preset/convert.rs analyse
 161 crates/operandi-core/src/preset/library.rs list_folder
