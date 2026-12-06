@@ -346,6 +346,23 @@ fn drag_one_point(run: &Run, a: &mut Operandi) -> Vec<f64> {
     frames
 }
 
+/// The first point drag on the freshly loaded scene, and its drop: what a
+/// user pays the first time they edit a big mesh (it may have to turn
+/// into its editable form first). Undone afterwards, unmeasured, and
+/// back in Polygon mode, so the actions after it see the scene as
+/// loaded; `move_point` later times a drag on a mesh already edited.
+fn first_edit(run: &mut Run, a: &mut Operandi) {
+    run.measure(a, "first_edit", |run, a| {
+        let mut frames = drag_one_point(run, a);
+        a.run(Command::Drop);
+        frames.push(run.frame(a, vec![]));
+        (frames, 0)
+    });
+    run.command(a, "Undo");
+    a.run(Command::Mode(Mode::Polygon));
+    run.frame(a, vec![]);
+}
+
 /// Writes `scene` the way the recovery journal does, into a scratch
 /// folder, and returns the bytes on disk.
 fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
@@ -423,6 +440,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         frames.push(run.frame(a, vec![]));
         (frames, 0)
     });
+    first_edit(run, a);
     run.measure(a, "select_all", |run, a| (run.command(a, "select.all"), 0));
     run.readout(a, "select_all");
     run.measure(a, "hide", |run, a| (run.command(a, "hide.sel"), 0));
@@ -443,6 +461,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     });
     if run.shape == Shape::ManyParts {
         fill_while_orbiting(run, a, path);
+        fill_zoomed_in(run, a, path);
     }
 }
 
@@ -467,6 +486,57 @@ fn fill_while_orbiting(run: &mut Run, a: &mut Operandi, path: &std::path::Path) 
             ..Default::default()
         };
         run.report("fill_orbiting_in_view", m);
+    }
+}
+
+/// An empty app drawing on `card` as the app runs: its memory watch, a
+/// perspective view.
+fn fresh_app(card: &egui_wgpu::RenderState) -> Operandi {
+    let mut a = Operandi::empty();
+    // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
+    a.gpu_memory.with_the_apps_waits();
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(card.clone()));
+    a.camera.view = crate::camera::View::Perspective;
+    a
+}
+
+/// How far the zoomed-in view reaches each side of the field's centre:
+/// two parts' spacing (huge_scene_shapes.rs SPACING, 2.5), so about 16 of
+/// scene b's 2,000 parts are in view.
+const ZOOM_HALF: f64 = 5.0;
+
+/// Scene b once more, in a fresh app, seen from straight above and close
+/// up: a few parts in view and nearly all off screen, as a user working
+/// on one corner of a big scene. Building what's on screen first
+/// (graphics, #639) shows here and nowhere else: every other picture
+/// frames the whole scene.
+fn fill_zoomed_in(run: &mut Run, a: &mut Operandi, path: &std::path::Path) {
+    // Let go of the old scene and its card buffers first.
+    drop(std::mem::replace(a, Operandi::empty()));
+    *a = fresh_app(&run.card);
+    run.frame(a, vec![]);
+    run.measure(a, "import_zoomed", |_, a| {
+        a.import_interchange(path.to_path_buf());
+        (Vec::new(), 0)
+    });
+    a.camera.yaw = 0.;
+    a.camera.pitch = crate::camera::ORBIT_PITCH;
+    let (lo, hi) = huge_scene_shapes::bounds(run.shape, run.scale);
+    let centre = (lo + hi) * 0.5;
+    let half = glam::DVec3::new(ZOOM_HALF, (hi.y - lo.y) * 0.5, ZOOM_HALF);
+    a.fit_view_to(centre - half, centre + half);
+    let mut in_view = None;
+    run.measure(a, "first_picture_zoomed", |run, a| {
+        let (frames, seen) = run.until_filled(a, false);
+        in_view = seen;
+        (frames, 0)
+    });
+    if let Some(seconds) = in_view {
+        let m = Measured {
+            seconds,
+            ..Default::default()
+        };
+        run.report("picture_in_view_zoomed", m);
     }
 }
 
@@ -581,11 +651,7 @@ fn huge_scene_actions() {
         scale,
         results: Vec::new(),
     };
-    let mut a = Operandi::empty();
-    // The memory watch as the app runs it (see perf_big_scenes_tests.rs).
-    a.gpu_memory.with_the_apps_waits();
-    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
-    a.camera.view = crate::camera::View::Perspective;
+    let mut a = fresh_app(&state);
     run.frame(&mut a, vec![]);
     crate::graphics::memory_readout::note_start();
 
@@ -624,10 +690,14 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 19] = [
+    const ACTIONS: [&str; 23] = [
         "import",
+        "first_edit",
         "first_picture",
         "picture_in_view",
+        "import_zoomed",
+        "first_picture_zoomed",
+        "picture_in_view_zoomed",
         "import_again",
         "fill_orbiting",
         "fill_orbiting_in_view",
