@@ -1,21 +1,21 @@
-//! The Surface Generator tab in Properties (surface_generator.rs, RP-Q3):
-//! Source, Spacing, Seed and Align to Normal. Each change is one undo step
-//! (`Command::SetSurfaceGenerator`); a field drag ends as one step too.
+//! The Surface / Curve Generator tab in Properties (generator.rs, RP-Q3):
+//! Source, Spacing, Seed (surfaces only) and Align. Each change is one undo step
+//! (`Command::SetGenerator`); a field drag ends as one step too.
 //! Rows use the option-row layout of the other item tabs (UIC-87, UIC-100).
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::duplication::surface_generator;
-
-pub(crate) const SURFACE_GENERATOR_TAB: &str = "Surface Generator";
+use operandi_core::duplication::generator;
 
 impl Operandi {
-    pub(crate) fn surface_generator_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
-        let Some(current) = item.surface_generator.as_deref().cloned() else {
+    pub(crate) fn generator_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+        let Some(current) = item.generator.as_deref().cloned() else {
             return;
         };
         let mut next = current.clone();
+        let kind = current.kind;
+        let curve = kind == generator::GeneratorKind::Curve;
         let scene = &self.editor.scene;
-        let count = surface_generator::generated_count(scene, item.id);
+        let count = generator::generated_count(scene, item.id);
         // Source: any real mesh, "(none)" (id 0) first.
         let meshes: Vec<(u64, String)> = std::iter::once((0, "(none)".to_string()))
             .chain(
@@ -36,7 +36,7 @@ impl Operandi {
             })
             .map(|i| i.name.clone())
             .collect();
-        crate::form::rows::section(ui, SURFACE_GENERATOR_TAB, false, |ui| {
+        crate::form::rows::section(ui, kind.name(), false, |ui| {
             ui.gated_ui(None, |ui| {
                 let source: Vec<(u64, &str)> =
                     meshes.iter().map(|(id, n)| (*id, n.as_str())).collect();
@@ -48,31 +48,45 @@ impl Operandi {
                     &source,
                 )
                 .response
-                .on_hover_text("The mesh whose polygons the points spread over");
+                .on_hover_text(if curve {
+                    "The mesh whose curves the points run along"
+                } else {
+                    "The mesh whose polygons the points spread over"
+                });
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Spacing");
                     crate::option_row::fill(ui, |ui| {
                         ui.add(
                             crate::numeric_tab::DragValue::new(&mut next.spacing)
-                                .range(surface_generator::MIN_SPACING..=1e6)
+                                .range(generator::MIN_SPACING..=1e6)
                                 .speed(0.01)
                                 .suffix(" m"),
                         )
-                        .on_hover_text(
+                        .on_hover_text(if curve {
+                            "Distance between points along each curve, from its start"
+                        } else {
                             "Average distance between points; smaller adds points and keeps \
-                             the ones already there",
-                        );
+                             the ones already there"
+                        });
                     });
                 });
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "Seed");
-                    crate::option_row::fill(ui, |ui| {
-                        ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.))
-                            .on_hover_text("Where the points land; the same Seed repeats them");
+                // Curves are spaced evenly; Seed only places surface points.
+                if !curve {
+                    ui.horizontal(|ui| {
+                        crate::option_row::label(ui, "Seed");
+                        crate::option_row::fill(ui, |ui| {
+                            ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.))
+                                .on_hover_text("Where the points land; the same Seed repeats them");
+                        });
                     });
-                });
-                crate::option_row::check(ui, "Align to Normal", &mut next.align_to_normal)
-                    .on_hover_text("Each point's Y axis follows its polygon's normal");
+                }
+                crate::option_row::check(ui, kind.align_label(), &mut next.align).on_hover_text(
+                    if curve {
+                        "Each point's X axis follows the curve, Y stays upright"
+                    } else {
+                        "Each point's Y axis follows its polygon's normal"
+                    },
+                );
                 crate::form::rows::note(
                     ui,
                     &format!(
@@ -100,7 +114,7 @@ impl Operandi {
             } else {
                 self.editor.history.undo_fold
             };
-            self.run(Command::SetSurfaceGenerator {
+            self.run(Command::SetGenerator {
                 item: item.id,
                 settings: Box::new(next),
             });

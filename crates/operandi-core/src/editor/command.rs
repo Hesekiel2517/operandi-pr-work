@@ -143,10 +143,15 @@ pub enum Command {
         item: u64,
         settings: Box<crate::replicator::Replicator>,
     },
-    /// A Surface Generator's settings (Properties, surface_generator.rs).
-    SetSurfaceGenerator {
+    /// A Surface or Curve Generator's settings (Properties, generator.rs).
+    SetGenerator {
         item: u64,
-        settings: Box<crate::duplication::surface_generator::SurfaceGenerator>,
+        settings: Box<crate::duplication::generator::Generator>,
+    },
+    /// A Push Apart's settings (Properties, push_apart.rs).
+    SetPushApart {
+        item: u64,
+        settings: Box<crate::duplication::push_apart::PushApart>,
     },
     /// Vertex Normal Tools (vertex_normals.rs, G9 VN-1..VN-10).
     VertexNormals(Box<crate::vertex_normals::NormalCommand>),

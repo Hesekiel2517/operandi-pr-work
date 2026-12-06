@@ -26,7 +26,7 @@
 //! - Use Source Transforms on multiplies the prototype's own world rotation
 //!   and scale in; off, copies take only the point's.
 //! - Point Source reads a mesh's points, or the points of a Surface
-//!   Generator item (`surface_generator.rs`, RP-Q3), which spread over a
+//!   Generator item (`generator.rs`, RP-Q3), which spread over a
 //!   mesh's polygons.
 //!
 //! Stable ids (Replicators 2.0, phase 0): each point has an instance id,
@@ -59,6 +59,35 @@ pub const INSTANCER_NAME: &str = "Instancer";
 /// was 1,048,576 with no note).
 pub const MAX_COPIES: usize = 1 << 24;
 
+/// Most light and camera copies before the Instancer tab warns (each is a
+/// real light or camera in renders, unlike a mesh copy).
+pub const LIGHT_COPY_WARNING: usize = 256;
+
+/// Whether a Replicator can copy item `i`: a mesh, and with Any Item Type
+/// on also a light, camera or plain locator (Replicators 2.0). Never an
+/// Instancer, a generator, a Push Apart or an environment.
+pub fn instanceable(i: &Item, any_item: bool) -> bool {
+    if i.replicator.is_some() || i.makes_points() || i.environment.is_some() {
+        return false;
+    }
+    i.is_mesh() || (any_item && (i.light.is_some() || i.camera.is_some() || i.is_plain_locator()))
+}
+
+/// What Replicator `rep`'s Prototype stands for: itself when it can be
+/// copied, else (a group) its children that can.
+fn prototype_members(scene: &Scene, rep: &Replicator) -> Vec<u64> {
+    match scene.item(rep.prototype) {
+        Some(p) if instanceable(p, rep.any_item) => vec![p.id],
+        Some(p) => scene
+            .items
+            .iter()
+            .filter(|i| i.parent == Some(p.id) && instanceable(i, rep.any_item))
+            .map(|i| i.id)
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 /// The variant list a Replicator's current prototype stands for, each at
 /// weight 1: its mesh, a group's meshes, or the Mesh Paint `members`
 /// (the Use Weights button fills the list with these).
@@ -66,16 +95,7 @@ pub fn variants_from_prototype(scene: &Scene, rep: &Replicator) -> Vec<Variant> 
     let ids: Vec<u64> = if !rep.members.is_empty() {
         rep.members.clone()
     } else {
-        match scene.item(rep.prototype) {
-            Some(p) if p.is_mesh() => vec![p.id],
-            Some(p) => scene
-                .items
-                .iter()
-                .filter(|i| i.parent == Some(p.id) && i.is_mesh())
-                .map(|i| i.id)
-                .collect(),
-            None => Vec::new(),
-        }
+        prototype_members(scene, rep)
     };
     ids.into_iter()
         .map(|item| Variant {
@@ -92,10 +112,7 @@ pub fn has_stable_ids(scene: &Scene, id: u64) -> bool {
         .item(id)
         .and_then(|i| i.replicator.as_ref())
         .and_then(|r| scene.item(r.point_source))
-        .is_some_and(|c| {
-            // A generator's points take their ids from what made them.
-            c.surface_generator.is_some() || c.mesh.attributes.typed_maps.contains_key(ID_MAP)
-        })
+        .is_some_and(|c| super::point_set::stable_ids(scene, c.id))
 }
 
 /// How many of the Replicator `id`'s points get no copy because of
@@ -105,10 +122,8 @@ pub fn copies_left_out(scene: &Scene, id: u64) -> usize {
         return 0;
     };
     scene.item(rep.point_source).map_or(0, |cloud| {
-        let made = if cloud.surface_generator.is_some() {
-            super::surface_generator::generated_count(scene, cloud.id)
-                .try_into()
-                .unwrap_or(usize::MAX)
+        let made = if cloud.makes_points() {
+            super::point_set::count_of(scene, cloud.id)
         } else {
             cloud.mesh.read().as_read().point_count()
         };
@@ -123,7 +138,8 @@ pub struct Replicator {
     /// The mesh whose points place the copies (the point cloud).
     pub point_source: u64,
     /// The item copied: a mesh item, or a group whose mesh members each
-    /// point picks one of at random.
+    /// point picks one of at random (with Any Item Type, lights, cameras
+    /// and locators too).
     pub prototype: u64,
     /// Mesh Paint Replica (RP-7): several background meshes, one picked per
     /// point (the cloud's [`MEMBER_MAP`] says which); empty otherwise.
@@ -155,6 +171,11 @@ pub struct Replicator {
     /// Percent of points drawn in the viewport.
     pub display_density: f64,
     pub seed: u32,
+    /// Any Item Type (Replicators 2.0): the Prototype, its group's members
+    /// and variants may be lights, cameras and plain locators too, not
+    /// only meshes. Native version 97.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub any_item: bool,
 }
 
 impl Default for Replicator {
@@ -176,6 +197,7 @@ impl Default for Replicator {
             density: 100.,
             display_density: 100.,
             seed: 401,
+            any_item: false,
         }
     }
 }
@@ -516,22 +538,63 @@ fn linear_only(m: DMat4) -> DMat4 {
 /// Replicator `id`'s copies: for renders (`display` off, Density) or the
 /// viewport (Display Density). Empty when its cloud or prototype is gone.
 pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
-    let Some(rep) = scene.item(id).and_then(|i| i.replicator.as_deref()) else {
+    let Some((cloud_world, placed)) = place(scene, id, Some(display), None) else {
         return Vec::new();
     };
-    let Some(cloud) = scene
+    placed
+        .into_iter()
+        .map(|(_, c)| Copy {
+            world: cloud_world * c.world,
+            ..c
+        })
+        .filter(|c| c.world.is_finite())
+        .collect()
+}
+
+/// For each point of `set`, the copy Replicator `rep` would put there
+/// (every point, whatever the Density): the item copied and its matrix in
+/// the set's space. Point operators read the copies' shapes from it
+/// (push_apart.rs).
+pub(crate) fn placements(
+    scene: &Scene,
+    rep: u64,
+    set: &super::point_set::PointSet,
+) -> Vec<Option<(u64, DMat4)>> {
+    let mut out = vec![None; set.len()];
+    if let Some((_, placed)) = place(scene, rep, None, Some(set)) {
+        for (v, c) in placed {
+            out[v] = Some((c.source, c.world));
+        }
+    }
+    out
+}
+
+/// Replicator `id`'s copies as (point index, copy with its matrix in the
+/// points' space), and the points' world matrix. `display`: Display
+/// Density, Density, or every point (`None`). `given` points stand in for
+/// the Point Source's own.
+fn place(
+    scene: &Scene,
+    id: u64,
+    display: Option<bool>,
+    given: Option<&super::point_set::PointSet>,
+) -> Option<(DMat4, Vec<(usize, Copy)>)> {
+    let rep = scene.item(id).and_then(|i| i.replicator.as_deref())?;
+    let cloud = scene
         .item(rep.point_source)
-        .filter(|i| i.is_mesh() || i.surface_generator.is_some())
-    else {
-        return Vec::new();
-    };
+        .filter(|i| i.is_mesh() || i.makes_points())?;
     let proto = scene.item(rep.prototype);
     if proto.is_none() && rep.variants.is_empty() {
-        return Vec::new();
+        return None;
     }
     // Weighted variants, when the Replicator has them: the enabled ones
-    // whose item is a mesh, with their weights.
-    let in_use = |v: &Variant| v.enabled && scene.item(v.item).is_some_and(|i| i.is_mesh());
+    // whose item can be copied, with their weights.
+    let in_use = |v: &Variant| {
+        v.enabled
+            && scene
+                .item(v.item)
+                .is_some_and(|i| instanceable(i, rep.any_item))
+    };
     let weighted: Vec<(u64, f64)> = rep
         .variants
         .iter()
@@ -561,34 +624,30 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
             .filter(|m| scene.item(*m).is_some_and(|i| i.is_mesh()))
             .collect()
     } else {
-        match proto {
-            Some(p) if p.is_mesh() => vec![p.id],
-            Some(p) => scene
-                .items
-                .iter()
-                .filter(|i| i.parent == Some(p.id) && i.is_mesh())
-                .map(|i| i.id)
-                .collect(),
-            None => Vec::new(),
-        }
+        prototype_members(scene, rep)
     };
     if members.is_empty() {
-        return Vec::new();
+        return None;
     }
-    let share = if display {
-        rep.display_density
-    } else {
-        rep.density
-    } / 100.;
+    let share = match display {
+        Some(true) => rep.display_density / 100.,
+        Some(false) => rep.density / 100.,
+        None => 1.,
+    };
     let seed = rep.seed;
     // The points: a mesh's own, or a generator's (in its source mesh's
     // space, with ids from what made them), as one point set.
-    let Some(set) = super::point_set::of_item(scene, cloud.id, MAX_COPIES) else {
-        return Vec::new();
+    let own_set;
+    let set = match given {
+        Some(set) => set,
+        None => {
+            own_set = super::point_set::of_item(scene, cloud.id, MAX_COPIES)?;
+            &own_set
+        }
     };
     let cloud_world = set.world;
     let points: Vec<DMat4> = (0..set.len()).map(|i| set.local(i)).collect();
-    let point_ids = set.ids;
+    let point_ids = &set.ids;
     // A generator has no Replica Member map; its points pick at random.
     let picked = cloud.mesh.attributes.typed_maps.get(MEMBER_MAP);
     // Cumulative weights for the Random pick (equal weights without
@@ -601,7 +660,7 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
     }
     if total <= 0. {
         // Every weight 0: nothing to pick.
-        return Vec::new();
+        return None;
     }
     let by_weight = |r: f64| -> usize {
         let at = r * total;
@@ -692,16 +751,16 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
         } else {
             DMat4::IDENTITY
         };
-        let world = cloud_world * point * random * own;
-        if world.is_finite() {
-            out.push(Copy {
+        out.push((
+            v,
+            Copy {
                 id,
                 source: member,
-                world,
-            });
-        }
+                world: point * random * own,
+            },
+        ));
     }
-    out
+    Some((cloud_world, out))
 }
 
 /// `scene` with every Replicator's copies added as Mesh Instance items
@@ -941,7 +1000,8 @@ fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     i.kit = None;
     i.instance_of = None;
     i.replicator = None;
-    i.surface_generator = None;
+    i.generator = None;
+    i.push_apart = None;
     i
 }
 
@@ -1140,7 +1200,7 @@ pub(crate) fn freeze(
     }
     let cloud_goes = scene.item(rep.point_source).is_some_and(|c| {
         // A Surface Generator stays: other Instancers may read it.
-        c.parent == item.parent && item.parent.is_some() && c.surface_generator.is_none()
+        c.parent == item.parent && item.parent.is_some() && !c.makes_points()
     });
     scene
         .items
@@ -1191,7 +1251,8 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-            surface_generator: None,
+            generator: None,
+            push_apart: None,
         }));
         Ok(id)
     }
@@ -1416,6 +1477,25 @@ impl crate::Editor {
         self.record(label.into(), before);
         Ok(())
     }
+}
+
+/// How many of Replicator `id`'s render copies are lights or cameras
+/// (warned about past [`LIGHT_COPY_WARNING`]).
+pub fn light_copies(scene: &Scene, id: u64) -> usize {
+    let Some(rep) = scene.item(id).and_then(|i| i.replicator.as_deref()) else {
+        return 0;
+    };
+    if !rep.any_item {
+        return 0;
+    }
+    copies(scene, id, false)
+        .iter()
+        .filter(|c| {
+            scene
+                .item(c.source)
+                .is_some_and(|i| i.light.is_some() || i.camera.is_some())
+        })
+        .count()
 }
 
 #[cfg(test)]

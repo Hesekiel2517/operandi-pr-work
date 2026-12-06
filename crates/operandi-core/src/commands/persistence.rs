@@ -19,13 +19,18 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = SURFACE_GENERATOR_VERSION;
-/// Version 97: Surface Generator items (`Item::surface_generator`). An
+const CURRENT_VERSION: u32 = GENERATOR_VERSION;
+/// Version 97: Surface and Curve Generator items (`Item::generator`) and
+/// Push Apart items (`Item::push_apart`), and Instancers with Any Item
+/// Type on. An
 /// older build would refuse the unknown field; a scene without one keeps
 /// its older number.
-const SURFACE_GENERATOR_VERSION: u32 = 97;
-fn has_v97_surface_generators(scene: &Scene) -> bool {
-    scene.items.iter().any(|i| i.surface_generator.is_some())
+const GENERATOR_VERSION: u32 = 97;
+fn has_v97_generators(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| i.makes_points() || i.replicator.as_ref().is_some_and(|r| r.any_item))
 }
 /// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
 /// items and the body block on mesh and locator items. A v95 build would
@@ -951,8 +956,8 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v97_surface_generators(scene) {
-        SURFACE_GENERATOR_VERSION
+    if has_v97_generators(scene) {
+        GENERATOR_VERSION
     } else if has_v96_physics(scene) {
         PHYSICS_VERSION
     } else if scene.workplane.rotation.is_some() {

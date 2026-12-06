@@ -49,6 +49,7 @@ impl Operandi {
             return;
         };
         let mut next = current.clone();
+        let weighted = self.mesh_items_preferences.extended_instancer;
         let scene = &self.editor.scene;
         let left_out = operandi_core::replicator::copies_left_out(scene, item.id);
         let stable_ids = operandi_core::replicator::has_stable_ids(scene, item.id);
@@ -65,6 +66,11 @@ impl Operandi {
         let plain = |i: &operandi_core::Item| {
             i.is_mesh() && i.replicator.is_none() && i.environment.is_none()
         };
+        // Any Item Type: lights, cameras and plain locators may be copied.
+        let any_item = |i: &operandi_core::Item| {
+            current.any_item && operandi_core::replicator::instanceable(i, true)
+        };
+        let light_copies = operandi_core::replicator::light_copies(scene, item.id);
         // Point Source: any mesh item or Surface Generator. Prototype: a
         // mesh item or a group. "(none)" (id 0) first, for an Instancer made
         // empty from Add Item (issue #134).
@@ -74,14 +80,14 @@ impl Operandi {
                 scene
                     .items
                     .iter()
-                    .filter(|i| plain(i) || i.surface_generator.is_some())
+                    .filter(|i| plain(i) || i.makes_points())
                     .map(|i| (i.id, i.name.clone())),
             )
             .collect();
         let geometry: Vec<(u64, String)> = scene
             .items
             .iter()
-            .filter(|i| plain(i) && !clouds.contains(&i.id))
+            .filter(|i| (plain(i) || any_item(i)) && !clouds.contains(&i.id))
             .map(|i| (i.id, i.name.clone()))
             .collect();
         // The Instancer's own groups would copy the Instancer into itself.
@@ -97,7 +103,8 @@ impl Operandi {
                     .items
                     .iter()
                     .filter(|i| {
-                        ((plain(i) && !clouds.contains(&i.id)) || i.is_group_locator())
+                        (((plain(i) || any_item(i)) && !clouds.contains(&i.id))
+                            || i.is_group_locator())
                             && i.id != item.id
                             && !own_groups.contains(&i.id)
                     })
@@ -107,7 +114,7 @@ impl Operandi {
         let cloud_hidden = scene.item(current.point_source).is_some_and(|c| !c.visible);
         let from_generator = scene
             .item(current.point_source)
-            .is_some_and(|c| c.surface_generator.is_some());
+            .is_some_and(|c| c.makes_points());
         let geometry_names: Vec<(u64, &str)> =
             geometry.iter().map(|(id, n)| (*id, n.as_str())).collect();
         let mut edit_points = false;
@@ -124,13 +131,13 @@ impl Operandi {
                 )
                 .response
                 .on_hover_text(
-                    "The mesh whose points place the copies, or a Surface Generator \
-                     whose points spread over a mesh",
+                    "The mesh whose points place the copies, a Surface or Curve \
+                     Generator, or a Push Apart that keeps copies from overlapping",
                 );
                 if from_generator {
                     if ui
                         .button("Select Generator")
-                        .on_hover_text("Select the Surface Generator to change its points")
+                        .on_hover_text("Select the generator or Push Apart to change its points")
                         .clicked()
                     {
                         edit_points = true;
@@ -175,10 +182,28 @@ impl Operandi {
                 .on_hover_text(
                     "The item copied; with a group, each point picks one of its meshes at random",
                 );
-                // Weighted variants are parked (Leo, 2026-11-30): no button
-                // starts a list; a scene that already has one can still edit it.
-                if !next.variants.is_empty() {
+                // Weighted variants were parked (Leo, 2026-11-30); the
+                // Mesh Items preference brings the button back. A scene
+                // that already has a list can always edit it.
+                if weighted || !next.variants.is_empty() {
                     variants_rows(ui, &mut next, &geometry_names, &suggested);
+                }
+                if weighted || next.any_item {
+                    crate::option_row::check(ui, "Any Item Type", &mut next.any_item)
+                        .on_hover_text(
+                            "The Prototype, a group's members and variants may be lights, \
+                             cameras and locators too, not only meshes",
+                        );
+                }
+                if light_copies > operandi_core::replicator::LIGHT_COPY_WARNING {
+                    crate::form::rows::note(
+                        ui,
+                        &format!(
+                            "{} light and camera copies: each is a real light in renders, \
+                             which slows them down.",
+                            operandi_core::polygon_subdivide::group_thousands(light_copies as u64)
+                        ),
+                    );
                 }
                 crate::option_row::check(
                     ui,

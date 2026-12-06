@@ -54,7 +54,9 @@ const ITEM_TYPES: ArgType = ArgType::Choice(&[
     "light.portal",
     "light.spot",
     "replicator",
+    "generator.curve",
     "generator.surface",
+    "operator.pushApart",
 ]);
 const CLEANUP_ARGS: &[Arg] = &[
     arg("floatingVertex", BOOL, N),

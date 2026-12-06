@@ -29,13 +29,41 @@ More on the **Instancer** tab:
   along its polygon's normal (its Y axis), so **Random Rotation Y** spins
   copies on the surface. One generator can feed several Instancers. Good
   for scattering stones or plants on a ground mesh.
+- A **Curve Generator** (**Add Item ▾ › Particles › Curve Generator**)
+  places points along the curves of its **Source** mesh instead: one at
+  each curve's start and then one every **Spacing** metres (a closed curve
+  doesn't repeat its start). With **Align to Curve** each copy's X axis
+  follows the curve and its Y axis stays upright. Good for fence posts,
+  lamps along a road or beads on a wire. Editing one curve leaves the
+  copies on the other curves alone.
+- A **Push Apart** (**Add Item ▾ › Particles › Push Apart**) sits between
+  a generator (or a mesh) and the Instancer so copies don't overlap: set
+  its **Input** to the generator and pick the Push Apart as the
+  Instancer's **Point Source**. It reads the copies' sizes from that
+  Instancer's prototypes, random scale and rotation included. **Shape**:
+  **Sphere** (round each copy), **Footprint** (its width only, so trees
+  and posts can stand close) or **Detailed** (a cluster of spheres that
+  follows the mesh, for long or odd shapes). **Mode**: **Push Apart**
+  moves crowded points apart, sliding along the surface or curve they came
+  from, over a number of **Iterations**; with **Remove Leftovers** the
+  ones still overlapping are dropped. **Remove Overlaps** only drops.
+  **Padding** keeps extra room. The result depends only on the points and
+  settings, so it's the same every time, and moving or animating the
+  source moves the copies as one.
 - **Edit Points** shows the hidden point cloud and selects it, so you can
-  move, add or delete copies' points (with a Surface Generator,
-  **Select Generator** selects it).
+  move, add or delete copies' points (with a Surface or Curve
+  Generator, **Select Generator** selects it).
 - **Assign Instance Ids** gives every point a fixed id. Each copy then
   keeps its random values when you add, delete or reorder points, or
   change **Density**. Clouds made by the Instancer versions of the tools
   and by Mesh Paint get ids already. One undo step.
+- **Extended options**: turn on **Preferences › Defaults › Mesh Items ›
+  Extended Instancer Options** and the Instancer tab shows more.
+  **Use Weighted Variants** It lists the meshes copies pick from, each with a
+  **Weight** (2 shows twice as often as 1) and an on/off check; **Pick**
+  chooses Random (by weight), Point Map (Mesh Paint's choice per point)
+  or Sequential (in turn by id). **Add Variant** and the × button edit
+  the list; **Use Prototype** goes back to the Prototype alone.
 - Click a copy in the view to select its Instancer.
 - To turn the copies into ordinary instance items, right-click the
   Instancer (or its group) in the Items list and choose **Freeze

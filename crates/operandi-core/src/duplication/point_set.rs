@@ -1,6 +1,6 @@
 //! Point sets: what every point source hands an Instancer (Replicators
-//! 2.0). A mesh's points, a Surface Generator's points and, later, a
-//! Curve Generator, point operators (Push Apart) and particle caches
+//! 2.0). A mesh's points, a Surface or Curve Generator's points, point
+//! operators (Push Apart) and, later, particle caches
 //! (physics stage 5, Dynamic Replicator) all speak this one format, so they
 //! chain: source → operators → Instancer.
 //!
@@ -25,6 +25,12 @@ pub struct PointSet {
     /// Metres per second, in the set's space. Empty when the source gives
     /// none (every point at rest); otherwise one per point.
     pub velocities: Vec<DVec3>,
+    /// The surface normal at each point (a Surface Generator's), for
+    /// operators that keep points on their surface. Empty when unknown.
+    pub normals: Vec<DVec3>,
+    /// The curve direction at each point (a Curve Generator's), for
+    /// operators that keep points on their curve. Empty when unknown.
+    pub tangents: Vec<DVec3>,
 }
 
 impl PointSet {
@@ -48,6 +54,25 @@ impl PointSet {
     /// Point `i`'s velocity (zero when the set has none).
     pub fn velocity(&self, i: usize) -> DVec3 {
         self.velocities.get(i).copied().unwrap_or(DVec3::ZERO)
+    }
+
+    /// The set without the points `drop` marks (every column kept in
+    /// step).
+    pub fn without(&self, drop: &[bool]) -> PointSet {
+        let keep = |i: &usize| !drop.get(*i).copied().unwrap_or(false);
+        fn pick<T: Copy>(v: &[T], keep: &impl Fn(&usize) -> bool) -> Vec<T> {
+            (0..v.len()).filter(keep).map(|i| v[i]).collect()
+        }
+        PointSet {
+            world: self.world,
+            ids: pick(&self.ids, &keep),
+            positions: pick(&self.positions, &keep),
+            orientations: pick(&self.orientations, &keep),
+            scales: pick(&self.scales, &keep),
+            velocities: pick(&self.velocities, &keep),
+            normals: pick(&self.normals, &keep),
+            tangents: pick(&self.tangents, &keep),
+        }
     }
 
     /// Adds a point at rest.
@@ -87,12 +112,16 @@ pub fn from_cloud(mesh: &Mesh) -> PointSet {
     set
 }
 
-/// Up to `limit` points of item `source`: a Surface Generator's, or a mesh
-/// item's own points. `None` when it gives none (gone, or neither).
+/// Up to `limit` points of item `source`: a generator's, a Push Apart's,
+/// or a mesh item's own points. `None` when it gives none (gone, or
+/// neither).
 pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
     let item = scene.item(source)?;
-    if item.surface_generator.is_some() {
-        return super::surface_generator::generated(scene, source, limit);
+    if item.generator.is_some() {
+        return super::generator::generated(scene, source, limit);
+    }
+    if item.push_apart.is_some() {
+        return super::push_apart::pushed(scene, source, limit);
     }
     if !item.is_mesh() {
         return None;
@@ -100,4 +129,51 @@ pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
     let mut set = from_cloud(&item.mesh);
     set.world = scene.world_matrix(source).ok()?;
     Some(set)
+}
+
+impl crate::Item {
+    /// Whether this item makes points for an Instancer without being a
+    /// mesh: a generator or a point operator (Push Apart).
+    pub fn makes_points(&self) -> bool {
+        self.generator.is_some() || self.push_apart.is_some()
+    }
+}
+
+/// The item at the root of `source`'s chain of point operators (itself
+/// when it is no operator); `None` for a loop or a gone item.
+fn root(scene: &Scene, source: u64) -> Option<&crate::Item> {
+    let mut at = source;
+    for _ in 0..=scene.items.len() {
+        let item = scene.item(at)?;
+        match item.push_apart.as_deref() {
+            Some(p) => at = p.input,
+            None => return Some(item),
+        }
+    }
+    None
+}
+
+/// Whether item `source`'s points carry stable instance ids: a generator's
+/// (from what made them), a mesh's [`crate::replicator::ID_MAP`], or an
+/// operator passing either on.
+pub fn stable_ids(scene: &Scene, source: u64) -> bool {
+    root(scene, source).is_some_and(|i| {
+        i.generator.is_some()
+            || i.mesh
+                .attributes
+                .typed_maps
+                .contains_key(crate::replicator::ID_MAP)
+    })
+}
+
+/// How many points item `source` makes before the copy limit (an
+/// operator's count is its input's, before it drops any).
+pub fn count_of(scene: &Scene, source: u64) -> usize {
+    match root(scene, source) {
+        Some(i) if i.generator.is_some() => super::generator::generated_count(scene, i.id)
+            .try_into()
+            .unwrap_or(usize::MAX),
+        Some(i) if i.is_mesh() => i.mesh.read().as_read().point_count(),
+        _ => 0,
+    }
 }

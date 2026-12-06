@@ -42,6 +42,10 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
             AddItemKind::Replicator => "replica-clone",
             // Placeholder icon: replica-scatter (Surface Generator).
             AddItemKind::SurfaceGenerator => "replica-scatter",
+            // Placeholder icon: curve-replica (Curve Generator).
+            AddItemKind::CurveGenerator => "curve-replica",
+            // Placeholder icon: replica-array (Push Apart).
+            AddItemKind::PushApart => "replica-array",
         }),
     };
     let items = vec!["Items".to_string()];
@@ -109,7 +113,9 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
     (
         "Particles",
         &[
+            ("Curve Generator", AddItemKind::CurveGenerator),
             ("Instancer", AddItemKind::Replicator),
+            ("Push Apart", AddItemKind::PushApart),
             ("Surface Generator", AddItemKind::SurfaceGenerator),
         ],
     ),

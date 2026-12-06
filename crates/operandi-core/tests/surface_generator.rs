@@ -13,12 +13,12 @@
 //! 5. Settings save, reopen, undo and redo; a scene without a generator
 //!    keeps its older file version.
 //! 6. A Spacing below the minimum or not a number, a Source that is the
-//!    generator itself or no mesh, is refused.
+//!    generator itself or no mesh, or a change of kind, is refused.
 //! 7. No Source, or a Source without polygons: no copies.
 //! 8. One generator feeds two Instancers; freezing one leaves the
 //!    generator for the other.
 use glam::{DMat4, DVec3};
-use operandi_core::duplication::surface_generator::{self, SurfaceGenerator};
+use operandi_core::duplication::generator::{self, Generator};
 use operandi_core::evaluate::Purpose;
 use operandi_core::replicator::{self, Replicator};
 use operandi_core::*;
@@ -80,7 +80,7 @@ fn scene() -> (Editor, Ids) {
     set_generator(
         &mut e,
         generator,
-        SurfaceGenerator {
+        Generator {
             source: ground_id,
             ..Default::default()
         },
@@ -108,18 +108,12 @@ fn scene() -> (Editor, Ids) {
     )
 }
 
-fn generator(e: &Editor, id: u64) -> SurfaceGenerator {
-    (**e.scene
-        .item(id)
-        .unwrap()
-        .surface_generator
-        .as_ref()
-        .unwrap())
-    .clone()
+fn generator(e: &Editor, id: u64) -> Generator {
+    (**e.scene.item(id).unwrap().generator.as_ref().unwrap()).clone()
 }
 
-fn set_generator(e: &mut Editor, id: u64, s: SurfaceGenerator) -> Result<()> {
-    e.dispatch(Command::SetSurfaceGenerator {
+fn set_generator(e: &mut Editor, id: u64, s: Generator) -> Result<()> {
+    e.dispatch(Command::SetGenerator {
         item: id,
         settings: Box::new(s),
     })
@@ -152,11 +146,8 @@ fn add_item_makes_an_empty_generator_in_one_undo_step() {
     let item = e.scene.item(id).unwrap();
     assert_eq!(item.name, "Surface Generator");
     assert!(!item.is_mesh());
-    assert_eq!(
-        item.surface_generator.as_deref(),
-        Some(&SurfaceGenerator::default())
-    );
-    assert_eq!(surface_generator::generated_count(&e.scene, id), 0);
+    assert_eq!(item.generator.as_deref(), Some(&Generator::default()));
+    assert_eq!(generator::generated_count(&e.scene, id), 0);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.items.len(), before);
     e.dispatch(Command::Redo).unwrap();
@@ -194,7 +185,7 @@ fn copies_spread_over_the_sources_polygons() {
     assert!((330..=470).contains(&on_a), "{on_a} on A");
     assert!(replicator::has_stable_ids(&e.scene, ids.rep));
     assert_eq!(
-        surface_generator::generated_count(&e.scene, ids.generator) as usize,
+        generator::generated_count(&e.scene, ids.generator) as usize,
         copies.len()
     );
     assert_eq!(replicator::copies_left_out(&e.scene, ids.rep), 0);
@@ -217,7 +208,7 @@ fn random_rotation_spins_copies_about_the_normal() {
 }
 
 #[test]
-fn align_to_normal_off_keeps_the_sources_axes() {
+fn align_off_keeps_the_sources_axes() {
     let (mut e, ids) = scene();
     // Tip the ground on its side: aligned copies follow its normal.
     e.scene.item_mut(ids.ground).unwrap().transform.rotation =
@@ -231,7 +222,7 @@ fn align_to_normal_off_keeps_the_sources_axes() {
             .all(|m| m.y_axis.truncate().normalize().dot(tipped_normal) > 1. - 1e-9)
     );
     let mut g = generator(&e, ids.generator);
-    g.align_to_normal = false;
+    g.align = false;
     set_generator(&mut e, ids.generator, g).unwrap();
     let plain = by_id(&e, ids.rep);
     assert_eq!(
@@ -308,7 +299,7 @@ fn settings_save_reopen_undo_and_redo() {
     let mut g = generator(&e, ids.generator);
     g.spacing = 0.25;
     g.seed = 7;
-    g.align_to_normal = false;
+    g.align = false;
     set_generator(&mut e, ids.generator, g.clone()).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -326,7 +317,7 @@ fn settings_save_reopen_undo_and_redo() {
     let bytes = persistence::encode(&plain.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert!(doc["version"].as_u64().unwrap() < 97);
-    assert!(!String::from_utf8_lossy(&bytes).contains("surface_generator"));
+    assert!(!String::from_utf8_lossy(&bytes).contains("\"generator\""));
 }
 
 #[test]
@@ -349,6 +340,12 @@ fn bad_settings_are_refused() {
     assert!(
         set_generator(&mut e, ids.rep, before.clone()).is_err(),
         "not a generator"
+    );
+    let mut g = before.clone();
+    g.kind = generator::GeneratorKind::Curve;
+    assert!(
+        set_generator(&mut e, ids.generator, g).is_err(),
+        "a Surface Generator stays one"
     );
     assert_eq!(generator(&e, ids.generator), before);
 }

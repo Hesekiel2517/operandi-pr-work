@@ -282,7 +282,8 @@ pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> crate::Item {
         multires: None,
         usd_origin: None,
         reference: None,
-        surface_generator: None,
+        generator: None,
+        push_apart: None,
     })
 }
 

@@ -45,6 +45,11 @@ pub struct MeshItemsPreferences {
     /// mesh, its subdivision surface waits for the mouse-up. Provisional:
     /// off.
     pub defer_smoothing: bool,
+    /// The Instancer tab shows the Replicators 2.0 options beyond the
+    /// reference (Jason's OK 2026-12-06): Use Weighted Variants, Any Item
+    /// Type and the ones that follow. Off by default, so the tab looks as
+    /// the reference's does; a scene already using one always shows it.
+    pub extended_instancer: bool,
 }
 impl Default for MeshItemsPreferences {
     fn default() -> Self {
@@ -63,6 +68,7 @@ impl Default for MeshItemsPreferences {
             select_pasted: d.select_pasted,
             deselect_before_paste: d.deselect_before_paste,
             defer_smoothing: false,
+            extended_instancer: false,
         }
     }
 }
@@ -177,6 +183,17 @@ fn tabs() -> Vec<crate::form::panel::Tab> {
                     .tip("While a drag changes a smooth mesh, its smooth surface waits for the mouse-up"),
                 ],
             ),
+            Section::new(
+                "Instancers",
+                vec![
+                    Row::check(
+                        "extended_instancer",
+                        "Extended Instancer Options",
+                        d.extended_instancer,
+                    )
+                    .tip("The Instancer tab also shows weighted variants and any item type as prototype"),
+                ],
+            ),
         ],
     )]
 }
@@ -196,6 +213,7 @@ impl MeshItemsPreferences {
             ("select_pasted", self.select_pasted),
             ("deselect_before_paste", self.deselect_before_paste),
             ("defer_smoothing", self.defer_smoothing),
+            ("extended_instancer", self.extended_instancer),
         ] {
             v.set(key, Value::Bool(on));
         }
@@ -224,6 +242,7 @@ impl MeshItemsPreferences {
         self.select_pasted = v.bool("select_pasted");
         self.deselect_before_paste = v.bool("deselect_before_paste");
         self.defer_smoothing = v.bool("defer_smoothing");
+        self.extended_instancer = v.bool("extended_instancer");
         self.subdivision_level = v.number("subdivision_level").round() as u8;
         self.catmull_clark_level = v.number("catmull_clark_level").round() as u8;
         self.primitive_polygon =

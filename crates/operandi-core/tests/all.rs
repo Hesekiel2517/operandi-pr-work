@@ -190,6 +190,8 @@ mod curve_edit;
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
 mod curve_fill_uvs;
+#[path = "curve_generator.rs"]
+mod curve_generator;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
 #[path = "deform_finish.rs"]
@@ -868,6 +870,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "push_apart.rs"]
+mod push_apart;
 #[cfg(operandi_specs)]
 #[path = "quadruple_clean_spec.rs"]
 mod quadruple_clean_spec;
@@ -885,6 +889,8 @@ mod render_outputs_d;
 mod render_passes;
 #[path = "replicator.rs"]
 mod replicator;
+#[path = "replicator_any_item.rs"]
+mod replicator_any_item;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
