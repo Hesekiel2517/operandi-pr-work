@@ -100,7 +100,7 @@ fn a_live_tools_tweak_history_stays_with_its_scene() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.synchronize_identities().unwrap();
     let original = a.editor.scene.clone();
     a.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
@@ -117,7 +117,7 @@ fn a_live_tools_tweak_history_stays_with_its_scene() {
             .unwrap()
             .into();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     a.editor.synchronize_identities().unwrap();
     a.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
     drag(&mut a, DVec3::X);
@@ -451,6 +451,72 @@ fn a_damaged_journal_neither_hides_healthy_ones_nor_gets_deleted() {
     d.discard_journals();
     assert!(!files[0].exists());
     assert!(files[1].exists(), "an unreadable journal is never deleted");
+}
+
+/// A big journal isn't read before Recover Scene asks (a huge scene's
+/// took a launch minutes): OK reads it off the frame and opens the scene,
+/// and its journal becomes the open scene's without being written again.
+#[test]
+fn a_big_journal_is_read_only_after_recover_scenes_ok() {
+    let mut a = app();
+    edit(&mut a);
+    a.journal();
+    let unsaved = a.editor.scene.clone();
+    let files = scenes::journal_files(&a.environment);
+    let written = std::fs::metadata(&files[0]).unwrap().modified().unwrap();
+
+    let mut b = Operandi::with_environment(a.environment.clone());
+    b.initialize_new_document();
+    b.offer_recovery(0);
+    assert!(b.recovery.is_none(), "not read yet");
+    assert_eq!(b.scenes.recovery.found, files);
+    assert!(b.recovery_asking() && b.has_modal());
+    b.recover_unread();
+    assert!(b.recovery_asking(), "reading still owns the input");
+    while !b.scenes.recovery.reading.as_ref().unwrap().finished() {
+        std::thread::yield_now();
+    }
+    b.recovery_read_done();
+    assert!(!b.recovery_asking());
+    assert_eq!(b.editor.scene, unsaved);
+    assert!(b.dirty());
+    assert!(b.journal_path().exists());
+    assert_eq!(
+        std::fs::metadata(b.journal_path())
+            .unwrap()
+            .modified()
+            .unwrap(),
+        written,
+        "the journal was kept, not written again"
+    );
+
+    // Discard deletes a journal it never read; Cancel keeps it.
+    let mut c = Operandi::with_environment(a.environment.clone());
+    c.initialize_new_document();
+    c.scenes.owner = Default::default();
+    c.offer_recovery(0);
+    let found = c.scenes.recovery.found.clone();
+    c.keep_journals();
+    assert!(!c.recovery_asking() && found.iter().all(|p| p.exists()));
+    let mut d = Operandi::with_environment(a.environment.clone());
+    d.initialize_new_document();
+    d.offer_recovery(0);
+    if !d.scenes.recovery.found.is_empty() {
+        let found = d.scenes.recovery.found.clone();
+        d.discard_journals();
+        assert!(found.iter().all(|p| !p.exists()));
+    }
+}
+
+/// A journal write rests nine times its own length (15 s at least), so a
+/// scene that takes a minute to write is written every ten minutes at
+/// most.
+#[test]
+fn a_slow_journal_write_is_followed_by_a_long_rest() {
+    let s = std::time::Duration::from_secs;
+    assert_eq!(crate::journal_gap(s(0)), s(15));
+    assert_eq!(crate::journal_gap(s(1)), s(15));
+    assert_eq!(crate::journal_gap(s(60)), s(600));
 }
 
 #[test]

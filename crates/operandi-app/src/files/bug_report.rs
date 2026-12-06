@@ -56,6 +56,36 @@ const MAX_NATIVE_READ: u64 = 512 * 1024;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Short commit hash from build.rs, "+dirty" with local changes.
 pub const COMMIT: &str = env!("OPERANDI_GIT_COMMIT");
+/// What build.rs stamps when the build had no git checkout to read.
+const NO_COMMIT: &str = "unknown";
+
+/// The app's name with the build after it, "Operandi 0.1.1 (5dc7e773)",
+/// for the main window's title, so a tester can read which build they are
+/// running on every platform (the maintainer, 2026-12-05). Only the
+/// version when the commit isn't known.
+/// A name that already carries this build's commit (a QA app's title from
+/// `scripts/bundle-dev.sh`) is left as it is.
+pub fn titled(name: &str) -> String {
+    titled_of(name, VERSION, COMMIT)
+}
+
+fn titled_of(name: &str, version: &str, commit: &str) -> String {
+    // "+dirty" is ours; the QA title has the bare hash.
+    let hash = commit.split('+').next().unwrap_or(commit);
+    if commit != NO_COMMIT && name.contains(hash) {
+        name.to_owned()
+    } else {
+        format!("{name} {}", label_of(version, commit))
+    }
+}
+
+fn label_of(version: &str, commit: &str) -> String {
+    if commit == NO_COMMIT {
+        version.to_owned()
+    } else {
+        format!("{version} ({commit})")
+    }
+}
 
 // ---------------------------------------------------------------- environment
 
@@ -1007,6 +1037,25 @@ impl CrashPrompt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_build_label_has_the_commit_when_it_is_known() {
+        assert_eq!(label_of("0.3.0", "5dc7e773"), "0.3.0 (5dc7e773)");
+        assert_eq!(
+            label_of("0.3.0", "5dc7e773+dirty"),
+            "0.3.0 (5dc7e773+dirty)"
+        );
+        assert_eq!(label_of("0.3.0", NO_COMMIT), "0.3.0");
+        // The window title: the name, then the build, unless the name
+        // already has this commit.
+        assert_eq!(
+            titled_of("Operandi", "0.3.0", "5dc7e773"),
+            "Operandi 0.3.0 (5dc7e773)"
+        );
+        let qa = "Operandi main · build 5dc7e773 Dec 05 12:00";
+        assert_eq!(titled_of(qa, "0.3.0", "5dc7e773+dirty"), qa);
+        assert_eq!(titled_of("Operandi", "0.3.0", NO_COMMIT), "Operandi 0.3.0");
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

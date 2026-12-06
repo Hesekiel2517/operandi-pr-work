@@ -158,8 +158,8 @@ fn edge_and_vertex_bevel_show_their_gizmo_at_once() {
         let mut a = app(&ctx, mode);
         let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
         match mode {
-            Mode::Edge => a.editor.scene.selection.edges = vec![edge],
-            _ => a.editor.scene.selection.vertices = vec![edge.0],
+            Mode::Edge => a.editor.scene.selection.edges = vec![edge].into(),
+            _ => a.editor.scene.selection.vertices = vec![edge.0].into(),
         }
         let before = points(&a);
         a.activate(tool);
@@ -205,7 +205,7 @@ fn bevel_shows_its_handles_at_once_and_drags_the_bevel() {
     // Vertex Extrude still starts at once.
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.activate(Tool::VertexExtrude);
     assert!(
         a.editor.session.live.is_some() && !a.editor.is_armed(),

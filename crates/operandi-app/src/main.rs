@@ -1168,10 +1168,19 @@ struct Operandi {
     journal_error_shown: bool,
     autosave_error_shown: bool,
 }
+/// Half the size of the box Fit frames when there is nothing to frame: a
+/// 2 m box centred on the origin, (-1,-1,-1)..(1,1,1) (FE-01, #607).
+const EMPTY_FIT_HALF_SIZE: DVec3 = DVec3::splat(1.);
 /// Shortest gap between two crash-recovery journal writes, for every scene
 /// (Jason, 2026-11-09: 15 s; was 1 s, which meant ~800 MB a second while
 /// editing a 5-million-polygon scene).
 const JOURNAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+/// A journal write is followed by this many times its own length without
+/// one, so writing takes a tenth of the time at most. A scene of tens of
+/// millions of polygons is gigabytes and many seconds of every core to
+/// write; rewritten 15 s after each change, it kept the whole computer
+/// busy (a tester, 2026-12-05).
+const JOURNAL_REST: u32 = 9;
 impl Operandi {
     /// The per-frame journal step. Each write forces the file to disk, which
     /// takes ~100 ms on macOS; writing every frame of a drag made dragging
@@ -1199,14 +1208,20 @@ impl Operandi {
             }
             if let Some(last) = self.journal_written {
                 let since = last.elapsed();
-                if since < JOURNAL_INTERVAL {
-                    ctx.request_repaint_after(JOURNAL_INTERVAL - since);
+                let took = self
+                    .scenes
+                    .recovery
+                    .write_took
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                let gap = journal_gap(std::time::Duration::from_millis(took));
+                if since < gap {
+                    ctx.request_repaint_after(gap - since);
                     return;
                 }
             }
         }
         if pending
-            && self.recovery.is_none()
+            && !self.recovery_asking()
             && self.recovery_warning.is_none()
             && !self.journal_blocked
         {
@@ -1218,8 +1233,13 @@ impl Operandi {
             let path = self.journal_path();
             let gate = files::journal_gate::JournalGate::default();
             self.scenes.journal_gate = gate.clone();
+            let took = self.scenes.recovery.write_took.clone();
             self.journal_job = Some(std::thread::spawn(move || {
-                write_journal(&path, scene, &gate)
+                let started = std::time::Instant::now();
+                let written = write_journal(&path, scene, &gate);
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                took.store(ms, std::sync::atomic::Ordering::Relaxed);
+                written
             }));
             self.journal_written = Some(std::time::Instant::now());
             return;
@@ -1269,7 +1289,7 @@ impl Operandi {
         if self.allow_close {
             return;
         }
-        if self.recovery.is_some() || self.recovery_warning.is_some() || self.journal_blocked {
+        if self.recovery_asking() || self.recovery_warning.is_some() || self.journal_blocked {
             return;
         }
         if self.dirty() {
@@ -1278,14 +1298,15 @@ impl Operandi {
                 .as_ref()
                 .is_some_and(|j| same_document(j, &self.editor.scene))
             {
-                let result = persistence::save(&self.journal_path(), &self.editor.scene);
+                let path = self.journal_path();
+                let result = journal_parts::save(&path, &self.editor.scene, || true).map(|_| ());
                 if result.is_ok() {
                     self.journaled = Some(self.editor.scene.clone());
                 }
                 self.journal_result(result);
             }
         } else {
-            let _ = std::fs::remove_file(self.journal_path());
+            journal_parts::remove(&self.journal_path());
             self.journaled = None;
         }
     }
@@ -1931,6 +1952,27 @@ impl Operandi {
     /// diagnosis first; if that copy fails, recovery writes stay off this
     /// session so nothing overwrites the original.
     fn read_recovery(&mut self) {
+        self.offer_recovery(files::recovery_read::RECOVERY_READ_MOST);
+    }
+    /// `read_recovery`, reading at launch only when the journals come to
+    /// `read_most` bytes at most.
+    fn offer_recovery(&mut self, read_most: u64) {
+        // Only journals no running copy of the app owns (recovery_owner.rs).
+        self.scenes
+            .owner
+            .claim(self.environment.paths().data_root());
+        let paths = scenes::orphan_journals(&self.environment, &mut self.scenes.owner);
+        // Big ones wait for the answer: reading a huge scene's journal took
+        // a launch minutes before its window showed (2026-12-05).
+        if files::recovery_read::bytes(&paths) > read_most {
+            self.scenes.recovery.found = paths;
+            return;
+        }
+        self.take_recovery(files::recovery_read::read(paths));
+    }
+    /// The journals as read: the scenes Recover Scene offers, and what to
+    /// say about the ones that couldn't be read.
+    fn take_recovery(&mut self, read: Vec<files::recovery_read::Journal>) {
         let mut scenes = Vec::new();
         let mut paths = Vec::new();
         let mut problems = Vec::new();
@@ -1938,12 +1980,8 @@ impl Operandi {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        // Only journals no running copy of the app owns (recovery_owner.rs).
-        self.scenes
-            .owner
-            .claim(self.environment.paths().data_root());
-        for path in scenes::orphan_journals(&self.environment, &mut self.scenes.owner) {
-            match persistence::load(&path) {
+        for (path, scene) in read {
+            match scene {
                 Ok(scene) => {
                     scenes.push(scene);
                     paths.push(path);
@@ -1976,21 +2014,70 @@ impl Operandi {
         self.recovery = scenes.next();
         self.recovery_more = scenes.collect();
     }
+    /// Recover Scene's OK with journals not read yet: read them off the
+    /// frame, so the window stays live (`recovery_read_done`).
+    pub(crate) fn recover_unread(&mut self) {
+        let paths = std::mem::take(&mut self.scenes.recovery.found);
+        self.status = "Reading the recovery journal…".into();
+        self.scenes.recovery.reading = Some(files::recovery_read::Reading::start(paths));
+    }
+    /// The per-frame step while journals are read: once they are, the
+    /// scenes are recovered as Recover Scene's OK does (the answer was
+    /// given before the read).
+    pub(crate) fn recovery_read_done(&mut self) {
+        if !self
+            .scenes
+            .recovery
+            .reading
+            .as_ref()
+            .is_some_and(|job| job.finished())
+        {
+            return;
+        }
+        let Some(job) = self.scenes.recovery.reading.take() else {
+            return;
+        };
+        self.take_recovery(job.take());
+        if self.recovery.is_some() {
+            self.recover_journals();
+        } else {
+            self.status = "The recovery journal could not be read".into();
+        }
+    }
+    /// Whether Recover Scene is asking or reading (it owns the input).
+    pub(crate) fn recovery_asking(&self) -> bool {
+        self.recovery.is_some()
+            || !self.scenes.recovery.found.is_empty()
+            || self.scenes.recovery.reading.is_some()
+    }
     /// Recover Scene, OK: the first journal's scene replaces the new one
     /// and each further one opens in its own tab. The journals that were
-    /// read are replaced by the recovered tabs' own; the first is written
-    /// at once so the work is never only in memory.
+    /// read are replaced by the recovered tabs' own; the first stays on
+    /// disk as the open scene's, so the work is never only in memory.
     fn recover_journals(&mut self) {
         let Some(scene) = self.recovery.take() else {
             return;
         };
         let more = std::mem::take(&mut self.recovery_more);
         let first = self.journal_path();
-        for path in std::mem::take(&mut self.recovery_paths) {
+        // The journal the scene was read from becomes this scene's own:
+        // writing it out again took a huge scene minutes on the frame,
+        // straight after Recover Scene's OK.
+        // (Not with recovery writes off: a journal that couldn't be read
+        // or copied aside may be at that path.)
+        let mut paths = std::mem::take(&mut self.recovery_paths);
+        let kept = !self.journal_blocked
+            && !paths.is_empty()
+            && (paths[0] == first || journal_parts::rename(&paths[0], &first).is_ok());
+        if kept {
+            paths.remove(0);
+        }
+        for path in paths {
             if path != first {
-                let _ = std::fs::remove_file(path);
+                journal_parts::remove(&path);
             }
         }
+        self.journaled = kept.then(|| scene.clone());
         self.editor = Editor {
             scene,
             ..Default::default()
@@ -2006,7 +2093,9 @@ impl Operandi {
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
         self.frame(false);
-        self.journal();
+        if !kept {
+            self.journal();
+        }
         if !more.is_empty() {
             let count = more.len() + 1;
             self.recover_extra_scenes(more);
@@ -2018,8 +2107,12 @@ impl Operandi {
     fn discard_journals(&mut self) {
         self.recovery = None;
         self.recovery_more.clear();
-        for path in std::mem::take(&mut self.recovery_paths) {
-            let _ = std::fs::remove_file(path);
+        let unread = std::mem::take(&mut self.scenes.recovery.found);
+        for path in std::mem::take(&mut self.recovery_paths)
+            .into_iter()
+            .chain(unread)
+        {
+            journal_parts::remove(&path);
         }
     }
     /// Recover Scene, Cancel: keeps every journal for the next launch. No
@@ -2029,6 +2122,7 @@ impl Operandi {
         self.recovery = None;
         self.recovery_more.clear();
         self.recovery_paths.clear();
+        self.scenes.recovery.found.clear();
         self.journal_blocked = true;
         self.status =
             "Recovery journal kept for the next launch; this session isn't journaled".into();
@@ -2961,7 +3055,7 @@ impl Operandi {
             }
         }
         if points.is_empty() {
-            self.status = "Nothing visible to frame".into();
+            self.frame_nothing(selection);
             return;
         }
         let lo = points
@@ -2973,6 +3067,17 @@ impl Operandi {
             .copied()
             .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
         self.fit_view_to(lo, hi);
+    }
+    /// Fit with nothing to frame (#607). Shift+A with nothing selected
+    /// does what A does (FE-05); A with no visible geometry (an empty
+    /// scene, every mesh hidden; cameras and lights don't count) frames a
+    /// fixed box at the origin, keeping the view's rotation (FE-01..04).
+    fn frame_nothing(&mut self, selection: bool) {
+        if selection {
+            self.frame(false);
+            return;
+        }
+        self.fit_view_to(-EMPTY_FIT_HALF_SIZE, EMPTY_FIT_HALF_SIZE);
     }
     /// Frame's last step: centre the view on the box `lo`..`hi` and back
     /// off until it fits.
@@ -3055,7 +3160,7 @@ impl Operandi {
                 self.preferences_ui.confirm_reset,
                 "Reset Preferences question",
             ),
-            (self.recovery.is_some(), "auto-save recovery question"),
+            (self.recovery_asking(), "auto-save recovery question"),
             (
                 self.recovery_warning.is_some(),
                 "auto-save recovery warning",
@@ -3828,6 +3933,15 @@ impl Operandi {
         self.workbench_frame_end(ctx);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
+        // What this frame opened of a Static Mesh to build or read it goes
+        // back to its packed form (static_mesh.rs, HS-11). Undo steps share
+        // the item list, so the copies a read opened are shed from all of
+        // them first; packing through the shared list would copy it and
+        // leave the steps holding the open meshes.
+        self.editor.shed_open_copies();
+        self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
     }
 }
 impl Operandi {
@@ -3840,7 +3954,7 @@ impl Operandi {
     fn sync_window_title(&mut self, ctx: &Context) {
         let title = format!(
             "{}{} — {}{}{}",
-            self.environment.title(),
+            bug_report::titled(self.environment.title()),
             self.project
                 .as_ref()
                 .map(|p| format!(" — {}", p.name()))
@@ -3871,6 +3985,7 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4047,6 +4162,7 @@ impl eframe::App for Operandi {
         self.end_frame(ctx);
         // After the first frame, so the window is up before any prompt.
         self.launch_update_check(ctx);
+        graphics::memory_readout::note_start();
         bug_report::test_crash_after_first_frame();
     }
 }
@@ -4134,10 +4250,30 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
     raw.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
+/// The app's memory allocator on Windows. The system's own slows to a
+/// crawl once a scene holds tens of millions of small blocks (a huge
+/// mesh keeps one or more per polygon): a tester's 47-million-triangle
+/// OBJ took ten minutes to become usable (2026-12-05). Measured on
+/// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
+/// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
+/// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
+/// such cliff there). Each is wrapped so that running out of memory
+/// leaves a note the next launch reports (files/out_of_memory.rs).
+#[cfg(target_os = "windows")]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<mimalloc::MiMalloc> =
+    files::out_of_memory::Watched(mimalloc::MiMalloc);
+#[cfg(not(target_os = "windows"))]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
+    files::out_of_memory::Watched(std::alloc::System);
+
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
+    // Last run's out-of-memory note becomes a crash file for the prompt.
+    files::out_of_memory::arm(&environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());
@@ -4262,6 +4398,13 @@ mod handle_arrow_tests;
 #[cfg(test)]
 mod tests;
 
+/// The shortest gap from the start of one journal write to the next,
+/// after a write that took `took`: `JOURNAL_INTERVAL`, or the write and
+/// its rest (`JOURNAL_REST`) where that is longer.
+fn journal_gap(took: std::time::Duration) -> std::time::Duration {
+    JOURNAL_INTERVAL.max(took * (JOURNAL_REST + 1))
+}
+
 /// The recovery journal write's thread (`journal_when_due`): encode, then
 /// write unless quit abandoned it meanwhile (journal_gate.rs), which
 /// returns `None` like the write of a closed scene.
@@ -4270,6 +4413,6 @@ fn write_journal(
     scene: Scene,
     gate: &files::journal_gate::JournalGate,
 ) -> operandi_core::Result<Option<Scene>> {
-    let written = persistence::save_unless_called_off(path, &scene, || gate.start_writing())?;
-    Ok(written.then_some(scene))
+    let written = journal_parts::save(path, &scene, || gate.start_writing())?;
+    Ok(written.map(|_| scene))
 }

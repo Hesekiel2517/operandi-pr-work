@@ -31,7 +31,10 @@ pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
 
 In a narrow panel, a label too long to fit beside its field sits on its
-own line above it, and the field takes the whole width underneath.
+own line above it, and the field takes the whole width underneath. A
+value with X, Y and Z rows keeps its letters: the name (Rotation
+(degrees), Scale Factor) goes on the line above, and "X" stays beside its
+field, lined up with Y and Z.
 Anything cut short with "…" (a label, a checkbox's text, a tool
 button's name) shows in full in its tooltip.
 

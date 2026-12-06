@@ -332,6 +332,7 @@ prim-cone Cone
 prim-cube Cube
 prim-cylinder Cylinder
 prim-ellipsoid Ellipsoid
+prim-plane PrimPlane
 prim-sphere Sphere
 prim-torus Torus
 prim-tube Tube

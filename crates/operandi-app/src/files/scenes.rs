@@ -61,6 +61,10 @@ pub(crate) struct OpenScenes {
     /// Lets quit call off the app's running recovery journal write
     /// (`journal_job`) while it is still encoding (journal_gate.rs).
     pub journal_gate: crate::files::journal_gate::JournalGate,
+    /// Big recovery journals found at launch and not read yet, the read
+    /// after Recover Scene's OK, and how long journal writes take
+    /// (recovery_read.rs).
+    pub recovery: crate::files::recovery_read::Unread,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -100,6 +104,7 @@ impl Default for OpenScenes {
             pending: None,
             owner: Default::default(),
             journal_gate: Default::default(),
+            recovery: Default::default(),
         }
     }
 }
@@ -426,7 +431,7 @@ impl Operandi {
         let path = (!self.journal_blocked).then(|| self.journal_path());
         let remove = move || {
             if let Some(path) = &path {
-                let _ = std::fs::remove_file(path);
+                operandi_core::journal_parts::remove(path);
             }
         };
         match self.journal_job.take() {
@@ -528,7 +533,7 @@ impl Operandi {
         // user chose to keep (Recover Scene, Cancel; Astra P7-001).
         if !self.journal_blocked {
             for tab in &self.scenes.tabs {
-                let _ = std::fs::remove_file(slot_path(
+                operandi_core::journal_parts::remove(&slot_path(
                     &self.environment,
                     self.scenes.owner.copy(),
                     tab.slot,
@@ -664,7 +669,7 @@ impl Operandi {
         }
         let scene = &mut self.editor.scene;
         scene.select_item(Some(rest[0]));
-        scene.selection.also = rest[1..].to_vec();
+        scene.selection.also = rest[1..].to_vec().into();
         self.delete_items_now(children.or(Some(Default::default())));
         self.status = "Kept the mesh items; deleted the other selected items".into();
     }

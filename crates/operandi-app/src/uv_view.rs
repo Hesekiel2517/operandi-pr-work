@@ -1098,7 +1098,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .is_some_and(|i| !i.mesh.uv_maps.is_empty());
+            .is_some_and(|i| !i.mesh.read().as_read().uv_map_names().is_empty());
         match (in_uv && has_map, live.params.uv.is_some()) {
             (true, false) => {
                 let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));

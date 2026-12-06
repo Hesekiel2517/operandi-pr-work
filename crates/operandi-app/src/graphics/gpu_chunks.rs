@@ -112,6 +112,7 @@ impl VertexChunks {
                 -(r.start as i32),
                 0..1,
             );
+            crate::graphics::draw_calls::count();
         }
     }
 
@@ -178,6 +179,7 @@ impl VertexChunks {
             }
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..corners, a - r.start..b - r.start);
+            crate::graphics::draw_calls::count();
         }
     }
 
@@ -191,6 +193,7 @@ impl VertexChunks {
             }
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(a - r.start..b - r.start, 0..1);
+            crate::graphics::draw_calls::count();
         }
     }
 }

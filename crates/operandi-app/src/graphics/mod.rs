@@ -3,10 +3,12 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod backdrop_gpu;
+pub(crate) mod build_behind;
 #[cfg(test)]
 pub(crate) mod close_zoom_shading_tests;
 #[cfg(test)]
 pub(crate) mod drag_patch_tests;
+pub(crate) mod draw_calls;
 #[cfg(test)]
 pub(crate) mod draw_depth_tests;
 #[cfg(test)]
@@ -44,7 +46,9 @@ pub(crate) mod matcap_render;
 pub(crate) mod material_gpu;
 #[cfg(test)]
 pub(crate) mod material_gpu_tests;
+pub(crate) mod memory_readout;
 pub(crate) mod outline;
+pub(crate) mod process_memory;
 pub(crate) mod session_draw;
 #[cfg(test)]
 pub(crate) mod session_draw_tests;
@@ -59,6 +63,8 @@ pub(crate) mod splat_cache;
 #[cfg(test)]
 pub(crate) mod splat_draw_tests;
 pub(crate) mod splat_gpu;
+#[cfg(test)]
+pub(crate) mod static_mesh_view_tests;
 pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]

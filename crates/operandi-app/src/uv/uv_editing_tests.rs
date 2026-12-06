@@ -778,7 +778,7 @@ fn stage3_buttons_run_and_their_dialogs_open() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.execute("operandi.uv.rotatePolygons");
     assert_eq!(
         a.editor.history.undo.last().unwrap().label,
@@ -819,7 +819,7 @@ fn uvt43_box_transform_moves_and_scales_from_the_opposite_side() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.run(Command::Activate(Tool::UvBoxTransform));
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.uv_tool_is(Tool::UvBoxTransform), "{}", a.status);

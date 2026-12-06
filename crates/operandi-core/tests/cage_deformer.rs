@@ -361,7 +361,7 @@ fn the_commands_add_bind_and_query() {
     let (mut e, id, cage) = scene();
     // Select the cage, then the mesh.
     e.scene.select_item(Some(id));
-    e.scene.selection.also = vec![cage];
+    e.scene.selection.also = vec![cage].into();
     let steps = e.history.undo.len();
     ok(&mut e, "operandi.cage.add");
     assert_eq!(e.history.undo.len(), steps + 1, "one undo step");

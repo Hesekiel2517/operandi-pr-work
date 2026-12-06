@@ -40,7 +40,7 @@ fn sorted(edges: &[(u32, u32)]) -> Vec<(u32, u32)> {
 #[test]
 fn double_click_selects_the_loop_and_replaces_the_selection() {
     let (mut e, item) = grid4();
-    e.scene.selection.edges = vec![(0, 5)];
+    e.scene.selection.edges = vec![(0, 5)].into();
     let history = e.history.undo.len();
     e.dispatch(Command::SelectEdgeLoop {
         item,
@@ -92,7 +92,7 @@ fn where_the_loop_cannot_walk_only_the_clicked_edge_is_selected() {
     }
     // PF-03: a lone triangle's edges are all open border meeting two at a
     // point, so its loop is the whole rim.
-    e.scene.selection.edges = vec![(1, 6)];
+    e.scene.selection.edges = vec![(1, 6)].into();
     assert!(e.scene.select_edge_loop(item, (0, 1), false).unwrap());
     assert_eq!(
         sorted(&e.scene.selection.edges),
@@ -103,7 +103,7 @@ fn where_the_loop_cannot_walk_only_the_clicked_edge_is_selected() {
 #[test]
 fn invalid_edges_are_refused_without_changes() {
     let (mut e, item) = grid4();
-    e.scene.selection.edges = vec![(6, 7)];
+    e.scene.selection.edges = vec![(6, 7)].into();
     let before = e.scene.clone();
     assert!(
         e.dispatch(Command::SelectEdgeLoop {
@@ -149,7 +149,7 @@ fn loop_from_several_edges_joins_each_seeds_loop() {
     // Two seeds on parallel rows give both rows; a seed on a loop already
     // walked adds nothing twice.
     // (1, 2) is on the open border: its loop is the whole border (PF-03).
-    e.scene.selection.edges = vec![(1, 2), (16, 17), (2, 3)];
+    e.scene.selection.edges = vec![(1, 2), (16, 17), (2, 3)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let mut want: Vec<(u32, u32)> = vec![(15, 16), (16, 17), (17, 18), (18, 19)];
@@ -186,7 +186,7 @@ fn a_seed_that_cannot_walk_stays_selected_beside_the_others() {
     }
     // Points 12, 13, 17 and 18 each gain a spoke, so they are all poles:
     // the edge (12, 13) has a pole at both ends and can't walk.
-    e.scene.selection.edges = vec![(12, 13), (0, 1)];
+    e.scene.selection.edges = vec![(12, 13), (0, 1)].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let edges = &e.scene.selection.edges;
@@ -195,7 +195,7 @@ fn a_seed_that_cannot_walk_stays_selected_beside_the_others() {
     assert_eq!(edges.len(), 2 + 15, "{edges:?}");
 
     // Every seed stuck: refused, nothing changed.
-    e.scene.selection.edges = vec![(12, 13), (13, 18)];
+    e.scene.selection.edges = vec![(12, 13), (13, 18)].into();
     let before = e.scene.clone();
     assert!(
         e.dispatch(Command::Selection(SelectionOperation::Loop))

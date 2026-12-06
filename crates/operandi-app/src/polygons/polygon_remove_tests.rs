@@ -98,7 +98,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(road_id));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }

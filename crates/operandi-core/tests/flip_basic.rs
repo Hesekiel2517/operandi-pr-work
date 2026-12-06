@@ -56,7 +56,7 @@ fn fixture() -> Editor {
         ],
     );
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e
 }
 #[test]
@@ -105,11 +105,15 @@ fn vertex_mode_and_authored_normal_refuse_atomically() {
     );
     assert_eq!(e.scene, before);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let m = &mut e.scene.active_mut().unwrap().mesh;
     m.attributes.corner_normals.insert(
         "n".into(),
-        vec![vec![Some(DVec3::Z); 4], vec![None; 4], vec![None; 4]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![Some(DVec3::Z); 4],
+            vec![None; 4],
+            vec![None; 4],
+        ]),
     );
     let before = e.scene.clone();
     assert!(e.dispatch(Command::FlipPolygons).is_err());
@@ -138,7 +142,11 @@ fn flip_keeps_corner_data_attached_to_vertices() {
     );
     m.attributes.corner_normals.insert(
         "normals".into(),
-        vec![vec![None; 4], vec![Some(DVec3::Z); 4], vec![None; 4]],
+        operandi_core::normal_rows_from_options(vec![
+            vec![None; 4],
+            vec![Some(DVec3::Z); 4],
+            vec![None; 4],
+        ]),
     );
     m.attributes.creases.push(MeshCrease {
         a: 0,
@@ -190,7 +198,7 @@ fn spike_before_exceptional_island_remaps_face_ids() {
     for rows in m.attributes.uv_records.values_mut() {
         rows.swap(0, 2);
     }
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     e.dispatch(Command::FlipPolygons).unwrap();
     let source = e.scene.active().unwrap().mesh.clone();
     let out = spike_geometry(&source, &[0], 0.25).unwrap();
@@ -239,7 +247,7 @@ fn disjoint_smooth_shift_and_extrude_preserve_exception_island() {
             for rows in m.attributes.uv_records.values_mut() {
                 rows.swap(0, 2);
             }
-            e.scene.selection.faces = vec![2];
+            e.scene.selection.faces = vec![2].into();
         }
         e.dispatch(Command::FlipPolygons).unwrap();
         let source = e.scene.active().unwrap().mesh.clone();
@@ -579,7 +587,7 @@ fn disjoint_consumers_preserve_the_exception_island_in_both_face_orders() {
             for rows in m.attributes.uv_records.values_mut() {
                 rows.swap(0, 2);
             }
-            e.scene.selection.faces = vec![2];
+            e.scene.selection.faces = vec![2].into();
         }
         e.dispatch(Command::FlipPolygons).unwrap();
         let source = e.scene.active().unwrap().mesh.clone();
@@ -669,7 +677,7 @@ fn bridge_disjoint_ordered_faces_preserves_exception_island() {
                 rows.swap(0, 2);
                 rows.swap(1, 3);
             }
-            e.scene.selection.faces = vec![2];
+            e.scene.selection.faces = vec![2].into();
         }
         e.dispatch(Command::FlipPolygons).unwrap();
         let (selected, island) = if selected_before {
@@ -685,9 +693,10 @@ fn bridge_disjoint_ordered_faces_preserves_exception_island() {
             .insert("island weights".into(), weights);
         let mut normals = vec![vec![None; 4]; 4];
         normals[island[1]] = vec![Some(DVec3::Z); 4];
-        mesh.attributes
-            .corner_normals
-            .insert("island normals".into(), normals);
+        mesh.attributes.corner_normals.insert(
+            "island normals".into(),
+            operandi_core::normal_rows_from_options(normals),
+        );
         mesh.attributes
             .point_weights
             .insert("island points".into(), [(0, 0.25), (2, 0.75)].into());
@@ -754,11 +763,11 @@ fn attributed_island_is_preserved_or_existing_profile_refuses() {
         );
         m.attributes.corner_normals.insert(
             "n".into(),
-            vec![
+            operandi_core::normal_rows_from_options(vec![
                 vec![None; 4],
                 vec![Some(DVec3::Z); 4],
                 vec![Some(DVec3::Z); 4],
-            ],
+            ]),
         );
         m.attributes
             .point_weights
@@ -785,7 +794,7 @@ fn attributed_island_is_preserved_or_existing_profile_refuses() {
             for rows in m.attributes.corner_normals.values_mut() {
                 rows.swap(0, 2);
             }
-            e.scene.selection.faces = vec![2];
+            e.scene.selection.faces = vec![2].into();
         }
         let baseline = e.scene.active().unwrap().mesh.clone();
         e.dispatch(Command::FlipPolygons).unwrap();
@@ -915,7 +924,7 @@ fn touching_exception_refusal_preserves_editor_history_and_redo() {
         e.dispatch(Command::FlipPolygons).unwrap();
         e.dispatch(Command::Undo).unwrap();
         if bridge {
-            e.scene.selection.faces = vec![0, 1];
+            e.scene.selection.faces = vec![0, 1].into();
         }
         e.dispatch(if bridge {
             Command::ArmBridge
@@ -943,7 +952,7 @@ fn extrude_and_spike_preserve_supported_point_and_normal_profiles() {
             for rows in m.attributes.uv_records.values_mut() {
                 rows.swap(0, 2);
             }
-            e.scene.selection.faces = vec![2];
+            e.scene.selection.faces = vec![2].into();
         }
         e.dispatch(Command::FlipPolygons).unwrap();
         let m = &mut e.scene.active_mut().unwrap().mesh;
@@ -959,7 +968,7 @@ fn extrude_and_spike_preserve_supported_point_and_normal_profiles() {
         );
         m.attributes
             .corner_normals
-            .insert("normals".into(), vec![vec![Some(DVec3::Z); 4]; 3]);
+            .insert("normals".into(), vec![vec![Some(DVec3::Z); 4].into(); 3]);
         m.attributes.creases.push(MeshCrease {
             a: 1,
             b: 2,
@@ -1000,7 +1009,7 @@ fn existing_thicken_followups_match_pre_flip_baseline_through_editor() {
         editor.dispatch(Command::NewMesh).unwrap();
         editor.scene.active_mut().unwrap().mesh = source.clone().into();
         editor.scene.selection.mode = Mode::Polygon;
-        editor.scene.selection.faces = selected;
+        editor.scene.selection.faces = selected.into();
         if row["op"] == "bridge" {
             editor.dispatch(Command::ArmBridge).unwrap();
             editor.dispatch(Command::Apply).unwrap();
@@ -1072,7 +1081,7 @@ fn flip_turns_subd_faces_and_refuses_curves() {
             curve: Default::default(),
         },
     ];
-    e.scene.selection.faces = vec![2];
+    e.scene.selection.faces = vec![2].into();
     let before = e.scene.clone();
     let err = e.dispatch(Command::FlipPolygons).unwrap_err().to_string();
     assert!(err.contains("not curves"), "{err}");

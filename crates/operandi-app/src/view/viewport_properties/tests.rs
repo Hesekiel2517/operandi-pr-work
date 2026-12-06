@@ -532,7 +532,7 @@ fn last_selected_mesh_stays_active_and_every_selected_one_is_active() {
     assert_eq!(a.item_look(first).map(|g| g.style), Some(Style::Default));
     // An item selected after the first one is active too.
     a.editor.scene.selection.item = Some(first + 1000);
-    a.editor.scene.selection.also = vec![first];
+    a.editor.scene.selection.also = vec![first].into();
     assert_eq!(a.item_look(first).map(|g| g.style), Some(Style::Default));
     // Whatever the selection mode.
     a.editor.scene.selection.mode = operandi_core::Mode::Vertex;

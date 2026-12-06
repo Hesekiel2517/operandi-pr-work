@@ -158,6 +158,7 @@ impl Operandi {
                     && self.preset_browser.drag.is_none()
                     && (self.rollovers_on() || self.drop_drag.is_some())
                     && surface_cache.settled(display_scene)
+                    && !surface_cache.hover_waits(&self.editor.scene)
             })
             .and_then(|p| {
                 // A drop drag targets any item; selection rollovers
@@ -552,7 +553,9 @@ impl Operandi {
         // N09: every selected item shows selected in Item mode, not
         // only the primary (a set: one lookup per face).
         for item in display_scene.items.iter().filter(|i| {
-            shown(i) && !resident.contains(&i.id) && operandi_core::subdivision::has_smooth(&i.mesh)
+            shown(i)
+                && !resident.contains(&i.id)
+                && operandi_core::subdivision::slot_has_smooth(&i.mesh)
         }) {
             let Some(look) = self.item_look_as(item.id, active_now.contains(&item.id)) else {
                 continue;
@@ -700,17 +703,18 @@ impl Operandi {
                     .item_look_as(i.id, active_now.contains(&i.id))
                     .is_some()
         }) {
-            // Only polygons with a representation can be lines.
-            let maybe_lines = item
-                .mesh
-                .attributes
+            // Only polygons with a representation can be lines. (Read
+            // without opening a Static Mesh's packed form.)
+            let view = item.mesh.read();
+            let attributes = view.as_read().attributes();
+            let maybe_lines = attributes
                 .representations
                 .len()
-                .min(item.mesh.faces.len());
+                .min(item.mesh.polygon_count());
             // The lines' numbers, from one pass over the list (a
             // subdivided mesh lists every polygon; reading each through
             // the mesh slot cost tens of milliseconds a frame).
-            let lines: Vec<usize> = item.mesh.attributes.representations[..maybe_lines]
+            let lines: Vec<usize> = attributes.representations[..maybe_lines]
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| matches!(r, operandi_core::PolygonRepresentation::Polyline { .. }))

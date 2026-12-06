@@ -520,7 +520,7 @@ impl crate::Editor {
         let faces = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let item = self.scene.item(source).ok_or("Missing item")?;
         let converted = convert_mesh(&item.mesh, &faces, from, to)?;
@@ -580,7 +580,7 @@ impl crate::Editor {
         let faces = if self.scene.selection.mode == crate::Mode::Polygon {
             new
         } else {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         };
         self.publish_polygon_edit(item, out, label, faces)
     }
@@ -595,6 +595,6 @@ impl crate::Editor {
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
         let (out, _) = bezier_tangent(mesh, &knots, &o)?;
         let faces = self.scene.selection.faces.clone();
-        self.publish_polygon_edit(item, out, "Bezier Tangent", faces)
+        self.publish_polygon_edit(item, out, "Bezier Tangent", faces.to_vec())
     }
 }

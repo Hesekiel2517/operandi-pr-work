@@ -14,7 +14,7 @@ impl Operandi {
             || self.file_dialog.is_some()
             || self.pending.is_some()
             || self.show_bindings
-            || self.recovery.is_some()
+            || self.recovery_asking()
             || self.recovery_warning.is_some()
             // A preset dragged out of the browser (PB-110) owns the
             // pointer: the views neither select nor run tools under it.

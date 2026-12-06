@@ -624,6 +624,10 @@ small header row at the top holds the preset pop-ups.
   and the field spans the row; rows whose labels fit keep the three
   columns. Any label or button text cut off with "…" shows its full text
   in the tooltip. (The maintainer, 2026-11-30.)
+  A vector row's first label (UIC-114) splits instead: only the name
+  goes on the line above, and the axis letter stays in the label column
+  beside its field, lined up with the next rows (the maintainer,
+  2026-12-05, #611).
 - **UIC-112** **Channel status light:** a small circle sits between label
   and field on every row whose value is a channel (something that can be
   keyed, linked or driven). It is the channel's status light, the same

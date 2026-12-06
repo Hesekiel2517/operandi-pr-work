@@ -22,8 +22,14 @@
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, Report, Result};
 use crate::{
-    Face, Mesh, MeshCrease, PolygonRepresentation, Scene,
-    scene::{Item, Transform},
+    Face,
+    Mesh,
+    MeshCrease,
+    PolygonRepresentation,
+    Scene,
+    // Items are built here as their data and pushed as that
+    // (`StampedItems::push` takes either).
+    scene::{ItemData as Item, Transform},
 };
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};

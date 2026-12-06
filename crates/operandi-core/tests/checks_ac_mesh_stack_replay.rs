@@ -68,7 +68,7 @@ fn ac_scene(center: CenterMode) -> Editor {
     item.transform.rotation = vec3(&m["item_transform"]["rot"]).map(f64::to_radians);
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2];
+    e.scene.selection.faces = vec![0, 1, 2].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center,
         // Local by name is Local's centre with Local's axes.

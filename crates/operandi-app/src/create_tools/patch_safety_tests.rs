@@ -56,7 +56,7 @@ pub(crate) fn add_live_patch(a: &mut Operandi) {
     let selection = &mut a.editor.scene.selection;
     selection.edges.clear();
     selection.vertices.clear();
-    selection.faces = vec![patch];
+    selection.faces = vec![patch].into();
 }
 
 /// Known failures on the patch setup, the same ones the box setups list in

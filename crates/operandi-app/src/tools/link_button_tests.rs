@@ -43,7 +43,7 @@ fn app(tool: Tool) -> (Operandi, Context) {
     theme::install(&ctx);
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(tool);
     settle(&mut a, &ctx);
     (a, ctx)

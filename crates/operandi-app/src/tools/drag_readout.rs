@@ -145,7 +145,7 @@ mod tests {
                 .unwrap()
                 .into();
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         a.camera.view = View::Front;
         a.activate(Tool::Scale);
         let ctx = Context::default();

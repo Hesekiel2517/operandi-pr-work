@@ -210,7 +210,10 @@ impl Editor {
     ) -> Result<()> {
         // A drag that only moves points skips re-checking every polygon.
         if let Some(live) = &self.session.live {
-            for item in &scene.items {
+            // (A packed mesh, a Static Mesh, answers `validate` from the
+            // slot without being opened: nothing to prove, and opening
+            // it here unpacked it on every frame of a drag.)
+            for item in scene.items.iter().filter(|i| !i.mesh.has_packed()) {
                 if let Some(before) = live.base.item(item.id) {
                     item.mesh.shared().prove_points_moved(before.mesh.shared());
                 }
@@ -252,7 +255,7 @@ impl Editor {
         let selected: Vec<u32> = if everything {
             (0..item.mesh.faces.len() as u32).collect()
         } else {
-            scene.selection.faces.clone()
+            scene.selection.faces.to_vec()
         };
         let world = scene.world_matrix(item.id)?;
         // Distances are entered in world units on the item's own scale
@@ -311,9 +314,9 @@ impl Editor {
         let topology_changed = result.mesh != *item.mesh;
         scene.active_mut().unwrap().mesh = result.mesh.into();
         scene.selection.faces = if everything {
-            Vec::new()
+            Default::default()
         } else {
-            result.selected
+            result.selected.into()
         };
         if topology_changed {
             scene.selection.vertices.clear();

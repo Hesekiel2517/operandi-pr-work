@@ -162,3 +162,49 @@ fn manifests_with_bad_item_kinds_are_refused() {
     ));
     assert!(bad("default = 10.0", "default = \"bright\""));
 }
+
+#[test]
+fn a_kit_value_change_settles_a_dragged_tool() {
+    // UIC-307: the kit item's Properties fields are lit with a tool on.
+    // The change settles the drag as its own step, runs as the next, and
+    // the tool starts again.
+    kit_on();
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let mesh = e.scene.selection.item.unwrap();
+    line(&mut e, "item.create octtest.light").unwrap();
+    let id = light(&e).id;
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    e.dispatch(Command::SelectItem(Some(mesh))).unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let start = e.history.undo.len();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = glam::DVec3::X;
+    e.dispatch(Command::Preview(p)).unwrap();
+    let moved = e.scene.item(mesh).unwrap().transform.clone();
+    e.dispatch(Command::SetKitItemValue {
+        item: id,
+        key: "power".into(),
+        value: json!(25.0),
+    })
+    .unwrap();
+    let live = e.session.live.as_ref().expect("Move starts again");
+    assert_eq!(live.tool, Tool::Move);
+    assert_eq!(live.params.delta, glam::DVec3::ZERO);
+    assert_eq!(e.history.undo.len(), start + 2);
+    assert_eq!(e.scene.item(mesh).unwrap().transform, moved);
+    assert_eq!(
+        light(&e).kit.as_deref().unwrap().values["power"],
+        json!(25.0)
+    );
+    // Undo takes back the value only, then the move.
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        light(&e).kit.as_deref().unwrap().values["power"],
+        json!(10.0)
+    );
+    assert_eq!(e.scene.item(mesh).unwrap().transform, moved);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(mesh).unwrap().transform != moved);
+}

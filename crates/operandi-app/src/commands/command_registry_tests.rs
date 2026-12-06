@@ -869,7 +869,7 @@ fn tool_attr_reaches_every_tool_properties_field() {
     let mut reached = 0;
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let Some(i) = a.command_active() else {
             continue;
@@ -1779,7 +1779,7 @@ fn inventory() -> Vec<Control> {
     // Tool Properties of every tool.
     for tool in Tool::ALL {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(tool);
         let labels: BTreeSet<String> = a.tool_attr_fields().into_iter().map(|(_, l)| l).collect();
         let context = format!("tools/{tool:?}");

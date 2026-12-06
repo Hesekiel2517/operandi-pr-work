@@ -421,7 +421,12 @@ impl Operandi {
             (Destination::Current { kinds, rest_at }, Ok(imported)) => {
                 self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at);
             }
-            (Destination::Current { .. }, Err(e)) => self.status = format!("Import {name}: {e}"),
+            (Destination::Current { .. }, Err(e)) => {
+                // In a window, as File > Open's failures are: the status
+                // line alone is easy to miss after minutes of importing.
+                self.status = format!("Import {name}: {e}");
+                self.import_message = Some(self.status.clone());
+            }
         }
     }
 }

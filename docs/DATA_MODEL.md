@@ -167,7 +167,7 @@ by name:
 | UV maps | `Mesh::uv_maps`: per polygon, per corner, `Option<DVec2>` (unmapped corners are `None`). `point_uvs` holds point-based UVs. `current_uv_map` names the active one. |
 | Weight maps | `point_weights` (point → value) and `corner_weights` (per corner). |
 | Colour maps | `point_colors` and `corner_colors` (RGBA). |
-| Normal maps | `corner_normals`, in `normal_map_order`. |
+| Normal maps | `corner_normals`, in `normal_map_order`: a `NormalRow` per polygon, kept at single precision (`geometry/normal_rows.rs`). |
 | Morphs | `relative_morphs`: point → offset from the base position. |
 | Other typed maps | `typed_maps`: a kind name, a dimension and values per point or per corner. |
 | Selection sets | `vertex_sets`, `edge_sets`, `polygon_sets` (name → set of indices or point pairs) and `set_groups`. |
@@ -404,6 +404,12 @@ Command History panel shows.
   `{"packed": …, "count": N, "blobs": {…}}`, each blob base64 of
   little-endian numbers, so values come back bit for bit. Smaller ones stay
   plain JSON arrays. Readers take either form.
+- **Big scenes keep those lists outside the JSON** (`commands/block_file.rs`,
+  version 94): a first line with the format and version, the lists as raw
+  blocks, the JSON document, and a foot that says where the JSON starts.
+  A packed object then reads `{"packed": …, "count": N, "blocks": {name:
+  [place, bytes, CRC-32]}}`. Every block and the JSON are checked against
+  their CRC-32 when read. Small scenes and presets stay one JSON document.
 - **Not inside the file:** painted image pixels (saved as image files of
   their own), the undo history, session identities and every computed
   result.

@@ -40,7 +40,13 @@ impl Operandi {
         let Some(base) = self.update_off_axis_handle(axis, base, start, p, tool, r) else {
             return;
         };
-        let direction = self.handle_axis(axis);
+        // A ring turns about its own axis: an item's gimbal axis in Item
+        // mode under the default Action Center (IRS-02).
+        let direction = if tool == Tool::Rotate {
+            self.ring_axis(axis)
+        } else {
+            self.handle_axis(axis)
+        };
         let (_, right, up, _) = self.camera.basis();
         let screen = vec2(direction.dot(right) as f32, -direction.dot(up) as f32);
         let pixels = (p - start).dot(screen) / screen.length_sq().max(0.001);

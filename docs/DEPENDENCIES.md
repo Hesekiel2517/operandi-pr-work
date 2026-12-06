@@ -22,6 +22,11 @@ windows-sys 0.52 directly on Windows (same version and features winit already
 uses) and turns on objc2-app-kit's `NSScreen` feature on macOS, to list the
 screens. No new crate.
 
+The graphics-memory watch on DirectX 12 (2026-12-06, `gpu_memory.rs`
+`dx12_sample`) names windows 0.58.0 (MIT OR Apache-2.0) directly on
+Windows with its `Win32_Graphics_Dxgi` feature, the version wgpu-hal
+already uses, to name DXGI's memory segment groups. No new crate.
+
 The environment picture in the 3D view (HDRI, 2026-11-12) names half 2.7.1
 (MIT OR Apache-2.0) directly for its Rgba16Float texture; it was already in
 the tree through exr. No new crate.
@@ -77,6 +82,15 @@ the tree through image, pinned `=1.74.2` with default features off (no
 rayon), to write OpenEXR multilayer files with Cryptomatte metadata.
 operandi-cycles now uses serde_json (workspace version) to read Cycles'
 Cryptomatte manifests. No new crate.
+
+The Windows allocator (2026-12-05, branch windows-allocator) makes
+operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
+MIT; Microsoft's mimalloc, built from the source the crate carries), on
+Windows only, default features off.
+
+Mapped reads of big scene files (2026-12-06, branch read-mapped) make
+operandi-files depend directly on memmap2 0.9.12 (MIT OR Apache-2.0),
+already in the tree through the windowing crates. No new crate.
 
 Heavy meshes on every core (2026-11-24, branch heavy-mesh-speed) make
 operandi-core and operandi-app depend directly on rayon 1.12.0 (MIT OR
@@ -298,6 +312,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | libc | 0.2.191 | MIT OR Apache-2.0 | [source](https://github.com/rust-lang/libc) |
 | libloading | 0.8.9 | ISC | [source](https://github.com/nagisa/rust_libloading/) |
 | libm | 0.2.16 | MIT | [source](https://github.com/rust-lang/compiler-builtins) |
+| libmimalloc-sys | 0.1.49 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | libredox | 0.1.25 | MIT | [source](https://gitlab.redox-os.org/redox-os/libredox.git) |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | [source](https://github.com/sunfishcode/linux-raw-sys) |
@@ -310,6 +325,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | [source](https://github.com/RazrFalcon/memmap2-rs) |
 | memoffset | 0.9.1 | MIT | [source](https://github.com/Gilnaa/memoffset) |
 | metal | 0.32.0 | MIT OR Apache-2.0 | [source](https://github.com/gfx-rs/metal-rs) |
+| mimalloc | 0.1.52 | MIT | [source](https://github.com/purpleprotocol/mimalloc_rust) |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [source](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | [source](https://github.com/awxkee/moxcms.git) |

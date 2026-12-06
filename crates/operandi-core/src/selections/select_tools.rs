@@ -218,7 +218,7 @@ pub fn shortest_path(mesh: &Mesh, selection: &crate::Selection) -> Result<Picked
             let mut out = selection.vertices.clone();
             add_missing(&mut out, path.into_iter().map(|v| v as u32));
             Ok(Picked {
-                vertices: Some(out),
+                vertices: Some(out.to_vec()),
                 ..Default::default()
             })
         }
@@ -273,7 +273,7 @@ pub fn shortest_path(mesh: &Mesh, selection: &crate::Selection) -> Result<Picked
                     .filter(|e| !have.contains(e)),
             );
             Ok(Picked {
-                edges: Some(out),
+                edges: Some(out.to_vec()),
                 ..Default::default()
             })
         }
@@ -304,7 +304,7 @@ pub fn shortest_path(mesh: &Mesh, selection: &crate::Selection) -> Result<Picked
             let mut out = selection.faces.clone();
             add_missing(&mut out, path.into_iter().map(|f| f as u32));
             Ok(Picked {
-                faces: Some(out),
+                faces: Some(out.to_vec()),
                 ..Default::default()
             })
         }
@@ -640,13 +640,13 @@ impl crate::Editor {
             s.mode = mode;
         }
         if let Some(v) = picked.vertices {
-            s.vertices = v;
+            s.vertices = v.into();
         }
         if let Some(e) = picked.edges {
-            s.edges = e;
+            s.edges = e.into();
         }
         if let Some(f) = picked.faces {
-            s.faces = f;
+            s.faces = f.into();
         }
         let symmetry = self.active_symmetry();
         if symmetry.axis.is_some() {
@@ -692,18 +692,18 @@ pub fn picked_for(scene: &Scene, request: &SelectRequest) -> Result<Picked> {
             if let Some(v) = path.vertices {
                 let mut all = s.vertices.clone();
                 add_missing(&mut all, v.into_iter());
-                out.vertices = Some(all);
+                out.vertices = Some(all.to_vec());
             }
             if let Some(e) = path.edges {
                 let mut all = s.edges.clone();
                 let have: BTreeSet<(u32, u32)> = all.iter().map(|&(a, b)| key(a, b)).collect();
                 all.extend(e.into_iter().filter(|x| !have.contains(&key(x.0, x.1))));
-                out.edges = Some(all);
+                out.edges = Some(all.to_vec());
             }
             if let Some(f) = path.faces {
                 let mut all = s.faces.clone();
                 add_missing(&mut all, f.into_iter());
-                out.faces = Some(all);
+                out.faces = Some(all.to_vec());
             }
             out
         }
@@ -754,7 +754,7 @@ pub fn picked_for(scene: &Scene, request: &SelectRequest) -> Result<Picked> {
             let have: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| key(a, b)).collect();
             edges.extend(grown.into_iter().filter(|e| !have.contains(e)));
             Picked {
-                edges: Some(edges),
+                edges: Some(edges.to_vec()),
                 ..Default::default()
             }
         }

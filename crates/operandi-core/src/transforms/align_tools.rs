@@ -444,6 +444,6 @@ impl Editor {
         let out = crate::edge_commands::rebuild(&mesh, vertices, faces, &copies, "Tack")?;
         out.validate()?;
         let keep = self.scene.selection.faces.clone();
-        self.publish_polygon_edit(item, out, "Tack", keep)
+        self.publish_polygon_edit(item, out, "Tack", keep.to_vec())
     }
 }

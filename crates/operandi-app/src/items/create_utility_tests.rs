@@ -68,7 +68,7 @@ fn app(positions: &[DVec3]) -> (Operandi, Context, Vec<u64>) {
 fn copy_and_paste_buttons_add_a_selected_copy() {
     let (mut a, ctx, _) = app(&[DVec3::ZERO]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     press_button(&mut a, &ctx, "Copy Selection");
     assert!(a.editor.clipboard.is_some(), "{}", a.status);
     let undo = a.editor.history.undo.len();
@@ -86,7 +86,7 @@ fn copy_and_paste_buttons_add_a_selected_copy() {
 fn cmd_c_then_cmd_v_in_another_mesh_pastes_there() {
     let (mut a, ctx, ids) = app(&[DVec3::ZERO, DVec3::X * 3.]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     frame(&mut a, &ctx, vec![Event::Copy]);
     assert!(a.editor.clipboard.is_some(), "{}", a.status);
     a.run(Command::SelectItem(Some(ids[1])));
@@ -108,7 +108,7 @@ fn cmd_c_then_cmd_v_in_another_mesh_pastes_there() {
 fn paste_tool_adds_a_copy_where_the_viewport_is_clicked() {
     let (mut a, ctx, _) = app(&[DVec3::ZERO]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.copy_selection();
     press_button(&mut a, &ctx, "Paste Tool");
     assert!(matches!(
@@ -432,7 +432,7 @@ fn shift_r_turns_quick_align_on() {
 fn ground_align_right_click_turns_the_selected_face_down() {
     let (mut a, ctx, ids) = app(&[DVec3::new(0., 2., 0.)]);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let normal_before = a.editor.scene.active().unwrap().mesh.normal(0);
     assert!(
         normal_before.y > -0.999,

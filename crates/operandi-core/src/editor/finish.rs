@@ -221,7 +221,7 @@ impl Editor {
     /// selected; each appended moving cap's source is its kept bottom cap.
     pub(crate) fn select_extrude_caps(&mut self, l: &Live) {
         if let Some(faces) = extrude_caps_on_drop(l, &self.scene.selection.faces) {
-            self.scene.selection.faces = faces;
+            self.scene.selection.faces = faces.into();
         }
     }
 

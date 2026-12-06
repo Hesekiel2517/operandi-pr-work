@@ -254,7 +254,7 @@ fn made_mesh(mesh: &Mesh, corners: [MakeCorner; 4], source: Option<usize>) -> Me
         map.push(vec![None; 4]);
     }
     for map in attributes.corner_normals.values_mut() {
-        map.push(vec![None; 4]);
+        map.push(crate::NormalRow::absent(4));
     }
     for map in attributes.typed_maps.values_mut() {
         if !map.corners.is_empty() {
@@ -376,7 +376,7 @@ impl Editor {
         // the ordered points.
         if self.scene.selection.mode == crate::Mode::Vertex {
             let points = self.scene.selection.vertices.clone();
-            return self.make_polygon_from_vertices_as(points, kind, close);
+            return self.make_polygon_from_vertices_as(points.to_vec(), kind, close);
         }
         // A closed loop of selected edges is filled with one polygon wound
         // like its neighbours (rule 7).

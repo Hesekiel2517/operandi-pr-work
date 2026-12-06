@@ -1201,11 +1201,14 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Between"
         | "Next Loop"
         | "Previous Loop"
-        | "Select Symmetrical" => mode != operandi_core::Mode::Item && !live,
+        // UIC-307: with a tool on too (the maintainer, 2026-12-05). The
+        // command settles the tool's work and starts it again, as the
+        // menus and buttons for these do.
+        | "Select Symmetrical" => mode != operandi_core::Mode::Item,
         "Symmetrize Positive"
         | "Symmetrize Negative"
         | "Symmetrize Polygons Positive"
-        | "Symmetrize Polygons Negative" => !live,
+        | "Symmetrize Polygons Negative" => true,
         "Flip" => mode == operandi_core::Mode::Polygon && !live,
         // Like Flip: Polygon mode, nothing live (Item mode runs from the
         // command line on the whole mesh).
@@ -1579,7 +1582,7 @@ mod unavailable_reason_tests {
             "Switch to Polygons mode first"
         );
         assert_eq!(
-            why("Grow", Mode::Polygon, true),
+            why("Detriangulate", Mode::Polygon, true),
             crate::unavailable::TOOL_ACTIVE
         );
         assert_eq!(

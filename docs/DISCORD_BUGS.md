@@ -1,0 +1,69 @@
+# Discord bug reports and the Bug Hunter leaderboard
+
+Testers report bugs in a Discord **forum** channel (one post = one bug). A bot
+copies each post to a GitHub issue and replies with the link, so nothing gets
+lost in scrollback. GitHub issues stay the one place bugs are tracked.
+
+What runs, and when (`.github/workflows/discord-bugs.yml`, `scripts/discord-bugs.py`):
+
+| When | What happens |
+|---|---|
+| Every 15 minutes | New forum posts become GitHub issues (labels `discord` + `bug`, or `enhancement` for posts tagged Idea). The bot replies in the post with the link. Posts tagged **Question** are left alone. |
+| With `ANTHROPIC_API_KEY` set | Before filing, Claude tidies the post into the bug form's fields, flags likely duplicates (label `possible duplicate`, never closed automatically), and asks the poster for steps when there's too little to go on. The original text is always kept in the issue. |
+| A bug is opened on GitHub | It gets its own forum post, so testers can see it and add "me too". |
+| An issue with a forum post closes | The bot says so in the post: fixed (and which commit), duplicate, or closed without a fix. |
+| Mondays 15:00 UTC | The Bug Hunter leaderboard, once switched on (see step 5). |
+
+**Scoring:** 3 points for each reported bug that gets *fixed*, +1 if the report had steps to reproduce, +1 for a screenshot, video or scene file. Duplicates and won't-fix score nothing, so spamming reports earns nothing. A Discord report is credited to the poster's Discord name; a GitHub report to the GitHub login.
+
+The GitHub machine does all of this; nothing needs to stay switched on at home.
+Until the setup below is done, every run just says "Not set up yet".
+
+## Setup (about 10 minutes, Discord server owner + GitHub repo owner)
+
+### 1. Make the bot
+
+1. Go to <https://discord.com/developers/applications> and click **New Application**. Name it e.g. "Operandi Bug Bot".
+2. Open **Bot** on the left. Under **Privileged Gateway Intents**, turn on **Message Content Intent** (without it the bot sees empty posts). Save.
+3. On the same page click **Reset Token**, copy the token, and keep it for step 3. Treat it like a password.
+4. Open **OAuth2 > URL Generator**. Tick the scope **bot**, then paste this link into your browser instead of ticking boxes (replace `APP_ID` with the **Application ID** from **General Information**):
+
+   `https://discord.com/oauth2/authorize?client_id=APP_ID&scope=bot&permissions=326417599488`
+
+   That number grants only: View Channels, Send Messages, Send Messages in Threads, Create Public Threads, Manage Threads (to pin and tag posts), Read Message History, Embed Links. Pick the Operandi server and authorize.
+
+### 2. Make the forum channel
+
+1. In Discord: **Create Channel > Forum**, name it `bug-reports`.
+2. In the channel settings, **Tags**: add `Bug`, `Idea`, `Question`, and two the bot uses: `On GitHub` and `Fixed`. Turn on **Require people to select tags**.
+3. Make sure the bot's role can see the channel (it can, unless the channel is private).
+
+### 3. Copy the IDs
+
+Discord **User Settings > Advanced > Developer Mode** on. Then right-click the server icon > **Copy Server ID**, and right-click the forum channel > **Copy Channel ID**.
+
+### 4. Put them on GitHub
+
+In <https://github.com/operandi3d/operandi/settings/secrets/actions>:
+
+- **Secrets** tab, **New repository secret**:
+  - `DISCORD_BOT_TOKEN` = the bot token from step 1
+  - `ANTHROPIC_API_KEY` = an Anthropic API key from <https://platform.claude.com> (optional; without it posts are copied word for word, nothing is tidied, and there's no duplicate check)
+- **Variables** tab, **New repository variable**:
+  - `DISCORD_GUILD_ID` = the server ID
+  - `DISCORD_BUG_FORUM_ID` = the forum channel ID
+
+### 5. Switch things on
+
+1. **Actions > Discord bug reports > Run workflow**, mode `guide`, untick "Only print" to post the pinned "How to report a bug" note.
+2. Make a test post in the forum, tagged Bug. Within 15 minutes the bot should reply with an issue link (or run the workflow by hand with mode `intake`).
+3. The leaderboard names testers in public, so it starts switched off and only prints in the run log. To switch it on, add variable `LEADERBOARD_POST` = `on`. The team (Jason, Leonard, Sylvain) is always left off; `LEADERBOARD_SKIP` = comma-separated GitHub logins or Discord usernames to leave off as well.
+
+Optional: `BUG_AI_MODEL` picks a different Claude model for the tidy-up (default `claude-opus-5-5`, low effort; a report costs a few cents at most).
+
+## Good to know
+
+- Posts older than 14 days are never copied, so switching on doesn't flood GitHub with old chatter.
+- Discord attachment links expire, so issues list the file names and link the forum post rather than embedding pictures.
+- Discord text is untrusted: it's quoted, @-mentions and `#123` links are defused, and the AI step only fills in fixed fields.
+- To stop everything: delete the `DISCORD_BOT_TOKEN` secret, or disable the workflow in the Actions tab.

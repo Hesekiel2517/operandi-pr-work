@@ -194,7 +194,7 @@ fn perf_objects() {
     a.run(Command::Drop);
     let t = Instant::now();
     a.editor.scene.selection.item = Some(ids[0]);
-    a.editor.scene.selection.also = ids[1..].to_vec();
+    a.editor.scene.selection.also = ids[1..].to_vec().into();
     b.frame(&mut a, vec![]);
     one(&format!("{name}/select_all"), ms(t));
     a.activate(Tool::Move);

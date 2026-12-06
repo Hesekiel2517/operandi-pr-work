@@ -386,7 +386,6 @@ impl Operandi {
         capture::report_link(
             &parts,
             o,
-            capture::platform(),
             capture::home_folder().as_deref(),
             bug_report::MAX_URL,
         )
@@ -665,7 +664,7 @@ mod tests {
                 .sum::<usize>()
         };
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1, 2];
+        a.editor.scene.selection.faces = vec![1, 2].into();
         a.execute_from(operandi_core::Source::Key, "poly.flip");
         a.execute_from(operandi_core::Source::Key, "app.undo");
         let s = a.report_tool_state();

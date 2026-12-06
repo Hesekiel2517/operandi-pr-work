@@ -93,6 +93,10 @@ open.
 To bring models from other file formats (OBJ, STL, glTF, FBX, USD and
 more) into the current scene, use **File > Import…** instead.
 
+A scene saved by a newer Operandi than the one you are running may not
+open: Operandi then says the scene was saved by a newer version. Update
+Operandi to open it. Scenes from older versions always open.
+
 > **Tip:** A file that Dropbox or iCloud Drive keeps online-only can't be
 > opened until it's on your Mac. Operandi says so instead of opening it. In
 > Finder, right-click the file, choose **Make Available Offline**, and open
@@ -111,6 +115,30 @@ To rename the scene, double-click its name at the top of the **Items**
 list, or right-click it and choose **Rename…**. A scene's name is its file
 name, so a saved scene's file is renamed in its folder. A scene that was
 never saved opens **Save As** with the new name filled in.
+
+### After a crash or a forced quit
+
+While a scene has unsaved changes, Operandi keeps a recovery copy of it
+beside your settings. It writes the copy in the background, 15 seconds
+after a change at the soonest; a very large scene takes a while to write,
+so its copy is written less often (about a tenth of the time goes to
+writing, at most).
+
+If Operandi didn't close properly, the next launch asks **Recover Scene**:
+
+- **OK** opens the unsaved scene. Use **File > Save As…** to keep it.
+- **Discard** deletes the recovery copy.
+- **Cancel** leaves the copy alone and asks again at the next launch.
+
+The copy of a very large scene shows its size in the question and is only
+read once you choose **OK**; a window says so while it reads.
+
+If Operandi stopped because the computer ran out of memory, the next
+launch says so: **Report Crash** reads "Operandi crashed last time:
+Operandi ran out of memory". **OK** opens a bug report in your browser
+and shows the report file to attach. Closing other programs, or opening
+a smaller scene, may help; on Windows a bigger page file lets the
+computer lend Operandi more.
 
 ## Move around the 3D view
 
@@ -147,6 +175,11 @@ These keys help you find your model again:
 | Back to the perspective view; again to look through the scene's camera, and again to come back to where you were | **Numpad .** |
 | Show the active meshes' wireframe: none, light or dark | **Numpad /**, **Shift+Numpad /** or **Ctrl+Numpad /** |
 | Fill the window with this view, and back | **Numpad 0** or **Alt+0** |
+
+With nothing to fit (an empty scene, or every mesh hidden), **A** frames
+a 2 m box at the middle of the world, so you're back at a normal view
+without losing your viewing angle. **Shift+A** with nothing selected fits
+the whole scene, like **A**.
 
 **View > Navigation Help** shows these gestures in the message line at the
 bottom of the window.

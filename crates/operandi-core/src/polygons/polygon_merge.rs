@@ -257,7 +257,7 @@ fn require_facing(mesh: &Mesh, targets: &BTreeSet<u32>, boundary: &[DVec3]) -> R
     Ok(())
 }
 
-fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceMergeOrigin]) -> Vec<Vec<T>> {
+fn corner_rows<R: crate::CornerRow>(rows: &[R], origins: &[FaceMergeOrigin]) -> Vec<R> {
     origins
         .iter()
         .map(|o| match o {
@@ -269,10 +269,10 @@ fn corner_rows<T: Clone>(rows: &[Vec<T>], origins: &[FaceMergeOrigin]) -> Vec<Ve
         .collect()
 }
 
-fn per_corner_maps<T: Clone>(
-    maps: &BTreeMap<String, Vec<Vec<T>>>,
+fn per_corner_maps<R: crate::CornerRow>(
+    maps: &BTreeMap<String, Vec<R>>,
     origins: &[FaceMergeOrigin],
-) -> BTreeMap<String, Vec<Vec<T>>> {
+) -> BTreeMap<String, Vec<R>> {
     maps.iter()
         .map(|(name, rows)| (name.clone(), corner_rows(rows, origins)))
         .collect()
@@ -799,7 +799,7 @@ impl Editor {
         if self.scene.selection.faces.is_empty() {
             return Err("Select polygons before Merge".into());
         }
-        Ok((item.id, self.scene.selection.faces.clone()))
+        Ok((item.id, self.scene.selection.faces.to_vec()))
     }
     /// One atomic edit. The selection is split into edge-connected regions;
     /// each region of two or more polygons merges into one polygon, or into
@@ -886,7 +886,7 @@ impl Editor {
             .ok_or("Select a mesh before Merge")?
             .mesh = mesh.into();
         let selection = &mut self.scene.selection;
-        selection.faces = merged;
+        selection.faces = merged.into();
         selection.edges = selection
             .edges
             .iter()

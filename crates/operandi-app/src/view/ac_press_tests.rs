@@ -73,9 +73,9 @@ impl Rig {
         a.camera.distance = 40.;
         a.run(Command::Mode(mode));
         match mode {
-            Mode::Polygon => a.editor.scene.selection.faces = vec![4],
-            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)],
-            _ => a.editor.scene.selection.vertices = vec![5],
+            Mode::Polygon => a.editor.scene.selection.faces = vec![4].into(),
+            Mode::Edge => a.editor.scene.selection.edges = vec![(5, 6)].into(),
+            _ => a.editor.scene.selection.vertices = vec![5].into(),
         }
         a.editor.history.undo.clear();
         let mut rig = Self {

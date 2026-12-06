@@ -35,7 +35,7 @@ fn bridge_app(ctx: &Context) -> Operandi {
         });
     }
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.camera.view = View::Front;
     a.editor.history.undo.clear();
     a.execute("Bridge");
@@ -167,7 +167,7 @@ fn drop_keeps_and_cancel_removes_the_live_bridge() {
 fn a_click_that_cannot_bridge_keeps_the_tool() {
     let ctx = Context::default();
     let mut a = bridge_app(&ctx);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let before = a.editor.scene.clone();
     click(&mut a, &ctx);
     assert!(a.editor.session.bridge.is_some());

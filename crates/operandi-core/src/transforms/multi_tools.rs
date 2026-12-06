@@ -137,7 +137,7 @@ impl crate::Selection {
     /// Give mesh `id` these selected polygons, keeping its points and edges.
     pub(crate) fn set_faces_of(&mut self, id: u64, faces: Vec<u32>) {
         let mut c = self.take_components(id);
-        c.faces = faces;
+        c.faces = faces.into();
         self.put_components(id, c);
     }
 }
@@ -392,7 +392,7 @@ impl Editor {
                     let live = self.session.live.as_ref().ok_or("No active tool")?;
                     caps.moved.insert(id, self.extrude_moved_caps.clone());
                     let dropped = crate::editor::extrude_caps_on_drop(live, faces)
-                        .unwrap_or_else(|| faces.clone());
+                        .unwrap_or_else(|| faces.to_vec());
                     caps.dropped.insert(id, dropped);
                     caps.previews.insert(id, live.identity_preview.clone());
                 }

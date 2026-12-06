@@ -37,7 +37,7 @@ fn editor(points: Vec<u32>) -> Editor {
     e.scene.active_mut().unwrap().mesh = grid().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     e
 }
 fn mesh(e: &Editor) -> Mesh {

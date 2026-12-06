@@ -15,7 +15,7 @@ fn tagged_cube() -> (Editor, NodeId) {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::SetMaterial(MaterialAssignment {
         name: "Paint".into(),
@@ -62,7 +62,7 @@ fn the_dialog_shows_the_tree_materials_settings() {
 fn assigning_an_existing_material_keeps_its_settings() {
     let (mut e, id) = tagged_cube();
     let before = channels(&e, id);
-    e.scene.selection.faces = vec![1, 2];
+    e.scene.selection.faces = vec![1, 2].into();
     e.dispatch(Command::SetMaterial(MaterialAssignment {
         name: "Paint".into(),
         expected: None,

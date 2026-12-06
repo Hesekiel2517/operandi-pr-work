@@ -45,7 +45,7 @@ fn app() -> Operandi {
     a.editor.scene.active_mut().unwrap().mesh = globe().into();
     a.editor.synchronize_identities().unwrap();
     a.editor.scene.selection.mode = Mode::Edge;
-    a.editor.scene.selection.edges = equator();
+    a.editor.scene.selection.edges = equator().into();
     a.saved = a.editor.scene.clone();
     a.camera.view = View::Perspective;
     a.frame(false);
@@ -142,8 +142,8 @@ fn delete_removes_the_selection_of_every_mode() {
         let s = &mut a.editor.scene.selection;
         s.mode = mode;
         s.edges.clear();
-        s.vertices = vec![37, 40];
-        s.faces = vec![3, 4];
+        s.vertices = vec![37, 40].into();
+        s.faces = vec![3, 4].into();
         draw(&mut a, &ctx, SIZE, vec![]);
         let at = a.viewport_rect.center();
         draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
@@ -169,8 +169,8 @@ fn delete_removes_the_selection_of_every_mode() {
         let s = &mut e.scene.selection;
         s.mode = mode;
         s.edges.clear();
-        s.vertices = vec![37, 40];
-        s.faces = vec![3, 4];
+        s.vertices = vec![37, 40].into();
+        s.faces = vec![3, 4].into();
         operandi_core::command_exec::run(&mut e, "delete", &Default::default()).unwrap();
         e.scene
     };

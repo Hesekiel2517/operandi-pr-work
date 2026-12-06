@@ -2035,7 +2035,10 @@ impl Accumulator {
             complete(map, &sizes);
         }
         attributes.normal_map_order = normals.keys().cloned().collect();
-        attributes.corner_normals = normals;
+        attributes.corner_normals = normals
+            .into_iter()
+            .map(|(name, rows)| (name, operandi_core::normal_rows_from_options(rows)))
+            .collect();
         extras.finish(&mut mesh);
         mesh
     }

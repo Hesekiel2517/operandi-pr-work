@@ -986,7 +986,7 @@ pub(crate) fn preview(
             t.curve.create_curve_polygon &= !std::mem::replace(&mut made_curve, true);
             let result = sweep_geometry(&item.mesh, &selected, &t)?;
             scene.active_mut().ok_or("Select a mesh")?.mesh = result.mesh.into();
-            scene.selection.faces = result.end_caps;
+            scene.selection.faces = result.end_caps.into();
             scene.selection.vertices.clear();
             scene.selection.edges.clear();
             Ok(())

@@ -160,11 +160,23 @@ fn effective_kinds(mesh: &Mesh) -> Vec<PolygonRepresentation> {
 
 /// True when any polygon of `mesh` is a smooth (subdivision) polygon.
 pub fn has_smooth(mesh: &Mesh) -> bool {
+    read_has_smooth(mesh)
+}
+
+/// `has_smooth` for an item's mesh slot, without opening a packed one (a
+/// Static Mesh, static_mesh.rs HS-11).
+pub fn slot_has_smooth(slot: &crate::MeshSlot) -> bool {
+    read_has_smooth(slot.read().as_read())
+}
+
+fn read_has_smooth(mesh: &(impl crate::packed_mesh::MeshRead + ?Sized)) -> bool {
     // Polygons past the representation list are the default kind, so only
     // the list is read (empty for most meshes) instead of every polygon.
-    let listed = mesh.attributes.representations.len().min(mesh.faces.len());
-    (0..listed).any(|f| is_smooth(kind(mesh, f)))
-        || (listed < mesh.faces.len() && is_smooth(PolygonRepresentation::default()))
+    let representations = &mesh.attributes().representations;
+    let polygons = mesh.polygon_count();
+    let listed = representations.len().min(polygons);
+    representations[..listed].iter().any(|&r| is_smooth(r))
+        || (listed < polygons && is_smooth(PolygonRepresentation::default()))
 }
 
 /// Triangles the views draw for `mesh` at `settings`' display levels,
@@ -1615,7 +1627,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let item = self
             .scene

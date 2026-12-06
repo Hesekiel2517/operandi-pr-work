@@ -443,8 +443,9 @@ pub(crate) fn rebuild(
             .insert(name.clone(), remap_rows(rows, &faces, what)?);
     }
     for (name, rows) in &at.corner_normals {
+        let rows = remap_rows(&crate::normal_rows_to_options(rows), &faces, what)?;
         o.corner_normals
-            .insert(name.clone(), remap_rows(rows, &faces, what)?);
+            .insert(name.clone(), crate::normal_rows_from_options(rows));
     }
     for (name, map) in &at.typed_maps {
         if !map.corners.is_empty() {
@@ -1814,7 +1815,7 @@ fn to_curves(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
             rows.push(vec![None; k]);
         }
         for rows in at.corner_normals.values_mut() {
-            rows.push(vec![None; k]);
+            rows.push(crate::NormalRow::absent(k));
         }
         for m in at.typed_maps.values_mut() {
             if !m.corners.is_empty() {
@@ -1953,7 +1954,7 @@ fn split_normals(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u
             let n = mesh.normal(f);
             for (c, &v) in mesh.faces[f].vertices.iter().enumerate() {
                 if v == a || v == b {
-                    rows[f][c] = Some(n);
+                    rows[f][c] = n.into();
                 }
             }
         }

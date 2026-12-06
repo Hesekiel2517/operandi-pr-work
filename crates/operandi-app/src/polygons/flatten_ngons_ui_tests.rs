@@ -30,8 +30,8 @@ fn app() -> Operandi {
         ..Default::default()
     };
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
-    a.editor.scene.selection.vertices = vec![2];
+    a.editor.scene.selection.faces = vec![0].into();
+    a.editor.scene.selection.vertices = vec![2].into();
     a.editor.synchronize_identities().unwrap();
     a.category = toolbox::Category::Polygon;
     a
