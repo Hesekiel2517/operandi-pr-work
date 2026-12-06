@@ -137,7 +137,7 @@ pub struct ItemCommon {
     /// The physics a body or Dynamics Solver carries (physics_items.rs):
     /// one box for every kind, so an item without physics pays one
     /// pointer. Kept here so every item kind's constructor stays as it is.
-    /// Native version 95.
+    /// Native version 96.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<Box<crate::physics_items::PhysicsData>>,
 }

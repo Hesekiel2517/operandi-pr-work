@@ -33,7 +33,7 @@ pub enum LocatorKind {
     Plain,
     /// A Dynamics Solver (physics_items.rs): runs the rigid-body
     /// simulation of the bodies that belong to it; its settings are in
-    /// `ItemCommon::dynamics_solver`. Not drawn. Native version 95.
+    /// `ItemCommon::dynamics_solver`. Not drawn. Native version 96.
     DynamicsSolver,
 }
 

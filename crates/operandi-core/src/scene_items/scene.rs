@@ -421,8 +421,15 @@ impl Selection {
 #[serde(deny_unknown_fields)]
 pub struct Workplane {
     pub fixed: bool,
+    /// The major plane (0 XZ, 1 YZ, 2 XY) the plane lies in, or the one
+    /// nearest it when `rotation` turns it off the major planes.
     pub plane: u8,
     pub center: DVec3,
+    /// A fixed plane aligned onto a slanted selection: the turn from the
+    /// ground's axes to its own (workplane_frame.rs). `None` for a plane on
+    /// `plane` itself. Native version 95.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<glam::DQuat>,
 }
 impl Default for Workplane {
     fn default() -> Self {
@@ -430,6 +437,7 @@ impl Default for Workplane {
             fixed: false,
             plane: 0,
             center: DVec3::ZERO,
+            rotation: None,
         }
     }
 }
@@ -826,7 +834,7 @@ impl Scene {
         for i in &self.items {
             i.common.validate()?;
         }
-        if self.workplane.plane > 2 || !self.workplane.center.is_finite() {
+        if !self.workplane.is_valid() {
             return Err("Invalid workplane".into());
         }
         self.validate_selection()

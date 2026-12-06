@@ -704,10 +704,16 @@ impl Editor {
             }
             Command::Workplane(plane) => {
                 self.require_idle()?;
-                if plane.plane > 2 || !plane.center.is_finite() {
+                if !plane.is_valid() {
                     return Err("Invalid construction plane".into());
                 }
-                self.scene.workplane = plane;
+                // A change is an undo step (Jason, 2026-12-06: "workplane
+                // changes are undo steps"); the same plane records nothing.
+                if plane != self.scene.workplane {
+                    let before = self.scene.clone();
+                    self.scene.workplane = plane;
+                    self.record("Work Plane".into(), before);
+                }
             }
             Command::SelectItem(id) => self.handle_select_item(id)?,
             Command::SelectGroup(group) => {

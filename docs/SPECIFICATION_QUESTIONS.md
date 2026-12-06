@@ -10716,6 +10716,17 @@ No spec; built from Leo's report that the reference's Work Plane button aligns t
 - **WP-FIT-Q2 Nothing selected.** Built: a click goes back to the automatic plane through the origin. *Provisional.*
 - **WP-FIT-Q3 Settings.** Built: right-click on the button opens Work Plane Settings (as Snapping's button). *Provisional.*
 
+## Work Plane stage 1 (spec work-plane-2026-12-06 v1, 2026-12-06, branch work-plane-button)
+
+Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a click always shows the plane (Jason, 2026-12-06); plane changes are undo steps and a turned plane is saved (native version 95). WP-FIT-Q1..Q3 above are replaced by this.
+
+- **WP-Q2 (built as recommended)** several polygons: Z along the first polygon's longest edge. *Provisional.*
+- **WP-Q3 (built as recommended)** two points or one edge: Z along the line, normal as near world up as it can be. *Provisional.*
+- **WP-Q4 (built as recommended)** normals that cancel, or nothing at all: the major plane facing the view. *Provisional.*
+- **WP-Q5 (built as recommended)** several items: the first selected item's position and axes. *Provisional.*
+- **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
+- **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
+
 ## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
 
 Built from the public LWO2/LWOB format documents; nothing here claims Modo parity.
