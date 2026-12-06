@@ -231,7 +231,7 @@ fn the_tool_and_mesh_stack_read_the_options() {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = bumpy().into();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = row_edges(6, 2);
+    e.scene.selection.edges = row_edges(6, 2).into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Activate(Tool::EdgeRelax)).unwrap();
     let mut params = e.session.live.as_ref().unwrap().params.clone();

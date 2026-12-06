@@ -106,7 +106,7 @@ fn heavy_mesh_frames() {
         a.run(Command::Mode(mode));
         match mode {
             Mode::Vertex => a.editor.scene.selection.vertices = (0..points).collect(),
-            _ => a.editor.scene.selection.faces = vec![polygons / 2],
+            _ => a.editor.scene.selection.faces = vec![polygons / 2].into(),
         }
         a.activate(Tool::Move);
         let before = uploaded(&a);

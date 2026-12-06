@@ -56,7 +56,7 @@ fn editor(mesh: Mesh, points: Vec<u32>) -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     e.history.undo.clear();
     e
 }

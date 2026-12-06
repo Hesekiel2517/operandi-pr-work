@@ -14,7 +14,7 @@
 //! animatable channels, the solid colour, the Group Locator's default
 //! drawing, and how Align to View turns a shape whose Axis isn't Z.
 use crate::Result;
-use crate::scene::{Item, Scene};
+use crate::scene::Scene;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -415,7 +415,7 @@ pub fn cross_half_length(display_size: f64) -> f64 {
     display_size * 0.5
 }
 
-impl Item {
+impl crate::ItemData {
     /// An item that has locator shape settings (LS-02): a Locator or a
     /// Group Locator. Rig locators keep their own drawing.
     pub fn has_locator_shape(&self) -> bool {

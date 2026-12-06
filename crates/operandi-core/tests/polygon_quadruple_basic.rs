@@ -49,7 +49,7 @@ fn two_rows_of_five_become_four_quads() {
     }
     .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::QuadruplePolygon).unwrap();
     let m = &e.scene.active().unwrap().mesh;

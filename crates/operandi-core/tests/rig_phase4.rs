@@ -716,7 +716,7 @@ fn rg12_parent_from_the_selection_makes_the_last_picked_the_parent() {
     let b = item(&mut e, DVec3::ZERO);
     let p = item(&mut e, DVec3::ZERO);
     e.scene.selection.mode = Mode::Item;
-    e.scene.selection.also = vec![a, b];
+    e.scene.selection.also = vec![a, b].into();
     e.scene.selection.item = Some(p);
     ok(&mut e, "operandi.rig.parent");
     assert_eq!(e.scene.item(a).unwrap().parent, Some(p));

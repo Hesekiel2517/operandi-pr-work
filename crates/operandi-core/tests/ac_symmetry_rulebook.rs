@@ -630,7 +630,7 @@ fn selection_border_takes_the_plus_halfs_border() {
     }
     e.scene.active_mut().unwrap().mesh = m.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2, 3];
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::SelectionBorder,
         axis: AxisOrientation::World,
@@ -711,13 +711,13 @@ fn edge_handles_follow_each_tools_rule() {
     let at = |edges: Vec<(u32, u32)>, symmetry: Symmetry, pick: HandlePick| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Edge;
-        s.selection.edges = edges;
+        s.selection.edges = edges.into();
         edge_handle_frame(&s, symmetry, pick).unwrap().0
     };
     let slide = |edges: Vec<(u32, u32)>, symmetry: Symmetry| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Edge;
-        s.selection.edges = edges;
+        s.selection.edges = edges.into();
         edge_slide_handle_frame(&s, symmetry).unwrap().0
     };
     assert_eq!(handle_pick(Tool::EdgeBevel), HandlePick::BoxCentre);
@@ -758,7 +758,7 @@ fn vertex_handles_follow_each_tools_rule() {
     let at = |points: Vec<u32>, symmetry: Symmetry, pick: HandlePick| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Vertex;
-        s.selection.vertices = points;
+        s.selection.vertices = points.into();
         vertex_handle_frame(&s, symmetry, pick).unwrap().0
     };
     assert_eq!(handle_pick(Tool::VertexExtrude), HandlePick::BoxCentre);

@@ -143,7 +143,7 @@ fn radial_align_handle_positions_are_stored_and_greyed() {
     // TX-07: Center X/Y/Z and Radial Handle X/Y/Z, stored only.
     // One polygon of the cube: its border is the loop Radial Align needs.
     let mut a = live(Tool::Transform, Mode::Polygon);
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate(Tool::RadialAlign);
     assert!(a.editor.session.live.is_some(), "{}", a.status);
     let rows = rows(&a);

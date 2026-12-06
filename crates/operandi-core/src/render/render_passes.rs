@@ -2194,7 +2194,7 @@ fn passes_from_items(
         .collect::<Result<_>>()?;
     for (id, _) in &named {
         if !carriable(&e.scene, &ChannelAddr::item(*id, "visible")) {
-            return Err(format!("Item {id} has no visibility"));
+            return Err(format!("ItemData {id} has no visibility"));
         }
     }
     let existing = match &group {

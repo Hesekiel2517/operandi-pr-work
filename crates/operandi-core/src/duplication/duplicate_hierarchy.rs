@@ -112,7 +112,7 @@ impl Editor {
         // The copies of the branch roots are selected, as Duplicate selects
         // its copy.
         scene.select_item(made_roots.first().copied());
-        scene.selection.also = made_roots[1..].to_vec();
+        scene.selection.also = made_roots[1..].to_vec().into();
         scene.validate()?;
         self.next_item_id = scene.next_id;
         self.scene = scene;

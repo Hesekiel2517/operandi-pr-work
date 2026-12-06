@@ -188,7 +188,7 @@ fn tube(n: u32, rings: u32) -> Mesh {
 fn uvt30_peeler_lays_a_cut_tube_out_as_an_even_grid() {
     let mut e = editor_with(tube(8, 2), Mode::Edge);
     // Cut along one vertical line: edges 0-8 and 8-16.
-    e.scene.selection.edges = vec![(0, 8), (8, 16)];
+    e.scene.selection.edges = vec![(0, 8), (8, 16)].into();
     let points = mesh(&e).vertices.clone();
     run(&mut e, Tool::UvPeeler, |p| p.uv_peel.uniformity = 1.);
     let m = mesh(&e);

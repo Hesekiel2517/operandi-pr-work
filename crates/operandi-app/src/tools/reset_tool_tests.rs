@@ -9,7 +9,7 @@ const ACTION: &str = "Reset Tool Attributes";
 fn polygon_app() -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.editor.history.undo.clear();
     a
 }
@@ -88,7 +88,7 @@ fn tools_that_refused_before_now_reset_to_their_factory_values() {
     let vertex = || {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![0];
+        a.editor.scene.selection.vertices = vec![0].into();
         a
     };
     let mut a = vertex();
@@ -126,7 +126,7 @@ fn remembered_last_use_values_are_not_the_reset_target() {
     let edges = || {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Edge));
-        a.editor.scene.selection.edges = vec![(0, 1)];
+        a.editor.scene.selection.edges = vec![(0, 1)].into();
         a
     };
     let factory = fresh_start(edges, Tool::EdgeBevel);
@@ -193,13 +193,13 @@ fn every_tool_resets() {
         || {
             let mut a = box_app();
             a.run(Command::Mode(Mode::Edge));
-            a.editor.scene.selection.edges = vec![(0, 1)];
+            a.editor.scene.selection.edges = vec![(0, 1)].into();
             a
         },
         || {
             let mut a = box_app();
             a.run(Command::Mode(Mode::Vertex));
-            a.editor.scene.selection.vertices = vec![0, 1];
+            a.editor.scene.selection.vertices = vec![0, 1].into();
             a
         },
         || {

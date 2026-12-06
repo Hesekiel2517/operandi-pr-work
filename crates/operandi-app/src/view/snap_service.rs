@@ -229,7 +229,7 @@ impl WorldTargets {
             );
         }
         Self {
-            items: scene.items.clone(),
+            items: scene.items.to_vec(),
             spans,
             points,
             pivots,
@@ -704,7 +704,7 @@ impl SnapService {
     /// changed.
     pub fn world(&self, scene: &Scene) -> Rc<WorldTargets> {
         if let Some(world) = &*self.world.borrow()
-            && world.items == scene.items
+            && world.items == *scene.items
             && world.guides == scene.guides.snapping()
         {
             return world.clone();
@@ -762,12 +762,12 @@ impl SnapService {
     /// hide by the cage, not the smooth surface (provisional, unchanged).
     pub fn cage(&self, scene: &Scene, parts: &crate::picking::SurfaceCache) -> Arc<Surface> {
         if let Some((items, surface)) = &*self.cage.borrow()
-            && *items == scene.items
+            && *items == *scene.items
         {
             return surface.clone();
         }
         let surface = Arc::new(parts.cage(scene));
-        *self.cage.borrow_mut() = Some((scene.items.clone(), surface.clone()));
+        *self.cage.borrow_mut() = Some((scene.items.to_vec(), surface.clone()));
         surface
     }
     /// How many times a point grid was built (tests: a drag builds one).

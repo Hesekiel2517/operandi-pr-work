@@ -51,7 +51,7 @@ fn active_meshes_are_selected_meshes_primary_first() {
     let cam = camera.id;
     e.scene.items.push(camera);
     e.scene.selection.item = Some(c);
-    e.scene.selection.also = vec![cam, a, 9_999, a, b];
+    e.scene.selection.also = vec![cam, a, 9_999, a, b].into();
     assert_eq!(e.scene.active_meshes(), vec![c, a, b]);
     // A hidden mesh stays selected (keeping its components) but isn't
     // active: it neither draws nor picks components.
@@ -71,7 +71,7 @@ fn active_meshes_are_selected_meshes_primary_first() {
         .visible = true;
     // A non-mesh primary: the meshes after it are still active.
     e.scene.selection.item = Some(cam);
-    e.scene.selection.also = vec![b];
+    e.scene.selection.also = vec![b].into();
     assert_eq!(e.scene.active_meshes(), vec![b]);
     e.scene.selection.item = None;
     e.scene.selection.also.clear();

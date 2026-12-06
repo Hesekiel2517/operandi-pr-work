@@ -184,7 +184,7 @@ fn an_edge_op_captures_the_selected_edges_and_bevels_only_them() {
     let edges = e.scene.item(id).unwrap().mesh.edges();
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.item = Some(id);
-    e.scene.selection.edges = vec![edges[0], edges[5]];
+    e.scene.selection.edges = vec![edges[0], edges[5]].into();
     e.dispatch(Command::MeshOpCreate("edge.bevel.item".into()))
         .unwrap();
     let r = last_op(&e, id);
@@ -218,7 +218,7 @@ fn numbers_on_a_changed_mesh_say_so_on_the_row() {
     let (mut e, id) = with_base(cube());
     e.scene.selection.mode = Mode::Polygon;
     e.scene.selection.item = Some(id);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::MeshOpCreate("poly.bevel.item".into()))
         .unwrap();
     let r = last_op(&e, id);
@@ -321,7 +321,7 @@ fn a_vertex_op_captures_points_from_vertex_mode() {
     let (mut e, id) = with_base(cube());
     e.scene.selection.mode = Mode::Vertex;
     e.scene.selection.item = Some(id);
-    e.scene.selection.vertices = vec![3, 1];
+    e.scene.selection.vertices = vec![3, 1].into();
     e.dispatch(Command::MeshOpCreate("vert.bevel.item".into()))
         .unwrap();
     let stack = e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap();

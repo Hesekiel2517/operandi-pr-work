@@ -616,7 +616,7 @@ fn graph_editor_speed_probe() {
             }
         }
     }
-    a.editor.scene.selection.also = ids.clone();
+    a.editor.scene.selection.also = ids.clone().into();
     a.graph.open = true;
     frames(&mut a, &ctx, 3);
     let shown = a.graph.graph_rect.is_some();

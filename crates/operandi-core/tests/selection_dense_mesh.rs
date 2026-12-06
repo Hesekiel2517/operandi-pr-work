@@ -81,7 +81,7 @@ fn edge_loop_and_ring_go_all_the_way_round_a_65536_quad_torus() {
     let (rings, sides) = (256, 256);
     let mut e = editor(torus(rings, sides), Mode::Edge);
     // An edge running around the tube: its loop is one ring of the torus.
-    e.scene.selection.edges = vec![sorted(0, 1)];
+    e.scene.selection.edges = vec![sorted(0, 1)].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.edges.len(), sides as usize);
     assert!(
@@ -92,7 +92,7 @@ fn edge_loop_and_ring_go_all_the_way_round_a_65536_quad_torus() {
             .all(|&(a, b)| a < sides && b < sides)
     );
 
-    e.scene.selection.edges = vec![sorted(0, 1)];
+    e.scene.selection.edges = vec![sorted(0, 1)].into();
     run(&mut e, SelectionOperation::Ring);
     assert_eq!(e.scene.selection.edges.len(), rings as usize);
 }
@@ -101,17 +101,17 @@ fn edge_loop_and_ring_go_all_the_way_round_a_65536_quad_torus() {
 fn polygon_and_vertex_loops_work_on_a_dense_torus() {
     let (rings, sides) = (256, 256);
     let mut e = editor(torus(rings, sides), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.faces.len(), rings as usize);
 
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.faces.len(), sides as usize);
     assert_eq!(&e.scene.selection.faces[..2], &[0, 1]);
 
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0, 1];
+    e.scene.selection.vertices = vec![0, 1].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.vertices.len(), sides as usize);
 }
@@ -121,7 +121,7 @@ fn close_loop_fills_the_smaller_side_of_a_60000_quad_grid() {
     let (columns, rows) = (300, 200);
     let mut e = editor(grid(columns, rows), Mode::Polygon);
     let row = 50;
-    e.scene.selection.faces = vec![row * columns + 10, row * columns + 11];
+    e.scene.selection.faces = vec![row * columns + 10, row * columns + 11].into();
     run(&mut e, SelectionOperation::CloseLoop);
     // The row band plus every row below it.
     let expected = (columns * (row + 1)) as usize;
@@ -146,14 +146,14 @@ fn a_non_manifold_point_elsewhere_does_not_block_the_loop() {
 
     // A loop through the middle of the grid, away from the bow tie.
     let middle = 32 * (columns + 1);
-    e.scene.selection.edges = vec![sorted(middle, middle + 1)];
+    e.scene.selection.edges = vec![sorted(middle, middle + 1)].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.edges.len(), columns as usize);
 
     // The grid's first column is open border: its loop runs round the
     // border (PF-03) and ends at the bow-tie point at both ends instead of
     // refusing or turning onto the extra quad.
-    e.scene.selection.edges = vec![sorted(columns + 1, 2 * (columns + 1))];
+    e.scene.selection.edges = vec![sorted(columns + 1, 2 * (columns + 1))].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.edges.len(), 2 * (rows + columns) as usize);
     assert!(

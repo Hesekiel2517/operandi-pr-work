@@ -74,7 +74,7 @@ fn copies_the_whole_branch_with_its_links() {
 fn a_selected_child_is_not_copied_twice_and_roots_keep_their_parent() {
     let (mut e, [root, child, _, other]) = tree();
     e.scene.select_item(Some(child));
-    e.scene.selection.also = vec![root, other];
+    e.scene.selection.also = vec![root, other].into();
     e.dispatch(Command::DuplicateHierarchy).unwrap();
     // root's branch (3) and other (1).
     assert_eq!(e.scene.items.len(), 8);

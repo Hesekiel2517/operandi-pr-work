@@ -64,7 +64,7 @@ impl Editor {
         } else {
             self.scene.selection.faces.clone()
         };
-        Ok((item.id, faces))
+        Ok((item.id, faces.to_vec()))
     }
     pub(crate) fn arm_reduction(&mut self) -> Result<()> {
         self.numeric_arm_guard("Polygon Reduction")?;

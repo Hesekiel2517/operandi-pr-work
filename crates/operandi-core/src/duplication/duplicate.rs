@@ -1172,7 +1172,7 @@ pub(crate) fn select_after(scene: &mut Scene, o: &CopyOutcome, replaced: bool) {
     }
     faces.sort_unstable();
     faces.dedup();
-    s.faces = faces;
+    s.faces = faces.into();
     s.vertices.sort_unstable();
     s.vertices.dedup();
     s.edges.dedup();

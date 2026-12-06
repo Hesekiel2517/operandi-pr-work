@@ -37,7 +37,7 @@ impl Editor {
         let (mesh, ids) = crate::add_points(&item.mesh, &points)?;
         scene.active_mut().unwrap().mesh = mesh.into();
         if !ids.is_empty() {
-            scene.selection.vertices = ids;
+            scene.selection.vertices = ids.into();
         }
         Ok(())
     }
@@ -118,7 +118,7 @@ impl Editor {
             scene.selection.edges.clear();
             scene.selection.faces.clear();
         }
-        scene.selection.vertices = selected;
+        scene.selection.vertices = selected.into();
         Ok(())
     }
 
@@ -175,7 +175,7 @@ impl Editor {
             scene.selection.edges.clear();
             scene.selection.faces.clear();
         }
-        scene.selection.vertices = selected;
+        scene.selection.vertices = selected.into();
         Ok(())
     }
 }

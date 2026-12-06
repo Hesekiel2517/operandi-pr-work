@@ -46,7 +46,7 @@ fn add_cube(e: &mut Editor, t: scene::Transform, parent: Option<u64>) -> u64 {
 fn select(e: &mut Editor, ids: &[u64]) {
     e.scene.selection.mode = Mode::Item;
     e.scene.selection.item = ids.first().copied();
-    e.scene.selection.also = ids[1..].to_vec();
+    e.scene.selection.also = ids[1..].to_vec().into();
 }
 
 fn world_points(e: &Editor, id: u64) -> Vec<DVec3> {

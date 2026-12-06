@@ -22,8 +22,6 @@
 157 crates/operandi-app/src/files/image_viewer_ui.rs viewer_header
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
-171 crates/operandi-app/src/graphics/gpu.rs sync_resident
-230 crates/operandi-app/src/graphics/gpu_scene.rs face
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
 163 crates/operandi-app/src/graphics/volume_gpu.rs new
 173 crates/operandi-app/src/items/create_utility.rs draw_utility
@@ -123,7 +121,6 @@
 252 crates/operandi-core/src/commands/command_line.rs parse_sculpt
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
-279 crates/operandi-core/src/commands/persistence.rs decode_document
 267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
 168 crates/operandi-core/src/duplication/duplicate.rs weld_new
 172 crates/operandi-core/src/duplication/replicator.rs copies
@@ -194,7 +191,6 @@
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
-167 crates/operandi-core/src/polygons/vertex_normals.rs vertex_normals
 165 crates/operandi-core/src/preset.rs preset_candidate
 167 crates/operandi-core/src/preset/convert.rs analyse
 161 crates/operandi-core/src/preset/library.rs list_folder
@@ -231,7 +227,6 @@
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
-163 crates/operandi-core/src/slicing/slice.rs preview
 154 crates/operandi-core/src/subdivision/patches.rs new
 232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts

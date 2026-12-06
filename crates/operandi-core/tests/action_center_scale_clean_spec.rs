@@ -38,7 +38,7 @@ fn run(c: &Value) -> std::result::Result<(), String> {
         }
     }
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = indices(&input["selected_polygons"]);
+    e.scene.selection.faces = indices(&input["selected_polygons"]).into();
     e.synchronize_identities().unwrap();
     let center = center(id);
     e.dispatch(Command::ActionContext(ActionContext {

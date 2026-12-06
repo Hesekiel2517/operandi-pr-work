@@ -89,6 +89,33 @@ impl FillIndexer {
         }
     }
 
+    /// Adds a run indexed on its own (`IndexedRun::of`), after what was
+    /// added already: its corners and numbers are appended as they are,
+    /// the numbers moved to count from the piece's first corner. Corners
+    /// the run shares with those before it are stored again (a row of
+    /// polygons along each run's edge), which is what a parallel build
+    /// pays to index its runs on every core instead of here, one corner at
+    /// a time: joining a 5-million-triangle mesh's runs took 1.2 s of its
+    /// 4 s build that way (2026-12-06).
+    pub fn push_run(&mut self, run: IndexedRun) {
+        let fits = self.rest.is_empty()
+            && self.indices.len() + run.indices.len() <= MOST_CORNERS
+            && run.distinct.len() <= self.most;
+        if !fits {
+            // Past the limits: corner by corner, as `push` keeps them.
+            let plain: Vec<WorldVertex> = (run.indices.iter())
+                .map(|&i| run.distinct[i as usize])
+                .collect();
+            return self.push(&plain);
+        }
+        if self.distinct.len() - self.piece_corners as usize + run.distinct.len() > self.most {
+            self.close_piece();
+        }
+        let base = self.distinct.len() as u32 - self.piece_corners;
+        self.distinct.extend_from_slice(&run.distinct);
+        self.indices.extend(run.indices.iter().map(|i| i + base));
+    }
+
     fn close_piece(&mut self) {
         self.pieces.push(IndexPiece {
             corners: self.piece_corners..self.distinct.len() as u32,
@@ -132,6 +159,45 @@ impl FillIndexer {
         out
     }
 }
+
+/// One run of a fill's triangles indexed on its own, for
+/// `FillIndexer::push_run`: its distinct corners, and each triangle corner
+/// as a number into them.
+pub(crate) struct IndexedRun {
+    distinct: Vec<WorldVertex>,
+    indices: Vec<u32>,
+}
+
+impl IndexedRun {
+    /// `fill`'s triangles (three corners each) indexed, corners matched
+    /// as `FillIndexer::push` matches them, with `slots` hash slots at
+    /// most (a power of two).
+    pub fn of(fill: &[WorldVertex], slots: usize) -> Self {
+        let slots = slots.min((fill.len() * RUN_SLOTS_PER_CORNER).next_power_of_two());
+        let mut last = vec![u32::MAX; slots];
+        let mut distinct: Vec<WorldVertex> = Vec::with_capacity(fill.len() / 4);
+        let mut indices = Vec::with_capacity(fill.len());
+        for v in fill {
+            let slot = &mut last[corner_hash(v) as usize & (slots - 1)];
+            if *slot == u32::MAX || distinct[*slot as usize] != *v {
+                *slot = distinct.len() as u32;
+                distinct.push(*v);
+            }
+            indices.push(*slot);
+        }
+        Self { distinct, indices }
+    }
+
+    /// The corners the run's triangles have, three each.
+    pub fn corners(&self) -> usize {
+        self.indices.len()
+    }
+}
+
+/// Hash slots a run's table has for each of its corners (as
+/// gpu_scene.rs `SLOTS_PER_CORNER`: with one, a grid's corners pushed one
+/// another out).
+const RUN_SLOTS_PER_CORNER: usize = 4;
 
 /// A fill corner's position, hashed for the index's table.
 fn corner_hash(v: &WorldVertex) -> u32 {
@@ -206,6 +272,38 @@ mod tests {
         let mut again = FillIndexer::new(0, 1 << 12, 100);
         again.push(&fill);
         assert!(again.into_plain() == fill);
+    }
+
+    /// Runs indexed on their own and joined (`push_run`) name the same
+    /// triangles in the same order, in pieces no bigger than asked, and
+    /// store only the corners along the runs' edges again.
+    #[test]
+    fn runs_indexed_apart_join_into_the_same_triangles() {
+        let fill = strip(4000);
+        for most in [50, 400, usize::MAX / 2] {
+            let mut whole = FillIndexer::new(fill.len(), 1 << 12, most);
+            whole.push(&fill);
+            let mut joined = FillIndexer::new(fill.len(), 1 << 12, most);
+            for run in fill.chunks(3 * 250) {
+                joined.push_run(IndexedRun::of(run, 1 << 12));
+            }
+            let (whole, joined) = (whole.finish().ok().unwrap(), joined.finish().ok().unwrap());
+            for piece in &joined.pieces {
+                assert!(piece.corners.len() <= most.max(250 * 3), "{most}");
+            }
+            let plain = |i: &Indexed| -> Vec<WorldVertex> {
+                (i.pieces.iter())
+                    .flat_map(|p| {
+                        let own = &i.indices[p.indices.start as usize..p.indices.end as usize];
+                        own.iter().map(|&n| i.fill[(p.corners.start + n) as usize])
+                    })
+                    .collect()
+            };
+            assert_eq!(plain(&joined), fill, "{most}");
+            assert_eq!(plain(&whole), fill, "{most}");
+            // Two corners along each of the 15 joins, at most, stored twice.
+            assert!(joined.fill.len() <= whole.fill.len() + 2 * 15 + 2, "{most}");
+        }
     }
 
     /// A fill of corners that never repeat stays plain, unchanged.

@@ -49,7 +49,7 @@ fn strip(fold: bool, second: bool) -> Editor {
     }
     .into();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0, 7];
+    e.scene.selection.vertices = vec![0, 7].into();
     e.history.undo.clear();
     e
 }
@@ -189,7 +189,7 @@ fn soft_selection_move_reaches_outside_and_undoes_in_one_step() {
 fn coplanar_spreads_across_polygons_facing_the_same_way() {
     let mut e = strip(true, false);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let cop = |angle: f64, connectivity: bool| {
         Falloff::Coplanar(CoplanarFalloff {
             angle,
@@ -212,7 +212,7 @@ fn coplanar_spreads_across_polygons_facing_the_same_way() {
 fn coplanar_connectivity_decides_separate_pieces() {
     let mut e = strip(false, true);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let cop = |connectivity| {
         Falloff::Coplanar(CoplanarFalloff {
             connectivity,
@@ -224,9 +224,9 @@ fn coplanar_connectivity_decides_separate_pieces() {
     // Vertex mode: the polygons whose corners are all selected set the
     // facing; with none, nothing spreads.
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0, 1, 8, 7];
+    e.scene.selection.vertices = vec![0, 1, 8, 7].into();
     assert!(weights(&e, cop(true))[0..7].iter().all(|&w| w == 1.));
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     let w = weights(&e, cop(true));
     assert_eq!(w.iter().filter(|&&w| w > 0.).count(), 1);
 }

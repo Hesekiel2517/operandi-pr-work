@@ -324,6 +324,12 @@ impl Editor {
         let mut selection_faces = self.scene.selection.faces.clone();
         selection_faces.retain(|&f| (f as usize) < out.faces.len());
         let before = self.scene.clone();
-        self.publish_polygon_edit_from(item, out, "Topology Pen Duplicate", selection_faces, before)
+        self.publish_polygon_edit_from(
+            item,
+            out,
+            "Topology Pen Duplicate",
+            selection_faces.to_vec(),
+            before,
+        )
     }
 }

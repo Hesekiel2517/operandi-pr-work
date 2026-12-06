@@ -2407,7 +2407,7 @@ impl crate::Editor {
                 unique.push(v);
             }
         }
-        selection.vertices = unique;
+        selection.vertices = unique.into();
         if let Err(e) = self
             .scene
             .validate()

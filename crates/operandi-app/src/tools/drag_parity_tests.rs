@@ -218,7 +218,7 @@ fn dt05_edge_bevel_middle_drag_after_a_step_keeps_one_step() {
 #[test]
 fn dt11_ctrl_shift_drag_in_edge_mode_extrudes_the_edge() {
     let mut rig = Rig::new(Mode::Edge);
-    rig.a.editor.scene.selection.edges = vec![(0, 1)];
+    rig.a.editor.scene.selection.edges = vec![(0, 1)].into();
     rig.frame(vec![]);
     rig.activate(Tool::Move);
     let (points, faces) = counts(&rig);
@@ -376,7 +376,7 @@ fn dt20_ctrl_shift_rotate_scale_transform_extrude_in_edge_mode() {
         // Two edges, so the turn's centre is off each of them (turning one
         // edge about its own middle makes a self-crossing quad, which
         // Edge Extend refuses).
-        rig.a.editor.scene.selection.edges = vec![(5, 6), (9, 10)];
+        rig.a.editor.scene.selection.edges = vec![(5, 6), (9, 10)].into();
         rig.frame(vec![]);
         rig.activate(tool);
         let (points, faces) = counts(&rig);

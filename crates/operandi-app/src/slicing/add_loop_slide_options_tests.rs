@@ -155,7 +155,7 @@ fn add_loop_command_uses_the_tool_properties() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     a.add_loop_settings.options.both_sides = true;
     a.add_loop_settings.position = 25.;
     let before = points(&a);
@@ -168,7 +168,7 @@ fn add_loop_command_uses_the_tool_properties() {
 fn slide_stop_negative_and_loop_slide_reach_the_tool() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.activate(Tool::VertexSlide);
     let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
     p.slide_extras.loop_slide = false;

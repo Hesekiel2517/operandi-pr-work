@@ -34,7 +34,7 @@ fn all_selected(sizes: &[usize]) -> (Scene, Vec<u64>) {
         ids.push(item.id);
     }
     scene.select_item(Some(ids[0]));
-    scene.selection.also = ids[1..].to_vec();
+    scene.selection.also = ids[1..].to_vec().into();
     (scene, ids)
 }
 
