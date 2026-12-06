@@ -16,14 +16,31 @@
 //! opening. On reading, every blob's length must match the declared
 //! `count` exactly and every string index must be in range; point indices
 //! are checked afterwards by `Mesh::validate`, as for the array form.
+//!
+//! From native version 94 a scene file can keep the packed lists as raw
+//! bytes outside its JSON (`commands/block_file.rs`). A packed object then
+//! names them instead of holding them:
+//!
+//! ```text
+//! {"packed": "points", "count": N, "blocks": {"xyz": [at, bytes, crc32]}}
+//! ```
+//!
+//! No base64: a third smaller, nothing to convert on the way out and
+//! nothing to convert or scan on the way in. Which form is written
+//! depends on whether the writer has somewhere to put blocks
+//! ([`with_block_sink`]); the reader takes either, list by list.
 use crate::{CornerNormal, Face, NormalRow};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use glam::{DVec2, DVec3};
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
+use std::ops::{Deref, Range};
+use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
 
 /// Arrays with at least this many entries are packed.
 pub const PACK_MIN: usize = 1024;
@@ -47,6 +64,10 @@ pub fn mesh_packs_normals(mesh: &crate::Mesh) -> bool {
     maps.values().any(|m| packs(m.len()))
 }
 
+/// What a list's encoding fails with once the file's writer has stopped
+/// taking blocks (`commands/block_file.rs` reads it as "called off").
+pub const BLOCKS_STOPPED: &str = "the file's writer stopped";
+
 /// A base64 blob, borrowed from the input where the reader allows it.
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
@@ -59,8 +80,79 @@ struct Packed<'a> {
     count: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     strings: Vec<String>,
-    #[serde(borrow)]
+    #[serde(borrow, default, skip_serializing_if = "BTreeMap::is_empty")]
     blobs: BTreeMap<String, Blob<'a>>,
+    /// Lists kept outside the JSON: where, how many bytes, their CRC-32.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    blocks: BTreeMap<String, [u64; 3]>,
+}
+
+/// Where a writer puts raw blocks while it encodes on this thread: each
+/// goes down `send` in the order it will lie in the file, and `at` is
+/// where the next one starts.
+struct BlockSink {
+    send: SyncSender<Vec<u8>>,
+    at: u64,
+}
+
+/// A whole file's bytes, shared with the lists read out of it.
+pub type FileBytes = Arc<dyn Deref<Target = [u8]> + Send + Sync>;
+
+thread_local! {
+    static SINK: RefCell<Option<BlockSink>> = const { RefCell::new(None) };
+    static SOURCE: RefCell<Option<FileBytes>> = const { RefCell::new(None) };
+}
+
+/// Puts back what a thread-local held when `with_*` began, also when the
+/// closure panics, so one save or load never leaks into the next.
+struct Restore<T: 'static>(
+    &'static std::thread::LocalKey<RefCell<Option<T>>>,
+    Option<T>,
+);
+impl<T> Drop for Restore<T> {
+    fn drop(&mut self) {
+        self.0.with(|slot| *slot.borrow_mut() = self.1.take());
+    }
+}
+
+/// Runs `encode` with packed lists written as raw blocks: each is sent
+/// down `send` in file order instead of being put in the JSON as base64,
+/// the first lying at byte `start` of the file. Returns where the last
+/// one ends.
+pub fn with_block_sink<R>(
+    send: SyncSender<Vec<u8>>,
+    start: u64,
+    encode: impl FnOnce() -> R,
+) -> (R, u64) {
+    let before = SINK.with(|s| s.borrow_mut().replace(BlockSink { send, at: start }));
+    let restore = Restore(&SINK, before);
+    let result = encode();
+    let end = SINK.with(|s| s.borrow().as_ref().map_or(start, |sink| sink.at));
+    drop(restore);
+    (result, end)
+}
+
+/// Runs `decode` with `file` as the bytes that packed lists' `blocks`
+/// point into.
+pub fn with_block_source<R>(file: FileBytes, decode: impl FnOnce() -> R) -> R {
+    let before = SOURCE.with(|s| s.borrow_mut().replace(file));
+    let _restore = Restore(&SOURCE, before);
+    decode()
+}
+
+/// A packed list's bytes: decoded from base64, or a stretch of the file.
+enum Bytes {
+    Decoded(Vec<u8>),
+    InFile(FileBytes, Range<usize>),
+}
+impl Deref for Bytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Bytes::Decoded(bytes) => bytes,
+            Bytes::InFile(file, range) => &file[range.clone()],
+        }
+    }
 }
 
 impl<'a> Packed<'a> {
@@ -70,21 +162,86 @@ impl<'a> Packed<'a> {
             count,
             strings: Vec::new(),
             blobs: BTreeMap::new(),
+            blocks: BTreeMap::new(),
         }
     }
-    fn put(&mut self, name: &str, bytes: Vec<u8>) {
-        self.blobs
-            .insert(name.into(), Blob(Cow::Owned(STANDARD.encode(bytes))));
+    /// Keeps `bytes` as the list `name`: as a raw block when this thread
+    /// is writing a file that takes them, as base64 otherwise.
+    fn put(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+        let sent = SINK.with(|sink| {
+            let mut sink = sink.borrow_mut();
+            let Some(sink) = sink.as_mut() else {
+                return Ok(Err(bytes));
+            };
+            let block = [sink.at, bytes.len() as u64, crc32fast::hash(&bytes).into()];
+            sink.at += block[1];
+            // Fails once the file's writer has stopped taking blocks: a
+            // failed write, or a save called off.
+            let sent = sink.send.send(bytes);
+            sent.map(|()| Ok(block))
+                .map_err(|_| BLOCKS_STOPPED.to_string())
+        })?;
+        match sent {
+            Ok(block) => {
+                self.blocks.insert(name.into(), block);
+            }
+            Err(bytes) => {
+                let text = Blob(Cow::Owned(STANDARD.encode(bytes)));
+                self.blobs.insert(name.into(), text);
+            }
+        }
+        Ok(())
     }
-    /// The blob `name`, which must hold exactly `len` values of `width` bytes.
-    fn bytes(&self, name: &str, len: usize, width: usize) -> Result<Vec<u8>, String> {
+    /// The list `name` kept outside the JSON: `bytes` bytes at `at` of
+    /// the file being read, which must be the `expected` number and match
+    /// their checksum.
+    fn block(
+        &self,
+        name: &str,
+        at: u64,
+        bytes: u64,
+        crc: u64,
+        expected: usize,
+    ) -> Result<Bytes, String> {
+        let kind = &self.packed;
+        if bytes != expected as u64 {
+            return Err(format!(
+                "packed {kind}: {name} holds the wrong number of values"
+            ));
+        }
+        let file = SOURCE
+            .with(|source| source.borrow().clone())
+            .ok_or_else(|| {
+                format!("packed {kind}: {name} is kept in a file, and none is being read")
+            })?;
+        let range = usize::try_from(at)
+            .ok()
+            .and_then(|at| Some(at..at.checked_add(expected)?))
+            .filter(|range| range.end <= file.len())
+            .ok_or_else(|| format!("packed {kind}: {name} lies outside the file"))?;
+        if u64::from(crc32fast::hash(&file[range.clone()])) != crc {
+            return Err(format!(
+                "packed {kind}: {name} is damaged (its checksum doesn't match)"
+            ));
+        }
+        Ok(Bytes::InFile(file, range))
+    }
+    /// True when the list `name` was written, in either form.
+    fn has(&self, name: &str) -> bool {
+        self.blobs.contains_key(name) || self.blocks.contains_key(name)
+    }
+    /// The list `name`, which must hold exactly `len` values of `width` bytes.
+    fn bytes(&self, name: &str, len: usize, width: usize) -> Result<Bytes, String> {
+        let expected = len
+            .checked_mul(width)
+            .ok_or_else(|| format!("packed {}: {name} too large", self.packed))?;
+        if let Some(&[at, bytes, crc]) = self.blocks.get(name) {
+            return self.block(name, at, bytes, crc, expected);
+        }
         let blob = self
             .blobs
             .get(name)
             .ok_or_else(|| format!("packed {}: missing {name}", self.packed))?;
-        let expected = len
-            .checked_mul(width)
-            .ok_or_else(|| format!("packed {}: {name} too large", self.packed))?;
         // Refuse before decoding when the text can't be that size.
         if blob.0.len() / 4 * 3 < expected || blob.0.len() / 4 * 3 > expected + 2 {
             return Err(format!(
@@ -101,7 +258,7 @@ impl<'a> Packed<'a> {
                 self.packed
             ));
         }
-        Ok(bytes)
+        Ok(Bytes::Decoded(bytes))
     }
     fn u32s(&self, name: &str, len: usize) -> Result<Vec<u32>, String> {
         Ok(self
@@ -169,7 +326,7 @@ impl Packable for Vec<DVec3> {
         p.put(
             "xyz",
             le_f64(self.iter().flat_map(|v| v.to_array()), self.len() * 3),
-        );
+        )?;
         Ok(p)
     }
     fn unpack(p: Packed<'_>) -> Result<Self, String> {
@@ -242,19 +399,19 @@ impl Packable for Vec<Face> {
             material.push(intern(&f.material)?);
             flags.push(flag);
         }
-        p.put("corners", le_u32(corners.iter().copied(), corners.len()));
+        p.put("corners", le_u32(corners.iter().copied(), corners.len()))?;
         p.put(
             "indices",
             le_u32(
                 self.iter().flat_map(|f| f.vertices.iter().copied()),
                 indices,
             ),
-        );
-        p.put("flags", flags);
-        p.put("material", le_u32(material.iter().copied(), material.len()));
-        p.put("part", le_u32(part.iter().copied(), part.len()));
-        p.put("label", le_u32(label.iter().copied(), label.len()));
-        p.put("uv", le_f64(uv.iter().copied(), uv.len()));
+        )?;
+        p.put("flags", flags)?;
+        p.put("material", le_u32(material.iter().copied(), material.len()))?;
+        p.put("part", le_u32(part.iter().copied(), part.len()))?;
+        p.put("label", le_u32(label.iter().copied(), label.len()))?;
+        p.put("uv", le_f64(uv.iter().copied(), uv.len()))?;
         p.strings = strings;
         Ok(p)
     }
@@ -271,7 +428,7 @@ impl Packable for Vec<Face> {
         let uv_corners = total(
             &corners
                 .iter()
-                .zip(&flags)
+                .zip(flags.iter())
                 .map(|(&c, &f)| if f & HAS_UV != 0 { c } else { 0 })
                 .collect::<Vec<_>>(),
         )?;
@@ -346,9 +503,9 @@ impl Packable for Vec<Vec<Option<DVec2>>> {
                 }
             }
         }
-        p.put("corners", le_u32(corners.iter().copied(), corners.len()));
-        p.put("present", present);
-        p.put("uv", le_f64(values.iter().copied(), values.len()));
+        p.put("corners", le_u32(corners.iter().copied(), corners.len()))?;
+        p.put("present", present)?;
+        p.put("uv", le_f64(values.iter().copied(), values.len()))?;
         Ok(p)
     }
     fn unpack(p: Packed<'_>) -> Result<Self, String> {
@@ -498,21 +655,21 @@ impl Packable for Vec<NormalRow> {
         // count for all rows and no presence flags.
         match corners.first() {
             Some(&every) if corners.iter().all(|&c| c == every) => {
-                p.put(EVERY_ROW, every.to_le_bytes().to_vec());
+                p.put(EVERY_ROW, every.to_le_bytes().to_vec())?;
             }
-            _ => p.put("corners", le_u32(corners.iter().copied(), corners.len())),
+            _ => p.put("corners", le_u32(corners.iter().copied(), corners.len()))?,
         }
         if present.contains(&0) {
-            p.put("present", present);
+            p.put("present", present)?;
         }
-        p.put("xyz", values);
+        p.put("xyz", values)?;
         Ok(p)
     }
     fn unpack(p: Packed<'_>) -> Result<Self, String> {
         p.expect(NORMAL_MAP)?;
         // Sizes are checked against the blobs before anything of that
         // size is made: a file can claim any count.
-        let (every, corners) = match p.blobs.contains_key(EVERY_ROW) {
+        let (every, corners) = match p.has(EVERY_ROW) {
             // Never zero: rows of no corners would make `count` rows
             // out of no data at all.
             true => match p.u32s(EVERY_ROW, 1)?[0] {
@@ -527,11 +684,11 @@ impl Packable for Vec<NormalRow> {
                 .ok_or("packed corner counts overflow")?,
             None => total(&corners)?,
         };
-        let present = match p.blobs.contains_key("present") {
+        let present = match p.has("present") {
             true => Some(p.bytes("present", all, 1)?),
             false => None,
         };
-        if present.iter().flatten().any(|&b| b > 1) {
+        if present.iter().any(|flags| flags.iter().any(|&b| b > 1)) {
             return Err("packed normal map: bad presence flag".into());
         }
         let set = present
@@ -727,8 +884,8 @@ mod tests {
         assert!(Vec::<NormalRow>::unpack(huge).is_err());
         let mut empty = full.pack().unwrap();
         empty.count = usize::MAX;
-        empty.put(EVERY_ROW, 0u32.to_le_bytes().to_vec());
-        empty.put("xyz", Vec::new());
+        empty.put(EVERY_ROW, 0u32.to_le_bytes().to_vec()).unwrap();
+        empty.put("xyz", Vec::new()).unwrap();
         assert!(Vec::<NormalRow>::unpack(empty).is_err());
     }
 }

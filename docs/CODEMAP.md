@@ -116,7 +116,7 @@ at the top of `src/`.
 | Undo inside and after tools | `operandi-core/src/tools/mid_tool_undo.rs`, `history_policy.rs` |
 | Scene, items, hierarchy | `operandi-core/src/scene_items/scene.rs`, `channels.rs`, `item_*.rs` |
 | Mesh data and topology memo | `operandi-core/src/geometry/mesh.rs`, `polygon.rs`, `topology_cache.rs` |
-| Saving and opening `.opscene` | `operandi-core/src/commands/persistence.rs`, `mesh_pack.rs` |
+| Saving and opening `.opscene` | `operandi-core/src/commands/persistence.rs`, `block_file.rs`, `operandi-core/src/geometry/mesh_pack.rs` |
 | Import / export (OBJ, FBX, glTF, LXO...) | `operandi-core/src/interchange/`, `lxo/` |
 | USD import / export (OpenUSD bridge, reader, scene builder, import dialog) | `operandi-usd/src/` (`import.rs`, `import_materials.rs`, `stage.rs`), `operandi-usd/bridge/`, `operandi-app/src/files/usd_import_dialog.rs` |
 | Rich Text and Text Modifier (TypeOp port) | `operandi-core/src/typeop/` (`typeop_op.rs` the op, `typeop_layout.rs`, `typeop_effect.rs`); guide `modeling/rich-text.md` |

@@ -139,9 +139,7 @@ fn write_parts(
         .map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
     let write = |(file, at): &(PathBuf, usize)| {
         let mesh = &scene.items[*at].mesh;
-        persistence::stream_atomic(file, go_on, |out| {
-            serde_json::to_writer(out, mesh).map_err(|e| e.to_string())
-        })
+        persistence::stream_atomic(file, go_on, |out| persistence::write_mesh_part(mesh, out))
     };
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(PART_WRITERS)
@@ -193,7 +191,7 @@ fn read_part(folder: &Path, part: &JournalPart) -> Result<MeshSlot> {
             part.file
         )
     })?;
-    serde_json::from_slice(&bytes)
+    persistence::read_mesh_part(bytes)
         .map_err(|e| format!("Invalid recovery journal mesh {}: {e}", part.file))
 }
 
@@ -366,6 +364,27 @@ mod tests {
             file: "../whole.opscene".into(),
         };
         assert!(read_part(&parts_folder(&path), &outside).is_err());
+    }
+
+    /// Mesh files are kept in blocks, and one written as plain JSON by
+    /// the build before still reads.
+    #[test]
+    fn mesh_files_are_blocks_and_plain_ones_still_read() {
+        let path = folder("blocks").join("recovery.opscene");
+        let scene = scene();
+        save(&path, &scene, || true).unwrap();
+        let first = parts_folder(&path).join(part_files(&path).remove(0));
+        assert!(std::fs::read(&first).unwrap().ends_with(b"OPBLOCK1"));
+        assert_eq!(load(&path).unwrap(), scene);
+        let big = scene
+            .items
+            .iter()
+            .find(|i| i.mesh.polygon_count() >= PART_POLYGONS);
+        let plain = serde_json::to_vec(&big.unwrap().mesh).unwrap();
+        for name in part_files(&path) {
+            std::fs::write(parts_folder(&path).join(name), &plain).unwrap();
+        }
+        assert_eq!(load(&path).unwrap(), scene);
     }
 
     /// Remove, rename and size take the parts folder along.
