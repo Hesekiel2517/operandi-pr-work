@@ -1299,7 +1299,14 @@ pub(super) fn write_journal_document(
 }
 
 /// Reads the mesh a journal part names (journal_parts.rs).
-pub(super) type PartReader<'a> = &'a dyn Fn(&JournalPart) -> Result<crate::MeshSlot>;
+pub(super) type PartReader<'a> = &'a (dyn Fn(&JournalPart) -> Result<crate::MeshSlot> + Sync);
+
+/// How many of a journal's mesh files are read and decoded at once. One
+/// after another, a 47-million-triangle scene's 1,301 files took 12 of the
+/// 16 s its recovery took, on one core of ten (2026-12-06). No more than a
+/// few, as for writing them (`journal_parts::PART_WRITERS`): each file
+/// being decoded holds its blobs beside the mesh they become.
+const PART_READERS: usize = 4;
 
 /// Puts the meshes a journal kept in files of their own back into the
 /// parsed document, before anything looks at it.
@@ -1307,9 +1314,15 @@ fn take_journal_parts(doc: &mut Document, read: Option<PartReader>) -> Result<()
     if doc.journal_parts.is_empty() {
         return Ok(());
     }
+    use rayon::prelude::*;
     let read = read.ok_or("This is a recovery journal, not a scene file")?;
-    for part in std::mem::take(&mut doc.journal_parts) {
-        let mesh = read(&part)?;
+    let parts = std::mem::take(&mut doc.journal_parts);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(PART_READERS)
+        .build()
+        .map_err(|e| format!("Cannot start the journal's readers: {e}"))?;
+    let meshes: Result<Vec<_>> = pool.install(|| parts.par_iter().map(read).collect());
+    for (part, mesh) in parts.iter().zip(meshes?) {
         let item = (doc.scene.items.iter_mut())
             .find(|i| i.id == part.item)
             .ok_or("Invalid recovery journal: a mesh file belongs to no item")?;
