@@ -579,6 +579,15 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
         recolour(a, id, [0.1, 0.6, 0.2]);
         (shown(run, a), 0)
     });
+    // A quarter turn once the edits are shown: the edited scene must draw
+    // as fast as before them (its rebuilt parts in the same form).
+    run.measure(a, "material_orbit", |run, a| {
+        let frames = run.frames(a, ORBIT_FRAMES / 4, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    });
 }
 
 /// Frames, a look apart, until the picture is whole after a material
