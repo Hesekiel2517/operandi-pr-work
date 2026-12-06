@@ -3057,6 +3057,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "ttf-parser",
+ "windows 0.58.0",
  "windows-sys 0.52.0",
 ]
 
