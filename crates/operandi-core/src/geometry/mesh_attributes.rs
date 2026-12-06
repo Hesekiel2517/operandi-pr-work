@@ -3,6 +3,7 @@ pub use crate::geometry::normal_rows::{
     CornerNormal, CornerRow, NormalRow, absent_normal_rows, normal_rows_from_options,
     normal_rows_to_options,
 };
+use crate::packed_mesh::MeshRead;
 use crate::{Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3, DVec4};
 use serde::{Deserialize, Serialize};
@@ -118,18 +119,47 @@ impl MeshAttributes {
     /// Every check `Mesh::validate` makes of a mesh's attributes, in this
     /// order; the first one that fails is the error.
     pub fn validate(&self, mesh: &Mesh) -> Result<()> {
+        self.validate_before_creases(mesh)?;
+        self.validate_creases(mesh)?;
+        self.validate_uv_records(mesh)?;
+        self.validate_after_uv_records(mesh)
+    }
+
+    /// `validate` against a mesh in either form, for attributes with no
+    /// creases and no UV record ids (the two checks that need the open
+    /// mesh's edge list and UV rows). `None` when it has either: the
+    /// caller then validates the open form.
+    pub(crate) fn validate_plain(&self, mesh: &dyn MeshRead) -> Option<Result<()>> {
+        if !self.creases.is_empty() || !self.uv_records.is_empty() {
+            return None;
+        }
+        let run = || {
+            self.validate_before_creases(mesh)?;
+            // All `validate_creases` checks when there are no creases.
+            if !self.representations.is_empty()
+                && self.representations.len() != mesh.polygon_count()
+            {
+                return Err("Invalid polygon representation count".into());
+            }
+            self.validate_after_uv_records(mesh)
+        };
+        Some(run())
+    }
+
+    fn validate_before_creases(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         self.validate_typed_maps(mesh)?;
         self.validate_sets(mesh)?;
         self.validate_extrude_maps(mesh)?;
-        self.validate_labels_and_morphs(mesh)?;
-        self.validate_creases(mesh)?;
-        self.validate_uv_records(mesh)?;
+        self.validate_labels_and_morphs(mesh)
+    }
+
+    fn validate_after_uv_records(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         self.validate_normal_maps(mesh)?;
         self.validate_point_maps(mesh)
     }
 
     /// Typed maps, and how many maps and sets a mesh may hold.
-    fn validate_typed_maps(&self, mesh: &Mesh) -> Result<()> {
+    fn validate_typed_maps(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         if self.typed_maps.len() > 64
             || self.vertex_sets.len() > 1024
             || self.polygon_sets.len() > 1024
@@ -153,11 +183,12 @@ impl MeshAttributes {
                 || m.dimension as usize != dimension
                 || m.points
                     .iter()
-                    .any(|(&v, x)| v as usize >= mesh.vertices.len() || !valid(x))
+                    .any(|(&v, x)| v as usize >= mesh.point_count() || !valid(x))
                 || (!m.corners.is_empty()
-                    && (m.corners.len() != mesh.faces.len()
-                        || m.corners.iter().zip(&mesh.faces).any(|(cs, f)| {
-                            cs.len() != f.vertices.len() || cs.iter().flatten().any(|v| !valid(v))
+                    && (m.corners.len() != mesh.polygon_count()
+                        || m.corners.iter().enumerate().any(|(f, cs)| {
+                            cs.len() != mesh.polygon(f).len()
+                                || cs.iter().flatten().any(|v| !valid(v))
                         })))
                 || (m.kind == "relative_morph3" && m.corners.iter().flatten().any(Option::is_some))
             {
@@ -168,14 +199,14 @@ impl MeshAttributes {
     }
 
     /// Vertex, polygon and edge selection sets and their groups.
-    fn validate_sets(&self, mesh: &Mesh) -> Result<()> {
+    fn validate_sets(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         for (name, set) in &self.vertex_sets {
-            if name.len() > 1_048_576 || set.iter().any(|&v| v as usize >= mesh.vertices.len()) {
+            if name.len() > 1_048_576 || set.iter().any(|&v| v as usize >= mesh.point_count()) {
                 return Err("Invalid vertex set".into());
             }
         }
         for (name, set) in &self.polygon_sets {
-            if name.len() > 1_048_576 || set.iter().any(|&f| f as usize >= mesh.faces.len()) {
+            if name.len() > 1_048_576 || set.iter().any(|&f| f as usize >= mesh.polygon_count()) {
                 return Err("Invalid polygon set".into());
             }
         }
@@ -186,7 +217,7 @@ impl MeshAttributes {
             if name.len() > 1_048_576
                 || set
                     .iter()
-                    .any(|&(a, b)| a >= b || b as usize >= mesh.vertices.len())
+                    .any(|&(a, b)| a >= b || b as usize >= mesh.point_count())
             {
                 return Err("Invalid edge set".into());
             }
@@ -200,7 +231,7 @@ impl MeshAttributes {
     }
 
     /// Continuous UVs and the corner weight and colour maps.
-    fn validate_extrude_maps(&self, mesh: &Mesh) -> Result<()> {
+    fn validate_extrude_maps(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         if self.point_uvs.len() > 64
             || self.corner_weights.len() > 64
             || self.corner_colors.len() > 64
@@ -214,27 +245,27 @@ impl MeshAttributes {
             return Err("Extrude map storage budget exceeded".into());
         }
         for (name, map) in &self.point_uvs {
-            if !mesh.uv_maps.contains_key(name)
+            if mesh.uv_map(name).is_none()
                 || map
                     .iter()
-                    .any(|(&v, p)| v as usize >= mesh.vertices.len() || !p.is_finite())
+                    .any(|(&v, p)| v as usize >= mesh.point_count() || !p.is_finite())
             {
                 return Err("Invalid continuous UV map".into());
             }
         }
         for map in self.corner_weights.values() {
-            if map.len() != mesh.faces.len()
-                || map.iter().zip(&mesh.faces).any(|(m, f)| {
-                    m.len() != f.vertices.len() || m.iter().flatten().any(|v| !v.is_finite())
+            if map.len() != mesh.polygon_count()
+                || map.iter().enumerate().any(|(f, m)| {
+                    m.len() != mesh.polygon(f).len() || m.iter().flatten().any(|v| !v.is_finite())
                 })
             {
                 return Err("Invalid corner weight map".into());
             }
         }
         for map in self.corner_colors.values() {
-            if map.len() != mesh.faces.len()
-                || map.iter().zip(&mesh.faces).any(|(m, f)| {
-                    m.len() != f.vertices.len() || m.iter().flatten().any(|v| !v.is_finite())
+            if map.len() != mesh.polygon_count()
+                || map.iter().enumerate().any(|(f, m)| {
+                    m.len() != mesh.polygon(f).len() || m.iter().flatten().any(|v| !v.is_finite())
                 })
             {
                 return Err("Invalid corner color map".into());
@@ -244,8 +275,9 @@ impl MeshAttributes {
     }
 
     /// Smoothing labels and relative morph maps.
-    fn validate_labels_and_morphs(&self, mesh: &Mesh) -> Result<()> {
-        if !self.smoothing_labels.is_empty() && self.smoothing_labels.len() != mesh.faces.len() {
+    fn validate_labels_and_morphs(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
+        if !self.smoothing_labels.is_empty() && self.smoothing_labels.len() != mesh.polygon_count()
+        {
             return Err("Invalid smoothing label face count".into());
         }
         if self.relative_morphs.len() > 64
@@ -264,7 +296,7 @@ impl MeshAttributes {
         for map in self.relative_morphs.values() {
             if map
                 .iter()
-                .any(|(&v, delta)| v as usize >= mesh.vertices.len() || !delta.is_finite())
+                .any(|(&v, delta)| v as usize >= mesh.point_count() || !delta.is_finite())
             {
                 return Err("Invalid relative morph delta".into());
             }
@@ -329,7 +361,7 @@ impl MeshAttributes {
     }
 
     /// Vertex normal maps and their creation order.
-    fn validate_normal_maps(&self, mesh: &Mesh) -> Result<()> {
+    fn validate_normal_maps(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         if !self.normal_map_order.is_empty()
             && (self.normal_map_order.len() != self.corner_normals.len()
                 || self.normal_map_order.iter().collect::<BTreeSet<_>>().len()
@@ -343,9 +375,9 @@ impl MeshAttributes {
         }
         for (name, normals) in &self.corner_normals {
             if name.is_empty()
-                || normals.len() != mesh.faces.len()
-                || normals.iter().zip(&mesh.faces).any(|(n, f)| {
-                    n.len() != f.vertices.len() || n.iter().flatten().any(|v| !v.is_finite())
+                || normals.len() != mesh.polygon_count()
+                || normals.iter().enumerate().any(|(f, n)| {
+                    n.len() != mesh.polygon(f).len() || n.iter().flatten().any(|v| !v.is_finite())
                 })
             {
                 return Err("Invalid sparse normal map".into());
@@ -355,17 +387,17 @@ impl MeshAttributes {
     }
 
     /// Point weights and colours, and the degenerate polygon list.
-    fn validate_point_maps(&self, mesh: &Mesh) -> Result<()> {
+    fn validate_point_maps(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
         for map in self.point_weights.values() {
             for (&v, w) in map {
-                if v as usize >= mesh.vertices.len() || !w.is_finite() {
+                if v as usize >= mesh.point_count() || !w.is_finite() {
                     return Err("Invalid point weight".into());
                 }
             }
         }
         for map in self.point_colors.values() {
             for (&v, c) in map {
-                if v as usize >= mesh.vertices.len() || !c.is_finite() {
+                if v as usize >= mesh.point_count() || !c.is_finite() {
                     return Err("Invalid point color".into());
                 }
             }
@@ -373,7 +405,7 @@ impl MeshAttributes {
         if self
             .degenerate_faces
             .iter()
-            .any(|&f| f as usize >= mesh.faces.len())
+            .any(|&f| f as usize >= mesh.polygon_count())
         {
             return Err("Invalid degenerate face index".into());
         }

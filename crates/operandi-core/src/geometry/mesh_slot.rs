@@ -296,8 +296,10 @@ impl MeshSlot {
 
     /// `Mesh::validate`, memoised on the open allocation (see `shared.rs`),
     /// or for a slot with a packed form on the slot (and its copies), so
-    /// asking again doesn't open it. The first answer for a slot that was
-    /// never open is still worked out through a passing open copy.
+    /// asking again doesn't open it. A slot that was never open is checked
+    /// from its packed lists (`PackedMesh::validate_plain`); only a mesh
+    /// with lines, creases, UV record ids or exceptional edges is checked
+    /// through a passing open copy.
     pub fn validate(&self) -> Result<()> {
         match &self.packed {
             Some(packed) => self
@@ -305,7 +307,9 @@ impl MeshSlot {
                 .valid
                 .get_or_init(|| match self.open.get() {
                     Some(open) => open.validate(),
-                    None => packed.to_mesh().validate(),
+                    None => packed
+                        .validate_plain()
+                        .unwrap_or_else(|| packed.to_mesh().validate()),
                 })
                 .clone(),
             None => self.shared().validate(),

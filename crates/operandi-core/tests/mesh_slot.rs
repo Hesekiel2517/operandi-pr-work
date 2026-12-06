@@ -306,8 +306,11 @@ fn open_speed_probe() {
     );
 }
 
+/// Opt-in: how long each stage of import's finish step, packing and the
+/// validity check take on 8 million triangles with UVs and normals.
+/// `cargo test --release -p operandi-core --test mesh_slot -- --ignored --nocapture finish_stage`
 #[test]
-#[ignore = "scratch"]
+#[ignore = "opt-in speed probe"]
 fn finish_stage_probe() {
     use glam::DVec2;
     let n: u32 = 2000;
@@ -381,4 +384,157 @@ fn finish_stage_probe() {
         interchange::finish_mesh(&mut copy, "probe", &mut notes).unwrap()
     });
     time("pack", &mut || drop(PackedMesh::from_mesh(&mesh).unwrap()));
+    let packed = PackedMesh::from_mesh(&mesh).unwrap();
+    time("validity from the packed lists", &mut || {
+        assert_eq!(packed.validate_plain(), Some(Ok(())))
+    });
+    time("validity through an open copy (before)", &mut || {
+        packed.to_mesh().validate().unwrap()
+    });
+}
+
+/// E0 part 2 (mesh storage): the validity check read from the packed
+/// lists answers exactly what `Mesh::validate` answers, error text
+/// included, or declines (`None`) and leaves it to the open form.
+#[test]
+fn the_packed_validity_check_answers_as_the_open_one() {
+    // Small and over the every-core threshold, so both paths are tried.
+    for n in [6u32, 200] {
+        let base = dressed(n);
+        let last = base.faces.len() - 1;
+        let check = |what: &str, change: &dyn Fn(&mut Mesh), plain: bool| {
+            let mut mesh = base.clone();
+            change(&mut mesh);
+            let packed = PackedMesh::from_mesh(&mesh).unwrap();
+            let opens = read_opens();
+            let answer = packed.validate_plain();
+            assert_eq!(answer.is_some(), plain, "{what} ({n}): plain or not");
+            if let Some(answer) = answer {
+                assert_eq!(answer, mesh.validate(), "{what} ({n})");
+            }
+            // The slot gives the open answer either way.
+            let slot = MeshSlot::from_packed(packed);
+            assert_eq!(slot.validate(), mesh.validate(), "{what} ({n}): slot");
+            assert!(slot.is_packed(), "{what} ({n}): slot stays packed");
+            assert_eq!(read_opens(), opens, "{what} ({n}): no hidden open");
+        };
+        check("valid", &|_| {}, true);
+        check("point not finite", &|m| m.vertices[3].x = f64::NAN, true);
+        check("point too far", &|m| m.vertices[3].y = 2e9, true);
+        check(
+            "corner names no point",
+            &|m| m.faces[last].vertices[2] = 9_999_999,
+            true,
+        );
+        check(
+            "repeated point",
+            &|m| m.faces[2].vertices[1] = m.faces[2].vertices[0],
+            true,
+        );
+        check(
+            "repeated point, listed",
+            &|m| {
+                m.faces[2].vertices[1] = m.faces[2].vertices[0];
+                m.attributes.degenerate_faces.insert(2);
+            },
+            // The repeated point leaves its old neighbours' sides unmatched
+            // but makes no exceptional edge.
+            true,
+        );
+        check(
+            "two corners",
+            &|m| {
+                m.faces[4].vertices.truncate(2);
+                if let Some(uv) = &mut m.faces[4].uv {
+                    uv.truncate(2);
+                }
+                m.uv_maps.get_mut("Texture").unwrap()[4].truncate(2);
+            },
+            true,
+        );
+        check(
+            "no area",
+            &|m| {
+                let p = m.vertices[m.faces[1].vertices[0] as usize];
+                for &v in &m.faces[1].vertices.clone() {
+                    m.vertices[v as usize] = p;
+                }
+            },
+            true,
+        );
+        check(
+            "UV map value not finite",
+            &|m| {
+                m.uv_maps.get_mut("Texture").unwrap()[5][1] =
+                    Some(glam::DVec2::new(f64::INFINITY, 0.0))
+            },
+            true,
+        );
+        check(
+            "polygon UV not finite",
+            &|m| m.faces[3].uv.as_mut().unwrap()[0].y = f64::NAN,
+            true,
+        );
+        check(
+            "polygon set names no polygon",
+            &|m| {
+                m.attributes
+                    .polygon_sets
+                    .insert("Set".into(), [u32::MAX].into_iter().collect());
+            },
+            true,
+        );
+        check(
+            "normal map of the wrong length",
+            &|m| {
+                m.attributes.corner_normals.insert(
+                    "Normals".into(),
+                    normal_rows_from_options(vec![vec![Some(DVec3::Z); 4]; 3]),
+                );
+            },
+            true,
+        );
+        check(
+            "edge uses listed on a clean mesh",
+            &|m| {
+                m.attributes
+                    .extrude_edge_uses
+                    .insert("0:1".into(), vec![[0, 0, 1]]);
+            },
+            true,
+        );
+        check(
+            "kinds list of the wrong length",
+            &|m| {
+                m.attributes.representations = vec![PolygonRepresentation::Face; 2];
+            },
+            true,
+        );
+        // Left to the open form.
+        check(
+            "an edge with three polygons",
+            &|m| {
+                let mut extra = m.faces[0].clone();
+                extra.vertices.reverse();
+                m.faces.push(extra.clone());
+                m.faces.push(extra);
+                let row = m.uv_maps["Texture"][0].clone();
+                let map = m.uv_maps.get_mut("Texture").unwrap();
+                map.push(row.clone());
+                map.push(row);
+            },
+            false,
+        );
+        check(
+            "a crease",
+            &|m| {
+                m.attributes.creases.push(MeshCrease {
+                    a: 0,
+                    b: 1,
+                    weight: 0.5,
+                });
+            },
+            false,
+        );
+    }
 }
