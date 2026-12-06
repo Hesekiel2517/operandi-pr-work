@@ -1242,12 +1242,22 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint or method.
   - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd.
   - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.constraint.add`** — Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.
+  - `type` (string): fixed (glue), ball, hinge, slider or spring; default fixed.
+  - `bodyA` (integer): The body that moves; default the first selected body.
+  - `bodyB` (integer): The body it is held to; default the second selected body, else the world.
+- **`operandi.physics.constraint.set`** — Set one setting of the selected (or given) Dynamics Constraints. One undo step.
+  - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide.
+  - `value` (any, required): The new value: a word, a number, on/off, an item id (bodyB 0 or world: the world) or [x, y, z] for springEnd. SI units (rad or m, rad/s or m/s, N·m or N, N/m); breakForce and breakTorque none or 0 never break, restLength auto keeps the start distance.
+  - `item` (integer): The constraint; default the selected ones.
+- **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
+  - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
 - **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
 - **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
   - `item` (integer): Only this body; default every dynamic body.
-- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems) and every physics body's settings as JSON. No arguments.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings and every Dynamics Constraint (with whether it has broken by the current frame) as JSON. No arguments.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
   - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
@@ -2013,6 +2023,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
+
 <!-- /command-args -->
 
 ### Commands made headless on 2026-11-11 (branch mcp-gaps)

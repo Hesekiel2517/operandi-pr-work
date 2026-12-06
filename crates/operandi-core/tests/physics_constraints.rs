@@ -281,10 +281,12 @@ fn a_ball_joint_holds_a_swinging_box() {
         &mut e,
         "operandi.physics.constraint.set attr:collide value:off",
     );
-    ok(&mut e, "operandi.physics.simulate frame:24");
-    go_to(&mut e, 24);
+    // A 1 m pendulum swings to the bottom in about a quarter of its 2 s
+    // period: half a second, frame 12 at 24 fps.
+    ok(&mut e, "operandi.physics.simulate frame:12");
+    go_to(&mut e, 12);
     let p = position(&e, bob);
-    assert!(p.y < 2.5, "swung down: {p}");
+    assert!(p.y < 2.3, "swung down: {p}");
     assert!(
         (p.distance(dvec3(0., 3., 0.)) - 1.0).abs() < 0.05,
         "kept its distance: {p}"
@@ -323,6 +325,7 @@ fn glue_joins_touching_bodies_and_holds_them() {
             ConstraintType::Fixed
         );
     }
+    select(&mut e, &[left, right, ceiling]);
     assert!(err(&mut e, "operandi.physics.glue").contains("glued already"));
     ok(&mut e, "operandi.physics.simulate frame:24");
     go_to(&mut e, 24);

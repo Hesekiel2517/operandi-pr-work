@@ -235,7 +235,8 @@ fn headless_entries_carry_their_arguments() {
     // meshop.falloffGroup / falloffUngroup (group rows from scripts).
     // operandi.physics.* (11, physics handoff stages 0 and 1), and
     // operandi.channel.applyPreset (Properties presets).
-    assert_eq!(crate::command_exec::specs().count(), 488);
+    // operandi.physics.constraint.add / constraint.set / glue (stage 2).
+    assert_eq!(crate::command_exec::specs().count(), 491);
 }
 
 #[test]

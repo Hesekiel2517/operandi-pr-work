@@ -51,6 +51,21 @@ The entries of the **Animate** menu, in order. A **▸** opens a submenu. Keys i
   - **Add Parent** · `operandi.rig.dynamicParentAdd`
   - **Remove Dynamic Parent** · `operandi.rig.dynamicParentRemove`
   - **Compensation** · `operandi.rig.compensation`
+- **Dynamics ▸**
+  - **Make Dynamic** · `operandi.physics.makeDynamic`
+  - **Make Kinematic** · `operandi.physics.makeKinematic`
+  - **Make Collider** · `operandi.physics.makeCollider`
+  - **Remove Physics** · `operandi.physics.remove`
+  - **Add Fixed Constraint** · `operandi.physics.constraint.add type:fixed`
+  - **Add Ball Constraint** · `operandi.physics.constraint.add type:ball`
+  - **Add Hinge Constraint** · `operandi.physics.constraint.add type:hinge`
+  - **Add Slider Constraint** · `operandi.physics.constraint.add type:slider`
+  - **Add Spring Constraint** · `operandi.physics.constraint.add type:spring`
+  - **Glue Touching Bodies** · `operandi.physics.glue`
+  - **Add Dynamics Solver** · `operandi.physics.solver.add`
+  - **Simulate** · `operandi.physics.simulate`
+  - **Clear Cache** · `operandi.physics.clearCache`
+  - **Bake to Keys** · `operandi.physics.bake`
 - **Channel Links** · `operandi.rig.links`
 - **Schematic** · `operandi.rig.schematicView`
 - **Timeline** · `operandi.anim.timeline`
