@@ -273,6 +273,32 @@ impl NavigationOptions {
     }
 }
 
+/// Remapping's Free Orbit, Orbit Momentum and Free Cursor rows.
+fn free_navigation_rows(ui: &mut egui::Ui, n: &mut NavigationOptions, d: &NavigationOptions) {
+    use crate::form::rows;
+    rows::check_d(
+        ui,
+        UNRESTRICTED_ROTATION_LABEL,
+        &mut n.unrestricted_rotation,
+        d.unrestricted_rotation,
+        UNRESTRICTED_ROTATION_TIP,
+    );
+    rows::check_d(
+        ui,
+        ORBIT_MOMENTUM_LABEL,
+        &mut n.orbit_momentum,
+        d.orbit_momentum,
+        ORBIT_MOMENTUM_TIP,
+    );
+    rows::check_d(
+        ui,
+        UNRESTRICTED_CURSOR_LABEL,
+        &mut n.unrestricted_cursor,
+        d.unrestricted_cursor,
+        UNRESTRICTED_CURSOR_TIP,
+    );
+}
+
 impl crate::Operandi {
     /// Preferences > Input > Remapping.
     pub(crate) fn remapping_page(&mut self, ui: &mut egui::Ui) {
@@ -367,27 +393,7 @@ impl crate::Operandi {
                 d.dialogs_under_mouse,
                 "Dialogs open at the pointer instead of mid-window",
             );
-            rows::check_d(
-                ui,
-                UNRESTRICTED_ROTATION_LABEL,
-                &mut n.unrestricted_rotation,
-                d.unrestricted_rotation,
-                UNRESTRICTED_ROTATION_TIP,
-            );
-            rows::check_d(
-                ui,
-                ORBIT_MOMENTUM_LABEL,
-                &mut n.orbit_momentum,
-                d.orbit_momentum,
-                ORBIT_MOMENTUM_TIP,
-            );
-            rows::check_d(
-                ui,
-                UNRESTRICTED_CURSOR_LABEL,
-                &mut n.unrestricted_cursor,
-                d.unrestricted_cursor,
-                UNRESTRICTED_CURSOR_TIP,
-            );
+            free_navigation_rows(ui, n, &d);
             rows::check_d(
                 ui,
                 "Trackball Rotation",

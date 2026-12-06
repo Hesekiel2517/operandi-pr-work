@@ -15,6 +15,16 @@ const ZOOM_STEP: f64 = 2.;
 /// NAV-13: turntable speed, radians per second [OP].
 const TURN_SPEED: f64 = 0.6;
 
+/// A view moving on its own, and what starts it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ViewMotion {
+    /// The motion in progress, if any.
+    pub(crate) moving: Option<Motion>,
+    /// The pointer's recent places in an orbit drag, for Orbit Momentum
+    /// (orbit_throw.rs).
+    pub(crate) orbit_places: crate::orbit_throw::Samples,
+}
+
 /// A view that keeps moving on its own.
 #[derive(Clone, Copy, Debug)]
 pub enum Motion {
@@ -143,7 +153,7 @@ impl Operandi {
 
     /// NAV-13: start or stop the turntable.
     pub(crate) fn toggle_turn(&mut self) {
-        self.view_motion = match self.view_motion {
+        self.view_motion.moving = match self.view_motion.moving {
             Some(Motion::Turn { .. }) => None,
             _ => Some(Motion::Turn {
                 last: Instant::now(),
@@ -278,7 +288,7 @@ impl Operandi {
     /// Advance a turning view; any click or Esc stops it [OP].
     pub(crate) fn tick_view_motion(&mut self, ctx: &Context) {
         self.nav_pointer = ctx.pointer_hover_pos().or(self.nav_pointer);
-        let Some(motion) = self.view_motion else {
+        let Some(motion) = self.view_motion.moving else {
             return;
         };
         let (clicked, escape, key, time) = ctx.input(|i| {
@@ -292,7 +302,7 @@ impl Operandi {
             )
         });
         if clicked || escape {
-            self.view_motion = None;
+            self.view_motion.moving = None;
             return;
         }
         let last = match motion {
@@ -306,7 +316,7 @@ impl Operandi {
                 // Any key stops a thrown view too: a key that switches or
                 // frames the view shouldn't be undone by the turn going on.
                 if key || !self.coast(at, velocity, last, view, time) {
-                    self.view_motion = None;
+                    self.view_motion.moving = None;
                 } else {
                     ctx.request_repaint();
                 }
@@ -317,7 +327,7 @@ impl Operandi {
         let dt = now.duration_since(last).as_secs_f64().min(0.1);
         self.camera.free();
         self.camera.yaw -= TURN_SPEED * dt;
-        self.view_motion = Some(Motion::Turn { last: now });
+        self.view_motion.moving = Some(Motion::Turn { last: now });
         ctx.request_repaint();
     }
 }

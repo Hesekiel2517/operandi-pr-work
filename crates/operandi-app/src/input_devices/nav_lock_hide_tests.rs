@@ -243,9 +243,12 @@ fn nav_zoom_steps_upright_and_turn() {
     a.execute("Turn Upright");
     assert_eq!(a.camera.roll, 0.);
     a.execute("Turn");
-    assert!(matches!(a.view_motion, Some(view_nav::Motion::Turn { .. })));
+    assert!(matches!(
+        a.view_motion.moving,
+        Some(view_nav::Motion::Turn { .. })
+    ));
     a.execute("Turn");
-    assert!(a.view_motion.is_none());
+    assert!(a.view_motion.moving.is_none());
 }
 
 /// NAV-17/18: the view faces the selected polygon head-on.

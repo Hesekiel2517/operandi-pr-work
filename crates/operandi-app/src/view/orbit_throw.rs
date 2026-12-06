@@ -106,15 +106,15 @@ pub(crate) fn coast_step(velocity: Vec2, dt: f64) -> (Vec2, Vec2) {
 impl Operandi {
     /// An orbit drag's pointer read at `pos`, at frame time `t`.
     pub(crate) fn note_orbit_place(&mut self, t: f64, pos: Pos2) {
-        self.orbit_places.note(t, pos);
+        self.view_motion.orbit_places.note(t, pos);
     }
 
     /// An orbit drag pressed with `mods` let go at `pos`, at frame time
     /// `now`: with Alt and Cmd held, a pointer still moving throws the view
     /// (Orbit Momentum on). A plain Alt orbit stops where it is let go.
     pub(crate) fn throw_orbit(&mut self, now: f64, pos: Pos2, mods: Modifiers) {
-        let velocity = self.orbit_places.throw_velocity(now);
-        self.orbit_places.clear();
+        let velocity = self.view_motion.orbit_places.throw_velocity(now);
+        self.view_motion.orbit_places.clear();
         if !(mods.alt && mods.mac_cmd)
             || !self.input_preferences.options.orbit_momentum
             || self.camera.looks_through()
@@ -122,7 +122,7 @@ impl Operandi {
             return;
         }
         if let Some(velocity) = velocity {
-            self.view_motion = Some(Motion::Coast {
+            self.view_motion.moving = Some(Motion::Coast {
                 at: pos,
                 velocity,
                 last: now,
@@ -154,7 +154,7 @@ impl Operandi {
         if velocity.length() < STOP_SPEED {
             return false;
         }
-        self.view_motion = Some(Motion::Coast {
+        self.view_motion.moving = Some(Motion::Coast {
             at,
             velocity,
             last: now,

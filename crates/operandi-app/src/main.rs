@@ -525,9 +525,7 @@ struct Operandi {
     /// The pointer's last position, for keys that act at it (NAV-12).
     nav_pointer: Option<eframe::egui::Pos2>,
     /// A turning view (view_nav.rs).
-    view_motion: Option<view_nav::Motion>,
-    /// The pointer's recent places in an orbit drag (orbit_throw.rs).
-    orbit_places: orbit_throw::Samples,
+    view_motion: view_nav::ViewMotion,
     /// LCK-25 Show Locked Mesh Items: locked geometry in its own colour.
     show_locked: bool,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
@@ -1574,8 +1572,7 @@ impl Operandi {
             preview: Default::default(),
             camera: Camera::default(),
             nav_pointer: None,
-            view_motion: None,
-            orbit_places: Default::default(),
+            view_motion: Default::default(),
             show_locked: true,
             show_falloffs: true,
             falloff_draw_armed: false,

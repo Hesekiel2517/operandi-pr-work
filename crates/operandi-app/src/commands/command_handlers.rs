@@ -1350,7 +1350,7 @@ fn view_answers(r: &mut Commands) {
         }),
         ("Turn", |a, _| {
             CommandState::lit(matches!(
-                a.view_motion,
+                a.view_motion.moving,
                 Some(crate::view_nav::Motion::Turn { .. })
             ))
         }),
