@@ -1464,6 +1464,59 @@ fn an_edit_during_a_build_behind_the_frames_is_patched_into_it() {
     assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
 }
 
+/// A giant mesh built in the light form (nobody was editing) is made
+/// ready when the selection goes to a component mode: the form edits
+/// patch is built behind the frames, once, the frames showing the light
+/// form meanwhile, so the first edit is a patch and not a build.
+#[test]
+fn a_giant_mesh_is_made_ready_to_edit_behind_the_frames() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, item: &Item, editing: bool| {
+        resident.begin_items(
+            [(item.id, item.mesh.shared().addr(), item.id)].into_iter(),
+            [item.id].into_iter(),
+            editing,
+        );
+        resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    // Item mode: the light form, and it stays.
+    let mut light = None;
+    for _ in 0..20_000 {
+        light = frame(&mut resident, &source, false);
+        if light.is_some() && !resident.building_behind() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (light, light_generation, ..) = light.expect("the light form");
+    assert!(!light.patchable(), "built to be edited with nobody editing");
+    assert!(frame(&mut resident, &source, false).is_some() && !resident.building_behind());
+    // A component mode: the frame still shows the light form, and the
+    // editable one is on its way.
+    let (shown, same, ..) = frame(&mut resident, &source, true).expect("the light form");
+    assert!(Arc::ptr_eq(&shown, &light) && same == light_generation);
+    assert!(resident.building_behind());
+    let (ready, generation, ..) = frames_until_built(&mut resident, &source);
+    assert!(ready.patchable() && generation != light_generation);
+    assert_eq!((resident.builds(), resident.made_ready_count()), (2, 1));
+    // The first edit patches it.
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, _, patch, _) = frame(&mut resident, &moved, true).expect("the edit");
+    assert!(patch.is_some() && !resident.building_behind());
+    assert_eq!((resident.builds(), resident.patches()), (2, 1));
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+    crate::gpu_scene::set_behind_from(None);
+}
+
 /// In a view: the first frames show the giant mesh as a box and stay
 /// short; once the build is there, the picture is the one a view that
 /// builds everything in its first frame makes.
