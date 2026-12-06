@@ -4154,6 +4154,7 @@ impl eframe::App for Operandi {
         self.end_frame(ctx);
         // After the first frame, so the window is up before any prompt.
         self.launch_update_check(ctx);
+        graphics::memory_readout::note_start();
         bug_report::test_crash_after_first_frame();
     }
 }

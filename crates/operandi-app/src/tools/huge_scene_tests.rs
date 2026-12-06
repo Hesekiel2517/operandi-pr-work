@@ -133,6 +133,17 @@ impl Run {
         self.report(name, m);
     }
 
+    /// Prints a `MEMORY` line: where the memory goes, by category
+    /// (graphics/memory_readout.rs), after `after`. Not a limit: the report
+    /// lists it so a new big holder shows by name.
+    fn readout(&self, a: &Operandi, after: &str) {
+        println!(
+            "MEMORY {} {after} {}",
+            self.scene,
+            a.memory_readout().line()
+        );
+    }
+
     /// Prints an action's `HUGE` line (and appends it to
     /// `OPERANDI_HUGE_RESULTS`) and keeps its numbers for the limits.
     fn report(&mut self, name: &str, m: Measured) {
@@ -370,6 +381,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         in_view = seen;
         (frames, 0)
     });
+    run.readout(a, "first_picture");
     if let Some(seconds) = in_view {
         let m = Measured {
             seconds,
@@ -396,6 +408,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         (frames, 0)
     });
     run.measure(a, "select_all", |run, a| (run.command(a, "select.all"), 0));
+    run.readout(a, "select_all");
     run.measure(a, "hide", |run, a| (run.command(a, "hide.sel"), 0));
     run.measure(a, "unhide", |run, a| (run.command(a, "unhide"), 0));
     run.measure(a, "move_point", |run, a| (drag_one_point(run, a), 0));
@@ -405,6 +418,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     });
     run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
     run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
+    run.readout(a, "redo");
     run.measure(a, "journal_write", |_, a| {
         (Vec::new(), journal_bytes(&a.editor.scene, scratch))
     });
@@ -557,6 +571,7 @@ fn huge_scene_actions() {
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.camera.view = crate::camera::View::Perspective;
     run.frame(&mut a, vec![]);
+    crate::graphics::memory_readout::note_start();
 
     run_actions(&mut run, &mut a, &path, &scratch);
     run.measure(&mut a, "close", |_, a| {

@@ -1,7 +1,8 @@
 //! Where this process's memory goes, by category (huge-scene guardrails
 //! G4, 2026-12-06): the scene's points, polygons, UV and normal maps and
 //! other attributes, packed meshes, the undo history, the viewport's
-//! CPU-side drawing lists, the picking trees and the card, against what
+//! CPU-side drawing lists, the picking trees, stored subdivision
+//! surfaces and the card, against what
 //! the system says the process holds. What no category explains shows as
 //! "unaccounted", so a new big holder can't hide.
 //!
@@ -191,8 +192,17 @@ impl Operandi {
         // gpu_scene.rs `Resident::bytes`: the CPU-side lists each shared
         // geometry keeps, counted once.
         let drawing = self.resident_cache.bytes();
+        // A card without memory of its own (Apple silicon, a chip in the
+        // processor, a software renderer) keeps the viewport's buffers in
+        // the process's memory: they count here. A card of its own
+        // doesn't (gpu_memory.rs draws the same line).
+        let card = self.viewport_gpu.as_ref().map_or(0, |g| g.held_bytes());
+        let shared = self.viewport_gpu.as_ref().is_some_and(|g| {
+            g.state.adapter.get_info().device_type != egui_wgpu::wgpu::DeviceType::DiscreteGpu
+        });
         Readout {
             rows: vec![
+                ("app_start", START.get().copied().unwrap_or(0)),
                 ("points", census.points),
                 ("polygons", census.polygons),
                 ("uv_maps", census.uv_maps),
@@ -203,11 +213,25 @@ impl Operandi {
                 ("undo_history", self.editor.undo_memory_bytes() as u64),
                 ("drawing_lists", drawing),
                 ("pick_trees", self.surface_cache.bytes() as u64),
+                ("subdivision", self.subdivision_cache.bytes() as u64),
+                ("card_shared", if shared { card } else { 0 }),
             ],
             process: process_memory::read().now,
-            card: self.viewport_gpu.as_ref().map_or(0, |g| g.held_bytes()),
+            card,
         }
     }
+}
+
+/// What the process held before any scene, once the window and its card
+/// were ready: the app's own fixed share (program, libraries, driver,
+/// Python, fonts), the readout's `app_start` row. The first call wins.
+static START: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// Notes `app_start` (see `START`): called at the end of every frame, it
+/// reads only the first time (a scene named on the command line may
+/// already be in it).
+pub(crate) fn note_start() {
+    START.get_or_init(|| process_memory::read().now);
 }
 
 /// `operandi.debug.memory`: prints the readout to the status line and the
