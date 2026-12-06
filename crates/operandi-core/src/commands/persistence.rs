@@ -19,7 +19,19 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = TIGHT_CONVERT_VERSION;
+const CURRENT_VERSION: u32 = PACKED_NORMALS_VERSION;
+/// Version 93: big vertex normal maps written packed (mesh_pack.rs), as
+/// points, polygons and UV maps have been since 34. A v92 build reads a
+/// normal map only as arrays and would refuse the packed form; a scene
+/// with no big normal map keeps its older number. This build reads both
+/// forms at any version.
+const PACKED_NORMALS_VERSION: u32 = 93;
+fn has_v93_packed_normals(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| crate::mesh_pack::mesh_packs_normals(&i.mesh))
+}
 /// Version 92: Tight Conversion on Mesh Stack selection rows
 /// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
 /// field; a scene with no tight row keeps its older number.
@@ -909,7 +921,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v92_tight_convert(scene) {
+    if has_v93_packed_normals(scene) {
+        PACKED_NORMALS_VERSION
+    } else if has_v92_tight_convert(scene) {
         TIGHT_CONVERT_VERSION
     } else if has_v91_static_mesh(scene) {
         STATIC_MESH_VERSION
@@ -1311,6 +1325,18 @@ pub fn decode(bytes: &[u8]) -> Result<Scene> {
         }
     }
 }
+/// What to tell the user when `bytes` is an Operandi file of a version
+/// newer than this build reads; `None` for any other file.
+fn newer_file(bytes: &[u8]) -> Option<String> {
+    let (format, version) = destination_header(bytes).ok()?;
+    let version = version.filter(|&v| v > u64::from(CURRENT_VERSION))?;
+    (format.as_deref() == Some("Operandi")).then(|| {
+        format!(
+            "This scene was saved by a newer Operandi (file version {version}; this one \
+             reads up to {CURRENT_VERSION}). Update Operandi to open it"
+        )
+    })
+}
 /// A scene file or a preset file: the scene and the preset header, if any.
 fn decode_document(
     bytes: &[u8],
@@ -1320,8 +1346,15 @@ fn decode_document(
     if bytes.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
-    let mut doc: Document =
-        serde_json::from_slice(bytes).map_err(|e| format!("Invalid scene: {e}"))?;
+    // A newer build's file usually fails to parse here (a field or a
+    // packed form this build doesn't know), so the version is looked at
+    // first on that path: "saved by a newer Operandi" is the message the
+    // user can act on, not the parser's.
+    let mut doc: Document = serde_json::from_slice(bytes)
+        .map_err(|e| newer_file(bytes).unwrap_or_else(|| format!("Invalid scene: {e}")))?;
+    if let Some(newer) = newer_file(bytes) {
+        return Err(newer);
+    }
     if doc.format != "Operandi" || !(1..=CURRENT_VERSION).contains(&doc.version) {
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
@@ -2108,6 +2141,69 @@ mod stream_tests {
         save(&path, &scene).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), encode(&scene).unwrap());
         assert_eq!(load(&path).unwrap(), scene);
+    }
+
+    /// A scene with a big vertex normal map is written at version 93 with
+    /// the map packed and reads back the same; a small one keeps its
+    /// older number and its arrays. A file from a newer build says so,
+    /// whether or not this build can parse it.
+    #[test]
+    fn big_normal_maps_are_packed_at_version_93() {
+        use crate::NormalRow;
+        // A flat grid of `n` by `n` quads, each corner with a normal.
+        let scene_of = |n: usize| {
+            let mut mesh = crate::Mesh::default();
+            for z in 0..=n {
+                for x in 0..=n {
+                    mesh.vertices.push(glam::DVec3::new(x as f64, 0., z as f64));
+                }
+            }
+            let at = |x: usize, z: usize| (z * (n + 1) + x) as u32;
+            let mut faces = Vec::new();
+            for z in 0..n {
+                for x in 0..n {
+                    faces.push(crate::Face {
+                        vertices: vec![at(x, z), at(x, z + 1), at(x + 1, z + 1), at(x + 1, z)],
+                        uv: None,
+                        material: "Default".into(),
+                        smooth: false,
+                        part: None,
+                        material_label: None,
+                    });
+                }
+            }
+            mesh.faces = faces.into();
+            let rows = vec![NormalRow::from(vec![Some(glam::DVec3::Y); 4]); n * n];
+            let a = &mut mesh.attributes;
+            a.corner_normals.insert("normal".into(), rows);
+            let mut scene = Scene::default();
+            scene.new_mesh().unwrap();
+            scene.items.last_mut().unwrap().mesh = mesh.into();
+            scene
+        };
+        let big = scene_of(32);
+        assert!(crate::mesh_pack::packs(32 * 32));
+        let bytes = encode(&big).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["version"], PACKED_NORMALS_VERSION);
+        assert_eq!(decode(&bytes).unwrap(), big);
+        let small = scene_of(2);
+        let doc: serde_json::Value = serde_json::from_slice(&encode(&small).unwrap()).unwrap();
+        assert!(doc["version"].as_u64().unwrap() < u64::from(PACKED_NORMALS_VERSION));
+        // The same file as the build before this one wrote it, arrays
+        // throughout, still opens.
+        let mut arrays = serde_json::to_value(scene_of(2)).unwrap();
+        let rows = serde_json::to_value(vec![vec![[0.0, 1.0, 0.0]; 4]; 4]).unwrap();
+        arrays["items"][0]["mesh"]["attributes"]["corner_normals"]["normal"] = rows;
+        assert_eq!(serde_json::from_value::<Scene>(arrays).unwrap(), small);
+        // A newer build's file: parseable or not, the message is the same.
+        let mut newer = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+        newer["version"] = (CURRENT_VERSION + 1).into();
+        let said = decode(&serde_json::to_vec(&newer).unwrap()).unwrap_err();
+        assert!(said.contains("saved by a newer Operandi"), "{said}");
+        newer["scene"]["a_field_from_the_future"] = 1.into();
+        let said = decode(&serde_json::to_vec(&newer).unwrap()).unwrap_err();
+        assert!(said.contains("saved by a newer Operandi"), "{said}");
     }
 
     /// The journal's tight layout is smaller and reads back the same.

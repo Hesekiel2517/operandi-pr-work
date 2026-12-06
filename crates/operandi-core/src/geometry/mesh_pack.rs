@@ -1,6 +1,8 @@
-//! Compact storage for big meshes in scene files (native version 34).
+//! Compact storage for big meshes in scene files (native version 34;
+//! vertex normal maps from version 93).
 //!
-//! A mesh's points, polygons and UV maps are written as JSON arrays while
+//! A mesh's points, polygons, UV maps and vertex normal maps are written
+//! as JSON arrays while
 //! they are small, so small scenes stay readable. Once one of them has
 //! `PACK_MIN` or more entries it is written as a packed object instead:
 //!
@@ -8,13 +10,13 @@
 //! {"packed": "points", "count": N, "blobs": {"xyz": "<base64>"}}
 //! ```
 //!
-//! Each blob is base64 of little-endian numbers (u8, u32 or f64), so values
+//! Each blob is base64 of little-endian numbers (u8, u32, f32 or f64), so values
 //! come back bit for bit. A pretty-printed polygon took about 600 bytes;
 //! packed it takes about 45. Readers accept both forms, so older files keep
 //! opening. On reading, every blob's length must match the declared
 //! `count` exactly and every string index must be in range; point indices
 //! are checked afterwards by `Mesh::validate`, as for the array form.
-use crate::Face;
+use crate::{CornerNormal, Face, NormalRow};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use glam::{DVec2, DVec3};
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -36,6 +38,13 @@ pub fn mesh_packs(mesh: &crate::Mesh) -> bool {
     packs(mesh.vertices.len())
         || packs(mesh.faces.len())
         || mesh.uv_maps.values().any(|m| packs(m.len()))
+}
+
+/// True when `mesh` writes a vertex normal map packed (so its scene needs
+/// version 93: older builds read a normal map only as arrays).
+pub fn mesh_packs_normals(mesh: &crate::Mesh) -> bool {
+    let maps = &mesh.attributes.corner_normals;
+    maps.values().any(|m| packs(m.len()))
 }
 
 /// A base64 blob, borrowed from the input where the reader allows it.
@@ -101,6 +110,15 @@ impl<'a> Packed<'a> {
             .0
             .iter()
             .map(|&c| u32::from_le_bytes(c))
+            .collect())
+    }
+    fn f32s(&self, name: &str, len: usize) -> Result<Vec<f32>, String> {
+        Ok(self
+            .bytes(name, len, 4)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| f32::from_le_bytes(c))
             .collect())
     }
     fn f64s(&self, name: &str, len: usize) -> Result<Vec<f64>, String> {
@@ -459,6 +477,133 @@ pub mod uv_maps {
     }
 }
 
+/// One vertex normal map: per polygon, per corner, a normal or none.
+/// Normals are held at single precision (normal_rows.rs), so they are
+/// packed at it: 12 bytes a corner where the array form took about 25
+/// characters, which was 3.5 GB of a 47-million-triangle scene's 8.9 GB
+/// file (2026-12-06).
+impl Packable for Vec<NormalRow> {
+    type Item = NormalRow;
+    fn from_items(items: Vec<Self::Item>) -> Self {
+        items
+    }
+    fn pack(&self) -> Result<Packed<'static>, String> {
+        let mut p = Packed::new(NORMAL_MAP, self.len());
+        let mut corners = Vec::with_capacity(self.len());
+        let mut present = Vec::new();
+        let mut values = Vec::new();
+        for row in self {
+            corners.push(count_u32(row.len())?);
+            for normal in row.iter() {
+                let normal = normal.get_f32();
+                present.push(u8::from(normal.is_some()));
+                if let Some(xyz) = normal {
+                    values.extend(xyz.iter().flat_map(|v| v.to_le_bytes()));
+                }
+            }
+        }
+        // The usual map, every polygon a triangle (or every one a quad)
+        // and every corner with a normal, is the normals alone: one
+        // count for all rows and no presence flags.
+        match corners.first() {
+            Some(&every) if corners.iter().all(|&c| c == every) => {
+                p.put(EVERY_ROW, every.to_le_bytes().to_vec());
+            }
+            _ => p.put("corners", le_u32(corners.iter().copied(), corners.len())),
+        }
+        if present.contains(&0) {
+            p.put("present", present);
+        }
+        p.put("xyz", values);
+        Ok(p)
+    }
+    fn unpack(p: Packed<'_>) -> Result<Self, String> {
+        p.expect(NORMAL_MAP)?;
+        // Sizes are checked against the blobs before anything of that
+        // size is made: a file can claim any count.
+        let (every, corners) = match p.blobs.contains_key(EVERY_ROW) {
+            // Never zero: rows of no corners would make `count` rows
+            // out of no data at all.
+            true => match p.u32s(EVERY_ROW, 1)?[0] {
+                0 => return Err("packed normal map: rows of no corners".into()),
+                every => (Some(every), Vec::new()),
+            },
+            false => (None, p.u32s("corners", p.count)?),
+        };
+        let all = match every {
+            Some(every) => (every as usize)
+                .checked_mul(p.count)
+                .ok_or("packed corner counts overflow")?,
+            None => total(&corners)?,
+        };
+        let present = match p.blobs.contains_key("present") {
+            true => Some(p.bytes("present", all, 1)?),
+            false => None,
+        };
+        if present.iter().flatten().any(|&b| b > 1) {
+            return Err("packed normal map: bad presence flag".into());
+        }
+        let set = present
+            .as_ref()
+            .map_or(all, |p| p.iter().filter(|&&b| b == 1).count());
+        let xyz = p.f32s("xyz", set.checked_mul(3).ok_or("too many normals")?)?;
+        let mut xyz = xyz.as_chunks::<3>().0.iter();
+        let mut at = 0;
+        let mut map = Vec::with_capacity(p.count);
+        let mut counts = corners.iter().copied();
+        for _ in 0..p.count {
+            let c = every.or_else(|| counts.next()).unwrap_or(0) as usize;
+            let row = (at..at + c)
+                .map(
+                    |corner| match present.as_ref().is_none_or(|p| p[corner] == 1) {
+                        true => match xyz.next() {
+                            Some(&[x, y, z]) => {
+                                CornerNormal::new(DVec3::new(x.into(), y.into(), z.into()))
+                            }
+                            None => CornerNormal::NONE,
+                        },
+                        false => CornerNormal::NONE,
+                    },
+                )
+                .collect();
+            map.push(row);
+            at += c;
+        }
+        Ok(map)
+    }
+}
+
+/// The `packed` kind of a vertex normal map.
+const NORMAL_MAP: &str = "normal map";
+/// The blob that stands in for `corners` when every row has the same
+/// number of corners: that one number.
+const EVERY_ROW: &str = "every";
+
+/// `MeshAttributes::corner_normals`: each map packed on its own.
+pub mod normal_maps {
+    use super::*;
+    type Map = Vec<NormalRow>;
+    struct Out<'a>(&'a Map);
+    impl Serialize for Out<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            write(self.0, self.0.len(), s)
+        }
+    }
+    struct In(Map);
+    impl<'de> Deserialize<'de> for In {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            read(d).map(In)
+        }
+    }
+    pub fn serialize<S: Serializer>(m: &BTreeMap<String, Map>, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(m.iter().map(|(k, v)| (k, Out(v))))
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Map>, D::Error> {
+        let m = BTreeMap::<String, In>::deserialize(d)?;
+        Ok(m.into_iter().map(|(k, v)| (k, v.0)).collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +633,17 @@ mod tests {
             .collect();
         mesh.uv_maps.insert("Texture".into(), map);
         mesh.uv_maps.insert("Empty".into(), Vec::new());
+        // A normal map with absent corners, a value single precision
+        // can't hold exactly, and one polygon of more than four corners'
+        // worth of normals kept apart from the inline rows.
+        let normals = (0..n)
+            .map(|i| {
+                let lean = DVec3::new(0.1, i as f64 / 3., -1.);
+                NormalRow::from(vec![Some(lean), None, Some(DVec3::Y)])
+            })
+            .collect();
+        let a = &mut mesh.attributes;
+        a.corner_normals.insert("normal".into(), normals);
         mesh
     }
 
@@ -534,5 +690,53 @@ mod tests {
         let mut m = value.clone();
         m["vertices"]["blobs"]["xyz"] = serde_json::json!("!!!!");
         assert!(serde_json::from_value::<Mesh>(m).is_err());
+        // A normal map: wrong kind, a presence flag that is neither, and
+        // fewer normals than the flags promise.
+        let normals = &value["attributes"]["corner_normals"]["normal"];
+        assert_eq!(normals["packed"], "normal map");
+        let mut m = value.clone();
+        m["attributes"]["corner_normals"]["normal"]["packed"] = "uv map".into();
+        assert!(serde_json::from_value::<Mesh>(m).is_err());
+        let flags = STANDARD.encode(vec![2u8; PACK_MIN * 3]);
+        let mut m = value.clone();
+        m["attributes"]["corner_normals"]["normal"]["blobs"]["present"] = flags.into();
+        assert!(serde_json::from_value::<Mesh>(m).is_err());
+        let mut m = value.clone();
+        m["attributes"]["corner_normals"]["normal"]["blobs"]["xyz"] = "".into();
+        assert!(serde_json::from_value::<Mesh>(m).is_err());
+    }
+
+    /// A packed normal map is well under the array form and reads back
+    /// bit for bit: mixed rows with absent corners, and the usual map of
+    /// triangles with every normal set, which packs as the normals alone.
+    #[test]
+    fn a_packed_normal_map_is_smaller_and_exact() {
+        let read_back = |map: &Vec<NormalRow>| -> (usize, Vec<NormalRow>) {
+            let packed = serde_json::to_string(&map.pack().unwrap()).unwrap();
+            let back = read(&mut serde_json::Deserializer::from_str(&packed)).unwrap();
+            (packed.len(), back)
+        };
+        let mut mixed = mesh(PACK_MIN).attributes.corner_normals["normal"].clone();
+        mixed.push(NormalRow::from(vec![Some(DVec3::X); 6]));
+        let (_, back) = read_back(&mixed);
+        assert_eq!(back, mixed);
+        assert!(back[0][1].is_none() && back[PACK_MIN].len() == 6);
+        let lean = DVec3::new(0.577_350_26, -0.577_350_26, 0.577_350_26);
+        let full: Vec<NormalRow> = (0..PACK_MIN)
+            .map(|_| NormalRow::from(vec![Some(lean); 3]))
+            .collect();
+        let (packed, back) = read_back(&full);
+        assert_eq!(back, full);
+        let arrays = serde_json::to_string(&full).unwrap().len();
+        assert!(packed * 2 < arrays, "{packed} against {arrays}");
+        // An overflowing row count is refused, not allocated.
+        let mut huge = full.pack().unwrap();
+        huge.count = usize::MAX;
+        assert!(Vec::<NormalRow>::unpack(huge).is_err());
+        let mut empty = full.pack().unwrap();
+        empty.count = usize::MAX;
+        empty.put(EVERY_ROW, 0u32.to_le_bytes().to_vec());
+        empty.put("xyz", Vec::new());
+        assert!(Vec::<NormalRow>::unpack(empty).is_err());
     }
 }
