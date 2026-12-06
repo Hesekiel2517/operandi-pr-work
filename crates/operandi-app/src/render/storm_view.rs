@@ -197,7 +197,7 @@ impl StormViews {
         self.views.contains_key(&view)
     }
     /// The views in the mode (tests and the frame-time probe).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn len(&self) -> usize {
         self.views.len()
     }
@@ -207,7 +207,7 @@ impl StormViews {
         self.views.get(&view).and_then(|v| v.stopped.clone())
     }
     /// Whether `view`'s helper is running.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn running(&self, view: u32) -> bool {
         self.views.get(&view).is_some_and(|v| v.session.is_some())
     }

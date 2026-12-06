@@ -498,6 +498,7 @@ fn mtllib_lines_come_in_file_order_once() {
         text.as_bytes(),
         "t",
         super::obj_read::ObjItems::Meshes { groups: false },
+        true,
         &mut notes,
         Steps::none(),
     )

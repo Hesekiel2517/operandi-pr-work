@@ -1,7 +1,7 @@
 //! Packed mesh storage, stage 1: packing is exact for every mesh shape the
 //! app makes, and `MeshRead` answers the same for both forms.
 use glam::{DVec2, DVec3};
-use operandi_core::packed_mesh::{MeshRead, PackedMesh, UvMapRef, worth_packing};
+use operandi_core::packed_mesh::{MeshRead, PackedBuilder, PackedMesh, UvMapRef, worth_packing};
 use operandi_core::*;
 use std::path::{Path, PathBuf};
 
@@ -341,4 +341,168 @@ fn uv_reader_ignores_out_of_range_polygons() {
             UvMapRef::Full(_) | UvMapRef::Packed { .. }
         ));
     }
+}
+
+/// `mesh` sent through the builder polygon by polygon (it must have no
+/// legacy `Face::uv` lists and no material labels, which importers never
+/// make). UV maps go in per corner, or as a value table when `indexed`.
+fn built(mesh: &Mesh, indexed: bool) -> PackedMesh {
+    let corners = mesh.faces.iter().map(|f| f.vertices.len()).sum();
+    let mut builder = PackedBuilder::with_capacity(mesh.faces.len(), corners);
+    builder.set_points(mesh.vertices.clone());
+    for face in mesh.faces.iter() {
+        builder
+            .push_polygon(
+                &face.vertices,
+                &face.material,
+                face.smooth,
+                face.part.as_deref(),
+            )
+            .unwrap();
+    }
+    for (name, polygons) in mesh.uv_maps.iter() {
+        let flat = polygons.iter().flatten().copied();
+        if indexed {
+            // A file's table: an unused value first, then one value per
+            // corner that has one (so equal values repeat).
+            let mut values = vec![DVec2::splat(99.0)];
+            let index: Vec<Option<u32>> = flat
+                .map(|uv| {
+                    uv.map(|v| {
+                        values.push(v);
+                        values.len() as u32 - 1
+                    })
+                })
+                .collect();
+            builder
+                .uv_map_indexed(name, &values, index.into_iter())
+                .unwrap();
+        } else {
+            builder.uv_map(name, flat).unwrap();
+        }
+    }
+    *builder.attributes_mut() = (*mesh.attributes).clone();
+    assert_eq!(builder.polygon_count(), mesh.faces.len());
+    assert_eq!(builder.corner_count(), corners);
+    builder.finish().unwrap()
+}
+
+/// A grid with the tags and UV shapes an importer meets: several
+/// materials, parts on some polygons only, flat and smooth polygons, a UV
+/// map with gaps, a triangle, an n-gon and a two-point polyline.
+fn imported_like() -> Mesh {
+    let mut mesh = grid(40, true);
+    mesh.attributes.representations.clear();
+    for (i, face) in mesh.faces.iter_mut().enumerate() {
+        if i % 2 == 1 {
+            face.material = "Steel".into();
+            face.smooth = false;
+        }
+        if i % 7 == 3 {
+            face.part = Some(["Lid", "Steel", ""][i % 3].into());
+        }
+    }
+    for corners in [vec![0, 1, 42], vec![0, 1, 2, 43, 42], vec![5, 6]] {
+        mesh.uv_maps
+            .get_mut("Texture")
+            .unwrap()
+            .push(vec![None; corners.len()]);
+        mesh.faces.push(face(corners));
+    }
+    mesh.uv_maps.get_mut("Texture").unwrap()[3][1] = None;
+    mesh
+}
+
+/// E0c (mesh storage): filling the builder polygon by polygon gives the
+/// packed mesh that packing the full mesh gives, without the full mesh.
+#[test]
+fn the_builder_makes_what_packing_the_full_mesh_makes() {
+    let mesh = imported_like();
+    let packed = PackedMesh::from_mesh(&mesh).unwrap();
+    let direct = built(&mesh, false);
+    assert!(direct == packed);
+    assert_eq!(direct.heap_bytes(), packed.heap_bytes(), "same layout");
+    assert_bit_identical(&mesh, &direct.to_mesh(), "built");
+    assert_reads_agree(&mesh, &direct, "built");
+
+    // Nothing pushed is the empty mesh.
+    let empty = PackedBuilder::default().finish().unwrap();
+    assert!(empty == PackedMesh::from_mesh(&Mesh::default()).unwrap());
+    assert_bit_identical(&Mesh::default(), &empty.to_mesh(), "empty");
+}
+
+/// A UV map handed over as a value table (the way files hold one) reads
+/// the same, drops the values no corner uses and keeps repeats as given.
+#[test]
+fn the_builder_takes_an_indexed_uv_map_as_it_is() {
+    let mesh = imported_like();
+    let packed = PackedMesh::from_mesh(&mesh).unwrap();
+    let direct = built(&mesh, true);
+    assert!(direct == packed);
+    assert_bit_identical(&mesh, &direct.to_mesh(), "indexed");
+    assert_reads_agree(&mesh, &direct, "indexed");
+
+    // A shared table stays shared: two triangles, four values, one unused.
+    let mut builder = PackedBuilder::default();
+    builder.set_points(vec![DVec3::ZERO, DVec3::X, DVec3::Y, DVec3::ONE]);
+    builder
+        .push_polygon(&[0, 1, 2], "Default", true, None)
+        .unwrap();
+    builder
+        .push_polygon(&[2, 1, 3], "Default", true, None)
+        .unwrap();
+    let values = [DVec2::ZERO, DVec2::splat(7.0), DVec2::X, DVec2::Y];
+    let index = [0, 2, 3, 3, 2, 0].map(Some);
+    builder
+        .uv_map_indexed("Texture", &values, index.into_iter())
+        .unwrap();
+    let small = builder.finish().unwrap();
+    // 3 values of 16 bytes + 6 indices of 4, not 6 values of 16.
+    let without_uvs = 4 * 24 + 3 * 4 + 6 * 4;
+    let tags = small.heap_bytes() - without_uvs - "Texture".len() - (3 * 16 + 6 * 4);
+    assert!(
+        tags < 64,
+        "the UV map took more than a shared table: {tags}"
+    );
+    let Some(UvMapRef::Packed { .. }) = small.uv_map("Texture") else {
+        panic!("the map is there");
+    };
+    assert_eq!(small.uv_map("Texture").unwrap().get(1, 0), Some(DVec2::Y));
+    assert_eq!(
+        small.uv_map("Texture").unwrap().get(1, 2),
+        Some(DVec2::ZERO)
+    );
+}
+
+#[test]
+fn the_builder_refuses_uv_maps_that_do_not_fit() {
+    let triangle = || {
+        let mut builder = PackedBuilder::default();
+        builder
+            .push_polygon(&[0, 1, 2], "Default", true, None)
+            .unwrap();
+        builder
+    };
+    let uv = Some(DVec2::ZERO);
+    assert!(triangle().uv_map("Short", [uv; 2].into_iter()).is_err());
+    assert!(triangle().uv_map("Long", [uv; 4].into_iter()).is_err());
+    let values = [DVec2::ZERO];
+    let mut builder = triangle();
+    assert!(
+        builder
+            .uv_map_indexed("Short", &values, [Some(0); 2].into_iter())
+            .is_err()
+    );
+    assert!(
+        builder
+            .uv_map_indexed("Missing", &values, [Some(0), Some(1), None].into_iter())
+            .is_err()
+    );
+    // A map added before the last polygon no longer covers every corner.
+    let mut builder = triangle();
+    builder.uv_map("Early", [uv; 3].into_iter()).unwrap();
+    builder
+        .push_polygon(&[0, 1, 2], "Default", true, None)
+        .unwrap();
+    assert!(builder.finish().is_err());
 }

@@ -10920,6 +10920,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
 - **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*
 - **OI-Q4** (OI-14..20) Does Import as Static Mesh keep the file's normals? Research couldn't check it by script. Built: the normals go through to the static item as for a mesh (not checked after its triangulation). *Provisional.*
+- **OI-D1 (approved departure, Jason 2026-12-06) Import Normals.** OI-02 lists the reference's rows and OI-14..20 keep `vn` always, with no option. Jason asked for an on/off row anyway, as a lever for testing shading and memory problems. Built: **Import Normals** row after Import Groups as Separate Meshes (UIC-86/87 checkbox row, UIC-82 tooltip, UIC-95 remembered), on by default (today's behaviour), a File I/O preference and `operandi.obj.import normals:true|false`. Off: `vn` lines are still read and checked, but no corner keeps one. No UI bible rule is broken.
 
 ## Sculpt feel (spec sculpt-feel-2026-12-04 SF-01..31, branch sculpt-feel)
 

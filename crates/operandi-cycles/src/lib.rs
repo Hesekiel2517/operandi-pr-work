@@ -8967,13 +8967,14 @@ mod kit_renderer_arnold_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_tests;
 
-#[cfg(test)]
+// Their helpers are shell scripts: macOS and Linux only.
+#[cfg(all(test, unix))]
 mod kit_renderer_partial_tests;
 
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod kit_renderer_tests;
 
 #[cfg(test)]
