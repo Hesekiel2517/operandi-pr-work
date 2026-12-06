@@ -91,6 +91,10 @@ ASK_MARK = "(Bug bot: waiting for more detail.)"
 # Hidden markers in issue bodies tie an issue to its forum post and reporter.
 THREAD_MARK = re.compile(r"<!-- discord-thread:(\d+) -->")
 USER_MARK = re.compile(r"<!-- discord-user:(\d+):([^>]*?) -->")
+# The team is left off the leaderboard (Jason, 2026-12-06): Jason, Leonard
+# and Sylvain, by GitHub login and known Discord username. LEADERBOARD_SKIP
+# adds more names.
+TEAM = {"manfriday", "hesekiel2517", "leonard9780", "sylvainbergeon"}
 BOT_LOGINS = {"github-actions[bot]", "dependabot[bot]", "claude[bot]"}
 MEDIA = re.compile(
     r"!\[[^\]]*\]\(|user-attachments/|\.(png|jpe?g|gif|webp|mp4|mov|webm)\b"
@@ -185,11 +189,12 @@ def post_link(thread_id):
 
 def reporter(issue):
     """(key, display name) of whoever reported the issue, or None to skip it."""
+    skip = TEAM | {x.strip().lower() for x in os.environ.get("LEADERBOARD_SKIP", "").split(",") if x.strip()}
     m = USER_MARK.search(issue.get("body") or "")
     if m:
-        return "discord:" + m.group(1), m.group(2).strip() or "someone"
+        name = m.group(2).strip() or "someone"
+        return None if name.lower() in skip else ("discord:" + m.group(1), name)
     login = (issue.get("user") or {}).get("login", "")
-    skip = {x.strip().lower() for x in os.environ.get("LEADERBOARD_SKIP", "").split(",") if x.strip()}
     if not login or login in BOT_LOGINS or login.lower() in skip:
         return None
     return "github:" + login.lower(), login
@@ -595,6 +600,8 @@ def self_test():
     assert reporter({**fixed, "user": {"login": "dependabot[bot]"}}) is None
     os.environ["LEADERBOARD_SKIP"] = "Maintainer"
     assert reporter({**fixed, "user": {"login": "maintainer"}}) is None
+    assert reporter({**fixed, "user": {"login": "Hesekiel2517"}}) is None
+    assert reporter({**fixed, "body": "<!-- discord-user:7:Leonard9780 -->"}) is None
     rows = board([fixed, fixed, via_discord, {**fixed, "state_reason": "duplicate"}])
     assert rows[0] == ("tester", 10, 2) and rows[1] == ("arne", POINTS_FIXED, 1), rows
     assert "@​everyone" in defuse("@everyone") and "#​12" in defuse("#12")

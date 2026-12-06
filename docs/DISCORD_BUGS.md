@@ -57,7 +57,7 @@ In <https://github.com/operandi3d/operandi/settings/secrets/actions>:
 
 1. **Actions > Discord bug reports > Run workflow**, mode `guide`, untick "Only print" to post the pinned "How to report a bug" note.
 2. Make a test post in the forum, tagged Bug. Within 15 minutes the bot should reply with an issue link (or run the workflow by hand with mode `intake`).
-3. The leaderboard names testers in public, so it starts switched off and only prints in the run log. To switch it on, add variable `LEADERBOARD_POST` = `on`. Optional: `LEADERBOARD_SKIP` = comma-separated GitHub logins to leave off (e.g. the maintainers).
+3. The leaderboard names testers in public, so it starts switched off and only prints in the run log. To switch it on, add variable `LEADERBOARD_POST` = `on`. The team (Jason, Leonard, Sylvain) is always left off; `LEADERBOARD_SKIP` = comma-separated GitHub logins or Discord usernames to leave off as well.
 
 Optional: `BUG_AI_MODEL` picks a different Claude model for the tidy-up (default `claude-opus-5-5`, low effort; a report costs a few cents at most).
 
