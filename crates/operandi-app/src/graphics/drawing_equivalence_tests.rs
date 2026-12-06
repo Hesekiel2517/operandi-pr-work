@@ -3,7 +3,8 @@
 //! two strokes, and a whole selected item takes its selection as a uniform
 //! instead of selected geometry. Each scene is drawn both ways on a real
 //! graphics device and the pictures compared; blending one stroke at the
-//! doubled opacity rounds at most one step of 255 differently.
+//! doubled opacity rounds at most one step of 255 differently (two where
+//! a whole mesh's selected wire shows through its surface, `XRAY_STEPS`).
 use crate::*;
 
 pub(crate) fn wavy(n: u32) -> operandi_core::Mesh {
@@ -68,6 +69,16 @@ fn picture_of(
     views.into_iter().next().map(|(_, _, rgba)| rgba)
 }
 
+/// The scenes with every polygon selected in Polygon mode (their names
+/// start with it): drawn as a whole selected item (view_world.rs
+/// `picked_fill`).
+const EVERY_POLYGON: &str = "every polygon selected";
+/// The most steps of 255 those scenes' pictures may differ by (measured 2
+/// in 11 of 916,320 bytes, 2026-12-06).
+const XRAY_STEPS: u8 = 2;
+/// The polygons of `picture`'s 16 x 16 grid.
+const GRID_POLYGONS: u32 = 256;
+
 #[test]
 fn faster_drawing_makes_the_same_pictures() {
     let lock = |a: &mut Operandi| {
@@ -90,6 +101,21 @@ fn faster_drawing_makes_the_same_pictures() {
         (
             "item selected",
             Box::new(|a| a.run(Command::Mode(Mode::Item))),
+        ),
+        (
+            EVERY_POLYGON,
+            Box::new(|a| {
+                a.run(Command::Mode(Mode::Polygon));
+                a.editor.scene.selection.faces = (0..GRID_POLYGONS).collect();
+            }),
+        ),
+        (
+            "every polygon selected, some locked",
+            Box::new(move |a| {
+                lock(a);
+                a.run(Command::Mode(Mode::Polygon));
+                a.editor.scene.selection.faces = (0..GRID_POLYGONS).collect();
+            }),
         ),
         (
             "locked polygons",
@@ -125,7 +151,19 @@ fn faster_drawing_makes_the_same_pictures() {
         };
         assert_eq!(new.len(), old.len(), "{name}");
         let most = new.iter().zip(&old).map(|(p, q)| p.abs_diff(*q)).max();
-        assert!(most <= Some(1), "{name}: pictures differ by {most:?}/255");
+        // Every polygon selected: the whole wire shows through the surface
+        // (selection x-ray) as one stroke at two strokes' opacity, where
+        // the reference blends each polygon's own stroke in turn; over a
+        // whole mesh a few pixels round two steps apart.
+        let allowed = if name.starts_with(EVERY_POLYGON) {
+            XRAY_STEPS
+        } else {
+            1
+        };
+        assert!(
+            most <= Some(allowed),
+            "{name}: pictures differ by {most:?}/255"
+        );
         assert!(old.chunks(4).any(|p| p[3] > 0), "{name}: nothing drawn");
     }
 }
@@ -378,4 +416,44 @@ fn primitive_projected_preview_excludes_hidden_flat_and_smooth_faces() {
             "{style:?}: the preview differs from the visible-neighbour control"
         );
     }
+}
+
+/// Select All in Polygon mode builds nothing: the mesh keeps its unselected
+/// geometry and takes the selection on the graphics card, as a whole
+/// selected item does. Built selected, a 20-million-triangle mesh took 25
+/// to 40 seconds and sent 12 GB to the card (huge-scene baseline,
+/// 2026-12-06). One polygon fewer is an ordinary selection again.
+#[test]
+fn selecting_every_polygon_builds_nothing() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(900., 600.);
+    let mut a = Operandi::empty();
+    a.force_resident = true;
+    a.run(Command::NewMesh);
+    a.editor.scene.active_mut().unwrap().mesh = wavy(16).into();
+    a.run(Command::Mode(Mode::Polygon));
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    let id = a.editor.scene.active().unwrap().id;
+    // The geometry on the card, and whether it is still the same one.
+    let built = a.resident_cache.cached(id).expect("drawn from the card").0;
+    let (builds, patched) = (
+        a.resident_cache.builds(),
+        a.resident_cache.patched_polygons(),
+    );
+    let untouched = |a: &Operandi, what: &str| {
+        let now = a.resident_cache.cached(id).unwrap().0;
+        assert!(
+            std::sync::Arc::ptr_eq(&now, &built),
+            "{what}: geometry replaced"
+        );
+        assert_eq!(a.resident_cache.builds(), builds, "{what}");
+        assert_eq!(a.resident_cache.patched_polygons(), patched, "{what}");
+    };
+    a.editor.scene.selection.faces = (0..GRID_POLYGONS).collect();
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    untouched(&a, "select all");
+    a.editor.scene.selection.faces.clear();
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
+    untouched(&a, "deselect");
 }
