@@ -83,6 +83,12 @@ impl StampedItems {
         self.stamp
     }
 
+    /// `Vec::push`, taking an item or the data for one (`ItemData`), so
+    /// code that builds an item in place pushes it as it is.
+    pub fn push(&mut self, item: impl Into<Item>) {
+        (**self).push(item.into());
+    }
+
     /// `Vec::insert`. Its own method, not through `DerefMut`, so a call
     /// whose arguments read the list (`items.insert(items.len(), item)`)
     /// still compiles, as it did on a plain `Vec`.

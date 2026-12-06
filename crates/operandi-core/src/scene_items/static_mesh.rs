@@ -27,7 +27,7 @@ use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 pub const REFUSED: &str =
     "Static Mesh items can't be edited. Use Change Type > Mesh in the Items list first";
 
-impl Item {
+impl crate::ItemData {
     /// A Static Mesh item (HS-14).
     pub fn is_static_mesh(&self) -> bool {
         self.common.static_mesh
@@ -111,7 +111,20 @@ pub fn shed_open_copies(items: &[Item]) -> Option<Vec<Item>> {
     items
         .iter()
         .any(|item| item.mesh.has_spare_open())
-        .then(|| items.to_vec())
+        .then(|| {
+            // A copied handle shares the item, open copy and all; only a
+            // copy of the item's data leaves it behind (`Item::deep_copy`).
+            items
+                .iter()
+                .map(|item| {
+                    if item.mesh.has_spare_open() {
+                        item.deep_copy()
+                    } else {
+                        item.clone()
+                    }
+                })
+                .collect()
+        })
 }
 
 impl Scene {

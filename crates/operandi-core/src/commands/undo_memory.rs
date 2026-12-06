@@ -220,8 +220,15 @@ impl Tally {
         if !self.shared.insert(scene.items.addr()) {
             return 0;
         }
+        // The list holds a handle per item; an item's data is shared by
+        // every list that hasn't changed that item (`Item`), so it is
+        // charged once too.
         let mut bytes = scene.items.capacity() * size_of::<Item>();
         for (i, item) in scene.items.iter().enumerate() {
+            if !self.shared.insert(item.addr()) {
+                continue;
+            }
+            bytes += size_of::<crate::ItemData>();
             if previous
                 .and_then(|p| p.items.get(i))
                 .is_some_and(|p| MeshSlot::same(&p.mesh, &item.mesh))
