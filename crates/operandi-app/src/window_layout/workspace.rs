@@ -543,10 +543,10 @@ impl Operandi {
                 None => vec!["Mesh", "Surface"],
             },
         };
-        // Physics: a body's own tab, after the kind's (physics_ui.rs).
+        // Physics: a body's own tab, after the kind's (physics_ui.rs). Only
+        // on bodies: Animate > Dynamics makes an item one (Leo, 2026-12-06).
         if let Some(i) = self.editor.scene.active()
-            && i.can_be_body()
-            && (cfg!(feature = "physics") || i.physics_body().is_some())
+            && i.physics_body().is_some()
         {
             tabs.push(crate::physics_ui::PHYSICS_TAB);
         }

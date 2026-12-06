@@ -252,8 +252,8 @@ fn properties_labels_right_align_and_side_tabs_follow_the_selection() {
     a.upper_frame.show_page(0);
     draw(&mut a, &ctx, SIZE, vec![]);
     draw(&mut a, &ctx, SIZE, vec![]);
-    // A physics build adds the Physics tab after Surface (physics_ui.rs).
-    let mut expected = vec![
+    // No Physics tab: the item isn't a body (physics_ui.rs).
+    let expected = vec![
         "Mesh",
         "Surface",
         "Display",
@@ -261,9 +261,6 @@ fn properties_labels_right_align_and_side_tabs_follow_the_selection() {
         "User Channels",
         "Tags",
     ];
-    if cfg!(feature = "physics") {
-        expected.insert(2, crate::physics_ui::PHYSICS_TAB);
-    }
     assert_eq!(a.property_tabs(), expected);
     assert_eq!(a.properties_tab_rects.len(), expected.len());
     let surface = a.properties_tab_rects[1].center();

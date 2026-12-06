@@ -5,10 +5,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 (physics is off by default).
 
 1. New scene, Add a Cube, move it to Y 3 m. Add a second cube, scale it to
-   10 × 0.2 × 10 at Y 0. Properties of the first: a **Physics** tab with
-   Make Dynamic / Make Kinematic / Make Collider. Make Dynamic: the tab
-   shows its rows and a **Dynamics Solver** item appears in Items. Make the
-   floor a Collider.
+   10 × 0.2 × 10 at Y 0. Properties of the first: no **Physics** tab.
+   Animate > Dynamics > Make Dynamic: the **Physics** tab appears with its
+   rows and a **Dynamics Solver** item appears in Items. Make the floor a
+   Collider. In a build without physics, Animate has no Dynamics menu.
 2. Press play: the cube falls and lands on the floor; the cache bar under
    the ruler turns green as frames are reached. Stop, drag the time back
    and forth: the cube follows the cache, its Position fields still say

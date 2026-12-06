@@ -59,6 +59,72 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
     }
 }
 
+/// Why the physics commands are greyed in a build without physics.
+const NO_PHYSICS: &str = "This build of Operandi has no physics";
+
+/// The physics commands' answers (UIC-03): greyed, with the reason,
+/// without the `physics` feature (so Animate > Dynamics hides there, its
+/// form shows only when Add Dynamics Solver can run) or when nothing they
+/// act on is selected.
+pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
+    use operandi_core::command_runtime::CommandState;
+    fn state(why: Option<&str>) -> CommandState {
+        CommandState {
+            unavailable: why.map(str::to_owned),
+            on: false,
+            title: None,
+        }
+    }
+    fn built() -> Option<&'static str> {
+        (!cfg!(feature = "physics")).then_some(NO_PHYSICS)
+    }
+    fn picked(
+        a: &Operandi,
+        test: fn(&operandi_core::Item) -> bool,
+        none: &'static str,
+    ) -> Option<&'static str> {
+        let scene = &a.editor.scene;
+        let any = scene
+            .picked_items()
+            .iter()
+            .filter_map(|&id| scene.item(id))
+            .any(test);
+        built().or((!any).then_some(none))
+    }
+    let makes = [
+        "operandi.physics.makeDynamic",
+        "operandi.physics.makeKinematic",
+        "operandi.physics.makeCollider",
+    ];
+    for line in makes {
+        r.answer(line, |a, _| {
+            state(picked(a, |i| i.can_be_body(), "Select a mesh or locator"))
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+    r.answer("operandi.physics.remove", |a, _| {
+        state(picked(
+            a,
+            |i| i.physics_body().is_some(),
+            "Select a physics body",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.solver.add", |_, _| state(built()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for line in [
+        "operandi.physics.simulate",
+        "operandi.physics.clearCache",
+        "operandi.physics.bake",
+    ] {
+        r.answer(line, |a, _| {
+            let none = a.editor.scene.dynamics_solvers().next().is_none();
+            state(built().or(none.then_some("The scene has no Dynamics Solver")))
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
 /// A Simulate running on its worker thread, kept in egui's memory.
 #[derive(Clone)]
 struct RunningJob {
@@ -140,18 +206,9 @@ impl Operandi {
         let Some(item) = self.editor.scene.active().cloned() else {
             return;
         };
+        // The tab shows only on bodies (property_tabs); items become bodies
+        // through Animate > Dynamics or the operandi.physics.make* commands.
         let Some(body) = item.physics_body().cloned() else {
-            ui.weak("Not a physics body. Make it one:");
-            // UIC-164: each button runs its registered command.
-            for (role, line) in [
-                (BodyRole::Dynamic, "operandi.physics.makeDynamic"),
-                (BodyRole::Kinematic, "operandi.physics.makeKinematic"),
-                (BodyRole::Collider, "operandi.physics.makeCollider"),
-            ] {
-                if crate::option_row::button(ui, role.make_label()).clicked() {
-                    self.run_command_line(line);
-                }
-            }
             return;
         };
         let mut next = body.clone();

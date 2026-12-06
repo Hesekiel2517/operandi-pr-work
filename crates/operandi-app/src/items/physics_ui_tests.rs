@@ -54,6 +54,31 @@ fn bodies_and_solvers_have_their_tabs() {
     assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
 }
 
+/// Only bodies have a Physics tab; Animate > Dynamics makes an item one,
+/// and it shows only in a physics build (Leo, 2026-12-06).
+#[test]
+fn only_bodies_have_a_physics_tab() {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let make = "operandi.physics.makeDynamic";
+    assert_eq!(a.line_enabled(make), cfg!(feature = "physics"));
+    assert_eq!(
+        a.line_enabled("operandi.physics.solver.add"),
+        cfg!(feature = "physics"),
+        "the Dynamics menu shows only in a physics build"
+    );
+    a.run_command_line(make);
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    a.run(Command::Undo);
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let menus = a.menu_model(&Context::default());
+    let animate = menus.iter().find(|m| m.id == "menu.animate").unwrap();
+    assert!(animate.entries.iter().any(
+        |e| matches!(e, crate::app_menu::Entry::Submenu(s) if s.id == "menu.animate.dynamics")
+    ));
+}
+
 /// Simulate, go to a frame, undo a setup edit: the shown pose follows
 /// the cache every frame without a time change.
 #[test]

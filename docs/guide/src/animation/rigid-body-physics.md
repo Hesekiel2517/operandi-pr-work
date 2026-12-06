@@ -8,11 +8,11 @@ Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics 
 ## Make bodies
 
 1. Select the meshes or locators that should fall or be pushed.
-2. In **Properties**, open the **Physics** tab and click **Make Dynamic**.
-3. Select the floor and anything else that should stay put, and click **Make Collider**.
-4. Select anything you animate yourself that should push the others, and click **Make Kinematic**.
+2. Choose **Animate > Dynamics > Make Dynamic**.
+3. Select the floor and anything else that should stay put, and choose **Make Collider**.
+4. Select anything you animate yourself that should push the others, and choose **Make Kinematic**.
 
-The first body you make also adds a **Dynamics Solver** item to the scene.
+The first body you make also adds a **Dynamics Solver** item to the scene. A body has a **Physics** tab in **Properties** with its settings; **Remove Physics** there (or in the menu) makes it an ordinary item again, and the tab goes.
 
 | Type | What moves it |
 |---|---|

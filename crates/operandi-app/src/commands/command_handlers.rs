@@ -205,6 +205,7 @@ fn answers(r: &mut Commands) {
     deform_answers(r);
     toggle_answers(r);
     polygon_answers(r);
+    crate::physics_ui::physics_answers(r);
 }
 
 /// The selection commands' and Selection Sets rows' answers.
