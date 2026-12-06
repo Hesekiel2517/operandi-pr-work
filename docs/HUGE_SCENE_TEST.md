@@ -40,9 +40,10 @@ Each prints a `HUGE <scene> <action>` line with:
   on Windows, physical footprint on macOS, resident on Linux;
   `graphics/process_memory.rs`); for `whole_run`, the system's own peak;
 - `card_mb`: the card's memory after it, where the driver says;
-- `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk.
-
-Draw calls aren't counted yet: the renderer has no counter.
+- `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk;
+- `draws`: mesh draw calls per drawn frame (`graphics/draw_calls.rs`;
+  overlays, grid and backdrop aren't counted), where the action draws
+  frames. Limits hold it too (floor 16).
 
 After the first picture, select all and redo, a `MEMORY <scene> <after>`
 line says where the memory goes by category (G4,

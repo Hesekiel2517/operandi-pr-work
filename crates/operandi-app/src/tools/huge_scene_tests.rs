@@ -57,6 +57,9 @@ struct Measured {
     card_mb: Option<f64>,
     uploaded_mb: f64,
     written_mb: f64,
+    /// Mesh draw calls per drawn frame (graphics/draw_calls.rs), where the
+    /// action draws frames.
+    draws: Option<f64>,
 }
 
 impl Measured {
@@ -82,6 +85,9 @@ impl Measured {
         ]);
         if let Some(card) = self.card_mb {
             m.insert("card_mb", card);
+        }
+        if let Some(draws) = self.draws {
+            m.insert("draws", draws);
         }
         m
     }
@@ -120,8 +126,11 @@ impl Run {
     ) {
         self.watch.take();
         let uploaded = a.rebuild_totals().uploaded;
+        let calls = draw_calls(a);
         let t = Instant::now();
         let (frames, written) = action(self, a);
+        let draws =
+            (!frames.is_empty()).then(|| (draw_calls(a) - calls) as f64 / frames.len() as f64);
         let m = Measured {
             seconds: t.elapsed().as_secs_f64(),
             frames,
@@ -129,6 +138,7 @@ impl Run {
             card_mb: crate::gpu_memory::sample(&self.card).map(|s| s.used as f64 / MB),
             uploaded_mb: a.rebuild_totals().uploaded.saturating_sub(uploaded) as f64 / MB,
             written_mb: written as f64 / MB,
+            draws,
         };
         self.report(name, m);
     }
@@ -346,6 +356,12 @@ fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
     let _ = std::fs::remove_file(&path);
     assert!(written.is_ok(), "journal write failed: {:?}", written.err());
     bytes
+}
+
+/// Mesh draw calls so far (gpu.rs `ViewportGpu::draw_calls`, a running
+/// total): read before and after an action, the difference is its calls.
+fn draw_calls(a: &Operandi) -> u64 {
+    a.viewport_gpu.as_ref().map_or(0, |g| g.draw_calls())
 }
 
 /// Saves `scene` into a scratch folder and returns the bytes on disk.
@@ -634,7 +650,7 @@ fn the_limits_file_reads_and_names_real_actions() {
         assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
         assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
         assert!(
-            metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb",
+            metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb" || l.metric == "draws",
             "{l:?}"
         );
         assert!(l.most > 0., "{l:?}");
