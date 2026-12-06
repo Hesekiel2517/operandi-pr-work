@@ -22,6 +22,15 @@
 //! something: a loop that borrows every item mutably "just in case"
 //! copies the whole list.
 //!
+//! The list also keeps a trail (workstream D3, the per-item change
+//! record): which items were borrowed mutably since a known earlier state
+//! of the list, its base. Changing one item through `items[index]` adds
+//! that index; anything wider (`iter_mut`, `push`, a range) gives up and
+//! says "any of them". `rebase` starts a new trail from the list as it is
+//! now; the editor does that as each command starts. Comparing a list
+//! with its base then looks only at the items on the trail, and code that
+//! keeps something per item (identities) can redo just those.
+//!
 //! `Item` holds no interior mutability (no cells or locks; a mesh slot's
 //! lazily opened copy has the same contents), so nothing changes the items
 //! without going through `&mut`.
@@ -43,7 +52,19 @@ fn next_stamp() -> u64 {
 pub struct StampedItems {
     items: Arc<Vec<Item>>,
     stamp: u64,
+    /// The stamp of the state the trail starts from. That state had as
+    /// many items as this one, equal to these at every index the trail
+    /// doesn't name.
+    base: u64,
+    /// The indexes borrowed mutably since the base; `None` when any item
+    /// may have changed, or the list's length.
+    trail: Option<Vec<u32>>,
 }
+
+/// A trail longer than this stops naming items: a command that touches
+/// more than a handful is as well served by looking at every item, and
+/// the trail is copied with every copy of the scene.
+const TRAIL_MOST: usize = 64;
 
 impl Serialize for StampedItems {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -72,6 +93,61 @@ impl StampedItems {
     /// `Vec::remove`, its own method for the same reason as `insert`.
     pub fn remove(&mut self, index: usize) -> Item {
         (**self).remove(index)
+    }
+
+    /// Starts a new trail from the list as it is now (module comment).
+    /// Not a change: the stamp and the sharing stay.
+    pub fn rebase(&mut self) {
+        self.base = self.stamp;
+        self.trail = Some(Vec::new());
+    }
+
+    /// The indexes at which this list may differ from `base`, an earlier
+    /// state of it; every other item is equal and the lengths are. `None`
+    /// when the trail doesn't start at `base` or stopped naming items:
+    /// compare them all.
+    pub fn changed_since(&self, base: &Self) -> Option<&[u32]> {
+        if self.stamp == base.stamp {
+            Some(&[])
+        } else if self.base == base.stamp {
+            self.trail.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// A fresh stamp and a list of this handle's own, for a mutable
+    /// borrow of the items.
+    fn own(&mut self) -> &mut Vec<Item> {
+        self.stamp = next_stamp();
+        if Arc::get_mut(&mut self.items).is_none() {
+            // A plain copy is exactly full, so the usual next step, adding
+            // an item, would move the whole list a second time and leave
+            // it at twice the size; that slack would then sit in every
+            // undo step sharing the list.
+            let mut own = Vec::with_capacity(self.items.len() + headroom(self.items.len()));
+            own.extend(self.items.iter().cloned());
+            self.items = Arc::new(own);
+        }
+        Arc::get_mut(&mut self.items).expect("made unshared above")
+    }
+
+    /// Adds `index` to the trail.
+    fn note(&mut self, index: usize) {
+        let Some(trail) = &mut self.trail else {
+            return;
+        };
+        let Ok(index) = u32::try_from(index) else {
+            self.trail = None;
+            return;
+        };
+        if !trail.contains(&index) {
+            if trail.len() == TRAIL_MOST {
+                self.trail = None;
+            } else {
+                trail.push(index);
+            }
+        }
     }
 
     /// True when both are the same allocation: a copy neither side has
@@ -112,6 +188,8 @@ impl Clone for StampedItems {
         Self {
             items: self.items.clone(),
             stamp: self.stamp,
+            base: self.base,
+            trail: self.trail.clone(),
         }
     }
 }
@@ -122,18 +200,41 @@ impl std::fmt::Debug for StampedItems {
     }
 }
 
-/// Equal stamps answer at once; otherwise the items are compared.
+/// Equal stamps answer at once; a list and its base compare the items on
+/// the trail; otherwise all items are compared.
 impl PartialEq for StampedItems {
     fn eq(&self, other: &Self) -> bool {
-        self.stamp == other.stamp || Self::same(self, other) || self.items == other.items
+        if self.stamp == other.stamp || Self::same(self, other) {
+            return true;
+        }
+        let trail = self
+            .changed_since(other)
+            .or_else(|| other.changed_since(self));
+        let Some(trail) = trail else {
+            return self.items == other.items;
+        };
+        let equal = trail
+            .iter()
+            .all(|&k| self.items[k as usize] == other.items[k as usize]);
+        // The cross-check (workstream D4): in debug builds, which is every
+        // test run, the trail's answer is held against the full compare.
+        debug_assert_eq!(
+            equal,
+            self.items == other.items,
+            "the item trail missed a change"
+        );
+        equal
     }
 }
 
 impl From<Vec<Item>> for StampedItems {
     fn from(items: Vec<Item>) -> Self {
+        let stamp = next_stamp();
         Self {
             items: Arc::new(items),
-            stamp: next_stamp(),
+            stamp,
+            base: stamp,
+            trail: Some(Vec::new()),
         }
     }
 }
@@ -167,22 +268,53 @@ fn headroom(len: usize) -> usize {
 }
 
 /// Any mutable access may change the items: a fresh stamp, and a list
-/// of its own when a copy still shares this one.
+/// of its own when a copy still shares this one. Through the whole list
+/// any item may change, and their number, so the trail ends.
 impl std::ops::DerefMut for StampedItems {
     fn deref_mut(&mut self) -> &mut Vec<Item> {
-        self.stamp = next_stamp();
-        if Arc::get_mut(&mut self.items).is_none() {
-            // A plain copy is exactly full, so the usual next step, adding
-            // an item, would move the whole list a second time and leave
-            // it at twice the size; that slack would then sit in every
-            // undo step sharing the list.
-            let mut own = Vec::with_capacity(self.items.len() + headroom(self.items.len()));
-            own.extend(self.items.iter().cloned());
-            self.items = Arc::new(own);
-        }
-        Arc::get_mut(&mut self.items).expect("made unshared above")
+        self.trail = None;
+        self.own()
     }
 }
+
+/// `items[index]` and `items[range]` for reading, as on the `Vec`.
+impl<I: std::slice::SliceIndex<[Item]>> std::ops::Index<I> for StampedItems {
+    type Output = I::Output;
+    fn index(&self, index: I) -> &I::Output {
+        &self.items[..][index]
+    }
+}
+
+/// `items[index]` to change one item: it goes on the trail.
+impl std::ops::IndexMut<usize> for StampedItems {
+    fn index_mut(&mut self, index: usize) -> &mut Item {
+        // Out of range panics below, as on the `Vec`, before anything is
+        // noted.
+        if index < self.items.len() {
+            self.note(index);
+        }
+        &mut self.own()[index]
+    }
+}
+
+/// `items[range]` to change several items: the trail ends.
+macro_rules! index_mut_by_range {
+    ($($range:ty),*) => {$(
+        impl std::ops::IndexMut<$range> for StampedItems {
+            fn index_mut(&mut self, index: $range) -> &mut [Item] {
+                &mut (**self)[index]
+            }
+        }
+    )*};
+}
+index_mut_by_range!(
+    std::ops::Range<usize>,
+    std::ops::RangeFrom<usize>,
+    std::ops::RangeFull,
+    std::ops::RangeInclusive<usize>,
+    std::ops::RangeTo<usize>,
+    std::ops::RangeToInclusive<usize>
+);
 
 impl IntoIterator for StampedItems {
     type Item = Item;
@@ -253,6 +385,54 @@ mod tests {
         let again = copy.clone();
         assert_eq!(again.items.into_vec().len(), 1);
         assert_eq!(copy.items.len(), 1);
+    }
+
+    #[test]
+    fn the_trail_names_the_items_changed_since_its_base() {
+        let mut scene = Scene::default();
+        for _ in 0..3 {
+            scene.new_mesh().unwrap();
+        }
+        // Adding items ended the trail; a rebase starts one.
+        let before = scene.clone();
+        assert_eq!(scene.items.changed_since(&before.items), Some(&[][..]));
+        scene.items.rebase();
+        scene.items[2].name = "Two".into();
+        scene.items[0].visible = true;
+        scene.items[2].visible = true;
+        assert_eq!(scene.items.changed_since(&before.items), Some(&[2, 0][..]));
+        assert_ne!(scene.items, before.items);
+        assert_ne!(before.items, scene.items);
+        // Not from another base, and not after a wider borrow.
+        let later = scene.clone();
+        scene.items[1].name = "One".into();
+        assert_eq!(scene.items.changed_since(&later.items), None);
+        assert_ne!(scene.items, later.items);
+        for item in &mut scene.items {
+            item.visible = true;
+        }
+        assert_eq!(scene.items.changed_since(&before.items), None);
+        // A copy carries the trail; changing an item back compares equal.
+        let mut again = before.clone();
+        again.items.rebase();
+        again.items[1].name = "x".into();
+        let copy = again.clone();
+        assert_eq!(copy.items.changed_since(&before.items), Some(&[1][..]));
+        again.items[1].name = before.items[1].name.clone();
+        assert_eq!(again.items, before.items);
+        // More items than the trail holds: it stops naming them.
+        let mut many: StampedItems = (0..=TRAIL_MOST).map(|_| before.items[0].clone()).collect();
+        let base = many.clone();
+        many.rebase();
+        for k in 0..TRAIL_MOST {
+            many[k].visible = false;
+        }
+        assert_eq!(
+            many.changed_since(&base).map(<[u32]>::len),
+            Some(TRAIL_MOST)
+        );
+        many[TRAIL_MOST].visible = false;
+        assert_eq!(many.changed_since(&base), None);
     }
 
     #[test]
