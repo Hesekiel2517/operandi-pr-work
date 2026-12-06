@@ -34,8 +34,8 @@ What it does, in order:
 2. **Runs all the tests** (`scripts/test-all.sh`). Any failure stops here.
 3. **Tags** the commit (a tag is a permanent name tag on one commit, like
    "v0.1.0") and pushes the tag to GitHub.
-4. **Starts the Linux and Windows builds** on your Linux box and Windows
-   machine (the "Release builds" workflow, `.github/workflows/release-builds.yml`),
+4. **Starts the Linux and Windows builds**, Linux on GitHub's own Linux
+   machine and Windows on your Windows machine (the "Release builds" workflow, `.github/workflows/release-builds.yml`),
    then builds, signs and notarizes the Mac version here while they run.
 5. **Waits** for Linux and Windows, downloads their files, and **uploads**
    all of them, plus a checksum list, to the repo's Releases page.
@@ -82,11 +82,12 @@ the Mac version only for now (it isn't built for Windows or Linux yet).
 - **GitHub CLI** on the Mac: `brew install gh`, then `gh auth login`
   (pick GitHub.com, SSH, and log in with the browser).
 - **Mac signing**: the certificate and notary login below.
-- **Linux**: the "gaming" box already runs a GitHub runner (`docs/CI.md`).
-  It also needs the build tools from `docs/RELEASE_BUILDS.md` ("Linux VM")
-  and, for an AppImage that runs on older Linux too, podman
-  (`sudo apt install -y podman`). Without podman it still builds, with a
-  warning that the file needs a fairly new Linux.
+- **Linux**: nothing to set up. Since 2026-12-06 it builds on GitHub's own
+  Linux machine (`.github/workflows/linux-build.yml`), in the older-Linux
+  container, so the AppImage runs on most distributions. The first build
+  (and the first after Cycles or the container changes) compiles Cycles
+  with every GPU kernel and takes a few hours; GitHub keeps that work in
+  its cache, so later builds take well under an hour.
 - **Windows**: the Windows machine needs the tools from
   `docs/RELEASE_BUILDS.md` ("Windows VM") and a GitHub runner:
   1. On GitHub: the repo > Settings > Actions > Runners > New self-hosted
@@ -100,8 +101,8 @@ the Mac version only for now (it isn't built for Windows or Linux yet).
   4. Restart the service after installing new tools (Services app >
      "GitHub Actions Runner" > Restart).
 
-  The first release build on each machine takes about an hour (it builds
-  Cycles); later ones take minutes, because each machine keeps that work in
+  The first Windows release build takes about an hour (it builds
+  Cycles); later ones take minutes, because the machine keeps that work in
   `~/operandi-release-build` (deleting that folder is safe, just slow next
   time).
 - The Windows version isn't signed, so Windows shows a SmartScreen warning
@@ -118,18 +119,21 @@ changes address:
 To put a new test build there, run on the Mac:
 
 ```bash
-cd ~/Developer/Operandi && OPERANDI_WINDOWS_SSH=<user>@<windows machine> OPERANDI_LINUX_SSH=<user>@<linux machine> scripts/test-build.sh
+cd ~/Developer/Operandi && OPERANDI_WINDOWS_SSH=<user>@<windows machine> scripts/test-build.sh
 ```
 
-(`OPERANDI_WINDOWS_SSH` and `OPERANDI_LINUX_SSH` are the ssh logins of the
-Windows and Linux build machines; `docs/RELEASE_BUILDS.md` sets them up.
-Linux builds in its checkout at `~/Development/Operandi`, or
+(`OPERANDI_WINDOWS_SSH` is the ssh login of the Windows build machine;
+`docs/RELEASE_BUILDS.md` sets it up. Linux builds on GitHub's own Linux
+machine, the "Linux build" workflow, so nothing of yours has to be on for
+it; the script waits for it and fetches the AppImage. To build Linux on a
+machine of your own instead, add `OPERANDI_LINUX_SSH=<user>@<linux
+machine>`: it builds in its checkout at `~/Development/Operandi`, or
 `OPERANDI_LINUX_SSH_REPO`, inside the older-Linux container, so it needs
 podman there.)
 
 It builds GitHub's `main` (give a branch name at the end to build a pushed
-branch instead): the Mac app here, and the Windows zip and Linux AppImage
-on their machines, all at the same time. It checks none of them has files that mustn't be shared, and replaces the
+branch instead): the Mac app here, the Windows zip on its machine and the Linux
+AppImage on GitHub's, all at the same time. It checks none of them has files that mustn't be shared, and replaces the
 files on the page. The page is a GitHub
 *pre-release* called "Test build", so it never shows up as the latest
 release, and real releases like v0.1.0 are left alone.
