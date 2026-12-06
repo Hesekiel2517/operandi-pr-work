@@ -97,6 +97,23 @@ pub(crate) fn set_type(e: &Editor, id: u64, name: &str) -> Option<crate::Command
 const TYPE_WORDS: [(&str, bool); 3] =
     [("mesh", false), ("staticMesh", true), ("Static Mesh", true)];
 
+/// `items` without the open copies that packed meshes were given by
+/// being read (`MeshSlot::has_spare_open`), or `None` when no item holds
+/// one, which costs one look per item and copies nothing.
+///
+/// For holders of an item list they can only read, such as a list shared
+/// between the scene and its undo steps: an open copy can't be dropped
+/// through a shared reference (code may still be reading the mesh it
+/// handed out), so the holder swaps in this list instead and the old one,
+/// open copies and all, goes when its last holder lets go. Every other
+/// item is copied as cheaply as any scene copy (shared mesh handles).
+pub fn shed_open_copies(items: &[Item]) -> Option<Vec<Item>> {
+    items
+        .iter()
+        .any(|item| item.mesh.has_spare_open())
+        .then(|| items.to_vec())
+}
+
 impl Scene {
     /// Packs every Static Mesh that has an open copy (see the module
     /// comment); says how many it packed. Cheap when there are none: one
