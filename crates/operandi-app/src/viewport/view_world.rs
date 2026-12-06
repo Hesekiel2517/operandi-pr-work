@@ -109,6 +109,11 @@ fn selected_set(selection: &operandi_core::Selection) -> operandi_core::fxhash::
         .collect()
 }
 
+/// How long a view waits before it looks again for a mesh being built
+/// behind the frames: two frames at 60 a second, soon enough that the
+/// mesh seems to appear when it is done.
+const BEHIND_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
+
 impl WorldFrame<'_> {
     /// Builds the frame: looks and lights, then each resident item's
     /// geometry, the active meshes' point dots, Edge mode's strokes and a
@@ -302,6 +307,9 @@ impl WorldFrame<'_> {
             || self.editor.anim.playing.is_some()
             || self.anim_ui.time_moved;
         self.resident_cache.begin_frame(ctx.cumulative_pass_nr());
+        // A giant mesh is built behind the frames, unless this one must
+        // show everything (a picture capture).
+        self.resident_cache.set_behind(self.gpu_memory.fill.waits());
         // Every selected mesh draws as active (multi_active.rs).
         // A set: with thousands of items selected, a list search per
         // item made this frame cost grow with the square of the count.
@@ -547,7 +555,7 @@ impl WorldFrame<'_> {
                 self.resident_cache.forget(item.id);
             }
             let gpu = self.viewport_gpu.as_ref();
-            let (geometry, generation, patch, placement) = self.resident_cache.item_patched(
+            let drawn = self.resident_cache.item_patched(
                 item,
                 matrix,
                 picked,
@@ -557,6 +565,10 @@ impl WorldFrame<'_> {
                 live,
                 &|generation| gpu.is_some_and(|gpu| gpu.holds_shared(generation)),
             );
+            let Some((geometry, generation, patch, placement)) = drawn else {
+                self.waits_behind(draw, item, matrix);
+                continue;
+            };
             self.mark_dense_mesh(draw, group, item, matrix);
             // Kept on the card and up to date, but not drawn in a view it
             // is wholly outside of.
@@ -576,13 +588,35 @@ impl WorldFrame<'_> {
             }
             self.add_item_rollovers(draw, group, item, matrix, &smooth);
         }
-        // Items left waiting: another frame builds more.
-        if self.gpu_memory.fill.waiting > 0 {
+        // Items left waiting: another frame builds more. One being built
+        // behind the frames: a frame looks for it again shortly (frames
+        // one after another would take a core from the build).
+        if self.gpu_memory.fill.waits_its_turn() {
             ctx.request_repaint();
+        } else if self.resident_cache.building_behind() {
+            ctx.request_repaint_after(BEHIND_LOOK);
         }
         self.gpu_memory.fill.end(view_started.elapsed());
         // Image layers the items' polygons asked for, drawn per pixel.
         draw.materials = self.resident_cache.gpu_materials();
+    }
+
+    /// `item` is being built behind the frames and has nothing to show
+    /// yet (gpu_scene.rs `built_behind`): a box in the waiting colour, as
+    /// an item waiting its turn to be built.
+    fn waits_behind(
+        &mut self,
+        draw: &mut crate::gpu::WorldDraw,
+        item: &operandi_core::Item,
+        matrix: glam::DMat4,
+    ) {
+        box_strokes(
+            item.mesh.bounds(),
+            matrix,
+            box_colour(self.waiting_wire),
+            &mut draw.overlay.edges,
+        );
+        self.gpu_memory.fill.behind(item.mesh.polygon_count());
     }
 
     /// Whether `item`, a big mesh (gpu_scene.rs `OWN_SPACE_POLYGONS`: it

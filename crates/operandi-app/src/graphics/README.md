@@ -77,6 +77,15 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
   six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+- **A giant mesh is built behind the frames** (`build_behind.rs`,
+  gpu_scene.rs `Resident::built_behind`). From `BEHIND_POLYGONS` a mesh
+  that has to be built is built on a thread of its own, one at a time,
+  while the frames go on: `item_patched` gives `None` (the view draws a
+  waiting box) or the geometry the item had, and a later frame takes the
+  build. A build is kept even if the item changed meanwhile: the change
+  is patched into it when it is an edit, else it shows until the next
+  build is there. Frames that must show everything (tests, picture
+  captures: `Fill::waits` is false) still build in the frame.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)
