@@ -229,7 +229,11 @@ fn probe_command_cost_with_many_items() {
     // A command that changes no item: a click's worth of work.
     let t = std::time::Instant::now();
     for k in 0..ROUNDS {
-        let mode = if k % 2 == 0 { Mode::Vertex } else { Mode::Polygon };
+        let mode = if k % 2 == 0 {
+            Mode::Vertex
+        } else {
+            Mode::Polygon
+        };
         e.dispatch(Command::Mode(mode)).unwrap();
     }
     println!("MODE COMMAND ms {:.2}", ms(t) / ROUNDS as f64);
