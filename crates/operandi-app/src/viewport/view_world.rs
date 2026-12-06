@@ -680,7 +680,16 @@ impl WorldFrame<'_> {
                     && selection.tag.is_none()
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
-            let faces = if selection.mode == Mode::Polygon {
+            // Every polygon selected (Select All): the item draws as a
+            // whole selected one does in Item mode, its selection applied
+            // on the graphics card, so nothing is built or sent. Built
+            // selected, a 20-million-triangle mesh took 25 to 40 seconds
+            // in one frame and sent 12 GB to the card (huge-scene
+            // baseline, 2026-12-06). The list holds each polygon once, so
+            // its length says whether it holds them all.
+            let every = selection.mode == Mode::Polygon
+                && selection.faces_of(item.id).len() == item.mesh.polygon_count();
+            let faces = if selection.mode == Mode::Polygon && !every {
                 self.resident_cache
                     .picked_set(item.id, selection.faces_of(item.id))
             } else {
@@ -692,7 +701,7 @@ impl WorldFrame<'_> {
             } else {
                 Default::default()
             };
-            let picked: PickedFill = (selection.mode == Mode::Item, faces, mirror);
+            let picked: PickedFill = (selection.mode == Mode::Item || every, faces, mirror);
             picked
         })
     }
