@@ -7,7 +7,7 @@ and keeps a Bug Hunter leaderboard.
                                           the forum (reads GITHUB_EVENT_PATH)
     scripts/discord-bugs.py leaderboard   post this week's Bug Hunter board
     scripts/discord-bugs.py guide         post the pinned "How to report" note
-    scripts/discord-bugs.py --self-test   check the scoring and text helpers
+    scripts/discord-bugs.py --self-test   check scoring, text and forum tag helpers
     ... --dry-run                         print what would happen, change nothing
 
 .github/workflows/discord-bugs.yml runs it. GitHub issues stay the one place
@@ -77,8 +77,12 @@ AI_MODEL_DEFAULT = "claude-opus-5-5"
 AI_MAX_TOKENS = 16000
 HTTP_TIMEOUT = 30
 RETRIES = 3
+HTTP_ERROR_BODY_MAX = 500  # keep API error details short in the workflow log
 
+FORUM_REQUIRE_TAG = 1 << 4  # Discord's REQUIRE_TAG channel flag
 TAG_QUESTION = "question"
+TAG_GUIDE = TAG_QUESTION
+TAG_BOARD = TAG_QUESTION
 TAG_IDEA = ("idea", "feature")
 TAG_FILED = "on github"    # optional forum tag the bot adds once a post is filed
 TAG_FIXED = "fixed"        # optional forum tag the bot adds when the bug is fixed
@@ -113,6 +117,7 @@ def request(url, method="GET", body=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers={
         "Content-Type": "application/json", **(headers or {})})
+    path = urllib.parse.urlsplit(url).path
     for _ in range(RETRIES):
         try:
             with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
@@ -123,8 +128,14 @@ def request(url, method="GET", body=None, headers=None):
                 wait = json.loads(e.read() or b"{}").get("retry_after", 2)
                 time.sleep(float(wait) + 0.5)
                 continue
-            raise
-    raise RuntimeError(f"still rate-limited after {RETRIES} tries: {url}")
+            with e:
+                detail = e.read().decode("utf-8", errors="replace").strip()
+            token = req.get_header("Authorization", "").partition(" ")[2]
+            if token:
+                detail = detail.replace(token, "[redacted]")
+            message = f"{method} {path}: {detail[:HTTP_ERROR_BODY_MAX]}"
+            raise urllib.error.HTTPError(path, e.code, message, e.headers, None) from None
+    raise RuntimeError(f"still rate-limited after {RETRIES} tries: {method} {path}")
 
 
 def gh(path, method="GET", body=None):
@@ -309,8 +320,18 @@ def tidy(title, text, open_issues):
 # ---------------------------------------------------------------- intake
 
 def forum_tags():
+    """Tag IDs by normalized name, and whether new posts must have a tag."""
     forum = dc(f"/channels/{os.environ['DISCORD_BUG_FORUM_ID']}")
-    return {t["name"].strip().lower(): t["id"] for t in forum.get("available_tags", [])}
+    tags = {t["name"].strip().lower(): t["id"] for t in forum.get("available_tags", [])}
+    return tags, bool(forum.get("flags", 0) & FORUM_REQUIRE_TAG)
+
+
+def choose_post_tags(tags, require_tag, *wanted):
+    """Use the requested tags, falling back to the first forum tag if required."""
+    applied = [tags[name] for name in wanted if name in tags]
+    if not applied and require_tag and tags:
+        return [next(iter(tags.values()))]
+    return applied
 
 
 def forum_posts():
@@ -406,8 +427,8 @@ def file_post(post, theirs, tags, open_issues):
 
 def add_tag(post, wanted):
     """Best effort: add a forum tag by name, if the forum has it."""
-    tag_ids = {v: k for k, v in forum_tags().items()}
-    want = next((i for i, n in tag_ids.items() if n == wanted), None)
+    tags, _ = forum_tags()
+    want = tags.get(wanted)
     applied = post.get("applied_tags", [])
     if not want or want in applied or len(applied) >= 5 or DRY_RUN:
         return
@@ -440,7 +461,8 @@ def ensure_labels():
 
 def intake():
     me = dc("/users/@me")["id"]
-    tags = {v: k for k, v in forum_tags().items()}
+    tag_ids, _ = forum_tags()
+    tags = {v: k for k, v in tag_ids.items()}
     cutoff = datetime.now(timezone.utc) - timedelta(days=NEW_POST_DAYS)
     open_issues = None
     for post in forum_posts():
@@ -473,8 +495,7 @@ def announce_new(issue):
     labels = {lab["name"] for lab in issue.get("labels", [])}
     if "bug" not in labels or find_post(issue):
         return
-    tags = forum_tags()
-    applied = [tags[n] for n in ("bug", TAG_FILED) if n in tags]
+    applied = choose_post_tags(*forum_tags(), "bug", TAG_FILED)
     name = f"#{issue['number']} {issue['title']}"[:THREAD_NAME_MAX]
     what = section(issue.get("body"), "What happened") or (issue.get("body") or "")
     what = what if len(what) < 600 else what[:600] + "..."
@@ -540,7 +561,7 @@ def own_post(title):
     return next((p["id"] for p in forum_posts() if p["name"] == title), None)
 
 
-def pinned_post(title, text):
+def pinned_post(title, text, tag):
     """Create or update the bot's own post, and pin it (best effort)."""
     forum = os.environ["DISCORD_BUG_FORUM_ID"]
     post = own_post(title)
@@ -549,7 +570,8 @@ def pinned_post(title, text):
         dc(f"/channels/{post}/messages/{post}", "PATCH", {"content": text[:MESSAGE_MAX]})
         return post
     post = dc(f"/channels/{forum}/threads", "POST", {
-        "name": title, "message": {"content": text[:MESSAGE_MAX], "allowed_mentions": {"parse": []}}})["id"]
+        "name": title, "applied_tags": choose_post_tags(*forum_tags(), tag),
+        "message": {"content": text[:MESSAGE_MAX], "allowed_mentions": {"parse": []}}})["id"]
     try:
         dc(f"/channels/{post}", "PATCH", {"flags": 2})   # 2 = pinned in the forum
     except urllib.error.HTTPError as e:
@@ -563,7 +585,7 @@ def leaderboard():
     if DRY_RUN or os.environ.get("LEADERBOARD_POST", "").lower() != "on":
         log("Not posting (LEADERBOARD_POST isn't 'on'). The board would be:\n" + text)
         return
-    post = pinned_post(LEADERBOARD_TITLE, text)
+    post = pinned_post(LEADERBOARD_TITLE, text, TAG_BOARD)
     say(post, f"This week's board is up: {post_link(post)}")
 
 
@@ -581,7 +603,7 @@ def guide():
     if DRY_RUN:
         log(GUIDE)
         return
-    pinned_post(GUIDE_TITLE, GUIDE)
+    pinned_post(GUIDE_TITLE, GUIDE, TAG_GUIDE)
 
 
 # ---------------------------------------------------------------- self-test
@@ -609,6 +631,12 @@ def self_test():
     assert snowflake_time("175928847299117063").year == 2016
     assert "No fixed bugs" in board_text([], datetime(2026, 12, 1, tzinfo=timezone.utc))
     assert THREAD_MARK.search("<!-- discord-thread:123 -->").group(1) == "123"
+    tags = {"bug": "1", TAG_QUESTION: "2", TAG_FILED: "3"}
+    assert choose_post_tags(tags, True, TAG_GUIDE) == ["2"]
+    assert choose_post_tags(tags, True, "bug", TAG_FILED) == ["1", "3"]
+    assert choose_post_tags(tags, True, "missing") == ["1"]
+    assert choose_post_tags(tags, False, "missing") == []
+    assert choose_post_tags({}, True, TAG_BOARD) == []
     log("self-test passed")
 
 

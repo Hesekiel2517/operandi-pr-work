@@ -63,6 +63,7 @@ Optional: `BUG_AI_MODEL` picks a different Claude model for the tidy-up (default
 
 ## Good to know
 
+- Bot posts carry a tag when the forum requires one, so you can leave **Require tags** on. If a Discord request fails, the workflow log includes Discord's error details.
 - Posts older than 14 days are never copied, so switching on doesn't flood GitHub with old chatter.
 - Discord attachment links expire, so issues list the file names and link the forum post rather than embedding pictures.
 - Discord text is untrusted: it's quoted, @-mentions and `#123` links are defused, and the AI step only fills in fixed fields.
