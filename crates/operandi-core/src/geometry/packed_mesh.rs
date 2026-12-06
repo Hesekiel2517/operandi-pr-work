@@ -32,6 +32,10 @@ use std::sync::Arc;
 /// file packing uses (`mesh_pack::PACK_MIN`).
 pub const PACK_MIN_POLYGONS: usize = crate::mesh_pack::PACK_MIN;
 
+/// From this many polygons a packed mesh is opened on every core. Below
+/// it one core is as fast (the same threshold `Mesh::validate` uses).
+const PARALLEL_OPEN_POLYGONS: usize = 1 << 15;
+
 /// True when `mesh` is big enough to be stored packed.
 pub fn worth_packing(mesh: &Mesh) -> bool {
     mesh.faces.len() >= PACK_MIN_POLYGONS
@@ -299,37 +303,61 @@ impl PackedMesh {
     }
 
     /// The full, editable form. Equal to the mesh this was packed from.
+    /// A big mesh's polygon records are built on every core: each is one
+    /// to three small allocations, and that is all the time opening takes.
     pub fn to_mesh(&self) -> Mesh {
-        let faces = (0..self.polygon_count())
-            .map(|f| Face {
-                vertices: self.polygon(f).to_vec(),
-                uv: self.face_uvs.as_ref().and_then(|uvs| {
-                    uvs.faces
-                        .get(f)
-                        .then(|| uvs.values[self.corner_range(f)].to_vec())
-                }),
-                material: self.material(f).to_owned(),
-                smooth: self.smooth(f),
-                part: self.part(f).map(str::to_owned),
-                material_label: self.material_label(f).map(str::to_owned),
-            })
-            .collect();
+        use rayon::prelude::*;
+        let count = self.polygon_count();
+        let face = |f: usize| Face {
+            vertices: self.polygon(f).to_vec(),
+            uv: self.face_uvs.as_ref().and_then(|uvs| {
+                uvs.faces
+                    .get(f)
+                    .then(|| uvs.values[self.corner_range(f)].to_vec())
+            }),
+            material: self.material(f).to_owned(),
+            smooth: self.smooth(f),
+            part: self.part(f).map(str::to_owned),
+            material_label: self.material_label(f).map(str::to_owned),
+        };
+        let parallel = count >= PARALLEL_OPEN_POLYGONS;
+        let faces: Vec<Face> = if parallel {
+            (0..count).into_par_iter().map(face).collect()
+        } else {
+            (0..count).map(face).collect()
+        };
         let uv_maps = self
             .uv_maps
             .iter()
             .map(|(name, uvs)| {
-                let polygons = (0..self.polygon_count())
-                    .map(|f| self.corner_range(f).map(|c| uvs.get(c)).collect())
-                    .collect();
+                let row = |f: usize| self.corner_range(f).map(|c| uvs.get(c)).collect();
+                let polygons: Vec<Vec<Option<DVec2>>> = if parallel {
+                    (0..count).into_par_iter().map(row).collect()
+                } else {
+                    (0..count).map(row).collect()
+                };
                 (name.clone(), polygons)
             })
-            .collect();
+            .collect::<BTreeMap<_, _>>();
         Mesh {
             attributes: ((*self.attributes).clone()).into(),
             vertices: self.points.to_vec(),
-            faces,
-            uv_maps,
+            faces: faces.into(),
+            uv_maps: uv_maps.into(),
         }
+    }
+
+    /// The `polygon_count + 1` offsets into [`Self::corners`]: polygon `i`
+    /// owns `corners()[starts()[i]..starts()[i + 1]]`. For code that reads
+    /// every polygon (the scene file writer) without a call per polygon.
+    pub fn starts(&self) -> &[u32] {
+        &self.starts
+    }
+
+    /// Every polygon's point indices, one after another (see
+    /// [`Self::starts`]).
+    pub fn corners(&self) -> &[u32] {
+        &self.corners
     }
 
     /// Range of `polygon`'s corners in the corner arrays.
@@ -616,4 +644,87 @@ pub fn full_heap_bytes(mesh: &Mesh) -> usize {
         })
         .sum();
     mesh.vertices.capacity() * 24 + mesh.faces.capacity() * size_of::<Face>() + faces + uvs
+}
+
+/// True when two meshes, in whichever forms, hold the same contents:
+/// what `Mesh == Mesh` answers, without opening a packed mesh. Numbers
+/// compare as numbers (as `Mesh`'s equality does), not bit for bit.
+pub fn same_contents(a: &dyn MeshRead, b: &dyn MeshRead) -> bool {
+    let polygons = a.polygon_count();
+    if polygons != b.polygon_count() || a.points() != b.points() {
+        return false;
+    }
+    let names = a.uv_map_names();
+    if names != b.uv_map_names() {
+        return false;
+    }
+    let maps: Vec<_> = names
+        .iter()
+        .filter_map(|name| Some((a.uv_map(name)?, b.uv_map(name)?)))
+        .collect();
+    (0..polygons).all(|f| {
+        let corners = a.polygon(f);
+        corners == b.polygon(f)
+            && a.smooth(f) == b.smooth(f)
+            && a.material(f) == b.material(f)
+            && a.part(f) == b.part(f)
+            && a.material_label(f) == b.material_label(f)
+            && a.has_face_uv(f) == b.has_face_uv(f)
+            && (0..corners.len()).all(|c| {
+                a.face_uv(f, c) == b.face_uv(f, c)
+                    && maps.iter().all(|(x, y)| x.get(f, c) == y.get(f, c))
+            })
+    }) && a.attributes() == b.attributes()
+}
+
+impl PartialEq for PackedMesh {
+    /// Same contents (`same_contents`). Two packed meshes that share
+    /// their arrays, as copies of one slot do, are equal without a look
+    /// at a single polygon.
+    fn eq(&self, other: &Self) -> bool {
+        (Arc::ptr_eq(&self.points, &other.points)
+            && Self::shares_polygons(self, other)
+            && Self::shares_uvs(self, other)
+            && Arc::ptr_eq(&self.attributes, &other.attributes))
+            || same_contents(self, other)
+    }
+}
+
+/// `Mesh::face_summary` of a mesh in either form.
+pub fn face_summary(mesh: &dyn MeshRead) -> crate::FaceSummary {
+    use std::collections::BTreeSet;
+    let mut out = crate::FaceSummary::default();
+    let mut materials: BTreeSet<&str> = BTreeSet::new();
+    let mut parts: BTreeSet<&str> = BTreeSet::new();
+    for f in 0..mesh.polygon_count() {
+        let corners = mesh.polygon(f).len();
+        out.plain_triangles += corners.saturating_sub(2) as u64;
+        if mesh.smooth(f) {
+            out.smooth += 1;
+            out.smooth_corners += corners as u64;
+        }
+        materials.insert(mesh.material(f));
+        if let Some(part) = mesh.part(f) {
+            parts.insert(part);
+        }
+    }
+    out.materials = materials.into_iter().map(str::to_owned).collect();
+    out.parts = parts.into_iter().map(str::to_owned).collect();
+    out
+}
+
+/// The largest point coordinate in absolute value (0 for no points) and
+/// the points' bounds (`None` for no points): `Shared<Mesh>::reach` and
+/// `bounds`, for a mesh in either form.
+pub fn extent(mesh: &dyn MeshRead) -> (f64, Option<(DVec3, DVec3)>) {
+    let mut reach = 0.0f64;
+    let mut bounds = None;
+    for p in mesh.points() {
+        reach = reach.max(p.abs().max_element());
+        bounds = Some(match bounds {
+            Some((lo, hi)) => (p.min(lo), p.max(hi)),
+            None => (*p, *p),
+        });
+    }
+    (reach, bounds)
 }
