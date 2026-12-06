@@ -7,6 +7,7 @@ pub mod guides;
 pub mod identity;
 pub mod identity_block;
 pub(crate) mod identity_editor;
+pub mod identity_map;
 pub mod item_common;
 pub mod item_common_channels;
 pub mod item_delete;
