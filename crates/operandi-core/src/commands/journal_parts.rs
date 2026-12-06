@@ -382,4 +382,25 @@ mod tests {
         remove(&b);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
+
+    /// Many mesh files written at once, over and over: every save leaves
+    /// every file it names, and reads back as the scene.
+    #[test]
+    fn many_parts_written_at_once_all_read_back() {
+        const MESHES: usize = 48;
+        const ROUNDS: usize = 12;
+        let dir = folder("many");
+        for round in 0..ROUNDS {
+            let mut scene = Scene::default();
+            for _ in 0..MESHES {
+                scene.new_mesh().unwrap();
+                scene.items.last_mut().unwrap().mesh = grid(33).into();
+            }
+            let path = dir.join(format!("recovery-{round}.opscene"));
+            let done = save(&path, &scene, || true).unwrap().unwrap();
+            assert_eq!(done.written, MESHES);
+            assert_eq!(part_files(&path).len(), MESHES);
+            assert_eq!(load(&path).unwrap(), scene);
+        }
+    }
 }
