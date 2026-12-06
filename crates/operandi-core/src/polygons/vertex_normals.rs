@@ -924,6 +924,83 @@ fn placed_source(source: &Mesh, to_local: glam::DMat4) -> Mesh {
     placed
 }
 
+/// Select Hard / Soft Edges: the active mesh's edges of `kind` become
+/// the edge selection, in Edge mode.
+fn select_hard_or_soft(
+    scene: &mut crate::Scene,
+    active: u64,
+    kind: EdgeKind,
+    mode: SelectMode,
+) -> Result<()> {
+    let mesh = scene.item(active).ok_or("Missing mesh")?.mesh.clone();
+    let edges = select_edges(&mesh, &scene.selection.edges, kind, mode);
+    let s = &mut scene.selection;
+    s.mode = crate::Mode::Edge;
+    s.tag = None;
+    s.edges = edges.into();
+    Ok(())
+}
+
+/// Spin Polygon Vertex Indices on the selected polygons of the active
+/// mesh (every polygon outside Polygon mode or with none selected).
+fn spin_selected(scene: &mut crate::Scene, active: u64, offset: i32) -> Result<()> {
+    let faces = if scene.selection.mode == crate::Mode::Polygon {
+        scene.selection.faces.clone()
+    } else {
+        Default::default()
+    };
+    let item = scene.item_mut(active).ok_or("Missing mesh")?;
+    let mesh = spin_polygon_indices(&item.mesh, &faces, offset)?;
+    item.mesh = mesh.into();
+    Ok(())
+}
+
+/// Transfer Normals: copies the first other background mesh's normals to
+/// the active mesh's selected points (every point with none selected),
+/// matched by distance; `world` places the source by both items'
+/// transforms.
+fn transfer_normals(
+    scene: &mut crate::Scene,
+    active: u64,
+    world: bool,
+    options: &NormalOptions,
+) -> Result<()> {
+    let source_id = crate::background_constraint::background_ids(scene)
+        .into_iter()
+        .find(|&id| id != active)
+        .ok_or("Transfer Normals: show a background mesh to copy from")?;
+    let to_local = if world {
+        scene.world_matrix(active)?.inverse() * scene.world_matrix(source_id)?
+    } else {
+        glam::DMat4::IDENTITY
+    };
+    let source = scene.item(source_id).ok_or("Missing item")?;
+    let placed = placed_source(&source.mesh, to_local);
+    let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, options);
+    let points: Vec<u32> = {
+        let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
+        match scene.selection.mode {
+            crate::Mode::Vertex if !scene.selection.vertices.is_empty() => {
+                scene.selection.vertices.to_vec()
+            }
+            _ => (0..m.vertices.len() as u32).collect(),
+        }
+    };
+    let item = scene.item_mut(active).ok_or("Missing mesh")?;
+    let mut out = Mesh::clone(&item.mesh);
+    crate::generator_ops::transfer_vertex_map(
+        &mut out,
+        &points,
+        &placed,
+        crate::generator_ops::TransferType::VertexNormal,
+        &name,
+        crate::generator_ops::TransferSampling::Distance,
+    )?;
+    out.validate()?;
+    item.mesh = out.into();
+    Ok(())
+}
+
 impl crate::Editor {
     /// Runs a Vertex Normal Tools request as one undo step.
     pub(crate) fn vertex_normals(&mut self, cmd: NormalCommand) -> Result<()> {
@@ -1017,22 +1094,10 @@ impl crate::Editor {
                 })?;
             }
             NormalRequest::Select { kind, mode } => {
-                let mesh = scene.item(active).ok_or("Missing mesh")?.mesh.clone();
-                let edges = select_edges(&mesh, &scene.selection.edges, *kind, *mode);
-                let s = &mut scene.selection;
-                s.mode = crate::Mode::Edge;
-                s.tag = None;
-                s.edges = edges.into();
+                select_hard_or_soft(&mut scene, active, *kind, *mode)?;
             }
             NormalRequest::Spin { offset } => {
-                let faces = if scene.selection.mode == crate::Mode::Polygon {
-                    scene.selection.faces.clone()
-                } else {
-                    Default::default()
-                };
-                edit(&mut scene, active, &|m| {
-                    spin_polygon_indices(m, &faces, *offset)
-                })?;
+                spin_selected(&mut scene, active, *offset)?;
             }
             NormalRequest::MorphToNormals { morph } => {
                 edit(&mut scene, active, &|m| {
@@ -1040,40 +1105,7 @@ impl crate::Editor {
                 })?;
             }
             NormalRequest::Transfer { world } => {
-                let source_id = crate::background_constraint::background_ids(&scene)
-                    .into_iter()
-                    .find(|&id| id != active)
-                    .ok_or("Transfer Normals: show a background mesh to copy from")?;
-                let to_local = if *world {
-                    scene.world_matrix(active)?.inverse() * scene.world_matrix(source_id)?
-                } else {
-                    glam::DMat4::IDENTITY
-                };
-                let source = scene.item(source_id).ok_or("Missing item")?;
-                let placed = placed_source(&source.mesh, to_local);
-                let name = map_name(&scene.item(active).ok_or("Missing mesh")?.mesh, &options);
-                let points: Vec<u32> = {
-                    let m = &scene.item(active).ok_or("Missing mesh")?.mesh;
-                    match scene.selection.mode {
-                        crate::Mode::Vertex if !scene.selection.vertices.is_empty() => {
-                            scene.selection.vertices.to_vec()
-                        }
-                        _ => (0..m.vertices.len() as u32).collect(),
-                    }
-                };
-                edit(&mut scene, active, &|m| {
-                    let mut out = m.clone();
-                    crate::generator_ops::transfer_vertex_map(
-                        &mut out,
-                        &points,
-                        &placed,
-                        crate::generator_ops::TransferType::VertexNormal,
-                        &name,
-                        crate::generator_ops::TransferSampling::Distance,
-                    )?;
-                    out.validate()?;
-                    Ok(out)
-                })?;
+                transfer_normals(&mut scene, active, *world, &options)?;
             }
         }
         if scene == before {
