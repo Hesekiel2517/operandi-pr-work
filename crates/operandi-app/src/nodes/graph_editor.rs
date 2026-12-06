@@ -907,8 +907,12 @@ impl Operandi {
         if self.graph_clicks(&response, pointer, mods, mode, &hits) {
             return;
         }
+        // A drag starts where the button went down, not where the pointer
+        // is once it has moved far enough to count as a drag (egui's
+        // threshold, several pixels): from there a key or handle grabbed
+        // at its edge was already missed and the drag became a box select.
         if response.drag_started()
-            && let Some(p) = pointer
+            && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(pointer)
         {
             self.graph.drag = Some(self.graph_drag_start(&response, p, map, mods, mode, &hits));
         }
@@ -1469,8 +1473,14 @@ impl Operandi {
         };
         let under = marks.iter().position(|f| (map.x(*f) - p.x).abs() <= 6.);
         let f = map.f(p.x).round();
+        // A drag grabs the marker where the button went down (see
+        // graph_input): by the time it counts as a drag the pointer has
+        // moved off it.
+        let grabbed = ui
+            .input(|i| i.pointer.press_origin())
+            .and_then(|o| marks.iter().position(|m| (map.x(*m) - o.x).abs() <= 6.));
         if r.drag_started()
-            && let Some(i) = under
+            && let Some(i) = grabbed
         {
             self.graph.drag = Some(Drag::Retime { index: i, to: f });
         }
@@ -2347,5 +2357,33 @@ impl Operandi {
                 .collect();
             painter.add(egui::Shape::line(pts, Stroke::new(1.2f32, theme::cyan())));
         }
+    }
+}
+
+#[cfg(test)]
+impl Operandi {
+    /// Tests: where `channel`'s key at `frame` drew on the graph (plain
+    /// view, not Normalised or Stacked).
+    pub(crate) fn graph_key_screen_pos(&self, channel: &ChannelKey, frame: f64) -> Option<Pos2> {
+        let rect = self.graph.graph_rect?;
+        let shown = self.graph_shown();
+        let [f0, f1, v0, v1] = self
+            .graph
+            .view
+            .unwrap_or_else(|| self.graph_fit(&shown, false));
+        let m = Map {
+            rect,
+            f0,
+            f1: f1.max(f0 + 1e-3),
+            v0,
+            v1: v1.max(v0 + 1e-6),
+        };
+        let rate = self.editor.scene.time.rate;
+        let c = &self.editor.scene.animation.channels.get(channel)?.curve;
+        let k = c
+            .keys
+            .iter()
+            .find(|k| (animation::frames(rate, k.time) - frame).abs() < 1e-6)?;
+        Some(pos2(m.x(frame), m.y(k.value)))
     }
 }
