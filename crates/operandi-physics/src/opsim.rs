@@ -14,7 +14,7 @@ use crate::error::{PhysicsError, Result};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
 use crate::simulation::Simulation;
-use crate::solver::SolvedFrame;
+use crate::solver::{ComputePath, SolvedFrame};
 
 /// Catches text-mode mangling (the CR LF) and `type`-ing the file (the ^Z).
 pub const MAGIC: [u8; 8] = *b"OPSIM\r\n\x1a";
@@ -27,6 +27,11 @@ const ZSTD_LEVEL: i32 = 3;
 
 const TAG_FRAMES: [u8; 4] = *b"FRMS";
 const TAG_CHECKPOINT: [u8; 4] = *b"CHKP";
+/// Which path made the frames: a byte (0 CPU, 1 GPU), then for a GPU the
+/// device and driver names. A file without it was made on the CPU.
+const TAG_MADE_BY: [u8; 4] = *b"MADE";
+const PATH_CPU: u8 = 0;
+const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
 const CODEC_ZSTD: u8 = 1;
 const FLAG_STALE: u8 = 1;
@@ -49,6 +54,8 @@ pub struct SolverBlock {
     pub frame_start: i32,
     pub frame_end: i32,
     pub frame_rate: FrameRate,
+    /// Which path made the frames.
+    pub made_by: ComputePath,
     pub(crate) cache: SimCache,
 }
 
@@ -141,7 +148,8 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     put_i32(out, s.frame_end);
     put_u32(out, s.frame_rate.num);
     put_u32(out, s.frame_rate.den);
-    put_u32(out, 1 + sim.cache.checkpoints.len() as u32);
+    put_u32(out, 2 + sim.cache.checkpoints.len() as u32);
+    put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
     put_chunk(out, TAG_FRAMES, &encode_frames(&sim.cache))?;
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
@@ -165,9 +173,11 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
         den: r.u32()?,
     };
     let mut cache = SimCache::default();
+    let mut made_by = ComputePath::Cpu;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
+            TAG_MADE_BY => made_by = decode_made_by(&raw)?,
             TAG_FRAMES => decode_frames(&raw, &mut cache)?,
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
@@ -184,8 +194,42 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
         frame_start,
         frame_end,
         frame_rate,
+        made_by,
         cache,
     })
+}
+
+pub(crate) fn encode_made_by(path: &ComputePath) -> Vec<u8> {
+    let mut raw = Vec::new();
+    match path {
+        ComputePath::Cpu => raw.push(PATH_CPU),
+        ComputePath::Gpu { device, driver } => {
+            raw.push(PATH_GPU);
+            for text in [device, driver] {
+                put_u16(&mut raw, text.len() as u16);
+                raw.extend_from_slice(text.as_bytes());
+            }
+        }
+    }
+    raw
+}
+
+pub(crate) fn decode_made_by(raw: &[u8]) -> Result<ComputePath> {
+    let mut r = Reader::new(raw);
+    match r.take(1)?[0] {
+        PATH_CPU => Ok(ComputePath::Cpu),
+        PATH_GPU => {
+            let mut text = || -> Result<String> {
+                let len = r.u16()? as usize;
+                String::from_utf8(r.take(len)?.to_vec())
+                    .map_err(|_| PhysicsError::Format("device name is not UTF-8".into()))
+            };
+            let device = text()?;
+            let driver = text()?;
+            Ok(ComputePath::Gpu { device, driver })
+        }
+        other => format_error(&format!("unknown compute path {other}")),
+    }
 }
 
 fn put_chunk(out: &mut Vec<u8>, tag: [u8; 4], raw: &[u8]) -> Result<()> {

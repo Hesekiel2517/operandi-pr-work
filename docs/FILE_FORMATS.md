@@ -264,8 +264,8 @@ release builds (stage 7). Subdivision levels aren't written (USD has none).
 
 Written by `crates/operandi-physics/src/opsim.rs` beside the scene: every
 simulated frame and the solver checkpoints of every solver of the scene,
-no undo. Provisional: nothing in the app writes it yet (core's file handling
-comes after the feature freeze). Little-endian throughout.
+no undo. Core writes it as `<scene>.opsim` when the scene is saved (branch
+physics-core, behind the `physics` feature). Little-endian throughout.
 
 - **Header**: magic `OPSIM\r\n\x1a` (8 bytes), version `u32` (1), number
   of solver blocks `u32`.
@@ -282,6 +282,12 @@ comes after the feature freeze). Little-endian throughout.
   3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
   3×`f32` each, flags `u8` (1 = asleep); contact count `u32`, per contact
   two body ids `u64`, point 3×`f32`, normal 3×`f32`, impulse `f32`.
+- `MADE` (one per block, first): which path made the frames, `u8` (0 CPU,
+  1 GPU); a GPU adds its device and driver names (`u16` length + UTF-8
+  each). A block without it was made on the CPU. Determinism: same scene,
+  same result on every machine on the CPU path. GPU paths give the same
+  result on the same machine and driver, and stay within a stated tolerance
+  across machines. To share a result, share the cache (Jason, 2026-12-05).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).
