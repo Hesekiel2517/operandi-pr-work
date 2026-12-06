@@ -22,7 +22,7 @@
 //! them, so they stay packed, and a copy of a slot that holds a packed
 //! form is packed too (`Clone`), so an undo checkpoint never keeps an open
 //! copy of one alive. The idle packer for editable meshes is stage 3.
-use crate::packed_mesh::{MeshRead, PackedMesh, worth_packing};
+use crate::packed_mesh::{self, MeshRead, PackedMesh, worth_packing};
 use crate::{FaceSummary, Mesh, Result, Shared};
 use glam::DVec3;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -67,30 +67,21 @@ pub struct MeshSlot {
     /// The packed form. When both are set they hold the same contents.
     packed: Option<PackedMesh>,
     /// What every command asks of every mesh (`Facts`), for a slot with
-    /// a packed form: answered here, so asking doesn't open it.
-    facts: OnceLock<Arc<Facts>>,
+    /// a packed form: answered here, so asking doesn't open it. Copies
+    /// of a slot share it, so each fact is worked out once for them all.
+    facts: Arc<Facts>,
     stamp: u64,
 }
 
 /// What `Scene::validate` and the views ask of a mesh that nobody is
-/// editing, worked out once from its open form (as `Shared<Mesh>`
-/// remembers them per allocation).
+/// editing, each worked out the first time it is asked for. The extent
+/// and the summary are read from the packed lists; only `valid` still
+/// needs an open copy (a passing one, dropped at once).
+#[derive(Default)]
 struct Facts {
-    valid: Result<()>,
-    reach: f64,
-    bounds: Option<(DVec3, DVec3)>,
-    summary: Arc<FaceSummary>,
-}
-
-impl Facts {
-    fn of(mesh: &Shared<Mesh>) -> Arc<Self> {
-        Arc::new(Self {
-            valid: mesh.validate(),
-            reach: mesh.reach(),
-            bounds: mesh.bounds(),
-            summary: mesh.face_summary(),
-        })
-    }
+    valid: OnceLock<Result<()>>,
+    extent: OnceLock<(f64, Option<(DVec3, DVec3)>)>,
+    summary: OnceLock<Arc<FaceSummary>>,
 }
 
 /// A read-only view of a slot's mesh in whichever form it has, without
@@ -115,7 +106,7 @@ impl MeshSlot {
         Self {
             open: OnceLock::from(mesh.into()),
             packed: None,
-            facts: OnceLock::new(),
+            facts: Arc::default(),
             stamp: next_stamp(),
         }
     }
@@ -125,7 +116,7 @@ impl MeshSlot {
         Self {
             open: OnceLock::new(),
             packed: Some(packed),
-            facts: OnceLock::new(),
+            facts: Arc::default(),
             stamp: next_stamp(),
         }
     }
@@ -182,7 +173,7 @@ impl MeshSlot {
             let _ = self.open.set(Shared::new(packed.to_mesh()));
         }
         self.packed = None;
-        self.facts = OnceLock::new();
+        self.facts = Arc::default();
         self.stamp = next_stamp();
         self.open.get_mut().expect("opened above")
     }
@@ -203,34 +194,20 @@ impl MeshSlot {
                 Err(_) => return false,
             }
         }
-        // Asked while the open form is still here to answer.
+        // Asked while the open form is still here to answer (and may
+        // already hold the answer: `Shared` remembers a passed check).
         if let Some(open) = self.open.get() {
-            self.facts.get_or_init(|| Facts::of(open));
+            self.facts.valid.get_or_init(|| open.validate());
         }
         self.open = OnceLock::new();
         true
     }
 
-    /// The facts of a slot's contents: remembered for a slot with a
-    /// packed form (worked out through a passing open copy the first
-    /// time), asked of the open mesh otherwise.
-    fn facts(&self) -> Option<&Facts> {
-        let packed = self.packed.as_ref()?;
-        Some(
-            self.facts
-                .get_or_init(|| match self.open.get() {
-                    Some(open) => Facts::of(open),
-                    None => Facts::of(&Shared::new(packed.to_mesh())),
-                })
-                .as_ref(),
-        )
-    }
-
     /// The largest point coordinate, in absolute value (`Shared<Mesh>::reach`),
     /// without opening a packed slot.
     pub fn reach(&self) -> f64 {
-        match self.facts() {
-            Some(facts) => facts.reach,
+        match &self.packed {
+            Some(packed) => self.extent(packed).0,
             None => self.shared().reach(),
         }
     }
@@ -238,16 +215,29 @@ impl MeshSlot {
     /// The points' bounds (`Shared<Mesh>::bounds`), without opening a
     /// packed slot.
     pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
-        match self.facts() {
-            Some(facts) => facts.bounds,
+        match &self.packed {
+            Some(packed) => self.extent(packed).1,
             None => self.shared().bounds(),
         }
     }
 
+    /// Reach and bounds of a slot with a packed form, read from its
+    /// packed points once for every copy of the slot.
+    fn extent(&self, packed: &PackedMesh) -> (f64, Option<(DVec3, DVec3)>) {
+        *self
+            .facts
+            .extent
+            .get_or_init(|| packed_mesh::extent(packed))
+    }
+
     /// `Mesh::face_summary`, without opening a packed slot.
     pub fn face_summary(&self) -> Arc<FaceSummary> {
-        match self.facts() {
-            Some(facts) => facts.summary.clone(),
+        match &self.packed {
+            Some(packed) => self
+                .facts
+                .summary
+                .get_or_init(|| Arc::new(packed_mesh::face_summary(packed)))
+                .clone(),
             None => self.shared().face_summary(),
         }
     }
@@ -305,11 +295,30 @@ impl MeshSlot {
     }
 
     /// `Mesh::validate`, memoised on the open allocation (see `shared.rs`),
-    /// or for a slot with a packed form on the slot, so it isn't opened.
+    /// or for a slot with a packed form on the slot (and its copies), so
+    /// asking again doesn't open it. The first answer for a slot that was
+    /// never open is still worked out through a passing open copy.
     pub fn validate(&self) -> Result<()> {
-        match self.facts() {
-            Some(facts) => facts.valid.clone(),
+        match &self.packed {
+            Some(packed) => self
+                .facts
+                .valid
+                .get_or_init(|| match self.open.get() {
+                    Some(open) => open.validate(),
+                    None => packed.to_mesh().validate(),
+                })
+                .clone(),
             None => self.shared().validate(),
+        }
+    }
+
+    /// The two slots' contents compared in whichever forms they hold,
+    /// opening neither.
+    fn same_contents(a: &Self, b: &Self) -> bool {
+        match (a.read(), b.read()) {
+            (MeshView::Open(x), MeshView::Open(y)) => x == y,
+            (MeshView::Packed(x), MeshView::Packed(y)) => x == y,
+            (x, y) => packed_mesh::same_contents(x.as_read(), y.as_read()),
         }
     }
 }
@@ -370,20 +379,27 @@ impl From<MeshSlot> for Shared<Mesh> {
 }
 impl PartialEq for MeshSlot {
     fn eq(&self, other: &Self) -> bool {
-        Self::same(self, other) || **self == **other
+        Self::same(self, other) || Self::same_contents(self, other)
     }
 }
 /// For caches that still hold a `Shared<Mesh>` key: equal when the slot's
 /// open copy is that allocation, or the contents match.
 impl PartialEq<MeshSlot> for Shared<Mesh> {
     fn eq(&self, slot: &MeshSlot) -> bool {
-        let open = slot.shared();
-        Shared::same(self, open) || **self == **open
+        match slot.read() {
+            MeshView::Open(open) => {
+                slot.open.get().is_some_and(|o| Shared::same(self, o)) || **self == *open
+            }
+            MeshView::Packed(packed) => packed_mesh::same_contents(&**self, packed),
+        }
     }
 }
 impl PartialEq<Mesh> for MeshSlot {
     fn eq(&self, other: &Mesh) -> bool {
-        **self == *other
+        match self.read() {
+            MeshView::Open(open) => open == other,
+            MeshView::Packed(packed) => packed_mesh::same_contents(packed, other),
+        }
     }
 }
 impl std::fmt::Debug for MeshSlot {

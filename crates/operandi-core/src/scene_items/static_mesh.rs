@@ -155,12 +155,9 @@ impl Editor {
             let Some(old) = initial.item(item.id) else {
                 continue;
             };
-            // (The stamps say so without opening either: a packed mesh
-            // nobody wrote to keeps its stamp.)
-            if old.is_static_mesh()
-                && !crate::MeshSlot::same(&old.mesh, &item.mesh)
-                && *old.mesh != *item.mesh
-            {
+            // (The stamps say so at once: a packed mesh nobody wrote to
+            // keeps its stamp. Slots compare without opening either.)
+            if old.is_static_mesh() && old.mesh != item.mesh {
                 return Err(REFUSED.into());
             }
         }

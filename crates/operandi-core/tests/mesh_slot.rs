@@ -158,3 +158,107 @@ fn packed_slots_save_exactly_like_open_ones() {
     assert_eq!(reopened.items[1].mesh, scene.items[1].mesh);
     assert!(reopened.items[1].mesh.validate().is_ok());
 }
+
+/// A grid with two materials, parts on some polygons, a UV map and a
+/// legacy per-polygon UV list on every third polygon.
+fn dressed(n: u32) -> Mesh {
+    let mut mesh = grid(n);
+    let mut uvs = Vec::new();
+    for (i, face) in mesh.faces.iter_mut().enumerate() {
+        if i % 2 == 1 {
+            face.material = "Steel".into();
+            face.smooth = false;
+        }
+        if i % 5 == 0 {
+            face.part = Some(format!("part{}", i % 3));
+        }
+        if i % 3 == 0 {
+            face.uv = Some(vec![glam::DVec2::new(i as f64, 0.5); 4]);
+        }
+        uvs.push(
+            (0..4)
+                .map(|c| (c != 2).then(|| glam::DVec2::new(i as f64, c as f64)))
+                .collect(),
+        );
+    }
+    mesh.uv_maps.insert("Texture".into(), uvs);
+    mesh
+}
+
+/// E0 (mesh storage): a slot with a packed form answers its extent, its
+/// summary and comparisons from the packed lists, opening nothing, and
+/// the answers are the open mesh's.
+#[test]
+fn a_packed_slot_answers_and_compares_without_opening() {
+    let mesh = dressed(40);
+    let open = MeshSlot::new(mesh.clone());
+    let mut slot = MeshSlot::new(mesh.clone());
+    assert!(slot.pack());
+    // A slot born packed has no open form to have asked beforehand.
+    let born = match slot.read() {
+        MeshView::Packed(p) => MeshSlot::from_packed(p.clone()),
+        MeshView::Open(_) => panic!("slot should be packed"),
+    };
+
+    let opens = read_opens();
+    for packed in [&slot, &born] {
+        assert_eq!(packed.reach(), open.reach());
+        assert_eq!(packed.bounds(), open.bounds());
+        assert_eq!(*packed.face_summary(), *open.face_summary());
+        assert!(packed.is_packed(), "asking opened nothing");
+    }
+    // Packed with packed, packed with open (both ways), packed with a mesh.
+    assert!(slot == born && born == slot);
+    assert!(born == open && open == born);
+    assert!(born == mesh);
+    assert!(Shared::new(mesh.clone()) == born);
+    assert_eq!(read_opens(), opens, "nothing was opened to be read");
+    assert!(slot.is_packed() && born.is_packed());
+
+    // Every kind of difference is seen, still without opening.
+    let differ = |change: fn(&mut Mesh)| {
+        let mut other = mesh.clone();
+        change(&mut other);
+        let mut packed = MeshSlot::new(other.clone());
+        assert!(packed.pack());
+        assert!(born != packed, "packed with packed");
+        assert!(born != MeshSlot::new(other.clone()), "packed with open");
+        assert!(born != other, "packed with a mesh");
+    };
+    differ(|m| m.vertices[7].y += 1.0);
+    differ(|m| m.faces[3].vertices.swap(0, 1));
+    differ(|m| m.faces[3].material = "Glass".into());
+    differ(|m| m.faces[3].smooth = !m.faces[3].smooth);
+    differ(|m| m.faces[5].part = None);
+    differ(|m| m.faces[4].material_label = Some("Label".into()));
+    differ(|m| m.faces[3].uv = None);
+    differ(|m| m.faces[3].uv.as_mut().unwrap()[1].x += 1.0);
+    differ(|m| m.uv_maps.get_mut("Texture").unwrap()[9][0] = None);
+    differ(|m| {
+        let map = m.uv_maps.remove("Texture").unwrap();
+        m.uv_maps.insert("Other".into(), map);
+    });
+    differ(|m| {
+        m.attributes
+            .polygon_sets
+            .insert("Set".into(), [1].into_iter().collect());
+    });
+    differ(|m| {
+        m.faces.pop();
+        m.uv_maps.get_mut("Texture").unwrap().pop();
+    });
+    assert_eq!(read_opens(), opens);
+}
+
+/// Opening a big packed mesh builds its polygons on every core; the
+/// result is the mesh that was packed, polygon for polygon.
+#[test]
+fn a_big_packed_mesh_opens_to_the_same_mesh() {
+    // 200 x 200 = 40,000 polygons: over the every-core threshold.
+    let mesh = dressed(200);
+    let packed = PackedMesh::from_mesh(&mesh).unwrap();
+    assert_eq!(packed.to_mesh(), mesh);
+    assert_eq!(packed.starts().len(), mesh.faces.len() + 1);
+    assert_eq!(packed.corners().len(), mesh.faces.len() * 4);
+    assert_eq!(&packed.corners()[4..8], mesh.faces[1].vertices.as_slice());
+}
