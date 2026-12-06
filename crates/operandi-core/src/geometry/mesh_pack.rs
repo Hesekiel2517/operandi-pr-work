@@ -112,15 +112,6 @@ impl<'a> Packed<'a> {
             .map(|&c| u32::from_le_bytes(c))
             .collect())
     }
-    fn f32s(&self, name: &str, len: usize) -> Result<Vec<f32>, String> {
-        Ok(self
-            .bytes(name, len, 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&c| f32::from_le_bytes(c))
-            .collect())
-    }
     fn f64s(&self, name: &str, len: usize) -> Result<Vec<f64>, String> {
         Ok(self
             .bytes(name, len, 8)?
@@ -546,8 +537,14 @@ impl Packable for Vec<NormalRow> {
         let set = present
             .as_ref()
             .map_or(all, |p| p.iter().filter(|&&b| b == 1).count());
-        let xyz = p.f32s("xyz", set.checked_mul(3).ok_or("too many normals")?)?;
-        let mut xyz = xyz.as_chunks::<3>().0.iter();
+        // Read straight from the blob's bytes: a list of the numbers
+        // first would be one more copy of the biggest map in memory.
+        let xyz = p.bytes("xyz", set.checked_mul(3).ok_or("too many normals")?, 4)?;
+        let number = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let mut xyz = xyz.as_chunks::<12>().0.iter().map(|c| {
+            let (x, y, z) = (number(&c[..4]), number(&c[4..8]), number(&c[8..]));
+            CornerNormal::new(DVec3::new(x.into(), y.into(), z.into()))
+        });
         let mut at = 0;
         let mut map = Vec::with_capacity(p.count);
         let mut counts = corners.iter().copied();
@@ -556,12 +553,7 @@ impl Packable for Vec<NormalRow> {
             let row = (at..at + c)
                 .map(
                     |corner| match present.as_ref().is_none_or(|p| p[corner] == 1) {
-                        true => match xyz.next() {
-                            Some(&[x, y, z]) => {
-                                CornerNormal::new(DVec3::new(x.into(), y.into(), z.into()))
-                            }
-                            None => CornerNormal::NONE,
-                        },
+                        true => xyz.next().unwrap_or(CornerNormal::NONE),
                         false => CornerNormal::NONE,
                     },
                 )
