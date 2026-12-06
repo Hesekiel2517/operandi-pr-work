@@ -99,6 +99,16 @@ struct ItemPass {
 
 use gpu_scene::Picked as PickedFill;
 
+/// Every item `selection` holds, as a set: `Selection::has_item` for each
+/// of them at once.
+fn selected_set(selection: &operandi_core::Selection) -> operandi_core::fxhash::FxHashSet<u64> {
+    selection
+        .item
+        .into_iter()
+        .chain(selection.also.iter().copied())
+        .collect()
+}
+
 impl WorldFrame<'_> {
     /// Builds the frame: looks and lights, then each resident item's
     /// geometry, the active meshes' point dots, Edge mode's strokes and a
@@ -437,6 +447,11 @@ impl WorldFrame<'_> {
         // How many of `draw.items` the graphics card already has
         // (a big scene uploads as it builds, below).
         let mut sent = 0;
+        // The selected items, gathered once per frame: asking the
+        // selection about each item searched its whole list every time,
+        // so with everything selected a frame cost the square of the item
+        // count (huge-scene B2).
+        let selected = selected_set(selection);
         for item in display_scene
             .items
             .iter()
@@ -452,7 +467,7 @@ impl WorldFrame<'_> {
             let item = &item;
             // VP-04/05: every selected mesh item is active, and
             // the last selected one while nothing is.
-            let group = if selection.has_item(item.id) || remembered == Some(item.id) {
+            let group = if selected.contains(&item.id) || remembered == Some(item.id) {
                 crate::gpu::LookGroup::Active
             } else if self.display.group(false).is_none() {
                 crate::gpu::LookGroup::Hidden
@@ -1130,6 +1145,49 @@ impl WorldFrame<'_> {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod selected_set_tests {
+    use super::selected_set;
+
+    /// A selection of `count` items, ids 1..=count, the last the primary.
+    fn selection(count: u64) -> operandi_core::Selection {
+        let mut selection = operandi_core::Scene::default().selection;
+        selection.also = (1..count).collect();
+        selection.item = Some(count);
+        selection
+    }
+
+    #[test]
+    fn the_set_answers_as_has_item_does() {
+        let selection = selection(50);
+        let set = selected_set(&selection);
+        for id in 0..60 {
+            assert_eq!(set.contains(&id), selection.has_item(id), "item {id}");
+        }
+    }
+
+    /// Timing probe for huge-scene B2: the per-frame "is it selected?"
+    /// decision for 100,000 items, none and all selected. Run with
+    /// `cargo test --release -p operandi-app -- selected_set_time --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing probe"]
+    fn selected_set_time() {
+        let items = 100_000;
+        for selected in [0, items] {
+            let selection = selection(selected);
+            let start = std::time::Instant::now();
+            let set = selected_set(&selection);
+            let hits = (1..=items).filter(|id| set.contains(id)).count();
+            let new = start.elapsed();
+            let start = std::time::Instant::now();
+            let old_hits = (1..=items).filter(|&id| selection.has_item(id)).count();
+            let old = start.elapsed();
+            assert_eq!(hits, old_hits);
+            println!("B2 {items} items, {selected} selected: per item {old:.2?}, set {new:.2?}");
         }
     }
 }
