@@ -1302,14 +1302,38 @@ pub(super) fn stream_atomic(
     go_on: impl Fn() -> bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
+    stream_replacing(path, go_on, write, true)
+}
+
+/// [`stream_atomic`] without waiting for the disk
+/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// files of a journal, which are synced together afterwards.
+pub(super) fn stream_atomic_unsynced(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<bool> {
+    stream_replacing(path, go_on, write, false)
+}
+
+fn stream_replacing(
+    path: &Path,
+    go_on: impl Fn() -> bool,
+    write: impl FnOnce(&mut dyn Write) -> Result<()>,
+    synced: bool,
+) -> Result<bool> {
     if !go_on() {
         return Ok(false);
     }
-    let written =
-        operandi_files::write_atomic_with(path, |temp| match stream_into(temp, &go_on, write)? {
-            true => Ok(()),
-            false => Err(CALLED_OFF.into()),
-        });
+    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+        true => Ok(()),
+        false => Err(CALLED_OFF.into()),
+    };
+    let written = if synced {
+        operandi_files::write_atomic_with(path, fill)
+    } else {
+        operandi_files::write_atomic_unsynced_with(path, fill)
+    };
     match written {
         Ok(()) => Ok(true),
         Err(e) if e == CALLED_OFF => Ok(false),
