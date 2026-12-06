@@ -3037,6 +3037,7 @@ dependencies = [
  "half",
  "hidapi",
  "image",
+ "libc",
  "libloading",
  "mimalloc",
  "objc2 0.5.3",
@@ -3056,6 +3057,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "ttf-parser",
+ "windows 0.58.0",
  "windows-sys 0.52.0",
 ]
 
@@ -3111,6 +3113,9 @@ dependencies = [
 [[package]]
 name = "operandi-files"
 version = "0.1.0"
+dependencies = [
+ "memmap2",
+]
 
 [[package]]
 name = "operandi-icon-studio"

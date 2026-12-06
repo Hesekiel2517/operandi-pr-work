@@ -628,7 +628,7 @@ pub fn unwrap_scene(scene: &Scene, o: &crate::uv_tools::UnwrapOptions) -> Result
     let edges = if scene.selection.mode == crate::Mode::Edge {
         scene.selection.edges.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     let map = match &o.uv_map {
         Some(name) if !name.trim().is_empty() => name.trim().to_owned(),

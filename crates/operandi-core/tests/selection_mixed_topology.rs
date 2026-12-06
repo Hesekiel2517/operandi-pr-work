@@ -65,7 +65,7 @@ fn run(e: &mut Editor, op: SelectionOperation) {
 fn grow_and_shrink_work_on_a_sphere_with_triangle_poles() {
     let mut e = sphere();
     let (quad, _) = equator_quads(&e);
-    e.scene.selection.faces = vec![quad];
+    e.scene.selection.faces = vec![quad].into();
     let sharing = {
         let mesh = &e.scene.active().unwrap().mesh;
         let own = mesh.faces[quad as usize].vertices.clone();
@@ -93,7 +93,7 @@ fn grow_and_shrink_work_on_a_sphere_with_triangle_poles() {
         .iter()
         .filter(|f| f.vertices.iter().any(|v| own.contains(v)))
         .count();
-    e.scene.selection.faces = vec![triangle];
+    e.scene.selection.faces = vec![triangle].into();
     run(&mut e, SelectionOperation::Grow);
     assert_eq!(e.scene.selection.faces.len(), sharing);
     let m = mesh(&e);
@@ -107,7 +107,7 @@ fn grow_and_shrink_work_on_a_sphere_with_triangle_poles() {
         })
         .unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![pole];
+    e.scene.selection.vertices = vec![pole].into();
     run(&mut e, SelectionOperation::Grow);
     assert_eq!(e.scene.selection.vertices.len(), 25);
 
@@ -121,7 +121,7 @@ fn grow_and_shrink_work_on_a_sphere_with_triangle_poles() {
         })
         .unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     run(&mut e, SelectionOperation::Grow);
     assert_eq!(e.scene.selection.edges.len(), 7);
 }
@@ -130,7 +130,7 @@ fn grow_and_shrink_work_on_a_sphere_with_triangle_poles() {
 fn polygon_loop_goes_around_the_sphere() {
     let mut e = sphere();
     let (first, next) = equator_quads(&e);
-    e.scene.selection.faces = vec![first, next];
+    e.scene.selection.faces = vec![first, next].into();
     run(&mut e, SelectionOperation::Loop);
     // The whole band of quads around the equator.
     assert_eq!(e.scene.selection.faces.len(), 24);
@@ -141,7 +141,7 @@ fn polygon_loop_goes_around_the_sphere() {
     }));
     // One seed picks one of the two directions: around (24 quads) or
     // pole to pole (10 quads and the triangle at each end, where it stops).
-    e.scene.selection.faces = vec![first];
+    e.scene.selection.faces = vec![first].into();
     run(&mut e, SelectionOperation::Loop);
     let n = e.scene.selection.faces.len();
     assert!(n == 24 || n == 12, "{n}");
@@ -165,20 +165,20 @@ fn edge_loop_and_ring_stop_at_the_poles() {
     e.scene.selection.mode = Mode::Edge;
 
     // Loop along the equator closes around the sphere.
-    e.scene.selection.edges = vec![around];
+    e.scene.selection.edges = vec![around].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.edges.len(), 24);
     // Loop along a meridian runs pole to pole and stops at the poles.
-    e.scene.selection.edges = vec![up];
+    e.scene.selection.edges = vec![up].into();
     run(&mut e, SelectionOperation::Loop);
     assert_eq!(e.scene.selection.edges.len(), 12);
     // Ring across the meridian edges goes around the sphere.
-    e.scene.selection.edges = vec![up];
+    e.scene.selection.edges = vec![up].into();
     run(&mut e, SelectionOperation::Ring);
     assert_eq!(e.scene.selection.edges.len(), 24);
     // Ring across the equator edge climbs the quad rows and stops where the
     // triangle fans begin: one edge on each of the 11 point rings.
-    e.scene.selection.edges = vec![around];
+    e.scene.selection.edges = vec![around].into();
     run(&mut e, SelectionOperation::Ring);
     assert_eq!(e.scene.selection.edges.len(), 11);
 }
@@ -195,7 +195,7 @@ fn edge_loop_that_cannot_continue_still_reports() {
     e.dispatch(Command::Drop).unwrap();
     let edge = mesh(&e).edges()[0];
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     let before = e.scene.clone();
     let error = e
         .dispatch(Command::Selection(SelectionOperation::Loop))

@@ -53,7 +53,7 @@ pub(crate) fn convert_state(a: &Operandi, rest: &str) -> Option<String> {
     let faces = if s.mode == Mode::Polygon {
         s.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     operandi_core::curve_convert::convert_unavailable(&item.mesh, &faces, from)
 }
@@ -337,7 +337,7 @@ mod tests {
         )
         .into();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         assert!(convert_state(&a, "from:curve to:bezier").is_none());
         assert!(convert_state(&a, "from:bezier to:curve").is_some(), "CC-54");
         let items = a.editor.scene.items.len();

@@ -38,7 +38,7 @@ fn editor(mesh: Mesh, selected: &[u32]) -> Editor {
     }
     e.scene.select_item(Some(target));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selected.to_vec();
+    e.scene.selection.faces = selected.to_vec().into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     e.history.undo.clear();

@@ -183,7 +183,7 @@ impl Editor {
                 return Err("Remove supports surface polygons only".into());
             }
         }
-        Ok((item.id, faces))
+        Ok((item.id, faces.to_vec()))
     }
     /// One atomic edit: the mesh, its stable identities and the selection
     /// change together or not at all. Removed faces leave the face selection;
@@ -268,7 +268,7 @@ impl Editor {
                     .filter(|&f| mesh.faces[f].vertices.iter().any(|v| chosen.contains(v)))
                     .map(|f| f as u32)
                     .collect();
-                (faces, selection.vertices.clone())
+                (faces, selection.vertices.to_vec())
             }
             Mode::Edge => {
                 let out = crate::edge_delete_geometry(mesh, &selection.edges)?;

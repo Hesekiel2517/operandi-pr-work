@@ -445,7 +445,7 @@ fn two_quads(tool: Tool, center: CenterMode, symmetry: Symmetry) -> Editor {
     }
     .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.symmetry = symmetry;
     e.action_context.center = center;
     e.history.undo.clear();

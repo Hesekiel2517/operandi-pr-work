@@ -2227,6 +2227,129 @@ fn mirrored_edge_slice(
     })
 }
 
+/// `preview` for the tools that cut along a drawn path (Pen, Curve and
+/// Primitive Slice). `selected_faces`: the polygons selected in Polygon
+/// mode, else none.
+fn preview_path_slice(
+    tool: Tool,
+    scene: &mut Scene,
+    p: &SliceParameters,
+    symmetry: crate::Symmetry,
+    selected_faces: &[u32],
+) -> Result<()> {
+    let item = scene.active().ok_or("Select a mesh to slice")?;
+    let mode = scene.selection.mode;
+    let (paths, cutter, action, held) = match tool {
+        Tool::PenSlice => {
+            let o = &p.pen_slice;
+            (o.paths(), &o.cutter, o.plane_normal, false)
+        }
+        Tool::CurveSlice => {
+            let o = &p.curve_slice;
+            (o.paths(), &o.cutter, o.plane_normal, false)
+        }
+        _ => {
+            let o = &p.primitive_slice;
+            let action = o.place.map_or(DVec3::Y, |s| s.normal);
+            (o.paths(), &o.cutter, action, o.lazy_apply && o.held)
+        }
+    };
+    if held {
+        // Lazy Apply: the shape is drawn while the drag is held;
+        // the cut comes on release.
+        return Ok(());
+    }
+    let direction = cutter
+        .direction(action)
+        .ok_or("The Custom axis needs a direction")?;
+    let world = scene.world_matrix(item.id)?;
+    let mut r =
+        crate::path_slice::path_cut(&item.mesh, world, &paths, direction, cutter, selected_faces)?;
+    // SYM3-10 / class D: the mirrored path cuts the other side, in
+    // the mirrored direction, unless it lands on the drawn path.
+    if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
+        let tolerance = crate::symmetry_sides::world_tolerance(&item.mesh, world);
+        let mirrored: Vec<crate::path_slice::CutPath> = paths
+            .iter()
+            .map(|c| crate::path_slice::CutPath {
+                points: c.points.iter().map(|&q| m.point(q)).collect(),
+                closed: c.closed,
+            })
+            .collect();
+        let flat = |v: &[crate::path_slice::CutPath]| -> Vec<DVec3> {
+            v.iter().flat_map(|c| c.points.iter().copied()).collect()
+        };
+        if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&mirrored), tolerance) {
+            let faces = if selected_faces.is_empty() {
+                Vec::new()
+            } else {
+                r.selected.clone()
+            };
+            r = crate::path_slice::path_cut(
+                &r.mesh,
+                world,
+                &mirrored,
+                m.vector(direction),
+                cutter,
+                &faces,
+            )?;
+        }
+    }
+    scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
+    if mode == Mode::Polygon {
+        scene.selection.faces = r.selected.into();
+    }
+    keep_valid_selection(scene);
+    Ok(())
+}
+
+/// `preview` for Axis Slice. `selected_faces` as in `preview_path_slice`.
+fn preview_axis_slice(
+    scene: &mut Scene,
+    p: &SliceParameters,
+    symmetry: crate::Symmetry,
+    selected_faces: &[u32],
+) -> Result<()> {
+    let item = scene.active().ok_or("Select a mesh to slice")?;
+    let mode = scene.selection.mode;
+    let world = scene.world_matrix(item.id)?;
+    let (mut mesh, _, mut pieces) =
+        crate::axis_slice::axis_slice_geometry(&item.mesh, world, &p.axis_slice, selected_faces)?;
+    // SYM3-10 / class D: an Offset across the plane is cut once more
+    // with the Offset mirrored, so the cuts come in mirror pairs
+    // (provisional: assumes the box is centred on the plane, as it
+    // is for a symmetric selection).
+    if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
+        let o = &p.axis_slice;
+        let offset = m.vector(o.offset);
+        if !o.hold && offset.distance(o.offset) > 1e-12 {
+            let mut faces = selected_faces.to_vec();
+            if !faces.is_empty() {
+                faces.extend(&pieces);
+            }
+            let second = crate::AxisSlice {
+                offset,
+                ..o.as_ref().clone()
+            };
+            let (after, _, more) =
+                crate::axis_slice::axis_slice_geometry(&mesh, world, &second, &faces)?;
+            mesh = after;
+            pieces.extend(more);
+        }
+    }
+    scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
+    // The selected polygons' pieces stay selected (provisional).
+    if mode == Mode::Polygon && !selected_faces.is_empty() {
+        let mut faces = selected_faces.to_vec();
+        faces.extend(pieces);
+        faces.sort_unstable();
+        faces.dedup();
+        scene.selection.faces = faces.into();
+    }
+    keep_valid_selection(scene);
+    Ok(())
+}
+
 /// The live preview of a Slice tool: cut the base scene's active mesh.
 pub(crate) fn preview(
     tool: Tool,
@@ -2239,7 +2362,7 @@ pub(crate) fn preview(
     let selected_faces = if mode == Mode::Polygon {
         scene.selection.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     match tool {
         Tool::LoopSlice => {
@@ -2254,8 +2377,8 @@ pub(crate) fn preview(
             keep_valid_selection(scene);
             if p.loop_slice.select_new && !edges.is_empty() {
                 match mode {
-                    Mode::Edge => scene.selection.edges = edges,
-                    Mode::Polygon => scene.selection.faces = pieces,
+                    Mode::Edge => scene.selection.edges = edges.into(),
+                    Mode::Polygon => scene.selection.faces = pieces.into(),
                     _ => {}
                 }
             }
@@ -2293,115 +2416,9 @@ pub(crate) fn preview(
             keep_valid_selection(scene);
         }
         Tool::PenSlice | Tool::CurveSlice | Tool::PrimitiveSlice => {
-            let (paths, cutter, action, held) = match tool {
-                Tool::PenSlice => {
-                    let o = &p.pen_slice;
-                    (o.paths(), &o.cutter, o.plane_normal, false)
-                }
-                Tool::CurveSlice => {
-                    let o = &p.curve_slice;
-                    (o.paths(), &o.cutter, o.plane_normal, false)
-                }
-                _ => {
-                    let o = &p.primitive_slice;
-                    let action = o.place.map_or(DVec3::Y, |s| s.normal);
-                    (o.paths(), &o.cutter, action, o.lazy_apply && o.held)
-                }
-            };
-            if held {
-                // Lazy Apply: the shape is drawn while the drag is held;
-                // the cut comes on release.
-                return Ok(());
-            }
-            let direction = cutter
-                .direction(action)
-                .ok_or("The Custom axis needs a direction")?;
-            let world = scene.world_matrix(item.id)?;
-            let mut r = crate::path_slice::path_cut(
-                &item.mesh,
-                world,
-                &paths,
-                direction,
-                cutter,
-                &selected_faces,
-            )?;
-            // SYM3-10 / class D: the mirrored path cuts the other side, in
-            // the mirrored direction, unless it lands on the drawn path.
-            if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
-                let tolerance = crate::symmetry_sides::world_tolerance(&item.mesh, world);
-                let mirrored: Vec<crate::path_slice::CutPath> = paths
-                    .iter()
-                    .map(|c| crate::path_slice::CutPath {
-                        points: c.points.iter().map(|&q| m.point(q)).collect(),
-                        closed: c.closed,
-                    })
-                    .collect();
-                let flat = |v: &[crate::path_slice::CutPath]| -> Vec<DVec3> {
-                    v.iter().flat_map(|c| c.points.iter().copied()).collect()
-                };
-                if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&mirrored), tolerance) {
-                    let faces = if selected_faces.is_empty() {
-                        Vec::new()
-                    } else {
-                        r.selected.clone()
-                    };
-                    r = crate::path_slice::path_cut(
-                        &r.mesh,
-                        world,
-                        &mirrored,
-                        m.vector(direction),
-                        cutter,
-                        &faces,
-                    )?;
-                }
-            }
-            scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
-            if mode == Mode::Polygon {
-                scene.selection.faces = r.selected;
-            }
-            keep_valid_selection(scene);
+            preview_path_slice(tool, scene, p, symmetry, &selected_faces)?;
         }
-        Tool::AxisSlice => {
-            let world = scene.world_matrix(item.id)?;
-            let (mut mesh, _, mut pieces) = crate::axis_slice::axis_slice_geometry(
-                &item.mesh,
-                world,
-                &p.axis_slice,
-                &selected_faces,
-            )?;
-            // SYM3-10 / class D: an Offset across the plane is cut once more
-            // with the Offset mirrored, so the cuts come in mirror pairs
-            // (provisional: assumes the box is centred on the plane, as it
-            // is for a symmetric selection).
-            if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
-                let o = &p.axis_slice;
-                let offset = m.vector(o.offset);
-                if !o.hold && offset.distance(o.offset) > 1e-12 {
-                    let mut faces = selected_faces.clone();
-                    if !faces.is_empty() {
-                        faces.extend(&pieces);
-                    }
-                    let second = crate::AxisSlice {
-                        offset,
-                        ..o.as_ref().clone()
-                    };
-                    let (after, _, more) =
-                        crate::axis_slice::axis_slice_geometry(&mesh, world, &second, &faces)?;
-                    mesh = after;
-                    pieces.extend(more);
-                }
-            }
-            scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
-            // The selected polygons' pieces stay selected (provisional).
-            if mode == Mode::Polygon && !selected_faces.is_empty() {
-                let mut faces = selected_faces.clone();
-                faces.extend(pieces);
-                faces.sort_unstable();
-                faces.dedup();
-                scene.selection.faces = faces;
-            }
-            keep_valid_selection(scene);
-        }
+        Tool::AxisSlice => preview_axis_slice(scene, p, symmetry, &selected_faces)?,
         _ => return Err("Not a Slice tool".into()),
     }
     Ok(())

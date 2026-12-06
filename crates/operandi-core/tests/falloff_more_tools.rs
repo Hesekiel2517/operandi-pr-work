@@ -199,7 +199,7 @@ fn same_polygons(e: &Editor, c: &Value, check_selection: bool) {
 }
 
 fn select_all_polygons(e: &mut Editor, c: &Value) {
-    e.scene.selection.faces = indices(&c["selection"]);
+    e.scene.selection.faces = indices(&c["selection"]).into();
 }
 
 /// FOM-02: Smooth Shift's Shift is weighed per point; zero-weight points
@@ -306,7 +306,7 @@ fn fom06_extrude_leaves_out_zero_corner_polygons() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Polygon);
-        e.scene.selection.faces = vec![0, 1];
+        e.scene.selection.faces = vec![0, 1].into();
         run(&mut e, Tool::Extrude, |p| p.extent = DVec3::Z);
         same_polygons(&e, &c, true);
     }
@@ -338,7 +338,7 @@ fn extrude_with_only_zero_weight_polygons_changes_nothing() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     // Weight 0 at x = 1: two corners are zero.
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {
@@ -385,7 +385,7 @@ fn weighted_extrude_undo_redo() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {
             start: DVec3::new(-1., 0., 0.),
@@ -473,7 +473,7 @@ fn fom07_edge_extend_weighs_offset_only() {
     let check = |id: &str, edit: &dyn Fn(&mut Parameters)| {
         let c = case(id);
         let mut e = editor(&c, Mode::Edge);
-        e.scene.selection.edges = case_edges(&c);
+        e.scene.selection.edges = case_edges(&c).into();
         run(&mut e, Tool::EdgeExtend, edit);
         same_polygons(&e, &c, false);
         same_selected_edges(&e, &c);
@@ -510,7 +510,7 @@ fn fal_b3_01_edge_extrude_weighs_each_end() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Edge);
-        e.scene.selection.edges = case_edges(&c);
+        e.scene.selection.edges = case_edges(&c).into();
         run(&mut e, Tool::EdgeExtrude, |p| {
             p.inset = 0.2;
             p.shift = 1.;
@@ -530,7 +530,7 @@ fn fal_b3_01_edge_extrude_weighs_each_end() {
 fn bf04_edge_extrude_reuses_the_point_at_a_zero_weight_end() {
     let c = case("FAL-O-F3-edge-extrude-border-linear");
     let mut e = editor(&c, Mode::Edge);
-    e.scene.selection.edges = case_edges(&c);
+    e.scene.selection.edges = case_edges(&c).into();
     let before = e.scene.active().unwrap().mesh.vertices.clone();
     e.dispatch(Command::Activate(Tool::EdgeExtrude)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -584,7 +584,7 @@ fn fom08_vertex_slide_weighs_each_point() {
     ] {
         let c = case(id);
         let mut e = editor(&c, Mode::Vertex);
-        e.scene.selection.vertices = indices(&c["selection"]);
+        e.scene.selection.vertices = indices(&c["selection"]).into();
         run(&mut e, Tool::VertexSlide, |p| {
             p.delta = -DVec3::X;
             p.shift = 0.25;
@@ -606,7 +606,7 @@ fn fom10_vertex_slide_merges_under_falloff() {
     for kind in ["control", "linear"] {
         let c = case(&format!("FOM-vslide-merge-d1-{kind}"));
         let mut e = editor(&c, Mode::Vertex);
-        e.scene.selection.vertices = indices(&c["selection"]);
+        e.scene.selection.vertices = indices(&c["selection"]).into();
         let distance = c["options"]["dist"].as_f64().unwrap();
         let merge = c["options"]["merge"] == 1;
         run(&mut e, Tool::VertexSlide, |p| {
@@ -649,7 +649,7 @@ fn fom09_edge_relax_weighs_offset_only() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = flat.clone().into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = rows.clone();
+    e.scene.selection.edges = rows.clone().into();
     // Weight 1 at x = -0.5 falling to 0 at x = 0.5: the strip's two ends.
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {

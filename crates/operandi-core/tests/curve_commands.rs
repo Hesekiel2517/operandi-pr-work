@@ -54,7 +54,7 @@ fn mc2_the_command_selects_the_new_curve_in_polygon_mode() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = points(&square(DVec3::ZERO)).into();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![2, 0, 3, 1];
+    e.scene.selection.vertices = vec![2, 0, 3, 1].into();
     e.dispatch(Command::MakeCurve { closed: true }).unwrap();
     assert_eq!(e.scene.selection.mode, Mode::Polygon);
     assert_eq!(e.scene.selection.faces, vec![0]);

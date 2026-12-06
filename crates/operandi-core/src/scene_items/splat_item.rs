@@ -16,7 +16,7 @@
 //! are Operandi's own; Cycles rendering comes later. Deformers and a proxy
 //! mesh move the splats (splat_stack.rs, GS-Q2).
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use crate::splat_cloud::{LoadOptions, SplatCloud};
 use crate::splat_filter::{CropShape, SplatFilters};
 use crate::splat_stack::{ProxyDrive, SplatDrive};
@@ -368,7 +368,7 @@ pub fn bake_from(splats: &SplatItem, bytes: &[u8], drive: &SplatDrive) -> Result
     Ok((out, keep.len()))
 }
 
-impl Item {
+impl crate::ItemData {
     /// A Gaussian Splats item.
     pub fn is_splats(&self) -> bool {
         self.splats.is_some()
@@ -472,7 +472,7 @@ impl Scene {
         let name = self.free_name(SPLATS_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -501,7 +501,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

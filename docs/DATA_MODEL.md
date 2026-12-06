@@ -404,6 +404,12 @@ Command History panel shows.
   `{"packed": …, "count": N, "blobs": {…}}`, each blob base64 of
   little-endian numbers, so values come back bit for bit. Smaller ones stay
   plain JSON arrays. Readers take either form.
+- **Big scenes keep those lists outside the JSON** (`commands/block_file.rs`,
+  version 94): a first line with the format and version, the lists as raw
+  blocks, the JSON document, and a foot that says where the JSON starts.
+  A packed object then reads `{"packed": …, "count": N, "blocks": {name:
+  [place, bytes, CRC-32]}}`. Every block and the JSON are checked against
+  their CRC-32 when read. Small scenes and presets stay one JSON document.
 - **Not inside the file:** painted image pixels (saved as image files of
   their own), the undo history, session identities and every computed
   result.

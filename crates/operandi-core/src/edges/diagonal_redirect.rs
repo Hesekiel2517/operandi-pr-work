@@ -253,7 +253,7 @@ impl Editor {
         selection.mode = Mode::Vertex;
         selection.tag = None;
         selection.edges.clear();
-        selection.vertices = out.corners;
+        selection.vertices = out.corners.into();
         self.publish_polygon_edit_from(item, out.mesh, "Diagonal Re-Direct", Vec::new(), before)
     }
 }

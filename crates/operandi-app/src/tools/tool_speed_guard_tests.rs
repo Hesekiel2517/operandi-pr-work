@@ -277,15 +277,17 @@ fn every_tool_drag_stays_on_the_fast_path() {
         let selection = &mut a.editor.scene.selection;
         match (tool, mode) {
             // An edge on the grid's open border.
-            (Tool::EdgeExtend, _) => selection.edges = vec![(n / 2, n / 2 + 1)],
+            (Tool::EdgeExtend, _) => selection.edges = vec![(n / 2, n / 2 + 1)].into(),
             // A polygon and one of its points shared with other polygons.
             (Tool::VertexTear, _) => {
-                selection.faces = vec![mid_face];
-                selection.vertices = vec![mid_point];
+                selection.faces = vec![mid_face].into();
+                selection.vertices = vec![mid_point].into();
             }
-            (_, Mode::Polygon) => selection.faces = vec![mid_face, mid_face + 1, mid_face + n],
-            (_, Mode::Edge) => selection.edges = vec![(mid_point, mid_point + 1)],
-            _ => selection.vertices = vec![mid_point],
+            (_, Mode::Polygon) => {
+                selection.faces = vec![mid_face, mid_face + 1, mid_face + n].into()
+            }
+            (_, Mode::Edge) => selection.edges = vec![(mid_point, mid_point + 1)].into(),
+            _ => selection.vertices = vec![mid_point].into(),
         }
         crate::tests::draw(&mut a, &ctx, size, vec![]);
         a.activate(tool);
@@ -1107,7 +1109,7 @@ fn loop_slice_drag_work_stays_near_the_ring() {
     a.camera.view = crate::camera::View::Perspective;
     a.frame(false);
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(mid_point, mid_point + 1)];
+    a.editor.scene.selection.edges = vec![(mid_point, mid_point + 1)].into();
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::LoopSlice);
     let base = a
@@ -1250,7 +1252,7 @@ fn image_layer_drags_compile_and_upload_nothing() {
         a.frame(false);
         a.run(Command::Mode(mode));
         if mode == Mode::Polygon {
-            a.editor.scene.selection.faces = vec![300, 301];
+            a.editor.scene.selection.faces = vec![300, 301].into();
         } else {
             // A selected item draws in the selection fill unless Show
             // Selected Filling is off; then its image shows while it moves.
@@ -1362,7 +1364,7 @@ fn live_patch_redraw_stays_on_the_fast_path() {
     a.camera.view = crate::camera::View::Perspective;
     a.frame(false);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![4];
+    a.editor.scene.selection.vertices = vec![4].into();
     crate::tests::draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::Move);
     let base = a.editor.session.live.as_ref().unwrap().params.clone();

@@ -80,7 +80,7 @@ fn run_one_step(e: &mut Editor, command: &str, label: &str) {
 #[test]
 fn deleting_a_stray_edge_takes_its_points() {
     let mut e = editor(quad_and_stray_edge(), Mode::Edge);
-    e.scene.selection.edges = vec![(4, 5)];
+    e.scene.selection.edges = vec![(4, 5)].into();
     run_one_step(&mut e, "delete", "Delete");
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 4, "both end points went");
@@ -98,7 +98,7 @@ fn deleting_a_lone_polygons_edge_leaves_no_points() {
     // The edge's points leave the quad, which goes under three corners;
     // its other two corners had nothing else and go too.
     let mut e = editor(quad_and_stray_edge(), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     run_one_step(&mut e, "delete", "Delete");
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 2, "only the stray line's points stay");
@@ -113,7 +113,7 @@ fn deleting_a_lone_triangles_edge_leaves_no_points() {
     m.vertices = vec![DVec3::ZERO, DVec3::X, DVec3::Y];
     m.faces = vec![face(vec![0, 1, 2])].into();
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     run_one_step(&mut e, "delete", "Delete");
     assert!(mesh(&e).vertices.is_empty());
     assert!(mesh(&e).faces.is_empty());
@@ -127,7 +127,7 @@ fn a_cut_line_splits_or_opens() {
     m.faces = vec![face(vec![0, 1, 2, 3])].into();
     m.attributes.representations = vec![line(false)];
     let mut e = editor(m.clone(), Mode::Edge);
-    e.scene.selection.edges = vec![(1, 2)];
+    e.scene.selection.edges = vec![(1, 2)].into();
     run_one_step(&mut e, "delete", "Delete");
     let out = mesh(&e);
     assert_eq!(out.vertices.len(), 4);
@@ -135,14 +135,14 @@ fn a_cut_line_splits_or_opens() {
     assert_eq!(lines, vec![vec![0, 1], vec![2, 3]]);
     // The end span: the line shortens and its end point goes.
     let mut e = editor(m.clone(), Mode::Edge);
-    e.scene.selection.edges = vec![(2, 3)];
+    e.scene.selection.edges = vec![(2, 3)].into();
     command_exec::run(&mut e, "delete", &Map::new()).unwrap();
     assert_eq!(mesh(&e).vertices.len(), 3);
     assert_eq!(mesh(&e).faces[0].vertices, vec![0, 1, 2]);
     // A closed line opens at the cut, keeping every point.
     m.attributes.representations = vec![line(true)];
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = vec![(0, 3)];
+    e.scene.selection.edges = vec![(0, 3)].into();
     command_exec::run(&mut e, "delete", &Map::new()).unwrap();
     let out = mesh(&e);
     assert_eq!(out.faces.len(), 1);
@@ -155,7 +155,7 @@ fn points_that_were_already_unused_stay() {
     let mut m = quad_and_stray_edge();
     m.vertices.push(DVec3::new(9., 9., 9.));
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = vec![(4, 5)];
+    e.scene.selection.edges = vec![(4, 5)].into();
     command_exec::run(&mut e, "delete", &Map::new()).unwrap();
     let out = mesh(&e);
     assert_eq!(out.vertices.len(), 5);
@@ -167,11 +167,11 @@ fn backspace_remove_still_keeps_points() {
     // Edge Remove (CMD-E-01) and polygon Remove keep points; only forward
     // Delete cleans up.
     let mut e = editor(quad_and_stray_edge(), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     command_exec::run(&mut e, "edge.remove", &Map::new()).unwrap();
     assert_eq!(unused(mesh(&e)), 2);
     let mut e = editor(quad_and_stray_edge(), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     command_exec::run(&mut e, "poly.remove", &Map::new()).unwrap();
     assert_eq!(unused(mesh(&e)), 4);
 }
@@ -179,7 +179,7 @@ fn backspace_remove_still_keeps_points() {
 #[test]
 fn polygon_delete_takes_a_lone_polygons_points() {
     let mut e = editor(quad_and_stray_edge(), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run_one_step(&mut e, "delete", "Delete");
     let m = mesh(&e);
     assert_eq!(m.vertices.len(), 2);
@@ -190,7 +190,7 @@ fn polygon_delete_takes_a_lone_polygons_points() {
 fn vertex_remove_keeps_lines_it_does_not_touch() {
     // Regression: Remove dropped every two-point line in the mesh.
     let mut e = editor(quad_and_stray_edge(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     command_exec::run(&mut e, "vert.remove", &Map::new()).unwrap();
     let m = mesh(&e);
     assert_eq!(m.faces.len(), 2);
@@ -228,7 +228,7 @@ fn symmetry_cleans_both_sides_in_one_step() {
     ];
     let mut e = editor(m, Mode::Edge);
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
-    e.scene.selection.edges = vec![(0, 1), (4, 5)];
+    e.scene.selection.edges = vec![(0, 1), (4, 5)].into();
     e.dispatch(Command::SelectSymmetrical).unwrap();
     assert_eq!(e.scene.selection.edges.len(), 4, "mirror partners selected");
     run_one_step(&mut e, "delete", "Delete");

@@ -138,7 +138,7 @@ pub(crate) fn local_transform(parent_world: DMat4, world: DMat4) -> Result<crate
 
 /// A fresh copy of `item` with id `id`: an instance of `mesh_source` or an
 /// ordinary copy.
-fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> Item {
+fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
     let mut copy = item.clone();
     copy.id = id;
     copy.source_id = None;

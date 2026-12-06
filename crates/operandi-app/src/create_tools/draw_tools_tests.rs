@@ -269,7 +269,7 @@ fn a_curve_tool_turns_off_for_a_modeling_tool_and_resumes_on_a_selected_curve() 
     assert!(a.draw.is_none());
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate_draw(DrawKind::Curve);
     assert_eq!(a.draw.as_ref().unwrap().face, Some(0), "{}", a.status);
     // CV-21: it opens in Edit mode; switching to Add adds points again.
@@ -301,7 +301,7 @@ fn cv20_a_selected_curve_opens_in_edit_mode_on_its_first_point() {
     assert!(a.draw.is_none());
     assert_eq!(curves(&a).len(), 2);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     a.activate_draw(DrawKind::Curve);
     frame(&mut a, &ctx, vec![]);
     let t = a.draw.as_ref().unwrap();
@@ -569,7 +569,7 @@ fn cv14_new_curve_line_is_grey_a_reopened_curve_uses_the_selection_colour() {
     assert_eq!(a.curve_line_colour(), theme::viewport::label());
     a.drop_draw();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.activate_draw(DrawKind::Curve);
     assert_eq!(a.curve_line_colour(), theme::viewport::selection());
     // Shift-click (in Add mode) starts a new curve: grey again.

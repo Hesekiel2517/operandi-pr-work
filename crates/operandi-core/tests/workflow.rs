@@ -14,7 +14,7 @@ fn box_editor() -> Editor {
     .unwrap();
     e.dispatch(Command::Apply).unwrap();
     e.dispatch(Command::Drop).unwrap();
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     e
 }
 #[test]
@@ -293,7 +293,7 @@ fn plane_construction_transform_cancel_and_units() {
         assert_eq!(mean, DVec3::new(1., 2., 3.));
     }
     let mut e = box_editor();
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     let source = e.scene.clone();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     e.dispatch(Command::Preview(Parameters {
@@ -503,7 +503,7 @@ fn m11_remove_absent_cross_mesh_hit_is_idempotent_and_item_remove_shared() {
     let b = e.scene.selection.item.unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
     e.dispatch(Command::SelectItem(Some(a))).unwrap();
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     let before = e.scene.clone();
     e.dispatch(Command::Select {
         item: b,
@@ -543,7 +543,7 @@ fn m11_oversized_item_transform_and_duplicate_selection_are_rejected_atomically(
         assert_eq!(e.session.live.as_ref().unwrap().params, params);
     }
     let mut e = box_editor();
-    e.scene.selection.faces = vec![5, 5];
+    e.scene.selection.faces = vec![5, 5].into();
     assert!(persistence::encode(&e.scene).is_err());
 }
 

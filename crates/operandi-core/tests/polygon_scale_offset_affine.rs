@@ -57,7 +57,7 @@ fn scene(child: Transform, parent: Option<Transform>) -> Editor {
     }
     e.scene.selection.item = Some(child_id);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.selection.vertices.clear();
     e.scene.selection.edges.clear();
     e.scene.validate().unwrap();
@@ -273,7 +273,7 @@ fn singular_unsafe_and_unrepresentable_transforms_refuse_atomically() {
     }
     e.scene.selection.item = Some(child);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     assert_eq!(

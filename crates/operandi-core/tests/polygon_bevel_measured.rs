@@ -68,7 +68,7 @@ fn check_with(o: &Value, inspect: &mut dyn FnMut(&Mesh)) -> std::result::Result<
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon))?;
-    e.scene.selection.faces = list(&o["selected_polygons"]);
+    e.scene.selection.faces = list(&o["selected_polygons"]).into();
     e.dispatch(Command::Activate(Tool::Bevel))?;
     let s = &o["settings"];
     let flag = |k: &str, default: bool| s.get(k).map_or(default, |v| v.as_f64() == Some(1.));

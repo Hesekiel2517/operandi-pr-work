@@ -76,13 +76,13 @@ impl Setup {
         selection.edges.clear();
         selection.vertices.clear();
         match self {
-            Setup::Polygons => selection.faces = vec![0, neighbour],
+            Setup::Polygons => selection.faces = vec![0, neighbour].into(),
             Setup::Edges => {
                 // Edges are stored low index first.
                 let edge = |p: u32, q: u32| (p.min(q), p.max(q));
-                selection.edges = vec![edge(f[0], f[1]), edge(f[2], f[3])]
+                selection.edges = vec![edge(f[0], f[1]), edge(f[2], f[3])].into()
             }
-            Setup::Points => selection.vertices = vec![f[0], f[1]],
+            Setup::Points => selection.vertices = vec![f[0], f[1]].into(),
             Setup::Nothing | Setup::Patch => {}
         }
         a

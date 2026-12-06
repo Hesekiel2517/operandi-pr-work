@@ -458,12 +458,12 @@ mod tests {
             }
             let (mut a, ctx, at) = app(mode);
             match mode {
-                Mode::Vertex => a.editor.scene.selection.vertices = vec![0],
+                Mode::Vertex => a.editor.scene.selection.vertices = vec![0].into(),
                 Mode::Edge => {
                     let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-                    a.editor.scene.selection.edges = vec![e];
+                    a.editor.scene.selection.edges = vec![e].into();
                 }
-                _ => a.editor.scene.selection.faces = vec![0],
+                _ => a.editor.scene.selection.faces = vec![0].into(),
             }
             let (scene, history) = (a.editor.scene.clone(), a.editor.history.undo.len());
             let shown = right_click(&mut a, &ctx, at);
@@ -486,17 +486,17 @@ mod tests {
     fn join_align_and_unbevel_grey_when_they_dont_apply() {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![0];
+        a.editor.scene.selection.vertices = vec![0].into();
         let not = a.not_applicable_now();
         assert!(
             not.contains_key("Join") && not.contains_key("Align…"),
             "{not:?}"
         );
-        a.editor.scene.selection.vertices = vec![0, 1];
+        a.editor.scene.selection.vertices = vec![0, 1].into();
         assert!(a.not_applicable_now().is_empty());
         a.run(Command::Mode(Mode::Edge));
         let e = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![e];
+        a.editor.scene.selection.edges = vec![e].into();
         let not = a.not_applicable_now();
         assert!(
             not.contains_key("Unbevel"),
@@ -605,14 +605,14 @@ mod tests {
         };
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         a.run_entry(entry(Mode::Polygon, "Triple"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!((mesh.vertices.len(), mesh.faces.len()), (8, 7));
 
         let mut a = box_app();
         a.run(Command::Mode(Mode::Vertex));
-        a.editor.scene.selection.vertices = vec![7];
+        a.editor.scene.selection.vertices = vec![7].into();
         a.run_entry(entry(Mode::Vertex, "Split Vertex"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!(
@@ -625,7 +625,7 @@ mod tests {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Edge));
         let (p, q) = a.editor.scene.active().unwrap().mesh.edges()[0];
-        a.editor.scene.selection.edges = vec![(p, q)];
+        a.editor.scene.selection.edges = vec![(p, q)].into();
         a.run_entry(entry(Mode::Edge, "Collapse"));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         assert_eq!(

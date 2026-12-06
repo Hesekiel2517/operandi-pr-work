@@ -50,7 +50,7 @@ impl Scene {
             return;
         }
         let mesh = item.mesh.clone();
-        if let Some(s) = self.items.iter_mut().find(|i| i.id == source) {
+        if let Some(s) = self.item_mut(source) {
             s.mesh = mesh;
         }
         self.sync_instances(None);
@@ -94,7 +94,7 @@ impl Scene {
             }
         }
         for (source, mesh) in pushed {
-            if let Some(item) = self.items.iter_mut().find(|i| i.id == source) {
+            if let Some(item) = self.item_mut(source) {
                 item.mesh = mesh;
             }
         }

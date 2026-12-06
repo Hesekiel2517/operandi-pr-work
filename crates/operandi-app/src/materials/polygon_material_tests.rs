@@ -78,7 +78,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(road));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }
@@ -427,7 +427,7 @@ fn active_pen_blocks_material_preflight_without_consuming_draft() {
         .unwrap();
     e.scene.select_item(Some(item));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let mut a = app(&e);
     let before = a.editor.clone();
     let ctx = context();

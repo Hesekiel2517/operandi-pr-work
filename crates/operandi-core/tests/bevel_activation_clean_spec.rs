@@ -13,7 +13,7 @@ fn cube_top_selected() -> Editor {
     e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e
 }
 

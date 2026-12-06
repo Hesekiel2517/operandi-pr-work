@@ -69,10 +69,10 @@ fn app_with(tool: Tool) -> (Operandi, Context) {
     // The middle polygon (row 2, column 2 .. 3) and points/edges on it.
     let selection = &mut a.editor.scene.selection;
     match mode {
-        Mode::Edge if tool == Tool::EdgeExtend => selection.edges = vec![(2, 3)],
-        Mode::Edge => selection.edges = vec![(17, 18)],
-        Mode::Vertex => selection.vertices = vec![17, 24],
-        _ => selection.faces = vec![14, 15, 20, 21],
+        Mode::Edge if tool == Tool::EdgeExtend => selection.edges = vec![(2, 3)].into(),
+        Mode::Edge => selection.edges = vec![(17, 18)].into(),
+        Mode::Vertex => selection.vertices = vec![17, 24].into(),
+        _ => selection.faces = vec![14, 15, 20, 21].into(),
     }
     draw(&mut a, &ctx, SIZE, vec![]);
     a.activate(tool);

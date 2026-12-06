@@ -55,7 +55,7 @@ fn opposite_walls_share_their_x_and_have_z_outward() {
     for (normal, shared) in PAIRS {
         for last in [normal, -normal] {
             let mut e = editor(DVec3::ONE);
-            e.scene.selection.faces = vec![facing(&e, -last), facing(&e, last)];
+            e.scene.selection.faces = vec![facing(&e, -last), facing(&e, last)].into();
             e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
             let pivots = e.live_pivots().unwrap().unwrap();
             assert_eq!(pivots.primary, None, "Symmetry is off");
@@ -85,7 +85,7 @@ fn rotate_about_the_shared_direction_turns_both_walls_the_same_way() {
         for last in [normal, -normal] {
             let mut e = editor(DVec3::ONE);
             let walls = [facing(&e, -last), facing(&e, last)];
-            e.scene.selection.faces = walls.to_vec();
+            e.scene.selection.faces = walls.to_vec().into();
             let before = points(&e);
             e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
             let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -127,7 +127,7 @@ fn rotate_about_the_shared_direction_turns_both_walls_the_same_way() {
 fn a_tall_wall_facing_x_takes_its_level_direction() {
     let mut e = editor(dvec3(1., 3., 2.));
     for out in [DVec3::X, -DVec3::X] {
-        e.scene.selection.faces = vec![facing(&e, out)];
+        e.scene.selection.faces = vec![facing(&e, out)].into();
         let frame = e.pivot_request(&e.scene, Tool::Rotate).resolve().unwrap();
         close(frame.handle.basis.x_axis, DVec3::Z, "X level");
         close(frame.handle.basis.z_axis, out, "Z out");
@@ -140,7 +140,7 @@ fn a_tall_wall_facing_x_takes_its_level_direction() {
 fn everyday_local_frames() {
     let mut e = editor(dvec3(2., 1., 1.));
     let axes = |e: &mut Editor, out: DVec3| {
-        e.scene.selection.faces = vec![facing(e, out)];
+        e.scene.selection.faces = vec![facing(e, out)].into();
         e.pivot_request(&e.scene, Tool::Move)
             .resolve()
             .unwrap()
@@ -192,7 +192,7 @@ fn mirror_image_slopes_turn_the_same_way_about_the_ridge() {
     }
     .into();
     e.synchronize_identities().unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let before = points(&e);
     e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
     let pivots = e.live_pivots().unwrap().unwrap();
@@ -223,7 +223,7 @@ fn mirror_image_slopes_turn_the_same_way_about_the_ridge() {
 fn symmetry_x_still_mirrors_the_walls() {
     let mut e = editor(DVec3::ONE);
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
-    e.scene.selection.faces = vec![facing(&e, -DVec3::X), facing(&e, DVec3::X)];
+    e.scene.selection.faces = vec![facing(&e, -DVec3::X), facing(&e, DVec3::X)].into();
     e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.delta = dvec3(25., 0., 0.);

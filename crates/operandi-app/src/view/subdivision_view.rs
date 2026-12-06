@@ -588,6 +588,40 @@ impl SubdivisionCache {
             _ => cage,
         })
     }
+
+    /// Bytes the stored surfaces hold, each shared surface once (memory
+    /// readout, graphics/memory_readout.rs): refined points, polygons and
+    /// the per-piece lists. Leaves out the smooth-shading point table and
+    /// the card patches (not readable from here); they show as the
+    /// readout's unaccounted share.
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        let mut seen = std::collections::HashSet::new();
+        let entries = self.entries.borrow();
+        let surfaces = entries
+            .values()
+            .map(|e| &e.2)
+            .filter(|s| seen.insert(Arc::as_ptr(s)));
+        let mut total = 0;
+        for s in surfaces {
+            let m = &s.mesh;
+            total += m.vertices.capacity() * size_of::<glam::DVec3>()
+                + m.faces.capacity() * size_of::<operandi_core::Face>()
+                + m.faces
+                    .iter()
+                    .map(|f| f.vertices.capacity() * 4)
+                    .sum::<usize>()
+                + s.sources.capacity() * size_of::<usize>()
+                + s.traced.iter().map(|t| t.capacity()).sum::<usize>()
+                + s.cage_edges
+                    .iter()
+                    .map(|c| c.capacity() * size_of::<operandi_core::subdivision::Side>())
+                    .sum::<usize>()
+                + s.blocks.capacity() * size_of::<std::ops::Range<usize>>()
+                + s.cage_points.get().map_or(0, |c| c.capacity() * 4);
+        }
+        total
+    }
 }
 
 impl Evaluated {

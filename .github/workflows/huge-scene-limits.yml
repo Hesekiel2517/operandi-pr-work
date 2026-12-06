@@ -1,0 +1,30 @@
+# Huge-scene limits only go down (guardrails G3, Jason 2026-12-06): a pull
+# request that raises or removes a line of
+# crates/operandi-app/src/tools/huge_scene_limits.txt fails here, naming
+# it. Raising one needs Jason's OK; the "raise-limits" label lets it pass.
+# See docs/HUGE_SCENE_TEST.md. A few seconds on GitHub's Linux machine.
+name: Huge-scene limits
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - crates/operandi-app/src/tools/huge_scene_limits.txt
+
+permissions:
+  contents: read
+
+jobs:
+  limits:
+    name: Huge-scene limits only go down
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No limit raised without OK
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          RAISE: ${{ contains(github.event.pull_request.labels.*.name, 'raise-limits') && '--allow-raise' || '' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          python3 scripts/huge-scene-limits-check.py --base FETCH_HEAD $RAISE

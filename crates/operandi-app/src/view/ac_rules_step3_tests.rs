@@ -50,7 +50,7 @@ fn app(ctx: &Context, context: ActionContext) -> Operandi {
     a.camera.target = DVec3::new(3., 0.5, 0.);
     a.camera.distance = 16.;
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1];
+    a.editor.scene.selection.faces = vec![0, 1].into();
     assert!(a.run_ok(Command::ActionContext(context)), "{}", a.status);
     draw(&mut a, ctx, SIZE, vec![]);
     a

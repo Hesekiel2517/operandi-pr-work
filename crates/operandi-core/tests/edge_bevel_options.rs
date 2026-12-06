@@ -454,7 +454,7 @@ fn options_are_kept_between_uses_and_drop_undo_cancel_and_save_agree() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = cube().into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(6, 7)];
+    e.scene.selection.edges = vec![(6, 7)].into();
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::EdgeChamfer)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();

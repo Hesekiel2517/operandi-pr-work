@@ -8,7 +8,7 @@
 //! Every default lives in `camera_light_defaults.rs`.
 use crate::Result;
 use crate::camera_light_defaults as defaults;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -1671,7 +1671,7 @@ impl Frame {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// A mesh item, as opposed to a Backdrop, camera, light, texture
     /// locator or Group Locator (which hold no geometry).
     pub fn is_mesh(&self) -> bool {
@@ -1787,7 +1787,7 @@ impl Scene {
         let name = self.free_name(name);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -1816,7 +1816,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

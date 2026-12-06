@@ -209,7 +209,7 @@ fn the_tool_relaxes_a_chain_in_one_undoable_step() {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = zig_zag().into();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = chain_edges(4);
+    e.scene.selection.edges = chain_edges(4).into();
     e.synchronize_identities().unwrap();
     let before = e.scene.active().unwrap().mesh.to_owned_value();
     e.dispatch(Command::Activate(Tool::EdgeRelax)).unwrap();

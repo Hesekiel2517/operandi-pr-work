@@ -4,10 +4,8 @@
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
 195 crates/operandi-app/src/anim/channel_links_ui.rs channel_links_ui
-301 crates/operandi-app/src/anim/timeline.rs marker_row
 186 crates/operandi-app/src/anim/timeline.rs ruler
 321 crates/operandi-app/src/anim/timeline.rs timeline_buttons
-286 crates/operandi-app/src/anim/timeline.rs track_rows
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
@@ -22,8 +20,6 @@
 157 crates/operandi-app/src/files/image_viewer_ui.rs viewer_header
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
-171 crates/operandi-app/src/graphics/gpu.rs sync_resident
-230 crates/operandi-app/src/graphics/gpu_scene.rs face
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
 163 crates/operandi-app/src/graphics/volume_gpu.rs new
 173 crates/operandi-app/src/items/create_utility.rs draw_utility
@@ -52,7 +48,6 @@
 179 crates/operandi-app/src/materials/shading_panel/properties.rs shader_properties
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 282 crates/operandi-app/src/nodes/graph_editor.rs graph_area
-463 crates/operandi-app/src/nodes/graph_editor.rs graph_input
 263 crates/operandi-app/src/nodes/graph_editor.rs graph_toolbar
 449 crates/operandi-app/src/nodes/node_edit_ui.rs board_canvas
 152 crates/operandi-app/src/nodes/node_material_ui.rs graph_canvas
@@ -122,7 +117,6 @@
 252 crates/operandi-core/src/commands/command_line.rs parse_sculpt
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
-279 crates/operandi-core/src/commands/persistence.rs decode_document
 267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
 168 crates/operandi-core/src/duplication/duplicate.rs weld_new
 172 crates/operandi-core/src/duplication/replicator.rs copies
@@ -131,7 +125,6 @@
 265 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
 167 crates/operandi-core/src/geometry/heat_geodesic.rs heat_distances
 161 crates/operandi-core/src/geometry/mesh.rs triangulate
-212 crates/operandi-core/src/geometry/mesh_attributes.rs validate
 249 crates/operandi-core/src/interchange/gltf_material.rs material
 213 crates/operandi-core/src/interchange/gltf_scene.rs inputs
 158 crates/operandi-core/src/interchange/gltf_scene.rs mesh
@@ -194,7 +187,6 @@
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
-167 crates/operandi-core/src/polygons/vertex_normals.rs vertex_normals
 165 crates/operandi-core/src/preset.rs preset_candidate
 167 crates/operandi-core/src/preset/convert.rs analyse
 161 crates/operandi-core/src/preset/library.rs list_folder
@@ -231,7 +223,6 @@
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
-163 crates/operandi-core/src/slicing/slice.rs preview
 154 crates/operandi-core/src/subdivision/patches.rs new
 232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts

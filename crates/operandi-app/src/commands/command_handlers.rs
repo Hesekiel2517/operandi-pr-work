@@ -787,6 +787,10 @@ fn build() -> Commands {
     for (entry, run) in [
         (BENCH_ORBIT, bench_orbit as HostHandler<Operandi>),
         (BENCH_DRAG, bench_drag),
+        (
+            crate::graphics::memory_readout::DEBUG_MEMORY,
+            crate::graphics::memory_readout::debug_memory,
+        ),
     ] {
         r.add_host_command(entry, run)
             .unwrap_or_else(|e| panic!("{e}"));

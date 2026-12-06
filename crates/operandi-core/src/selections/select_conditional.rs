@@ -389,19 +389,19 @@ pub(crate) fn picked(
         Matched::Vertices(found) => {
             let mut all = s.vertices.clone();
             merge(&mut all, found, request.deselect, |&v| v);
-            out.vertices = Some(all);
+            out.vertices = Some(all.to_vec());
             out.mode = Some(Mode::Vertex);
         }
         Matched::Edges(found) => {
             let mut all = s.edges.clone();
             merge(&mut all, found, request.deselect, |&(a, b)| key(a, b));
-            out.edges = Some(all);
+            out.edges = Some(all.to_vec());
             out.mode = Some(Mode::Edge);
         }
         Matched::Faces(found) => {
             let mut all = s.faces.clone();
             merge(&mut all, found, request.deselect, |&f| f);
-            out.faces = Some(all);
+            out.faces = Some(all.to_vec());
             out.mode = Some(Mode::Polygon);
         }
     }
