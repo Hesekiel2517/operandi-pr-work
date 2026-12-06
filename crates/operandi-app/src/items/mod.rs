@@ -64,6 +64,7 @@ pub(crate) mod static_mesh_ui;
 pub(crate) mod statistics_ui;
 #[cfg(test)]
 pub(crate) mod statistics_ui_tests;
+pub(crate) mod surface_generator_ui;
 pub(crate) mod transform_target;
 #[cfg(test)]
 pub(crate) mod transform_target_tests;

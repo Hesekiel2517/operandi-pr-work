@@ -672,6 +672,7 @@ mod tests {
             multires: None,
             usd_origin: None,
             reference: None,
+            surface_generator: None,
         }));
         scene.next_id = 2;
         let cam = scene

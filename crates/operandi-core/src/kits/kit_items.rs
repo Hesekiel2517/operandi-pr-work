@@ -257,6 +257,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
+            surface_generator: None,
         }));
         Ok(id)
     }

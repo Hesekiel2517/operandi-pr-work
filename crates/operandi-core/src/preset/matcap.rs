@@ -331,6 +331,7 @@ fn sphere_item(mesh: Mesh) -> crate::Item {
         multires: None,
         usd_origin: None,
         reference: None,
+        surface_generator: None,
     })
 }
 

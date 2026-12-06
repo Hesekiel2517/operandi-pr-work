@@ -38,11 +38,13 @@ pub enum AddItemKind {
     /// An empty Instancer (Replicator, replicator.rs): Point Source and
     /// Prototype are picked in its Properties tab (issue #134).
     Replicator,
+    /// A Surface Generator (surface_generator.rs) with no source yet.
+    SurfaceGenerator,
 }
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 19] = [
+    pub const ALL: [AddItemKind; 20] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -62,6 +64,7 @@ impl AddItemKind {
         AddItemKind::Volume,
         AddItemKind::Muscle,
         AddItemKind::Replicator,
+        AddItemKind::SurfaceGenerator,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
     pub fn label(self) -> &'static str {
@@ -77,6 +80,9 @@ impl AddItemKind {
             AddItemKind::Splats => crate::splat_item::SPLATS_NAME,
             AddItemKind::Muscle => "Muscle",
             AddItemKind::Replicator => crate::replicator::INSTANCER_NAME,
+            AddItemKind::SurfaceGenerator => {
+                crate::duplication::surface_generator::SURFACE_GENERATOR_NAME
+            }
         }
     }
     /// Script key (provisional, IL-CMD), e.g. "mesh", "light.spot".
@@ -106,6 +112,8 @@ impl AddItemKind {
             AddItemKind::Muscle => "muscle",
             // The saved and scripted name stays "replicator" (brand renames).
             AddItemKind::Replicator => "replicator",
+            // Provisional (RP2-Q05).
+            AddItemKind::SurfaceGenerator => "generator.surface",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {

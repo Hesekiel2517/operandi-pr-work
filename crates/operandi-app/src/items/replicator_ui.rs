@@ -4,7 +4,6 @@
 //! the option-row layout of the other item tabs (UIC-87, UIC-100).
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::replicator::SourceMode;
 
 pub(crate) const REPLICATOR_TAB: &str = "Instancer";
 
@@ -66,16 +65,16 @@ impl Operandi {
         let plain = |i: &operandi_core::Item| {
             i.is_mesh() && i.replicator.is_none() && i.environment.is_none()
         };
-        // Point Source: any mesh item. Prototype: a mesh item or a group.
-        // "(none)" (id 0) first, for an Instancer made empty from Add Item
-        // (issue #134).
+        // Point Source: any mesh item or Surface Generator. Prototype: a
+        // mesh item or a group. "(none)" (id 0) first, for an Instancer made
+        // empty from Add Item (issue #134).
         let none = || std::iter::once((0, "(none)".to_string()));
         let meshes: Vec<(u64, String)> = none()
             .chain(
                 scene
                     .items
                     .iter()
-                    .filter(|i| plain(i))
+                    .filter(|i| plain(i) || i.surface_generator.is_some())
                     .map(|i| (i.id, i.name.clone())),
             )
             .collect();
@@ -106,6 +105,9 @@ impl Operandi {
             )
             .collect();
         let cloud_hidden = scene.item(current.point_source).is_some_and(|c| !c.visible);
+        let from_generator = scene
+            .item(current.point_source)
+            .is_some_and(|c| c.surface_generator.is_some());
         let geometry_names: Vec<(u64, &str)> =
             geometry.iter().map(|(id, n)| (*id, n.as_str())).collect();
         let mut edit_points = false;
@@ -121,57 +123,28 @@ impl Operandi {
                     &source,
                 )
                 .response
-                .on_hover_text("The mesh whose points or surface place the copies");
-                // RP-Q3 (provisional): Vertices or Surface.
-                let modes: Vec<(SourceMode, &str)> =
-                    SourceMode::ALL.iter().map(|m| (*m, m.label())).collect();
-                crate::option_row::choice(
-                    ui,
-                    "replicator-source-mode",
-                    "Source Mode",
-                    &mut next.source_mode,
-                    &modes,
-                )
-                .response
                 .on_hover_text(
-                    "Vertices: one copy on each point. Surface: copies spread over the \
-                     polygons, about one per Spacing²",
+                    "The mesh whose points place the copies, or a Surface Generator \
+                     whose points spread over a mesh",
                 );
-                let surface = next.source_mode == SourceMode::Surface;
-                if surface {
-                    ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "Spacing");
-                        crate::option_row::fill(ui, |ui| {
-                            ui.add(
-                                crate::numeric_tab::DragValue::new(&mut next.surface_spacing)
-                                    .range(operandi_core::replicator::MIN_SURFACE_SPACING..=1e6)
-                                    .speed(0.01)
-                                    .suffix(" m"),
-                            )
-                            .on_hover_text(
-                                "Average distance between copies; smaller adds copies and \
-                                 keeps the ones already there",
-                            );
-                        });
-                    });
-                    crate::option_row::check(ui, "Align to Normal", &mut next.align_to_normal)
-                        .on_hover_text("Each copy's Y axis follows its polygon's normal");
-                }
-                let edit_label = match (surface, cloud_hidden) {
-                    (true, true) => "Show and Edit Surface",
-                    (true, false) => "Edit Surface",
-                    (false, true) => "Show and Edit Points",
-                    (false, false) => "Edit Points",
-                };
-                if ui
-                    .button(edit_label)
-                    .on_hover_text(if surface {
-                        "Select the Point Source (showing it if hidden) to edit the \
-                         polygons the copies spread over"
+                if from_generator {
+                    if ui
+                        .button("Select Generator")
+                        .on_hover_text("Select the Surface Generator to change its points")
+                        .clicked()
+                    {
+                        edit_points = true;
+                    }
+                } else if ui
+                    .button(if cloud_hidden {
+                        "Show and Edit Points"
                     } else {
-                        "Select the Point Source (showing it if hidden) to move, add or \
-                         delete points; each point is one copy"
+                        "Edit Points"
                     })
+                    .on_hover_text(
+                        "Select the Point Source (showing it if hidden) to move, add or \
+                         delete points; each point is one copy",
+                    )
                     .clicked()
                 {
                     edit_points = true;
@@ -181,16 +154,11 @@ impl Operandi {
                     crate::form::rows::note(
                         ui,
                         &format!(
-                            "Shows the first {} copies; {} more {} get none.",
+                            "Shows the first {} copies; {} points of the Point Source get none.",
                             operandi_core::polygon_subdivide::group_thousands(
                                 operandi_core::replicator::MAX_COPIES as u64
                             ),
-                            operandi_core::polygon_subdivide::group_thousands(left_out as u64),
-                            if surface {
-                                "surface places"
-                            } else {
-                                "points of the Point Source"
-                            }
+                            operandi_core::polygon_subdivide::group_thousands(left_out as u64)
                         ),
                     );
                 }

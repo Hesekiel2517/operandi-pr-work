@@ -339,6 +339,11 @@ pub struct ItemData {
     /// Native version 57.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replicator: Option<Box<crate::replicator::Replicator>>,
+    /// Set for a Surface Generator item (surface_generator.rs, RP-Q3):
+    /// points spread over a mesh's polygons, for an Instancer's Point
+    /// Source; its mesh stays empty. Native version 97.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_generator: Option<Box<crate::duplication::surface_generator::SurfaceGenerator>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
     /// that Mesh Stack operations link into their Tool Chain; its mesh
     /// stays empty. Native version 69.
@@ -689,6 +694,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
+            surface_generator: None,
         }));
         self.selection = Selection {
             item: Some(id),
@@ -856,6 +862,12 @@ impl Scene {
             rep.validate()?;
             if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
                 return Err("An Instancer holds no mesh or Mesh Stack".into());
+            }
+        }
+        if let Some(generator) = &i.surface_generator {
+            generator.validate()?;
+            if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
+                return Err("A Surface Generator holds no mesh or Mesh Stack".into());
             }
         }
         if let Some(volume) = &i.volume {

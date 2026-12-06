@@ -196,6 +196,9 @@ impl Editor {
                     AddItemKind::Replicator => {
                         self.scene.add_replicator()?;
                     }
+                    AddItemKind::SurfaceGenerator => {
+                        self.scene.add_surface_generator()?;
+                    }
                 }
                 let id = self.scene.items.last().map(|i| i.id);
                 // A muscle stays at the end, after the locators it
@@ -218,6 +221,7 @@ impl Editor {
                     AddItemKind::Splats => "New Gaussian Splats",
                     AddItemKind::Muscle => "Add Muscle",
                     AddItemKind::Replicator => "New Instancer",
+                    AddItemKind::SurfaceGenerator => "New Surface Generator",
                 }
             }
             Command::ItemPattern { query, action } => {

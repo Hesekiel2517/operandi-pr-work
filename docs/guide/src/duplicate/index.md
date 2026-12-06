@@ -20,17 +20,18 @@ nothing until both are picked.
 
 More on the **Instancer** tab:
 
-- **Source Mode** says what of the Point Source places the copies:
-  **Vertices** puts one copy on each point; **Surface** spreads copies
-  over its polygons, about one per **Spacing** × **Spacing** (in metres).
-  A smaller Spacing keeps the copies you have and adds more, and editing
-  one polygon only moves the copies on it. With **Align to Normal** each
-  copy stands along its polygon's normal (its Y axis), so **Random
-  Rotation Y** spins copies on the surface. Good for scattering stones or
-  plants on a ground mesh.
+- **Point Source** can also be a **Surface Generator** (**Add Item ▾ ›
+  Particles › Surface Generator**). Pick a mesh as its **Source** and it
+  spreads points over that mesh's polygons, about one per **Spacing** ×
+  **Spacing** (in metres); **Seed** changes where they land. A smaller
+  Spacing keeps the points you have and adds more, and editing one polygon
+  only moves the points on it. With **Align to Normal** each copy stands
+  along its polygon's normal (its Y axis), so **Random Rotation Y** spins
+  copies on the surface. One generator can feed several Instancers. Good
+  for scattering stones or plants on a ground mesh.
 - **Edit Points** shows the hidden point cloud and selects it, so you can
-  move, add or delete copies' points (in Surface mode, **Edit Surface**
-  selects the mesh).
+  move, add or delete copies' points (with a Surface Generator,
+  **Select Generator** selects it).
 - **Assign Instance Ids** gives every point a fixed id. Each copy then
   keeps its random values when you add, delete or reorder points, or
   change **Density**. Clouds made by the Instancer versions of the tools

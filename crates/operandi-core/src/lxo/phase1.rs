@@ -936,6 +936,7 @@ fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
         splats: None,
         instance_of: None,
         replicator: None,
+        surface_generator: None,
         falloff: None,
         multires: None,
         usd_origin: None,

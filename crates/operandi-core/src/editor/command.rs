@@ -143,6 +143,11 @@ pub enum Command {
         item: u64,
         settings: Box<crate::replicator::Replicator>,
     },
+    /// A Surface Generator's settings (Properties, surface_generator.rs).
+    SetSurfaceGenerator {
+        item: u64,
+        settings: Box<crate::duplication::surface_generator::SurfaceGenerator>,
+    },
     /// Vertex Normal Tools (vertex_normals.rs, G9 VN-1..VN-10).
     VertexNormals(Box<crate::vertex_normals::NormalCommand>),
     /// The scene's Guides (guides.rs, G9 GD-1..GD-3).

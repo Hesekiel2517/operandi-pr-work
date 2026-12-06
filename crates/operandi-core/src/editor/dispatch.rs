@@ -341,6 +341,9 @@ impl Editor {
             Command::ConvertToReplicator => self.convert_to_replicator(),
             Command::AssignReplicaIds => self.assign_replica_ids(),
             Command::SetReplicator { item, settings } => self.set_replicator(item, *settings),
+            Command::SetSurfaceGenerator { item, settings } => {
+                self.set_surface_generator(item, *settings)
+            }
             other => return Err(Box::new(other)),
         })
     }

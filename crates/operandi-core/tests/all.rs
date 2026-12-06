@@ -885,8 +885,6 @@ mod render_outputs_d;
 mod render_passes;
 #[path = "replicator.rs"]
 mod replicator;
-#[path = "replicator_surface.rs"]
-mod replicator_surface;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
@@ -1030,6 +1028,8 @@ mod straight_skeleton;
 mod subdivide_loop;
 #[path = "subdivision_commands.rs"]
 mod subdivision_commands;
+#[path = "surface_generator.rs"]
+mod surface_generator;
 #[path = "symmetrize_tool.rs"]
 mod symmetrize_tool;
 #[path = "symmetry.rs"]

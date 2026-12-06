@@ -478,6 +478,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
+            surface_generator: None,
         }));
         self.selection = crate::scene::Selection {
             item: Some(id),
