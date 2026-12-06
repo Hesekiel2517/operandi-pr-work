@@ -341,7 +341,7 @@ pub struct ItemData {
     pub replicator: Option<Box<crate::replicator::Replicator>>,
     /// Set for a Surface Generator item (surface_generator.rs, RP-Q3):
     /// points spread over a mesh's polygons, for an Instancer's Point
-    /// Source; its mesh stays empty. Native version 97.
+    /// Source; its mesh stays empty. Native version 97 (95 and 96 are the physics branches').
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_generator: Option<Box<crate::duplication::surface_generator::SurfaceGenerator>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
