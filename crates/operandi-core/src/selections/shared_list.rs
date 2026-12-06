@@ -14,7 +14,7 @@
 //! The sorted-set twin is `shared_set.rs`; this one keeps order, because
 //! a selection remembers the order its elements were picked in.
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// A `Vec` behind a shared pointer. Reads go straight to the list; the
 /// first change to a shared copy gives it a list of its own.
@@ -39,6 +39,29 @@ impl<T> SharedList<T> {
         Arc::ptr_eq(&a.0, &b.0)
     }
 }
+impl<T> SharedList<T> {
+    /// Remembers this list as it is now (see [`Witness`]).
+    pub fn witness(&self) -> Witness<T> {
+        Witness(Arc::downgrade(&self.0))
+    }
+    /// Whether this is the list `witness` was taken from, unchanged since.
+    pub fn is(&self, witness: &Witness<T>) -> bool {
+        std::ptr::eq(Arc::as_ptr(&self.0), witness.0.as_ptr())
+    }
+}
+/// One list as it was at one moment, remembered by its allocation and
+/// without keeping its entries alive: a way to say "this exact list was
+/// already checked" (`multi_active::check_selected`).
+///
+/// Sound because every change to a `SharedList` goes through
+/// `Arc::make_mut`, which moves the list to a new allocation whenever
+/// another handle or a witness still refers to the old one, and because a
+/// witness keeps the old allocation's address from being used again. So a
+/// list that still matches its witness has the entries it had then. Never
+/// change a `SharedList` any other way (`Arc::get_mut`, interior
+/// mutability).
+pub struct Witness<T>(Weak<Vec<T>>);
+
 impl<T: Clone> SharedList<T> {
     /// The list itself when nothing else shares it, else a copy.
     pub fn into_vec(self) -> Vec<T> {
@@ -241,6 +264,29 @@ mod tests {
         assert_eq!(a.take(), vec![5, 6]);
         assert!(a.is_empty());
         assert_eq!(b, [5, 6]);
+    }
+
+    #[test]
+    fn a_witness_knows_its_list_until_the_list_changes() {
+        let mut a: SharedList<u32> = vec![1, 2, 3].into();
+        let seen = a.witness();
+        let copy = a.clone();
+        assert!(a.is(&seen) && copy.is(&seen));
+        // Equal entries elsewhere are another list.
+        assert!(!SharedList::from(vec![1u32, 2, 3]).is(&seen));
+        drop(copy);
+        // The only handle left, changed in place: no longer the list seen,
+        // even when changed back.
+        a.push(4);
+        assert!(!a.is(&seen));
+        a.pop();
+        assert!(!a.is(&seen));
+        // Gone altogether: nothing new takes its place.
+        let seen = a.witness();
+        drop(a);
+        for _ in 0..64 {
+            assert!(!SharedList::from(vec![1u32, 2, 3]).is(&seen));
+        }
     }
 
     /// What every command and undo step rely on: a copy of a scene with

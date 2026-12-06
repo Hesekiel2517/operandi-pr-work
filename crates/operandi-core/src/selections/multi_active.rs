@@ -6,7 +6,7 @@
 //! existing `vertices`/`edges`/`faces` fields, so every tool keeps working
 //! on it unchanged. The other active meshes keep theirs in
 //! `Selection::others`. Mesh-editing tools still touch only the primary.
-use crate::selections::shared_list::SharedList;
+use crate::selections::shared_list::{SharedList, Witness};
 use crate::{Component, Mode, Result, Scene, Selection, SelectionOperation};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -342,10 +342,62 @@ impl Scene {
                 continue;
             }
             let item = self.item(*id).ok_or("Invalid selected item")?;
-            check_components(&item.mesh, &c.vertices, &c.edges, &c.faces)?;
+            check_selected(item.mesh.shared(), &c.vertices, &c.edges, &c.faces)?;
         }
         Ok(())
     }
+}
+
+/// The three lists that last passed `check_components` against one mesh
+/// allocation; kept with the mesh (`Shared::derived`), so it is forgotten
+/// when the mesh changes.
+#[derive(Default)]
+struct Passed(std::sync::Mutex<Option<PassedLists>>);
+type PassedLists = (Witness<u32>, Witness<(u32, u32)>, Witness<u32>);
+
+/// `check_components` for a selection's own lists, skipped when these
+/// exact lists already passed against this exact mesh. The scene is
+/// validated two or three times per command; with 13 million polygons
+/// selected each check took about a quarter of a second, though neither
+/// the mesh nor the selection had changed (huge-scene work, 2026-12-06).
+pub(crate) fn check_selected(
+    mesh: &crate::Shared<crate::Mesh>,
+    vertices: &SharedList<u32>,
+    edges: &SharedList<(u32, u32)>,
+    faces: &SharedList<u32>,
+) -> Result<()> {
+    let passed = mesh.derived(|_| Passed::default());
+    let lock = || passed.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((v, e, f)) = lock().as_ref()
+        && vertices.is(v)
+        && edges.is(e)
+        && faces.is(f)
+    {
+        return Ok(());
+    }
+    check_components(mesh, vertices, edges, faces)?;
+    *lock() = Some((vertices.witness(), edges.witness(), faces.witness()));
+    Ok(())
+}
+
+/// Whether `list` names anything twice.
+fn repeats<T: Ord + Copy>(list: &[T]) -> bool {
+    let mut sorted = list.to_vec();
+    sorted.sort_unstable();
+    sorted.windows(2).any(|w| w[0] == w[1])
+}
+
+/// `repeats` for indices that should all be below `count`: one flag per
+/// index instead of a sort, which is what a selection of millions needs.
+/// A list with an index out of range is rare and wrong anyway; it takes
+/// the slow way so that a repeat is still reported before the range.
+fn repeats_below(list: &[u32], count: usize) -> bool {
+    if list.iter().any(|&i| i as usize >= count) {
+        return repeats(list);
+    }
+    let mut seen = vec![false; count];
+    list.iter()
+        .any(|&i| std::mem::replace(&mut seen[i as usize], true))
 }
 
 /// Duplicate-free, in range, edges present: one mesh's component selection.
@@ -355,10 +407,9 @@ pub(crate) fn check_components(
     edges: &[(u32, u32)],
     faces: &[u32],
 ) -> Result<()> {
-    use std::collections::BTreeSet;
-    if vertices.iter().collect::<BTreeSet<_>>().len() != vertices.len()
-        || edges.iter().collect::<BTreeSet<_>>().len() != edges.len()
-        || faces.iter().collect::<BTreeSet<_>>().len() != faces.len()
+    if repeats_below(vertices, mesh.vertices.len())
+        || repeats(edges)
+        || repeats_below(faces, mesh.faces.len())
     {
         return Err("Duplicate component selection".into());
     }
@@ -433,4 +484,56 @@ impl crate::Editor {
 pub type OtherComponents = Box<BTreeMap<u64, ComponentSelection>>;
 pub(crate) fn no_others(others: &OtherComponents) -> bool {
     others.is_empty()
+}
+
+#[cfg(test)]
+mod check_tests {
+    use super::*;
+
+    #[test]
+    fn repeats_are_found_in_and_out_of_range() {
+        assert!(!repeats_below(&[2, 0, 1], 3));
+        assert!(repeats_below(&[2, 0, 2], 3));
+        assert!(!repeats_below(&[], 0));
+        // Out of range: still only a repeat counts.
+        assert!(!repeats_below(&[7, 0], 3));
+        assert!(repeats_below(&[7, 0, 7], 3));
+        assert!(repeats(&[(0u32, 1u32), (1, 2), (0, 1)]));
+        assert!(!repeats(&[(0u32, 1u32), (1, 0)]));
+    }
+
+    /// A selection that passed is not checked again until it or the mesh
+    /// changes, and a changed one is.
+    #[test]
+    fn a_passed_selection_is_checked_again_only_after_a_change() {
+        let mesh: crate::Shared<crate::Mesh> = crate::Shared::new(
+            crate::Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 1).unwrap(),
+        );
+        let none = SharedList::<(u32, u32)>::default();
+        let empty = SharedList::<u32>::default();
+        let mut faces: SharedList<u32> = vec![0, 1].into();
+        check_selected(&mesh, &empty, &none, &faces).unwrap();
+        check_selected(&mesh, &empty, &none, &faces.clone()).unwrap();
+        // Changed in place to something invalid: found.
+        faces.push(1);
+        assert_eq!(
+            check_selected(&mesh, &empty, &none, &faces).unwrap_err(),
+            "Duplicate component selection"
+        );
+        faces.pop();
+        faces.push(99);
+        assert_eq!(
+            check_selected(&mesh, &empty, &none, &faces).unwrap_err(),
+            "Invalid component selection"
+        );
+        // A failure is never remembered as a pass.
+        assert!(check_selected(&mesh, &empty, &none, &faces).is_err());
+        // The mesh changed under a selection that had passed: checked again.
+        let faces: SharedList<u32> = vec![5].into();
+        let mut smaller = mesh.clone();
+        check_selected(&smaller, &empty, &none, &faces).unwrap();
+        smaller.faces.truncate(2);
+        assert!(check_selected(&smaller, &empty, &none, &faces).is_err());
+        check_selected(&mesh, &empty, &none, &faces).unwrap();
+    }
 }
