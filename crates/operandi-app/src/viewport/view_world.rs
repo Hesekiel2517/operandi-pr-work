@@ -408,6 +408,10 @@ impl WorldFrame<'_> {
     ) {
         let display_scene = self.display_scene;
         let selection = &display_scene.selection;
+        // After a material edit: the items it didn't touch keep their
+        // geometry, the others count as changed below.
+        self.resident_cache
+            .carry_looks_of(display_scene.items.iter());
         let small = |i: &operandi_core::Item| {
             self.resident.contains(&i.id)
                 && !self.boxed.contains(&i.id)
@@ -421,7 +425,9 @@ impl WorldFrame<'_> {
         };
         // Nothing to build ahead in most frames: found before the
         // selected items are gathered.
-        let changed = |i: &operandi_core::Item| self.resident_cache.mesh_changed(i);
+        let changed = |i: &operandi_core::Item| {
+            self.resident_cache.mesh_changed(i) || self.resident_cache.looks_changed(i)
+        };
         if !unbuilt && !display_scene.items.iter().any(changed) {
             self.resident_cache.prebuild(&[], &display_scene.smoothing);
             return;
