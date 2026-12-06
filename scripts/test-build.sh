@@ -97,6 +97,16 @@ LINUX_ON_GITHUB=0
 
 # ---- Checks
 say "== Checks"
+# A Linux machine that is named but can't be reached (switched off, say)
+# falls back to GitHub's machine rather than stopping the whole build.
+if [ "$WANT_LINUX" = 1 ] && [ "$LINUX_ON_GITHUB" = 0 ]; then
+    if ssh -o ConnectTimeout=10 -o BatchMode=yes "$LINUX_SSH" "cd $LINUX_REPO && git rev-parse --git-dir && command -v podman" >/dev/null 2>&1; then
+        :
+    else
+        say "   Linux: can't reach $LINUX_SSH (or it has no checkout at $LINUX_REPO, or no podman); building on GitHub's machine instead"
+        LINUX_ON_GITHUB=1
+    fi
+fi
 if [ "$UPLOAD" = 1 ] || [ "$LINUX_ON_GITHUB" = 1 ]; then
     command -v gh >/dev/null 2>&1 || stop "The GitHub CLI isn't installed. Run: brew install gh   then: gh auth login"
     gh auth status >/dev/null 2>&1 || stop "The GitHub CLI isn't signed in. Run: gh auth login"
@@ -115,8 +125,6 @@ if [ "$LINUX_ON_GITHUB" = 1 ]; then
         stop "The $LINUX_WORKFLOW workflow isn't on GitHub's main yet, so Linux can't build there. Set OPERANDI_LINUX_SSH=user@host to build on a Linux machine of your own, or leave linux out of --platforms."
     say "   Linux: builds on GitHub's machine ($LINUX_WORKFLOW)"
 elif [ "$WANT_LINUX" = 1 ]; then
-    ssh -o ConnectTimeout=10 -o BatchMode=yes "$LINUX_SSH" "cd $LINUX_REPO && git rev-parse --git-dir && command -v podman" >/dev/null 2>&1 ||
-        stop "Can't reach the Linux machine $LINUX_SSH over ssh, or it has no checkout at $LINUX_REPO, or no podman."
     say "   Linux: $LINUX_SSH is reachable"
 fi
 

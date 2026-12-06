@@ -22,7 +22,7 @@ run-name: Linux build ${{ inputs.ref }} (${{ inputs.request_id }})
 on:
   # TEMPORARY (remove before merging): lets this branch test the workflow.
   push:
-    branches: [linux-builds-on-github]
+    branches: [linux-build-github]
   workflow_dispatch:
     inputs:
       ref:
@@ -97,7 +97,7 @@ jobs:
 
       - name: Build the AppImage
         env:
-          OPERANDI_DEFAULT_UPDATE_CHANNEL: ${{ inputs.channel }}
+          OPERANDI_DEFAULT_UPDATE_CHANNEL: ${{ inputs.channel || (github.event_name == 'push' && 'test' || '') }}
         run: |
           set -eu
           podman --version
