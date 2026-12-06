@@ -46,7 +46,7 @@ pub(crate) fn flip_winding(scene: &Scene) -> Result<Scene> {
             .filter(|&f| !mesh.is_polyline(f as usize))
             .collect()
     } else {
-        scene.selection.faces.clone()
+        scene.selection.faces.to_vec()
     };
     let selected: BTreeSet<usize> = chosen.iter().map(|&f| f as usize).collect();
     if selected.len() != chosen.len() || selected.iter().any(|&f| f >= mesh.faces.len()) {

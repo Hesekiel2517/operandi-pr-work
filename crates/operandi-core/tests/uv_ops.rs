@@ -102,7 +102,7 @@ fn uvt_a06_sew_average_joins_the_seam_halfway() {
         [(0.44, 0.), (0.54, 0.), (0.54, 0.1), (0.44, 0.1)],
     ]);
     let mut e = editor_with(m, Mode::Edge);
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     run(
         &mut e,
         UvOp::Sew {
@@ -124,7 +124,7 @@ fn uvt_a07_rotate_polygons_shifts_each_corner_along_one() {
         [(2., 0.), (3., 0.), (3., 1.), (2., 1.)],
     ]);
     let mut e = editor_with(m, Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(&mut e, UvOp::RotatePolygons);
     let r = rows(&e);
     assert_eq!(r[0], vec![p(1., 0.), p(1., 1.), p(0., 1.), p(0., 0.)]);
@@ -144,7 +144,7 @@ fn uvt_a08_texel_density_is_image_size_times_root_area_ratio() {
     // Apply 1024: the UV area becomes 1.0 (each island scaled about its
     // own centre, UVT-58).
     let mut e = editor_with(m, Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(
         &mut e,
         UvOp::Texel(
@@ -169,7 +169,7 @@ fn uvt_a08_texel_density_is_image_size_times_root_area_ratio() {
 #[test]
 fn uvt_a09_select_unmapped_after_delete_finds_that_face_only() {
     let mut e = editor_with(two_islands(), Mode::Polygon);
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     run(&mut e, UvOp::Delete);
     assert!(rows(&e)[1].iter().all(Option::is_none));
     e.scene.selection.faces.clear();
@@ -189,7 +189,7 @@ fn quick_align_turns_the_whole_island_so_the_edge_lies_along_u() {
         [r(0.1, 0.), r(0.2, 0.), r(0.2, 0.1), r(0.1, 0.1)],
     ]);
     let mut e = editor_with(m, Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     run(&mut e, UvOp::QuickAlign(AxisChoice::Auto));
     let d = uv(&e, 0, 1) - uv(&e, 0, 0);
     assert!(d.y.abs() < 1e-9, "{d}");
@@ -223,7 +223,7 @@ fn split_pulls_a_shared_edge_apart_into_two_islands() {
         [(0.5, 0.), (1., 0.), (1., 0.5), (0.5, 0.5)],
     ]);
     let mut e = editor_with(m, Mode::Edge);
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     run(
         &mut e,
         UvOp::Split {
@@ -238,7 +238,7 @@ fn split_pulls_a_shared_edge_apart_into_two_islands() {
         [(0.5, 0.), (1., 0.), (1., 0.5), (0.5, 0.5)],
     ]);
     let mut e = editor_with(m, Mode::Edge);
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     run(&mut e, UvOp::Split { distance: 0. });
     let gap = uv(&e, 1, 0).x - uv(&e, 0, 1).x;
     assert!(gap > 1e-6 && gap < 1e-4, "{gap}");
@@ -253,7 +253,7 @@ fn move_and_sew_brings_the_other_island_to_the_seam() {
         [(0.5, 0.8), (1., 0.8), (1., 1.3), (0.5, 1.3)],
     ]);
     let mut e = editor_with(m, Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     run(
         &mut e,
         UvOp::MoveSew {
@@ -311,16 +311,16 @@ fn select_error_uvs_finds_flipped_stacked_and_overlapping() {
 #[test]
 fn copy_and_paste_by_selection_and_by_connectivity() {
     let mut e = editor_with(two_islands(), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::UvOp(UvOp::Copy)).unwrap();
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     run(&mut e, UvOp::Paste(PasteMode::Selection));
     assert_eq!(rows(&e)[1], rows(&e)[0]);
     // Connectivity: copy both, paste onto both from the other end; the
     // walk lines the corners up by the shared edge.
     let mut e = editor_with(two_islands(), Mode::Polygon);
     let before = rows(&e);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::UvOp(UvOp::Copy)).unwrap();
     run(&mut e, UvOp::Cut);
     assert!(
@@ -334,7 +334,7 @@ fn copy_and_paste_by_selection_and_by_connectivity() {
 #[test]
 fn set_value_writes_u_or_v_of_the_selected_points() {
     let mut e = editor_with(two_islands(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     run(
         &mut e,
         UvOp::SetValue {

@@ -29,7 +29,7 @@ fn grid_edge() -> Editor {
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
     // The top border's middle edge.
-    e.scene.selection.edges = vec![(13, 14)];
+    e.scene.selection.edges = vec![(13, 14)].into();
     e.history.undo.clear();
     e.auto_activate_flags = true;
     e
@@ -279,7 +279,7 @@ fn n27_selection_order_doesnt_move_the_handle() {
     let mut e = strip();
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(5, 6), (8, 9)];
+    e.scene.selection.edges = vec![(5, 6), (8, 9)].into();
     let c = handle(&e);
     assert!((c.x - 1.5).abs() < 1e-9, "{c}");
 }

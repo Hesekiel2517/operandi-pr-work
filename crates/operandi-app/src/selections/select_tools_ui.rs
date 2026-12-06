@@ -384,7 +384,7 @@ impl Operandi {
         let mut dialog = SelectDialog {
             kind,
             form,
-            start: self.editor.scene.selection.faces.clone(),
+            start: self.editor.scene.selection.faces.to_vec(),
             last: None,
             steps: 0,
         };

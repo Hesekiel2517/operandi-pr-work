@@ -27,7 +27,7 @@ fn quad(corners: [DVec3; 4]) -> Editor {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e
 }
 

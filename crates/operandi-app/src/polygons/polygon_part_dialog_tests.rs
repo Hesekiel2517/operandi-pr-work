@@ -86,7 +86,7 @@ fn fixture() -> Editor {
     }
     e.scene.select_item(Some(road));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     e
 }
@@ -553,7 +553,7 @@ fn part_002_stale_target_on_commit_is_refused_without_applying_elsewhere() {
     open_from_panel(&mut a, &ctx);
     type_name(&mut a, &ctx, "Road Part");
     // Fixture-level change behind the open modal (no GUI route reaches it).
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     let changed = a.editor.clone();
     click_button(&mut a, &ctx, "OK");
     frame(&mut a, &ctx, vec![]);

@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 type Args = Map<String, Value>;
 
-impl Item {
+impl crate::ItemData {
     pub fn is_joint(&self) -> bool {
         self.locator == Some(LocatorKind::Joint)
     }

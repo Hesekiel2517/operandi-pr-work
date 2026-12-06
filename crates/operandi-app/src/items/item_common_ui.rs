@@ -106,11 +106,7 @@ impl Operandi {
             ui.weak("Select an item");
             return;
         };
-        let locked = self
-            .editor
-            .scene
-            .active()
-            .is_some_and(operandi_core::Item::is_locked);
+        let locked = self.editor.scene.active().is_some_and(|i| i.is_locked());
         ui.gated_ui(None, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             let visible: Vec<_> = values.iter().map(|c| c.display.visible).collect();

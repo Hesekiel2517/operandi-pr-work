@@ -98,7 +98,7 @@ pub fn heat_weights(
 /// The start points of the selection in its mode.
 pub fn selection_points(mesh: &Mesh, selection: &crate::Selection) -> Vec<u32> {
     let mut points: Vec<u32> = match selection.mode {
-        Mode::Vertex => selection.vertices.clone(),
+        Mode::Vertex => selection.vertices.to_vec(),
         Mode::Edge => selection.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
         Mode::Polygon => selection
             .faces

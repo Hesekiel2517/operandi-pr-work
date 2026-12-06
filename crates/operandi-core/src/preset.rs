@@ -504,7 +504,7 @@ impl Cut {
         let next_node = self.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
         let next_id = self.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         let scene = Scene {
-            items: self.items,
+            items: self.items.into(),
             next_id,
             images: source
                 .images

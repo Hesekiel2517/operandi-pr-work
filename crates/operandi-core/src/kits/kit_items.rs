@@ -15,7 +15,7 @@
 use crate::kit_folder::{FoundKit, KitState};
 use crate::kit_item::KitItem;
 use crate::kit_manifest::{ItemKindDecl, MeshOpField};
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use crate::{Command, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -219,7 +219,7 @@ impl Scene {
         let name = self.free_name(&kind.label);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -248,7 +248,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

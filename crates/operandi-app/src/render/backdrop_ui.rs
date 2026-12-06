@@ -1569,7 +1569,7 @@ mod tests {
         a.execute(&format!("backdrop.add Plan {{{}}}", path.display()));
         let item = a.editor.scene.items[0].clone();
         assert_eq!(item.name, "Plan");
-        let b = item.backdrop.unwrap();
+        let b = item.backdrop.clone().unwrap();
         assert_eq!(b.projection, Projection::Front);
         assert!(b.image.is_some());
         // Named, any order and case.
@@ -1579,7 +1579,10 @@ mod tests {
         ));
         let item = a.editor.scene.items[1].clone();
         assert_eq!(item.name, "Backdrop Item");
-        assert_eq!(item.backdrop.unwrap().projection, Projection::Bottom);
+        assert_eq!(
+            item.backdrop.clone().unwrap().projection,
+            Projection::Bottom
+        );
         assert_eq!(a.editor.scene.images.len(), 1, "one entry per file");
         // One undo step each.
         a.run(Command::Undo);

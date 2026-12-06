@@ -93,6 +93,10 @@ open.
 To bring models from other file formats (OBJ, STL, glTF, FBX, USD and
 more) into the current scene, use **File > Import…** instead.
 
+A scene saved by a newer Operandi than the one you are running may not
+open: Operandi then says the scene was saved by a newer version. Update
+Operandi to open it. Scenes from older versions always open.
+
 > **Tip:** A file that Dropbox or iCloud Drive keeps online-only can't be
 > opened until it's on your Mac. Operandi says so instead of opening it. In
 > Finder, right-click the file, choose **Make Available Offline**, and open
@@ -128,6 +132,13 @@ If Operandi didn't close properly, the next launch asks **Recover Scene**:
 
 The copy of a very large scene shows its size in the question and is only
 read once you choose **OK**; a window says so while it reads.
+
+If Operandi stopped because the computer ran out of memory, the next
+launch says so: **Report Crash** reads "Operandi crashed last time:
+Operandi ran out of memory". **OK** opens a bug report in your browser
+and shows the report file to attach. Closing other programs, or opening
+a smaller scene, may help; on Windows a bigger page file lets the
+computer lend Operandi more.
 
 ## Move around the 3D view
 

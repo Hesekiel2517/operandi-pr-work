@@ -1741,7 +1741,7 @@ fn docking_hidden_shader_tab_does_not_suppress_viewport_delete() {
     ctx.memory_mut(|m| m.request_focus(Id::new("scene-list-focus")));
     a.scene_focus_tab = Some(K::ShaderTree);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let polygons = a.editor.scene.active().unwrap().mesh.faces.len();
     let view = a.corner.areas[&0].center();
     frame(

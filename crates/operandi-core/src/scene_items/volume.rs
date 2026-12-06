@@ -15,7 +15,7 @@
 //! sequences come later. Deformers and a proxy mesh bend the volume
 //! without touching its voxels (volume_stack.rs, VDB-Q2).
 use crate::Result;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -381,7 +381,7 @@ impl VolumeSource {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// A VDB Volume item.
     pub fn is_volume(&self) -> bool {
         self.volume.is_some()
@@ -399,7 +399,7 @@ impl Scene {
         let name = self.free_name(VOLUME_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -428,7 +428,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 

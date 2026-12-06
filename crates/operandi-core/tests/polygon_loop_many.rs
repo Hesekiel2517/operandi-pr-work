@@ -78,7 +78,7 @@ fn looped(e: &mut Editor, cells: &[(i32, i32)]) -> Vec<u32> {
     e.scene.selection.faces = cells.iter().map(|&(x, y)| cell(e, x, y)).collect();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
-    e.scene.selection.faces.clone()
+    e.scene.selection.faces.to_vec()
 }
 
 fn set(faces: &[u32]) -> BTreeSet<u32> {
@@ -270,7 +270,7 @@ fn sphere_equator_strip_and_meridian_cross() {
     let strip: Vec<u32> = band[3..8].iter().map(|&(_, f)| f).collect();
     let equator: BTreeSet<u32> = band.iter().map(|&(_, f)| f).collect();
 
-    e.scene.selection.faces = strip.clone();
+    e.scene.selection.faces = strip.clone().into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     assert_eq!(set(&e.scene.selection.faces), equator);
@@ -300,7 +300,7 @@ fn sphere_equator_strip_and_meridian_cross() {
         column[at + 1],
         column[at + 2],
     ]);
-    e.scene.selection.faces = picks;
+    e.scene.selection.faces = picks.into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let expected = union(&[equator, meridian]);

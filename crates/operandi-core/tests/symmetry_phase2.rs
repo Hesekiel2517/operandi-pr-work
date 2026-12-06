@@ -67,7 +67,7 @@ fn tops(m: &Mesh) -> Vec<u32> {
 }
 fn polygons(e: &mut Editor, faces: Vec<u32>) {
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = faces;
+    e.scene.selection.faces = faces.into();
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn edge_and_vertex_extrude_stay_symmetric() {
     let edges = vec![edge(1.), edge(-1.)];
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     live(&mut e, Tool::EdgeExtrude, |p| {
         p.shift = 0.3;
         p.inset = 0.2;
@@ -94,7 +94,7 @@ fn edge_and_vertex_extrude_stay_symmetric() {
     ];
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     live(&mut e, Tool::VertexExtrude, |p| {
         p.shift = 0.3;
         p.inset = 0.2;
@@ -111,7 +111,7 @@ fn bend_mirrors_its_spine_for_the_other_end() {
         .collect();
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = ends;
+    e.scene.selection.vertices = ends.into();
     let before = e.scene.clone();
     live(&mut e, Tool::Bend, |p| p.bend.angle = 40.);
     let out = mesh(&e);
@@ -131,8 +131,8 @@ fn vertex_tear_mirrors_the_drag() {
     let faces = tops(&m);
     let mut e = editor(m.clone(), Symmetry::x());
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = points;
-    e.scene.selection.faces = faces;
+    e.scene.selection.vertices = points.into();
+    e.scene.selection.faces = faces.into();
     live(&mut e, Tool::VertexTear, |p| p.delta = dvec3(0.3, 0.2, 0.));
     let out = mesh(&e);
     assert_eq!(out.vertices.len(), m.vertices.len() + 2);

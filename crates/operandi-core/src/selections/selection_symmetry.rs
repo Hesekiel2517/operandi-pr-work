@@ -60,7 +60,7 @@ impl Scene {
         let mut probe = self.clone();
         match s.mode {
             Mode::Vertex => {
-                probe.selection.vertices = counted(&s.vertices, |&v| mirror(v));
+                probe.selection.vertices = counted(&s.vertices, |&v| mirror(v)).into();
             }
             Mode::Edge => {
                 // Compare edges by their sorted ends.
@@ -68,7 +68,8 @@ impl Scene {
                 probe.selection.edges = counted(
                     &s.edges.iter().map(|&(a, b)| key(a, b)).collect::<Vec<_>>(),
                     |&(a, b)| Some(key(mirror(a)?, mirror(b)?)),
-                );
+                )
+                .into();
             }
             Mode::Polygon => {
                 // Only the picks' mirrors are looked up: one pass over the
@@ -102,7 +103,7 @@ impl Scene {
                     .zip(&wanted)
                     .filter_map(|(&f, w)| Some((f, *found.get(w.as_ref()?)?)))
                     .collect();
-                probe.selection.faces = counted(&s.faces, |f| partner.get(f).copied());
+                probe.selection.faces = counted(&s.faces, |f| partner.get(f).copied()).into();
             }
             Mode::Item => unreachable!(),
         }

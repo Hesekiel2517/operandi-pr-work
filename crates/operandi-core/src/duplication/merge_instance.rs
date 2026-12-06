@@ -83,7 +83,7 @@ impl Editor {
         selection.tag = None;
         selection.vertices.clear();
         selection.edges.clear();
-        selection.faces = added;
+        selection.faces = added.into();
         self.scene = scene;
         if let Err(e) = self
             .scene

@@ -19,11 +19,11 @@ fn app_with_items(n: usize) -> crate::Operandi {
     let mut a = crate::Operandi::empty();
     let mut scene = operandi_core::Scene::default();
     for k in 0..n {
-        scene.new_mesh_named(Some(format!("Item {k}"))).unwrap();
+        scene.new_mesh_named(Some(format!("ItemData {k}"))).unwrap();
     }
     let ids: Vec<u64> = scene.items.iter().map(|i| i.id).collect();
     scene.selection.item = ids.last().copied();
-    scene.selection.also = ids[..ids.len() - 1].to_vec();
+    scene.selection.also = ids[..ids.len() - 1].to_vec().into();
     a.editor.scene = scene;
     a
 }

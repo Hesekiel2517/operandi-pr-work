@@ -208,7 +208,7 @@ fn the_smooth_tool_runs_it_and_undo_restores() {
     e.scene.active_mut().unwrap().mesh = mesh.clone().into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![12];
+    e.scene.selection.vertices = vec![12].into();
     e.dispatch(Command::Activate(Tool::Smooth)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.smooth.method = SmoothMethod::CurvatureFlow;

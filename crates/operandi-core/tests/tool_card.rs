@@ -359,9 +359,9 @@ fn cube(mode: Mode) -> Editor {
     // The first edge's two points: edge tools from Vertex mode take the
     // edge between them (selection inference, M06).
     let edge = mesh.edges()[0];
-    s.vertices = vec![edge.0, edge.1];
-    s.edges = vec![edge];
-    s.faces = vec![0];
+    s.vertices = vec![edge.0, edge.1].into();
+    s.edges = vec![edge].into();
+    s.faces = vec![0].into();
     e
 }
 

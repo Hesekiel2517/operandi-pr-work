@@ -130,7 +130,7 @@ fn live_tool_remove_drop_undo_and_cancel() {
         e.scene.new_mesh().unwrap();
         e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
         e.scene.selection.mode = Mode::Polygon;
-        e.scene.selection.faces = vec![1];
+        e.scene.selection.faces = vec![1].into();
         e.synchronize_identities().unwrap();
         e.dispatch(Command::Activate(Tool::PolyHaul)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();

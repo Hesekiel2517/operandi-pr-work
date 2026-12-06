@@ -524,7 +524,7 @@ fn match_button_matches_the_last_selected_item() {
     use operandi_core::command_line::run_line;
     let mut r = rig();
     r.e.scene.selection.item = Some(r.s);
-    r.e.scene.selection.also = vec![r.d];
+    r.e.scene.selection.also = vec![r.d].into();
     run_line(&mut r.e, "item.drop action:match_position")
         .expect("headless")
         .unwrap();

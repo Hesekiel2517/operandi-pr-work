@@ -226,11 +226,24 @@ fn hs_11_a_static_mesh_stays_packed() {
         .is_err()
     );
     assert!(packed(&e));
-    // Reading opens a copy; a copy of the scene doesn't carry it, and
-    // the sweep gives it back.
+    // Reading opens a copy. Scene copies share their items, so they see
+    // it too, undo steps included; the sweep gives it back in all of them
+    // (`Editor::shed_open_copies`), and so does packing the scene itself.
     assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
     assert!(!packed(&e));
-    assert!(e.scene.clone().item(id).unwrap().mesh.is_packed());
+    let held = |e: &Editor| {
+        let steps = e.history.undo.iter().chain(&e.history.redo);
+        steps
+            .flat_map(|s| [&s.before, &s.after])
+            .filter(|s| s.items.iter().any(|i| i.mesh.has_spare_open()))
+            .count()
+    };
+    assert!(held(&e) > 0, "an undo step shares the opened item");
+    assert!(e.shed_open_copies() > 0);
+    assert!(packed(&e));
+    assert_eq!(held(&e), 0);
+    assert_eq!(e.shed_open_copies(), 0);
+    assert_eq!(e.scene.item(id).unwrap().mesh.faces.len(), 2 * 24 * 24);
     assert_eq!(e.scene.pack_static(), 1);
     assert!(packed(&e));
     // Save and reopen: equal, and packed again.
@@ -245,4 +258,47 @@ fn hs_11_a_static_mesh_stays_packed() {
     assert!(!item.mesh.is_packed() && !item.mesh.has_packed());
     e.dispatch(Command::Undo).unwrap();
     assert!(packed(&e));
+}
+
+/// A holder of an item list it can only read (a list shared with undo
+/// steps) sheds read-opened copies by swapping the list: `None` and no
+/// copy while nothing is open, the same items packed again otherwise.
+#[test]
+fn a_shared_item_list_sheds_open_copies_by_being_swapped() {
+    use operandi_core::mesh_slot::read_opens;
+    let e = imported("shed.obj", &grid_obj(24));
+    let id = static_item(&e);
+    let items: std::sync::Arc<Vec<Item>> = std::sync::Arc::new(e.scene.items.to_vec());
+    let sharer = items.clone();
+    let slot = |list: &[Item]| list.iter().find(|i| i.id == id).unwrap().mesh.clone();
+    assert!(
+        static_mesh::shed_open_copies(&items).is_none(),
+        "nothing open"
+    );
+
+    // A read through one holder opens the copy every holder sees.
+    let opens = read_opens();
+    assert_eq!(
+        items.iter().find(|i| i.id == id).unwrap().mesh.faces.len(),
+        2 * 24 * 24
+    );
+    assert_eq!(read_opens(), opens + 1);
+    let open_in = |list: &[Item]| list.iter().any(|i| i.mesh.has_spare_open());
+    assert!(open_in(&items) && open_in(&sharer));
+
+    let shed = static_mesh::shed_open_copies(&items).expect("one item holds an open copy");
+    assert!(!open_in(&shed));
+    assert_eq!(shed.len(), items.len());
+    assert!(shed.iter().zip(items.iter()).all(|(a, b)| a == b));
+    assert_eq!(
+        slot(&shed).stamp(),
+        slot(&items).stamp(),
+        "the same contents"
+    );
+    assert!(static_mesh::shed_open_copies(&shed).is_none());
+    assert_eq!(
+        read_opens(),
+        opens + 1,
+        "shedding and comparing opened nothing"
+    );
 }

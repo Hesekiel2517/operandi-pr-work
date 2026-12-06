@@ -1803,13 +1803,13 @@ mod tests {
             let sel = &mut a.editor.scene.selection;
             if name.starts_with("Edge") {
                 sel.mode = Mode::Edge;
-                sel.edges = vec![(1, 4)];
+                sel.edges = vec![(1, 4)].into();
             } else if name.starts_with("Vertex") {
                 sel.mode = Mode::Vertex;
-                sel.vertices = vec![0];
+                sel.vertices = vec![0].into();
             } else {
                 sel.mode = Mode::Polygon;
-                sel.faces = vec![0];
+                sel.faces = vec![0].into();
             }
             a.activate(tool);
             if a.editor.session.live.is_none() {

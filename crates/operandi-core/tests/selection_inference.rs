@@ -78,13 +78,13 @@ fn run(e: &mut Editor, tool: Tool, amount: f64) {
 }
 fn vertex_bevel_on(points: Vec<u32>) -> Mesh {
     let mut e = editor(grid(), Mode::Vertex);
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     run(&mut e, Tool::VertexBevel, 0.2);
     mesh(&e)
 }
 fn edge_bevel_on(m: Mesh, edges: Vec<(u32, u32)>) -> Mesh {
     let mut e = editor(m, Mode::Edge);
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     run(&mut e, Tool::EdgeBevel, 0.1);
     mesh(&e)
 }
@@ -92,7 +92,7 @@ fn edge_bevel_on(m: Mesh, edges: Vec<(u32, u32)>) -> Mesh {
 #[test]
 fn m01_vertex_bevel_from_polygons_matches_their_points() {
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::VertexBevel)).unwrap();
     assert_eq!(e.scene.selection.mode, Mode::Polygon, "the mode stays");
@@ -116,7 +116,7 @@ fn m01_vertex_bevel_from_polygons_matches_their_points() {
         "the same polygon"
     );
     let mut native = editor(grid(), Mode::Vertex);
-    native.scene.selection.vertices = vec![5, 6, 10, 9];
+    native.scene.selection.vertices = vec![5, 6, 10, 9].into();
     run(&mut native, Tool::VertexBevel, 0.2);
     assert_eq!(e.scene.selection.vertices, native.scene.selection.vertices);
     assert!(
@@ -137,7 +137,7 @@ fn mesh_of(s: &Scene) -> Mesh {
 #[test]
 fn m02_vertex_bevel_from_edges_matches_their_points() {
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(5, 6), (9, 10)];
+    e.scene.selection.edges = vec![(5, 6), (9, 10)].into();
     run(&mut e, Tool::VertexBevel, 0.2);
     assert_eq!(mesh(&e), vertex_bevel_on(vec![5, 6, 9, 10]));
     assert_eq!(e.scene.selection.mode, Mode::Edge);
@@ -176,7 +176,7 @@ fn m06_edge_bevel_from_points_takes_the_edge_between_them() {
     let c = cube();
     let edge = c.edges()[0];
     let mut e = editor(c.clone(), Mode::Vertex);
-    e.scene.selection.vertices = vec![edge.0, edge.1];
+    e.scene.selection.vertices = vec![edge.0, edge.1].into();
     run(&mut e, Tool::EdgeBevel, 0.1);
     assert_eq!(mesh(&e), edge_bevel_on(c, vec![edge]));
     assert_eq!(e.scene.selection.mode, Mode::Vertex);
@@ -191,7 +191,7 @@ fn edge_tools_from_polygons_take_the_outline() {
     let outline = selection_inference::outline_edges(&c, &[top]);
     assert_eq!(outline.len(), 4);
     let mut e = editor(c.clone(), Mode::Polygon);
-    e.scene.selection.faces = vec![top];
+    e.scene.selection.faces = vec![top].into();
     e.dispatch(Command::Activate(Tool::EdgeBevel)).unwrap();
     assert_eq!(e.scene.selection.edges, outline);
     e.dispatch(Command::Cancel).unwrap();
@@ -247,9 +247,9 @@ fn polygon_tools_from_points_or_edges_work_on_every_polygon() {
         assert_ne!(whole, cube(), "{tool:?}");
         for mode in [Mode::Vertex, Mode::Edge] {
             let mut e = editor(cube(), mode);
-            e.scene.selection.vertices = vec![0, 1];
-            e.scene.selection.edges = cube().edges()[..2].to_vec();
-            e.scene.selection.faces = vec![0];
+            e.scene.selection.vertices = vec![0, 1].into();
+            e.scene.selection.edges = cube().edges()[..2].to_vec().into();
+            e.scene.selection.faces = vec![0].into();
             e.dispatch(Command::Activate(tool)).unwrap();
             assert_eq!(e.scene.selection.mode, mode);
             let note = format!(
@@ -281,8 +281,8 @@ fn polygon_tools_from_points_or_edges_work_on_every_polygon() {
 fn path_tools_and_no_tools_still_refuse_with_a_reason() {
     for mode in [Mode::Vertex, Mode::Edge] {
         let mut e = editor(cube(), mode);
-        e.scene.selection.vertices = vec![0, 1, 2, 3];
-        e.scene.selection.edges = cube().edges()[..2].to_vec();
+        e.scene.selection.vertices = vec![0, 1, 2, 3].into();
+        e.scene.selection.edges = cube().edges()[..2].to_vec().into();
         let before = e.scene.clone();
         for tool in [Tool::SketchExtrude, Tool::CurveExtrude] {
             let err = e.dispatch(Command::Activate(tool)).unwrap_err();
@@ -298,7 +298,7 @@ fn path_tools_and_no_tools_still_refuse_with_a_reason() {
     }
     // Tear and Create don't infer: they refuse Polygon mode as before.
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     assert_eq!(
         e.dispatch(Command::Activate(Tool::VertexTear))
             .unwrap_err()
@@ -353,7 +353,7 @@ fn m05_set_position_in_edge_mode_with_nothing_selected_moves_every_point() {
     assert!(mesh(&e).vertices.iter().all(|v| v.z == 0.5));
     // One edge: its two points only.
     let mut e = editor(grid(), Mode::Edge);
-    e.scene.selection.edges = vec![(5, 6)];
+    e.scene.selection.edges = vec![(5, 6)].into();
     e.dispatch(Command::SetPosition(PositionAssignment {
         space: PositionSpace::Local,
         axis: PositionAxis::Z,
@@ -416,9 +416,9 @@ fn every_inferring_tool_runs_or_refuses_cleanly_from_each_mode() {
     for card in cards().filter(|c| matches!(c.takes, Takes::Points | Takes::Edges)) {
         for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
             let mut e = editor(grid(), mode);
-            e.scene.selection.vertices = vec![5, 6, 10, 9];
-            e.scene.selection.edges = vec![(5, 6), (6, 10), (9, 10), (5, 9)];
-            e.scene.selection.faces = vec![4];
+            e.scene.selection.vertices = vec![5, 6, 10, 9].into();
+            e.scene.selection.edges = vec![(5, 6), (6, 10), (9, 10), (5, 9)].into();
+            e.scene.selection.faces = vec![4].into();
             let before = e.scene.clone();
             match e.dispatch(Command::Activate(card.tool)) {
                 Ok(()) => {
@@ -458,10 +458,10 @@ fn m10_join_from_edges_and_polygons_matches_their_points() {
         // Plain Join lands on the last point in selection order: the
         // second point of the last edge (SI-Q04).
         let mut native = editor(grid(), Mode::Vertex);
-        native.scene.selection.vertices = vec![5, 6, 9, 10];
+        native.scene.selection.vertices = vec![5, 6, 9, 10].into();
         let want = command_on(&mut native, join(average));
         let mut e = editor(grid(), Mode::Edge);
-        e.scene.selection.edges = vec![(5, 6), (9, 10)];
+        e.scene.selection.edges = vec![(5, 6), (9, 10)].into();
         let before = e.scene.clone();
         assert_eq!(command_on(&mut e, join(average)), want, "average {average}");
         assert_eq!(e.scene.selection.mode, Mode::Edge);
@@ -469,10 +469,10 @@ fn m10_join_from_edges_and_polygons_matches_their_points() {
         assert_eq!(e.scene, before, "undo restores the scene and selection");
     }
     let mut native = editor(grid(), Mode::Vertex);
-    native.scene.selection.vertices = vec![5, 6, 10, 9];
+    native.scene.selection.vertices = vec![5, 6, 10, 9].into();
     let want = command_on(&mut native, join(true));
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     assert_eq!(command_on(&mut e, join(true)), want);
     assert_eq!(e.scene.selection.mode, Mode::Polygon);
 }
@@ -484,22 +484,22 @@ fn align_and_edge_commands_infer_but_mode_aware_commands_dont() {
         uniform: false,
     });
     let mut native = editor(grid(), Mode::Vertex);
-    native.scene.selection.vertices = vec![5, 6, 10, 9];
+    native.scene.selection.vertices = vec![5, 6, 10, 9].into();
     let want = command_on(&mut native, align.clone());
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     assert_eq!(command_on(&mut e, align), want);
     // Edge Split and Split Normals from a polygon: its outline.
     let c = cube();
     let top = (0..c.faces.len()).find(|&f| c.normal(f).y > 0.9).unwrap() as u32;
     for command in [EdgeCommand::Split, EdgeCommand::SplitNormals] {
         let mut native = editor(c.clone(), Mode::Edge);
-        native.scene.selection.edges = selection_inference::outline_edges(&c, &[top]);
+        native.scene.selection.edges = selection_inference::outline_edges(&c, &[top]).into();
         let want = native
             .dispatch(Command::EdgeCommand(command))
             .map(|()| mesh(&native));
         let mut e = editor(c.clone(), Mode::Polygon);
-        e.scene.selection.faces = vec![top];
+        e.scene.selection.faces = vec![top].into();
         let got = e.dispatch(Command::EdgeCommand(command)).map(|()| mesh(&e));
         // Split Normals needs a normal map: both refuse alike.
         assert_eq!(got, want, "{command:?}");
@@ -508,7 +508,7 @@ fn align_and_edge_commands_infer_but_mode_aware_commands_dont() {
     }
     // Remove in Polygon mode still removes polygons, not their points.
     let mut e = editor(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     e.dispatch(Command::VertexCommand(VertexCommand::Remove))
         .unwrap_err();
     assert_eq!(mesh(&e), grid());

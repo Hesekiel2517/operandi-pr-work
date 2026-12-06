@@ -59,7 +59,7 @@ fn editor(mesh: Mesh, mode: Mode) -> Editor {
 /// selected, so the ring is the bottom row (cut across Z).
 fn fixture() -> Editor {
     let mut e = editor(grid(3), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     assert_eq!(params(&e).slice.loop_slice.rings, vec![(1, 5)]);
     e
@@ -155,7 +155,7 @@ fn quads_and_pentagon() -> Mesh {
 fn keep_quads_splits_a_selected_ngon_the_ring_ends_in() {
     let run = |slice_selected: bool, keep_quads: bool| {
         let mut e = editor(quads_and_pentagon(), Mode::Polygon);
-        e.scene.selection.faces = vec![0, 1, 2];
+        e.scene.selection.faces = vec![0, 1, 2].into();
         e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
         set(&mut e, |o| {
             o.slice_selected = slice_selected;
@@ -219,7 +219,7 @@ fn split_with_caps_closes_both_sides_of_a_closed_ring() {
     let mut e = editor(cube, Mode::Edge);
     // Any edge: its ring runs round four sides of the cube.
     let edge = mesh(&e).edges()[0];
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     assert_eq!(counts(&e), (12, 10));
     set(&mut e, |o| o.split = true);

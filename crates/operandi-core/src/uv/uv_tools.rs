@@ -1127,7 +1127,7 @@ impl crate::Editor {
         let edges = if self.scene.selection.mode == crate::Mode::Edge {
             self.scene.selection.edges.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
         let map = match &options.uv_map {
@@ -1251,7 +1251,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
         if mesh.uv_maps.is_empty() {

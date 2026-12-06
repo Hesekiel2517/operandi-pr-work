@@ -168,7 +168,7 @@ fn clone_press_drag_sets_the_step_and_right_drag_the_count() {
     let size = vec2(1440., 900.);
     let mut a = grid_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::Clone);
     draw(&mut a, &ctx, size, vec![]);

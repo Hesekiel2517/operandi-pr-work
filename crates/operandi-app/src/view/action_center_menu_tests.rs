@@ -15,7 +15,7 @@ use operandi_core::{ACTION_CENTER_MODES as MODES, AxisRule, CentreRule, NamedMod
 fn app() -> Operandi {
     let mut a = crate::tests::box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a
 }
 

@@ -22,8 +22,8 @@ fn run(c: &Value) -> std::result::Result<(), String> {
     };
     e.dispatch(Command::Mode(mode)).unwrap();
     let sel = &c["selection"];
-    e.scene.selection.faces = indices(&sel["sel_polygons"]);
-    e.scene.selection.vertices = indices(&sel["sel_vertices"]);
+    e.scene.selection.faces = indices(&sel["sel_polygons"]).into();
+    e.scene.selection.vertices = indices(&sel["sel_vertices"]).into();
     let before = e.scene.selection.clone();
     let result = e.dispatch(Command::FlipPolygons);
     let want = &c["expected"];

@@ -799,7 +799,7 @@ impl Editor {
         if self.scene.selection.faces.is_empty() {
             return Err("Select polygons before Merge".into());
         }
-        Ok((item.id, self.scene.selection.faces.clone()))
+        Ok((item.id, self.scene.selection.faces.to_vec()))
     }
     /// One atomic edit. The selection is split into edge-connected regions;
     /// each region of two or more polygons merges into one polygon, or into
@@ -886,7 +886,7 @@ impl Editor {
             .ok_or("Select a mesh before Merge")?
             .mesh = mesh.into();
         let selection = &mut self.scene.selection;
-        selection.faces = merged;
+        selection.faces = merged.into();
         selection.edges = selection
             .edges
             .iter()
