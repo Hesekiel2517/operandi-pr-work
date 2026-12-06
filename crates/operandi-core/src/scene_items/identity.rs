@@ -35,7 +35,7 @@ pub struct MeshIdentity {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct IdentityScene {
     /// Unread meshes stay numbered blocks (identity_block.rs).
-    pub meshes: BTreeMap<u64, crate::LazyIdentity>,
+    pub meshes: crate::scene_items::identity_map::IdentityMap,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct IdentityTicket {
@@ -773,6 +773,22 @@ impl crate::Shared<MeshIdentity> {
 }
 impl IdentityScene {
     pub fn validate(&self, scene: &Scene) -> Result<()> {
+        // Reads the items and nothing else of the scene, so a table that
+        // passed against this item list passes (identity_map.rs).
+        if self.meshes.passed_items(scene.items.stamp()) {
+            // The cross-check (D4): debug builds, so every test run, hold
+            // the remembered answer against the walk.
+            debug_assert!(
+                self.validate_every_item(scene).is_ok(),
+                "identities remembered as passing don't pass"
+            );
+            return Ok(());
+        }
+        self.validate_every_item(scene)?;
+        self.meshes.note_passed_items(scene.items.stamp());
+        Ok(())
+    }
+    fn validate_every_item(&self, scene: &Scene) -> Result<()> {
         if self.meshes.len() != scene.items.len() {
             return Err("Identity scene owner coverage mismatch".into());
         }
@@ -920,7 +936,9 @@ impl IdentityRuntime {
             let before = observed.and_then(|s| s.item(item.id));
             meshes.insert(item.id, self.identities_after(before, item)?);
         }
-        self.current = IdentityScene { meshes };
+        self.current = IdentityScene {
+            meshes: meshes.into(),
+        };
         Ok(())
     }
     /// `item`'s identities, given the item it was when last observed.
@@ -989,14 +1007,53 @@ impl IdentityRuntime {
                 }
                 continue;
             }
-            fresh.push((item.id, self.identities_after(Some(before), item)?));
+            fresh.push((k, self.identities_after(Some(before), item)?));
         }
-        self.current.meshes.extend(fresh);
+        // The table passed against the observed items, every item off the
+        // trail is as it was, and those on it that kept their identities
+        // kept their mesh: checking the new identities is checking the
+        // table (`IdentityScene::validate`).
+        let passed = self.current.meshes.passed_items(observed.items.stamp());
+        for (k, ids) in &fresh {
+            let item = &scene.items[*k as usize];
+            if passed && ids.scope().item == item.id {
+                ids.validate_shared(identity_mesh(item))?;
+            }
+        }
+        let checked = passed
+            && fresh
+                .iter()
+                .all(|(k, ids)| ids.scope().item == scene.items[*k as usize].id);
+        if !fresh.is_empty() {
+            self.current.meshes.extend(
+                fresh
+                    .into_iter()
+                    .map(|(k, ids)| (scene.items[k as usize].id, ids)),
+            );
+        }
+        if checked {
+            self.current.meshes.note_passed_items(scene.items.stamp());
+        }
         Ok(true)
     }
     pub fn validate_current(&self, scene: &Scene) -> Result<()> {
         self.current.validate(scene)?;
         let (next, generation) = self.marks()?;
+        let meshes = &self.current.meshes;
+        if meshes.passed_marks(self.epoch, next, generation) {
+            debug_assert!(
+                self.validate_scopes(next, generation).is_ok(),
+                "identity scopes remembered as passing don't pass"
+            );
+            return Ok(());
+        }
+        self.validate_scopes(next, generation)?;
+        meshes.note_passed_marks(self.epoch, next, generation);
+        Ok(())
+    }
+    /// Every mesh's identities belong to this document and lie below the
+    /// allocator's marks.
+    fn validate_scopes(&self, next: u64, generation: u64) -> Result<()> {
         for ids in self.current.meshes.values() {
             let scope = ids.scope();
             if scope.process != std::process::id()
@@ -1033,7 +1090,9 @@ impl IdentityRuntime {
         for item in &scene.items {
             meshes.insert(item.id, self.allocate_mesh(identity_mesh(item), item.id)?);
         }
-        Ok(IdentityScene { meshes })
+        Ok(IdentityScene {
+            meshes: meshes.into(),
+        })
     }
     pub fn advance(&mut self) -> Result<()> {
         self.publication = self
