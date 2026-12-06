@@ -14,7 +14,6 @@ use std::path::Path;
 use std::process::Child;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 /// What a running import last said about itself.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -125,7 +124,8 @@ pub(crate) fn report(watch: &ImportWatch, lines: &[String]) {
 }
 
 /// How long a helper gets to finish after being asked to stop.
-const GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Stops a helper: SIGTERM to its process group (its own worker
 /// processes go too), then SIGKILL if it's still there after a moment.
@@ -133,6 +133,7 @@ const GRACE: Duration = Duration::from_secs(2);
 pub(crate) fn stop(child: &mut Child) {
     #[cfg(unix)]
     {
+        use std::time::{Duration, Instant};
         signal_group("-TERM", child.id());
         let asked = Instant::now();
         while asked.elapsed() < GRACE {

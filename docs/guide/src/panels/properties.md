@@ -44,6 +44,12 @@ button's name) shows in full in its tooltip.
   Fields take expressions, such as `250 mm` or `1 m/4`. Nothing changes
   until you press **Return** or **Tab**, or click somewhere else; **Esc**
   puts the old value back.
+- **Nudge a value**: drag the small arrows at a field's right end to
+  change it as you drag (**Shift** coarser, **Option** finer), or click
+  them to step it once: the right arrow up, the left arrow down. A click
+  steps a distance by 10 cm, an angle by 5°, a percentage by 5% and a
+  plain number by 0.1; whole numbers step by one. Hold **Shift** to step
+  ten times as far. Each click or drag is one undo step.
 - **Link X, Y and Z**: click the chain at the end of the first row, so
   changing one changes all three, whether you type a value or drag a
   row's arrows. Tool Properties X, Y and Z rows (such as Move's

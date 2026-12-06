@@ -49,9 +49,12 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     frame(a, ctx, vec![Event::PointerMoved(pos2(1., 1.))]);
 }
 
-/// The Preferences window's checkboxes: (label, enabled, toggled, centre).
+/// The Preferences window's checkboxes: (label, enabled, toggled, centre),
+/// by label then height. The accessibility tree's node order changes as
+/// the page scrolls, so it can't number them (a box's index must stay the
+/// same while it's scrolled into view).
 fn boxes(nodes: &[accesskit::Node], window: Rect) -> Vec<(String, bool, Option<Toggled>, Pos2)> {
-    nodes
+    let mut found: Vec<_> = nodes
         .iter()
         .filter(|n| n.role() == Role::CheckBox && n.bounds().is_some())
         // Rows scrolled out of view still have nodes: keep them, so a
@@ -65,7 +68,9 @@ fn boxes(nodes: &[accesskit::Node], window: Rect) -> Vec<(String, bool, Option<T
                 center(n),
             )
         })
-        .collect()
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.3.y.total_cmp(&b.3.y)));
+    found
 }
 
 fn window(ctx: &Context) -> Rect {

@@ -47,3 +47,10 @@ pyMop, Python Mesh Operator for Modo (version 2.7.2)
 Copyright (c) 2020 ShawnFrueh. MIT licence (LICENSES/MIT-pyMop.txt).
 The Python Mesh Op's sandbox
 (crates/operandi-python/src/meshop_runtime.py) follows its sandbox.py.
+
+aisPhysics 0.23.9 (Modo kit, Python)
+Copyright (c) 2026 Leonard Billeke. MIT licence
+(LICENSES/MIT-aisPhysics.txt). The physics stepper with checkpoints and the
+result cache, the box / sphere detection and the key thinning
+(crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
+ported from its live.py, cache.py, solver_bullet.py and keythin.py.

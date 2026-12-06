@@ -8,7 +8,8 @@
 //! --release -p operandi-app --features usd perf_big_scene -- --ignored
 //! --nocapture` (one file per run, so peak memory is that file's).
 //! `OPERANDI_PERF_PHASE_SECS` (default 20) is each phase's budget;
-//! `OPERANDI_PERF_ONLY=orbit` repeats only the orbit, for a profiler.
+//! `OPERANDI_PERF_ONLY=orbit` repeats only the orbit, for a profiler;
+//! `OPERANDI_PERF_NO_NORMALS=1` imports an OBJ with Import Normals off.
 //!
 //! Every run starts with a `PERF machine` line (system, card, driver,
 //! backend) and prints `PERF <name>/memory` lines: this process's memory
@@ -348,6 +349,14 @@ fn perf_big_scene() {
     if std::env::var_os("OPERANDI_PERF_STATIC").is_some() {
         operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
             obj_static_mesh: true,
+            ..operandi_core::interchange::io_options()
+        });
+    }
+    // OPERANDI_PERF_NO_NORMALS: an OBJ's `vn` normals are skipped (Import
+    // Normals off).
+    if std::env::var_os("OPERANDI_PERF_NO_NORMALS").is_some() {
+        operandi_core::interchange::set_io_options(operandi_core::interchange::IoOptions {
+            obj_import_normals: false,
             ..operandi_core::interchange::io_options()
         });
     }
