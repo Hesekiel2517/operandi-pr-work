@@ -930,12 +930,14 @@ fn a_faded_big_mesh_sends_every_stroke_that_can_show_once() {
     let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
     let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
     assert!(cull.runs(&camera, uneven, strokes as u32, gone).is_none());
-    // An edit that moves points sends everything until the next build.
+    // An edit that moves points keeps the wire's clusters, measured
+    // again where it moved them (gpu_scene.rs `keep_clusters`).
     let mut resident = Resident::default();
     resident.item(&source, DMat4::IDENTITY, None, None, &s);
     let moved = showing(&source, &nudged(&source.mesh));
     let (g, _, patch) = resident.item(&moved, DMat4::IDENTITY, None, None, &s);
-    assert!(patch.is_some() && g.wire.is_none());
+    let (fresh, ..) = Resident::default().item(&moved, DMat4::IDENTITY, None, None, &s);
+    assert!(patch.is_some() && g.wire.is_some() && g.wire == fresh.wire);
 }
 
 /// A big mesh's fill is sent in clusters (gpu_scene.rs `FillCull`): every
@@ -1016,12 +1018,14 @@ fn a_big_mesh_sends_every_triangle_on_screen() {
     let uneven = DMat4::from_scale(DVec3::new(1., 2., 1.)).as_mat4();
     let camera = crate::gpu_scene::camera_uniform(&Camera::default(), r, false);
     assert!(cull.visible(&camera, uneven, true).is_none());
-    // An edit that moves points sends everything until the next build.
+    // An edit that moves points keeps the clusters, measured again
+    // where it moved them (gpu_scene.rs `keep_clusters`).
     let mut resident = Resident::default();
     resident.item(&source, DMat4::IDENTITY, None, None, &s);
     let moved = showing(&source, &nudged(&source.mesh));
     let (g, _, patch) = resident.item(&moved, DMat4::IDENTITY, None, None, &s);
-    assert!(patch.is_some() && g.fill_cull.is_none());
+    let (fresh, ..) = Resident::default().item(&moved, DMat4::IDENTITY, None, None, &s);
+    assert!(patch.is_some() && g.fill_cull.is_some() && g.fill_cull == fresh.fill_cull);
 }
 
 /// The faded wire of big meshes makes the picture drawing every stroke
@@ -1293,6 +1297,15 @@ fn an_edit_of_a_big_mesh_rewrites_its_stroke_records() {
             other.item_placed(&moved, DMat4::IDENTITY, selection.clone(), None, &s, false);
         assert!(patched.strokes == fresh.strokes && patched.fill == fresh.fill);
         assert!(patched.edge_ranges == fresh.edge_ranges);
+        // Its clusters were kept, and are the fresh build's: the edited
+        // mesh is still drawn only where it shows. (The moved point is on
+        // the open border, whose strokes never fade: the card's copies of
+        // those are rewritten too.)
+        assert!(patched.fill_cull.is_some() && patched.fill_cull == fresh.fill_cull);
+        assert!(patched.wire.is_some() && patched.wire == fresh.wire);
+        // (Lifting the corner makes two more edges sharp: the list of
+        // strokes that never fade is made again.)
+        assert_eq!(patch.features, crate::gpu_scene::WireFeatures::Remade);
         // (Polygon 0 is selected and has the moved point.)
         assert_eq!(patch.highlight, selection.is_some());
         assert!(patched.highlight_strokes == fresh.highlight_strokes);

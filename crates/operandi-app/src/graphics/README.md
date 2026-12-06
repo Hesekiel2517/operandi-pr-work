@@ -75,6 +75,12 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
   six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+- **An edit keeps a big mesh's clusters** (gpu_scene.rs
+  `ItemGeometry::keep_clusters`). The clusters the rewritten blocks fall
+  in are measured again (`FillCull::remeasure`, `WireCull::remeasure`),
+  and the card's copies of never-fading strokes are rewritten or, when
+  their number changed, sent again (gpu.rs `rewire`), so a mesh being
+  edited is culled like one at rest.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

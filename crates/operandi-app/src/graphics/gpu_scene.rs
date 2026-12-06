@@ -299,8 +299,7 @@ pub struct ItemGeometry {
     pub released: bool,
     /// A big mesh's wire in clusters, so a view sends the graphics card
     /// only the strokes a fade doesn't remove (`WireCull`). `None` for
-    /// small meshes, and once an edit has moved points (until the next
-    /// build), when every stroke is sent as before.
+    /// small meshes.
     pub wire: Option<Arc<WireCull>>,
     /// A big mesh's fill in clusters, so a view sends the graphics card
     /// only what it can see (`FillCull`). `None` like `wire`.
@@ -326,6 +325,37 @@ impl ItemGeometry {
             fill_cull: self.fill_cull.clone(),
             ..Default::default()
         }
+    }
+
+    /// After an edit rewrote the `dirty` polygons' blocks: keeps the
+    /// fill's and wire's clusters true to the lists (`FillCull::remeasure`,
+    /// `WireCull::remeasure`), so an edited big mesh is still drawn only
+    /// where it shows. Without them every triangle and stroke of a
+    /// 20-million-triangle mesh went to the card each frame of a drag: 83
+    /// to 124 ms a frame, against 13 ms for the same mesh at rest
+    /// (2026-12-06). Clusters that can't be kept are dropped until the
+    /// next build. Returns what became of the wire's `features`.
+    fn keep_clusters(&mut self, dirty: &[usize]) -> WireFeatures {
+        let kept_fill = self.indices.is_empty()
+            && self.fill_cull.as_mut().is_some_and(|cull| {
+                let ranges: Vec<_> = dirty.iter().map(|&f| self.fill_ranges[f].clone()).collect();
+                Arc::make_mut(cull).remeasure(&self.fill, &ranges)
+            });
+        if !kept_fill {
+            self.fill_cull = None;
+        }
+        let features = self
+            .wire
+            .as_mut()
+            .filter(|_| !self.strokes.is_empty())
+            .and_then(|cull| {
+                let ranges: Vec<_> = dirty.iter().map(|&f| self.edge_ranges[f].clone()).collect();
+                Arc::make_mut(cull).remeasure(&self.strokes, &ranges)
+            });
+        if features.is_none() {
+            self.wire = None;
+        }
+        features.unwrap_or(WireFeatures::Rewritten(Vec::new()))
     }
 
     /// Block `range` (one of `edge_ranges`) of the wire as it is kept:
@@ -562,7 +592,7 @@ const SHARP_MARGIN: f32 = 0.02;
 /// sends a cluster's strokes only where some may be long enough on
 /// screen to show, and elsewhere just the ones that never fade
 /// (`features`).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WireCull {
     pub clusters: Vec<WireCluster>,
     /// The strokes that never fade (their index in the edge list, in
@@ -589,44 +619,154 @@ impl WireCull {
         if edges.is_empty() || !edges.len().is_multiple_of(step) {
             return None;
         }
-        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let mut out = Self::default();
         for (c, cluster) in edges.chunks(WIRE_CLUSTER * step).enumerate() {
-            let strokes = || cluster.iter().step_by(step);
-            let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
-            let (lo, hi) = ends().fold(
-                (
-                    glam::Vec3::splat(f32::INFINITY),
-                    glam::Vec3::splat(f32::NEG_INFINITY),
-                ),
-                |(lo, hi), p| (lo.min(p), hi.max(p)),
-            );
-            let centre = (lo + hi) * 0.5;
-            let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
-            let mut longest = 0f32;
-            for (k, e) in strokes().enumerate() {
-                let [n1, n2] = e.sides.map(glam::Vec3::from);
-                let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
-                let feature = e.width != 0.
-                    || e.always
-                    || border
-                    || n1.normalize().dot(n2.normalize()) < sharp;
-                if feature {
-                    out.features.push((c * WIRE_CLUSTER + k) as u32);
-                } else {
-                    let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
-                    longest = longest.max(length);
-                }
-            }
+            let measured = Self::cluster(c, cluster, step, &mut out.features);
             out.clusters.push(WireCluster {
-                centre: centre.to_array(),
-                radius,
-                longest,
                 features_end: out.features.len() as u32,
+                ..measured
             });
         }
         Some(out)
     }
+
+    /// Cluster `c` measured from its strokes (`cluster`, `step` records
+    /// each), the ones that never fade added to `features`. Its
+    /// `features_end` is left for the caller.
+    fn cluster(
+        c: usize,
+        cluster: &[EdgeVertex],
+        step: usize,
+        features: &mut Vec<u32>,
+    ) -> WireCluster {
+        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+        let strokes = || cluster.iter().step_by(step);
+        let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
+        let (lo, hi) = ends().fold(
+            (
+                glam::Vec3::splat(f32::INFINITY),
+                glam::Vec3::splat(f32::NEG_INFINITY),
+            ),
+            |(lo, hi), p| (lo.min(p), hi.max(p)),
+        );
+        let centre = (lo + hi) * 0.5;
+        let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
+        let mut longest = 0f32;
+        for (k, e) in strokes().enumerate() {
+            let [n1, n2] = e.sides.map(glam::Vec3::from);
+            let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+            let feature =
+                e.width != 0. || e.always || border || n1.normalize().dot(n2.normalize()) < sharp;
+            if feature {
+                features.push((c * WIRE_CLUSTER + k) as u32);
+            } else {
+                let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
+                longest = longest.max(length);
+            }
+        }
+        WireCluster {
+            centre: centre.to_array(),
+            radius,
+            longest,
+            features_end: 0,
+        }
+    }
+
+    /// After an edit rewrote the stroke records in `ranges` of `strokes`
+    /// (one record a stroke): measures the clusters they fall in again,
+    /// so the wire stays culled as a fresh build's would be. Says what
+    /// became of `features`, of whose strokes the card keeps a copy.
+    /// `None` when the clusters aren't this wire's.
+    fn remeasure(
+        &mut self,
+        strokes: &[EdgeVertex],
+        ranges: &[std::ops::Range<usize>],
+    ) -> Option<WireFeatures> {
+        if strokes.len().div_ceil(WIRE_CLUSTER) != self.clusters.len() {
+            return None;
+        }
+        // Each touched cluster measured again, with its features.
+        let measured: Vec<(usize, WireCluster, Vec<u32>)> = clusters_of(ranges, WIRE_CLUSTER)
+            .into_iter()
+            .map(|c| {
+                let records =
+                    &strokes[c * WIRE_CLUSTER..((c + 1) * WIRE_CLUSTER).min(strokes.len())];
+                let mut features = Vec::new();
+                let cluster = Self::cluster(c, records, 1, &mut features);
+                (c, cluster, features)
+            })
+            .collect();
+        let held = |clusters: &[WireCluster], c: usize| {
+            let start = c
+                .checked_sub(1)
+                .map_or(0, |b| clusters[b].features_end as usize);
+            start..clusters[c].features_end as usize
+        };
+        let same_counts =
+            (measured.iter()).all(|(c, _, f)| held(&self.clusters, *c).len() == f.len());
+        if !same_counts {
+            self.remake_features(measured);
+            return Some(WireFeatures::Remade);
+        }
+        let mut rewritten = Vec::new();
+        for (c, cluster, features) in measured {
+            let range = held(&self.clusters, c);
+            self.features[range.clone()].copy_from_slice(&features);
+            self.clusters[c] = WireCluster {
+                features_end: range.end as u32,
+                ..cluster
+            };
+            if !range.is_empty() {
+                rewritten.push(range);
+            }
+        }
+        Some(WireFeatures::Rewritten(rewritten))
+    }
+
+    /// `remeasure` when a cluster has more or fewer strokes that never
+    /// fade than it had: `features` is put together again, the `measured`
+    /// clusters' new entries among the others' old ones, and every
+    /// cluster's place in it set anew.
+    fn remake_features(&mut self, measured: Vec<(usize, WireCluster, Vec<u32>)>) {
+        let old = std::mem::take(&mut self.features);
+        let mut measured = measured.into_iter().peekable();
+        let mut start = 0;
+        for c in 0..self.clusters.len() {
+            let end = self.clusters[c].features_end as usize;
+            match measured.next_if(|(m, ..)| *m == c) {
+                Some((_, cluster, features)) => {
+                    self.features.extend_from_slice(&features);
+                    self.clusters[c] = cluster;
+                }
+                None => self.features.extend_from_slice(&old[start..end]),
+            }
+            self.clusters[c].features_end = self.features.len() as u32;
+            start = end;
+        }
+    }
+}
+
+/// What an edit did to a wire's never-fading strokes (`WireCull::features`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WireFeatures {
+    /// These entries name strokes whose records were rewritten; the list
+    /// is otherwise as it was.
+    Rewritten(Vec<std::ops::Range<usize>>),
+    /// Some cluster has more or fewer of them: the list was made again.
+    Remade,
+}
+
+/// The clusters of `size` consecutive entries that `ranges` of entries
+/// fall in, each once, in order.
+fn clusters_of(ranges: &[std::ops::Range<usize>], size: usize) -> Vec<usize> {
+    let mut clusters: Vec<usize> = ranges
+        .iter()
+        .filter(|r| !r.is_empty())
+        .flat_map(|r| r.start / size..=(r.end - 1) / size)
+        .collect();
+    clusters.sort_unstable();
+    clusters.dedup();
+    clusters
 }
 
 /// Part of a mesh's wire a view sends to the graphics card
@@ -862,7 +1002,7 @@ pub const FILL_GROUP: usize = 64;
 /// clusters it can see. Before this a 13M-polygon part sent every
 /// triangle to the graphics card however close the view was zoomed in
 /// (2026-12-04).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FillCull {
     pub clusters: Vec<FillCluster>,
     /// Spheres round each `FILL_GROUP` clusters.
@@ -1062,26 +1202,57 @@ impl FillClusters {
             self.close();
         }
         self.done.groups = (self.done.clusters.chunks(FILL_GROUP))
-            .map(|group| {
-                let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
-                    lo.min(glam::Vec3::from(c.centre) - c.radius)
-                });
-                let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
-                    hi.max(glam::Vec3::from(c.centre) + c.radius)
-                });
-                let centre = (lo + hi) * 0.5;
-                let radius = group.iter().fold(0f32, |r, c| {
-                    r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
-                });
-                let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
-                FillCluster {
-                    centre: centre.into(),
-                    radius,
-                    cone: Cone::round_cones(&cones),
-                }
-            })
+            .map(fill_group)
             .collect();
         self.done
+    }
+}
+
+/// The sphere and cone round a group of fill clusters (`FillCull::groups`).
+fn fill_group(group: &[FillCluster]) -> FillCluster {
+    let lo = group.iter().fold(glam::Vec3::INFINITY, |lo, c| {
+        lo.min(glam::Vec3::from(c.centre) - c.radius)
+    });
+    let hi = group.iter().fold(glam::Vec3::NEG_INFINITY, |hi, c| {
+        hi.max(glam::Vec3::from(c.centre) + c.radius)
+    });
+    let centre = (lo + hi) * 0.5;
+    let radius = group.iter().fold(0f32, |r, c| {
+        r.max((glam::Vec3::from(c.centre) - centre).length() + c.radius)
+    });
+    let cones: Vec<Cone> = group.iter().map(|c| c.cone).collect();
+    FillCluster {
+        centre: centre.into(),
+        radius,
+        cone: Cone::round_cones(&cones),
+    }
+}
+
+impl FillCull {
+    /// After an edit rewrote the corners in `ranges` of `fill` (plain
+    /// triangles): measures the clusters they fall in, and those
+    /// clusters' groups, again, so the fill stays culled as a fresh
+    /// build's would be. False when the clusters aren't this fill's.
+    fn remeasure(&mut self, fill: &[WorldVertex], ranges: &[std::ops::Range<usize>]) -> bool {
+        if self.corners as usize != fill.len() {
+            return false;
+        }
+        let touched = clusters_of(ranges, FILL_CLUSTER);
+        for &c in &touched {
+            let mut one = FillClusters::default();
+            for corner in &fill[c * FILL_CLUSTER..((c + 1) * FILL_CLUSTER).min(fill.len())] {
+                one.corner(corner.position);
+            }
+            one.close();
+            self.clusters[c] = one.done.clusters[0];
+        }
+        let mut groups: Vec<usize> = touched.iter().map(|c| c / FILL_GROUP).collect();
+        groups.dedup();
+        for g in groups {
+            let end = ((g + 1) * FILL_GROUP).min(self.clusters.len());
+            self.groups[g] = fill_group(&self.clusters[g * FILL_GROUP..end]);
+        }
+        true
     }
 }
 
@@ -1145,6 +1316,9 @@ pub struct Patch {
     pub highlight: bool,
     /// Blocks of the highlight rewritten in place (when not rebuilt).
     pub highlight_ranges: Vec<std::ops::Range<usize>>,
+    /// What the edit did to the wire's never-fading strokes, when the
+    /// wire kept its clusters (`ItemGeometry::wire` is still there).
+    pub features: WireFeatures,
 }
 
 /// A mesh in a cache key, equal only to the same allocation: comparing a
@@ -3756,8 +3930,7 @@ impl Resident {
             return ControlFlow::Continue(key);
         };
         // The clusters were measured before the points moved.
-        geometry.wire = None;
-        geometry.fill_cull = None;
+        let features = geometry.keep_clusters(&dirty);
         self.patched_pieces += work.pieces;
         self.patch_piece_normals += work.piece_normals;
         let ranges = Patch {
@@ -3772,6 +3945,7 @@ impl Resident {
                 .collect(),
             highlight: work.highlight,
             highlight_ranges: work.highlight_ranges,
+            features,
         };
         self.next_generation = fresh_generation();
         self.patches += 1;
@@ -6828,6 +7002,86 @@ mod tests {
         indexed.set_indexed(index.finish().ok().expect("a strip shares its corners"));
         assert!(indexed.index_pieces.len() > 3);
         assert_eq!(FillCull::of(&indexed), in_order);
+    }
+
+    /// Clusters measured again where an edit rewrote records
+    /// (`WireCull::remeasure`, `FillCull::remeasure`) are the ones a
+    /// fresh measure of the whole list makes: when strokes only moved,
+    /// and when one more of them never fades.
+    #[test]
+    fn clusters_measured_again_after_an_edit_are_a_fresh_measure() {
+        let stroke = |k: usize, always: bool| {
+            let k = k as f32;
+            EdgeVertex {
+                a: [k * 0.1, (k * 0.3).sin(), 0.],
+                b: [k * 0.1 + 0.1, (k * 0.3).cos(), 0.2],
+                end: 0.,
+                side: 0.,
+                width: 0.,
+                color: Color32::WHITE,
+                uses: 1.,
+                sides: [[0., 0., 1.], [0., 0., 1.]],
+                always,
+            }
+        };
+        // Three and a bit clusters; every 100th stroke never fades.
+        let mut strokes: Vec<EdgeVertex> = (0..WIRE_CLUSTER * 3 + 40)
+            .map(|k| stroke(k, k % 100 == 0))
+            .collect();
+        let mut cull = WireCull::of(&strokes, 1).unwrap();
+        // Moved: some plain strokes, and one that never fades (stroke 600).
+        let moved = [WIRE_CLUSTER - 3..WIRE_CLUSTER + 5, 598..603];
+        for k in moved.iter().cloned().flatten() {
+            strokes[k].b[1] += 5.;
+        }
+        let features = cull.remeasure(&strokes, &moved).unwrap();
+        assert_eq!(cull, WireCull::of(&strokes, 1).unwrap());
+        // Stroke 600 is the 7th that never fades; clusters 0 and 1 were
+        // measured, and their entries are the ones to send again.
+        assert_eq!(features, WireFeatures::Rewritten(vec![0..6, 6..11]));
+        // One more never fades: the list is made again, later clusters'
+        // places in it moved.
+        strokes[WIRE_CLUSTER + 1].always = true;
+        let one = std::slice::from_ref(&(WIRE_CLUSTER + 1..WIRE_CLUSTER + 2));
+        assert_eq!(cull.remeasure(&strokes, one), Some(WireFeatures::Remade));
+        assert_eq!(cull, WireCull::of(&strokes, 1).unwrap());
+        // Another wire's clusters are left alone.
+        assert_eq!(cull.remeasure(&strokes[..WIRE_CLUSTER], one), None);
+
+        // The fill: corners moved in two clusters of different groups.
+        let corner = |k: usize| WorldVertex {
+            position: [
+                (k as f32 * 0.37).sin() * 5.,
+                (k as f32 * 0.11).cos() * 3.,
+                k as f32 * 0.01,
+            ],
+            normal: [0., 0., 1.],
+            color: Color32::WHITE,
+            map: Color32::WHITE,
+            uv: [0., 0.],
+            program: 0,
+            tint: Default::default(),
+        };
+        let mut fill: Vec<WorldVertex> = (0..FILL_CLUSTER * (FILL_GROUP + 3) + 9)
+            .map(corner)
+            .collect();
+        let plain = |fill: &[WorldVertex]| {
+            FillCull::of(&ItemGeometry {
+                fill: fill.to_vec(),
+                ..Default::default()
+            })
+        };
+        let mut cull = plain(&fill);
+        let moved = [
+            3..9,
+            FILL_CLUSTER * (FILL_GROUP + 1) - 3..FILL_CLUSTER * (FILL_GROUP + 1) + 3,
+        ];
+        for k in moved.iter().cloned().flatten() {
+            fill[k].position[2] += 4.;
+        }
+        assert!(cull.remeasure(&fill, &moved));
+        assert_eq!(cull, plain(&fill));
+        assert!(!cull.remeasure(&fill[..FILL_CLUSTER], &moved));
     }
 
     #[test]
