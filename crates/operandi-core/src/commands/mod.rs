@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod block_file;
 pub mod clipboard;
 pub mod command_args;
 pub mod command_exec;
@@ -13,6 +14,7 @@ pub(crate) mod document_state;
 pub(crate) mod history_completion;
 pub(crate) mod history_policy;
 pub(crate) mod history_settings;
+pub mod journal_parts;
 pub mod persistence;
 pub(crate) mod session_ownership;
 pub(crate) mod undo_history;

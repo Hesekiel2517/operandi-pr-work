@@ -22,7 +22,7 @@ fn cube(mode: Mode) -> Editor {
 
 fn cube_top_selected() -> Editor {
     let mut e = cube(Mode::Polygon);
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e
 }
 
@@ -142,7 +142,7 @@ fn top_edge(e: &Editor) -> (u32, u32) {
 #[test]
 fn edge_value_before_any_click_bevels_live() {
     let mut e = cube(Mode::Edge);
-    e.scene.selection.edges = vec![top_edge(&e)];
+    e.scene.selection.edges = vec![top_edge(&e)].into();
     let undo = e.history.undo.len();
     e.dispatch(Command::Activate(Tool::EdgeBevel)).unwrap();
     assert_eq!(counts(&e), (8, 6), "switching on changes nothing");
@@ -167,7 +167,7 @@ fn edge_bevel_with_nothing_selected_bevels_every_edge() {
     let run = |all_selected: bool| {
         let mut e = cube(Mode::Edge);
         if all_selected {
-            e.scene.selection.edges = the_mesh(&e).edges();
+            e.scene.selection.edges = the_mesh(&e).edges().into();
         }
         e.dispatch(Command::Activate(Tool::EdgeBevel)).unwrap();
         let mut p = live_params(&e);
@@ -194,7 +194,7 @@ fn vertex_inset_before_any_click_cuts_the_corner() {
         .iter()
         .position(|v| *v == DVec3::splat(0.5))
         .unwrap() as u32;
-    e.scene.selection.vertices = vec![corner];
+    e.scene.selection.vertices = vec![corner].into();
     e.dispatch(Command::Activate(Tool::VertexBevel)).unwrap();
     assert_eq!(counts(&e), (8, 6));
     let mut p = live_params(&e);

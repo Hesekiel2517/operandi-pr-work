@@ -361,7 +361,7 @@ fn set_material_adds_and_updates_the_tag_group() {
     };
     e.scene.items[0].mesh = mesh.into();
     e.scene.selection.mode = crate::Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let blue = crate::Material {
         color: [0., 0., 1.],
         ..Default::default()

@@ -315,7 +315,7 @@ fn a_vertex_map_falloff_without_symmetry_reads_each_points_own_value() {
 #[test]
 fn a_selection_falloff_keeps_each_points_own_weight() {
     let mut e = loose(&PAIRS, Symmetry::x(), AUTOMATIC);
-    e.scene.selection.vertices = vec![3, 4, 5];
+    e.scene.selection.vertices = vec![3, 4, 5].into();
     e.dispatch(Command::SpatialFalloff(Some(Falloff::Selection(
         SelectionFalloff::default(),
     ))))
@@ -356,7 +356,7 @@ fn polygons(mesh: Mesh, faces: Vec<u32>, symmetry: Symmetry, context: ActionCont
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = faces;
+    e.scene.selection.faces = faces.into();
     e.dispatch(Command::Symmetry(symmetry)).unwrap();
     e.dispatch(Command::ActionContext(context)).unwrap();
     e
@@ -538,7 +538,7 @@ fn an_edge_across_the_plane_votes_whole() {
         },
     );
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = vec![(0, 3), (2, 3)];
+    e.scene.selection.edges = vec![(0, 3), (2, 3)].into();
     e.dispatch(Command::Activate(Tool::Scale)).unwrap();
     let frame = e.handle_frame().unwrap();
     assert!(frame.basis.x_axis.x > 0.9, "{}", frame.basis.x_axis);

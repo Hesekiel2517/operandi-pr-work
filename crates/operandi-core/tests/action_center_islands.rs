@@ -43,7 +43,7 @@ fn fixture(center: CenterMode) -> Editor {
     item.transform.rotation = DVec3::new(0., 30f64.to_radians(), 0.);
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2];
+    e.scene.selection.faces = vec![0, 1, 2].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center,
         // Local by name is Local's centre with Local's axes.
@@ -212,7 +212,7 @@ fn local_with_symmetry_mirrors_each_islands_frame() {
     .into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2, 3];
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Local,
         axis: AxisOrientation::Local,

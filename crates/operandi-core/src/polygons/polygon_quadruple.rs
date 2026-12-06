@@ -216,9 +216,9 @@ impl Editor {
         let identity_before = self.identities.current.clone();
         self.scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
         self.scene.selection.faces = if everything {
-            Vec::new()
+            Default::default()
         } else {
-            new_selection
+            new_selection.into()
         };
         self.identities
             .current

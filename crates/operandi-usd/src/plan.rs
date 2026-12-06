@@ -606,7 +606,7 @@ fn instance_groups(scene: &Scene) -> InstanceGroups {
         let Some(source) = scene.instance_source(item.id) else {
             continue;
         };
-        if item.is_mesh() && scene.item(source).is_some_and(Item::is_mesh) {
+        if item.is_mesh() && scene.item(source).is_some_and(|i| i.is_mesh()) {
             out.insert(item.id, source);
             out.insert(source, source);
         }

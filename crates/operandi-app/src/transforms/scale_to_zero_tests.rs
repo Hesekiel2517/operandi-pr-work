@@ -15,7 +15,7 @@ fn delta(a: &Operandi) -> DVec3 {
 fn scale_handles_reach_zero_and_grow_back() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let original = a.editor.scene.active().unwrap().mesh.clone();
     a.activate(Tool::Scale);
     let start = pos2(400., 300.);

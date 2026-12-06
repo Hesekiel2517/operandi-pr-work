@@ -26,7 +26,7 @@ impl Rig {
         theme::install(&ctx);
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.editor.history.undo.clear();
         let mut rig = Self { a, ctx };
         rig.frame(vec![]);

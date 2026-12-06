@@ -279,7 +279,7 @@ impl ItemCommon {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// CP-A02: Lock "Yes" refuses item transforms.
     pub fn is_locked(&self) -> bool {
         self.common.assembly.lock == Choice::Yes

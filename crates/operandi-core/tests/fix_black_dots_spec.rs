@@ -93,7 +93,7 @@ fn fb_b_a_pinched_pair_in_a_grid_merges_and_the_selection_does_not_limit_it() {
     for select_first in [false, true] {
         let mut e = editor(fb_b(), Mode::Polygon);
         if select_first {
-            e.scene.selection.faces = vec![0];
+            e.scene.selection.faces = vec![0].into();
         }
         e.dispatch(Command::FixBlackDots).unwrap();
         let m = active(&e);

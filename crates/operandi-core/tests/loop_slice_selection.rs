@@ -64,7 +64,7 @@ fn editor(mesh: Mesh, selected: &[u32], slice_selected: bool) -> Editor {
         .get_mut::<operandi_core::slice::SlicePreset>()
         .loop_slice
         .slice_selected = slice_selected;
-    e.scene.selection.faces = selected.to_vec();
+    e.scene.selection.faces = selected.to_vec().into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     e
 }
@@ -249,7 +249,7 @@ fn edge_editor(mesh: Mesh, edges: &[(u32, u32)], slice_selected: bool) -> Editor
         .get_mut::<operandi_core::slice::SlicePreset>()
         .loop_slice
         .slice_selected = slice_selected;
-    e.scene.selection.edges = edges.to_vec();
+    e.scene.selection.edges = edges.to_vec().into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     e
 }

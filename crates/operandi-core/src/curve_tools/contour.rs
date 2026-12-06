@@ -444,7 +444,7 @@ pub fn preview(scene: &mut Scene, p: &ContourParameters) -> Result<()> {
     }
     mesh.validate()?;
     if p.select_new {
-        scene.selection.faces = made;
+        scene.selection.faces = made.into();
     }
     Ok(())
 }

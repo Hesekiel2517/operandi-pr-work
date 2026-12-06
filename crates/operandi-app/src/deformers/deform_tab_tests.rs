@@ -391,7 +391,7 @@ fn shift_y_starts_flex() {
 fn right_drag_changes_selection_falloff_steps() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
-    a.editor.scene.selection.vertices = vec![0, 1, 2, 3];
+    a.editor.scene.selection.vertices = vec![0, 1, 2, 3].into();
     click(&mut a, &ctx, "Flex");
     let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
     let steps = |a: &Operandi| match a.editor.spatial_falloff {

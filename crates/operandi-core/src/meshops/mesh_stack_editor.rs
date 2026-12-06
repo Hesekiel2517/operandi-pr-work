@@ -111,8 +111,8 @@ impl Editor {
         }
         let mesh = &self.scene.item(item)?.mesh;
         let mut picked: Vec<u32> = match (element, sel.mode) {
-            (SelElement::Polygon, Mode::Polygon) => sel.faces.clone(),
-            (SelElement::Point, Mode::Vertex) => sel.vertices.clone(),
+            (SelElement::Polygon, Mode::Polygon) => sel.faces.to_vec(),
+            (SelElement::Point, Mode::Vertex) => sel.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
                 let edges = mesh.edges();
                 sel.edges
@@ -754,13 +754,13 @@ impl Editor {
             ops: stack.ops[..=i].to_vec(),
             next_id: stack.next_id,
         };
-        let probe = crate::Item {
+        let probe = crate::ItemData {
             mesh_stack: Some(below),
-            ..item.clone()
+            ..crate::ItemData::clone(&item)
         };
         let evaluated = self
             .mesh_stack
-            .current(&self.scene, &probe)
+            .current(&self.scene, &crate::Item::from(probe))
             .ok_or("Freeze couldn't evaluate the stack")?;
         if let Some((n, reason)) =
             evaluated
@@ -794,20 +794,20 @@ impl Editor {
             self.scene.next_id += 1;
             let taken = |n: &str| self.scene.items.iter().any(|i| i.name == n);
             let name = crate::user_defaults::free_name(&item.name, taken);
-            let copy = crate::Item {
+            let copy = crate::ItemData {
                 id,
                 name,
                 mesh: evaluated.mesh.clone().into(),
                 mesh_stack: rest,
                 elements: Default::default(),
                 source_id: None,
-                ..item.clone()
+                ..crate::ItemData::clone(&item)
             };
             let at = self
                 .scene
                 .item_index(r.item)
                 .map_or(self.scene.items.len(), |p| p + 1);
-            self.scene.items.insert(at, copy);
+            self.scene.items.insert(at, crate::Item::from(copy));
             self.scene.selection = crate::Selection {
                 item: Some(id),
                 mode: self.scene.selection.mode,
@@ -1345,7 +1345,7 @@ mod tests {
             .unwrap()
             .into();
         e.scene.selection.mode = Mode::Polygon;
-        e.scene.selection.faces = vec![3, 1];
+        e.scene.selection.faces = vec![3, 1].into();
         create(&mut e, "pmodel.triangulate.item");
         let item = &e.scene.items[0];
         let op = &item.mesh_stack.as_ref().unwrap().ops[0];

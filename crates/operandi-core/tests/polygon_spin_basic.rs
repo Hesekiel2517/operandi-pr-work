@@ -19,7 +19,7 @@ fn plain_pair(vertices: Vec<DVec3>, a: Vec<u32>, b: Vec<u32>) -> Editor {
     }
     .into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.scene.validate().unwrap();
     e
 }

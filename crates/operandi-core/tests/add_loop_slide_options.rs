@@ -369,7 +369,7 @@ fn vertex_slide_loop_slide_off_passes_the_edge_end() {
 #[test]
 fn slide_tool_uses_the_extras_from_parameters() {
     let mut e = editor(g3());
-    e.scene.selection.edges = COLUMN.to_vec();
+    e.scene.selection.edges = COLUMN.to_vec().into();
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     // Stop on: 1.5 stops at the neighbour and merges there (ESS-02).

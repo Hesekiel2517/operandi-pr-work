@@ -1715,7 +1715,7 @@ mod tests {
         let mut a = crate::Operandi::empty();
         let mut scene = operandi_core::Scene::default();
         for k in 0..100_000 {
-            scene.new_mesh_named(Some(format!("Item {k}"))).unwrap();
+            scene.new_mesh_named(Some(format!("ItemData {k}"))).unwrap();
         }
         a.editor.scene = scene;
         let t = std::time::Instant::now();

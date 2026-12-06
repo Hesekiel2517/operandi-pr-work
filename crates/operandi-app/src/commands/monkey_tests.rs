@@ -111,9 +111,9 @@ fn random_selection(a: &mut Operandi, rng: &mut Rng) -> Option<String> {
     s.edges.clear();
     s.vertices.clear();
     match picks {
-        Picks::Faces(f) => s.faces = f,
-        Picks::Edges(e) => s.edges = e,
-        Picks::Points(p) => s.vertices = p,
+        Picks::Faces(f) => s.faces = f.into(),
+        Picks::Edges(e) => s.edges = e.into(),
+        Picks::Points(p) => s.vertices = p.into(),
     }
     Some(text)
 }
@@ -367,7 +367,7 @@ fn center_after_instance_and_hide_keeps_the_group_one_shape() {
         a.execute(line);
     }
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(5, 12), (6, 13), (11, 13)];
+    a.editor.scene.selection.edges = vec![(5, 12), (6, 13), (11, 13)].into();
     for line in [
         "Instance",
         "hide.sel",

@@ -610,7 +610,7 @@ impl Editor {
         if faces.iter().any(|&f| f as usize >= item.mesh.faces.len()) {
             return Err("Selected polygon no longer exists".into());
         }
-        Ok((item.id, faces.clone()))
+        Ok((item.id, faces.to_vec()))
     }
     /// One atomic edit: mesh, stable identities and selection change together
     /// or not at all. The polygon selection is cleared (COL-B01). Remembered

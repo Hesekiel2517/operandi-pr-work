@@ -210,7 +210,7 @@ impl Editor {
         self.extrude_moved_caps = if cursor == 0 {
             vec![]
         } else {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         };
         Ok(())
     }

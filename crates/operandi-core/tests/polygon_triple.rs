@@ -54,7 +54,7 @@ fn editor(mesh: Mesh, selected: &[u32]) -> Editor {
     }
     e.scene.select_item(Some(target));
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selected.to_vec();
+    e.scene.selection.faces = selected.to_vec().into();
     e.scene.validate().unwrap();
     e.history.undo.clear();
     e
@@ -238,7 +238,7 @@ fn tri_005e_existing_triangle_kept_and_all_triangle_selection_is_neutral() {
     let mut with_redo = editor(source, &[0]);
     triple(&mut with_redo);
     with_redo.dispatch(Command::Undo).unwrap();
-    with_redo.scene.selection.faces = vec![1];
+    with_redo.scene.selection.faces = vec![1].into();
     let before = with_redo.clone();
     triple(&mut with_redo);
     assert_eq!(with_redo.scene, before.scene);

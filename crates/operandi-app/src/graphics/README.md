@@ -17,6 +17,8 @@ watching.
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
   splitting big buffers, and the graphics memory watch.
+- `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
+  only; `ViewportGpu::draw_calls`).
 - `display_shading` lives in [`materials/`](../materials/README.md); the
   per-style colour formula is there.
 - `environment_gpu.rs`, `backdrop_gpu.rs`, `grid.rs` (+ `grid.wgsl`),
@@ -81,6 +83,15 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   and the card's copies of never-fading strokes are rewritten or, when
   their number changed, sent again (gpu.rs `rewire`), so a mesh being
   edited is culled like one at rest.
+- **A giant mesh is built behind the frames** (`build_behind.rs`,
+  gpu_scene.rs `Resident::built_behind`). From `BEHIND_POLYGONS` a mesh
+  that has to be built is built on a thread of its own, one at a time,
+  while the frames go on: `item_patched` gives `None` (the view draws a
+  waiting box) or the geometry the item had, and a later frame takes the
+  build. A build is kept even if the item changed meanwhile: the change
+  is patched into it when it is an edit, else it shows until the next
+  build is there. Frames that must show everything (tests, picture
+  captures: `Fill::waits` is false) still build in the frame.
 - **Big meshes out of view aren't drawn** (`viewport/out_of_view.rs`):
   the view's `WorldDraw` lists them as `LookGroup::Hidden`, so every pass
   skips them. A new pass that must reach beyond the view (as shadows do)

@@ -656,6 +656,8 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
+    /// Plane Item: the Text button's Shift face (MT5).
+    PrimPlane,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
@@ -1349,6 +1351,7 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
+    PrimPlane => "prim-plane",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {

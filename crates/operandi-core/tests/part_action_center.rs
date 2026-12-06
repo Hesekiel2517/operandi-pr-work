@@ -46,7 +46,7 @@ fn scene(part: PartCenter) -> Editor {
     .into();
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2];
+    e.scene.selection.faces = vec![0, 1, 2].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Part(part),
         axis: AxisOrientation::World,

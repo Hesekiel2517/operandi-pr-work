@@ -25,7 +25,7 @@ fn editor(vertices: Vec<DVec3>, faces: Vec<Face>, selection: Vec<u32>) -> Editor
     mesh.attributes.extrude_edge_uses = exceptions(&mesh);
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selection;
+    e.scene.selection.faces = selection.into();
     e.scene.validate().unwrap();
     e.synchronize_identities().unwrap();
     e
@@ -157,7 +157,7 @@ fn attributed_pair_preserves_corner_data_labels_and_unrelated_scene() {
     let other_item = e.scene.active().unwrap().clone();
     e.dispatch(Command::SelectItem(active)).unwrap();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     let m = &mut e.scene.active_mut().unwrap().mesh;
     m.faces[1].part = Some("Left".into());
     m.faces[1].smooth = true;
@@ -379,7 +379,7 @@ fn unsupported_selections_refuse_atomically() {
     // the fix pass; empty and stale selections still refuse.
     for faces in [vec![], vec![0, 9]] {
         let mut e = pair();
-        e.scene.selection.faces = faces;
+        e.scene.selection.faces = faces.into();
         refuses(&mut e);
     }
     let mut e = pair();
@@ -411,9 +411,9 @@ fn redo_and_active_owner_are_not_consumed_by_refusal() {
     e.dispatch(Command::AlignPolygons).unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert!(!e.history.redo.is_empty());
-    e.scene.selection.faces = vec![];
+    e.scene.selection.faces = Default::default();
     refuses(&mut e);
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::Redo).unwrap();
     assert_eq!(loops(&e)[1], vec![1, 2, 5, 4]);
 
@@ -464,7 +464,7 @@ fn fan_editor(slots: [Vec<u32>; 2], fan_on: (u32, u32), order: Vec<u32>) -> Edit
     e.dispatch(Command::Undo).unwrap();
     assert!(!e.history.redo.is_empty());
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = order;
+    e.scene.selection.faces = order.into();
     e
 }
 
@@ -565,7 +565,7 @@ fn one_selected_polygon_aligns_its_whole_piece() {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = m.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.scene.validate().unwrap();
     assert_eq!(e.align_flip_count().unwrap(), 2);
     e.dispatch(Command::AlignPolygons).unwrap();

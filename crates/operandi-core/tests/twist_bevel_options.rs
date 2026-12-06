@@ -212,7 +212,7 @@ fn subd_editor() -> Editor {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = m.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![4];
+    e.scene.selection.faces = vec![4].into();
     e.synchronize_identities().unwrap();
     e
 }

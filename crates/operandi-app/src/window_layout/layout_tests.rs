@@ -194,7 +194,7 @@ fn m11_amendment_category_switch_preserves_task_grid_and_focus_at_both_scales() 
         theme::install(&ctx);
         ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), scale));
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(Tool::Bevel);
         a.run(Command::Preview(Parameters {
             inset: 0.25,

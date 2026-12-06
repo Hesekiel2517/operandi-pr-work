@@ -74,7 +74,7 @@ impl Scene {
         // Validates the edge and makes `item` active (clearing another
         // item's components) exactly as an ordinary click would.
         self.select_component(item, crate::Component::Edge(edge.0, edge.1), !add, false)?;
-        let kept = std::mem::replace(&mut self.selection.edges, vec![edge]);
+        let kept = std::mem::replace(&mut self.selection.edges, vec![edge].into());
         if self.selection_operation(SelectionOperation::Loop).is_err() {
             self.selection.edges = kept;
             return Ok(false);
@@ -112,7 +112,7 @@ impl Scene {
         // Validates the polygon and makes `item` active (clearing another
         // item's components) exactly as an ordinary click would.
         self.select_component(item, crate::Component::Polygon(face), !add, false)?;
-        let kept = std::mem::replace(&mut self.selection.faces, vec![face]);
+        let kept = std::mem::replace(&mut self.selection.faces, vec![face].into());
         if let Err(e) = self.selection_operation(SelectionOperation::Connected) {
             self.selection.faces = kept;
             return Err(e);
@@ -143,6 +143,30 @@ impl Scene {
         let mode = self.selection.mode;
         if mode == Mode::Item {
             return Err("This selection command requires a component context".into());
+        }
+        // All and Invert need no neighbours: answered straight from the
+        // counts, without the per-component lists the others read.
+        if matches!(
+            operation,
+            SelectionOperation::All | SelectionOperation::Invert
+        ) {
+            let invert = operation == SelectionOperation::Invert;
+            match mode {
+                Mode::Vertex => {
+                    let all = all_or_rest(mesh.vertices.len(), &self.selection.vertices, invert);
+                    self.selection.vertices = all.into();
+                }
+                Mode::Edge => {
+                    let all = all_or_other_edges(&mesh.edges(), &self.selection.edges, invert);
+                    self.selection.edges = all.into();
+                }
+                Mode::Polygon => {
+                    let all = all_or_rest(mesh.faces.len(), &self.selection.faces, invert);
+                    self.selection.faces = all.into();
+                }
+                Mode::Item => unreachable!(),
+            }
+            return Ok(());
         }
         let edges = mesh.edges();
         let selected: BTreeSet<usize> = match mode {
@@ -209,13 +233,9 @@ impl Scene {
             SelectionOperation::Loop | SelectionOperation::Ring => {
                 self.loop_or_ring(&p, operation)?
             }
-            SelectionOperation::All => (mode, (0..p.members.len()).collect()),
-            SelectionOperation::Invert => (
-                mode,
-                (0..p.members.len())
-                    .filter(|i| !p.selected.contains(i))
-                    .collect(),
-            ),
+            SelectionOperation::All | SelectionOperation::Invert => {
+                unreachable!("answered above")
+            }
             SelectionOperation::Connected | SelectionOperation::InvertConnected => {
                 connected(&p, operation)
             }
@@ -264,7 +284,7 @@ impl Scene {
                 ),
                 neighbour::EdgeStep::Loop(seed) => {
                     let mut probe = self.clone();
-                    probe.selection.edges = vec![seed];
+                    probe.selection.edges = vec![seed].into();
                     probe.selection_operation(SelectionOperation::Loop)?;
                     let result = probe
                         .selection
@@ -378,7 +398,7 @@ impl Scene {
         }
         let mut probe = self.clone();
         probe.selection.mode = Mode::Edge;
-        probe.selection.edges = vec![(a.min(b), a.max(b))];
+        probe.selection.edges = vec![(a.min(b), a.max(b))].into();
         probe.selection_operation(SelectionOperation::Loop)?;
         let mut vertices = BTreeSet::new();
         for (a, b) in probe.selection.edges {
@@ -450,6 +470,41 @@ impl Scene {
 /// The mode a selection command leaves the scene in and the components it
 /// selects (points, indices into the edge list, or polygons).
 type Picks = (Mode, Vec<usize>);
+
+/// Select All (`invert` off) or Invert for points or polygons: every
+/// index below `count`, without the `selected` ones when inverting, in
+/// rising order. `selected` is valid for the mesh (the caller validated).
+fn all_or_rest(count: usize, selected: &[u32], invert: bool) -> Vec<u32> {
+    if !invert {
+        return (0..count as u32).collect();
+    }
+    let mut picked = vec![false; count];
+    for &i in selected {
+        picked[i as usize] = true;
+    }
+    (0..count as u32).filter(|&i| !picked[i as usize]).collect()
+}
+
+/// `all_or_rest` for edges: `edges` is the mesh's sorted edge list.
+fn all_or_other_edges(
+    edges: &[(u32, u32)],
+    selected: &[(u32, u32)],
+    invert: bool,
+) -> Vec<(u32, u32)> {
+    if !invert {
+        return edges.to_vec();
+    }
+    let mut picked = vec![false; edges.len()];
+    for e in selected {
+        if let Ok(i) = edges.binary_search(e) {
+            picked[i] = true;
+        }
+    }
+    (edges.iter().zip(&picked))
+        .filter(|&(_, &p)| !p)
+        .map(|(&e, _)| e)
+        .collect()
+}
 
 /// What a selection command reads: the active mesh and its current
 /// selection in the current mode, as indices.
@@ -888,7 +943,7 @@ impl Scene {
             return Err("Close Loop needs polygons along a loop".into());
         }
         let mut probe = self.clone();
-        probe.selection.faces = faces[..2].to_vec();
+        probe.selection.faces = faces[..2].to_vec().into();
         probe.two_adjacent_seeds()?;
         probe.selection_operation(SelectionOperation::Loop)?;
         let ring: BTreeSet<u32> = probe.selection.faces.iter().copied().collect();
@@ -971,7 +1026,7 @@ impl Scene {
         let (c, d) = (face.vertices[(k + 2) % 4], face.vertices[(k + 3) % 4]);
         let mut probe = self.clone();
         probe.selection.mode = Mode::Edge;
-        probe.selection.edges = vec![(c.min(d), c.max(d))];
+        probe.selection.edges = vec![(c.min(d), c.max(d))].into();
         probe.selection_operation(SelectionOperation::Loop)?;
         let mut out = BTreeSet::new();
         for (p, q) in &probe.selection.edges {
@@ -1141,5 +1196,23 @@ impl LoopIncidence {
             }
         }
         reached.len() == fan.len()
+    }
+}
+
+#[cfg(test)]
+mod all_or_invert_tests {
+    use super::*;
+
+    #[test]
+    fn all_and_invert_come_in_rising_order() {
+        assert_eq!(all_or_rest(4, &[2, 0], false), [0, 1, 2, 3]);
+        assert_eq!(all_or_rest(4, &[2, 0], true), [1, 3]);
+        assert_eq!(all_or_rest(0, &[], true), [0u32; 0]);
+        let edges = [(0, 1), (0, 2), (1, 2)];
+        assert_eq!(all_or_other_edges(&edges, &[(1, 2)], false), edges);
+        assert_eq!(
+            all_or_other_edges(&edges, &[(1, 2), (0, 1)], true),
+            [(0, 2)]
+        );
     }
 }
