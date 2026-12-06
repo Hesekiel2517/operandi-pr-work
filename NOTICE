@@ -54,3 +54,9 @@ Copyright (c) 2026 Leonard Billeke. MIT licence
 result cache, the box / sphere detection and the key thinning
 (crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
 ported from its live.py, cache.py, solver_bullet.py and keythin.py.
+
+avbd-demo3d (commit 7701bd427d55ca5d03ea1fdf331912ded9169f4b)
+Copyright (c) 2025-2026 Chris Giles. MIT licence, source files under a
+permissive notice (both in LICENSES/MIT-avbd-demo3d.txt). The AVBD solver
+(crates/operandi-physics/src/avbd_solver.rs, avbd_contacts.rs, avbd_math.rs)
+is ported from its solver.cpp, manifold.cpp and maths.h.

@@ -100,6 +100,10 @@ fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverS
         gravity: solver.gravity.as_vec3().to_array(),
         seed: solver.seed,
         checkpoint_interval: solver.checkpoint_interval,
+        method: match solver.method {
+            crate::physics_items::SolverMethod::Rapier => op::SolverMethod::Rapier,
+            crate::physics_items::SolverMethod::Avbd => op::SolverMethod::Avbd,
+        },
     })
 }
 

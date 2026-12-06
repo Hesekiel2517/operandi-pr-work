@@ -11108,6 +11108,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
 - **PHYS-Q08** App side: the Physics tab follows the kind's own tab and shows only on bodies; Animate > Dynamics (Make Dynamic / Kinematic / Collider, Remove Physics, Add Dynamics Solver, Simulate, Clear Cache, Bake to Keys) makes them, and shows only in a physics build (Leo, 2026-12-06, #668); the cache bar is a 3-point strip under the ruler, green simulated, amber out of date (colours not in the theme yet); Simulate, Clear Cache and Bake to Keys sit on the solver's tab. Labels (Type, Collision Shape, Collider Size, Checkpoint Every ...) are Operandi's own. *Provisional* (UI bible review).
 - **PHYS-Q09** A second solver comes from the solver tab's Add Dynamics Solver button and `operandi.physics.solver.add`; Add Item has no Dynamics Solver entry yet, and the solver has no Items glyph or viewport drawing. *Provisional.*
+- **PHYS-Q10** The Dynamics Solver gets a **Method** row (Rapier, AVBD; command argument `method`, words `rapier` / `avbd`), Rapier by default; left out of the file and the setup hash when it is Rapier. AVBD ignores restitution (Bounce) and has no joints yet. Names *provisional*.
 
 ## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
 

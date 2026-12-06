@@ -279,7 +279,7 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   of solver blocks `u32`.
 - **Solver block**: key `u64` (core's key for the Dynamics Solver item),
   setup hash `u64` (`SimSetup::setup_hash`; another hash means every frame
-  is stale), solver name (`u16` length + UTF-8, e.g. `rapier`), first and
+  is stale), solver name (`u16` length + UTF-8: `rapier` or `avbd`), first and
   last frame `i32`, frame rate numerator and denominator `u32`, number of
   chunks `u32`, then the chunks.
 - **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero

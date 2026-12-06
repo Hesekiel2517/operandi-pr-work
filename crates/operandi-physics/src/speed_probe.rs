@@ -56,7 +56,17 @@ fn four_hundred_cubes_per_frame() {
     let cube = ColliderShape::Box {
         half_extents: [0.5; 3],
     };
-    probe("box", &cube);
+    probe("box", &cube, SolverMethod::Rapier);
+}
+
+/// The same pile on the AVBD solver.
+#[test]
+#[ignore = "speed probe: run in release with --ignored --nocapture"]
+fn four_hundred_cubes_per_frame_avbd() {
+    let cube = ColliderShape::Box {
+        half_extents: [0.5; 3],
+    };
+    probe("AVBD box", &cube, SolverMethod::Avbd);
 }
 
 /// The same pile as hulls over the 8 corners: what a cube costs when it
@@ -67,11 +77,17 @@ fn four_hundred_hull_cubes_per_frame() {
     let corners = (0..8)
         .map(|i| [0, 1, 2].map(|axis| if i & (1 << axis) != 0 { 0.5 } else { -0.5 }))
         .collect();
-    probe("hull", &ColliderShape::ConvexHull { points: corners });
+    probe(
+        "hull",
+        &ColliderShape::ConvexHull { points: corners },
+        SolverMethod::Rapier,
+    );
 }
 
-fn probe(label: &str, shape: &ColliderShape) {
-    let mut sim = Simulation::new(cube_block(shape)).unwrap();
+fn probe(label: &str, shape: &ColliderShape, method: SolverMethod) {
+    let mut setup = cube_block(shape);
+    setup.settings.method = method;
+    let mut sim = Simulation::new(setup).unwrap();
     let cancel = AtomicBool::new(false);
     let mut worst_ms: f64 = 0.0;
     let started = Instant::now();

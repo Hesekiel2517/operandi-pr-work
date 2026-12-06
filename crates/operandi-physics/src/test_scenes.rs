@@ -1,6 +1,46 @@
-//! Small setups the tests share.
+//! Small setups the tests share, and [`both_solvers`], which runs a test
+//! once on each solver (Jason's condition for AVBD: the same tests as
+//! Rapier).
+
+use std::cell::Cell;
 
 use crate::setup::*;
+
+thread_local! {
+    /// The solver [`settings`] asks for; each test runs on its own thread.
+    static METHOD: Cell<SolverMethod> = const { Cell::new(SolverMethod::Rapier) };
+}
+
+/// Makes this thread's test setups use `method`.
+pub fn use_method(method: SolverMethod) {
+    METHOD.with(|m| m.set(method));
+}
+
+/// Turns each `fn name() { .. }` into a module `name` with two tests,
+/// `name::rapier` and `name::avbd`, that run the body on that solver.
+macro_rules! both_solvers {
+    ($(fn $name:ident() $body:block)*) => {$(
+        mod $name {
+            #[allow(unused_imports)]
+            use super::*;
+
+            fn check() $body
+
+            #[test]
+            fn rapier() {
+                crate::test_scenes::use_method(crate::SolverMethod::Rapier);
+                check();
+            }
+
+            #[test]
+            fn avbd() {
+                crate::test_scenes::use_method(crate::SolverMethod::Avbd);
+                check();
+            }
+        }
+    )*};
+}
+pub(crate) use both_solvers;
 
 pub const GROUND_ID: BodyId = BodyId(1);
 /// Earth gravity along -y, m/s².
@@ -16,6 +56,7 @@ pub fn settings(frame_end: i32) -> SolverSettings {
         gravity: EARTH_GRAVITY,
         seed: 7,
         checkpoint_interval: 10,
+        method: METHOD.with(Cell::get),
     }
 }
 

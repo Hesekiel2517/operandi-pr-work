@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, MassMode, PhysicsBody, PhysicsData, SolverEdit,
-    solver_range,
+    SolverMethod, solver_range,
 };
 use crate::{Command, Editor, Result, Scene};
 
@@ -372,6 +372,9 @@ fn solver_edit(a: &Args) -> Result<SolverEdit> {
         "gravity" => SolverEdit::Gravity(vector(a)?),
         "seed" => SolverEdit::Seed(whole(a)?),
         "checkpoint" => SolverEdit::CheckpointInterval(whole(a)?),
+        "method" => SolverEdit::Method(
+            SolverMethod::from_word(&text(a)?).ok_or("method is rapier or avbd")?,
+        ),
         other => return Err(format!("Unknown solver setting {other}")),
     })
 }
@@ -446,6 +449,7 @@ pub fn answer(e: &Editor, name: &str, _a: &Args) -> Option<Result<String>> {
                 "gravity": [s.gravity.x, s.gravity.y, s.gravity.z],
                 "seed": s.seed,
                 "checkpoint": s.checkpoint_interval,
+                "method": s.method.word(),
                 "output": s.output().word(),
                 "cache": cache,
             })

@@ -1519,3 +1519,14 @@ box / sphere detection (`solver_bullet.py`, `_primitive_from_verts`) into
 ported: its pybullet solver, its Modo glue (`lx`, `lxifc`, `lxserv/`), its
 Modo channel names and `psample.py`. The cache file format is new
 (`.opsim`, docs/FILE_FORMATS.md), not the kit's JSON.
+
+## AVBD solver (2026-12-06, `crates/operandi-physics`, branch physics-avbd)
+
+No new crate. **avbd-demo3d** (github.com/savant117/avbd-demo3d, commit
+`7701bd427d55ca5d03ea1fdf331912ded9169f4b`; Copyright (c) 2025-2026 Chris
+Giles; MIT, and the source files carry a permissive notice of their own;
+both texts in `LICENSES/MIT-avbd-demo3d.txt`, named in NOTICE): the
+reference code of the Augmented Vertex Block Descent paper (Giles, Diaz,
+Yuksel, SIGGRAPH 2025). `avbd_solver.rs`, `avbd_contacts.rs` and
+`avbd_math.rs` port its body solve, contact force update and maths to Rust;
+contacts come from Parry instead of its own box collision.

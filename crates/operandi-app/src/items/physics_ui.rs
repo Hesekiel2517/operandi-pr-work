@@ -18,7 +18,7 @@ use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverEdit,
-    solver_range,
+    SolverMethod, solver_range,
 };
 use operandi_core::physics_runtime::{FrameStatus, JobProgress};
 
@@ -507,11 +507,24 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
     });
 }
 
-/// Enable, Start/End Frame (Auto follows the scene), Substeps,
+/// Enable, Method, Start/End Frame (Auto follows the scene), Substeps,
 /// Iterations, Gravity, Seed, Checkpoint Every.
 fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64)) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("A disabled solver moves nothing");
+    let methods: Vec<(SolverMethod, &str)> = SolverMethod::ALL
+        .into_iter()
+        .map(|m| (m, m.label()))
+        .collect();
+    crate::option_row::choice(
+        ui,
+        "physics-solver-method",
+        "Method",
+        &mut next.method,
+        &methods,
+    )
+    .response
+    .on_hover_text("Rapier, or AVBD: steadier tall stacks and heavy bodies on light ones");
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
         ("End Frame", &mut next.end, end),
@@ -615,6 +628,7 @@ fn solver_change(old: &DynamicsSolver, new: &DynamicsSolver) -> Option<SolverEdi
         (old.seed != new.seed).then_some(SolverEdit::Seed(new.seed)),
         (old.checkpoint_interval != new.checkpoint_interval)
             .then_some(SolverEdit::CheckpointInterval(new.checkpoint_interval)),
+        (old.method != new.method).then_some(SolverEdit::Method(new.method)),
     ];
     edits.into_iter().flatten().next()
 }

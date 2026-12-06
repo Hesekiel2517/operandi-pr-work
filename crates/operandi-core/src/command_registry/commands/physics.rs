@@ -21,12 +21,12 @@ const SOLVER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, start, end, substeps, iterations, gravity, seed or checkpoint.",
+        "enable, start, end, substeps, iterations, gravity, seed, checkpoint or method.",
     ),
     jreq(
         "value",
         "any",
-        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s².",
+        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd.",
     ),
     jopt(
         "item",

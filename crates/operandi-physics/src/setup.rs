@@ -107,6 +107,33 @@ pub struct SolverSettings {
     pub seed: u64,
     /// A full solver checkpoint every this many frames (resume points).
     pub checkpoint_interval: u32,
+    /// Which solver steps the bodies. Left out of the serialised form (and
+    /// so of the setup hash) while it is the default, so setups and caches
+    /// made before the choice existed keep their hash.
+    #[serde(default, skip_serializing_if = "SolverMethod::is_default")]
+    pub method: SolverMethod,
+}
+
+/// The rigid-body solver a simulation uses. Both have an exact CPU path and
+/// pass the same tests; Rapier stays as the comparison and fallback
+/// (Jason, 2026-12-06, decision 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SolverMethod {
+    /// Rapier's impulse solver (stages 0-1).
+    #[default]
+    Rapier,
+    /// Augmented Vertex Block Descent (Giles, Diaz and Yuksel, 2025):
+    /// body by body, with contacts as stiff springs whose stiffness ramps
+    /// up until they hold. Stable for tall stacks and heavy-on-light piles.
+    Avbd,
+}
+
+impl SolverMethod {
+    fn is_default(&self) -> bool {
+        *self == SolverMethod::default()
+    }
 }
 
 /// How a body moves.

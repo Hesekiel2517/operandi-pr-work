@@ -32,3 +32,5 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
    greyed. Start Velocity is greyed unless Type is Dynamic.
 10. Add Dynamics Solver (solver tab), set the second cube's Solver to it:
     both solvers simulate; the timeline shows two bars on top of each other.
+11. Solver Method AVBD: the cache turns amber; Simulate drops the cubes as
+    with Rapier, a stack of eight cubes stands, and undo puts Rapier back.

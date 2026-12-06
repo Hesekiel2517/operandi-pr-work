@@ -51,6 +51,7 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 | Row | What it does |
 |---|---|
 | **Enable** | A disabled solver moves nothing. |
+| **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady; it ignores **Bounce** for now. Switching makes the cache out of date. |
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Substeps** | Steps per frame. Raise it for fast or small bodies that pass through each other. |
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |

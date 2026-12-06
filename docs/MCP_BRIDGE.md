@@ -1239,8 +1239,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
 - **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
-  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed or checkpoint.
-  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s².
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint or method.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd.
   - `item` (integer): The solver; default the selected one, else the scene's first.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.

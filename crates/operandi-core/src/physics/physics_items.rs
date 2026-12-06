@@ -219,6 +219,41 @@ impl Default for PhysicsBody {
     }
 }
 
+/// Which rigid-body solver a Dynamics Solver runs (provisional names,
+/// PHYS-Q10). Rapier is the default and the fallback; AVBD holds tall
+/// stacks and heavy-on-light piles better (Jason, 2026-12-06, decision 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SolverMethod {
+    #[default]
+    Rapier,
+    Avbd,
+}
+
+impl SolverMethod {
+    pub const ALL: [SolverMethod; 2] = [SolverMethod::Rapier, SolverMethod::Avbd];
+    pub fn word(self) -> &'static str {
+        match self {
+            SolverMethod::Rapier => "rapier",
+            SolverMethod::Avbd => "avbd",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SolverMethod::Rapier => "Rapier",
+            SolverMethod::Avbd => "AVBD",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word))
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The settings of a Dynamics Solver item (`ItemCommon::dynamics_solver`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -236,6 +271,10 @@ pub struct DynamicsSolver {
     pub gravity: DVec3,
     pub seed: u64,
     pub checkpoint_interval: u32,
+    /// Left out of the scene file while it is Rapier, so scenes saved
+    /// before the choice existed are unchanged.
+    #[serde(skip_serializing_if = "SolverMethod::is_default")]
+    pub method: SolverMethod,
 }
 
 impl Default for DynamicsSolver {
@@ -249,6 +288,7 @@ impl Default for DynamicsSolver {
             gravity: DVec3::new(0.0, -EARTH_GRAVITY, 0.0),
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+            method: SolverMethod::Rapier,
         }
     }
 }
@@ -362,6 +402,7 @@ pub enum SolverEdit {
     Gravity(DVec3),
     Seed(u64),
     CheckpointInterval(u32),
+    Method(SolverMethod),
 }
 
 impl SolverEdit {
@@ -375,6 +416,7 @@ impl SolverEdit {
             SolverEdit::Gravity(_) => "Gravity",
             SolverEdit::Seed(_) => "Seed",
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
+            SolverEdit::Method(_) => "Solver Method",
         }
     }
 
@@ -420,6 +462,7 @@ impl SolverEdit {
             SolverEdit::Gravity(v) => solver.gravity = v,
             SolverEdit::Seed(v) => solver.seed = v,
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
+            SolverEdit::Method(v) => solver.method = v,
         }
     }
 }

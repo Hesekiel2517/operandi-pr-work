@@ -7,6 +7,9 @@
 //!
 //! All names are provisional until the Dynamics behaviour spec lands.
 
+mod avbd_contacts;
+mod avbd_math;
+mod avbd_solver;
 pub mod bake;
 mod cache;
 mod collider_mesh;
@@ -30,10 +33,13 @@ pub use results::{
 };
 pub use setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, FrameRate,
-    IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverSettings, Vec3, Velocity,
+    IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
+    Vec3, Velocity,
 };
 pub use simulation::{FrameView, Simulation};
 
+#[cfg(test)]
+mod avbd_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

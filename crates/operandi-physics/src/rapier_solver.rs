@@ -223,7 +223,7 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
 }
 
 /// Smaller than this a hull or decomposition counts as flat, m³.
-const MIN_VOLUME: f32 = 1.0e-9;
+pub(crate) const MIN_VOLUME: f32 = 1.0e-9;
 
 /// One collider with its shape and material; its mass comes after.
 fn build_collider(desc: &ColliderDesc, shapes: &mut ShapeCache) -> Result<Collider> {
@@ -258,7 +258,7 @@ fn build_collider(desc: &ColliderDesc, shapes: &mut ShapeCache) -> Result<Collid
 }
 
 /// `None` when a hull or mesh can't be built from the points.
-fn shared_shape(shape: &ColliderShape) -> Option<SharedShape> {
+pub(crate) fn shared_shape(shape: &ColliderShape) -> Option<SharedShape> {
     let vectors = |points: &[Vec3]| points.iter().map(|&p| vector(p)).collect::<Vec<_>>();
     match shape {
         ColliderShape::Box { half_extents: h } => Some(SharedShape::cuboid(h[0], h[1], h[2])),

@@ -21,34 +21,35 @@ fn count(draw: &DebugDraw, kind: DebugKind) -> usize {
         + draw.arrows.iter().filter(|a| a.kind == kind).count()
 }
 
-#[test]
-fn colliders_are_outlined_where_their_bodies_are() {
-    let sim = run(falling_cubes(1, 10), 5);
-    let draw = sim.debug_draw(5, DebugDrawOptions::ALL).unwrap();
-    let cube: Vec<&DebugLine> = draw
-        .lines
-        .iter()
-        .filter(|l| l.body == BodyId(100))
-        .collect();
-    assert_eq!(cube.len(), BOX_EDGES);
-    let centre = sim
-        .frame(5)
-        .unwrap()
-        .state
-        .body(BodyId(100))
-        .unwrap()
-        .pose
-        .position;
-    for line in cube {
-        for p in [line.from, line.to] {
-            let d: f32 = (0..3)
-                .map(|i| (p[i] - centre[i]).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            assert!(
-                (d - 0.75_f32.sqrt()).abs() < 1e-4,
-                "corners are half a diagonal away"
-            );
+both_solvers! {
+    fn colliders_are_outlined_where_their_bodies_are() {
+        let sim = run(falling_cubes(1, 10), 5);
+        let draw = sim.debug_draw(5, DebugDrawOptions::ALL).unwrap();
+        let cube: Vec<&DebugLine> = draw
+            .lines
+            .iter()
+            .filter(|l| l.body == BodyId(100))
+            .collect();
+        assert_eq!(cube.len(), BOX_EDGES);
+        let centre = sim
+            .frame(5)
+            .unwrap()
+            .state
+            .body(BodyId(100))
+            .unwrap()
+            .pose
+            .position;
+        for line in cube {
+            for p in [line.from, line.to] {
+                let d: f32 = (0..3)
+                    .map(|i| (p[i] - centre[i]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                assert!(
+                    (d - 0.75_f32.sqrt()).abs() < 1e-4,
+                    "corners are half a diagonal away"
+                );
+            }
         }
     }
 }
@@ -63,31 +64,32 @@ fn round_shapes_have_closed_outlines() {
     assert!(capsule > 4, "rings, caps and four sides");
 }
 
-#[test]
-fn resting_bodies_show_contacts_and_sleep_falling_ones_velocity() {
-    let sim = run(falling_cubes(1, 120), 120);
-    let falling = sim.debug_draw(5, DebugDrawOptions::ALL).unwrap();
-    assert_eq!(
-        count(&falling, DebugKind::Velocity),
-        1,
-        "the cube, not the ground"
-    );
-    assert_eq!(count(&falling, DebugKind::Contact), 0);
-    let resting = sim.debug_draw(120, DebugDrawOptions::ALL).unwrap();
-    assert!(
-        count(&resting, DebugKind::Contact) >= 2,
-        "a point and its normal"
-    );
-    assert!(count(&resting, DebugKind::Sleep) >= 1);
-    let normal = resting
-        .arrows
-        .iter()
-        .find(|a| a.kind == DebugKind::Contact)
-        .unwrap();
-    assert!(
-        (normal.to[1] - normal.from[1]).abs() > 0.1,
-        "the normal points up or down"
-    );
+both_solvers! {
+    fn resting_bodies_show_contacts_and_sleep_falling_ones_velocity() {
+        let sim = run(falling_cubes(1, 120), 120);
+        let falling = sim.debug_draw(5, DebugDrawOptions::ALL).unwrap();
+        assert_eq!(
+            count(&falling, DebugKind::Velocity),
+            1,
+            "the cube, not the ground"
+        );
+        assert_eq!(count(&falling, DebugKind::Contact), 0);
+        let resting = sim.debug_draw(120, DebugDrawOptions::ALL).unwrap();
+        assert!(
+            count(&resting, DebugKind::Contact) >= 2,
+            "a point and its normal"
+        );
+        assert!(count(&resting, DebugKind::Sleep) >= 1);
+        let normal = resting
+            .arrows
+            .iter()
+            .find(|a| a.kind == DebugKind::Contact)
+            .unwrap();
+        assert!(
+            (normal.to[1] - normal.from[1]).abs() > 0.1,
+            "the normal points up or down"
+        );
+    }
 }
 
 #[test]
@@ -106,21 +108,22 @@ fn switched_off_kinds_are_not_built() {
     );
 }
 
-#[test]
-fn the_usd_layer_has_time_samples_for_moving_bodies() {
-    let sim = run(falling_cubes(1, 10), 10);
-    let usda = sim.to_usda();
-    assert!(usda.starts_with("#usda 1.0"));
-    assert!(usda.contains("framesPerSecond = 24"));
-    assert!(usda.contains("endTimeCode = 10"));
-    assert!(usda.contains("def Xform \"body_100\""));
-    assert!(usda.contains("xformOp:translate.timeSamples"));
-    assert!(usda.contains("    10: ("), "a sample for the last frame");
-    // The ground doesn't move: a plain value, real part of the quaternion first.
-    assert!(usda.contains("float3 xformOp:translate = (0, -0.5, 0)"));
-    assert!(usda.contains("quatf xformOp:orient = (1, 0, 0, 0)"));
-    assert!(usda.contains("def Mesh \"collider_0\""));
-    assert!(usda.contains("point3f[] points = [(-20, -0.5, -20), (20, -0.5, -20)"));
+both_solvers! {
+    fn the_usd_layer_has_time_samples_for_moving_bodies() {
+        let sim = run(falling_cubes(1, 10), 10);
+        let usda = sim.to_usda();
+        assert!(usda.starts_with("#usda 1.0"));
+        assert!(usda.contains("framesPerSecond = 24"));
+        assert!(usda.contains("endTimeCode = 10"));
+        assert!(usda.contains("def Xform \"body_100\""));
+        assert!(usda.contains("xformOp:translate.timeSamples"));
+        assert!(usda.contains("    10: ("), "a sample for the last frame");
+        // The ground doesn't move: a plain value, real part of the quaternion first.
+        assert!(usda.contains("float3 xformOp:translate = (0, -0.5, 0)"));
+        assert!(usda.contains("quatf xformOp:orient = (1, 0, 0, 0)"));
+        assert!(usda.contains("def Mesh \"collider_0\""));
+        assert!(usda.contains("point3f[] points = [(-20, -0.5, -20), (20, -0.5, -20)"));
+    }
 }
 
 #[test]

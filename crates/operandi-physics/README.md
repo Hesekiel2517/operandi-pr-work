@@ -1,7 +1,7 @@
 # operandi-physics
 
 Operandi's physics: the plain-data interface between core and the
-solvers, a Rapier rigid-body solver, the stepper with checkpoints, the
+solvers, two rigid-body solvers (Rapier and AVBD), the stepper with checkpoints, the
 `.opsim` cache file, debug drawing and a headless runner.
 
 The crate knows nothing of Operandi's scene. Core turns the scene into a
@@ -86,7 +86,24 @@ Stage 1 helpers for core:
   Debug outlines are worked out once per setup.
 
 The `Solver` trait (`src/solver.rs`: step a frame, snapshot, restore) is
-internal; Rapier (`src/rapier_solver.rs`) is the only solver in stage 0.
+internal. `SolverSettings::method` picks the solver:
+
+- **Rapier** (`src/rapier_solver.rs`), the default and the fallback.
+- **AVBD** (`src/avbd_solver.rs`, `avbd_contacts.rs`, `avbd_math.rs`):
+  Augmented Vertex Block Descent (Giles, Diaz, Yuksel 2025), on the CPU.
+  Each body solves its own 6x6 system (in f64) against the contacts
+  touching it; contact forces are clamped by friction and their stiffness
+  ramps up while they are violated, so tall stacks and a heavy body on a
+  light one stay put. Contacts come from Parry, fresh every substep, keyed
+  by feature so forces carry over; stiffness scales with the lighter body's
+  mass. Same sleep rule as Rapier. Not yet: restitution (Bounce is
+  ignored), joints (stage 2 is written against the `Solver` trait).
+
+Leaving `method` at Rapier keeps it out of the JSON and the setup hash, so
+older caches stay valid. Both solvers run the shared tests
+(`test_scenes::both_solvers!` makes a `::rapier` and an `::avbd` test of
+each), including exact resume from a checkpoint and a pinned fingerprint of
+every pose (`avbd_tests.rs`), which CI checks on other machines.
 
 ## Headless runner
 
@@ -115,7 +132,7 @@ cargo test --locked -p operandi-physics
 ```
 
 The many-body speed probe (400 tumbling cubes; target under 16 ms a frame)
-is opt-in:
+is opt-in; `four_hundred_cubes_per_frame_avbd` runs it on AVBD:
 
 ```bash
 cargo test --release -p operandi-physics speed_probe -- --ignored --nocapture
@@ -125,5 +142,7 @@ cargo test --release -p operandi-physics speed_probe -- --ignored --nocapture
 
 GPL-3.0-or-later. The stepper (`simulation.rs`), cache (`cache.rs`), shape
 fitting (`fit.rs`) and key thinning (`bake.rs`) are ported from aisPhysics
-(MIT, `LICENSES/MIT-aisPhysics.txt`). Rapier and Parry are Apache-2.0. See
+(MIT, `LICENSES/MIT-aisPhysics.txt`). The AVBD solver is ported from
+avbd-demo3d by Chris Giles (MIT, `LICENSES/MIT-avbd-demo3d.txt`). Rapier
+and Parry are Apache-2.0. See
 `NOTICE` and `docs/DEPENDENCIES.md`.
