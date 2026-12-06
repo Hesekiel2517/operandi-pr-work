@@ -86,6 +86,11 @@ impl<T: Send + 'static> Behind<T> {
         poll
     }
 
+    /// Whether item `id`'s job is running (or done and not taken yet).
+    pub fn has(&self, id: u64) -> bool {
+        self.job.as_ref().is_some_and(|(of, _)| *of == id)
+    }
+
     /// Whether a job is running (or done and not taken yet).
     pub fn busy(&self) -> bool {
         self.job.is_some()
