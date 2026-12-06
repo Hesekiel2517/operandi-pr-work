@@ -1074,7 +1074,8 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
                 .auto_shrink([false, false])
                 .max_height(body_height)
                 .show(ui, |ui| {
-                    scroll_while_dragging(ui, state.drag.is_some());
+                    // A row drag, or an eye/check sweep (#535 follow-up).
+                    scroll_while_dragging(ui, state.drag.is_some() || state.sweep.is_some());
                     body(
                         ui,
                         spec,
@@ -1098,8 +1099,9 @@ const DRAG_SCROLL_BAND: f32 = 2. * ROW;
 /// pointer on (or past) the edge; it eases in across the band.
 const DRAG_SCROLL_SPEED: f32 = 600.;
 
-/// GitHub #535: while rows are dragged, a pointer near the top or bottom of
-/// the visible rows scrolls the list that way, so a row can be dropped
+/// GitHub #535: while rows are dragged, or a state column is swept (eye,
+/// check boxes), a pointer near the top or bottom of the visible rows
+/// scrolls the list that way, so a row can be dropped, or a sweep reach,
 /// anywhere in a list longer than the panel.
 fn scroll_while_dragging(ui: &mut Ui, dragging: bool) {
     if !dragging {
@@ -1299,6 +1301,10 @@ struct BodyFrame<'a, K> {
     name_span: Rangef,
     links: Vec<Connector>,
     pointer: Option<Pos2>,
+    /// The height a sweep reads: the pointer's, held inside the visible
+    /// rows, so a pointer past the top or bottom keeps taking the rows
+    /// the list scrolls in at that edge.
+    sweep_y: Option<f32>,
     mods: Modifiers,
     released: bool,
     now: f64,
@@ -1328,6 +1334,7 @@ impl<'a, K: Copy> BodyFrame<'a, K> {
             name_span: spans[name_col],
             links: connectors(&rows.iter().map(|r| r.depth).collect::<Vec<_>>()),
             pointer,
+            sweep_y: pointer.map(|p| sweep_height(p.y, ui.clip_rect().y_range())),
             mods,
             released,
             now,
@@ -1673,6 +1680,36 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
     }
 }
 
+/// The height a sweep reads for a pointer at `y` over a list showing
+/// `visible`: the pointer's own, or the nearest visible edge when it is
+/// past one (it is then autoscrolling the list, #535 follow-up).
+pub(crate) fn sweep_height(y: f32, visible: Rangef) -> f32 {
+    y.clamp(visible.min, visible.max.max(visible.min))
+}
+
+/// Row `index` joins the sweep, and with it every row between it and the
+/// row the sweep started on: one frame can pass several rows (a quick
+/// flick, or an autoscroll step in a slow frame), and none is skipped.
+fn join_sweep<K: Copy + Eq + Hash>(keys: &mut Vec<K>, rows: &[TreeRow<K>], index: usize) {
+    let start = keys
+        .first()
+        .and_then(|k| rows.iter().position(|r| r.key == *k))
+        .unwrap_or(index);
+    let (from, to) = (start.min(index), start.max(index));
+    let mut have: std::collections::HashSet<K> = keys.iter().copied().collect();
+    // Nearest the start first, so the keys keep the order they were passed.
+    let passed: Vec<usize> = if index >= start {
+        (from..=to).collect()
+    } else {
+        (from..=to).rev().collect()
+    };
+    for i in passed {
+        if have.insert(rows[i].key) {
+            keys.push(rows[i].key);
+        }
+    }
+}
+
 /// One row as the loop reaches it.
 struct RowAt<'a, K> {
     index: usize,
@@ -1711,11 +1748,10 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     let selected_order = &frame.selected_order;
     let (response, name_cell) = (&parts.response, parts.name_cell);
     // Sweeping: rows the pointer passes join the sweep.
-    if let (Some((_, _, keys)), Some(p)) = (&mut state.sweep, pointer)
-        && rect.y_range().contains(p.y)
-        && !keys.contains(&row.key)
+    if let (Some((_, _, keys)), Some(y)) = (&mut state.sweep, frame.sweep_y)
+        && rect.y_range().contains(y)
     {
-        keys.push(row.key);
+        join_sweep(keys, frame.rows, index);
     }
     // Name clicks: select, slow second click renames, double-click.
     if response.clicked() && !renaming && !right_click {
@@ -2129,6 +2165,33 @@ mod tests {
         assert_eq!(drag_scroll_speed(450., visible), -DRAG_SCROLL_SPEED);
         // A list with no height doesn't scroll.
         assert_eq!(drag_scroll_speed(100., Rangef::new(100., 100.)), 0.);
+    }
+
+    #[test]
+    fn a_sweep_past_the_edge_reads_the_edge_row() {
+        let visible = Rangef::new(100., 400.);
+        assert_eq!(
+            sweep_height(250., visible),
+            250.,
+            "inside: the pointer's own"
+        );
+        assert_eq!(sweep_height(20., visible), 100., "above: the top edge");
+        assert_eq!(sweep_height(900., visible), 400., "below: the bottom edge");
+    }
+
+    #[test]
+    fn a_sweep_takes_every_row_it_passes_even_in_one_frame() {
+        let rows: Vec<_> = (0..10).map(|k| row(k, 0, "r")).collect();
+        let mut keys = vec![2];
+        // Down from row 2 to row 6 in one step: 3, 4 and 5 join too.
+        join_sweep(&mut keys, &rows, 6);
+        assert_eq!(keys, vec![2, 3, 4, 5, 6]);
+        // Back up over swept rows and past the start, nearest first.
+        join_sweep(&mut keys, &rows, 0);
+        assert_eq!(keys, vec![2, 3, 4, 5, 6, 1, 0]);
+        // A row the sweep already holds adds nothing.
+        join_sweep(&mut keys, &rows, 4);
+        assert_eq!(keys.len(), 7);
     }
 
     #[test]
