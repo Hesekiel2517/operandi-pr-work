@@ -526,8 +526,10 @@ impl Scene {
             .find(|i| Some(i.id) == self.selection.item)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
-        let id = self.selection.item;
-        self.items.iter_mut().find(|i| Some(i.id) == id)
+        // Found by reading, then borrowed alone: the item list notes
+        // which item was touched (stamped_items.rs).
+        let id = self.selection.item?;
+        self.item_mut(id)
     }
     pub fn new_mesh(&mut self) -> Result<()> {
         // "Mesh", then "Mesh (2)", "Mesh (3)" … (spec new-mesh NM06).
