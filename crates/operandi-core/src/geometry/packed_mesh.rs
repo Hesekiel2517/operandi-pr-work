@@ -728,3 +728,165 @@ pub fn extent(mesh: &dyn MeshRead) -> (f64, Option<(DVec3, DVec3)>) {
     }
     (reach, bounds)
 }
+
+/// Polygons whose sides one core turns into edge keys at a time
+/// (`PackedMesh::has_exceptional_edges`): big enough that handing blocks
+/// out costs nothing, small enough that every core gets many.
+const EDGE_KEY_BLOCK: usize = 1 << 16;
+/// The low point of an edge takes the top 31 bits of its key, as in
+/// `Mesh::exceptional_edges`.
+const LOW_POINT_LIMIT: u32 = 1 << 31;
+/// Most corners a polygon may have (`Mesh::validate`).
+const MOST_CORNERS: usize = 4096;
+/// Largest coordinate a point may have, in absolute value (`Mesh::validate`).
+const MOST_REACH: f64 = 1e9;
+/// Most UV maps a mesh may hold, and the longest map name in bytes
+/// (`Mesh::validate`).
+const MOST_UV_MAPS: usize = 64;
+const LONGEST_NAME: usize = 1_048_576;
+
+impl PackedMesh {
+    /// `Mesh::validate` read from the packed lists, for a plain mesh: one
+    /// with no line or curve polygons, no creases, no UV record ids and no
+    /// edge used by more than two polygons or twice the same way. `None`
+    /// for any other mesh; the caller then validates its open form. The
+    /// answer, error text included, is what the open form's would be.
+    pub fn validate_plain(&self) -> Option<Result<()>> {
+        let attributes = &*self.attributes;
+        if attributes
+            .representations
+            .iter()
+            .any(|r| matches!(r, crate::PolygonRepresentation::Polyline { .. }))
+        {
+            return None;
+        }
+        if let Err(e) = attributes.validate_plain(self)? {
+            return Some(Err(e));
+        }
+        if let Err(e) = self.validate_points_and_uvs() {
+            return Some(Err(e));
+        }
+        if let Some(e) = self.first_polygon_error() {
+            return Some(Err(e));
+        }
+        // Every corner names a point from here on.
+        if self.has_exceptional_edges()? {
+            return None;
+        }
+        Some(if attributes.extrude_edge_uses.is_empty() {
+            Ok(())
+        } else {
+            Err("Nonmanifold edge or inconsistent winding".into())
+        })
+    }
+
+    /// The size, coordinate and UV map checks of `Mesh::validate`.
+    fn validate_points_and_uvs(&self) -> Result<()> {
+        use rayon::prelude::*;
+        if let Some(e) = crate::mesh_too_big(self.points.len(), self.polygon_count()) {
+            return Err(e);
+        }
+        let bad = |p: &DVec3| !p.is_finite() || p.abs().max_element() > MOST_REACH;
+        if self.points.par_iter().any(bad) {
+            return Err("Invalid mesh coordinates".into());
+        }
+        if self.uv_maps.len() > MOST_UV_MAPS {
+            return Err("UV map count limit".into());
+        }
+        // Each map has a value or a gap for every corner by construction,
+        // so only names and values can be wrong.
+        for (name, uvs) in &self.uv_maps {
+            if name.len() > LONGEST_NAME
+                || (0..self.corners.len())
+                    .into_par_iter()
+                    .any(|c| uvs.get(c).is_some_and(|v| !v.is_finite()))
+            {
+                return Err("Invalid named sparse UV map".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The first polygon `Mesh::validate` refuses, with its message. All
+    /// are checked on every core; only when one fails are they gone
+    /// through in order for the first.
+    fn first_polygon_error(&self) -> Option<String> {
+        use rayon::prelude::*;
+        let count = self.polygon_count();
+        if (0..count)
+            .into_par_iter()
+            .all(|f| self.polygon_error(f).is_none())
+        {
+            return None;
+        }
+        (0..count).find_map(|f| self.polygon_error(f))
+    }
+
+    /// Why surface polygon `f` makes the mesh invalid, if it does
+    /// (`Mesh::face_error`, for a mesh with no line polygons).
+    fn polygon_error(&self, f: usize) -> Option<String> {
+        let corners = self.polygon(f);
+        let listed = || self.attributes.degenerate_faces.contains(&(f as u32));
+        if corners.len() < 3
+            || corners.len() > MOST_CORNERS
+            || corners.iter().any(|&i| i as usize >= self.points.len())
+            || (crate::geometry::mesh::repeats(corners) && !listed())
+        {
+            return Some(format!("Invalid face {f}"));
+        }
+        if let Some(uvs) = self.face_uvs.as_ref().filter(|u| u.faces.get(f))
+            && uvs.values[self.corner_range(f)]
+                .iter()
+                .any(|v| !v.is_finite())
+        {
+            return Some("Invalid corner UVs".into());
+        }
+        if crate::geometry::mesh::polygon_normal(&self.points, corners) == DVec3::ZERO && !listed()
+        {
+            return Some(format!("Degenerate face {f}"));
+        }
+        None
+    }
+
+    /// Whether some edge is used by more than two polygon sides, or twice
+    /// in the same direction (what `Mesh::edge_uses` lists). One 8-byte
+    /// key per side (low point, high point, direction), made and sorted
+    /// on every core. `None` when a point number is too big for the key.
+    fn has_exceptional_edges(&self) -> Option<bool> {
+        use rayon::prelude::*;
+        if self.points.len() as u64 > u64::from(LOW_POINT_LIMIT) {
+            return None;
+        }
+        let mut keys = vec![0u64; self.corners.len()];
+        // Each block of polygons owns the keys of its own corners.
+        let mut blocks = Vec::new();
+        let mut rest = keys.as_mut_slice();
+        let count = self.polygon_count();
+        for first in (0..count).step_by(EDGE_KEY_BLOCK) {
+            let last = (first + EDGE_KEY_BLOCK).min(count);
+            let corners = (self.starts[last] - self.starts[first]) as usize;
+            let (own, after) = rest.split_at_mut(corners);
+            blocks.push((first..last, own));
+            rest = after;
+        }
+        blocks.into_par_iter().for_each(|(polygons, own)| {
+            let mut slots = own.iter_mut();
+            for f in polygons {
+                let corners = self.polygon(f);
+                for (i, &a) in corners.iter().enumerate() {
+                    let b = corners[(i + 1) % corners.len()];
+                    let (low, high) = (a.min(b), a.max(b));
+                    let backwards = u64::from(a != low);
+                    if let Some(slot) = slots.next() {
+                        *slot = (u64::from(low) << 33) | (u64::from(high) << 1) | backwards;
+                    }
+                }
+            }
+        });
+        keys.par_sort_unstable();
+        Some(
+            keys.chunk_by(|x, y| x >> 1 == y >> 1)
+                .any(|group| group.len() > 2 || (group.len() == 2 && group[0] == group[1])),
+        )
+    }
+}
