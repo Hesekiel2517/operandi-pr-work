@@ -7,14 +7,14 @@
 //! Every edit is one `operandi.skel.*` command and one undo step
 //! (SK-19); the Skeleton tool in the app runs them on clicks and drags.
 use crate::locator::LocatorKind;
-use crate::scene::{Item, Scene, Transform};
+use crate::scene::{Scene, Transform};
 use crate::{Editor, Result};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use serde_json::{Map, Value, json};
 
 type Args = Map<String, Value>;
 
-impl Item {
+impl crate::ItemData {
     pub fn is_joint(&self) -> bool {
         self.locator == Some(LocatorKind::Joint)
     }
@@ -366,7 +366,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
                 }
                 if !preserve {
                     if let Some(p) = e.scene.item(joint).and_then(|i| i.parent)
-                        && e.scene.item(p).is_some_and(Item::is_joint)
+                        && e.scene.item(p).is_some_and(|i| i.is_joint())
                     {
                         align(&mut e.scene, p, direction, across)?;
                     }
@@ -429,7 +429,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
                     .scene
                     .selected_items()
                     .into_iter()
-                    .filter(|i| e.scene.item(*i).is_some_and(Item::is_joint))
+                    .filter(|i| e.scene.item(*i).is_some_and(|i| i.is_joint()))
                     .collect(),
             };
             if joints.is_empty() {

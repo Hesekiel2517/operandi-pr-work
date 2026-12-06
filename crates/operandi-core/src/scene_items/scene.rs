@@ -174,9 +174,76 @@ impl Transform {
                 >= 2
     }
 }
+/// One item of the scene: a handle on its data (`ItemData`), shared with
+/// every copy of the scene until one of them changes the item (huge-scene
+/// D2b). Reads go straight through; the first change through a shared
+/// handle gives it data of its own. So changing one item in a scene of
+/// 100,000 copies one item, and an undo step keeps one, where both used
+/// to copy them all.
+#[derive(Clone, Debug)]
+pub struct Item(std::sync::Arc<ItemData>);
+
+impl Item {
+    /// True when both are the same data: a copy neither side has changed.
+    pub fn same(a: &Self, b: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&a.0, &b.0)
+    }
+    /// The data's allocation: an identity for as long as some handle
+    /// keeps it alive.
+    pub fn addr(&self) -> usize {
+        std::sync::Arc::as_ptr(&self.0) as usize
+    }
+    /// The data, for this handle alone: its own when nothing shares it,
+    /// else a copy.
+    pub fn into_data(self) -> ItemData {
+        std::sync::Arc::unwrap_or_clone(self.0)
+    }
+    /// A handle on a copy of the data that shares nothing with this one.
+    /// A copied mesh slot leaves its lazily opened mesh behind
+    /// (mesh_slot.rs), which a copied handle doesn't.
+    pub fn deep_copy(&self) -> Self {
+        ItemData::clone(self).into()
+    }
+}
+impl From<ItemData> for Item {
+    fn from(data: ItemData) -> Self {
+        Self(std::sync::Arc::new(data))
+    }
+}
+impl std::ops::Deref for Item {
+    type Target = ItemData;
+    fn deref(&self) -> &ItemData {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Item {
+    fn deref_mut(&mut self) -> &mut ItemData {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+impl PartialEq for Item {
+    fn eq(&self, other: &Self) -> bool {
+        Self::same(self, other) || *self.0 == *other.0
+    }
+}
+impl Serialize for Item {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for Item {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        ItemData::deserialize(deserializer).map(Self::from)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Item {
+pub struct ItemData {
     pub id: u64,
     pub name: String,
     /// The Items-list eye. Off with `hides_children` set is "all off": the
@@ -566,7 +633,7 @@ impl Scene {
         if d.auto_item_masks {
             self.shader_tree.add_item_mask(id, &name)?;
         }
-        self.items.push(Item {
+        self.items.push(crate::Item::from(ItemData {
             id,
             name,
             visible: true,
@@ -595,7 +662,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         self.selection = Selection {
             item: Some(id),
             mode: self.selection.mode,

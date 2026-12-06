@@ -12,7 +12,7 @@
 //! load, like the browser thumbnails) or simple material values set here.
 use super::{Preset, PresetKind};
 use crate::shader_tree::{GroupMask, MaterialChannels, NewLayer, NodeKind, TagMask, TagType};
-use crate::{Editor, Item, Mesh, Result, Scene, Transform};
+use crate::{Editor, Mesh, Result, Scene, Transform};
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
 
@@ -301,8 +301,8 @@ pub fn look_named(name: &str) -> Option<&'static Look> {
     LOOKS.iter().find(|l| key(l.name) == want)
 }
 
-fn sphere_item(mesh: Mesh) -> Item {
-    Item {
+fn sphere_item(mesh: Mesh) -> crate::Item {
+    crate::Item::from(crate::ItemData {
         id: 1,
         name: "Matcap Sphere".into(),
         visible: true,
@@ -331,16 +331,16 @@ fn sphere_item(mesh: Mesh) -> Item {
         multires: None,
         usd_origin: None,
         reference: None,
-    }
+    })
 }
 
 /// The sphere with a material group for [`SPHERE_TAG`] holding one
 /// material set up by `set`; returns the scene and the group.
 fn sphere_scene(set: impl FnOnce(&mut MaterialChannels)) -> Result<(Scene, u64)> {
     let mut scene = Scene::default();
-    scene
-        .items
-        .push(sphere_item(sphere(SIDES, RINGS, SPHERE_TAG)?));
+    scene.items.push(crate::Item::from(sphere_item(sphere(
+        SIDES, RINGS, SPHERE_TAG,
+    )?)));
     scene.next_id = 2;
     let group = scene.shader_tree.add(NewLayer::Group, None)?;
     let mut node = scene.shader_tree.get(group).ok_or("no group")?.clone();

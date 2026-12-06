@@ -182,6 +182,12 @@ impl crate::Editor {
             })
             .collect();
         for item in candidate.items.iter_mut() {
+            // Read first: borrowing an item's data to change it gives a
+            // shared item data of its own (`Item`).
+            if item.usd_origin.is_none() {
+                continue;
+            }
+            let item: &mut crate::ItemData = item;
             let Some(origin) = item.usd_origin.as_deref_mut() else {
                 continue;
             };

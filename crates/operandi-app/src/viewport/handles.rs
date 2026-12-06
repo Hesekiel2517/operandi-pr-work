@@ -114,11 +114,7 @@ impl Operandi {
         // CP-A02: transform tools show nothing on a locked item.
         if self.editor.scene.selection.mode == Mode::Item
             && l.tool.transforms_items()
-            && self
-                .editor
-                .scene
-                .active()
-                .is_some_and(operandi_core::Item::is_locked)
+            && self.editor.scene.active().is_some_and(|i| i.is_locked())
         {
             return Vec::new();
         }

@@ -54,9 +54,11 @@ impl StarterMesh {
         let mut scene = Scene::default();
         let id = scene.next_id.max(1);
         scene.next_id = id + 1;
-        scene
-            .items
-            .push(super::ball::mesh_item(id, self.name, self.mesh()?));
+        scene.items.push(crate::Item::from(super::ball::mesh_item(
+            id,
+            self.name,
+            self.mesh()?,
+        )));
         scene.select_item(Some(id));
         let mut preset = PresetSource::Items.build(&scene)?.preset;
         preset.header = PresetHeader {

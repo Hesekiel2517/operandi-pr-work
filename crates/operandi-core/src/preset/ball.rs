@@ -16,7 +16,7 @@
 //! The renderer, lights and picture size belong to the app.
 use super::{Preset, PresetKind};
 use crate::shader_tree::{GroupMask, NewLayer, NodeKind, TagMask, TagType};
-use crate::{Editor, Item, Mesh, Result, Scene, Transform};
+use crate::{Editor, Mesh, Result, Scene, Transform};
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
 
@@ -252,8 +252,8 @@ pub fn floor(size: f64) -> Mesh {
     }
 }
 
-pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> Item {
-    Item {
+pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> crate::Item {
+    crate::Item::from(crate::ItemData {
         id,
         name: name.into(),
         visible: true,
@@ -282,7 +282,7 @@ pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> Item {
         multires: None,
         usd_origin: None,
         reference: None,
-    }
+    })
 }
 
 /// A material group for `tag` holding one material set up by `set`.
@@ -321,10 +321,14 @@ fn studio(
     ball_set: impl FnOnce(&mut crate::shader_tree::MaterialChannels),
 ) -> Result<(Scene, u64)> {
     let mut scene = Scene::default();
-    scene.items.push(mesh_item(1, "Floor", floor(40.)));
     scene
         .items
-        .push(mesh_item(2, "Ball", cutaway_ball(48, 24, BALL_TAG)?));
+        .push(crate::Item::from(mesh_item(1, "Floor", floor(40.))));
+    scene.items.push(crate::Item::from(mesh_item(
+        2,
+        "Ball",
+        cutaway_ball(48, 24, BALL_TAG)?,
+    )));
     scene.next_id = 3;
     let floor = tag_group(&mut scene, FLOOR_TAG, |m| {
         m.diffuse_color = [0.5, 0.5, 0.5];

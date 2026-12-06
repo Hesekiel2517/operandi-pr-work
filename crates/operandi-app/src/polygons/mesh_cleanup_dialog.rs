@@ -793,8 +793,8 @@ mod callback_tests {
             let id = stage.next_id;
             assert_eq!(result.next_id, id + 1);
             assert_eq!(
-                result.active().unwrap(),
-                &operandi_core::scene::Item {
+                &**result.active().unwrap(),
+                &operandi_core::scene::ItemData {
                     id,
                     // "Mesh", or "Mesh (n)" when taken (new-mesh NM06).
                     name: result.active().unwrap().name.clone(),

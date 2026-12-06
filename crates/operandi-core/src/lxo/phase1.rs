@@ -21,10 +21,7 @@
 //! visible and are reported (Q-LX-06).
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, Report, Result};
-use crate::{
-    Face, Mesh, MeshCrease, PolygonRepresentation, Scene,
-    scene::{Item, Transform},
-};
+use crate::{Face, Mesh, MeshCrease, PolygonRepresentation, Scene, scene::Transform};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -921,7 +918,7 @@ fn scene(
             }
             Mesh::default()
         };
-        scene.items.push(Item {
+        scene.items.push(crate::Item::from(crate::ItemData {
             id: u64::from(id) + 1,
             name,
             source_id: Some(id),
@@ -950,7 +947,7 @@ fn scene(
             parent,
             transform,
             mesh: mesh.into(),
-        });
+        }));
     }
     // A mesh preset's layers without an item: meshes in place, named after
     // the layer.
@@ -965,7 +962,7 @@ fn scene(
         report.notes.extend(pivot_note(&name, layer.pivot));
         let (mesh, note) = build_mesh(layer, &name, None)?;
         report.notes.extend(note);
-        scene.items.push(Item {
+        scene.items.push(crate::Item::from(crate::ItemData {
             id: next,
             name,
             source_id: None,
@@ -998,7 +995,7 @@ fn scene(
                 ..Default::default()
             },
             mesh: mesh.into(),
-        });
+        }));
     }
     let joints = rig_plan.joints.len() + rig_plan.goals.len();
     if locators > joints {

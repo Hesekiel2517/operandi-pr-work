@@ -731,7 +731,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
             let mut c = virtual_copy(scene, source, id);
             c.transform = transform;
             c.parent = None;
-            out.items.push(c);
+            out.items.push(crate::Item::from(c));
             if hierarchy {
                 // The prototype's children (all levels) under each copy.
                 let mut map = vec![(source.id, id)];
@@ -743,7 +743,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
                         let cid = copy_id(rep, slots.take(None));
                         let mut c = virtual_copy(scene, child, cid);
                         c.parent = Some(new);
-                        out.items.push(c);
+                        out.items.push(crate::Item::from(c));
                         map.push((child.id, cid));
                     }
                 }
@@ -796,7 +796,7 @@ impl Slots {
 
 /// A copy of `item` as the evaluated scene shows it: a Mesh Instance of
 /// what it shows (or a plain copy of a non-mesh item).
-fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> Item {
+fn virtual_copy(scene: &Scene, item: &Item, id: u64) -> crate::Item {
     let mut c = item.clone();
     c.id = id;
     c.visible = true;
@@ -900,7 +900,7 @@ pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
 // ---------------------------------------------------------- making one
 
 /// A new empty item named `name` (a template for the three items).
-fn blank(template: &Item, id: u64, name: String) -> Item {
+fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     let mut i = template.clone();
     i.id = id;
     i.name = name;
@@ -1096,7 +1096,7 @@ pub(crate) fn freeze(
             let name = scene.free_name(&format!("{} Instances", item.name));
             let mut g = blank(&item, gid, name);
             g.locator = Some(crate::locator::LocatorKind::Group);
-            scene.items.push(g);
+            scene.items.push(crate::Item::from(g));
             gid
         }
     };
@@ -1144,7 +1144,7 @@ impl Scene {
         let name = self.free_name(INSTANCER_NAME);
         let id = self.next_id;
         self.next_id += 1;
-        self.items.push(Item {
+        self.items.push(crate::Item::from(crate::ItemData {
             id,
             name,
             visible: true,
@@ -1173,7 +1173,7 @@ impl Scene {
             multires: None,
             usd_origin: None,
             reference: None,
-        });
+        }));
         Ok(id)
     }
 }

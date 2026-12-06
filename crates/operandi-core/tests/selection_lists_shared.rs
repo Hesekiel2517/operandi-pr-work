@@ -87,6 +87,26 @@ fn a_command_that_leaves_the_selection_alone_copies_none_of_it() {
 /// selected; what copying and comparing the scene and running a command
 /// that doesn't touch the selection then cost. Run with
 /// `cargo test --release --locked --workspace -- selection_lists_shared::probe --ignored --nocapture`.
+/// Changing one item copies that item's data and no other (`Item`): the
+/// undo step's two scenes share every item the command left alone.
+#[test]
+fn a_command_that_changes_one_item_copies_only_that_item() {
+    let mut e = Editor::default();
+    for _ in 0..4 {
+        e.dispatch(Command::NewMesh).unwrap();
+    }
+    e.dispatch(Command::Rename("Renamed".into())).unwrap();
+    let step = e.history.undo.last().unwrap();
+    assert_eq!(step.before.items.len(), 4);
+    let changed: Vec<usize> = (0..4)
+        .filter(|&k| !Item::same(&step.before.items[k], &step.after.items[k]))
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(step.after.items[changed[0]].name, "Renamed");
+    // And the scene shares them all with the step's end.
+    assert!((0..4).all(|k| Item::same(&e.scene.items[k], &step.after.items[k])));
+}
+
 #[test]
 #[ignore = "opt-in timing probe"]
 fn probe_command_cost_with_everything_selected() {
@@ -203,7 +223,7 @@ fn probe_command_cost_with_many_items() {
     const ROUNDS: usize = 5;
     println!(
         "ITEM BYTES {} x {items}",
-        std::mem::size_of::<operandi_core::Item>()
+        std::mem::size_of::<operandi_core::ItemData>()
     );
     let t = std::time::Instant::now();
     for _ in 0..ROUNDS {

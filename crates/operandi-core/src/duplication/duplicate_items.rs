@@ -138,7 +138,7 @@ pub(crate) fn local_transform(parent_world: DMat4, world: DMat4) -> Result<crate
 
 /// A fresh copy of `item` with id `id`: an instance of `mesh_source` or an
 /// ordinary copy.
-fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> Item {
+fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
     let mut copy = item.clone();
     copy.id = id;
     copy.source_id = None;
@@ -284,7 +284,7 @@ pub(crate) fn place_items(
         g.elements = Default::default();
         g.transform = Default::default();
         g.parent = Some(id);
-        made.push(g);
+        made.push(crate::Item::from(g));
         Some(made[0].id)
     } else {
         None
@@ -328,7 +328,7 @@ pub(crate) fn place_items(
         copy.transform = local_transform(under, copy_world)?;
         copy.name = copy_name(&base, &mut taken);
         previous = Some((new_id, copy_world));
-        made.push(copy);
+        made.push(crate::Item::from(copy));
         if options.hierarchy {
             made.extend(copy_descendants(
                 scene, id, new_id, instance, ids, &mut taken,
