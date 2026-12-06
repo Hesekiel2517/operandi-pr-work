@@ -5098,6 +5098,7 @@ Design: docs/MATERIALX_GRAPHS.md (stages 1-5).
 ## 2026-11-21 — Missing tools group 2 (branch missing-tools-2)
 
 - Plane Item: Shift-click on the Text button, or `Plane Item`; UP12 is no longer skipped (MT5).
+- The Text button wears a rendered plane icon (`prim-plane`) while Shift is held, so it shows what a click makes (2026-12-06).
 - Teapot tool (Position, Size, Axis, Make UVs) and Teapot Item: the 1987 Utah Teapot, 32 patches from `utah_teapot.patches`, credited in the About window (MT6). In Item ▸ Primitive and on the command line; no toolbox button.
 - Provisional: placement in Item ▸ Primitive, separate lid piece, drag moves only (SPECIFICATION_QUESTIONS.md).
 ## 2026-11-21 — Missing tools group 1 (branch missing-tools-1)
