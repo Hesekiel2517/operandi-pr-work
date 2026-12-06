@@ -45,6 +45,8 @@ mod obj;
 mod obj_read;
 #[cfg(test)]
 mod obj_read_tests;
+#[cfg(test)]
+mod obj_static_tests;
 mod ply;
 mod step;
 mod stl;
@@ -459,17 +461,22 @@ pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Resu
         meshes
     };
     let meshes = match ext.as_str() {
+        // HS-15: straight into packed static items (obj_read/flat.rs).
+        "obj" if options.obj_static_mesh => {
+            let mut source = obj_read::read_static_watched(&bytes, &stem, &mut notes, steps)?;
+            drop(bytes);
+            place_static(&mut source, &options);
+            steps.at(BUILDING_MESHES, "Building the meshes")?;
+            let scene = static_scene_from(source, &mut notes, steps)?;
+            return Ok(Imported { scene, notes });
+        }
         "obj" => obj_normals(
             scaled(
                 obj_read::read_watched(
                     &bytes,
                     &stem,
-                    match options.obj_static_mesh {
-                        // HS-15: the groups option is ignored.
-                        true => obj_read::ObjItems::Static,
-                        false => obj_read::ObjItems::Meshes {
-                            groups: options.obj_groups_as_meshes,
-                        },
+                    obj_read::ObjItems::Meshes {
+                        groups: options.obj_groups_as_meshes,
                     },
                     &mut notes,
                     steps,
@@ -1067,24 +1074,49 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
-        let Some(mut mesh) = build_mesh(raw, notes)? else {
+        let Some(mesh) = built_mesh(raw, notes)? else {
             continue;
         };
-        if static_mesh {
-            mesh = crate::static_mesh::triangulated(&mesh)?;
-        }
-        scene.new_mesh()?;
-        let item = scene.items.last_mut().expect("new_mesh added an item");
-        if !name.trim().is_empty() {
-            item.name = name;
-        }
-        item.mesh = mesh.into();
-        item.common.static_mesh = static_mesh;
-        first.get_or_insert(item.id);
+        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, static_mesh)?);
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
-    steps.at(CHECKING, "Checking the scene")?;
+    checked_scene(scene, first, steps)
+}
+
+/// [`build_mesh`], triangulated when the mesh is to be a Static Mesh.
+fn built_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<crate::MeshSlot>> {
+    let static_mesh = raw.static_mesh;
+    let Some(mut mesh) = build_mesh(raw, notes)? else {
+        return Ok(None);
+    };
+    if static_mesh {
+        mesh = crate::static_mesh::triangulated(&mesh)?;
+    }
+    Ok(Some(mesh.into()))
+}
+
+/// Adds an imported mesh to `scene` as a new item; says its id.
+fn add_mesh_item(
+    scene: &mut Scene,
+    name: String,
+    mesh: crate::MeshSlot,
+    static_mesh: bool,
+) -> Result<u64> {
+    scene.new_mesh()?;
+    let item = scene.items.last_mut().expect("new_mesh added an item");
+    if !name.trim().is_empty() {
+        item.name = name;
+    }
+    item.mesh = mesh;
+    item.common.static_mesh = static_mesh;
+    Ok(item.id)
+}
+
+/// The last steps of building an imported scene: `first` selected, the
+/// scene checked, its Static Meshes packed.
+fn checked_scene(mut scene: Scene, first: Option<u64>, steps: Steps) -> Result<Scene> {
+    steps.at(import_steps::CHECKING, "Checking the scene")?;
     if scene.items.is_empty() {
         return Err("The file has no polygons to import; current document preserved".into());
     }
@@ -1092,6 +1124,66 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     scene.validate()?;
     scene.pack_static();
     Ok(scene)
+}
+
+/// The unit and up-axis change `import_file` gives every other file's
+/// points, and the turn `obj_normals` gives OBJ normals.
+fn place_static(source: &mut obj_read::StaticSource, options: &IoOptions) {
+    let turn = options.file_to_scene();
+    let unit = options.obj_import_units;
+    if unit != FileUnit::Meters || options.up_axis != 1 {
+        source
+            .positions_mut()
+            .par_iter_mut()
+            .for_each(|p| *p = turn * (*p * unit.metres()));
+    }
+    source
+        .normals_mut()
+        .par_iter_mut()
+        .for_each(|n| *n = n.map(|n| turn * n));
+}
+
+/// [`scene_from`] for an OBJ read for Import as Static Mesh: each item is
+/// built straight into its packed form where it can be, and as every
+/// other import is where it can't.
+fn static_scene_from(
+    mut source: obj_read::StaticSource,
+    notes: &mut Vec<String>,
+    steps: Steps,
+) -> Result<Scene> {
+    use import_steps::{BUILDING_MESHES, CHECKING};
+    let items = source.item_count();
+    let total = (0..items)
+        .map(|i| source.polygon_count(i))
+        .sum::<usize>()
+        .max(1);
+    let mut built = 0;
+    let mut scene = Scene::default();
+    let mut first = None;
+    // HS-15: static items come with one empty, editable mesh.
+    if items > 0 {
+        scene.new_mesh()?;
+        first = scene.items.last().map(|i| i.id);
+    }
+    for index in 0..items {
+        built += source.polygon_count(index);
+        if steps.canceled() {
+            return Err(CANCELED.into());
+        }
+        let name = source.name(index).to_owned();
+        let mesh = match source.build(index, notes)? {
+            obj_read::StaticBuilt::Slot(mesh) => Some(mesh),
+            obj_read::StaticBuilt::Raw(raw) => built_mesh(raw, notes)?,
+            obj_read::StaticBuilt::Nothing => None,
+        };
+        let Some(mesh) = mesh else {
+            continue;
+        };
+        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, true)?);
+        let done = built as f32 / total as f32;
+        steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
+    }
+    checked_scene(scene, first, steps)
 }
 
 /// Turn file polygons into a mesh the validator accepts, without dropping
