@@ -2,7 +2,7 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{BufReader, Read},
+    io::{BufReader, Read, Write},
     path::Path,
 };
 /// Largest scene file read. Writing has no limit. This was a fixed 64 MiB
@@ -1096,7 +1096,36 @@ fn early_native_version(scene: &Scene) -> u32 {
     }
 }
 
-fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+/// [`Document`] as it is written: the same fields in the same order, with
+/// the scene borrowed, so encoding takes no copy of it.
+#[derive(Serialize)]
+struct DocumentOut<'a> {
+    format: &'static str,
+    version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset: Option<&'a crate::preset::PresetHeader>,
+    scene: &'a Scene,
+    #[serde(skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty")]
+    material_graphs: crate::materialx::saved::SavedGraphs,
+}
+
+/// How a scene file's JSON is laid out. Both read back the same.
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// A value a line, indented: scene and preset files, which people
+    /// compare and keep under version control.
+    Lines,
+    /// No spaces or line ends: the recovery journal, which only Operandi
+    /// reads. Under half the size of `Lines` for a mesh's long lists of
+    /// numbers, so under half the time to write.
+    Tight,
+}
+
+/// Checks `scene` and gives the document to write for it.
+fn document_out<'a>(
+    scene: &'a Scene,
+    preset: Option<&'a crate::preset::PresetHeader>,
+) -> Result<DocumentOut<'a>> {
     scene.validate()?;
     scene.render.validate()?;
     for item in &scene.items {
@@ -1109,15 +1138,82 @@ fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) 
     } else {
         Default::default()
     };
-    let data = serde_json::to_vec_pretty(&Document {
-        format: "Operandi".into(),
-        preset: preset.cloned(),
+    Ok(DocumentOut {
+        format: "Operandi",
         version: native_version(scene, preset, !material_graphs.is_empty()),
-        scene: scene.clone(),
+        preset,
+        scene,
         material_graphs,
     })
-    .map_err(|e| e.to_string())?;
-    Ok(data)
+}
+
+fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&document_out(scene, preset)?).map_err(|e| e.to_string())
+}
+
+/// Encodes `scene` into `out` as it goes, so the encoded file never sits
+/// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
+/// scene itself).
+fn write_document(scene: &Scene, layout: Layout, out: &mut impl Write) -> Result<()> {
+    let doc = document_out(scene, None)?;
+    match layout {
+        Layout::Lines => serde_json::to_writer_pretty(out, &doc),
+        Layout::Tight => serde_json::to_writer(out, &doc),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// How much of a streamed save is gathered before it goes to the file
+/// and the save asks whether to go on: big enough that the disk is
+/// written in few calls, small enough that a quit is answered at once.
+const SAVE_PIECE: usize = 4 << 20;
+
+/// Passes what is written on to `file`, and stops with an error once
+/// `go_on` says no (asked before every piece that reaches the file).
+struct CalledOff<W: Write, F: Fn() -> bool> {
+    file: W,
+    go_on: F,
+    stopped: bool,
+}
+
+impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
+    fn write(&mut self, piece: &[u8]) -> std::io::Result<usize> {
+        if self.stopped || !(self.go_on)() {
+            self.stopped = true;
+            return Err(std::io::Error::other("the save was called off"));
+        }
+        self.file.write(piece)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Streams `scene` into the file at `temp`; `Ok(false)` when `go_on`
+/// called it off part way (the caller removes the file).
+fn stream_scene(
+    temp: &Path,
+    scene: &Scene,
+    layout: Layout,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(temp)
+        .map_err(|e| e.to_string())?;
+    let guarded = CalledOff {
+        file,
+        go_on,
+        stopped: false,
+    };
+    let mut out = std::io::BufWriter::with_capacity(SAVE_PIECE, guarded);
+    let written = write_document(scene, layout, &mut out)
+        .and_then(|()| out.flush().map_err(|e| e.to_string()));
+    match (written, out.get_ref().stopped) {
+        (_, true) => Ok(false),
+        (written, false) => written.map(|()| true),
+    }
 }
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
     match decode_document(bytes, false)? {
@@ -1720,25 +1816,51 @@ fn relative_preset_images(path: &Path, preset: &crate::preset::Preset) -> Option
 /// Files inside the project enclosing `path` are written project-relative
 /// (`project_paths`); the scene in memory is left as it is.
 pub fn save(path: &Path, scene: &Scene) -> Result<()> {
-    save_unless_called_off(path, scene, || true).map(|_| ())
+    save_streamed(path, scene, Layout::Lines, || true).map(|_| ())
 }
-/// `save`, asking `go_ahead` between encoding (the long part for a big
-/// scene) and writing; returns false, with nothing written, if it says no.
-/// For background writes a quit may call off (the app's recovery journal).
+/// `save` for background writes a quit may call off (the app's recovery
+/// journal): `go_on` is asked before the write starts and again before
+/// every piece of it; once it says no the write stops, nothing is left
+/// behind and this returns false. The file is written without spaces or
+/// line ends ([`Layout::Tight`]); `load` reads it like any scene file.
 pub fn save_unless_called_off(
     path: &Path,
     scene: &Scene,
-    go_ahead: impl FnOnce() -> bool,
+    go_on: impl Fn() -> bool,
+) -> Result<bool> {
+    save_streamed(path, scene, Layout::Tight, go_on)
+}
+/// The error `save_streamed` hands the safe file writer to make it drop
+/// its temporary after a call-off; never shown.
+const CALLED_OFF: &str = "called off";
+
+/// Encodes `scene` straight into a temporary beside `path` and renames
+/// it over `path` when it is whole (the one safe file writer).
+fn save_streamed(
+    path: &Path,
+    scene: &Scene,
+    layout: Layout,
+    go_on: impl Fn() -> bool,
 ) -> Result<bool> {
     guard_destination(path, scene)?;
+    path.file_name().ok_or("Choose a scene file path")?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
-    let data = encode(relative.as_ref().unwrap_or(scene))?;
-    if !go_ahead() {
+    let scene = relative.as_ref().unwrap_or(scene);
+    if !go_on() {
         return Ok(false);
     }
-    write_atomic(path, &data)?;
-    Ok(true)
+    let written = operandi_files::write_atomic_with(path, |temp| {
+        match stream_scene(temp, scene, layout, &go_on)? {
+            true => Ok(()),
+            false => Err(CALLED_OFF.into()),
+        }
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) if e == CALLED_OFF => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 /// Tests: the next save on this thread fails before writing anything
 /// (`operandi_files::refuse_next_write_on_this_thread`).
@@ -1841,4 +1963,75 @@ fn save_guards_newer_native_destinations_even_after_large_nested_values() {
         }
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "operandi-save-stream-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn cube_scene() -> Scene {
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh =
+            crate::primitives::primitive::cube_geometry(glam::DVec3::ZERO, glam::DVec3::ONE)
+                .unwrap()
+                .into();
+        scene
+    }
+
+    /// A streamed save writes the bytes `encode` gives, so files keep
+    /// their shape.
+    #[test]
+    fn a_streamed_save_is_what_encode_gives() {
+        let dir = folder("same");
+        let scene = cube_scene();
+        let path = dir.join("a.opscene");
+        save(&path, &scene).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), encode(&scene).unwrap());
+        assert_eq!(load(&path).unwrap(), scene);
+    }
+
+    /// The journal's tight layout is smaller and reads back the same.
+    #[test]
+    fn a_tight_save_is_smaller_and_reads_back() {
+        let dir = folder("tight");
+        let scene = cube_scene();
+        let (lines, tight) = (dir.join("lines.opscene"), dir.join("tight.opscene"));
+        save(&lines, &scene).unwrap();
+        assert!(save_unless_called_off(&tight, &scene, || true).unwrap());
+        let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+        assert!(size(&tight) < size(&lines));
+        assert_eq!(load(&tight).unwrap(), scene);
+    }
+
+    /// Called off before it starts or part way: nothing written, no
+    /// temporary left, and an earlier file is kept.
+    #[test]
+    fn a_save_called_off_leaves_nothing_behind() {
+        let dir = folder("off");
+        let scene = cube_scene();
+        let path = dir.join("j.opscene");
+        assert!(!save_unless_called_off(&path, &scene, || false).unwrap());
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        save(&path, &scene).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let once = || asked.replace(asked.get() + 1) == 0;
+        assert!(!save_unless_called_off(&path, &scene, once).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
 }

@@ -113,3 +113,42 @@ fn a_normal_index_past_the_file_s_normals_is_refused() {
         "{err}"
     );
 }
+
+/// The reader keeps the file's normals as one flat list, a normal per
+/// corner as written, and each mesh's rows are cut from it afterwards. A
+/// corner that repeats its point, a polygon skipped for having too few
+/// corners and a second object must not shift a later polygon's normals.
+#[test]
+fn repeated_corners_skipped_polygons_and_objects_keep_normals_in_step() {
+    let text = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n\
+        vn 1 0 0\nvn 2 0 0\nvn 3 0 0\nvn 4 0 0\nvn 5 0 0\n\
+        o first\n\
+        f 1//1 2//2 2//5 3//3 1//5\n\
+        f 1//5 2//5\n\
+        f 1//4 3//3 4//2\n\
+        o second\n\
+        f 2//3 3//1 4//4\n";
+    let dir = std::env::temp_dir().join(format!("operandi-obj-normals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("in-step.obj");
+    std::fs::write(&path, text).unwrap();
+    let scene = interchange::import(&path).unwrap().scene;
+    let meshes: Vec<&Mesh> = scene
+        .items
+        .iter()
+        .filter(|i| !i.mesh.faces.is_empty())
+        .map(|i| &*i.mesh)
+        .collect();
+    let xs = |mesh: &Mesh, f: usize| -> Vec<f64> {
+        corners(mesh, f).iter().map(|n| n.unwrap().x).collect()
+    };
+    let [first, second] = meshes[..] else {
+        panic!("two meshes, got {}", meshes.len());
+    };
+    // The doubled corner and the closing repeat go, with their normals;
+    // the two-corner polygon is skipped, with its two.
+    assert_eq!(first.faces.len(), 2);
+    assert_eq!(xs(first, 0), [1., 2., 3.]);
+    assert_eq!(xs(first, 1), [4., 3., 2.]);
+    assert_eq!(xs(second, 0), [3., 1., 4.]);
+}
