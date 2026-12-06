@@ -192,6 +192,7 @@
     - [Channel panel](animation/channel-panel.md)
     - [Channel status lights](animation/channel-status-lights.md)
     - [Playblast](animation/playblast.md)
+    - [Rigid-body physics](animation/rigid-body-physics.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging]()
     - [Auto Rig](rigging/auto-rig.md)

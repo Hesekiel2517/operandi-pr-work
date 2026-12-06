@@ -40,7 +40,7 @@ mod anim;
 #[allow(unused_imports)]
 use anim::{
     anim_keys, anim_switch, anim_ui, channel_links_ui, channel_panel_ui, channel_row, clip_picker,
-    playblast_output, timeline,
+    physics_cache_bar, playblast_output, timeline,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -112,8 +112,8 @@ use items::vertex_maps_ui_tests;
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
-    meshblend_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui,
-    vertex_normal_ui, volume_ui,
+    meshblend_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -2763,6 +2763,7 @@ impl Operandi {
         };
         self.saved = scene;
         self.remember_scene(&path);
+        self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -2812,8 +2813,9 @@ impl Operandi {
                 self.clear_fields();
                 self.saved = self.editor.scene.clone();
                 self.remember_scene(&path);
-                self.path = Some(path);
                 self.status = "Scene saved".into();
+                self.physics_after_save(&path);
+                self.path = Some(path);
                 #[cfg(feature = "painting")]
                 self.after_scene_save();
                 true
