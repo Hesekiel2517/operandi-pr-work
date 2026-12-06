@@ -50,11 +50,11 @@ pub struct FaceHandle {
     pub face: FaceId,
 }
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
-/// A note that a check was already made. Two runtimes that differ only in
-/// what they remember having checked are the same runtime, so it always
-/// compares equal.
-#[derive(Clone, Copy, Debug, Default)]
-struct Passed(bool);
+/// The last scene that passed `Scene::validate` here. Two runtimes that
+/// differ only in what they remember having checked are the same runtime,
+/// so it always compares equal.
+#[derive(Clone, Debug, Default)]
+struct Passed(Option<Scene>);
 impl PartialEq for Passed {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -68,8 +68,9 @@ pub struct IdentityRuntime {
     pub epoch: u64,
     allocation: AllocationBank,
     observed: Option<Scene>,
-    /// Whether `observed` passed `Scene::validate` when it was observed.
-    observed_passed: Passed,
+    /// Remembered so that one command doesn't validate the same scene
+    /// twice (`validate_scene`).
+    passed: Passed,
     pub(crate) record_before: Option<IdentityScene>,
 }
 /// One allocation owner per open document. Editor clones are private staging
@@ -866,17 +867,22 @@ impl IdentityRuntime {
             .ok_or("Session identity budget exhausted")?;
         Ok(crate::LazyIdentity::block(mesh, scope, first))
     }
+    /// `Scene::validate`, skipped for the scene that last passed here:
+    /// validity depends on nothing but the scene, and a command checks its
+    /// result and then synchronizes the same scene. With 100,000 items one
+    /// pass is 85 ms; comparing with the remembered copy is a few stamps
+    /// (the copy shares the scene's lists, so it costs no memory either).
+    pub(crate) fn validate_scene(&mut self, scene: &Scene) -> Result<()> {
+        if self.passed.0.as_ref() == Some(scene) {
+            return Ok(());
+        }
+        scene.validate()?;
+        self.passed = Passed(Some(scene.clone()));
+        Ok(())
+    }
     pub fn synchronize(&mut self, scene: &Scene) -> Result<()> {
-        // A scene observed here passed, and validity depends on nothing
-        // but the scene.
+        self.validate_scene(scene)?;
         let observed = self.observed.as_ref() == Some(scene);
-        if observed && !self.observed_passed.0 {
-            scene.validate()?;
-            self.observed_passed = Passed(true);
-        }
-        if !observed {
-            scene.validate()?;
-        }
         if self.epoch == 0 {
             self.epoch = NEXT_EPOCH
                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |x| x.checked_add(1))
@@ -893,7 +899,6 @@ impl IdentityRuntime {
         }
         synchronized?;
         self.observed = Some(scene.clone());
-        self.observed_passed = Passed(true);
         if changed_existing {
             self.advance()?;
         }
@@ -1009,8 +1014,6 @@ impl IdentityRuntime {
     pub(crate) fn observe(&mut self, scene: &Scene) -> Result<()> {
         self.validate_current(scene)?;
         self.observed = Some(scene.clone());
-        // Not validated as a scene here.
-        self.observed_passed = Passed(false);
         Ok(())
     }
     pub(crate) fn invalidate_mesh(&mut self, scene: &Scene, item: u64) -> Result<()> {
