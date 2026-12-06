@@ -410,6 +410,7 @@ pub use undo_history::History;
 // The rest stays under `sculpt::` (its `Stroke` would clash with egui's in
 // the app's glob imports).
 pub use sculpt::{SculptBrush, SculptEdit, SculptItemEdit, SculptSettings};
+pub use selections::shared_list::SharedList;
 pub use shared::Shared;
 pub use symmetry::{Side, SymmetrizeSide, Symmetry};
 pub use tool_card::ToolCard;
