@@ -3037,6 +3037,7 @@ dependencies = [
  "half",
  "hidapi",
  "image",
+ "libc",
  "libloading",
  "mimalloc",
  "objc2 0.5.3",
