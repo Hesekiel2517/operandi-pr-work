@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::ConstraintId;
 use crate::setup::{BodyId, Pose, Vec3, Velocity};
 
 /// One body at the end of a frame.
@@ -22,6 +23,10 @@ pub struct BodyState {
 pub struct FrameState {
     pub frame: i32,
     pub bodies: Vec<BodyState>,
+    /// Constraints broken by the end of this frame, in id order. Once
+    /// broken, a constraint stays broken.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<ConstraintId>,
 }
 
 impl FrameState {
@@ -120,6 +125,8 @@ pub enum DebugKind {
     Velocity,
     /// Markers on sleeping bodies.
     Sleep,
+    /// Constraints: lines from each body to the joint, and its axis.
+    Constraint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,6 +170,13 @@ pub struct DebugDrawOptions {
     pub contacts: bool,
     pub velocities: bool,
     pub sleep: bool,
+    /// Left out of older option sets: on.
+    #[serde(default = "yes")]
+    pub constraints: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl DebugDrawOptions {
@@ -171,5 +185,6 @@ impl DebugDrawOptions {
         contacts: true,
         velocities: true,
         sleep: true,
+        constraints: true,
     };
 }

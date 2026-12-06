@@ -296,6 +296,10 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   same result on every machine on the CPU path. GPU paths give the same
   result on the same machine and driver, and stay within a stated tolerance
   across machines. To share a result, share the cache (Jason, 2026-12-05).
+- `BRKN` (stage 2, only when a constraint broke): count `u32` of frames
+  with broken constraints; per frame: frame `i32`, count `u32`, constraint
+  ids `u64` (every constraint broken by the end of that frame). Read after
+  `FRMS`, whatever the chunk order.
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).

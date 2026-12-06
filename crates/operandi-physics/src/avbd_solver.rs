@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::avbd_contacts::{
     BodyView, ColliderInfo, Pair, candidate_pairs, deepest, stamp, update_forces, update_pair,
 };
+use crate::avbd_joints::{Joint, JointBody, JointState, broken, fresh_states};
 use crate::avbd_math::{System6, rotation_between, turned};
 use crate::avbd_restitution::{Moving, bounce, normal_speeds};
 use crate::error::{PhysicsError, Result};
@@ -91,6 +92,11 @@ pub struct AvbdSolver {
     colliders: Vec<ColliderConst>,
     /// Contacts of the last substep, sorted by collider pair.
     pairs: Vec<Pair>,
+    /// Constraints in id order (avbd_joints.rs), their changing state, and
+    /// for each body the joints it is part of.
+    joints: Vec<Joint>,
+    joint_states: Vec<JointState>,
+    joints_of: Vec<Vec<u32>>,
     substeps: u32,
     iterations: u32,
     /// Seconds per substep.
@@ -123,14 +129,25 @@ impl AvbdSolver {
             colliders.extend(own);
         }
         shapes.retain_only(setup.colliders.iter().map(|c| &c.shape));
+        let h = (s.frame_rate.frame_seconds() / f64::from(s.substeps)) as f32;
+        let joints = build_joints(&setup, &bodies, &motions, h);
+        let mut joints_of = vec![Vec::new(); bodies.len()];
+        for (j, joint) in joints.iter().enumerate() {
+            for body in joint.bodies.into_iter().flatten() {
+                joints_of[body as usize].push(j as u32);
+            }
+        }
         Ok(AvbdSolver {
             bodies,
             motions,
             colliders,
             pairs: Vec::new(),
+            joint_states: fresh_states(&joints),
+            joints,
+            joints_of,
             substeps: s.substeps,
             iterations: s.iterations,
-            h: (s.frame_rate.frame_seconds() / f64::from(s.substeps)) as f32,
+            h,
             gravity: Vector::from_array(s.gravity),
         })
     }
@@ -142,6 +159,7 @@ impl AvbdSolver {
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
         let starts = self.start_bodies(frame, t);
+        self.start_joints(&starts);
         self.find_contacts(&starts);
         self.wake_touched();
         let came_in = normal_speeds(&self.pairs, &self.moving(&starts));
@@ -155,6 +173,9 @@ impl AvbdSolver {
             }
             for pair in &mut self.pairs {
                 update_forces(pair, &views);
+            }
+            for (joint, state) in self.joints.iter().zip(&mut self.joint_states) {
+                joint.update(state, &views, self.h);
             }
         }
         self.update_velocities(&starts);
@@ -240,12 +261,10 @@ impl AvbdSolver {
         starts
     }
 
-    /// Finds this substep's contacts, carrying on last substep's forces.
-    fn find_contacts(&mut self, starts: &[Start]) {
-        // Contacts are measured where the bodies started the substep (the
-        // warm-started guess moved them on already).
-        let views: Vec<BodyView> = self
-            .views(starts)
+    /// Every body where it started the substep (the warm-started guess
+    /// moved the moving ones on already).
+    fn start_views(&self, starts: &[Start]) -> Vec<BodyView> {
+        self.views(starts)
             .into_iter()
             .zip(starts)
             .map(|(v, s)| BodyView {
@@ -255,10 +274,51 @@ impl AvbdSolver {
                 dq: Vector::ZERO,
                 ..v
             })
+            .collect()
+    }
+
+    /// Each joint's errors where the bodies started the substep, and its
+    /// warm-started forces.
+    fn start_joints(&mut self, starts: &[Start]) {
+        if self.joints.is_empty() {
+            return;
+        }
+        let views = self.start_views(starts);
+        for (joint, state) in self.joints.iter().zip(&mut self.joint_states) {
+            joint.start_step(state, &views, self.h);
+        }
+    }
+
+    /// Body pairs an unbroken joint keeps from colliding, sorted.
+    fn kept_apart(&self) -> Vec<[u32; 2]> {
+        let mut apart: Vec<[u32; 2]> = self
+            .joints
+            .iter()
+            .zip(&self.joint_states)
+            .filter(|(j, s)| j.keeps_apart && !s.broken)
+            .filter_map(|(j, _)| match j.bodies {
+                [Some(a), Some(b)] => Some([a.min(b), a.max(b)]),
+                _ => None,
+            })
             .collect();
+        apart.sort_unstable();
+        apart
+    }
+
+    /// Finds this substep's contacts, carrying on last substep's forces.
+    fn find_contacts(&mut self, starts: &[Start]) {
+        // Contacts are measured where the bodies started the substep.
+        let views = self.start_views(starts);
         let infos = self.collider_infos(starts);
         let dynamic = |b: u32| self.bodies[b as usize].kind == BodyKind::Dynamic;
-        let candidates = candidate_pairs(&infos, dynamic);
+        let mut candidates = candidate_pairs(&infos, dynamic);
+        let apart = self.kept_apart();
+        if !apart.is_empty() {
+            candidates.retain(|ids| {
+                let [a, b] = ids.map(|c| infos[c as usize].body);
+                apart.binary_search(&[a.min(b), a.max(b)]).is_err()
+            });
+        }
         let old = std::mem::take(&mut self.pairs);
         for ids in candidates {
             let previous = old
@@ -305,8 +365,18 @@ impl AvbdSolver {
                 && (m.v.length() > SLEEP_LINEAR || m.w.length() > SLEEP_ANGULAR)
         };
         let mut wake = Vec::new();
-        for pair in &self.pairs {
-            let [a, b] = pair.bodies.map(|i| i as usize);
+        let joined = self
+            .joints
+            .iter()
+            .zip(&self.joint_states)
+            .filter(|(_, s)| !s.broken)
+            .filter_map(|(j, _)| match j.bodies {
+                [Some(a), Some(b)] => Some([a, b]),
+                _ => None,
+            });
+        let touching = self.pairs.iter().map(|p| p.bodies);
+        for bodies in touching.chain(joined) {
+            let [a, b] = bodies.map(|i| i as usize);
             let (ma, mb) = (&self.motions[a], &self.motions[b]);
             if ma.asleep && fast(mb, self.bodies[b].kind) {
                 wake.push(a);
@@ -385,6 +455,17 @@ impl AvbdSolver {
                 &mut rhs,
             );
         }
+        for &j in &self.joints_of[body] {
+            let j = j as usize;
+            self.joints[j].stamp(
+                &self.joint_states[j],
+                body as u32,
+                views,
+                self.h,
+                &mut sys,
+                &mut rhs,
+            );
+        }
         let Some((dx, dq)) = sys.solve(-rhs[0], -rhs[1]) else {
             return;
         };
@@ -453,7 +534,11 @@ impl AvbdSolver {
                 }
             })
             .collect();
-        FrameState { frame, bodies }
+        FrameState {
+            frame,
+            bodies,
+            broken: broken(&self.joints, &self.joint_states),
+        }
     }
 
     /// The deepest pushing point of every touching collider pair, sorted by
@@ -525,12 +610,30 @@ impl Solver for AvbdSolver {
             motions: self.motions.clone(),
             pairs: self.pairs.clone(),
         };
-        postcard::to_stdvec(&snapshot).map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))
+        let error = |e: postcard::Error| PhysicsError::Solver(format!("snapshot: {e}"));
+        let mut bytes = postcard::to_stdvec(&snapshot).map_err(error)?;
+        // Joint states follow only when there are joints, so snapshots of
+        // scenes without any stay as they were.
+        if !self.joints.is_empty() {
+            bytes.extend(postcard::to_stdvec(&self.joint_states).map_err(error)?);
+        }
+        Ok(bytes)
     }
 
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
-        let snapshot: Snapshot = postcard::from_bytes(snapshot)
-            .map_err(|e| PhysicsError::Solver(format!("restore: {e}")))?;
+        let error = |e: postcard::Error| PhysicsError::Solver(format!("restore: {e}"));
+        let (snapshot, rest): (Snapshot, &[u8]) =
+            postcard::take_from_bytes(snapshot).map_err(error)?;
+        let joint_states = if self.joints.is_empty() {
+            Vec::new()
+        } else {
+            postcard::from_bytes::<Vec<JointState>>(rest).map_err(error)?
+        };
+        if joint_states.len() != self.joints.len() {
+            return Err(PhysicsError::Solver(
+                "restore: the snapshot is of other constraints".into(),
+            ));
+        }
         let same_bodies = snapshot.ids.len() == self.bodies.len()
             && snapshot.motions.len() == self.bodies.len()
             && snapshot
@@ -550,8 +653,31 @@ impl Solver for AvbdSolver {
         }
         self.motions = snapshot.motions;
         self.pairs = snapshot.pairs;
+        self.joint_states = joint_states;
         Ok(())
     }
+}
+
+/// The setup's constraints as AVBD joints, in id order.
+fn build_joints(setup: &SimSetup, bodies: &[BodyConst], motions: &[Motion], h: f32) -> Vec<Joint> {
+    let body = |id: BodyId| {
+        let index = bodies.binary_search_by_key(&id, |b| b.id).ok()?;
+        let (b, m) = (&bodies[index], &motions[index]);
+        Some((
+            index as u32,
+            JointBody {
+                x: m.x,
+                q: m.q,
+                radius: b.radius,
+                mass: b.mass,
+            },
+        ))
+    };
+    setup
+        .constraints
+        .iter()
+        .map(|c| Joint::new(c, body, h))
+        .collect()
 }
 
 /// The body's origin pose from its centre of mass and rotation.

@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
 use crate::error::{PhysicsError, Result};
 
 /// A point or direction in metres, metres per second or radians per second.
@@ -300,6 +301,11 @@ pub struct SimSetup {
     pub colliders: Vec<ColliderDesc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kinematic_tracks: Vec<KinematicTrack>,
+    /// Joints between bodies (stage 2). Left out of the serialised form
+    /// (and so of the setup hash) while empty, so setups and caches made
+    /// before constraints existed keep their hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<ConstraintDesc>,
 }
 
 impl SimSetup {
@@ -310,6 +316,7 @@ impl SimSetup {
         self.bodies.sort_by_key(|b| b.id);
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
+        self.constraints.sort_by_key(|c| c.id);
         self
     }
 
@@ -368,6 +375,14 @@ impl SimSetup {
             if track.poses.iter().any(|p| !pose_ok(p)) {
                 return invalid(format!("track for body {} has a bad pose", track.body.0));
             }
+        }
+        let mut constraint_ids: Vec<ConstraintId> = self.constraints.iter().map(|c| c.id).collect();
+        constraint_ids.sort();
+        if let Some(pair) = constraint_ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("constraint {} appears twice", pair[0].0));
+        }
+        for constraint in &self.constraints {
+            validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
         Ok(())
     }

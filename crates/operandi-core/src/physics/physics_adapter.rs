@@ -62,6 +62,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             bodies: Vec::new(),
             colliders: Vec::new(),
             kinematic_tracks: Vec::new(),
+            constraints: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),

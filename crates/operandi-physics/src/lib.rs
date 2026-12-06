@@ -8,16 +8,19 @@
 //! All names are provisional until the Dynamics behaviour spec lands.
 
 mod avbd_contacts;
+mod avbd_joints;
 mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
 mod cache;
 mod collider_mesh;
+mod constraint;
 mod debug_draw;
 mod error;
 pub mod fit;
 pub mod opsim;
+mod rapier_joints;
 mod rapier_solver;
 mod results;
 pub mod runner;
@@ -27,6 +30,7 @@ mod simulation;
 pub mod solver;
 mod usd_samples;
 
+pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use results::{
     BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
@@ -41,6 +45,8 @@ pub use simulation::{FrameView, Simulation};
 
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod constraint_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

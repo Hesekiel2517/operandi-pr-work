@@ -13,6 +13,7 @@ use rapier3d::prelude::{
 };
 
 use crate::error::{PhysicsError, Result};
+use crate::rapier_joints::{JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
@@ -33,6 +34,10 @@ pub struct RapierSolver {
     world: PhysicsWorld,
     /// In `BodyId` order.
     bodies: Vec<BodySlot>,
+    /// Constraints, in id order (rapier_joints.rs).
+    joints: Vec<JointSlot>,
+    /// The fixed body joints to the world hang on, if any.
+    anchor: Option<RigidBodyHandle>,
     substeps: u32,
 }
 
@@ -74,9 +79,23 @@ impl RapierSolver {
             });
         }
         shapes.retain_only(setup.colliders.iter().map(|c| &c.shape));
+        let handles: Vec<(BodyId, RigidBodyHandle, Pose)> = setup
+            .bodies
+            .iter()
+            .zip(&bodies)
+            .map(|(desc, slot)| (desc.id, slot.handle, desc.start_pose))
+            .collect();
+        let (joints, anchor) = insert_joints(&mut world, &setup.constraints, |id| {
+            handles
+                .binary_search_by_key(&id, |h| h.0)
+                .ok()
+                .map(|i| (handles[i].1, handles[i].2))
+        });
         Ok(RapierSolver {
             world,
             bodies,
+            joints,
+            anchor,
             substeps: s.substeps,
         })
     }
@@ -113,7 +132,11 @@ impl RapierSolver {
                 })
             })
             .collect();
-        FrameState { frame, bodies }
+        FrameState {
+            frame,
+            bodies,
+            broken: broken(&self.world, &self.joints),
+        }
     }
 
     /// The deepest point of every touching pair, sorted by body pair.
@@ -169,6 +192,7 @@ impl Solver for RapierSolver {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.world.step();
+            break_overloaded(&mut self.world, &self.joints);
         }
         Ok(self.current(frame))
     }
@@ -193,7 +217,14 @@ impl Solver for RapierSolver {
                 .get(slot.handle)
                 .is_some_and(|b| b.user_data as u64 == slot.id.0)
         });
-        if !same_bodies || world.bodies.len() != self.bodies.len() {
+        let bodies = self.bodies.len() + usize::from(self.anchor.is_some());
+        let same_anchor = self.anchor.is_none_or(|a| {
+            world
+                .bodies
+                .get(a)
+                .is_some_and(|b| b.user_data == WORLD_ANCHOR)
+        });
+        if !same_bodies || !same_anchor || world.bodies.len() != bodies {
             return Err(PhysicsError::Solver(
                 "restore: the snapshot is of other bodies".into(),
             ));
@@ -315,7 +346,7 @@ fn array(v: Vector) -> Vec3 {
     [v.x, v.y, v.z]
 }
 
-fn rapier_pose(pose: Pose) -> RPose {
+pub(crate) fn rapier_pose(pose: Pose) -> RPose {
     let [x, y, z, w] = pose.rotation;
     RPose::from_parts(
         vector(pose.position),

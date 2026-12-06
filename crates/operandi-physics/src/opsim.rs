@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::cache::{CachedFrame, SimCache};
+use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
@@ -30,6 +31,9 @@ const TAG_CHECKPOINT: [u8; 4] = *b"CHKP";
 /// Which path made the frames: a byte (0 CPU, 1 GPU), then for a GPU the
 /// device and driver names. A file without it was made on the CPU.
 const TAG_MADE_BY: [u8; 4] = *b"MADE";
+/// Which constraints are broken at which frames (stage 2); only written
+/// when one is.
+const TAG_BROKEN: [u8; 4] = *b"BRKN";
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -148,9 +152,14 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     put_i32(out, s.frame_end);
     put_u32(out, s.frame_rate.num);
     put_u32(out, s.frame_rate.den);
-    put_u32(out, 2 + sim.cache.checkpoints.len() as u32);
+    let broken = encode_broken(&sim.cache);
+    let chunks = 2 + u32::from(broken.is_some()) + sim.cache.checkpoints.len() as u32;
+    put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
     put_chunk(out, TAG_FRAMES, &encode_frames(&sim.cache))?;
+    if let Some(raw) = broken {
+        put_chunk(out, TAG_BROKEN, &raw)?;
+    }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
         put_i32(&mut raw, frame);
@@ -174,11 +183,13 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     };
     let mut cache = SimCache::default();
     let mut made_by = ComputePath::Cpu;
+    let mut broken = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
             TAG_MADE_BY => made_by = decode_made_by(&raw)?,
             TAG_FRAMES => decode_frames(&raw, &mut cache)?,
+            TAG_BROKEN => broken = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -186,6 +197,10 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             }
             _ => {} // a later kind of chunk
         }
+    }
+    // The broken lists belong to frames, so they go on once all are read.
+    if let Some(raw) = broken {
+        decode_broken(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -312,10 +327,51 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             .map(|_| read_contact(&mut r))
             .collect::<Result<Vec<_>>>()?;
         let solved = SolvedFrame {
-            state: FrameState { frame, bodies },
+            state: FrameState {
+                frame,
+                bodies,
+                broken: Vec::new(),
+            },
             contacts,
         };
         cache.frames.insert(frame, CachedFrame { solved, stale });
+    }
+    Ok(())
+}
+
+/// Per frame with broken constraints: frame `i32`, count `u32`, ids `u64`.
+fn encode_broken(cache: &SimCache) -> Option<Vec<u8>> {
+    let frames: Vec<(&i32, &CachedFrame)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.broken.is_empty())
+        .collect();
+    if frames.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    put_u32(&mut out, frames.len() as u32);
+    for (&frame, cached) in frames {
+        let broken = &cached.solved.state.broken;
+        put_i32(&mut out, frame);
+        put_u32(&mut out, broken.len() as u32);
+        for id in broken {
+            put_u64(&mut out, id.0);
+        }
+    }
+    Some(out)
+}
+
+fn decode_broken(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let mut r = Reader::new(raw);
+    for _ in 0..r.u32()? {
+        let frame = r.i32()?;
+        let ids = (0..r.u32()?)
+            .map(|_| r.u64().map(ConstraintId))
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.broken = ids;
+        }
     }
     Ok(())
 }

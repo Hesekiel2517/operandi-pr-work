@@ -100,6 +100,7 @@ fn switched_off_kinds_are_not_built() {
         contacts: false,
         velocities: false,
         sleep: false,
+        constraints: false,
     };
     assert_eq!(sim.debug_draw(120, none).unwrap(), DebugDraw::default());
     assert!(
