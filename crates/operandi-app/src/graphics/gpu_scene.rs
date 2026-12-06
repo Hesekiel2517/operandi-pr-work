@@ -2412,10 +2412,18 @@ impl ProgramTable {
     /// and an item whose surfaces a material edit left alone needn't be
     /// built again (`Resident::carry_looks`). Which context has which
     /// instance isn't carried: the next looks fold their own. `None` past
-    /// [`CARRY_INSTANCES`].
+    /// [`CARRY_INSTANCES`], and for a table with generated programs or
+    /// image slots: carried on, the functions and slots of surfaces no
+    /// longer drawn would stay in the shader and use up the image slots,
+    /// so a scene with image-mapped or per-pixel materials still builds
+    /// everything again on a material edit (provisional).
     fn carried(&self) -> Option<Self> {
         let rows = self.lock();
-        if rows.instances.len() > CARRY_INSTANCES {
+        if rows.instances.len() > CARRY_INSTANCES
+            || !rows.bodies.is_empty()
+            || !rows.lists.is_empty()
+            || !rows.images.is_empty()
+        {
             return None;
         }
         let mut line = self.line.clone();
@@ -2428,13 +2436,13 @@ impl ProgramTable {
             line,
             inner: std::sync::Mutex::new(Programs {
                 contexts: HashMap::new(),
-                bodies: rows.bodies.clone(),
-                lists: rows.lists.clone(),
+                bodies: Vec::new(),
+                lists: Vec::new(),
                 instances: rows.instances.clone(),
                 clear: rows.clear.clone(),
                 shadow: rows.shadow.clone(),
                 params: rows.params.clone(),
-                images: rows.images.clone(),
+                images: Vec::new(),
                 version: 0,
             }),
         })
