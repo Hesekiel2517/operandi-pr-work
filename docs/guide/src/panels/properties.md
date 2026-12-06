@@ -41,7 +41,9 @@ button's name) shows in full in its tooltip.
 ## Common tasks
 
 - **Type an exact value**: click a field, type, and press **Return**.
-  Fields take expressions, such as `250 mm` or `1 m/4`. Nothing changes
+  Fields take expressions, such as `250 mm` or `1 m/4`. A number typed
+  after the shown value replaces it: `0 m` with `1` typed after it
+  becomes 1 m. Nothing changes
   until you press **Return** or **Tab**, or click somewhere else; **Esc**
   puts the old value back.
 - **Link X, Y and Z**: click the chain at the end of the first row, so
@@ -49,6 +51,8 @@ button's name) shows in full in its tooltip.
   row's arrows. Tool Properties X, Y and Z rows (such as Move's
   Position) have the same chain.
 - **Animate a value**: click the dot before a field to set a key on it.
+  Right-click a row for Add Key, Remove Key, Remove Animation, Reset and
+  Bake; on a selected row they act on every selected channel.
 - **Select channels**: click a row's label to select that value; its
   status light gets an orange bar. **Shift**-click another label to
   select every row in between, **Cmd**-click (**Ctrl** on Windows and
