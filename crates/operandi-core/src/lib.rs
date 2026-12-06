@@ -1,6 +1,7 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
 pub use transforms::workplane_frame;
 #[allow(unused_imports)]

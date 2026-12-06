@@ -486,8 +486,8 @@ impl Operandi {
         };
         match field {
             Falloff::Linear(f) => {
-                if let (Some(a), Some(b)) = (project(f.start), project(f.end)) {
-                    let [tip, left, right] = linear_falloff_wedge(a, b);
+                if let (Some(start), Some(end)) = (project(f.start), project(f.end)) {
+                    let [tip, left, right] = linear_falloff_wedge(start, end);
                     painter.line_segment([tip, left], stroke);
                     painter.line_segment([tip, right], stroke);
                     painter.line_segment([left, right], stroke);

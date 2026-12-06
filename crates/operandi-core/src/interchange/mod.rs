@@ -1075,6 +1075,7 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     use import_steps::{BUILDING_MESHES, CHECKING};
     let total = meshes.iter().map(|m| m.faces.len()).sum::<usize>().max(1);
     let mut built = 0;
+    let mut untriangulated = 0;
     let mut scene = Scene::default();
     let mut first = None;
     // HS-15: static items come with one empty, editable mesh.
@@ -1094,7 +1095,10 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
             continue;
         };
         if static_mesh {
-            mesh = crate::static_mesh::triangulated(&mesh)?;
+            let (triangulated, refused) =
+                crate::scene_items::static_mesh::triangulated_with_refusals(&mesh)?;
+            mesh = triangulated;
+            untriangulated += refused;
         }
         // A part the file names takes that name as it is: finding the next
         // free "Mesh (n)" name reads every item made so far, which made a
@@ -1115,6 +1119,11 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     scene.select_item(first);
     scene.validate()?;
     scene.pack_static();
+    if untriangulated > 0 {
+        notes.push(format!(
+            "Static Mesh import kept {untriangulated} polygon(s) untriangulated"
+        ));
+    }
     Ok(scene)
 }
 
