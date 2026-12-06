@@ -26,11 +26,37 @@ struct CanvasArea {
     pointer: Option<Pos2>,
 }
 
+#[derive(Default)]
 struct SchematicHits<'a> {
     node: Option<String>,
     port: Option<(String, String, bool)>,
     stub: Option<&'a schematic_pages::Stub>,
     wire: Option<WireSelection>,
+}
+
+impl<'a> SchematicHits<'a> {
+    fn hit_node(&mut self, pointer: Option<Pos2>, bounds: Rect, key: &str) {
+        if pointer.is_some_and(|p| bounds.contains(p)) {
+            self.node = Some(key.to_owned());
+        }
+    }
+
+    fn hit_port(
+        &mut self,
+        pointer: Option<Pos2>,
+        position: Pos2,
+        key: &str,
+        port: &str,
+        output: bool,
+        stub: Option<&'a schematic_pages::Stub>,
+    ) {
+        // The hover radius stays in screen points as the canvas zooms.
+        const PORT_HIT_RADIUS: f32 = 7.;
+        if pointer.is_some_and(|p| (p - position).length() < PORT_HIT_RADIUS) {
+            self.port = Some((key.to_owned(), port.to_owned(), output));
+            self.stub = stub;
+        }
+    }
 }
 
 struct SchematicGeometry<'a> {
@@ -806,9 +832,10 @@ impl Operandi {
         let text = ui.visuals().text_color();
         let accent = crate::theme::orange();
         let selected_item = self.editor.scene.selection.item;
-        let mut hovered_port: Option<(String, String, bool)> = None;
-        let mut hovered_node: Option<String> = None;
-        let mut hovered_stub: Option<&schematic_pages::Stub> = None;
+        let mut hits = SchematicHits {
+            wire,
+            ..Default::default()
+        };
         let labels = zoom >= 0.45;
         for n in &model.nodes {
             let r = at[&n.key];
@@ -856,9 +883,7 @@ impl Operandi {
                     ui.visuals().weak_text_color(),
                 );
             }
-            if pointer.is_some_and(|p| r.contains(p)) {
-                hovered_node = Some(n.key.clone());
-            }
+            hits.hit_node(pointer, r, &n.key);
             let add_port = [ADD.to_owned()];
             let add: &[String] = if n.piece { &[] } else { &add_port };
             for (output, list) in [(false, &n.inputs), (true, &n.outputs)] {
@@ -890,20 +915,12 @@ impl Operandi {
                             text,
                         );
                     }
-                    if pointer.is_some_and(|q| (q - p).length() < 7.) {
-                        hovered_port = Some((n.key.clone(), port.clone(), output));
-                        hovered_stub = stub;
-                    }
+                    hits.hit_port(pointer, p, &n.key, port, output, stub);
                 }
             }
         }
 
-        SchematicHits {
-            node: hovered_node,
-            port: hovered_port,
-            stub: hovered_stub,
-            wire,
-        }
+        hits
     }
 
     fn schematic_drag_navigation(
