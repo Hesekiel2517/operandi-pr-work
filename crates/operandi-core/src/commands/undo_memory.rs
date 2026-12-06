@@ -74,6 +74,11 @@ impl Tally {
     /// same slot at the same place are skipped without hashing, which keeps
     /// a history of big multi-item scenes cheap to walk.
     pub(crate) fn add_scene(&mut self, scene: &Scene, previous: Option<&Scene>) -> usize {
+        // Scenes share an item list until one of them changes an item
+        // (stamped_items.rs), so a list is charged, and walked, once.
+        if !self.shared.insert(scene.items.addr()) {
+            return 0;
+        }
         let mut bytes = scene.items.capacity() * size_of::<Item>();
         for (i, item) in scene.items.iter().enumerate() {
             if previous

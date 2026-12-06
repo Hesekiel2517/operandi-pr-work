@@ -157,12 +157,30 @@ impl std::ops::Deref for StampedItems {
     }
 }
 
+/// Room left for new items when a shared list is copied to be changed:
+/// a sixteenth of its length, and never fewer than four.
+const HEADROOM_SHARE: usize = 16;
+const HEADROOM_LEAST: usize = 4;
+
+fn headroom(len: usize) -> usize {
+    (len / HEADROOM_SHARE).max(HEADROOM_LEAST)
+}
+
 /// Any mutable access may change the items: a fresh stamp, and a list
 /// of its own when a copy still shares this one.
 impl std::ops::DerefMut for StampedItems {
     fn deref_mut(&mut self) -> &mut Vec<Item> {
         self.stamp = next_stamp();
-        Arc::make_mut(&mut self.items)
+        if Arc::get_mut(&mut self.items).is_none() {
+            // A plain copy is exactly full, so the usual next step, adding
+            // an item, would move the whole list a second time and leave
+            // it at twice the size; that slack would then sit in every
+            // undo step sharing the list.
+            let mut own = Vec::with_capacity(self.items.len() + headroom(self.items.len()));
+            own.extend(self.items.iter().cloned());
+            self.items = Arc::new(own);
+        }
+        Arc::get_mut(&mut self.items).expect("made unshared above")
     }
 }
 
