@@ -290,9 +290,11 @@ fn selecting_polygons_on_one_instance_colours_only_that_one() {
     let picked = Some((false, [3u32].into(), Default::default()));
     let (own, second, patch, _) = resident.item_placed(&instance, aside(), picked, None, &s, false);
     assert!(patch.is_none() && second != first && !Arc::ptr_eq(&own, &shared));
-    assert!(own.fill != shared.fill && !own.highlight.is_empty());
+    // (A big mesh: its highlight is one record per stroke, as its wire.)
+    assert!(own.fill != shared.fill && !own.highlight_strokes.is_empty());
     let (other, same, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
-    assert!(Arc::ptr_eq(&other, &shared) && same == first && other.highlight.is_empty());
+    assert!(Arc::ptr_eq(&other, &shared) && same == first);
+    assert!(other.highlight.is_empty() && other.highlight_strokes.is_empty());
     assert_eq!((resident.builds(), resident.sharing()), (1, (1, 1)));
 }
 
@@ -845,7 +847,11 @@ fn a_faded_big_mesh_sends_every_stroke_that_can_show_once() {
     }
     source.mesh = mesh.into();
     let s = SmoothingSettings::default();
+    // (Six corners a stroke, the form these runs are counted in; the
+    // app's big meshes keep one record a stroke, clustered the same way.)
+    crate::gpu_scene::set_per_stroke_from(Some(usize::MAX));
     let (g, ..) = Resident::default().item(&source, DMat4::IDENTITY, None, None, &s);
+    crate::gpu_scene::set_per_stroke_from(None);
     let cull = g.wire.as_ref().expect("a big mesh's wire is clustered");
     let strokes = g.edges.len() / STROKE_CORNERS;
     assert_eq!(g.edges.len() % STROKE_CORNERS, 0);
@@ -1192,8 +1198,8 @@ fn small_meshes_send_each_corner_once_and_make_the_same_picture() {
 /// A mesh nobody is editing keeps its wire one record per stroke
 /// (gpu_scene.rs `LIGHT_WIRE_POLYGONS`), a sixth of the bytes of six
 /// corners (forced here with `set_per_stroke_from`): the same strokes, in
-/// order. Editing it brings the six corners an edit patches back, and a
-/// mesh too small to matter keeps six corners in the shared buffers.
+/// order. Editing a big one keeps the records, and a mesh too small to
+/// matter keeps six corners in the shared buffers.
 #[test]
 fn meshes_nobody_edits_keep_one_record_per_stroke() {
     let (_, source, _) = source_and_instance();
@@ -1237,14 +1243,113 @@ fn meshes_nobody_edits_keep_one_record_per_stroke() {
     assert!(roomy.strokes.is_empty() && roomy.wire.is_none());
     assert_eq!(short.strokes.len() * corners, roomy.edges.len());
     assert!(short.wire.as_ref().is_some_and(|w| !w.clusters.is_empty()));
-    // Edited: six corners again.
+    // Edited: still one record per stroke, now with each polygon's block
+    // of them, which the next edit rewrites (the test below).
     let edited = build(&source, true, true);
-    assert!(edited.strokes.is_empty() && !edited.edges.is_empty());
+    assert!(edited.edges.is_empty() && !edited.strokes.is_empty());
+    assert_eq!(edited.edge_ranges.len(), source.mesh.faces.len());
+    assert_eq!(
+        edited.edge_ranges.last().map(|r| r.end),
+        Some(edited.strokes.len())
+    );
     // Too small to matter.
     let mut small = source.clone();
     small.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap().into();
     let small = build(&small, true, false);
     assert!(small.strokes.is_empty() && !small.edges.is_empty());
+}
+
+/// An edit of a big mesh rewrites the moved polygons' stroke records in
+/// place (gpu_scene.rs `ItemGeometry::edge_ranges`): nothing is built
+/// again, the wire is the one a fresh build of the moved mesh makes, and
+/// so is the highlight when a selected polygon moved. Six corners a stroke
+/// were 4.8 of the 5.7 GB a 20-million-triangle mesh sent the card at its
+/// first edit (2026-12-06).
+#[test]
+fn an_edit_of_a_big_mesh_rewrites_its_stroke_records() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let picked = || Some((false, [0u32, 7].into(), Default::default()));
+    for selection in [None, picked()] {
+        let mut resident = Resident::default();
+        begin(&mut resident, &[&source], source.id, &[source.id]);
+        let (built, first, ..) =
+            resident.item_placed(&source, DMat4::IDENTITY, selection.clone(), None, &s, false);
+        assert!(built.edges.is_empty() && !built.strokes.is_empty());
+        let moved = showing(&source, &nudged(&source.mesh));
+        begin(&mut resident, &[&moved], moved.id, &[moved.id]);
+        let (patched, _, patch, _) =
+            resident.item_placed(&moved, DMat4::IDENTITY, selection.clone(), None, &s, true);
+        let patch = patch.expect("an edit patches a big mesh's records");
+        assert_eq!(patch.from, first);
+        assert!(
+            !patch.edges.is_empty() && patch.edges.iter().all(|r| r.end <= patched.strokes.len())
+        );
+        assert_eq!((resident.builds(), resident.patches()), (1, 1));
+        // A fresh build of the moved mesh, by a cache of its own.
+        let mut other = Resident::default();
+        begin(&mut other, &[&moved], moved.id, &[moved.id]);
+        let (fresh, ..) =
+            other.item_placed(&moved, DMat4::IDENTITY, selection.clone(), None, &s, false);
+        assert!(patched.strokes == fresh.strokes && patched.fill == fresh.fill);
+        assert!(patched.edge_ranges == fresh.edge_ranges);
+        // (Polygon 0 is selected and has the moved point.)
+        assert_eq!(patch.highlight, selection.is_some());
+        assert!(patched.highlight_strokes == fresh.highlight_strokes);
+        assert_eq!(patched.highlight_strokes.is_empty(), selection.is_none());
+    }
+}
+
+/// The same on the card: a big mesh being edited has a corner of it
+/// lifted. The card's stroke records and fill are rewritten in place
+/// (nothing is built again, and far less is sent than the mesh), and the
+/// picture is the one a view that only ever saw the lifted mesh makes.
+#[test]
+fn an_edit_of_a_big_mesh_makes_the_picture_of_a_fresh_build() {
+    // The big mesh active in a component mode, its first `lifted` points
+    // raised.
+    let lift = |a: &mut Operandi, source: u64, lifted: usize| {
+        let item = a.editor.scene.item_mut(source).unwrap();
+        let mut mesh = (*item.mesh).clone();
+        for v in mesh.vertices.iter_mut().take(lifted) {
+            v.y += 0.3;
+        }
+        item.mesh = mesh.into();
+    };
+    let start = |lifted: usize| {
+        let (mut a, ctx, source, _) = app(0)?;
+        a.editor.scene.select_item(Some(source));
+        a.run(Command::Mode(Mode::Polygon));
+        lift(&mut a, source, lifted);
+        let first = picture(&mut a, &ctx);
+        Some((a, ctx, source, first))
+    };
+    const LIFTED: usize = 600;
+    let (Some((mut a, ctx, source, flat)), Some((.., fresh))) = (start(0), start(LIFTED)) else {
+        println!("no graphics device");
+        return;
+    };
+    let before = a.rebuild_totals();
+    lift(&mut a, source, LIFTED);
+    let edited = picture(&mut a, &ctx);
+    let after = a.rebuild_totals();
+    assert_eq!(
+        after.gpu_meshes, before.gpu_meshes,
+        "the edit built the mesh again"
+    );
+    assert!(after.patched_polygons > before.patched_polygons);
+    let sent = after.uploaded - before.uploaded;
+    assert!(
+        sent > 0 && sent < before.uploaded / 4,
+        "{sent} of {}",
+        before.uploaded
+    );
+    assert!(differing(&flat, &edited) > 500, "the lift doesn't show");
+    assert!(
+        differing(&edited, &fresh) < 50,
+        "{} pixels differ from a fresh build's",
+        differing(&edited, &fresh)
+    );
 }
 
 /// A mesh whose fill needs more corners than one buffer holds keeps it in

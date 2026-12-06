@@ -260,8 +260,10 @@ pub struct ItemGeometry {
     /// each its first corner (`end` and `side` unused): the graphics card
     /// draws each as six corners (gpu.rs `StrokePipelines`). Six stored
     /// corners a stroke didn't fit: 31 GB for a 48M-triangle scan
-    /// (2026-12-03). `edges` and `edge_ranges` are then empty, so an edit
-    /// builds the item again instead of patching it.
+    /// (2026-12-03). `edges` is then empty. A mesh being edited keeps
+    /// `edge_ranges` for it, each polygon's block of records here, so an
+    /// edit rewrites those; one nobody edits keeps none, and its first
+    /// edit builds it again.
     pub strokes: Vec<EdgeVertex>,
     /// Selected polygons' sides in the selection color, drawn on top.
     pub highlight: Vec<EdgeVertex>,
@@ -274,7 +276,8 @@ pub struct ItemGeometry {
     /// Per cage polygon, its block in `highlight` (empty when it isn't
     /// selected), so a drag rewrites only the moved polygons' sides.
     pub highlight_ranges: Vec<std::ops::Range<usize>>,
-    /// Per cage polygon, its block in `fill` and in `edges`.
+    /// Per cage polygon, its block in `fill` and in `edges` (or in
+    /// `strokes`, for a wire kept one record per stroke).
     pub fill_ranges: Vec<std::ops::Range<usize>>,
     pub edge_ranges: Vec<std::ops::Range<usize>>,
     /// The placement the geometry was built at: material programs read the
@@ -322,6 +325,16 @@ impl ItemGeometry {
             wire: self.wire.clone(),
             fill_cull: self.fill_cull.clone(),
             ..Default::default()
+        }
+    }
+
+    /// Block `range` (one of `edge_ranges`) of the wire as it is kept:
+    /// six corners a stroke, or one record.
+    fn wire_block(&mut self, range: std::ops::Range<usize>) -> &mut [EdgeVertex] {
+        if self.strokes.is_empty() {
+            &mut self.edges[range]
+        } else {
+            &mut self.strokes[range]
         }
     }
 
@@ -511,10 +524,16 @@ fn per_stroke(polygons: usize, patchable: bool, always: usize) -> bool {
     !reference_drawing() && per_stroke_when(polygons, patchable, always)
 }
 
-/// `per_stroke`'s rule: a mesh being edited keeps six corners (an edit
-/// patches them in place) until it is too heavy for that either way.
+/// `per_stroke`'s rule: a small mesh being edited keeps six corners, in
+/// the shared buffers; a big one (`OWN_SPACE_POLYGONS`, or `always` on a
+/// card too small even for that) takes one record per stroke like the
+/// rest, and an edit rewrites its polygons' records in place
+/// (`ItemGeometry::edge_ranges`). Until 2026-12-06 a big edited mesh kept
+/// six corners too: 4.8 of the 5.7 GB a 20-million-triangle mesh sent the
+/// card at its first edit, and from `PER_STROKE_ALWAYS_POLYGONS` it took
+/// the light wire and was built again at every edit.
 fn per_stroke_when(polygons: usize, patchable: bool, always: usize) -> bool {
-    polygons >= always || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
+    polygons >= always.min(OWN_SPACE_POLYGONS) || (polygons >= LIGHT_WIRE_POLYGONS && !patchable)
 }
 
 /// One record per stroke: the first of each stroke's six corners.
@@ -3629,11 +3648,13 @@ impl Resident {
     /// can't be patched: they were given back, or the change isn't one a
     /// patch can follow.
     fn edit_polygons(entry: &Entry, item: &Item, key: &Key, smooth: bool) -> Option<Vec<usize>> {
-        // Lists given back, or a fill stored by corner numbers, have no
+        // Lists given back, a fill stored by corner numbers or a wire
+        // kept per stroke without its polygons' blocks have no
         // per-polygon blocks to rewrite.
-        if entry.geometry.released
-            || !entry.geometry.indices.is_empty()
-            || !entry.geometry.strokes.is_empty()
+        let g = &entry.geometry;
+        if g.released
+            || !g.indices.is_empty()
+            || (!g.strokes.is_empty() && g.edge_ranges.is_empty())
         {
             return None;
         }
@@ -5928,8 +5949,14 @@ fn build(
         out.highlight_strokes = one_record_per_stroke(&std::mem::take(&mut out.highlight));
         out.highlight_ranges = Vec::new();
     }
-    if per_stroke {
+    // A mesh nobody edits keeps no blocks; one being edited keeps each
+    // polygon's, counted in records. (The parallel build counted so.)
+    if per_stroke && index {
         out.edge_ranges = Vec::new();
+    } else if per_stroke && !parallel {
+        for r in &mut out.edge_ranges {
+            *r = r.start / STROKE_CORNERS..r.end / STROKE_CORNERS;
+        }
     }
     // A smaller mesh kept one record per stroke (`LIGHT_WIRE_POLYGONS`) has its wire in a buffer of its own too, and
     // every stroke of it would run through the card as an instance: with
@@ -5968,6 +5995,15 @@ fn build(
 struct Ways {
     per_stroke: bool,
     index: bool,
+}
+impl Ways {
+    /// Whether each polygon's block in the wire is kept
+    /// (`ItemGeometry::edge_ranges`): always for six corners; for one
+    /// record per stroke, only by a mesh being edited (its fill is then
+    /// plain triangles).
+    fn wire_blocks(self) -> bool {
+        !self.per_stroke || !self.index
+    }
 }
 
 /// Runs of polygons `build_in_parallel` draws at once, per core: a few, so
@@ -6130,7 +6166,7 @@ struct Joined {
 impl Joined {
     fn new(out: &mut ItemGeometry, faces: usize, ways: Ways) -> Self {
         out.fill_ranges.reserve(faces);
-        if !ways.per_stroke {
+        if ways.wire_blocks() {
             out.edge_ranges.reserve(faces);
         }
         // A big mesh's corners are far more than a piece's, so its table
@@ -6158,11 +6194,19 @@ impl Joined {
         out.clear |= clear;
         out.cut |= cut;
         let per_stroke = self.ways.per_stroke;
-        let (fill_base, edge_base) = (self.corners, out.edges.len());
+        let blocks = self.ways.wire_blocks();
+        // (A run's ends count six corners a stroke; its records are one.)
+        let (edge_base, step) = if per_stroke {
+            (out.strokes.len(), STROKE_CORNERS)
+        } else {
+            (out.edges.len(), 1)
+        };
+        let fill_base = self.corners;
         let (mut fill_at, mut edge_at) = (fill_base, edge_base);
         for (fe, ee) in ends {
+            let ee = ee / step;
             out.fill_ranges.push(fill_at..fill_base + fe);
-            if !per_stroke {
+            if blocks {
                 out.edge_ranges.push(edge_at..edge_base + ee);
             }
             (fill_at, edge_at) = (fill_base + fe, edge_base + ee);
@@ -6286,11 +6330,12 @@ fn patch(
                 geometry.fill_ranges[f].clone(),
                 geometry.edge_ranges[f].clone(),
             );
-            if fr.len() != fill.len() || er.len() != edges.len() {
+            if fr.len() != fill.len() {
                 return None;
             }
             geometry.fill[fr].copy_from_slice(&fill);
-            geometry.edges[er].copy_from_slice(&edges);
+            let per_stroke = !geometry.strokes.is_empty();
+            write_wire(geometry.wire_block(er), &edges, per_stroke)?;
         }
     }
     // The highlight draws only selected polygons: unchanged when the
@@ -6299,7 +6344,15 @@ fn patch(
     // selection only the moved selected polygons' blocks are rewritten, so
     // a brush or drag over a big selection stays as cheap as without one;
     // a block that changed size rebuilds it.
-    let mut highlight = !same_selection || geometry.highlight_ranges.len() != polygons(item);
+    // (A wire kept per stroke keeps its highlight so too, without blocks:
+    // made again when a selected polygon moved.)
+    let per_stroke = !geometry.strokes.is_empty();
+    let mut highlight = !same_selection
+        || if per_stroke {
+            dirty.iter().any(|&f| source.state(f).0)
+        } else {
+            geometry.highlight_ranges.len() != polygons(item)
+        };
     let mut highlight_ranges = Vec::new();
     if !highlight {
         let mut unused = Vec::new();
@@ -6319,9 +6372,7 @@ fn patch(
     if highlight {
         (geometry.highlight, geometry.highlight_ranges) = source.highlight();
         highlight_ranges.clear();
-        // (A mesh kept per stroke is built again instead of patched;
-        // should one get here, its highlight keeps its form.)
-        if !geometry.strokes.is_empty() {
+        if per_stroke {
             geometry.highlight_strokes =
                 one_record_per_stroke(&std::mem::take(&mut geometry.highlight));
             geometry.highlight_ranges = Vec::new();
@@ -6359,6 +6410,21 @@ fn patch(
         highlight,
         highlight_ranges,
     })
+}
+
+/// Writes a polygon's freshly drawn strokes (`drawn`, six corners each)
+/// over its block of the wire: as they are, or the first corner of each
+/// for a wire kept one record per stroke (`per_stroke`). `None` when the block is
+/// another size (the polygon's strokes changed in number: rebuild).
+fn write_wire(block: &mut [EdgeVertex], drawn: &[EdgeVertex], per_stroke: bool) -> Option<()> {
+    let step = if per_stroke { STROKE_CORNERS } else { 1 };
+    if block.len() * step != drawn.len() {
+        return None;
+    }
+    for (to, from) in block.iter_mut().zip(drawn.iter().step_by(step)) {
+        *to = *from;
+    }
+    Some(())
 }
 
 /// From this many changed polygons a patch is rewritten on every core
@@ -6401,11 +6467,15 @@ fn patch_in_parallel(
     let state = DrawState::here();
     let ItemGeometry {
         fill: all_fill,
-        edges: all_edges,
+        edges,
+        strokes,
         fill_ranges,
         edge_ranges,
         ..
     } = geometry;
+    // The wire as it is kept: six corners a stroke, or one record.
+    let per_stroke = !strokes.is_empty();
+    let all_edges = if per_stroke { strokes } else { edges };
     // One run per core: each run's worker makes a Source, which costs a
     // few small lookups.
     let size = dirty.len().div_ceil(rayon::current_num_threads()).max(1024);
@@ -6455,11 +6525,12 @@ fn patch_in_parallel(
                     &mut edges,
                 );
                 let (fr, er) = (&fill_ranges[f], &edge_ranges[f]);
-                if fr.len() != fill.len() || er.len() != edges.len() {
+                if fr.len() != fill.len() {
                     return None;
                 }
                 fill_out[fr.start - fill_base..fr.end - fill_base].copy_from_slice(&fill);
-                edge_out[er.start - edge_base..er.end - edge_base].copy_from_slice(&edges);
+                let block = &mut edge_out[er.start - edge_base..er.end - edge_base];
+                write_wire(block, &edges, per_stroke)?;
             }
             Some(source.piece_normals_computed.get())
         })
@@ -6767,26 +6838,29 @@ mod tests {
         assert!(per_stroke_when(50_000, false, always));
         assert!(per_stroke_when(LIGHT_WIRE_POLYGONS, false, always));
         assert!(!per_stroke_when(LIGHT_WIRE_POLYGONS - 1, false, always));
-        // ...but never one being edited, whose edits patch six corners,
-        assert!(!per_stroke_when(50_000, true, always));
-        // until it is too heavy for those either way.
+        // ...and one being edited from the size that has buffers of its
+        // own (its edits rewrite its polygons' records); a smaller one
+        // keeps six corners in the shared buffers.
+        assert!(!per_stroke_when(OWN_SPACE_POLYGONS - 1, true, always));
+        assert!(per_stroke_when(OWN_SPACE_POLYGONS, true, always));
         assert!(per_stroke_when(PER_STROKE_ALWAYS_POLYGONS, true, always));
     }
 
-    /// Review B7: on a 12 GB card a 13.1-million-polygon mesh being edited
-    /// keeps the light wire (six corners would be 4.7 GB of it); a roomy
-    /// card changes nothing, and a budget that wobbles moves nothing.
+    /// Review B7: a 13.1-million-polygon mesh being edited keeps the light
+    /// wire on any card (six corners would be 4.7 GB of a 12 GB one). The
+    /// card's own limit still follows its budget, and a budget that
+    /// wobbles moves nothing.
     #[test]
     fn an_edited_mesh_too_big_for_the_card_takes_the_light_wire() {
         const GB: u64 = 1 << 30;
         let bike_part = 13_100_000;
         let mut resident = Resident::default();
         assert_eq!(resident.wire_limit(), PER_STROKE_ALWAYS_POLYGONS);
-        assert!(!per_stroke_when(bike_part, true, resident.wire_limit()));
+        assert!(per_stroke_when(bike_part, true, resident.wire_limit()));
         resident.set_card_budget(12 * GB);
         let on_12 = resident.wire_limit();
         assert!(per_stroke_when(bike_part, true, on_12));
-        assert!(!per_stroke_when(5_000_000, true, on_12));
+        assert!(per_stroke_when(5_000_000, true, on_12));
         // A tenth less budget: the limit stays where it was.
         resident.set_card_budget(11 * GB);
         assert_eq!(resident.wire_limit(), on_12);
