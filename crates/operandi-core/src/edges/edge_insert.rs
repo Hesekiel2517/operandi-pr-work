@@ -814,7 +814,7 @@ impl crate::Editor {
         if let Some(loop_edges) = loop_edges
             && selection.mode == crate::Mode::Edge
         {
-            selection.edges = loop_edges;
+            selection.edges = loop_edges.into();
         }
         if let Err(e) = self
             .scene

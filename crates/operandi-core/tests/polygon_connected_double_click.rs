@@ -40,7 +40,7 @@ fn two_pieces() -> (Editor, u64) {
 #[test]
 fn double_click_selects_the_piece_and_replaces_the_selection() {
     let (mut e, item) = two_pieces();
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     let history = e.history.undo.len();
     e.dispatch(Command::SelectConnectedPolygons {
         item,
@@ -64,7 +64,7 @@ fn double_click_selects_the_piece_and_replaces_the_selection() {
 fn shift_double_click_adds_only_the_clicked_piece() {
     let (mut e, item) = two_pieces();
     // Piece A partly selected; the first Shift press already added face 2.
-    e.scene.selection.faces = vec![0, 2];
+    e.scene.selection.faces = vec![0, 2].into();
     assert_eq!(e.scene.select_connected_polygons(item, 2, true).unwrap(), 2);
     assert_eq!(
         e.scene.selection.faces,
@@ -91,7 +91,7 @@ fn a_lone_polygon_selects_just_itself() {
 #[test]
 fn invalid_polygons_and_other_modes_are_refused_without_changes() {
     let (mut e, item) = two_pieces();
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     let before = e.scene.clone();
     let history = e.history.undo.len();
     assert!(

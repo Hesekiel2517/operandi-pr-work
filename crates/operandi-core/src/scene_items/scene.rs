@@ -1,3 +1,4 @@
+use crate::selections::shared_list::SharedList;
 use crate::{Mesh, Mode, Result};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
@@ -287,14 +288,14 @@ pub struct Item {
 pub struct Selection {
     pub item: Option<u64>,
     pub mode: Mode,
-    pub vertices: Vec<u32>,
-    pub edges: Vec<(u32, u32)>,
-    pub faces: Vec<u32>,
+    pub vertices: SharedList<u32>,
+    pub edges: SharedList<(u32, u32)>,
+    pub faces: SharedList<u32>,
     /// More selected items after `item`, in the order they were added
     /// (Ctrl/Shift-click in the Scenes list). Merge uses them; `item` stays
     /// the one every other tool works on.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub also: Vec<u64>,
+    #[serde(default, skip_serializing_if = "SharedList::is_empty")]
+    pub also: SharedList<u64>,
     /// A polygon tag selection mode (Material, Part, Selection Set) is on:
     /// `mode` is Polygon and clicks select whole tagged regions
     /// (tag_selection.rs). Not saved: a reopened scene is in Polygon mode

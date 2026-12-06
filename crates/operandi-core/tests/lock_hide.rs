@@ -375,7 +375,7 @@ fn hid_t3_hide_unselected() {
 fn hid_03_hidden_point_hides_its_polygons() {
     let (mut e, _) = cube();
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     hide(&mut e, ElementOp::Selected);
     let item = e.scene.active().unwrap();
     let p = Protection::of(&item.mesh, &item.elements).unwrap();

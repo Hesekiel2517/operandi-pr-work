@@ -199,7 +199,7 @@ fn same_polygons(e: &Editor, c: &Value, check_selection: bool) {
 }
 
 fn select_all_polygons(e: &mut Editor, c: &Value) {
-    e.scene.selection.faces = indices(&c["selection"]);
+    e.scene.selection.faces = indices(&c["selection"]).into();
 }
 
 /// FOM-02: Smooth Shift's Shift is weighed per point; zero-weight points
@@ -338,7 +338,7 @@ fn extrude_with_only_zero_weight_polygons_changes_nothing() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     // Weight 0 at x = 1: two corners are zero.
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {
@@ -385,7 +385,7 @@ fn weighted_extrude_undo_redo() {
     }
     .into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {
             start: DVec3::new(-1., 0., 0.),
@@ -649,7 +649,7 @@ fn fom09_edge_relax_weighs_offset_only() {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = flat.clone().into();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-    e.scene.selection.edges = rows.clone();
+    e.scene.selection.edges = rows.clone().into();
     // Weight 1 at x = -0.5 falling to 0 at x = 0.5: the strip's two ends.
     e.dispatch(Command::SpatialFalloff(Some(
         LinearFalloff {

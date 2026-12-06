@@ -669,7 +669,7 @@ impl Operandi {
         }
         let scene = &mut self.editor.scene;
         scene.select_item(Some(rest[0]));
-        scene.selection.also = rest[1..].to_vec();
+        scene.selection.also = rest[1..].to_vec().into();
         self.delete_items_now(children.or(Some(Default::default())));
         self.status = "Kept the mesh items; deleted the other selected items".into();
     }

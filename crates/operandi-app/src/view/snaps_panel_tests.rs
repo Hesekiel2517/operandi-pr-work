@@ -50,7 +50,7 @@ impl Rig {
         a.camera.distance = 8.;
         a.run(Command::Mode(Mode::Polygon));
         // The middle quad: points 5, 6, 10, 9.
-        a.editor.scene.selection.faces = vec![4];
+        a.editor.scene.selection.faces = vec![4].into();
         a.editor.history.undo.clear();
         let mut rig = Self {
             a,

@@ -104,7 +104,7 @@ fn loop_slice_bar_drag_moves_the_slice_as_one_undo_step() {
     let mut a = grid_app(&ctx);
     a.run(Command::Mode(Mode::Edge));
     // Edge (0,0)-(1,0): its ring is the column x = 0..1.
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::LoopSlice);
     assert_eq!(faces(&a), 6, "{}", a.status);

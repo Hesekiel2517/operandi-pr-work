@@ -42,7 +42,7 @@ pub fn editor_from(f: &Value) -> Editor {
     }
     .into();
     e.scene.selection.faces =
-        serde_json::from_value(f["selected_face_indices"].clone()).unwrap_or(vec![0]);
+        serde_json::from_value(f["selected_face_indices"].clone()).unwrap_or(vec![0].into());
     e
 }
 pub fn counts(m: &Mesh) -> [usize; 3] {

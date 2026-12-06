@@ -64,7 +64,7 @@ fn exceptional_editor(mesh: Mesh, selected: &[u32]) -> Editor {
     e.scene.new_mesh().unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = selected.to_vec();
+    e.scene.selection.faces = selected.to_vec().into();
     e.scene.validate().unwrap();
     e
 }

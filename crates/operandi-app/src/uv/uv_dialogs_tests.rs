@@ -120,7 +120,7 @@ fn uv_view_selects_and_follows_islands() {
     let mut a = grid_app(&ctx);
     // Two islands: cut the grid down the middle.
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(1, 4), (4, 7)];
+    a.editor.scene.selection.edges = vec![(1, 4), (4, 7)].into();
     a.run(Command::UvUnwrap(
         operandi_core::uv_tools::UnwrapOptions::default(),
     ));

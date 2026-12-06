@@ -183,7 +183,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.anim_step("Select Deforming Joints", |e| {
                 let (last, rest) = joints.split_last().ok_or("No joint moves this mesh")?;
                 e.scene.select_item(Some(*last));
-                e.scene.selection.also = rest.to_vec();
+                e.scene.selection.also = rest.to_vec().into();
                 Ok(true)
             })?;
         }

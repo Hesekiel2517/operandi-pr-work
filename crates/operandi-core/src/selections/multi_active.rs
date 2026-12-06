@@ -6,6 +6,7 @@
 //! existing `vertices`/`edges`/`faces` fields, so every tool keeps working
 //! on it unchanged. The other active meshes keep theirs in
 //! `Selection::others`. Mesh-editing tools still touch only the primary.
+use crate::selections::shared_list::SharedList;
 use crate::{Component, Mode, Result, Scene, Selection, SelectionOperation};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -15,12 +16,12 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentSelection {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub vertices: Vec<u32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub edges: Vec<(u32, u32)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub faces: Vec<u32>,
+    #[serde(default, skip_serializing_if = "SharedList::is_empty")]
+    pub vertices: SharedList<u32>,
+    #[serde(default, skip_serializing_if = "SharedList::is_empty")]
+    pub edges: SharedList<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "SharedList::is_empty")]
+    pub faces: SharedList<u32>,
 }
 impl ComponentSelection {
     pub fn is_empty(&self) -> bool {

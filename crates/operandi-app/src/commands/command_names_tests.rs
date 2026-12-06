@@ -28,14 +28,14 @@ fn same(setup: impl Fn() -> Operandi, old: &str, new: &str) -> Box<Operandi> {
 fn edge_app() -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(0, 1), (2, 3)];
+    a.editor.scene.selection.edges = vec![(0, 1), (2, 3)].into();
     a
 }
 
 fn vertex_app() -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0, 1];
+    a.editor.scene.selection.vertices = vec![0, 1].into();
     a
 }
 
@@ -96,7 +96,7 @@ fn old_view_and_selection_set_verbs_still_work() {
     same(box_app, "selset.assign Rim", "select.editSet Rim");
     let sets = || {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![0, 1];
+        a.editor.scene.selection.faces = vec![0, 1].into();
         a.execute("select.editSet Rim");
         a.execute("select.editSet {Top Cap} add");
         a.editor.scene.selection.faces.clear();
@@ -238,7 +238,7 @@ fn script_percent_and_angle_arguments_take_the_maps_units() {
 
     // tool.attr poly.smshift maxAngle: radians, or with a unit.
     let mut a = Box::new(box_app());
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.execute("tool.set poly.smshift on");
     let angle = |a: &Operandi| {
         a.editor

@@ -103,11 +103,11 @@ fn drag_patches_match_a_full_rebuild_through_undo_and_redo() {
             let mid = (n / 2) * n + n / 2;
             match mode {
                 Mode::Polygon => {
-                    a.editor.scene.selection.faces = vec![mid, mid + 1, mid + n, mid + n + 1]
+                    a.editor.scene.selection.faces = vec![mid, mid + 1, mid + n, mid + n + 1].into()
                 }
                 _ => {
                     let p = (n / 2) * (n + 1) + n / 2;
-                    a.editor.scene.selection.vertices = vec![p, p + 1, p + n + 1];
+                    a.editor.scene.selection.vertices = vec![p, p + 1, p + n + 1].into();
                 }
             }
             crate::tests::draw(&mut a, &ctx, size, vec![]);

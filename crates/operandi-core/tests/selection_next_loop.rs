@@ -41,11 +41,11 @@ fn step(e: &mut Editor, next: bool) -> std::result::Result<(), String> {
 
 fn polygons(e: &mut Editor, start: &[u32], next: bool, steps: usize) -> Vec<Vec<u32>> {
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = start.to_vec();
+    e.scene.selection.faces = start.to_vec().into();
     (0..steps)
         .map(|_| {
             step(e, next).unwrap();
-            e.scene.selection.faces.clone()
+            e.scene.selection.faces.to_vec()
         })
         .collect()
 }
@@ -76,7 +76,7 @@ fn edge_next_and_previous_match_the_measured_grid() {
         // SEL-B2-01: both directions go to X=1, then the whole border.
         let mut e = grid4();
         e.scene.selection.mode = Mode::Edge;
-        e.scene.selection.edges = x2.clone();
+        e.scene.selection.edges = x2.clone().into();
         step(&mut e, next).unwrap();
         assert_eq!(e.scene.selection.edges, x1, "next={next}");
         step(&mut e, next).unwrap();
@@ -112,7 +112,7 @@ fn edge_next_and_previous_match_the_measured_grid() {
 #[test]
 fn each_step_is_one_undo_and_bad_input_reports() {
     let mut e = grid4();
-    e.scene.selection.faces = vec![2, 6, 10, 14];
+    e.scene.selection.faces = vec![2, 6, 10, 14].into();
     let before = e.scene.selection.clone();
     step(&mut e, true).unwrap();
     e.dispatch(Command::Undo).unwrap();
@@ -132,10 +132,10 @@ fn each_step_is_one_undo_and_bad_input_reports() {
     }
     // Point loops step too (PF-06); one polygon isn't a loop.
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![2, 7, 12, 17, 22];
+    e.scene.selection.vertices = vec![2, 7, 12, 17, 22].into();
     step(&mut e, true).unwrap();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![5];
+    e.scene.selection.faces = vec![5].into();
     assert!(step(&mut e, true).unwrap_err().contains("loop"));
 }
 
@@ -181,7 +181,7 @@ fn sphere_bands_and_rings_step_and_stop_at_the_poles() {
             m.faces[f as usize].vertices.len() == 4 && c.y > 0. && c.y < 0.1 && c.x > 0.9 * 0.5
         })
         .collect();
-    e.scene.selection.faces = seeds[..2].to_vec();
+    e.scene.selection.faces = seeds[..2].to_vec().into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     let band = e.scene.selection.faces.clone();
@@ -219,7 +219,7 @@ fn sphere_bands_and_rings_step_and_stop_at_the_poles() {
         .find(|&(a, b)| on_equator(a) && on_equator(b))
         .unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![seed];
+    e.scene.selection.edges = vec![seed].into();
     e.dispatch(Command::Selection(SelectionOperation::Loop))
         .unwrap();
     step(&mut e, true).unwrap();

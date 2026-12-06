@@ -71,12 +71,12 @@ fn edges_by_direction_and_normal_compare_with_the_last_edge() {
         .into_iter()
         .find(|&x| edge_len(&m, x) > 1.5)
         .unwrap();
-    e.scene.selection.edges = vec![long];
+    e.scene.selection.edges = vec![long].into();
     select(&mut e, R::EdgeDirection { tolerance: 1. }, false).unwrap();
     assert_eq!(e.scene.selection.edges.len(), 4, "the four edges along X");
     // Edges by Normal: on a box each edge's normal is the mean of two
     // faces at 45°; only the edges of the same crease direction match.
-    e.scene.selection.edges = vec![long];
+    e.scene.selection.edges = vec![long].into();
     select(
         &mut e,
         R::EdgeNormal {
@@ -262,7 +262,7 @@ fn strip() -> Mesh {
 #[test]
 fn heat_weight_falls_off_from_the_selection() {
     let mut e = editor_with(strip(), Mode::Vertex);
-    e.scene.selection.vertices = vec![0, 1];
+    e.scene.selection.vertices = vec![0, 1].into();
     let before = mesh(&e);
     let options = HeatWeightOptions {
         distance: 5.,
@@ -283,7 +283,7 @@ fn heat_weight_falls_off_from_the_selection() {
     e.dispatch(Command::Undo).unwrap();
     assert!(mesh(&e) == before);
     // Constant and Invert.
-    e.scene.selection.vertices = vec![0, 1];
+    e.scene.selection.vertices = vec![0, 1].into();
     let o = HeatWeightOptions {
         map: "Mask".into(),
         distance: 3.,
@@ -364,7 +364,7 @@ fn auto_part_clusters_by_box_distance() {
     e.dispatch(Command::AutoPart(random)).unwrap();
     assert_eq!(parts(&mesh(&e)), names, "same seed, same names");
     // Only the selected polygons change.
-    e.scene.selection.faces = vec![3];
+    e.scene.selection.faces = vec![3].into();
     e.dispatch(Command::AutoPart(numbered(0.))).unwrap();
     let after = parts(&mesh(&e));
     assert_eq!(after[3], "P0");

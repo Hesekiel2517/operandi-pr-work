@@ -28,7 +28,7 @@ fn arrows(a: &Operandi, key: &str) -> Rect {
 fn moving() -> Operandi {
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     a
 }

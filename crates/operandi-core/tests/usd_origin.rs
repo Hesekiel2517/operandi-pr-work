@@ -95,7 +95,7 @@ fn delete_takes_it_and_undo_brings_it_back() {
 fn a_merged_mesh_has_none() {
     let (mut e, imported, native) = editor();
     e.scene.select_item(Some(imported));
-    e.scene.selection.also = vec![native];
+    e.scene.selection.also = vec![native].into();
     e.dispatch(Command::MergeItems).unwrap();
     assert_eq!(e.scene.items.len(), 1);
     assert_eq!(e.scene.items[0].usd_origin, None);

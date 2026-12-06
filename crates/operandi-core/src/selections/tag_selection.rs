@@ -148,7 +148,7 @@ impl Scene {
         let mesh = &item.mesh;
         let all = || (0..mesh.faces.len() as u32).collect::<Vec<_>>();
         match s.mode {
-            Mode::Polygon => s.faces.clone(),
+            Mode::Polygon => s.faces.to_vec(),
             Mode::Item => all(),
             Mode::Vertex => {
                 let points: BTreeSet<u32> = s.vertices.iter().copied().collect();
@@ -286,7 +286,7 @@ mod tests {
     fn faces(e: &Editor) -> Vec<u32> {
         let mut f = e.scene.selection.faces.clone();
         f.sort_unstable();
-        f
+        f.to_vec()
     }
 
     #[test]

@@ -28,7 +28,7 @@ pub(crate) fn via_editor(ctx: &OpContext, command: Command) -> Result<Mesh> {
     e.scene.select_item(Some(id));
     e.dispatch(Command::Mode(Mode::Polygon))?;
     if let Some(faces) = ctx.selection {
-        e.scene.selection.faces = faces.to_vec();
+        e.scene.selection.faces = faces.to_vec().into();
     }
     e.dispatch(command)?;
     Ok((*e.scene.item(id).ok_or("No mesh")?.mesh).clone())

@@ -88,7 +88,7 @@ fn editor(o: &Value) -> Editor {
 }
 fn select_vertices(e: &mut Editor, vertices: &[u32]) {
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vertices.to_vec();
+    e.scene.selection.vertices = vertices.to_vec().into();
 }
 fn points(e: &Editor) -> Vec<DVec3> {
     e.scene.active().unwrap().mesh.vertices.clone()

@@ -363,7 +363,7 @@ fn fal_t02_edge_bevel_scaled_width() {
             })
             .unwrap();
         e.dispatch(Command::Mode(Mode::Edge)).unwrap();
-        e.scene.selection.edges = vec![edge];
+        e.scene.selection.edges = vec![edge].into();
         e.dispatch(Command::SpatialFalloff(falloff)).unwrap();
         e.dispatch(Command::Activate(Tool::EdgeBevel)).unwrap();
         let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -407,7 +407,7 @@ fn fal_t03_vertex_bevel_interior_point() {
     ];
     let mut e = editor_with(points, polygons);
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![4];
+    e.scene.selection.vertices = vec![4].into();
     e.dispatch(Command::SpatialFalloff(Some(strip_falloff())))
         .unwrap();
     e.dispatch(Command::Activate(Tool::VertexBevel)).unwrap();

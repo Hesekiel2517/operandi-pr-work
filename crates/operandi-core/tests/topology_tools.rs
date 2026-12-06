@@ -49,7 +49,7 @@ fn tc22_tack_lays_the_selected_face_flat_on_the_target_centre() {
         .unwrap() as u32;
     let (mut e, _, normal) = scene_with(cube);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![bottom];
+    e.scene.selection.faces = vec![bottom].into();
     e.dispatch(Command::Tack(Tack {
         target: DVec3::ZERO,
         normal,
@@ -89,7 +89,7 @@ fn tack_with_align_off_only_moves_and_without_connected_moves_the_face() {
         .unwrap() as u32;
     let (mut e, _, normal) = scene_with(cube.clone());
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![bottom];
+    e.scene.selection.faces = vec![bottom].into();
     e.dispatch(Command::Tack(Tack {
         target: DVec3::ZERO,
         normal,
@@ -169,7 +169,7 @@ fn tc22_copy_geometry_leaves_the_original_and_tacks_a_copy() {
         .unwrap() as u32;
     let (mut e, _, normal) = scene_with(cube.clone());
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![bottom];
+    e.scene.selection.faces = vec![bottom].into();
     e.dispatch(Command::Tack(Tack {
         target: DVec3::ZERO,
         normal,

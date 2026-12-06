@@ -513,7 +513,7 @@ fn last_selected_polygons_drive_and_stay() {
     append_mesh(&mut m, cube(DVec3::new(0.25, 0.25, 0.), DVec3::splat(1.))).unwrap();
     let (mut e, id) = scene(m, vec![]);
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![16];
+    e.scene.selection.faces = vec![16].into();
     e.dispatch(Command::SolidDrill(DrillOptions {
         op: DrillOp::Tunnel,
         drive: DriveMesh::LastSelected,

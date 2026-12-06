@@ -94,12 +94,12 @@ fn paste_follows_the_copy_and_paste_rules() {
         m.deselect_after_copy = deselect_after_copy;
         a.apply_user_defaults();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         a.copy_selection();
-        let after_copy = a.editor.scene.selection.faces.clone();
-        a.editor.scene.selection.faces = vec![1];
+        let after_copy = a.editor.scene.selection.faces.to_vec();
+        a.editor.scene.selection.faces = vec![1].into();
         a.run(Command::PasteSelection);
-        let faces = a.editor.scene.selection.faces.clone();
+        let faces = a.editor.scene.selection.faces.to_vec();
         operandi_core::user_defaults::set_current(Default::default());
         (after_copy, faces)
     };

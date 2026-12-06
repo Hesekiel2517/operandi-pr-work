@@ -57,7 +57,7 @@ fn tapered_mug(center: CenterMode, taper: f64) -> Editor {
     e.synchronize_identities().unwrap();
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
     // Side 0 sits at x = +1, side 4 at x = −1 (both on the XY plane).
-    e.scene.selection.edges = vec![(SIDES, 2 * SIDES), (SIDES + 4, 2 * SIDES + 4)];
+    e.scene.selection.edges = vec![(SIDES, 2 * SIDES), (SIDES + 4, 2 * SIDES + 4)].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center,
         // Local by name is Local's centre with Local's axes.
@@ -222,7 +222,7 @@ fn ac_t73b_scale_across_the_edges_does_nothing() {
 fn ac_t73c_level_edge_stretches_on_the_nearest_axis() {
     let mut e = mug(CenterMode::Local);
     let (a, b) = ((SIDES + 2) as usize, (SIDES + 3) as usize);
-    e.scene.selection.edges = vec![(a as u32, b as u32)];
+    e.scene.selection.edges = vec![(a as u32, b as u32)].into();
     let before = points(&e);
     let along = (before[b] - before[a]).normalize();
     assert!(
@@ -243,7 +243,7 @@ fn ac_t73c_level_edge_stretches_on_the_nearest_axis() {
 fn ac_t74_scale_leaves_lone_points() {
     let mut e = mug(CenterMode::Local);
     e.dispatch(Command::Mode(Mode::Vertex)).unwrap();
-    e.scene.selection.vertices = vec![8, 12];
+    e.scene.selection.vertices = vec![8, 12].into();
     let before = points(&e);
     let during = preview(&mut e, Tool::Scale, DVec3::new(2., 3., 0.5));
     for v in [8, 12] {
@@ -293,11 +293,11 @@ fn ac_t75_local_handle_follows_the_last_selected_polygon() {
     };
     let handle_z = |e: &Editor| handle(e).basis.z_axis;
     let handle_at = |e: &Editor| handle(e).center;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     close(handle_z(&e), DVec3::Y, "F last: level handle");
     // The handle sits on F's centre, not between the two (Jason 11-21).
     close(handle_at(&e), DVec3::new(5.5, 0., 0.5), "F last: on F");
-    e.scene.selection.faces = vec![1, 0];
+    e.scene.selection.faces = vec![1, 0].into();
     close(handle_at(&e), DVec3::splat(0.5), "P last: on P");
     let tilted = handle_z(&e);
     let normal = DVec3::new(0., 1., -1.).normalize();
@@ -323,7 +323,7 @@ fn ac_t03_polygons_a_row_apart_are_separate_clusters() {
     let mut e = mug(CenterMode::Local);
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
     // Row 0 and row 2 of side 1.
-    e.scene.selection.faces = vec![1, 2 * SIDES + 1];
+    e.scene.selection.faces = vec![1, 2 * SIDES + 1].into();
     let before = points(&e);
     let during = preview(&mut e, Tool::Scale, DVec3::splat(0.5));
     for f in [1usize, 2 * SIDES as usize + 1] {

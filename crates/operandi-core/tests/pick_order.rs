@@ -70,14 +70,18 @@ fn parent_and_constrain_go_the_way_they_were_picked() {
 fn a_mesh_keeps_its_components_when_another_becomes_primary() {
     let (mut e, [p, c, _]) = three();
     e.dispatch(Command::SelectItem(Some(p))).unwrap();
-    e.scene.selection.vertices = vec![0, 1];
+    e.scene.selection.vertices = vec![0, 1].into();
     e.dispatch(Command::ToggleItemSelection(c)).unwrap();
     assert!(
         e.scene.selection.vertices.is_empty(),
         "the new primary has its own (none)"
     );
     assert_eq!(
-        e.scene.selection.others.get(&p).map(|o| o.vertices.clone()),
+        e.scene
+            .selection
+            .others
+            .get(&p)
+            .map(|o| o.vertices.to_vec()),
         Some(vec![0, 1])
     );
     e.dispatch(Command::ToggleItemSelection(c)).unwrap();
