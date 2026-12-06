@@ -3978,6 +3978,7 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
@@ -4248,15 +4249,23 @@ fn command_line_words(raw: impl Iterator<Item = std::ffi::OsString>) -> Vec<Stri
 /// Windows with a 25-million-triangle file: import 44 s -> 18 s, building
 /// the parts for the card 255 s -> 23 s, closing the scene 19 s -> 2 s,
 /// an orbit frame 61 ms -> 41 ms. macOS and Linux keep the system's (no
-/// such cliff there).
+/// such cliff there). Each is wrapped so that running out of memory
+/// leaves a note the next launch reports (files/out_of_memory.rs).
 #[cfg(target_os = "windows")]
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: files::out_of_memory::Watched<mimalloc::MiMalloc> =
+    files::out_of_memory::Watched(mimalloc::MiMalloc);
+#[cfg(not(target_os = "windows"))]
+#[global_allocator]
+static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
+    files::out_of_memory::Watched(std::alloc::System);
 
 fn main() -> eframe::Result {
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
+    // Last run's out-of-memory note becomes a crash file for the prompt.
+    files::out_of_memory::arm(&environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());

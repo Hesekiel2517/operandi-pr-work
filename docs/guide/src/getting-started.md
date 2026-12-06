@@ -129,6 +129,13 @@ If Operandi didn't close properly, the next launch asks **Recover Scene**:
 The copy of a very large scene shows its size in the question and is only
 read once you choose **OK**; a window says so while it reads.
 
+If Operandi stopped because the computer ran out of memory, the next
+launch says so: **Report Crash** reads "Operandi crashed last time:
+Operandi ran out of memory". **OK** opens a bug report in your browser
+and shows the report file to attach. Closing other programs, or opening
+a smaller scene, may help; on Windows a bigger page file lets the
+computer lend Operandi more.
+
 ## Move around the 3D view
 
 You move around with the **Alt** key held down and a mouse drag in the
