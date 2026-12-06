@@ -54,6 +54,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "operandi3d/operandi")
 GITHUB_API = "https://api.github.com"
@@ -70,6 +71,7 @@ DUPLICATE_LIST_MAX = 300   # open issues shown to the AI when looking for duplic
 DUPLICATES_SHOWN = 3
 BOARD_SIZE = 10
 BOARD_DAYS = 7
+BUG_HUNTERS_PATH = Path(__file__).resolve().parent.parent / ".github" / "bug-hunters.json"
 POINTS_FIXED = 3
 POINTS_STEPS = 1
 POINTS_MEDIA = 1
@@ -198,6 +200,40 @@ def post_link(thread_id):
 
 # ---------------------------------------------------------------- scoring
 
+def load_bug_hunters(path):
+    """Map reporter keys to (person key, optional display name)."""
+    try:
+        people = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(people, list):
+            raise ValueError("expected a list of people")
+        aliases = {}
+        for index, person in enumerate(people):
+            if not isinstance(person, dict):
+                raise ValueError(f"person {index} must be an object")
+            name = person.get("name", "")
+            if not isinstance(name, str):
+                raise ValueError(f"person {index} must have a string name if given")
+            name.encode("utf-8")  # Reject lone surrogates before printing the board.
+            identity = (f"person:{index}", name)
+            github = person.get("github", [])
+            discord = person.get("discord", [])
+            for ids in (github, discord):
+                if not isinstance(ids, list) or any(not isinstance(i, str) or not i.strip() for i in ids):
+                    raise ValueError(f"person {index} must list accounts as nonempty strings")
+            if not github and not discord:
+                raise ValueError(f"person {index} must list a GitHub or Discord account")
+            keys = [f"github:{login.lower()}" for login in github] + [f"discord:{i}" for i in discord]
+            for key in keys:
+                if aliases.setdefault(key, identity) != identity:
+                    raise ValueError(f"person {index} lists an account already assigned to another person")
+        return aliases
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as e:
+        log(f"Warning: ignoring {path.name}: {e}")
+        return {}
+
+
 def reporter(issue):
     """(key, display name) of whoever reported the issue, or None to skip it."""
     skip = TEAM | {x.strip().lower() for x in os.environ.get("LEADERBOARD_SKIP", "").split(",") if x.strip()}
@@ -224,15 +260,18 @@ def points(issue):
     return score
 
 
-def board(issues):
+def board(issues, aliases=None):
     """[(name, points, fixes)] best first, from closed bug issues."""
+    aliases = aliases or {}
     totals = {}
     for issue in issues:
         who, earned = reporter(issue), points(issue)
         if not who or not earned:
             continue
-        name, total, fixes = totals.get(who[0], (who[1], 0, 0))
-        totals[who[0]] = (name, total + earned, fixes + 1)
+        key, display_name = who
+        key, name = aliases.get(key, (key, None))
+        name, total, fixes = totals.get(key, (name or display_name, 0, 0))
+        totals[key] = (name, total + earned, fixes + 1)
     return sorted(totals.values(), key=lambda row: (-row[1], -row[2], row[0].lower()))
 
 
@@ -581,7 +620,8 @@ def pinned_post(title, text, tag):
 
 def leaderboard():
     since = datetime.now(timezone.utc) - timedelta(days=BOARD_DAYS)
-    text = board_text(board(closed_bugs(since)), since)
+    aliases = load_bug_hunters(BUG_HUNTERS_PATH)
+    text = board_text(board(closed_bugs(since), aliases), since)
     if DRY_RUN or os.environ.get("LEADERBOARD_POST", "").lower() != "on":
         log("Not posting (LEADERBOARD_POST isn't 'on'). The board would be:\n" + text)
         return
@@ -608,6 +648,37 @@ def guide():
 
 # ---------------------------------------------------------------- self-test
 
+def self_test_bug_hunters(fixed, via_discord):
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+
+    unmapped = {**fixed, "user": {"login": "independent-tester"}}
+    team = {**fixed, "user": {"login": "Hesekiel2517"}}
+    issues = [via_discord, fixed, unmapped, team]
+    person = {"name": "Example Tester", "github": ["TESTER", "hesekiel2517"], "discord": ["42"]}
+    combined = points(fixed) + points(via_discord)
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "bug-hunters.json"
+        assert load_bug_hunters(path) == {}
+        path.write_text(json.dumps([person]), encoding="utf-8")
+        rows = board(issues, load_bug_hunters(path))
+        assert rows == [("Example Tester", combined, 2), ("independent-tester", points(unmapped), 1)], rows
+
+        del person["name"]
+        path.write_text(json.dumps([person]), encoding="utf-8")
+        rows = board(issues, load_bug_hunters(path))
+        assert rows[0] == ("arne", combined, 2), rows
+
+        for malformed in ("[", json.dumps([person, {"discord": "42"}]),
+                          json.dumps([person, {"github": ["tester"]}])):
+            path.write_text(malformed, encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                assert load_bug_hunters(path) == {}
+            assert "Warning: ignoring bug-hunters.json" in output.getvalue()
+
+
 def self_test():
     body = ("### What happened\nIt crashed ![shot](https://x/user-attachments/a.png)\n\n"
             "### Steps to reproduce\n1. Bevel\n\n### What you expected\n_No response_\n")
@@ -626,6 +697,7 @@ def self_test():
     assert reporter({**fixed, "body": "<!-- discord-user:7:Leonard9780 -->"}) is None
     rows = board([fixed, fixed, via_discord, {**fixed, "state_reason": "duplicate"}])
     assert rows[0] == ("tester", 10, 2) and rows[1] == ("arne", POINTS_FIXED, 1), rows
+    self_test_bug_hunters(fixed, via_discord)
     assert "@​everyone" in defuse("@everyone") and "#​12" in defuse("#12")
     assert clean_title("  a\n b ") == "a b" and clean_title("") == "Report from Discord"
     assert snowflake_time("175928847299117063").year == 2016

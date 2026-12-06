@@ -16,6 +16,14 @@ What runs, and when (`.github/workflows/discord-bugs.yml`, `scripts/discord-bugs
 
 **Scoring:** 3 points for each reported bug that gets *fixed*, +1 if the report had steps to reproduce, +1 for a screenshot, video or scene file. Duplicates and won't-fix score nothing, so spamming reports earns nothing. A Discord report is credited to the poster's Discord name; a GitHub report to the GitHub login.
 
+Reports from **Help > Report Bug** in the app are filed under the tester's own GitHub account and count by GitHub login. To combine someone's GitHub and Discord reports in one row, add an entry to `.github/bug-hunters.json`. List each account under one person. If you omit `name`, the board uses the display name from the first report it scores for that person. To find a Discord user ID, turn on **Developer Mode**, right-click the user, and select **Copy User ID**.
+
+```json
+[
+  {"name": "Example Tester", "github": ["example-login"], "discord": ["123456789012345678"]}
+]
+```
+
 The GitHub machine does all of this; nothing needs to stay switched on at home.
 Until the setup below is done, every run just says "Not set up yet".
 
