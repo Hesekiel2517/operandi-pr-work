@@ -177,6 +177,22 @@ pub fn pairs(preset: &Preset, keys: &[ChannelKey]) -> Vec<(ChannelKey, f64)> {
         .collect()
 }
 
+impl crate::Editor {
+    /// Loads `preset` onto `keys`, the channels the panel shows now: each
+    /// takes the preset's value of its name; the rest are left. One undo
+    /// step named after the preset.
+    pub fn apply_channel_preset(&mut self, preset: &Preset, keys: &[ChannelKey]) -> Result<()> {
+        let pairs: Vec<(ChannelKey, f64)> = pairs(preset, keys)
+            .into_iter()
+            .filter(|(k, _)| crate::animation::read(&self.scene, k).is_some())
+            .collect();
+        if pairs.is_empty() {
+            return Err(format!("Nothing here takes the preset \"{}\"", preset.name));
+        }
+        self.write_channels(&format!("Load Preset {}", preset.name), pairs)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

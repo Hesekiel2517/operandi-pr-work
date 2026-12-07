@@ -584,24 +584,6 @@ impl Editor {
         })
     }
 
-    /// Loads panel preset `preset` (channel_presets.rs) onto `keys`, the
-    /// channels the panel shows now: each takes the preset's value of its
-    /// name; the rest are left. One undo step named after the preset.
-    pub fn apply_channel_preset(
-        &mut self,
-        preset: &crate::preset::channel_presets::Preset,
-        keys: &[ChannelKey],
-    ) -> Result<()> {
-        let pairs: Vec<(ChannelKey, f64)> = crate::preset::channel_presets::pairs(preset, keys)
-            .into_iter()
-            .filter(|(k, _)| animation::read(&self.scene, k).is_some())
-            .collect();
-        if pairs.is_empty() {
-            return Err(format!("Nothing here takes the preset \"{}\"", preset.name));
-        }
-        self.write_channels(&format!("Load Preset {}", preset.name), pairs)
-    }
-
     /// UIC-119: picks (or with `add`, toggles) a channel for `S`.
     pub fn select_channel(&mut self, key: Option<ChannelKey>, add: bool) {
         if !add {

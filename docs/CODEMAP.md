@@ -135,7 +135,7 @@ at the top of `src/`.
 | Shortcuts and the input map | `operandi-app/src/input_devices/input.rs`, `preferences.rs` |
 | Greyed-control reasons | `operandi-app/src/controls/unavailable.rs` |
 | Multiresolution sculpting (levels, detail, `operandi.multires.*`) | `operandi-core/src/sculpting/multires.rs`; Sculpt tab section `operandi-app/src/sculpting/multires_ui.rs` |
-| Panel presets (Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷, channel values per kind) | `operandi-core/src/preset/channel_presets.rs` (store, capture), `anim_edit.rs` `apply_channel_preset`, `operandi-app/src/window_layout/panel_presets.rs` (header, unseen tab capture via `form/rows.rs` `capture_channels`) |
+| Panel presets (Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷, channel values per kind) | `operandi-core/src/preset/channel_presets.rs` (store, capture), `apply_channel_preset` there, `anim_edit.rs` `write_channels`, `operandi-app/src/window_layout/panel_presets.rs` (header, unseen tab capture via `form/rows.rs` `capture_channels`) |
 | Viewport header buttons / Properties popover | `operandi-app/src/view/viewport_buttons.rs`, `viewport_properties.rs` |
 | Shading tab | `operandi-app/src/materials/shading_panel.rs` |
 | Floating windows, layout | `operandi-app/src/window_layout/floating.rs`, `workspace.rs`, `operandi-layout` |
