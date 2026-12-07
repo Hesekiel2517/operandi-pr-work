@@ -566,7 +566,14 @@ impl Editor {
         if pairs.is_empty() {
             return Err("None of the copied channels are on those items".into());
         }
-        self.anim_step("Paste Channels", move |e| {
+        self.write_channels("Paste Channels", pairs)
+    }
+
+    /// Writes each value to its channel as one undo step named `label`
+    /// (Paste Channels, panel presets). Nothing is recorded when no value
+    /// changes.
+    pub fn write_channels(&mut self, label: &str, pairs: Vec<(ChannelKey, f64)>) -> Result<()> {
+        self.anim_step(label, move |e| {
             let mut changed = false;
             for (k, v) in &pairs {
                 changed |=

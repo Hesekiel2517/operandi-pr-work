@@ -272,9 +272,9 @@ mod window_layout;
 use window_layout::{
     button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
     form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
-    panel_maximize, panel_popover, panel_registry, panels, part_center_menu, side_tabs, tool_form,
-    tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox, toolbox_form,
-    view_tab_presets, views, window_pie, window_state, workbench, workspace,
+    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
+    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
+    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -282,9 +282,9 @@ use window_layout::{
     button_variants_tests, form_editor_pie_tests, form_editor_tests, form_icons_tests,
     layout_keys_tests, layout_tests, layouts_edit_tests, layouts_tests, palettes_tests,
     pane_border_press_tests, panel_dot_tests, panel_maximize_tests, panel_popover_tests,
-    reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests, toolbar_collapsed_tests,
-    toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests, tooltip_names_tests,
-    window_pie_tests, workbench_tests,
+    panel_presets_tests, reset_layout_dock_tests, tool_tab_cycle_tests, toolbar_buttons_tests,
+    toolbar_collapsed_tests, toolbar_mode_tests, toolbox_form_tests, toolbox_sets_tests,
+    tooltip_names_tests, window_pie_tests, workbench_tests,
 };
 mod tools;
 #[allow(unused_imports)]
