@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod animation;
 pub mod ball;
 pub mod basics;
+pub mod channel_presets;
 mod import_scene;
 pub mod library;
 pub mod lxp;

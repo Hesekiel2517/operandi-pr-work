@@ -566,7 +566,14 @@ impl Editor {
         if pairs.is_empty() {
             return Err("None of the copied channels are on those items".into());
         }
-        self.anim_step("Paste Channels", move |e| {
+        self.write_channels("Paste Channels", pairs)
+    }
+
+    /// Writes each value to its channel as one undo step named `label`
+    /// (Paste Channels, panel presets). Nothing is recorded when no value
+    /// changes.
+    pub fn write_channels(&mut self, label: &str, pairs: Vec<(ChannelKey, f64)>) -> Result<()> {
+        self.anim_step(label, move |e| {
             let mut changed = false;
             for (k, v) in &pairs {
                 changed |=
@@ -575,6 +582,24 @@ impl Editor {
             }
             Ok(changed)
         })
+    }
+
+    /// Loads panel preset `preset` (channel_presets.rs) onto `keys`, the
+    /// channels the panel shows now: each takes the preset's value of its
+    /// name; the rest are left. One undo step named after the preset.
+    pub fn apply_channel_preset(
+        &mut self,
+        preset: &crate::preset::channel_presets::Preset,
+        keys: &[ChannelKey],
+    ) -> Result<()> {
+        let pairs: Vec<(ChannelKey, f64)> = crate::preset::channel_presets::pairs(preset, keys)
+            .into_iter()
+            .filter(|(k, _)| animation::read(&self.scene, k).is_some())
+            .collect();
+        if pairs.is_empty() {
+            return Err(format!("Nothing here takes the preset \"{}\"", preset.name));
+        }
+        self.write_channels(&format!("Load Preset {}", preset.name), pairs)
     }
 
     /// UIC-119: picks (or with `add`, toggles) a channel for `S`.

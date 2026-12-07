@@ -1020,8 +1020,9 @@ impl Operandi {
     /// [`Self::anim_row`] for a row that is several channels (a colour's
     /// components).
     pub(crate) fn anim_row_names(&self, names: &[String], non_default: bool) {
-        // The animation switch: no keying on the rows while off.
-        if !crate::anim_switch::enabled() {
+        // The animation switch: no keying on the rows while off (a panel
+        // preset still reads which channels the rows are).
+        if !crate::anim_switch::enabled() && !crate::form::rows::capturing() {
             return;
         }
         let keys: Vec<ChannelKey> = names.iter().flat_map(|n| self.row_channels(n)).collect();
@@ -1042,7 +1043,7 @@ impl Operandi {
     pub(crate) fn row_light(&self, keys: &[ChannelKey]) -> Option<RowLight> {
         use crate::form::status::ChannelStatus;
         use operandi_core::channel_state::{self, ChannelState};
-        if !crate::anim_switch::enabled() {
+        if !crate::anim_switch::enabled() && !crate::form::rows::capturing() {
             return None;
         }
         let s = &self.editor.scene;
