@@ -23,6 +23,8 @@ pub enum ClothCommand {
     /// none).
     Make {
         items: Vec<u64>,
+        /// Starts as a soft body (`ClothSettings::soft_body`).
+        soft: bool,
     },
     /// Takes the cloth block off.
     Remove {
@@ -50,7 +52,7 @@ const NOT_CLOTH: &str = "Select cloth meshes";
 impl Editor {
     pub(crate) fn physics_cloth(&mut self, cmd: ClothCommand) -> Result<()> {
         match cmd {
-            ClothCommand::Make { items } => {
+            ClothCommand::Make { items, soft } => {
                 let items: Vec<u64> = items
                     .into_iter()
                     .filter(|&id| {
@@ -67,19 +69,24 @@ impl Editor {
                     .find(|&&id| self.scene.item(id).is_some_and(|i| i.mesh.faces.is_empty()))
                 {
                     let name = &self.scene.item(*id).expect("checked").name;
-                    return Err(format!("{name} has no polygons to be cloth"));
+                    return Err(format!("{name} has no polygons or lines to be cloth"));
                 }
                 let before = self.scene.clone();
                 if self.scene.dynamics_solvers().next().is_none() {
                     self.scene.add_dynamics_solver()?;
                 }
+                let settings = if soft {
+                    ClothSettings::soft_body()
+                } else {
+                    ClothSettings::default()
+                };
                 for id in items {
                     if let Some(item) = self.scene.item_mut(id) {
-                        item.common.physics =
-                            Some(Box::new(PhysicsData::Cloth(ClothSettings::default())));
+                        item.common.physics = Some(Box::new(PhysicsData::Cloth(settings.clone())));
                     }
                 }
-                self.record("Make Cloth".into(), before);
+                let label = if soft { "Make Soft Body" } else { "Make Cloth" };
+                self.record(label.into(), before);
                 Ok(())
             }
             ClothCommand::Remove { items } => {
@@ -237,6 +244,8 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "thickness" => ClothEdit::Thickness(number(a)?),
         "friction" => ClothEdit::Friction(number(a)?),
         "selfCollide" => ClothEdit::SelfCollide(boolean(a)?),
+        "shape" => ClothEdit::Shape(number(a)?),
+        "massPerLength" => ClothEdit::MassPerLength(number(a)?),
         "substeps" => {
             let v = number(a)?;
             if v.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&v) {
@@ -304,6 +313,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
     let cmd = match name {
         "operandi.physics.cloth.make" => ClothCommand::Make {
             items: items_arg(e, a)?,
+            soft: match a.get("preset").and_then(Value::as_str) {
+                None | Some("cloth") => false,
+                Some("softBody") => true,
+                Some(other) => return Err(format!("Unknown cloth preset {other}")),
+            },
         },
         "operandi.physics.cloth.remove" => ClothCommand::Remove {
             items: items_arg(e, a)?,
@@ -347,6 +361,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "friction": c.friction,
                 "selfCollide": c.self_collide,
                 "substeps": c.substeps,
+                "shape": c.shape,
+                "massPerLength": c.mass_per_length,
                 "pinned": pinned_points(&item.mesh),
                 "simulated": e.scene.cloth_points.get(item.id).is_some(),
             })

@@ -120,3 +120,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     side with the CPU run they look the same). Add a Directional Force:
     it still works (that system runs on the CPU again). Save, reopen: the
     setting and the cache come back.
+35. Ropes and soft bodies (stage 6b). Draw a polyline of about 20 points
+    with the Pen (Type Polyline), Make Cloth, pin its first point and
+    play: it swings down and hangs at its length. Drop a second rope
+    across a collider sphere: it drapes over it. A closed cube with a few
+    subdivisions, Animate > Dynamics > Make Soft Body, dropped onto the
+    corner of a collider box: it lands, wobbles and tumbles off keeping
+    its shape; Keep Shape 0 on the Cloth tab: the same cube slumps. Save,
+    reopen: Keep Shape and Mass per Length come back.

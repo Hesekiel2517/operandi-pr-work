@@ -792,6 +792,8 @@ mod physics_gpu;
 mod physics_particles;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
+#[path = "physics_rope.rs"]
+mod physics_rope;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

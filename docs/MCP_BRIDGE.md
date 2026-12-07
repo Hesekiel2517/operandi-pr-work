@@ -1280,13 +1280,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin or randomRotation.
   - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths), speed m/s, spread degrees, lifetime s, spin rad/s.
   - `item` (integer): The emitter; default the selected ones.
-- **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, and points in their Pin map follow the item. Adds a Dynamics Solver when the scene has none. One undo step.
+- **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `preset` (string): cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.remove`** — Take the cloth settings off the selected (or given) meshes; their Pin maps stay. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.set`** — Set one setting of the selected (or given) cloth meshes. One undo step.
-  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide or substeps.
-  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off.
+  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape or massPerLength.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.pin`** — Pin (or with pinned:false unpin) the selected (or given) points of a mesh: weight 1 in its Pin weight map, which cloth reads. One undo step.
   - `item` (integer): The mesh; default the one whose points are selected.

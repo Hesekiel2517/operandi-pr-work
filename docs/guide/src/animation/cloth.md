@@ -1,7 +1,9 @@
-<!-- Operandi User Guide: Cloth (physics stage 6). Provisional names: PHYS-Q15. -->
+<!-- Operandi User Guide: Cloth, ropes and soft bodies (physics stages 6 and 6b). Provisional names: PHYS-Q15, PHYS-Q17. -->
 # Cloth
 
 **Cloth** turns a mesh into fabric the physics solver moves: a tablecloth that falls over a table, a curtain hanging from a rail, a flag that trails behind its pole, a cushion that keeps its puff. The mesh's polygons stretch a little, bend freely, fall with gravity, rest on rigid bodies and are pushed by forces.
+
+The same solver also does **ropes** (the mesh's lines) and **soft bodies** (closed meshes that keep their shape, like jelly or a rubber ball).
 
 Cloth is part of [rigid-body physics](rigid-body-physics.md): it belongs to a Dynamics Solver and is simulated, cached and saved with it.
 
@@ -13,6 +15,21 @@ Cloth is part of [rigid-body physics](rigid-body-physics.md): it belongs to a Dy
 4. Play, or click **Simulate**. The mesh shows its simulated shape at every simulated frame; your mesh itself doesn't change.
 
 Where the cloth starts and what shape it relaxes back to is the mesh as it is at the solver's start frame.
+
+## Ropes
+
+A mesh's lines hang as ropes: polylines (for example drawn with the [Pen](../modeling/pen.md) set to **Polyline**) and two-point polygons. Make the mesh cloth as above; pin one end to hang it, or both to make a sagging cable. Every segment keeps its length, and the rope bends at each point as easily as **Bend** says. **Mass per Length** on the Cloth tab is how heavy it is per metre. A mesh can have polygons and lines at once, for example a flag with a rope to its pole.
+
+For cables between parts that should stay put after one bake, [Cable Sim](../curve/cable-sim.md) in the Mesh Stack is the other way.
+
+## Soft bodies
+
+A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and tumbles, but doesn't collapse like an empty sack.
+
+1. Select a closed mesh, for example a cube or a sphere.
+2. Choose **Animate > Dynamics > Make Soft Body**. It is cloth with **Keep Shape** at 0.5, a stiffer bend and a little stretch.
+
+**Keep Shape** (0 to 1) is how strongly it pulls back to its start shape each frame: 0 is plain cloth, 1 is almost rigid. Lower values wobble more. For a squashy ball that also stays round, add some **Pressure**.
 
 ## Pin points
 
@@ -37,6 +54,8 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Strain Limit** | No edge grows past this share of its length (0.1: 10 % longer); 0 is no limit. |
 | **Tethers** | No point gets further from its nearest pin than along the cloth, so a hanging cloth doesn't sag long. |
 | **Pressure** | For a closed mesh: keep this many times its start volume (above 1 inflates, like a balloon or cushion); 0 is off. |
+| **Keep Shape** | How strongly it pulls back toward its start shape (0 to 1): above 0 it is a soft body. |
+| **Mass per Length** | kg per metre of the mesh's lines (ropes). |
 | **Drag**, **Drag Along** | Air pushing against the cloth's face (it flutters and floats) and along it. |
 | **Collide**, **Friction** | Rest on the physics bodies, and how much it slides on them. |
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
@@ -54,6 +73,8 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
 - Cloth doesn't tear yet.
+- Ropes collide point by point: a thin body can slip between two points of a rope with long segments. Give the rope more points.
+- A soft body's inside isn't filled: it is its surface keeping its shape. Very fast hits can still dent it for a moment.
 
 ## Related
 

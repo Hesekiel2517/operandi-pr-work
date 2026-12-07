@@ -139,7 +139,7 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
             a,
             // polygon_count: a menu state must not open a packed mesh.
             |i| i.can_be_cloth() && !i.is_cloth() && i.mesh.polygon_count() > 0,
-            "Select a mesh with polygons",
+            "Select a mesh with polygons or lines",
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));

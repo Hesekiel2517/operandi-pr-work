@@ -3,7 +3,9 @@
 //! the solver), its points at the solver's start frame are both where the
 //! cloth starts and its rest shape, and points weighted in its Pin map
 //! ride on the item instead: animate the item and the pinned points
-//! follow, the rest trail behind.
+//! follow, the rest trail behind. Its lines (polylines and two-point
+//! polygons) hang as ropes, and with Keep Shape above 0 a closed mesh is
+//! a soft body.
 //!
 //! The document keeps the mesh as it is. At any frame a solver has
 //! simulated, the shown scene (`meshops/evaluate.rs`) replaces the mesh's
@@ -66,6 +68,41 @@ pub struct ClothSettings {
     pub self_collide: bool,
     /// Small steps per frame.
     pub substeps: u32,
+    /// How strongly it pulls back toward its start shape each frame, 0 to
+    /// 1: above 0 it is a soft body that keeps its form while it tumbles.
+    /// Left out of the file while 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shape: f64,
+    /// kg per metre of the mesh's lines (polylines and two-point
+    /// polygons), which hang as ropes. Left out of the file at its
+    /// default.
+    #[serde(skip_serializing_if = "is_default_mass_per_length")]
+    pub mass_per_length: f64,
+}
+
+/// A rope's mass per metre unless set.
+pub const MASS_PER_LENGTH: f64 = 0.05;
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn is_default_mass_per_length(v: &f64) -> bool {
+    *v == MASS_PER_LENGTH
+}
+
+impl ClothSettings {
+    /// A soft body's start: it keeps its shape, bends little and stretches
+    /// little (Make Soft Body).
+    pub fn soft_body() -> Self {
+        Self {
+            mass_per_area: 1.0,
+            stretch: 0.001,
+            bend: 1.0,
+            shape: 0.5,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for ClothSettings {
@@ -88,6 +125,8 @@ impl Default for ClothSettings {
             friction: 0.3,
             self_collide: false,
             substeps: 20,
+            shape: 0.0,
+            mass_per_length: MASS_PER_LENGTH,
         }
     }
 }
@@ -112,6 +151,8 @@ pub enum ClothEdit {
     Friction(f64),
     SelfCollide(bool),
     Substeps(u32),
+    Shape(f64),
+    MassPerLength(f64),
 }
 
 /// The most substeps a cloth may ask for.
@@ -145,6 +186,8 @@ impl ClothEdit {
             ClothEdit::Friction(_) => "Cloth Friction",
             ClothEdit::SelfCollide(_) => "Self Collision",
             ClothEdit::Substeps(_) => "Cloth Substeps",
+            ClothEdit::Shape(_) => "Keep Shape",
+            ClothEdit::MassPerLength(_) => "Mass per Length",
         }
     }
 
@@ -162,6 +205,8 @@ impl ClothEdit {
             ClothEdit::GravityScale(v) => between("Gravity Scale", *v, -1.0e3, 1.0e3),
             ClothEdit::Thickness(v) => between("Thickness", *v, 0.0, 10.0),
             ClothEdit::Friction(v) => between("Friction", *v, 0.0, 1.0e3),
+            ClothEdit::Shape(v) => between("Keep Shape", *v, 0.0, 1.0),
+            ClothEdit::MassPerLength(v) => between("Mass per Length", *v, 1.0e-6, 1.0e4),
             ClothEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 Err(format!("Substeps must be between 1 and {MAX_SUBSTEPS}"))
             }
@@ -188,6 +233,8 @@ impl ClothEdit {
             ClothEdit::Friction(v) => c.friction = *v,
             ClothEdit::SelfCollide(v) => c.self_collide = *v,
             ClothEdit::Substeps(v) => c.substeps = *v,
+            ClothEdit::Shape(v) => c.shape = *v,
+            ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
         }
     }
 }
@@ -216,7 +263,7 @@ impl Item {
     pub fn is_cloth(&self) -> bool {
         self.cloth().is_some()
     }
-    /// Whether it can become a cloth: a mesh item with polygons that is
+    /// Whether it can become a cloth: a mesh item with polygons or lines that is
     /// no Particles item, Instancer or Static Mesh.
     pub fn can_be_cloth(&self) -> bool {
         self.is_mesh() && !self.is_particles() && self.replicator.is_none()

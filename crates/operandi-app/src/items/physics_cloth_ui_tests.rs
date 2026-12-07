@@ -29,7 +29,13 @@ fn make_cloth_gives_the_mesh_its_cloth_tab() {
     assert!(a.editor.scene.item(sheet).unwrap().is_cloth());
     assert!(a.property_tabs().contains(&physics_cloth_ui::CLOTH_TAB));
     assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
-    for label in ["Stretch", "Pressure", "Thickness"] {
+    for label in [
+        "Stretch",
+        "Pressure",
+        "Keep Shape",
+        "Mass per Length",
+        "Thickness",
+    ] {
         assert_eq!(
             physics_ui::control_command(physics_cloth_ui::CLOTH_TAB, label),
             Some("operandi.physics.cloth.set")

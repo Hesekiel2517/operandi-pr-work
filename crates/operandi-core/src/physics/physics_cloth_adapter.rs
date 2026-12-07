@@ -55,8 +55,18 @@ fn cloth_desc(
         return Err("a point isn't finite".into());
     }
     let mut triangles = Vec::new();
+    // Polylines and two-point polygons are ropes; each span once.
+    let mut lines = std::collections::BTreeSet::new();
     for (f, face) in mesh.faces.iter().enumerate() {
-        if face.vertices.len() < 3 || mesh.is_polyline(f) {
+        if mesh.is_polyline(f) || face.vertices.len() == 2 {
+            for (a, b) in mesh.element_spans(f) {
+                if a != b {
+                    lines.insert([a.min(b), a.max(b)]);
+                }
+            }
+            continue;
+        }
+        if face.vertices.len() < 3 {
             continue;
         }
         let first = face.vertices[0];
@@ -66,8 +76,8 @@ fn cloth_desc(
             }
         }
     }
-    if triangles.is_empty() {
-        return Err("a cloth needs polygons".into());
+    if triangles.is_empty() && lines.is_empty() {
+        return Err("a cloth needs polygons or lines".into());
     }
     let (_, rotation, position) = frame_parts(scene, item.id)?;
     let mut d = op::ClothDesc::new(op::ClothId(item.id), points, triangles);
@@ -89,6 +99,9 @@ fn cloth_desc(
     d.friction = c.friction as f32;
     d.self_collide = c.self_collide;
     d.substeps = c.substeps;
+    d.lines = lines.into_iter().collect();
+    d.mass_per_length = c.mass_per_length as f32;
+    d.shape_stiffness = c.shape as f32;
     Ok(d)
 }
 

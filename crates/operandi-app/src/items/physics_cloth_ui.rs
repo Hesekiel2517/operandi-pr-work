@@ -164,7 +164,8 @@ fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option
     next.substeps = steps.round() as u32;
 }
 
-/// Stretch, Bend, Strain Limit, Tethers, Pressure.
+/// Stretch, Bend, Strain Limit, Tethers, Pressure, Keep Shape, Mass per
+/// Length.
 fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
     number(
         ui,
@@ -186,6 +187,25 @@ fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
     crate::option_row::check(ui, "Tethers", &mut next.tethers)
         .on_hover_text("Points never get further from their nearest pin than along the cloth");
     number(ui, "Pressure", &mut next.pressure, 0.01, (0.0, 100.0), "");
+    crate::option_row::field_row(ui, "Keep Shape", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.shape)
+                .speed(0.01)
+                .range(0.0..=1.0)
+                .max_decimals(3),
+        )
+        .on_hover_text("Above 0 it is a soft body: it pulls back toward its start shape");
+    });
+    crate::option_row::field_row(ui, "Mass per Length", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.mass_per_length)
+                .speed(0.001)
+                .range(1.0e-6..=1.0e4)
+                .max_decimals(4)
+                .suffix(" kg/m"),
+        )
+        .on_hover_text("The weight of the mesh's lines (polylines), which hang as ropes");
+    });
 }
 
 /// Drag, Drag Along.
@@ -237,6 +257,9 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
         (old.strain_limit != new.strain_limit).then_some(ClothEdit::StrainLimit(new.strain_limit)),
         (old.tethers != new.tethers).then_some(ClothEdit::Tethers(new.tethers)),
         (old.pressure != new.pressure).then_some(ClothEdit::Pressure(new.pressure)),
+        (old.shape != new.shape).then_some(ClothEdit::Shape(new.shape)),
+        (old.mass_per_length != new.mass_per_length)
+            .then_some(ClothEdit::MassPerLength(new.mass_per_length)),
         (old.drag != new.drag).then_some(ClothEdit::Drag(new.drag)),
         (old.drag_along != new.drag_along).then_some(ClothEdit::DragAlong(new.drag_along)),
         (old.collide != new.collide).then_some(ClothEdit::Collide(new.collide)),

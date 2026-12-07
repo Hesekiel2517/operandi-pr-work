@@ -4,16 +4,24 @@
 use super::*;
 
 const ITEM: JsonArg = jopt("item", "integer", "The item; default the selected items.");
+const CLOTH_MAKE_ARGS: &[JsonArg] = &[
+    jopt(
+        "preset",
+        "string",
+        "cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.",
+    ),
+    ITEM,
+];
 const CLOTH_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide or substeps.",
+        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape or massPerLength.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off.",
+        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines.",
     ),
     ITEM,
 ];
@@ -353,8 +361,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.emitter.set attr:rate value:200"),
     script("operandi.physics.cloth.make", Items, "Makes the selected meshes cloth the solver moves; adds a Dynamics Solver when the scene has none.")
         .on_editor(
-            "Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, and points in their Pin map follow the item. Adds a Dynamics Solver when the scene has none. One undo step.",
-            &[ITEM],
+            "Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.",
+            CLOTH_MAKE_ARGS,
             crate::physics_commands::run,
         )
         .undo()
