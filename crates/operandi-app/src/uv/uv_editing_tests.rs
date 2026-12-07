@@ -774,7 +774,7 @@ fn unwrap_tool_drag_in_a_uv_view_changes_iterations() {
 }
 
 #[test]
-fn stage3_buttons_run_and_their_dialogs_open() {
+fn uv_stage3_buttons_run_and_their_dialogs_open() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
@@ -785,7 +785,15 @@ fn stage3_buttons_run_and_their_dialogs_open() {
         "Rotate Polygon UVs"
     );
     for kind in [
-        "texel", "split", "sew", "moveSew", "errors", "setValue", "paste", "toOrigin",
+        "texel",
+        "split",
+        "sew",
+        "moveSew",
+        "errors",
+        "setValue",
+        "paste",
+        "toOrigin",
+        "realWorldSize",
     ] {
         a.execute(&format!("operandi.uv.dialog {kind}"));
         assert!(
@@ -797,21 +805,26 @@ fn stage3_buttons_run_and_their_dialogs_open() {
     }
     // The toolbox holds the new buttons.
     a.execute("layout.restore UV");
+    a.tool_properties_open = false;
+    let toolbox_size = vec2(1440., 1400.);
     for _ in 0..2 {
-        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, toolbox_size, vec![]);
     }
     for key in [
         "UV Project",
         "Unwrap Tool",
         "UV Relax",
         "operandi.uv.split",
-        "operandi.uv.selectBorder",
+        "menu:Select",
     ] {
         assert!(
             a.form_rects.contains_key(key) || a.toolbox_rects.contains_key(key),
             "{key} not drawn"
         );
     }
+    crate::toolbox_form_tests::click_line(&mut a, &ctx, "menu:Select", Modifiers::NONE);
+    draw(&mut a, &ctx, toolbox_size, vec![]);
+    assert!(a.form_rects.contains_key("operandi.uv.selectBorder"));
 }
 
 #[test]

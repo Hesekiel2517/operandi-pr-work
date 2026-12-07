@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **UV tab layout (UVT-300–302).** Create through Utilities now open in spec order, with live Unwrap and the Relax, Rectangle, Peeler row at the top. The Edit tab keeps its one-shot dialogs. The short-screen target (UVT-Q35) and collapsible sections are provisional.
+
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 
 - **A material edit on a many-part model is spread over frames (2026-12-06, branch shader-edit-spread; tester report, huge-scene work):** after the entry below, an edit of a material most parts show (the Base Material of a 47-million-triangle model) still took 24 seconds, 3 of them frozen: every small part was built again in one frame, and the bigger ones behind the frames one at a time. Now a frame builds a share (`RELOOK_POLYGONS`, half a million polygons) and the rest keep their old colours for the frames after it; builds behind the frames run side by side while their sizes fit (build_behind.rs `FLIGHT`, `JOBS`; a giant mesh still alone); and a build behind the frames is let go only after a whole frame that didn't ask for it (a frame longer than a second let go of them all). Provisional: numbers on the tester's model pending. No docs needed.
