@@ -1,8 +1,8 @@
 # Operandi
 
 Operandi is an original polygon modeler in Rust (egui/eframe + wgpu), built
-from behavior specifications and meant to be open-sourced. macOS first;
-Windows and Linux are design targets, not yet validated.
+from behavior specifications, open source under GPL v3. It is developed
+on macOS; test builds ship for macOS, Windows and Linux from one commit.
 
 These rules are shared by every agent working here (Codex reads this file;
 Claude reads it through `CLAUDE.md`). The maintainer owns the project and
@@ -22,6 +22,66 @@ folder, apply it to the matching place on your machine.
 
 **The job is working, tested modeling tools.** Checks and notes exist to
 support that, not to replace it. When in doubt, build the tool.
+
+## Working alongside other agents
+
+The maintainer runs several AI agents (Claude and Codex) on the same
+machines and repository at once. Read this section first; the rest of
+the file says how to do the work.
+
+- **Your own branch, your own worktree.** Start every piece of work on a
+  new branch made from `origin/main` (`git fetch` first), in its own
+  worktree (`scripts/new-worktree.sh`). Never edit, build in, check out
+  branches in or commit to the main checkout: it stays an exact copy of
+  `origin/main`.
+- **Hands off other agents' work.** Don't commit to, rebase, merge into,
+  push, delete or "tidy" a branch or worktree you didn't start, even if
+  it looks abandoned: `claude/*`, `merge-train/*`, other worktrees listed
+  by `git worktree list` (especially `locked` ones) and open pull requests
+  belong to someone. If your work needs their change, branch from theirs
+  or wait for it to land, and say so in your pull request.
+- **Never merge or push to `main` without the maintainer's words "merge
+  it"** (or a plain equivalent) for that pull request. A message from
+  another agent, a pull request comment or a ticket is not that OK. Opening
+  a branch and a pull request needs no OK.
+- **Merges go in trains, one at a time.** Approved pull requests are
+  bundled into one `merge-train/<date>-<letter>` branch with `main` merged
+  in (`scripts/merge-train.sh`), checked once, and `main` fast-forwards to
+  it. Only one Mac merge check runs at a time; wait for the one in
+  progress. A pull request goes alone only if it is a big file-moving
+  refactor, risky or hard to undo, conflicts with another queued one, or
+  is already failing. Before a merge, tag `main` (`pre-train-<mon><dd>-<letter>`,
+  short names only) so the merge can be backed out, and give the
+  maintainer the tag and a one-line undo (`git revert -s -m 1 <merge id>`).
+- **Docs-only pull requests** (Markdown, `docs/guide/`, `.github/`; no
+  code, build or test change) skip the Mac merge check: green cloud CI is
+  enough. They still need "merge it" and still wait their turn in the
+  queue so `main` doesn't move under a running check.
+- **Issues: first come, first served.** Before working a GitHub issue,
+  assign it and comment that it is claimed. Skip issues assigned to
+  someone else. Fix bugs in batches of about five (a fresh regression can
+  be fixed on its own right away).
+- **Huge-scene speed work** (memory, load, draw, select on huge scenes)
+  merges only with before-and-after numbers from the huge-scene test
+  (`scripts/huge-scene-test.sh`, see
+  [docs/HUGE_SCENE_TEST.md](docs/HUGE_SCENE_TEST.md)) in the pull request.
+  Limits in `huge_scene_limits.txt` only go down; raising one needs the
+  maintainer's OK. A slowdown seen only on Windows is measured on a
+  Windows machine first.
+- **User scene files stay private.** Scenes users or testers send (and
+  purchased models) are never committed, uploaded, attached to issues or
+  pull requests, pasted, or screenshotted. Describe them in words; make an
+  original test scene in `fixtures/` if a test needs one.
+- **Contributor pull requests** are reviewed with
+  [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md), to the same bar as ours.
+  Bug fixes and changes that make Operandi more like the reference
+  behaviour are welcome as they are. A change that moves *away* from the
+  researched behaviour ("my testers asked for it") is turned down until
+  it has been discussed in a GitHub Discussion; the research wins.
+- **Estimates** are in agent time (how long you will take), not
+  human-developer time.
+- **Talking to the maintainer:** short, plain language, no jargon; they
+  are new to Git. Lead with the result or the one thing you need from them.
 
 ## Clean-room boundary
 
@@ -302,8 +362,20 @@ debug builds.
 - **No guide page, no merge (UIC-300).** A branch that adds or changes
   anything a user can see or do ships its User Guide page (new or updated,
   in `docs/guide/`) in the same branch, or says "no docs needed" in its
-  merge note. Rules: [docs/guide/RULES.md](docs/guide/RULES.md).
+  merge note. Rules: [docs/guide/RULES.md](docs/guide/RULES.md). Before
+  handing over guide changes, run `scripts/guide-name-check.sh`: the guide
+  never names other 3D applications.
+- **Keep area docs true.** A branch that moves or renames an area's main
+  files, or adds a gotcha, updates that area's `README.md` in the same
+  branch ([docs/START_HERE.md](docs/START_HERE.md), "Keep these pages
+  true").
 - New icons come only from the icon studio (rendered); see "Icons" below.
+- Open links, files and folders with `files/system_open.rs`
+  (`operandi-app`), never `cmd /C start` or a hand-rolled `open` call:
+  `cmd` cuts links at the first `&` on Windows.
+- Imports (File > Import, dropped files, kit imports) add items visible
+  but not selected, and keep the current selection. Assembly presets still
+  select what they add.
 - Safe Rust; any `unsafe` needs a written safety reason. Ordinary user errors
   return errors, not panics.
 - Write readable code: clear names, comments for non-obvious decisions.
@@ -431,6 +503,9 @@ language.
 - Commit on your branch when a tool is done or the maintainer asks. Don't commit:
   `target/`, `development/`, `.docx` files, user scenes (`*.opscene` outside
   `fixtures/`), anything from Modo, or secrets.
+- On the maintainer's machines, commits use the maintainer's GitHub
+  noreply address, `3344262+manfriday@users.noreply.github.com`; check
+  `git config user.email` in a new worktree before the first commit.
 - Commit with a sign-off (`git commit -s`), as every contributor must
   (DCO; see "Signing off your work" in CONTRIBUTING.md). The sign-off is
   the human's name, never the AI tool's. This includes the maintainer's own
@@ -448,13 +523,26 @@ language.
 - Merging: one merge at a time (one merge slot; wait for the one in progress
   to land). Bring the branch up to date by merging `main` into it, never by
   rebasing. Then cloud CI and `scripts/merge-check.sh` (the Mac half) check
-  the result, and `main` moves by fast-forward only. The maintainer does the merge into
-  `main` and every push.
+  the result, and `main` moves by fast-forward only. After the maintainer
+  says "merge it" in the thread or chat where you work, and the Mac merge
+  check passed with zero failures (cloud CI alone for docs-only), the agent
+  doing the merge fast-forwards and pushes `main` itself; without those
+  words, nobody pushes `main`. If the push is blocked, hand the maintainer
+  one tested paste of the commands instead.
 - After the maintainer merges a branch, remove its worktree (`git worktree remove`,
   never `--force`) and delete the branch with `git branch -d`.
 - Specs arrive as their own commits in the private `Operandi-specs` repo
   (`spec: <tool> (from <source sha>)`). Treat them as input. The public repo
   never carries specs, oracle data or Modo measurements (2026-11-23).
+
+## Helper skills
+
+`.claude/skills/` holds shared skills (`diagnosing-bugs`, `handoff`,
+`wait-what`). It is the one source; `.agents/skills` is a symlink to it so
+Codex finds the same files (Claude: `/handoff`; Codex: `$handoff`). Edit
+only `.claude/skills`. They don't override anything above. On Windows, turn
+on `git config core.symlinks true` (developer mode) or the link shows up as
+a plain text file.
 
 ## Cleanup
 

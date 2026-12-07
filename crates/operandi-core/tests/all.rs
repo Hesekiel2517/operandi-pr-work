@@ -776,6 +776,8 @@ mod pen_walls;
 mod perf_snapshot;
 #[path = "performance_invariants.rs"]
 mod performance_invariants;
+#[path = "physics_core.rs"]
+mod physics_core;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -1147,6 +1149,8 @@ mod vertex_variation;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_edit.rs"]
+mod workplane_edit;
 #[path = "workplane_fit.rs"]
 mod workplane_fit;
 

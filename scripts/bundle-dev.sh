@@ -64,6 +64,9 @@ if [ "${OPERANDI_PAINTING:-1}" = 0 ]; then
 elif [ -n "$NO_DEFAULT" ]; then
     FEATURES="${FEATURES:+$FEATURES,}painting"
 fi
+# Rigid-body physics is off by default until Jason has tried it
+# (2026-12-05); OPERANDI_PHYSICS=1 builds it in.
+[ "${OPERANDI_PHYSICS:-0}" = 1 ] && FEATURES="${FEATURES:+$FEATURES,}physics"
 [ -n "$FEATURES" ] && FEATURES="--features $FEATURES"
 CARGO_PROFILE="$PROFILE"
 [ "$PROFILE" = debug ] && CARGO_PROFILE=dev

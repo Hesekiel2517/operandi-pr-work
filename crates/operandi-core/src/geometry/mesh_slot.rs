@@ -325,6 +325,24 @@ impl MeshSlot {
         }
     }
 
+    /// For a slot that holds a packed form and was never open: its
+    /// validity read from the packed lists (`PackedMesh::validate_plain`)
+    /// and remembered, so [`Self::validate`] doesn't work it out again.
+    /// `None`, with nothing remembered, when the lists can't answer (the
+    /// mesh has lines, creases, UV record ids or exceptional edges) or the
+    /// slot has an open form.
+    pub fn validate_plain(&self) -> Option<Result<()>> {
+        let packed = self.packed.as_ref()?;
+        if self.open.get().is_some() {
+            return None;
+        }
+        if let Some(known) = self.facts.valid.get() {
+            return Some(known.clone());
+        }
+        let answer = packed.validate_plain()?;
+        Some(self.facts.valid.get_or_init(|| answer).clone())
+    }
+
     /// The two slots' contents compared in whichever forms they hold,
     /// opening neither.
     fn same_contents(a: &Self, b: &Self) -> bool {

@@ -209,6 +209,11 @@ else
     echo "merge-check: WARNING, no development/usd (scripts/build-usd.sh): USD isn't checked."
 fi
 
+# Rigid-body physics is off by default until Jason has tried it
+# (2026-12-05), so cloud CI's default build leaves it out; it is built,
+# linted and tested here.
+add_feature physics
+
 # Python scripting is a default feature (always on, Jason 2026-11-30):
 # link the pinned CPython the app bundles, as CI does
 # (scripts/fetch-python.sh, fetched here the first time).
