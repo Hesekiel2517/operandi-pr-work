@@ -1095,6 +1095,10 @@ pub enum Sample {
     UvSelectBorder,
     /// Rectangle: an island squared off.
     UvRectangle,
+    /// Peeler: a curved quad strip laid out as a straight row.
+    UvPeeler,
+    /// Export UVs: the UV layout drawn on a page, sent out.
+    UvExport,
     /// Atlas: many islands in the square.
     UvAtlas,
     /// Pack: islands packed tight.
@@ -1455,7 +1459,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 583] = [
+    pub const ALL: [Sample; 585] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1858,6 +1862,8 @@ impl Sample {
         Sample::UvMoveSew,
         Sample::UvSelectBorder,
         Sample::UvRectangle,
+        Sample::UvPeeler,
+        Sample::UvExport,
         Sample::UvAtlas,
         Sample::UvPack,
         Sample::UvFit,
@@ -2446,6 +2452,8 @@ impl Sample {
             Sample::UvMoveSew => "uv-move-sew",
             Sample::UvSelectBorder => "uv-select-border",
             Sample::UvRectangle => "uv-rectangle",
+            Sample::UvPeeler => "uv-peeler",
+            Sample::UvExport => "uv-export",
             Sample::UvAtlas => "uv-atlas",
             Sample::UvPack => "uv-pack",
             Sample::UvFit => "uv-fit",
@@ -4607,6 +4615,79 @@ fn export_page(band: &'static str) -> Result<Mesh> {
     parts.push(deformed(block(DVec3::ZERO, 0.24, CLAY)?, |v| {
         v + DVec3::new(-0.12, 0.08, 0.12)
     }));
+    parts.push(arrow(
+        DVec3::new(0.08, 0.0, 0.18),
+        DVec3::new(0.58, 0.0, 0.18),
+        0.06,
+        "New",
+    )?);
+    symbol(parts)
+}
+
+/// Cells in a Peeler strip.
+const PEELER_CELLS: u32 = 4;
+/// Gap between a Peeler strip's cells, as a share of one cell, so the
+/// quads read as a grid at 16 px.
+const PEELER_GAP: f64 = 0.14;
+
+/// Peeler: a curved strip of selected quads in the top-left corner, laid
+/// out below as a straight New row.
+fn uv_peeler() -> Result<Mesh> {
+    use std::f64::consts::FRAC_PI_2;
+    let (cx, cy, r0, r1) = (-0.5, 0.5, 0.18, 0.44);
+    let at = |r: f64, a: f64| (cx + r * a.cos(), cy + r * a.sin());
+    let n = f64::from(PEELER_CELLS);
+    let mut parts = Vec::new();
+    for k in 0..PEELER_CELLS {
+        let step = FRAC_PI_2 / n;
+        let a0 = -FRAC_PI_2 + step * (f64::from(k) + PEELER_GAP * 0.5);
+        let a1 = a0 + step * (1. - PEELER_GAP);
+        parts.push(slab(
+            &[at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1)],
+            0.1,
+            "Selected",
+        )?);
+    }
+    let (x0, x1, y0, y1) = (-0.44, 0.44, -0.44, -0.2);
+    let w = (x1 - x0) / n;
+    for k in 0..PEELER_CELLS {
+        let a = x0 + w * (f64::from(k) + PEELER_GAP * 0.5);
+        let b = a + w * (1. - PEELER_GAP);
+        parts.push(slab(&[(a, y0), (b, y0), (b, y1), (a, y1)], 0.1, "New")?);
+    }
+    parts.push(uv_arrow(0.1, 0.22, 0.28, -0.08)?);
+    on_uv(parts)
+}
+
+/// Export UVs: a file page with the UV layout drawn on it in Ink lines,
+/// and the new arrow out to the right, as the other exports have.
+fn uv_export() -> Result<Mesh> {
+    let page = [
+        (-0.42, -0.5),
+        (0.18, -0.5),
+        (0.18, 0.3),
+        (-0.04, 0.52),
+        (-0.42, 0.52),
+    ];
+    let mut parts = vec![slab(&page, 0.08, CLAY)?];
+    let outline: Vec<(f64, f64)> = [
+        (-0.5, -0.4),
+        (0.4, -0.5),
+        (0.5, 0.2),
+        (0.0, 0.5),
+        (-0.5, 0.25),
+    ]
+    .iter()
+    .map(|&(x, y)| (-0.13 + x * 0.44, y * 0.44))
+    .collect();
+    let raise = |v: DVec3| v + DVec3::Z * 0.03;
+    for (i, &(xa, ya)) in outline.iter().enumerate() {
+        let (xb, yb) = outline[(i + 1) % outline.len()];
+        parts.push(deformed(bar(xa, ya, xb, yb, 0.05, 0.08, "Ink")?, raise));
+    }
+    // One inner edge so it reads as a mesh's layout, not a plain shape.
+    let ((xa, ya), (xb, yb)) = (outline[0], outline[2]);
+    parts.push(deformed(bar(xa, ya, xb, yb, 0.04, 0.08, "Ink")?, raise));
     parts.push(arrow(
         DVec3::new(0.08, 0.0, 0.18),
         DVec3::new(0.58, 0.0, 0.18),
@@ -10021,6 +10102,8 @@ fn sample_mesh(sample: Sample) -> Result<Mesh> {
                 "New",
             )?,
         ])?,
+        Sample::UvPeeler => uv_peeler()?,
+        Sample::UvExport => uv_export()?,
         Sample::UvAtlas => {
             let mut parts = Vec::new();
             for (x, y, s, tag) in [
