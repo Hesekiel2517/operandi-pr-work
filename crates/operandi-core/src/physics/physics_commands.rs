@@ -58,6 +58,11 @@ pub enum PhysicsCommand {
     },
     /// Makes, edits, pins or freezes cloth (physics_cloth_commands.rs).
     Cloth(crate::physics_cloth_commands::ClothCommand),
+    /// Breaks a mesh into glued pieces (physics_shatter.rs).
+    Shatter {
+        item: u64,
+        options: crate::physics_shatter::ShatterOptions,
+    },
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -136,6 +141,7 @@ impl Editor {
             PhysicsCommand::Particles(c) => self.physics_particles(c),
             PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
             PhysicsCommand::Cloth(c) => self.physics_cloth(c),
+            PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
 
@@ -459,6 +465,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             Ok(None)
         }
         "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        "operandi.physics.shatter" => crate::physics_shatter::run(e, a),
         "operandi.physics.replicas.freeze" => {
             Ok(Some(Command::Physics(PhysicsCommand::FreezeReplicas {
                 items: items_arg(e, a)?,

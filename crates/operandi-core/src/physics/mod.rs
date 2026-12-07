@@ -32,3 +32,4 @@ pub mod physics_runtime;
 #[cfg(not(feature = "physics"))]
 #[path = "physics_disabled.rs"]
 pub mod physics_runtime;
+pub mod physics_shatter;

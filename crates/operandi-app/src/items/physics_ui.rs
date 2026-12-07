@@ -152,6 +152,20 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer("operandi.physics.shatter", |a, _| {
+        state(picked(
+            a,
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| {
+                i.is_mesh()
+                    && !i.is_particles()
+                    && i.replicator.is_none()
+                    && i.mesh.polygon_count() > 0
+            },
+            "Select a closed mesh",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.physics.solver.add", |_, _| state(built()))
         .unwrap_or_else(|e| panic!("{e}"));
     for line in [

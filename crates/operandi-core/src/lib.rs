@@ -48,6 +48,7 @@ pub use physics::{
     physics_cloth, physics_cloth_commands, physics_commands, physics_constraint_commands,
     physics_constraints, physics_force_commands, physics_forces, physics_items,
     physics_particle_commands, physics_particles, physics_replicas, physics_runtime,
+    physics_shatter,
 };
 mod splats;
 #[allow(unused_imports)]

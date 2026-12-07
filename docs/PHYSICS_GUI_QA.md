@@ -128,3 +128,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     corner of a collider box: it lands, wobbles and tumbles off keeping
     its shape; Keep Shape 0 on the Cloth tab: the same cube slumps. Save,
     reopen: Keep Shape and Mass per Length come back.
+36. Shatter (stage 8). A 1 m cube at y = 3 over a collider floor;
+    Animate > Dynamics > Shatter: it gets a "Pieces" group with 20 piece
+    meshes and a Bonds group, the cube itself hides. Play: it lands and
+    breaks apart. Select the Bonds' constraints and set Break Force to
+    100000: it lands whole. Shatter (Impact) on a sphere: small pieces in
+    its middle. Ctrl+Z: the cube is back and alone.

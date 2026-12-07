@@ -794,6 +794,8 @@ mod physics_particles;
 mod physics_replicas;
 #[path = "physics_rope.rs"]
 mod physics_rope;
+#[path = "physics_shatter.rs"]
+mod physics_shatter;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

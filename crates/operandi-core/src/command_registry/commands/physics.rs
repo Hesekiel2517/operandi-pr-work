@@ -4,6 +4,40 @@
 use super::*;
 
 const ITEM: JsonArg = jopt("item", "integer", "The item; default the selected items.");
+const SHATTER_ARGS: &[JsonArg] = &[
+    jopt("item", "integer", "The mesh; default the selected one."),
+    jopt(
+        "pieces",
+        "integer",
+        "How many pieces, 2 to 500; default 20.",
+    ),
+    jopt(
+        "seed",
+        "integer",
+        "Another seed gives other pieces; default 1.",
+    ),
+    jopt(
+        "pattern",
+        "string",
+        "uniform (default): pieces of about one size; impact: small pieces around impact, large ones away from it.",
+    ),
+    jopt(
+        "impact",
+        "array",
+        "Where the impact pattern crowds its pieces, [x, y, z] in metres (world); default the mesh's middle.",
+    ),
+    jopt("glue", "boolean", "Glue neighbouring pieces; default true."),
+    jopt(
+        "breakForce",
+        "any",
+        "The glue's Break Force in newtons, or none to never break; default 500.",
+    ),
+    jopt(
+        "minVolume",
+        "number",
+        "Leave out pieces smaller than this share of the mesh's volume, 0 to 0.5; default 0.0001.",
+    ),
+];
 const CLOTH_MAKE_ARGS: &[JsonArg] = &[
     jopt(
         "preset",
@@ -404,6 +438,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.freeze"),
+    script("operandi.physics.shatter", Items, "Breaks the selected closed mesh into glued Voronoi pieces that come apart when hit hard enough.")
+        .on_editor(
+            "Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.",
+            SHATTER_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.shatter pieces:30 pattern:impact"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",

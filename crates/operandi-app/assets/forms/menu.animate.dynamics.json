@@ -16,6 +16,8 @@
     { "command": "operandi.physics.constraint.add type:slider", "label": "Add Slider Constraint" },
     { "command": "operandi.physics.constraint.add type:spring", "label": "Add Spring Constraint" },
     { "command": "operandi.physics.glue", "label": "Glue Touching Bodies" },
+    { "command": "operandi.physics.shatter", "label": "Shatter" },
+    { "command": "operandi.physics.shatter pattern:impact", "label": "Shatter (Impact)" },
     { "divider": "" },
     { "command": "operandi.physics.force.add type:directional", "label": "Add Directional Force" },
     { "command": "operandi.physics.force.add type:wind", "label": "Add Wind Force" },
