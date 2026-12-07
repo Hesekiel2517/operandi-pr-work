@@ -35,9 +35,13 @@ beside a 3D view), then Edit tab > UV > Unwrap... > OK.
 10. **Scale.** Press R in the UV view. Drag the yellow centre square: both
     axes scale; drag the red box: only U. Tool Properties shows Scale U /
     Scale V.
-11. **Tear Off.** Select one polygon, Move, Ctrl+Shift-drag (Cmd+Shift):
-    the polygon's UVs come away from their neighbours. Transform (Y) also
-    has a Tear Off check box in Tool Properties.
+11. **Tear Off.** Select one polygon, open Move and press Shift+D over
+    the UV view. Tear Off checks in Tool Properties. Drag the
+    U handle. The selected UV polygon comes away and its neighbours stay
+    in place. Drop, undo, and switch to Rotate. Tear Off stays checked.
+    UV Symmetry is alongside it. Both rows disappear in a 3D view.
+    With the box clear, Ctrl+Shift-drag (Cmd+Shift on Mac) with Move tears
+    off for that drag. The box stays clear.
 12. **Snapping.** Turn Snapping on and Move in the UV view: the selection's
     centre lands on the 0.1 grid lines.
 13. **Fit UVs.** Edit tab > UV > Fit UVs: the UVs fill the 0-1 tile, keeping

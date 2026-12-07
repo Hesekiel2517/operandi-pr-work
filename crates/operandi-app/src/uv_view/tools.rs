@@ -15,6 +15,8 @@ use operandi_core::{TweakElement, TweakGrab, TweakMode};
 /// How close (screen points) the pointer must be to pick a UV point or
 /// edge, as the UV view's selection picking.
 const POINT_PICK: f32 = 10.;
+/// UVT-310 (provisional): one full field-haul span turns Bend 90 degrees.
+const UV_BEND_TURN_PER_HAUL: f64 = 90.;
 const EDGE_PICK: f32 = 8.;
 
 /// Which element kinds a Tweak mode picks: points, edges, polygons.
@@ -250,6 +252,7 @@ impl Operandi {
             Tool::Smooth,
             Tool::EdgeSlide,
             Tool::Jitter,
+            Tool::Bend,
             Tool::Quantize,
             Tool::RadialAlign,
             Tool::LinearAlign,
@@ -274,6 +277,10 @@ impl Operandi {
         let dx = (p.x - start.x) as f64 / 200.;
         let du = (p.x - start.x) as f64 / uv.zoom.max(1e-9);
         let tool = self.editor.session.live.as_ref().map(|l| l.tool);
+        if tool == Some(Tool::Bend) {
+            self.uv_bend_haul(uv, start, base.bend.angle, dx);
+            return;
+        }
         if let Some(t) = tool
             && let Some(next) = self.uv_iterations_drag(base, t, (p.x - start.x) as f64)
         {
@@ -335,6 +342,25 @@ impl Operandi {
         }
         self.run(Command::Preview(params));
         self.clear_fields();
+    }
+
+    /// UVT-310 (provisional): start Bend at the press in the UV plane,
+    /// then haul its angle using the shared field-drag span.
+    fn uv_bend_haul(&mut self, uv: &UvView, start: Pos2, angle: f64, travel: f64) {
+        if self.editor.is_armed()
+            && !self.run_ok(Command::ToolClick {
+                point: uv.to_uv(uv.rect, start).extend(0.),
+                plane: operandi_core::uv_pipe::UV_WORK_PLANE,
+            })
+        {
+            return;
+        }
+        if let Some(live) = self.editor.session.live.as_ref() {
+            let mut params = live.params.clone();
+            params.bend.angle = angle + travel * UV_BEND_TURN_PER_HAUL;
+            self.run(Command::Preview(params));
+            self.clear_fields();
+        }
     }
 
     /// Outline the UV element a press would grab (TWK-02), and the Range

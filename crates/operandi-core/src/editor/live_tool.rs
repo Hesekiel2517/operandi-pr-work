@@ -113,7 +113,15 @@ impl Editor {
         {
             return Ok(());
         }
-        self.finish_transform_step(false)
+        self.finish_transform_step(false)?;
+        // A drag that returned to its start may have no step to record,
+        // but its modifier override still ends with the drag (UVT-312).
+        if let Some(live) = self.session.live.as_mut()
+            && let Some(space) = live.params.uv.as_mut()
+        {
+            space.set_tear_off(self.uv_tear_off && crate::uv_pipe::supports_tear_off(live.tool));
+        }
+        Ok(())
     }
 
     pub(crate) fn finish_transform_step(&mut self, keep_zero_weight_step: bool) -> Result<()> {
@@ -180,6 +188,11 @@ impl Editor {
         };
         next.params.tweak = None;
         next.params.tweak_plan = None;
+        // UVT-312: the recorded step retains any drag override. The next
+        // step uses the shared switch.
+        if let Some(space) = next.params.uv.as_mut() {
+            space.set_tear_off(self.uv_tear_off && crate::uv_pipe::supports_tear_off(next.tool));
+        }
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);

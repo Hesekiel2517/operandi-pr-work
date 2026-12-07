@@ -816,6 +816,9 @@ fn build() -> Commands {
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
 fn key_commands(r: &mut Commands) {
+    on(r, &[input::UV_TEAR_OFF_ACTION], |a, _| {
+        a.run(Command::UvTearOff(!a.editor.uv_tear_off));
+    });
     on_words(
         r,
         &[

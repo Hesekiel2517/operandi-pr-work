@@ -1,4 +1,4 @@
-<!-- help-ids: Move, Rotate, Scale, Transform, xfrm.move, xfrm.rotate, xfrm.scale, xfrm.transform ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: Move, Rotate, Scale, Transform, xfrm.move, xfrm.rotate, xfrm.scale, xfrm.transform, Toggle UV Tear Off ; template: tool ; since: 0.1.0 -->
 # Move, Rotate, Scale and Transform
 
 **Move**, **Rotate** and **Scale** move, turn or resize the selection about the action centre; **Transform** does all three at once.
@@ -22,6 +22,23 @@
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays where it was while the mesh slides under it. Only movement along the surface counts, and past the edge of the mesh the last polygon's UVs carry on. Every UV map slips. Not in Items mode. | Off |
 
 Some rows show their value in grey until they are measured: **Morph**, **Pivot**, **Position Only** and **Compensation** (items only), **Absolute Handle**, **Absolute Size**, **Haul** and **Transform Normal Maps**.
+
+## Separate UVs while transforming
+
+Select the UV polygons you want to move away from their neighbours. In
+the UV view, turn on **Tear Off** in **Tool Properties**, then drag a
+handle. The polygons come away at their shared UV edges. If you select
+points or edges, the polygons using them come away.
+
+**Tear Off** starts off and keeps its value when you switch UV transform
+tools. With the pointer over the UV view, press Shift+D to toggle it.
+For one drag with Move, Rotate, Scale or Transform, hold Ctrl+Shift
+(Cmd+Shift on a Mac) as you start the drag. The checkbox keeps its value.
+
+Use **UV Symmetry** to mirror the UV edit across a U or V line. Both
+controls appear in UV views. To stretch the piece along one axis, use
+**Scale U** or **Scale V**. With Bend, drag horizontally to change the
+angle. The scene file saves the edited UVs. **Tear Off** is a session setting.
 
 ## Related
 

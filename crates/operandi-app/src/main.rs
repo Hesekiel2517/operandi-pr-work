@@ -2222,7 +2222,25 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        let starting_uv_bend = match &c {
+            Command::Activate(Tool::Bend) => true,
+            Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
+            _ => false,
+        } && self.is_uv_view(self.active_view);
         let ok = self.run_ok_inner(c);
+        // Bend can preview its remembered angle as soon as it opens. Refit
+        // that starting preview here, before the view starts handling drags.
+        if ok
+            && starting_uv_bend
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|live| live.tool == Tool::Bend)
+        {
+            let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
+        }
         // A refusal is the running line's outcome (Command History). The
         // click tools' "… off" ends aren't failures.
         if !ok && !self.status.ends_with(" off") {

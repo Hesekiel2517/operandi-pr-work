@@ -677,7 +677,11 @@ small header row at the top holds the preset pop-ups.
   (because of another setting, or because it is read-only) keeps its row.
   Its label, circle and field dim and stop responding, and this updates
   live. [ref] Exception: features not built yet are left out entirely,
-  not shown greyed [OP, per viewport-panel spec].
+  not shown greyed [OP, per viewport-panel spec]. Exception: a setting
+  that only means something in one kind of view (UV view only, such as
+  a transform's Tear Off and UV Symmetry) is shown only while the tool
+  works in that kind of view, and is left out elsewhere [ref, UVT-310;
+  the maintainer, 2026-12-07].
 - **UIC-118** **Several items selected:** a row edits all of them
   (UIC-56/57 apply). Where their values differ, the field shows "(mixed)"
   until it is edited [OP][Q].

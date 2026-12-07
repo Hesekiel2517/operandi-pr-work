@@ -85,6 +85,7 @@ pub(crate) struct KeyScope {
     /// Delete / Backspace act on the view under the pointer.
     pub(crate) viewport_delete: bool,
     pub(crate) pointer_over_view: bool,
+    pub(crate) pointer_over_uv: bool,
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
@@ -177,6 +178,13 @@ impl Operandi {
             scene_focused,
             viewport_delete,
             pointer_over_view,
+            pointer_over_uv: if ctx.viewport_id() == eframe::egui::ViewportId::ROOT {
+                pointer_over_view && self.is_uv_view(hovered_view)
+            } else {
+                // A torn-off UV view: its window notes where it was drawn
+                // (per window, see rect_id).
+                pointer_over(ctx, UV_VIEW_RECTS, 1)
+            },
             over_panel: hovered_panel.is_some(),
             hovered_view,
             uv_clipboard,
@@ -207,6 +215,7 @@ impl Operandi {
     fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
         Here {
             panel: if scope.pointer_over_view
+                || scope.pointer_over_uv
                 || (scope.uv_clipboard && uv_clipboard_line(command).is_some())
             {
                 Panel::View
@@ -220,7 +229,9 @@ impl Operandi {
             mode: scope.mode,
             live: self.key_live(command),
             tool: self.editor.session.live.as_ref().map(|l| l.tool.label()),
-            region: None,
+            region: scope
+                .pointer_over_uv
+                .then_some(crate::input_devices::keymap::UV_VIEW_REGION),
         }
     }
 
@@ -229,6 +240,7 @@ impl Operandi {
     fn key_binding_applies(&self, scope: &KeyScope, binding: &Binding, press: KeyPress) -> bool {
         let command = binding.command.as_str();
         binding.scope.applies(&self.key_here(scope, command))
+            && (command != input::UV_TEAR_OFF_ACTION || (scope.pointer_over_uv && !self.pointer_held))
             && !pie_menu::is_pie(command)
             && command != mini_properties::ACTION
             && (command != "Tool Properties"

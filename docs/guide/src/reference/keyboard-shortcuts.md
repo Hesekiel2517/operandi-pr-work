@@ -91,6 +91,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Toggle Catmull-Clark | **Shift+Tab** |
 | SDS Subdivide | **D** |
 | Subdivide Options | **Shift+D** |
+| Toggle UV Tear Off | **Shift+D** |
 | Instance | **Shift+D** |
 | Frame All | **A** |
 | Parent to Group Locator | **Control+G** |

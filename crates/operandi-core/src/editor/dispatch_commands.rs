@@ -26,6 +26,7 @@ impl Editor {
             | Command::UvTexel(_)
             | Command::UvSeam(_)
             | Command::UvSymmetry(_)
+            | Command::UvTearOff(_)
             | Command::UvSymmetryCenter
             | Command::UvSymmetrize(_)
             | Command::UvToMesh

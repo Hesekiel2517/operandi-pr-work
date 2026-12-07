@@ -237,6 +237,8 @@ pub struct Editor {
     /// The Cut Map popover's UV Seam: the seam map its buttons use (""
     /// is `uv_seams::DEFAULT_SEAM_MAP`).
     pub uv_seam_map: String,
+    /// Session-wide UVT-311 switch. Kept outside the scene and undo history.
+    pub uv_tear_off: bool,
     /// The UV Symmetry layer (UVT-70): mirrors UV edits in a UV view.
     pub uv_symmetry: crate::uv_symmetry::UvSymmetry,
     /// A remesh the app worked out on a worker thread, used by the next

@@ -430,11 +430,16 @@ impl Editor {
             // The target is the scene the tool started from, so the bend
             // in progress doesn't change the box; with Symmetry on, the
             // side the user works on (SYM3-12).
-            let one_side =
-                crate::symmetry_sides::primary_side_scene(&live.base, self.active_symmetry());
-            let target = one_side.as_ref().unwrap_or(&live.base);
             let axes = live.action_frame.map_or(glam::DMat3::IDENTITY, |f| f.basis);
-            let fitted = crate::BendOptions::fitted(target, point, plane, axes)?;
+            let fitted = if let Some(space) = &p.uv {
+                let proxy = self.uv_proxy(space)?;
+                crate::BendOptions::fitted(&proxy.scene, point, plane, axes)?
+            } else {
+                let one_side =
+                    crate::symmetry_sides::primary_side_scene(&live.base, self.active_symmetry());
+                let target = one_side.as_ref().unwrap_or(&live.base);
+                crate::BendOptions::fitted(target, point, plane, axes)?
+            };
             p.bend.spine = fitted.spine;
             p.bend.axis = fitted.axis;
         }

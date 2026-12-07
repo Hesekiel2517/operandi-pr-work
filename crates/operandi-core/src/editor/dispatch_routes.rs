@@ -341,6 +341,9 @@ impl Editor {
         if let Command::UvSeam(edit) = &cmd {
             return self.uv_seam(edit.clone()).map(|()| None);
         }
+        if let Command::UvTearOff(on) = &cmd {
+            return self.set_uv_tear_off(*on).map(|()| None);
+        }
         if let Command::UvSymmetry(s) = &cmd {
             s.validate()?;
             if let Some(live) = self

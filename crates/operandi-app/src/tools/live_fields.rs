@@ -21,6 +21,8 @@ pub(crate) struct LiveP {
     pub(crate) params: Parameters,
     /// The selected camera or light's channels, in the units shown.
     pub(crate) channels: Vec<f64>,
+    uv_tear_off: bool,
+    uv_symmetry: operandi_core::uv_symmetry::UvSymmetry,
 }
 
 /// The live tool this panel serves.
@@ -50,6 +52,8 @@ impl ToolFields for LiveFields {
         let live = live_tool(app)?;
         Some(LiveP {
             params: live.params.clone(),
+            uv_tear_off: app.editor.uv_tear_off,
+            uv_symmetry: app.editor.uv_symmetry,
             channels: app
                 .channel_rows()
                 .iter()
@@ -103,6 +107,9 @@ impl ToolFields for LiveFields {
                 .note("Ordinary handles edit this stage. Shift-click the viewport away from handles to continue on selected caps.")
                 .buttons(vec![tf::Button::command("Continue on Caps", Command::Continue)]);
         }
+        if app.is_uv_view(app.active_view) && operandi_core::uv_pipe::supports_tear_off(tool) {
+            uv_transform_options(app, tool, &mut f);
+        }
         live_footer(app, &mut f);
         f
     }
@@ -154,6 +161,47 @@ impl ToolFields for LiveFields {
         }
         format!("{}: {error}", Operandi::field_name(key, key))
     }
+}
+
+/// UVT-310: view-specific rows above Apply, using the shared form
+/// (UIC-110/111/115/125). In 3D these UV actions are out of scope (UIC-117).
+fn uv_transform_options(app: &Operandi, tool: Tool, form: &mut ToolForm<LiveP>) {
+    use operandi_core::uv_edit::UvAxis;
+    // UIC-04/119: the tooltip follows the editable input map.
+    let shortcut = app.shortcut(input::UV_TEAR_OFF_ACTION);
+    let modifier = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let key = if tool == Tool::UvBoxTransform {
+        "tearOff"
+    } else {
+        "uv_tear_off"
+    };
+    form.field(
+        tf::check(
+            key,
+            "Tear Off",
+            |p: &LiveP| p.uv_tear_off,
+            |p, on| p.uv_tear_off = on,
+        )
+        .tip(format!(
+            "Tear Off{shortcut} · Split the selected polygons' UVs from their neighbours. {modifier}+Shift-drag overrides it for one Move, Rotate, Scale or Transform drag."
+        ))
+        .command(|app, p| app.run(Command::UvTearOff(p.uv_tear_off))),
+    )
+    .field(
+        tf::choice(
+            "uv_symmetry",
+            "UV Symmetry",
+            &[(None, "Off"), (Some(UvAxis::U), "U"), (Some(UvAxis::V), "V")],
+            |p: &LiveP| p.uv_symmetry.axis,
+            |p, axis| p.uv_symmetry.axis = axis,
+        )
+        .tip("Mirror UV edits across the chosen U or V line")
+        .command(|app, p| app.run(Command::UvSymmetry(p.uv_symmetry))),
+    );
 }
 
 /// The command that hands `p` to the live `tool`.
@@ -281,7 +329,7 @@ pub(crate) fn vec3(
 }
 
 /// Move / Rotate / Scale / Transform in UV space (UVE-1 section 2): the
-/// offsets, angle and scale in U and V, and Transform's Tear Off (UVT-41).
+/// offsets, angle and scale in U and V.
 fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
     let uv_number = |key: &str,
                      label: &str,
@@ -351,22 +399,20 @@ fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
             ));
         }
         Tool::Transform => {
-            f.field(uv_number("uv_scale_u", "Scale U", Unit::Scalar, |p| p.scale_delta.x, |p, v| p.scale_delta.x = v))
-                .field(uv_number("uv_scale_v", "Scale V", Unit::Scalar, |p| p.scale_delta.y, |p, v| p.scale_delta.y = v))
-                .field(
-                    check(
-                        "uv_tear_off",
-                        "Tear Off",
-                        |p| p.uv.as_ref().is_some_and(|s| s.tear_off),
-                        |p, on| {
-                            if let Some(s) = p.uv.as_mut() {
-                                s.tear_off = on;
-                                s.proxy = None;
-                            }
-                        },
-                    )
-                    .tip("Split the selected polygons' UVs from their neighbours first, so the piece comes away; Ctrl/Cmd+Shift-drag does it for one drag"),
-                );
+            f.field(uv_number(
+                "uv_scale_u",
+                "Scale U",
+                Unit::Scalar,
+                |p| p.scale_delta.x,
+                |p, v| p.scale_delta.x = v,
+            ))
+            .field(uv_number(
+                "uv_scale_v",
+                "Scale V",
+                Unit::Scalar,
+                |p| p.scale_delta.y,
+                |p, v| p.scale_delta.y = v,
+            ));
         }
         _ => {}
     }
