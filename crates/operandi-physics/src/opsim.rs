@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::cache::{CachedFrame, SimCache};
+use crate::cloth::ClothFrame;
 use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
 use crate::particles::ParticleFrame;
@@ -39,6 +40,10 @@ const TAG_BROKEN: [u8; 4] = *b"BRKN";
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 const PARTICLES_FORMAT: u8 = 1;
+/// Every frame's cloth (stage 6), laid out like the particles; only
+/// written when there is cloth.
+const TAG_CLOTHS: [u8; 4] = *b"CLTH";
+const CLOTHS_FORMAT: u8 = 1;
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -159,9 +164,11 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     put_u32(out, s.frame_rate.den);
     let broken = encode_broken(&sim.cache);
     let particles = encode_particles(&sim.cache)?;
+    let cloths = encode_cloths(&sim.cache)?;
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(particles.is_some())
+        + u32::from(cloths.is_some())
         + sim.cache.checkpoints.len() as u32;
     put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
@@ -171,6 +178,9 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     }
     if let Some(raw) = particles {
         put_chunk(out, TAG_PARTICLES, &raw)?;
+    }
+    if let Some(raw) = cloths {
+        put_chunk(out, TAG_CLOTHS, &raw)?;
     }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
@@ -197,6 +207,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     let mut made_by = ComputePath::Cpu;
     let mut broken = None;
     let mut particles = None;
+    let mut cloths = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
@@ -204,6 +215,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             TAG_FRAMES => decode_frames(&raw, &mut cache)?,
             TAG_BROKEN => broken = Some(raw),
             TAG_PARTICLES => particles = Some(raw),
+            TAG_CLOTHS => cloths = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -218,6 +230,9 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     }
     if let Some(raw) = particles {
         decode_particles(&raw, &mut cache)?;
+    }
+    if let Some(raw) = cloths {
+        decode_cloths(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -349,6 +364,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
                 bodies,
                 broken: Vec::new(),
                 particles: Vec::new(),
+                cloths: Vec::new(),
             },
             contacts,
         };
@@ -427,6 +443,44 @@ fn decode_particles(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved.state.particles = systems;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with cloth: `(frame, cloths)` pairs, after a format byte.
+fn encode_cloths(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<ClothFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.cloths.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.cloths))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![CLOTHS_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("cloth: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_cloths(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty cloth chunk");
+    };
+    if format != CLOTHS_FORMAT {
+        return Ok(()); // a later format: the frames come in without cloth
+    }
+    let frames: Vec<(i32, Vec<ClothFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("cloth: {e}")))?;
+    for (frame, cloths) in frames {
+        if cloths.iter().any(|c| !c.is_consistent()) {
+            return format_error("a cloth frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.cloths = cloths;
         }
     }
     Ok(())

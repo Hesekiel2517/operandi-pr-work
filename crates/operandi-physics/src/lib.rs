@@ -14,6 +14,8 @@ mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
 mod cache;
+mod cloth;
+mod cloth_world;
 mod collider_mesh;
 mod constraint;
 mod debug_draw;
@@ -35,6 +37,7 @@ mod simulation;
 pub mod solver;
 mod usd_samples;
 
+pub use cloth::{ClothDesc, ClothFrame, ClothId};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
@@ -57,6 +60,8 @@ pub use simulation::{FrameView, Simulation};
 
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod cloth_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]

@@ -324,6 +324,10 @@ pub struct SimSetup {
     /// Left out while empty, like constraints.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub particles: Vec<ParticleSystemDesc>,
+    /// Cloth pieces (stage 6), stepped after the particles each frame.
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloths: Vec<crate::cloth::ClothDesc>,
 }
 
 impl SimSetup {
@@ -341,6 +345,7 @@ impl SimSetup {
         for p in &mut self.particles {
             p.emitters.sort_by_key(|e| e.id);
         }
+        self.cloths.sort_by_key(|c| c.id);
         self
     }
 
@@ -409,7 +414,35 @@ impl SimSetup {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
         self.validate_forces(&ids, &kinds)?;
-        self.validate_particles(&ids)
+        self.validate_particles(&ids)?;
+        self.validate_cloths(&ids)
+    }
+
+    fn cloth_ids(&self) -> Vec<crate::cloth::ClothId> {
+        let mut ids: Vec<crate::cloth::ClothId> = self.cloths.iter().map(|c| c.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_cloths(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.cloth_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("cloth {} appears twice", pair[0].0));
+        }
+        let systems = self.particle_ids();
+        if let Some(id) = ids.iter().find(|c| {
+            bodies.binary_search(&BodyId(c.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(c.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a cloth and also a body or particle system",
+                id.0
+            ));
+        }
+        for cloth in &self.cloths {
+            crate::cloth::validate_cloth(cloth, pose_ok)?;
+        }
+        Ok(())
     }
 
     fn particle_ids(&self) -> Vec<ParticleSystemId> {
@@ -455,9 +488,11 @@ impl SimSetup {
                 return invalid(format!("force {} has a bad frame", force.id.0));
             }
             let systems = self.particle_ids();
+            let cloths = self.cloth_ids();
             validate_force(force, |b| {
                 ids.binary_search(&b).is_ok()
                     || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
+                    || cloths.binary_search(&crate::cloth::ClothId(b.0)).is_ok()
             })?;
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();

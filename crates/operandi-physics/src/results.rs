@@ -31,6 +31,10 @@ pub struct FrameState {
     /// order; empty without particles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub particles: Vec<crate::particles::ParticleFrame>,
+    /// Every cloth at the end of this frame (stage 6), in id order; empty
+    /// without cloth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloths: Vec<crate::cloth::ClothFrame>,
 }
 
 impl FrameState {

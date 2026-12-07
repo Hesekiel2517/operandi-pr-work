@@ -633,11 +633,11 @@ fn integrate(q: Quat, w: Vec3, h: f32) -> Quat {
     [n[0] / l, n[1] / l, n[2] / l, n[3] / l]
 }
 
-fn blend(a: &BodyState, b: &BodyState, t: f32) -> RPose {
+pub(crate) fn blend(a: &BodyState, b: &BodyState, t: f32) -> RPose {
     blend_poses(a.pose, b.pose, t)
 }
 
-fn blend_poses(a: Pose, b: Pose, t: f32) -> RPose {
+pub(crate) fn blend_poses(a: Pose, b: Pose, t: f32) -> RPose {
     let a = rapier_pose(a);
     let b = rapier_pose(b);
     RPose::from_parts(

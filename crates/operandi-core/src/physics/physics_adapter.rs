@@ -75,6 +75,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             goals: Vec::new(),
             hook_key: None,
             particles: Vec::new(),
+            cloths: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),

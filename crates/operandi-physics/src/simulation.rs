@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cache::SimCache;
+use crate::cloth::ClothFrame;
+use crate::cloth_world::ClothWorld;
 use crate::debug_draw::Segment;
 use crate::error::{PhysicsError, Result};
 use crate::events::{SimEvent, events_between};
@@ -52,6 +54,11 @@ pub struct Simulation {
     particles: Option<ParticleWorld>,
     /// The particles where the solver is now (`solver_at`).
     particle_state: Vec<ParticleFrame>,
+    /// The cloth (stage 6), stepped after the particles; `None` without
+    /// any.
+    cloths: Option<ClothWorld>,
+    /// The cloth where the solver is now (`solver_at`).
+    cloth_state: Vec<ClothFrame>,
 }
 
 impl Simulation {
@@ -63,8 +70,11 @@ impl Simulation {
         let mut shapes = ShapeCache::default();
         let solver = new_solver_reusing(&setup, &mut shapes)?;
         let particles = ParticleWorld::new(&setup, &mut shapes)?;
+        let cloths = ClothWorld::new(&setup, &mut shapes)?;
         let mut sim = Simulation {
             particles,
+            cloths,
+            cloth_state: Vec::new(),
             particle_state: Vec::new(),
             shapes,
             outlines: OnceLock::new(),
@@ -116,6 +126,8 @@ impl Simulation {
         let mut solved = self.solver.current(start);
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
         solved.state.particles = self.particle_state.clone();
+        self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.cloths = self.cloth_state.clone();
         self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, self.solver.snapshot()?);
         self.solver_at = Some(start);
@@ -183,6 +195,7 @@ impl Simulation {
             }
             let mut solved = self.solver.step_frame(frame)?;
             self.step_particles(&mut solved, frame);
+            self.step_cloths(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -218,6 +231,10 @@ impl Simulation {
         self.particle_state = match self.cache.frames.get(&at) {
             Some(c) if !c.solved.state.particles.is_empty() => c.solved.state.particles.clone(),
             _ => self.particles.as_ref().map_or_else(Vec::new, |w| w.start()),
+        };
+        self.cloth_state = match self.cache.frames.get(&at) {
+            Some(c) if !c.solved.state.cloths.is_empty() => c.solved.state.cloths.clone(),
+            _ => self.cloths.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
         Ok(at)
     }
@@ -256,6 +273,21 @@ impl Simulation {
         solved.state.particles = self.particle_state.clone();
     }
 
+    /// Steps the cloth into `frame` against the bodies of the frame before
+    /// (cached) and of `solved`, and puts it in `solved`.
+    fn step_cloths(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(world) = &self.cloths else {
+            return;
+        };
+        let before = self
+            .cache
+            .frames
+            .get(&(frame - 1))
+            .map_or(&solved.state, |c| &c.solved.state);
+        world.step(&mut self.cloth_state, before, &solved.state, frame);
+        solved.state.cloths = self.cloth_state.clone();
+    }
+
     /// A checkpoint where the solver is now, unless one is there already.
     fn checkpoint_here(&mut self) -> Result<()> {
         if let Some(at) = self.solver_at
@@ -288,6 +320,7 @@ impl Simulation {
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
         self.solver = new_solver_reusing(&new, &mut self.shapes)?;
         self.particles = ParticleWorld::new(&new, &mut self.shapes)?;
+        self.cloths = ClothWorld::new(&new, &mut self.shapes)?;
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;

@@ -190,6 +190,7 @@ impl RapierSolver {
             bodies,
             broken: broken(&self.world, &self.joints),
             particles: Vec::new(),
+            cloths: Vec::new(),
         }
     }
 
