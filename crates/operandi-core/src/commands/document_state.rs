@@ -169,6 +169,7 @@ fn every_field_is_sorted(e: Editor) {
         uv_texel: _,
         uv_seam_map: _,
         uv_symmetry: _,
+        uv_tear_off: _,
         // Shared: app-wide clipboards and caches matched by content.
         clipboard: _,
         uv_map_clipboard: _,

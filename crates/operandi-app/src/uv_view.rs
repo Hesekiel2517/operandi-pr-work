@@ -726,6 +726,7 @@ impl Operandi {
         let (r, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let mut uv = self.uv_views.get(&view).cloned().unwrap_or_default();
         uv.rect = r;
+        crate::input_devices::key_dispatch::note_uv_view_rect(ui.ctx(), r);
         if !self.is_uv_editor(view) {
             self.view_dot(ui, view, r, whole);
         }

@@ -860,6 +860,8 @@ pub enum Command {
     UvSeam(crate::uv_seams::SeamEdit),
     /// The UV Symmetry layer (no undo step, like 3D Symmetry).
     UvSymmetry(crate::uv_symmetry::UvSymmetry),
+    /// Set the shared Tear Off switch for UV transforms (UVT-311).
+    UvTearOff(bool),
     /// UV Symmetry's Center button: weld the UVs on the line.
     UvSymmetryCenter,
     /// Symmetrize UVs (UVT-71).

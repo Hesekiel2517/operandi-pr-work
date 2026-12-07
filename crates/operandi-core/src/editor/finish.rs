@@ -309,7 +309,7 @@ impl Editor {
             if l.tool == Tool::VertexMerge {
                 *self.presets.get_mut::<crate::VertexMergePreset>() = Some(l.params.shift);
             }
-            if l.tool == Tool::Bend {
+            if l.tool == Tool::Bend && l.params.uv.is_none() {
                 *self.presets.get_mut::<crate::bend::BendPreset>() = Some(l.params.bend);
             }
             if l.tool.is_slice() {

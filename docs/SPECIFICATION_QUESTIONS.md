@@ -11124,3 +11124,11 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
 - **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+
+
+- **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
+  Which existing tool or preset does this name refer to? Scale's U/V
+  controls cover axis stretching in the meantime.
+- **UVT-310, Bend.** With joined UV polygons, activate Bend in the UV view
+  and drag. Confirm the initial spine, centre and gesture. *Provisional:*
+  fit the existing Bend spine in the UV plane and drag horizontally to turn.

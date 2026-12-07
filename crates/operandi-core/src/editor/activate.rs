@@ -238,7 +238,10 @@ impl Editor {
 
     /// The settings every tool starts from, and Bend's frame and fitted
     /// spine.
-    fn start_parameters(&self, t: Tool) -> Result<(Parameters, Option<crate::ActionFrame>)> {
+    pub(crate) fn start_parameters(
+        &self,
+        t: Tool,
+    ) -> Result<(Parameters, Option<crate::ActionFrame>)> {
         let params = Parameters {
             position: self.scene.workplane.center,
             // User-admitted Operandi sample settings, not factory defaults.

@@ -68,6 +68,16 @@ pub const ROTATE_COUNTER_CLOCKWISE: bool = true;
 /// edges (UVT-137, started in a UV view).
 pub fn runs_on_uvs(tool: crate::Tool) -> bool {
     use crate::Tool;
+    supports_tear_off(tool)
+        || matches!(
+            tool,
+            Tool::Smooth | Tool::Jitter | Tool::RadialAlign | Tool::LinearAlign | Tool::EdgeSlide
+        )
+}
+
+/// UVT-310/311: the transforms that share the Tear Off switch.
+pub fn supports_tear_off(tool: crate::Tool) -> bool {
+    use crate::Tool;
     matches!(
         tool,
         Tool::Move
@@ -75,12 +85,8 @@ pub fn runs_on_uvs(tool: crate::Tool) -> bool {
             | Tool::Scale
             | Tool::Transform
             | Tool::Tweak
-            | Tool::Smooth
-            | Tool::Jitter
+            | Tool::Bend
             | Tool::Quantize
-            | Tool::RadialAlign
-            | Tool::LinearAlign
-            | Tool::EdgeSlide
             | Tool::UvBoxTransform
     )
 }
@@ -94,6 +100,8 @@ pub const UV_STAMP_LAYER: usize = 1 << 20;
 /// Corners at the same mesh point whose UVs are within this of each other
 /// are one UV position (as the UV view's seam test and `uv_edit::plan`).
 const SAME_UV: f64 = 1e-6;
+/// UV space lies in the editor's XY work plane.
+pub const UV_WORK_PLANE: u8 = 2;
 
 fn uv_key(p: DVec2) -> (i64, i64) {
     let q = |x: f64| (x / SAME_UV).round() as i64;
@@ -153,7 +161,10 @@ impl UvProxy {
         let hidden = crate::Protection::of(mesh, &item.elements)
             .map(|p| p.face_hidden)
             .unwrap_or_default();
-        let selection = &base.selection;
+        let expanded = tear_off
+            .then(|| tear_off_faces(mesh, rows, &base.selection))
+            .flatten();
+        let selection = expanded.as_ref().unwrap_or(&base.selection);
         let torn: BTreeSet<u32> = if tear_off && selection.mode == Mode::Polygon {
             selection.faces.iter().copied().collect()
         } else {
@@ -402,6 +413,68 @@ impl UvProxy {
     }
 }
 
+/// UVT-313 / UVT-Q30 (provisional): promote a component selection to the
+/// polygons using it. A UV-picked point refers to its picked UV copy
+/// (UVP-01), so a polygon across an existing seam stays outside the piece.
+fn tear_off_faces(mesh: &Mesh, rows: &[Vec<Option<DVec2>>], s: &Selection) -> Option<Selection> {
+    let selected = match s.mode {
+        Mode::Vertex if !s.vertices.is_empty() => {
+            let picked = s.uv_copy_picks();
+            let whole: BTreeSet<_> = s
+                .vertices
+                .iter()
+                .copied()
+                .filter(|p| !picked.is_some_and(|m| m.contains_key(p)))
+                .collect();
+            let coords = |f: usize, c: usize| rows.get(f)?.get(c)?.map(uv_key);
+            let copies: BTreeSet<_> = picked
+                .into_iter()
+                .flat_map(|m| m.iter())
+                .filter(|(p, _)| s.vertices.contains(p))
+                .flat_map(|(&p, corners)| {
+                    corners
+                        .iter()
+                        .filter_map(move |&(f, c)| Some((p, coords(f as usize, c as usize)?)))
+                })
+                .collect();
+            mesh.faces
+                .iter()
+                .enumerate()
+                .filter(|(f, face)| {
+                    face.vertices.iter().enumerate().any(|(c, p)| {
+                        whole.contains(p)
+                            || coords(*f, c).is_some_and(|uv| copies.contains(&(*p, uv)))
+                    })
+                })
+                .map(|(f, _)| f as u32)
+                .collect::<Vec<_>>()
+        }
+        Mode::Edge if !s.edges.is_empty() => {
+            let edges: BTreeSet<_> = s.edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
+            mesh.faces
+                .iter()
+                .enumerate()
+                .filter(|(_, face)| {
+                    let v = &face.vertices;
+                    v.iter()
+                        .zip(v.iter().cycle().skip(1))
+                        .any(|(&a, &b)| edges.contains(&edge_key(a, b)))
+                })
+                .map(|(f, _)| f as u32)
+                .collect()
+        }
+        _ => return None,
+    };
+    // Retain the original component selection when invalid so the UV
+    // proxy rejects it through the normal selection validation.
+    (!selected.is_empty()).then(|| Selection {
+        mode: Mode::Polygon,
+        item: s.item,
+        faces: selected.into(),
+        ..Default::default()
+    })
+}
+
 /// The selected points as proxy points: every UV position of a point
 /// selected whole (UVP-02), only the picked UV copies of a point selected
 /// in a UV view (UVP-01, UVP-08; uv_copy_selection.rs).
@@ -573,11 +646,22 @@ fn flatten(tool: crate::Tool, p: &mut crate::Parameters) {
 impl crate::Editor {
     /// The proxy for the live tool's UV space, reusing the one the
     /// parameters carry while it still fits the tool's base scene.
-    fn uv_proxy(&self, space: &crate::uv_edit::UvToolSpace) -> Result<std::sync::Arc<UvProxy>> {
+    pub(crate) fn uv_proxy(
+        &self,
+        space: &crate::uv_edit::UvToolSpace,
+    ) -> Result<std::sync::Arc<UvProxy>> {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
-        match &space.proxy {
-            Some(proxy) if proxy.fits(&live.base, &space.map, space.tear_off) => Ok(proxy.clone()),
-            _ => Ok(std::sync::Arc::new(UvProxy::build(
+        // Drag updates may carry the press-time parameters. Reuse the
+        // previous frame's proxy when the drag override has the same basis.
+        let previous = live.params.uv.as_ref().and_then(|uv| uv.proxy.as_ref());
+        match space
+            .proxy
+            .iter()
+            .chain(previous)
+            .find(|proxy| proxy.fits(&live.base, &space.map, space.tear_off))
+        {
+            Some(proxy) => Ok(proxy.clone()),
+            None => Ok(std::sync::Arc::new(UvProxy::build(
                 &live.base,
                 &space.map,
                 space.tear_off,
@@ -658,6 +742,43 @@ impl crate::Editor {
         Ok(Some(action_frame(context, live.tool, &proxy)?))
     }
 
+    /// Share the switch across UV tools and redo any current preview
+    /// from the same base. A refused edit keeps the previous setting.
+    pub(crate) fn set_uv_tear_off(&mut self, on: bool) -> Result<()> {
+        if self.uv_tear_off == on {
+            return Ok(());
+        }
+        if let Some(live) = self
+            .session
+            .live
+            .as_ref()
+            .filter(|l| supports_tear_off(l.tool))
+            && live.params.uv.is_some()
+        {
+            let mut params = live.params.clone();
+            let space = params.uv.as_mut().expect("UV tool");
+            space.set_tear_off(on);
+            params.tweak_plan = None;
+            if live.applied {
+                self.dispatch(crate::Command::Preview(params))?;
+            } else {
+                let frame = if live.tool != crate::Tool::Bend && live.action_frame.is_some() {
+                    let proxy = self.uv_proxy(space)?;
+                    let frame = action_frame(self.action_context, live.tool, &proxy)?;
+                    space.proxy = Some(proxy);
+                    Some(frame)
+                } else {
+                    live.action_frame
+                };
+                let live = self.session.live.as_mut().expect("checked above");
+                live.params = params;
+                live.action_frame = frame;
+            }
+        }
+        self.uv_tear_off = on;
+        Ok(())
+    }
+
     /// `Command::UvToolSpace`: put the open tool in UV space on `map` (the
     /// selected map for `Some(None)`), or back in 3D. Refused once the tool
     /// has changed something, so a session is all UV or all 3D. The action
@@ -673,7 +794,9 @@ impl crate::Editor {
         // result at once; switching space redoes
         // that result in the new one. Any other change means the session
         // already belongs to one space.
-        let redo_start = tool.shows_result_at_once() && live.applied;
+        let entering_uv_bend =
+            tool == crate::Tool::Bend && space.is_some() && live.params.uv.is_none();
+        let redo_start = (tool.shows_result_at_once() || entering_uv_bend) && live.applied;
         if self.scene != live.base && !redo_start {
             return Err("Drop the tool before switching between UV and 3D".into());
         }
@@ -691,11 +814,15 @@ impl crate::Editor {
                 Some(map)
             }
         };
+        let tear_off = self.uv_tear_off && supports_tear_off(tool);
+        let mut proxy_cache = None;
         let (frame, fit_scene) = match &map {
             Some(map) => {
-                let proxy = UvProxy::build(&live.base, map, false)?;
+                let proxy = Arc::new(UvProxy::build(&live.base, map, tear_off)?);
                 let frame = action_frame(self.action_context, tool, &proxy)?;
-                (Some(frame), proxy.scene)
+                let scene = proxy.scene.clone();
+                proxy_cache = Some(proxy);
+                (Some(frame), scene)
             }
             None => (
                 live.action_frame
@@ -713,13 +840,32 @@ impl crate::Editor {
             }
             _ => None,
         };
+        let bend = if tool == crate::Tool::Bend {
+            if let Some(f) = frame.filter(|_| map.is_some()) {
+                // UVT-310 (provisional): fit Bend's spine in the UV plane.
+                let mut bend =
+                    crate::BendOptions::fitted(&fit_scene, f.center, UV_WORK_PLANE, f.basis)?;
+                bend.angle = live.params.bend.angle;
+                bend.both_sides = live.params.bend.both_sides;
+                Some(bend)
+            } else {
+                Some(self.start_parameters(tool)?.0.bend)
+            }
+        } else {
+            None
+        };
         if let Some(f) = falloff {
             self.spatial_falloff = Some(f);
         }
         let live = self.session.live.as_mut().expect("checked above");
+        if let Some(bend) = bend {
+            live.params.bend = bend;
+        }
         live.params.uv = map.map(|map| crate::uv_edit::UvToolSpace {
             map,
             pinned,
+            tear_off,
+            proxy: proxy_cache,
             ..Default::default()
         });
         if live.action_frame.is_some() {

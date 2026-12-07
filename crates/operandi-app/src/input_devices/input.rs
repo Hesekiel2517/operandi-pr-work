@@ -317,6 +317,9 @@ const ADDED_LATER: &[&str] = &[
     crate::window_layout::tool_set_cycle::PREVIOUS,
 ];
 
+/// UVT-312 / UIC-70: runs over the UV view under the pointer.
+pub const UV_TEAR_OFF_ACTION: &str = "Toggle UV Tear Off";
+
 pub const ACTIONS: &[(&str, &str)] = &[
     ("Top View", "Numpad1"),
     ("Front View", "Numpad2"),
@@ -537,6 +540,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Faceted Subdivide", ""),
     ("Smooth Subdivide", ""),
     ("Subdivide Options", "Shift+D"),
+    (UV_TEAR_OFF_ACTION, "Shift+D"),
     ("Instance", "Shift+D"),
     ("UnSubdivide", ""),
     // Edit tab Center row (CEN).

@@ -900,17 +900,6 @@ pub(crate) fn box_form(p: &Parameters, f: &mut Form) {
             |p| p.uv_box.show_rotation_handle,
             |p, on| p.uv_box.show_rotation_handle = on,
         ))
-        .field(check(
-            "tearOff",
-            "Tear Off",
-            |p| p.uv.as_ref().is_some_and(|s| s.tear_off),
-            |p, on| {
-                if let Some(s) = p.uv.as_mut() {
-                    s.tear_off = on;
-                    s.proxy = None;
-                }
-            },
-        ))
         .field(number("snapAngle", "Snap Angle", Unit::Angle, |p| p.uv_box.snap_angle, |p, v| p.uv_box.snap_angle = v.abs().max(0.1)))
         .unbuilt("Box U / Box V", "-", "UVB-P03: Offset moves the box")
         .unbuilt("Gaps", "0", "UVB-P03: not built yet")

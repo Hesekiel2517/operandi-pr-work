@@ -20,6 +20,14 @@ const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
 /// Where the Mesh Stack panel was drawn, and in which pass.
 const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
 
+fn uv_view_rects(ctx: &Context) -> String {
+    format!("uv-view-key-rects-{:?}", ctx.viewport_id())
+}
+
+pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, &uv_view_rects(ctx), rect);
+}
+
 /// Notes that the Items list (docked or a popover copy) covers `rect` this
 /// pass.
 pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
@@ -67,6 +75,7 @@ pub(crate) struct KeyScope {
     /// Delete / Backspace act on the view under the pointer.
     pub(crate) viewport_delete: bool,
     pub(crate) pointer_over_view: bool,
+    pub(crate) pointer_over_uv: bool,
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
@@ -150,6 +159,11 @@ impl Operandi {
             scene_focused,
             viewport_delete,
             pointer_over_view,
+            pointer_over_uv: if ctx.viewport_id() == eframe::egui::ViewportId::ROOT {
+                pointer_over_view && self.is_uv_view(hovered_view)
+            } else {
+                pointer_over(ctx, &uv_view_rects(ctx))
+            },
             over_panel: hovered_panel.is_some(),
             hovered_view,
             mesh_stack: !pointer_over_view && pointer_over(ctx, MESH_STACK_RECTS),
@@ -178,7 +192,7 @@ impl Operandi {
     /// tool counts as live depends on the command, UIC-306).
     fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
         Here {
-            panel: if scope.pointer_over_view {
+            panel: if scope.pointer_over_view || scope.pointer_over_uv {
                 Panel::View
             } else if scope.mesh_stack {
                 Panel::MeshStack
@@ -190,7 +204,9 @@ impl Operandi {
             mode: scope.mode,
             live: self.key_live(command),
             tool: self.editor.session.live.as_ref().map(|l| l.tool.label()),
-            region: None,
+            region: scope
+                .pointer_over_uv
+                .then_some(crate::input_devices::keymap::UV_VIEW_REGION),
         }
     }
 
@@ -199,6 +215,7 @@ impl Operandi {
     fn key_binding_applies(&self, scope: &KeyScope, binding: &Binding, press: KeyPress) -> bool {
         let command = binding.command.as_str();
         binding.scope.applies(&self.key_here(scope, command))
+            && (command != input::UV_TEAR_OFF_ACTION || (scope.pointer_over_uv && !self.pointer_held))
             && !pie_menu::is_pie(command)
             && command != mini_properties::ACTION
             && (command != "Tool Properties"

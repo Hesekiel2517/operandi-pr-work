@@ -929,3 +929,318 @@ fn uvt63_split_brush_splits_the_points_it_passes_and_sew_brush_joins_them() {
     a.execute("operandi.uv.brush split");
     assert!(a.uv_brush.is_none(), "a second click stops it");
 }
+
+fn uv_tear_off_form(a: &Operandi) -> crate::tool_form::ToolForm<crate::live_fields::LiveP> {
+    use crate::{live_fields::LiveFields, tool_form::ToolFields};
+    LiveFields::form(a, &LiveFields::params(a).expect("UV transform is open"))
+}
+
+#[test]
+fn uv_tear_off_310_uv_tools_show_both_controls_and_hide_them_in_3d() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    for tool in [
+        Tool::Move,
+        Tool::Rotate,
+        Tool::Scale,
+        Tool::Transform,
+        Tool::Tweak,
+        Tool::Bend,
+        Tool::Quantize,
+        Tool::UvBoxTransform,
+    ] {
+        a.run(Command::Activate(tool));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(a.uv_tool_is(tool), "{tool:?}: {}", a.status);
+        let form = uv_tear_off_form(&a);
+        let rows = form.fields();
+        let labels: Vec<_> = rows.iter().map(|field| field.row.label.as_str()).collect();
+        assert!(
+            labels.ends_with(&["Tear Off", "UV Symmetry"]),
+            "{tool:?}: {labels:?}"
+        );
+        a.toggle_uv_view();
+        assert!(
+            uv_tear_off_form(&a)
+                .fields()
+                .iter()
+                .all(|field| { !matches!(field.row.label.as_str(), "Tear Off" | "UV Symmetry") }),
+            "{tool:?}"
+        );
+        a.run(Command::Cancel);
+        a.toggle_uv_view();
+    }
+}
+
+#[test]
+fn uv_tear_off_311_a42_move_checkbox_carries_over_to_rotate_and_box() {
+    use crate::live_fields::LiveFields;
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    assert!(!a.editor.uv_tear_off);
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.tool_attr_form::<LiveFields>("Tear Off", "true")
+        .unwrap()
+        .unwrap();
+    for tool in [Tool::Rotate, Tool::UvBoxTransform] {
+        a.run(Command::Activate(tool));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let live = a.editor.session.live.as_ref().unwrap();
+        assert_eq!(live.tool, tool);
+        assert!(live.params.uv.as_ref().unwrap().tear_off);
+        let answer = a
+            .tool_attr_form::<LiveFields>("Tear Off", "?")
+            .unwrap()
+            .unwrap();
+        assert_eq!(answer.as_deref(), Some("true"));
+    }
+}
+
+#[test]
+fn uv_tear_off_312_a43_key_uses_input_map_and_pointer_scope() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    let key_event = |key, pressed| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    };
+    let at = view(&a).rect.center();
+    for expected in [true, false] {
+        draw(
+            &mut a,
+            &ctx,
+            SIZE,
+            vec![Event::PointerMoved(at), key_event(Key::D, true)],
+        );
+        assert_eq!(a.editor.uv_tear_off, expected, "{}", a.status);
+        draw(&mut a, &ctx, SIZE, vec![key_event(Key::D, false)]);
+    }
+    a.bindings
+        .insert(input::UV_TEAR_OFF_ACTION.into(), "Shift+F10".into());
+    draw(&mut a, &ctx, SIZE, vec![key_event(Key::F10, true)]);
+    assert!(a.editor.uv_tear_off);
+    draw(&mut a, &ctx, SIZE, vec![key_event(Key::F10, false)]);
+    a.toggle_uv_view();
+    draw(&mut a, &ctx, SIZE, vec![key_event(Key::F10, true)]);
+    assert!(a.editor.uv_tear_off);
+}
+
+/// The joined-strip fixture has two unit quads and a shared UV edge at U = 0.4.
+fn uv_tear_off_strip(a: &mut Operandi) {
+    let mut mesh = operandi_core::Mesh {
+        vertices: (0..2)
+            .flat_map(|z| (0..3).map(move |x| DVec3::new(f64::from(x), 0., f64::from(z))))
+            .collect(),
+        faces: [vec![0, 1, 4, 3], vec![1, 2, 5, 4]]
+            .map(crate::tests::face)
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    const UV_SIDE: f64 = 0.4;
+    let rows = mesh
+        .faces
+        .iter()
+        .map(|f| {
+            f.vertices
+                .iter()
+                .map(|&i| {
+                    let p = mesh.vertices[i as usize];
+                    Some(DVec2::new(p.x, p.z) * UV_SIDE)
+                })
+                .collect()
+        })
+        .collect();
+    mesh.uv_maps.insert("Texture".into(), rows);
+    a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+}
+
+fn uv_tear_off_pick(a: &mut Operandi, hit: operandi_core::Component) {
+    a.run(Command::Select {
+        item: a.editor.scene.active().unwrap().id,
+        hit,
+        replace: true,
+        remove: false,
+    });
+}
+
+#[test]
+fn uv_tear_off_313_move_keeps_the_other_polygon_and_round_trips() {
+    use operandi_core::persistence::{decode, encode};
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    uv_tear_off_pick(&mut a, operandi_core::Component::Polygon(0));
+    let before = uvs(&a);
+    let points = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    a.run(Command::UvTearOff(true));
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let v = view(&a);
+    let c = v.to_screen(v.rect, a.uv_tool_pivot().unwrap());
+    drag(
+        &mut a,
+        &ctx,
+        c + vec2(40., 0.),
+        c + vec2(100., 0.),
+        Modifiers::NONE,
+    );
+    let after = uvs(&a);
+    assert_eq!(after[1], before[1]);
+    for (&moved, &original) in after[0].iter().zip(&before[0]) {
+        assert!((moved - original - DVec2::new(60. / v.zoom, 0.)).length() < 1e-3);
+    }
+    assert_eq!(a.editor.scene.active().unwrap().mesh.vertices, points);
+    a.run(Command::Drop);
+    assert_eq!(uvs(&a), after);
+    a.run(Command::Undo);
+    assert_eq!(uvs(&a), before);
+    a.run(Command::Redo);
+    assert_eq!(uvs(&a), after);
+    assert_eq!(
+        decode(&encode(&a.editor.scene).unwrap()).unwrap(),
+        a.editor.scene
+    );
+}
+
+#[test]
+fn uv_tear_off_312_modifier_expires_after_drag_and_cancel_restores() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    uv_tear_off_pick(&mut a, operandi_core::Component::Polygon(0));
+    let before = uvs(&a);
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let v = view(&a);
+    let c = v.to_screen(v.rect, a.uv_tool_pivot().unwrap());
+    drag(
+        &mut a,
+        &ctx,
+        c + vec2(40., 0.),
+        c + vec2(100., 0.),
+        Modifiers::COMMAND | Modifiers::SHIFT,
+    );
+    assert_ne!(uvs(&a)[0], before[0]);
+    assert_eq!(uvs(&a)[1], before[1]);
+    assert!(!a.editor.uv_tear_off);
+    assert!(
+        !a.editor
+            .session
+            .live
+            .as_ref()
+            .unwrap()
+            .params
+            .uv
+            .as_ref()
+            .unwrap()
+            .tear_off
+    );
+    a.run(Command::Cancel);
+    assert_eq!(uvs(&a), before);
+}
+
+#[test]
+fn uv_tear_off_313_component_picks_carry_their_whole_polygon() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    let original = uvs(&a);
+    a.run(Command::UvTearOff(true));
+    for (mode, hit) in [
+        (Mode::Vertex, operandi_core::Component::Vertex(0)),
+        (Mode::Edge, operandi_core::Component::Edge(0, 3)),
+    ] {
+        a.run(Command::Mode(mode));
+        uv_tear_off_pick(&mut a, hit);
+        a.run(Command::Activate(Tool::Move));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let mut params = a.editor.session.live.as_ref().unwrap().params.clone();
+        params.delta.x = 0.25;
+        a.run(Command::Preview(params));
+        let moved = uvs(&a);
+        for (&after, &before) in moved[0].iter().zip(&original[0]) {
+            assert!(
+                (after - before - DVec2::new(0.25, 0.)).length() < 1e-9,
+                "{mode:?}"
+            );
+        }
+        assert_eq!(moved[1], original[1]);
+        a.run(Command::Cancel);
+        assert_eq!(uvs(&a), original);
+    }
+}
+
+#[test]
+fn uv_tear_off_bend_drags_in_uv_space() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    uv_tear_off_pick(&mut a, operandi_core::Component::Polygon(0));
+    let points = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let before = uvs(&a);
+    a.run(Command::UvTearOff(true));
+    a.run(Command::Activate(Tool::Bend));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let v = view(&a);
+    let from = v.to_screen(v.rect, DVec2::new(0.1, 0.2));
+    drag(&mut a, &ctx, from, from + vec2(80., 0.), Modifiers::NONE);
+    assert_ne!(uvs(&a)[0], before[0], "{}", a.status);
+    assert_eq!(uvs(&a)[1], before[1]);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.vertices, points);
+    a.run(Command::Cancel);
+    assert_eq!(uvs(&a), before);
+}
+
+#[test]
+fn uv_tear_off_element_move_drags_all_corners_of_the_selected_piece() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    uv_tear_off_pick(&mut a, operandi_core::Component::Polygon(0));
+    let before = uvs(&a);
+    a.run(Command::UvTearOff(true));
+    a.run(Command::Activate(Tool::Tweak));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let v = view(&a);
+    let from = v.to_screen(v.rect, DVec2::ZERO);
+    drag(&mut a, &ctx, from, from + vec2(40., 0.), Modifiers::NONE);
+    let after = uvs(&a);
+    assert_eq!(after[1], before[1]);
+    for (&moved, &original) in after[0].iter().zip(&before[0]) {
+        assert!(
+            (moved - original - DVec2::new(40. / v.zoom, 0.)).length() < 1e-3,
+            "{}",
+            a.status
+        );
+    }
+}
+
+#[test]
+fn uv_tear_off_empty_selection_moves_all_and_invalid_selection_is_refused() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    uv_tear_off_strip(&mut a);
+    let before = uvs(&a);
+    a.run(Command::UvTearOff(true));
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let mut params = a.editor.session.live.as_ref().unwrap().params.clone();
+    params.delta.x = 0.25;
+    a.run(Command::Preview(params));
+    for (after, start) in uvs(&a).iter().flatten().zip(before.iter().flatten()) {
+        assert!((*after - *start - DVec2::new(0.25, 0.)).length() < 1e-9);
+    }
+    a.run(Command::Cancel);
+    a.editor.scene.selection.faces = vec![u32::MAX].into();
+    let result = operandi_core::uv_pipe::UvProxy::build(&a.editor.scene, "Texture", true);
+    assert_eq!(
+        result.unwrap_err(),
+        "The selection has no visible UVs in this map"
+    );
+    assert_eq!(uvs(&a), before);
+}
