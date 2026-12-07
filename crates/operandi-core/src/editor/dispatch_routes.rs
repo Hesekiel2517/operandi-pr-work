@@ -47,12 +47,17 @@ impl Editor {
             if name.as_ref().is_some_and(|n| n.trim().is_empty()) {
                 return Err("A weight map needs a name".into());
             }
+            let reweight = name != self.selected_weight_map
+                && self.session.last_transform_step.is_some()
+                && self.active_falloff().is_some_and(|f| f.reads_map());
             let mut next = self.clone();
             next.selected_weight_map = name;
             if next.spatial_falloff.is_some()
                 && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)
             {
                 next.dispatch(Command::Preview(l.params.clone()))?;
+            } else if reweight {
+                next.reapply_transform_falloff()?;
             }
             *self = next;
             return Ok(None);

@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: No limit raised without OK
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}

@@ -124,6 +124,12 @@ FAL-Q01..Q09. Operandi's readings:
 - FAL-O-09 and FAL-O-10 bevel border points/edges, which Operandi's Edge
   Bevel and Vertex Bevel don't support yet (edge-bevel-chamfer topic). The
   weight rule is tested on a closed box edge and an interior point instead.
+- **#741, falloff-2026-11-01 (provisional, maintainer's call).** After
+  dragging an open component transform, edit the falloff in the viewport
+  or Tool Properties. Reapply the current transform with the new weights
+  from the same starting mesh. For successive drags, reapply the latest
+  drag from its own starting mesh. The spec does not cover edits after
+  releasing the transform handle.
 
 ## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
 
