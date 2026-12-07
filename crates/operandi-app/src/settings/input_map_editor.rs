@@ -1434,10 +1434,14 @@ mod window_tests {
         ctx.enable_accesskit();
         let mut a = Operandi::empty();
         a.show_bindings = true;
-        // "Rotate" also finds Axis Rotate (TC-30); unbound, its Clear is
-        // greyed and the click below lands on Rotate's.
-        a.bindings.insert("Axis Rotate".into(), String::new());
+        // Keep the Rotate row as the only enabled Clear button in this
+        // search. Scale still owns R and supplies the clash.
         a.input_map_ui.bindings_draft = a.bindings.clone();
+        for action in ["Axis Rotate", "Rotate Work Plane X", "Rotate Work Plane Z"] {
+            a.input_map_ui
+                .bindings_draft
+                .insert(action.into(), String::new());
+        }
         a.input_map_ui.search = "Rotate".into();
         frame(&mut a, &ctx, vec![]);
         click(&mut a, &ctx, "E");

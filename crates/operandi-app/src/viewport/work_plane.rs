@@ -10,19 +10,15 @@ impl Operandi {
     pub(crate) fn align_workplane_to_selection(&mut self) {
         let view_plane = self.units_preferences.view_plane(self.camera.basis().3);
         let plane = operandi_core::workplane_fit::fit_workplane(&self.editor.scene, view_plane);
-        if plane != self.editor.scene.workplane {
-            self.run(Command::Workplane(plane));
-        }
-        self.status = "Work plane aligned to the selection".into();
+        self.set_workplane(plane, "Work plane aligned to the selection");
     }
     /// `operandi.workPlane.reset` (WP-40): back to the automatic plane
     /// through the origin, as Work Plane Settings > Reset / Automatic.
     pub(crate) fn reset_workplane(&mut self) {
-        let plane = operandi_core::Workplane::default();
-        if plane != self.editor.scene.workplane {
-            self.run(Command::Workplane(plane));
-        }
-        self.status = "Work plane back to automatic".into();
+        self.set_workplane(
+            operandi_core::Workplane::default(),
+            "Work plane back to automatic",
+        );
     }
     /// The top bar's Work Plane button (WP-10..12): grey (automatic) aligns
     /// the plane to the selection, lit (fixed) resets it. Either way the
@@ -34,14 +30,14 @@ impl Operandi {
         } else {
             self.execute(operandi_core::workplane_fit::ALIGN_TO_SELECTION);
         }
-        self.show_workplane();
     }
     /// Turn on the work plane's grid: Show Work Plane in the display
-    /// preferences, and this view's own Show Work Plane when it is Never.
+    /// preferences and in the current view.
     pub(crate) fn show_workplane(&mut self) {
+        let plane = &self.editor.scene.workplane;
         let drawing = &mut self.display.settings.drawing;
-        if drawing.work_plane == crate::view::view_display::WorkPlaneShow::Never {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Active;
+        if !drawing.work_plane_grid(plane.fixed || plane.center != DVec3::ZERO) {
+            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
         }
         if self.viewport_preferences.workplane_display {
             return;

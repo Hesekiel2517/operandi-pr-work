@@ -80,7 +80,7 @@ fn the_align_line_is_a_registered_ui_command() {
 
 /// The Setup toolset's Work Plane row: `operandi.workPlane.reset` puts a
 /// fixed work plane back to automatic, as Reset / Automatic in the
-/// settings, and is a UI command (no undo step).
+/// settings, and is a UI command that dispatches a Work Plane edit.
 #[test]
 fn the_reset_line_puts_the_work_plane_back_to_automatic() {
     let mut a = Operandi::empty();
@@ -101,4 +101,240 @@ fn the_reset_line_puts_the_work_plane_back_to_automatic() {
         operandi_core::command_record::class_of_line("operandi.workPlane.reset"),
         operandi_core::CommandClass::Ui
     );
+}
+
+/// Camera and pointer aimed at the front face of the box.
+fn surface_app() -> Operandi {
+    let mut app = cube_app();
+    app.camera.view = View::Front;
+    app.viewport_rect = app.nav_rect();
+    app.nav_pointer = Some(app.viewport_rect.center());
+    app.corner.areas.insert(app.active_view, app.viewport_rect);
+    app.bindings = input::default_bindings();
+    app
+}
+
+#[test]
+fn work_plane_cursor_commands_hit_the_surface_and_miss_safely() {
+    let mut app = surface_app();
+    let point = DVec3::Z;
+    app.execute("operandi.workPlane.alignToGeometry");
+    let aligned = app.editor.scene.workplane.clone();
+    assert!(aligned.fixed);
+    assert!(aligned.center.abs_diff_eq(point, 1e-9));
+    assert!(aligned.normal().abs_diff_eq(DVec3::Z, 1e-9));
+
+    app.execute("operandi.workPlane.edit 3 4 5 30 40 50");
+    let turned = app.editor.scene.workplane.clone();
+    app.execute("operandi.workPlane.offsetToSurface");
+    let moved = app.editor.scene.workplane.clone();
+    assert!(moved.center.abs_diff_eq(point, 1e-9));
+    assert!(moved.frame().abs_diff_eq(turned.frame(), 1e-9));
+
+    app.nav_pointer = Some(app.viewport_rect.right_top());
+    for line in [
+        "operandi.workPlane.alignToGeometry",
+        "operandi.workPlane.offsetToSurface",
+    ] {
+        let count = app.editor.history.undo.len();
+        app.execute(line);
+        assert_eq!(app.editor.scene.workplane, moved);
+        assert_eq!(app.editor.history.undo.len(), count);
+        assert!(app.status.contains("point at a surface"), "{}", app.status);
+    }
+}
+
+#[test]
+fn work_plane_view_alignment_uses_the_camera_target_and_screen_axes() {
+    let mut app = surface_app();
+    app.camera.view = View::Perspective;
+    app.camera.roll = 0.2;
+    app.camera.target = DVec3::new(1., 2., 3.);
+    let (_, right, up, _) = app.camera.basis();
+    app.execute("operandi.workPlane.alignToView");
+    let plane = &app.editor.scene.workplane;
+    assert!(plane.fixed);
+    assert_eq!(plane.center, app.camera.target);
+    assert!(plane.frame().x_axis.abs_diff_eq(right, 1e-9));
+    assert!(plane.frame().z_axis.abs_diff_eq(up, 1e-9));
+}
+
+#[test]
+fn work_plane_relative_commands_use_local_axes_and_grid_spacing() {
+    let mut app = surface_app();
+    app.execute("operandi.workPlane.edit 0 0 0 0 0 0");
+    app.camera.view = View::Top;
+    app.execute("operandi.workPlane.rotate x 90");
+    assert!(
+        app.editor
+            .scene
+            .workplane
+            .normal()
+            .abs_diff_eq(-DVec3::Z, 1e-9)
+    );
+    app.execute("operandi.workPlane.offset y 2.5");
+    let plane = app.editor.scene.workplane.clone();
+    assert!(plane.center.abs_diff_eq(-DVec3::Z * 2.5, 1e-9));
+    for (direction, sign) in [("out", 1.), ("in", -1.)] {
+        let before = app.editor.scene.workplane.clone();
+        let step = grid::spacing_along(&app.camera, app.nav_rect(), before.normal(), before.center);
+        app.execute(&format!("operandi.workPlane.walk {direction}"));
+        let expected = before.center + before.normal() * step * sign;
+        assert!(
+            app.editor
+                .scene
+                .workplane
+                .center
+                .abs_diff_eq(expected, 1e-9)
+        );
+    }
+}
+
+#[test]
+fn work_plane_edit_and_reset_show_the_grid_even_in_automatic() {
+    use crate::view::view_display::WorkPlaneShow;
+    let mut app = surface_app();
+    for line in [
+        "operandi.workPlane.edit 1 2 3 30 40 50",
+        "operandi.workPlane.edit 0 0 0 0 0 0",
+        "operandi.workPlane.alignToSelection",
+        "operandi.workPlane.reset",
+    ] {
+        app.viewport_preferences.workplane_display = false;
+        app.display.settings.drawing.work_plane = WorkPlaneShow::Never;
+        let count = app.editor.history.undo.len();
+        app.execute(line);
+        let plane = &app.editor.scene.workplane;
+        assert_eq!(
+            plane.fixed,
+            !line.ends_with("0 0 0 0 0 0") && !line.ends_with(".reset")
+        );
+        assert!(app.viewport_preferences.workplane_display);
+        assert!(app.display.settings.drawing.work_plane_grid(plane.fixed));
+        assert_eq!(app.editor.history.undo.len(), count + 1);
+        assert_eq!(app.editor.history.undo.last().unwrap().label, "Work Plane");
+    }
+}
+
+#[test]
+fn invalid_work_plane_arguments_leave_the_scene_alone() {
+    let mut app = surface_app();
+    let before = app.editor.scene.clone();
+    let count = app.editor.history.undo.len();
+    for line in [
+        "operandi.workPlane.walk",
+        "operandi.workPlane.walk sideways",
+        "operandi.workPlane.rotate no 90",
+        "operandi.workPlane.offset z inf",
+        "operandi.workPlane.edit 1 2 3 4 5",
+        "operandi.workPlane.edit 1 2 3 4 5 6 extra",
+        "operandi.workPlane.edit 1 2 3 4 5 NaN",
+    ] {
+        let result = app.execute_reporting(operandi_core::Source::Typed, line);
+        assert!(result.is_err(), "{line}");
+        assert_eq!(app.editor.scene, before, "{line}");
+        assert_eq!(app.editor.history.undo.len(), count, "{line}");
+    }
+}
+
+#[test]
+fn work_plane_default_keys_match_their_commands_without_clashes() {
+    use egui::{Event, RawInput};
+    for (chord, action, line) in [
+        (
+            "Home",
+            "Align Work Plane to Geometry",
+            "operandi.workPlane.alignToGeometry",
+        ),
+        (
+            "Shift+Home",
+            "Align Work Plane to Selection",
+            "operandi.workPlane.alignToSelection",
+        ),
+        (
+            "Ctrl+Home",
+            "Align Work Plane to View",
+            "operandi.workPlane.alignToView",
+        ),
+        ("End", "Reset Work Plane", "operandi.workPlane.reset"),
+        (
+            "PageUp",
+            "Walk Work Plane Out",
+            "operandi.workPlane.walk out",
+        ),
+        (
+            "PageDown",
+            "Walk Work Plane In",
+            "operandi.workPlane.walk in",
+        ),
+        (
+            "Shift+PageUp",
+            "Rotate Work Plane X",
+            "operandi.workPlane.rotate x 90",
+        ),
+        (
+            "Shift+PageDown",
+            "Rotate Work Plane Z",
+            "operandi.workPlane.rotate z 90",
+        ),
+        (
+            "Alt+O",
+            "Offset Work Plane to Surface",
+            "operandi.workPlane.offsetToSurface",
+        ),
+    ] {
+        let mut app = surface_app();
+        app.execute("operandi.workPlane.edit 1 2 3 30 40 50");
+        let before = app.editor.scene.workplane.clone();
+        let mut by_line = surface_app();
+        by_line.execute("operandi.workPlane.edit 1 2 3 30 40 50");
+        by_line.execute(line);
+
+        assert_eq!(app.bindings[action], chord);
+        let (modifiers, key) = input::chord(chord).unwrap();
+        for (other, binding) in &app.bindings {
+            assert!(
+                other == action || !input::matches_chord(binding, key, modifiers),
+                "{chord} is also assigned to {other}"
+            );
+        }
+        let events = vec![
+            Event::PointerMoved(app.viewport_rect.center()),
+            Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+        ];
+        let _ = Context::default().run(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                app.tick_view_motion(ctx);
+                app.keyboard(ctx);
+            },
+        );
+
+        assert_ne!(
+            app.editor.scene.workplane, before,
+            "{chord}: {}",
+            app.status
+        );
+        assert_eq!(
+            app.editor.scene.workplane, by_line.editor.scene.workplane,
+            "{chord}"
+        );
+        assert_eq!(
+            operandi_core::command_record::class_of_line(line),
+            operandi_core::CommandClass::Ui
+        );
+        assert_eq!(
+            operandi_core::command_record::class_of_line(action),
+            operandi_core::CommandClass::Ui
+        );
+    }
 }

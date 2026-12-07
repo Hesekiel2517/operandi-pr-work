@@ -29,6 +29,11 @@ use glam::{DVec2, DVec3};
 use rayon::prelude::*;
 use std::borrow::Cow;
 
+mod flat;
+#[cfg(test)]
+pub(super) use flat::read_static;
+pub(super) use flat::{StaticBuilt, StaticSource};
+
 /// Size of one piece of text a thread reads. Small enough that every core
 /// gets work on a file of a few hundred MB, big enough that the per-piece
 /// bookkeeping is noise.
@@ -58,13 +63,28 @@ pub(super) struct MaterialStatements {
     pub materials: Vec<String>,
 }
 
+/// Reads an OBJ file's text for Import as Static Mesh (HS-15; flat.rs),
+/// reporting each pass to `steps`.
+pub(super) fn read_static_watched(
+    bytes: &[u8],
+    stem: &str,
+    normals: bool,
+    notes: &mut Vec<String>,
+    steps: Steps,
+) -> Result<(StaticSource, MaterialStatements)> {
+    flat::read_static(bytes, stem, normals, notes, PIECE_BYTES, steps)
+}
+
 /// What the file's objects and groups become.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ObjItems {
     /// A mesh per `o` object; with `groups`, per `g` group too (OI-10).
     Meshes { groups: bool },
-    /// Import as Static Mesh (HS-15): static items of whole objects,
-    /// packed in file order (`pack_static`). Groups never split.
+    /// Import as Static Mesh (HS-15) the way it was read before flat.rs:
+    /// static items of whole objects, packed in file order
+    /// (`pack_static`), a record per polygon. Groups never split. Kept
+    /// for the tests, which check the flat reader against it.
+    #[cfg(test)]
     Static,
 }
 
@@ -78,6 +98,9 @@ const STATIC_ITEM_TRIANGLES: usize = 10_025;
 /// HS-15: the objects packed into static items, in file order. An object
 /// is never split, however big; each item takes its first object's name.
 /// (The points are still the file's, so joining is joining polygons.)
+/// Only the tests' reference route; `flat::static_items` packs the same
+/// way for the app.
+#[cfg(test)]
 fn pack_static(objects: Vec<RawMesh>) -> Vec<RawMesh> {
     let mut items: Vec<RawMesh> = Vec::new();
     let mut triangles = 0;
@@ -206,10 +229,12 @@ fn read_pieces(
     }
     pass(PASS_SPLIT, "Sorting polygons into meshes")?;
     let cuts = mesh_cuts(&counts, &starts, stem, split_on_groups);
-    let mut meshes = split_into_meshes(faces, corner_normals, &cuts);
-    if items == ObjItems::Static {
-        meshes = pack_static(meshes);
-    }
+    let meshes = split_into_meshes(faces, corner_normals, &cuts);
+    #[cfg(test)]
+    let meshes = match items {
+        ObjItems::Static => pack_static(meshes),
+        ObjItems::Meshes { .. } => meshes,
+    };
     let lines_skipped: usize = counts.iter().map(|c| c.lines_and_points).sum();
     if lines_skipped > 0 {
         notes.push(format!("Skipped {lines_skipped} OBJ line/point element(s)"));

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes an Operandi release on GitHub: builds macOS (signed and notarized,
-# here on the Mac), Linux and Windows (on Jason's Linux box and Windows VM,
-# through the "Release builds" workflow), then uploads all of them to the
+# here on the Mac), Linux and Windows (Linux on GitHub's own machine,
+# Windows on Jason's Windows PC, through the "Release builds" workflow), then uploads all of them to the
 # repo's Releases page in one go.
 #
 #   scripts/release.sh v0.1.0             build all three and publish
@@ -136,7 +136,7 @@ SKIPPED=""
 skip() { SKIPPED="$SKIPPED
   - $1: $2"; say "   SKIPPING $1: $2"; }
 
-# Linux and Windows need the workflow on GitHub and their machine online.
+# Linux and Windows need the workflow on GitHub; Windows its machine online.
 if [ "$WANT_LINUX" = 1 ] || [ "$WANT_WINDOWS" = 1 ]; then
     if ! gh workflow view "$WORKFLOW" >/dev/null 2>&1; then
         [ "$WANT_LINUX" = 1 ] && skip Linux "the $WORKFLOW workflow isn't on GitHub's main yet"
@@ -144,17 +144,17 @@ if [ "$WANT_LINUX" = 1 ] || [ "$WANT_WINDOWS" = 1 ]; then
         WANT_LINUX=0; WANT_WINDOWS=0
     elif RUNNERS="$(gh api "repos/$REPO/actions/runners" --paginate \
         --jq '.runners[] | select(.status == "online") | [.labels[].name] | join(" ")' 2>/dev/null)"; then
-        for os in Linux Windows; do
-            [ "$os" = Linux ] && [ "$WANT_LINUX" = 0 ] && continue
-            [ "$os" = Windows ] && [ "$WANT_WINDOWS" = 0 ] && continue
-            if printf '%s\n' "$RUNNERS" | grep -w self-hosted | grep -w "$os" | grep -qw X64; then
-                say "   $os: build machine online"
+        # Linux builds on GitHub's own machine (linux-build.yml), so only
+        # Windows needs a machine of Jason's online.
+        [ "$WANT_LINUX" = 1 ] && say "   Linux: builds on GitHub's machine"
+        if [ "$WANT_WINDOWS" = 1 ]; then
+            if printf '%s\n' "$RUNNERS" | grep -w self-hosted | grep -w Windows | grep -qw X64; then
+                say "   Windows: build machine online"
             else
-                skip "$os" "no $os build machine is online on GitHub (Settings > Actions > Runners; see docs/RELEASING.md)"
-                [ "$os" = Linux ] && WANT_LINUX=0
-                [ "$os" = Windows ] && WANT_WINDOWS=0
+                skip Windows "no Windows build machine is online on GitHub (Settings > Actions > Runners; see docs/RELEASING.md)"
+                WANT_WINDOWS=0
             fi
-        done
+        fi
     else
         say "   note: couldn't ask GitHub which build machines are online; if one is off, its build waits until it's on."
     fi

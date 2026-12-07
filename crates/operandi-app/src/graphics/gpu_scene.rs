@@ -3705,6 +3705,29 @@ impl Resident {
         self.behind.busy()
     }
 
+    /// Whether this build is for points moved in a mesh whose cached lists
+    /// no edit can patch (`edited`: `is_edit`), with no build of it under
+    /// way: a drag just started on a giant mesh in the light form. That
+    /// one is built in the frame, whatever its size. Behind the frames the
+    /// drag showed the mesh as it was for as long as it went on: each of
+    /// its frames works on every core, and the build never got its turn
+    /// (a 20-million-triangle mesh on eight cores showed no movement in
+    /// 15 s of dragging, 2026-12-06). A change of the polygons themselves
+    /// stays behind the frames (no patch follows it, so every frame of
+    /// such a drag would be a build), and so does a selection change (no
+    /// drag competes with its build).
+    fn moved_now(&self, item: &Item, key: &Key, edited: bool) -> bool {
+        edited
+            && !self.behind.has(item.id)
+            && self.items.get(&item.id).is_some_and(|e| {
+                e.key.mesh != key.mesh
+                    && e.key
+                        .mesh
+                        .open()
+                        .is_some_and(|old| old.faces.len() == polygons(item))
+            })
+    }
+
     /// Whether `item` is built behind the frames when it has to be built:
     /// a giant one (`BEHIND_POLYGONS`) drawn from its own polygons (a
     /// subdivision surface is borrowed from the frame that evaluated it).
@@ -3867,15 +3890,16 @@ impl Resident {
             .items
             .get(&item.id)
             .is_some_and(|e| e.key.materials != key.materials);
-        let key = if self.builds_behind(item, inputs, relooked) {
-            let ways = (edited, patchable);
-            match self.built_behind(item, matrix, key, inputs, live, pooled, ways) {
-                ControlFlow::Break(drawn) => return drawn,
-                ControlFlow::Continue(key) => key,
-            }
-        } else {
-            key
-        };
+        let key =
+            if self.builds_behind(item, inputs, relooked) && !self.moved_now(item, &key, edited) {
+                let ways = (edited, patchable);
+                match self.built_behind(item, matrix, key, inputs, live, pooled, ways) {
+                    ControlFlow::Break(drawn) => return drawn,
+                    ControlFlow::Continue(key) => key,
+                }
+            } else {
+                key
+            };
         let mut geometry = build(
             item,
             matrix,

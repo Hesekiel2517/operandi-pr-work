@@ -287,6 +287,16 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::MAXIMIZE, "Numpad0"),
     (crate::viewport_buttons::MAXIMIZE_ALT, "Alt+0"),
     (crate::viewport_properties::ACTION, "O"),
+    // WP-71: editable defaults (UIC-63). Ctrl is the real Control key.
+    ("Align Work Plane to Geometry", "Home"),
+    ("Align Work Plane to Selection", "Shift+Home"),
+    ("Align Work Plane to View", "Ctrl+Home"),
+    ("Reset Work Plane", "End"),
+    ("Walk Work Plane Out", "PageUp"),
+    ("Walk Work Plane In", "PageDown"),
+    ("Rotate Work Plane X", "Shift+PageUp"),
+    ("Rotate Work Plane Z", "Shift+PageDown"),
+    ("Offset Work Plane to Surface", "Alt+O"),
     ("Shaded View", "Numpad4"),
     ("Wireframe View", "Numpad7"),
     // VP-30..34: the active meshes' Wireframe Overlay in the view under the

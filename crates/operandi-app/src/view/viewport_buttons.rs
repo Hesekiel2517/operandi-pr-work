@@ -654,7 +654,11 @@ pub fn is_maximize(action: &str) -> bool {
 pub fn pointer_view_action(action: &str) -> bool {
     matches!(
         action,
-        MAXIMIZE | MAXIMIZE_ALT | viewport_properties::ACTION
+        MAXIMIZE
+            | MAXIMIZE_ALT
+            | viewport_properties::ACTION
+            | "Align Work Plane to Geometry"
+            | "Offset Work Plane to Surface"
     )
 }
 
@@ -671,6 +675,13 @@ pub fn hovered_view_action(action: &str) -> bool {
         || matches!(
             action,
             "Frame All"
+                | "Align Work Plane to Geometry"
+                | "Align Work Plane to View"
+                | "Offset Work Plane to Surface"
+                | "Walk Work Plane Out"
+                | "Walk Work Plane In"
+                | "Rotate Work Plane X"
+                | "Rotate Work Plane Z"
                 | "Frame Selection"
                 | "Zoom In"
                 | "Zoom Out"
