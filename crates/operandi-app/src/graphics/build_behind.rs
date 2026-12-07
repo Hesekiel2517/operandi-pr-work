@@ -16,6 +16,7 @@
 //! waited for a frame to take the one before it (a tester's
 //! 47-million-triangle scene took 24 seconds to show a new Base Material
 //! colour, 2026-12-06).
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -48,16 +49,41 @@ struct Job<T> {
     size: usize,
     /// When its item last asked for it (`poll`), or it started.
     asked: Instant,
+    /// The round (`Behind::round`) it was last asked for in.
+    asked_round: u64,
+    /// Set by its thread when the work has ended.
+    ended: Ended,
 }
+
+/// Set by a job's thread when its work has ended.
+type Ended = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
+/// How many rounds (`Behind::keep_asked`, once a frame) a job must have
+/// gone unasked before it is let go, besides `UNASKED`: one whole frame
+/// that walked the items without asking for it. Time alone let go of
+/// every job whenever one frame took longer than `UNASKED`; their threads
+/// worked on, the next frame started them all again, and a
+/// 47-million-triangle model's change of every colour held 170 GB and
+/// never finished (2026-12-07).
+const UNASKED_ROUNDS: u64 = 2;
 
 /// The jobs running behind the frames (or done and not taken yet).
 pub(crate) struct Behind<T> {
     jobs: Vec<Job<T>>,
+    /// Counts `keep_asked` calls: one a frame.
+    round: u64,
+    /// Jobs let go whose threads may still be working (`JOBS` at the
+    /// most: no job starts past that).
+    let_go: Vec<Ended>,
 }
 
 impl<T> Default for Behind<T> {
     fn default() -> Self {
-        Self { jobs: Vec::new() }
+        Self {
+            jobs: Vec::new(),
+            round: 0,
+            let_go: Vec::new(),
+        }
     }
 }
 
@@ -86,15 +112,19 @@ impl<T: Send + 'static> Behind<T> {
         let flight: usize = self.jobs.iter().map(|j| j.size).sum();
         let room = self.jobs.is_empty()
             || (self.jobs.len() < JOBS && flight.saturating_add(size) <= FLIGHT);
-        if !room || self.jobs.iter().any(|j| j.id == id) {
+        self.let_go.retain(|ended| !ended.load(Ordering::Relaxed));
+        if !room || self.let_go.len() >= JOBS || self.jobs.iter().any(|j| j.id == id) {
             return false;
         }
         let (send, result) = channel();
+        let ended = Ended::default();
+        let end = ended.clone();
         let started = std::thread::Builder::new()
             .name("operandi mesh build".into())
             .spawn(move || {
                 // (Nobody waiting any more is not an error.)
                 let _ = send.send(work());
+                end.store(true, Ordering::Relaxed);
             })
             .is_ok();
         if started {
@@ -103,6 +133,8 @@ impl<T: Send + 'static> Behind<T> {
                 result,
                 size,
                 asked: Instant::now(),
+                asked_round: self.round,
+                ended,
             });
         }
         started
@@ -114,6 +146,7 @@ impl<T: Send + 'static> Behind<T> {
             return Poll::None;
         };
         self.jobs[at].asked = Instant::now();
+        self.jobs[at].asked_round = self.round;
         let poll = match self.jobs[at].result.try_recv() {
             Ok(done) => Poll::Done(done),
             Err(TryRecvError::Empty) => return Poll::Building,
@@ -136,7 +169,7 @@ impl<T: Send + 'static> Behind<T> {
     /// Lets every job go whose item `wanted` says no longer wants it
     /// (its thread finishes and the result is dropped).
     pub fn keep(&mut self, wanted: impl Fn(u64) -> bool) {
-        self.jobs.retain(|j| wanted(j.id));
+        self.keep_jobs(|j| wanted(j.id));
     }
 }
 
@@ -144,8 +177,27 @@ impl<T> Behind<T> {
     /// Lets every job go whose item hasn't asked for it for `unasked`
     /// (`UNASKED`): its thread finishes and the result is dropped, and
     /// the next item's job can start.
+    ///
+    /// Call once a frame, before the items are walked: a job is let go
+    /// only when a whole frame has also passed without its item asking
+    /// (`UNASKED_ROUNDS`), however long the frames take.
     pub fn keep_asked(&mut self, unasked: Duration) {
-        self.jobs.retain(|j| j.asked.elapsed() < unasked);
+        self.round += 1;
+        let round = self.round;
+        self.keep_jobs(|j| j.asked.elapsed() < unasked || round - j.asked_round < UNASKED_ROUNDS);
+    }
+
+    /// Keeps the jobs `keep` says to; the others are let go, their
+    /// threads remembered while they work on (`let_go`).
+    fn keep_jobs(&mut self, keep: impl Fn(&Job<T>) -> bool) {
+        let let_go = &mut self.let_go;
+        self.jobs.retain(|j| {
+            let kept = keep(j);
+            if !kept && !j.ended.load(Ordering::Relaxed) {
+                let_go.push(j.ended.clone());
+            }
+            kept
+        });
     }
 }
 
@@ -270,5 +322,38 @@ mod tests {
             })
             .count();
         assert_eq!(started, JOBS);
+    }
+
+    /// A frame longer than `UNASKED` doesn't let go of jobs whose items
+    /// asked for them in it; and jobs let go while their threads work on
+    /// don't pile up past `JOBS`.
+    #[test]
+    fn a_slow_frame_does_not_let_go_of_the_jobs_it_asked_for() {
+        let mut behind = Behind::default();
+        let (_hold, wait) = channel::<()>();
+        let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+        let held = |wait: &std::sync::Arc<std::sync::Mutex<Receiver<()>>>| {
+            let wait = wait.clone();
+            move || {
+                wait.lock().map(|w| w.recv().ok()).ok();
+                0
+            }
+        };
+        assert!(behind.start(1, 1, held(&wait)));
+        // Frames: each asks, then the next begins "a long time" later.
+        for _ in 0..4 {
+            assert!(matches!(behind.poll(1), Poll::Building));
+            behind.keep_asked(Duration::ZERO);
+            assert!(behind.busy(), "a job asked for last frame was let go");
+        }
+        // A frame that doesn't ask: let go at the one after it.
+        behind.keep_asked(Duration::ZERO);
+        assert!(!behind.busy());
+        // Threads let go and still working count against new ones.
+        for id in 2..JOBS as u64 + 1 {
+            assert!(behind.start(id, 1, held(&wait)));
+            behind.keep(|_| false);
+        }
+        assert!(!behind.start(99, 1, || 0), "threads piled up past JOBS");
     }
 }
