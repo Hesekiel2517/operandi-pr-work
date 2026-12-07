@@ -112,3 +112,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 33. At the last frame, Freeze Simulation on the Cloth tab: the draped
     shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
     Save, reopen, open the cache: the same cloth at the same frame.
+34. Particles on the graphics card (stage 7). A fountain of about
+    5000 particles a second over a collider box and a collider sphere.
+    Simulate and note how long it takes. On the Dynamics Solver's tab set
+    Compute to Graphics Card: the cache turns out of date; Simulate again:
+    faster, and the particles bounce, roll and pile up as before (side by
+    side with the CPU run they look the same). Add a Directional Force:
+    it still works (that system runs on the CPU again). Save, reopen: the
+    setting and the cache come back.

@@ -17,8 +17,8 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_items::{
-    BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverEdit,
-    SolverMethod, solver_range,
+    BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
+    SolverEdit, SolverMethod, solver_range,
 };
 use operandi_core::physics_runtime::{FrameStatus, JobProgress};
 
@@ -575,7 +575,7 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
     });
 }
 
-/// Enable, Method, Start/End Frame (Auto follows the scene), Substeps,
+/// Enable, Method, Compute, Start/End Frame (Auto follows the scene), Substeps,
 /// Iterations, Gravity, Seed, Checkpoint Every.
 fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64)) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
@@ -593,6 +593,23 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
     )
     .response
     .on_hover_text("Rapier, or AVBD: steadier tall stacks and heavy bodies on light ones");
+    let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
+        .into_iter()
+        .map(|c| (c, c.label()))
+        .collect();
+    crate::option_row::choice(
+        ui,
+        "physics-solver-compute",
+        "Compute",
+        &mut next.compute,
+        &computes,
+    )
+    .response
+    .on_hover_text(
+        "Where particles are computed. The graphics card is faster for many particles and \
+         stays within a small tolerance of the CPU; a system a force reaches, or that hits a \
+         hull or mesh collider, stays on the CPU",
+    );
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
         ("End Frame", &mut next.end, end),
@@ -702,6 +719,7 @@ fn solver_change(old: &DynamicsSolver, new: &DynamicsSolver) -> Option<SolverEdi
         (old.checkpoint_interval != new.checkpoint_interval)
             .then_some(SolverEdit::CheckpointInterval(new.checkpoint_interval)),
         (old.method != new.method).then_some(SolverEdit::Method(new.method)),
+        (old.compute != new.compute).then_some(SolverEdit::Compute(new.compute)),
     ];
     edits.into_iter().flatten().next()
 }

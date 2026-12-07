@@ -408,6 +408,10 @@ fn solver_edit(a: &Args) -> Result<SolverEdit> {
         "method" => SolverEdit::Method(
             SolverMethod::from_word(&text(a)?).ok_or("method is rapier or avbd")?,
         ),
+        "compute" => SolverEdit::Compute(
+            crate::physics_items::SolverCompute::from_word(&text(a)?)
+                .ok_or("compute is cpu or gpu")?,
+        ),
         other => return Err(format!("Unknown solver setting {other}")),
     })
 }
@@ -507,6 +511,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "seed": s.seed,
                 "checkpoint": s.checkpoint_interval,
                 "method": s.method.word(),
+                "compute": s.compute.word(),
                 "output": s.output().word(),
                 "cache": cache,
             })

@@ -1239,8 +1239,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
 - **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
-  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint or method.
-  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd.
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
 - **`operandi.physics.constraint.add`** — Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.
   - `type` (string): fixed (glue), ball, hinge, slider or spring; default fixed.

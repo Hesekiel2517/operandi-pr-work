@@ -1530,3 +1530,13 @@ reference code of the Augmented Vertex Block Descent paper (Giles, Diaz,
 Yuksel, SIGGRAPH 2025). `avbd_solver.rs`, `avbd_contacts.rs` and
 `avbd_math.rs` port its body solve, contact force update and maths to Rust;
 contacts come from Parry instead of its own box collision.
+
+## Physics stage 7, particles on the graphics card (2026-12-07, `crates/operandi-physics`, branch physics-gpu)
+
+No new crate. The physics crate's `gpu` feature (on with core's `physics`
+feature) names two crates the app already builds, at the same versions:
+**wgpu 27.0.1** (MIT OR Apache-2.0) for the compute kernel and
+**pollster 0.4.0** (Apache-2.0/MIT) to wait for the card. The kernel
+(`particle_gpu.wgsl`) is Operandi's own port of `particle_world.rs`; its
+inside-box and capsule projections follow parry3d's (Apache-2.0) behaviour,
+written fresh.

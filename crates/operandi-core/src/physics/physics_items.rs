@@ -295,6 +295,43 @@ impl SolverMethod {
     }
 }
 
+/// Where a solver computes particles (physics stage 7): the CPU, the
+/// reference, or the graphics card, which gives the same result on the
+/// same machine and stays within a small tolerance elsewhere. Bodies and
+/// cloth always step on the CPU; a particle system a force reaches, or
+/// that meets a hull or mesh collider, does too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SolverCompute {
+    #[default]
+    Cpu,
+    Gpu,
+}
+
+impl SolverCompute {
+    pub const ALL: [SolverCompute; 2] = [SolverCompute::Cpu, SolverCompute::Gpu];
+    pub fn word(self) -> &'static str {
+        match self {
+            SolverCompute::Cpu => "cpu",
+            SolverCompute::Gpu => "gpu",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SolverCompute::Cpu => "CPU",
+            SolverCompute::Gpu => "Graphics Card",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word))
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The settings of a Dynamics Solver item (`ItemCommon::dynamics_solver`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -316,6 +353,9 @@ pub struct DynamicsSolver {
     /// before the choice existed are unchanged.
     #[serde(skip_serializing_if = "SolverMethod::is_default")]
     pub method: SolverMethod,
+    /// Left out of the scene file while it is the CPU.
+    #[serde(skip_serializing_if = "SolverCompute::is_default")]
+    pub compute: SolverCompute,
 }
 
 impl Default for DynamicsSolver {
@@ -330,6 +370,7 @@ impl Default for DynamicsSolver {
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
             method: SolverMethod::Rapier,
+            compute: SolverCompute::Cpu,
         }
     }
 }
@@ -458,6 +499,7 @@ pub enum SolverEdit {
     Seed(u64),
     CheckpointInterval(u32),
     Method(SolverMethod),
+    Compute(SolverCompute),
 }
 
 impl SolverEdit {
@@ -472,6 +514,7 @@ impl SolverEdit {
             SolverEdit::Seed(_) => "Seed",
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
             SolverEdit::Method(_) => "Solver Method",
+            SolverEdit::Compute(_) => "Solver Compute",
         }
     }
 
@@ -518,6 +561,7 @@ impl SolverEdit {
             SolverEdit::Seed(v) => solver.seed = v,
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
             SolverEdit::Method(v) => solver.method = v,
+            SolverEdit::Compute(v) => solver.compute = v,
         }
     }
 }

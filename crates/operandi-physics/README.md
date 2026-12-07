@@ -25,7 +25,7 @@ Setup, sent by core (`src/setup.rs`):
 
 | Type | What |
 |---|---|
-| `SolverSettings` | frame range, frame rate, substeps, iterations, gravity, seed, checkpoint interval |
+| `SolverSettings` | frame range, frame rate, substeps, iterations, gravity, seed, checkpoint interval, method (Rapier or AVBD), compute (CPU, or particles on the graphics card with the `gpu` feature: `src/particle_gpu.rs`, `src/particle_world_gpu.rs`) |
 | `BodyDesc` | id, kind (dynamic / kinematic / static), mass or density, start pose and velocity, may sleep |
 | `ColliderDesc` | shape (box, sphere, capsule; from stage 1 convex hull, triangle mesh for unmoved bodies, convex decomposition), offset from its body, friction, restitution, margin, collision group |
 | `KinematicTrack` | a kinematic body's pose per frame, evaluated by core; physics fills the substeps |

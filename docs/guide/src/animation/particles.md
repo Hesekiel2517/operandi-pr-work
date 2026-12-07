@@ -62,6 +62,10 @@ The tab also says how many particles there are at the current frame.
 
 Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too.
 
+## Faster with the graphics card
+
+With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver's tab (see [the solver settings](rigid-body-physics.md)). Particles then move, bounce, roll and age on the graphics card. A system that a force pushes, or that hits a Convex Hull or Mesh body, still runs on the CPU.
+
 ## Put meshes on particles
 
 1. Select the Particles item, then one or more meshes.

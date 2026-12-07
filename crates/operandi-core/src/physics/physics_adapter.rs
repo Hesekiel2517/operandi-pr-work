@@ -217,7 +217,10 @@ fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverS
             crate::physics_items::SolverMethod::Rapier => op::SolverMethod::Rapier,
             crate::physics_items::SolverMethod::Avbd => op::SolverMethod::Avbd,
         },
-        compute: op::Compute::Cpu,
+        compute: match solver.compute {
+            crate::physics_items::SolverCompute::Cpu => op::Compute::Cpu,
+            crate::physics_items::SolverCompute::Gpu => op::Compute::Gpu,
+        },
     })
 }
 

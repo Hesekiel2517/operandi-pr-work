@@ -786,6 +786,8 @@ mod physics_constraints;
 mod physics_core;
 #[path = "physics_forces.rs"]
 mod physics_forces;
+#[path = "physics_gpu.rs"]
+mod physics_gpu;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]
