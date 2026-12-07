@@ -26,6 +26,8 @@ pub(crate) enum OpDialog {
     SeamMap,
     Symmetrize,
     SelectTile,
+    MergeMaps(Vec<String>),
+    RealWorldSize,
 }
 
 impl OpDialog {
@@ -44,6 +46,8 @@ impl OpDialog {
             "seammap" => Self::SeamMap,
             "symmetrize" => Self::Symmetrize,
             "selecttile" => Self::SelectTile,
+            "mergemaps" => Self::MergeMaps(Vec::new()),
+            "realworldsize" => Self::RealWorldSize,
             _ => return None,
         })
     }
@@ -62,6 +66,8 @@ impl OpDialog {
             Self::SeamMap => "UV Seam",
             Self::Symmetrize => "Symmetrize UVs",
             Self::SelectTile => "Select UVs in Tile",
+            Self::MergeMaps(_) => "Merge UV Maps",
+            Self::RealWorldSize => "Real World Size",
         }
     }
 }
@@ -78,6 +84,44 @@ const AXIS_VALUES: [AxisChoice; 3] = [
     AxisChoice::Horizontal,
     AxisChoice::Vertical,
 ];
+
+/// The existing Real World Size command defaults to one metre per UV unit.
+const DEFAULT_METRES_PER_UV: f64 = 1.;
+
+// UIC-96: gather the destination and sources before running one command.
+// Show the map names in the chooser and let the user pick the
+// source maps before the command removes them.
+fn merge_map_rows(names: &[String]) -> Vec<form::Row> {
+    use form::Row;
+    let options: Vec<&str> = names.iter().map(String::as_str).collect();
+    let target = Row::choice("target", "Keep Map", &options, 0)
+        .tip("Keep this map and fill its unmapped polygons from the checked maps");
+    std::iter::once(target)
+        .chain(names.iter().enumerate().map(|(index, name)| {
+            Row::check(&format!("source-{index}"), name, false)
+                .tip("Use this map to fill the kept map, then remove it")
+        }))
+        .collect()
+}
+
+fn merge_map_sources(names: &[String], values: &form::Values) -> Result<Vec<String>> {
+    let target = values.choice("target");
+    let Some(keep) = names.get(target) else {
+        return Err("Choose a UV map to keep".into());
+    };
+    let mut maps = vec![keep.clone()];
+    maps.extend(
+        names
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != target && values.bool(&format!("source-{index}")))
+            .map(|(_, name)| name.clone()),
+    );
+    if maps.len() < 2 {
+        return Err("Check at least one other map to merge".into());
+    }
+    Ok(maps)
+}
 
 fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -> Vec<form::Row> {
     use form::{Row, Unit, When};
@@ -175,6 +219,12 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
             Row::choice("mode", "Direction", &AXIS_CHOICES, 0)
                 .tip("Auto picks the nearer axis; Horizontal lies along U, Vertical along V"),
         ],
+        OpDialog::MergeMaps(names) => merge_map_rows(names),
+        OpDialog::RealWorldSize => vec![
+            Row::number("size", "1 UV Unit", Unit::Distance, DEFAULT_METRES_PER_UV)
+                .tip("The 3D length represented by one UV unit"),
+            Row::check("world", "World Space", true).tip("Include item scale when measuring length"),
+        ],
     }
 }
 
@@ -234,15 +284,21 @@ fn op_of(kind: &OpDialog, v: &form::Values) -> UvOp {
         OpDialog::SelectTile => UvOp::SelectTile {
             udim: v.number("udim").round().clamp(1001., 1999.) as u32,
         },
-        OpDialog::SeamMap | OpDialog::Symmetrize => unreachable!("handled before"),
+        OpDialog::RealWorldSize => UvOp::RealWorldSize {
+            metres: v.number("size"),
+            world_space: v.bool("world"),
+        },
+        OpDialog::SeamMap | OpDialog::Symmetrize | OpDialog::MergeMaps(_) => {
+            unreachable!("handled before")
+        }
     }
 }
 
 impl Operandi {
     /// `operandi.uv.dialog <kind>`: a stage 3 button's options first.
     pub(crate) fn open_uv_op_dialog(&mut self, word: &str) {
-        let Some(kind) = OpDialog::named(word) else {
-            self.status = "Usage: operandi.uv.dialog toOrigin|texel|split|sew|moveSew|errors|setValue|paste|quickAlign|orient".into();
+        let Some(mut kind) = OpDialog::named(word) else {
+            self.status = "Usage: operandi.uv.dialog <kind> (see help operandi.uv.dialog)".into();
             return;
         };
         if self.uv_dialog.is_some() {
@@ -251,6 +307,23 @@ impl Operandi {
         if self.has_modal() {
             self.status = "Close the open dialog first".into();
             return;
+        }
+        if let OpDialog::MergeMaps(names) = &mut kind {
+            let item = self
+                .editor
+                .scene
+                .active()
+                .filter(|item| item.mesh.uv_maps.len() >= 2);
+            let Some(item) = item else {
+                self.status = "Merge UV Maps: the active mesh needs two or more UV maps".into();
+                return;
+            };
+            *names = item.mesh.uv_maps.keys().cloned().collect();
+            if let Some(current) = operandi_core::uv_maps::current_map(&item.mesh)
+                && let Some(index) = names.iter().position(|name| name == &current)
+            {
+                names[..=index].rotate_right(1);
+            }
         }
         let seams = self
             .editor
@@ -300,13 +373,18 @@ impl Operandi {
             self.status = format!("Seam map: {name}");
             return Ok(());
         }
-        let op = op_of(kind, values);
+        let op = match kind {
+            OpDialog::MergeMaps(names) => UvOp::MergeMaps(merge_map_sources(names, values)?),
+            _ => op_of(kind, values),
+        };
         if let UvOp::Texel(_, o) = &op {
             self.run(Command::UvTexel(*o));
         }
         let label = op.label();
         if self.run_ok(Command::UvOp(op)) {
             self.status = format!("{label} done");
+        } else if matches!(kind, OpDialog::MergeMaps(_) | OpDialog::RealWorldSize) {
+            return Err(self.status.clone());
         }
         Ok(())
     }

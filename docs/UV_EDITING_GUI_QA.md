@@ -61,6 +61,10 @@ beside a 3D view), then Edit tab > UV > Unwrap... > OK.
     view shows the same selection.
 17. **Lasso.** Right-drag a loop round some UVs in the UV view: what lies
     inside is selected (Shift adds, Ctrl removes).
+    Right-click with components selected to open the menu for Vertices,
+    Edges or Polygons. In Polygons mode, Cut and Paste UVs over the UV
+    view and undo each edit. Move the pointer to the 3D view and confirm
+    the same shortcuts act on geometry.
 18. **Checker in UV.** Click "Checker" in the UV view's header: a grey and
     white check numbered 1-64 sits behind the UVs, brightest in the 0-1
     tile.

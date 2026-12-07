@@ -7,7 +7,7 @@
 //! Deform (`toolbox.deform.json`), Duplicate (`toolbox.duplicate.json`),
 //! Vertex (`toolbox.vertex.json`), Edge (`toolbox.edge.json`), Polygon
 //! (`toolbox.polygon.json`), Edit (`toolbox.edit.json`, with the UV
-//! operations shared with UV as `toolbox.uv.ops.json`) and Sculpt
+//! one-shot UV operations in `toolbox.uv.ops.json`) and Sculpt
 //! (`toolbox.sculpt.json`) and Create (`toolbox.create.json`, batch 7).
 //!
 //! Every button reads its state from its command (UIC-223): lit from the
@@ -31,7 +31,8 @@ use std::path::Path;
 pub(crate) const SHIPPED_FORMS: &[(&str, &str)] =
     include!(concat!(env!("OUT_DIR"), "/shipped_forms.rs"));
 
-/// The UV tab's form.
+/// The UV tab's shared form (UIC-210/211). Its labelled dividers fold
+/// via the toolbox's standard form sections (UVT-302, UIC-212).
 pub(crate) const UV_FORM: &str = "toolbox.uv";
 /// The Select tab's form.
 pub(crate) const SELECT_FORM: &str = "toolbox.select";
@@ -1562,7 +1563,8 @@ impl Operandi {
         self.form_rects
             .insert(format!("menu:{label}"), response.rect);
         let mut run = None;
-        egui::Popup::menu(&response).show(|ui| {
+        let popup_id = Id::new(("form-menu-popup", response.id));
+        let popup = egui::Popup::menu(&response).id(popup_id).show(|ui| {
             for (control, state) in controls.iter().zip(&states) {
                 let Some(line) = control.command.as_deref() else {
                     continue;
@@ -1579,13 +1581,25 @@ impl Operandi {
                 let item = ui.gated(why, Button::new(format!("{name}{}", self.shortcut(line))));
                 self.form_rects.insert(line.to_owned(), item.rect);
                 if item.clicked() {
-                    run = Some(line.to_owned());
+                    run = Some((control, line));
                     ui.close();
+                }
+                // UIC-04 / UIC-27: keep hints and modifier variants when a
+                // form moves a command from a row into a pop-up.
+                if let Some(tip) = self.button_tooltip(control, line) {
+                    item.on_hover_text(crate::ui_text::hover_text(&tip));
                 }
             }
         });
-        if let Some(line) = run {
-            self.execute(&line);
+        // UIC-62 / UIC-181: the form pop-up closes when the pointer
+        // leaves the button and its options, just like a hold cell.
+        if let Some(popup) = popup
+            && pointer_left(ui, response.rect, popup.response.rect)
+        {
+            egui::Popup::close_id(ui.ctx(), popup_id);
+        }
+        if let Some((control, line)) = run {
+            self.run_form_line(ui, control, line);
         }
         if tooltip.is_empty() {
             // No tooltip of its own: the menu's name and what it offers.

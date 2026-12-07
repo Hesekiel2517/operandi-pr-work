@@ -1,6 +1,10 @@
 # Milestone progress ledger
 
 - **Shared UV Tear Off (#752, UVT-310–313).** UV transform properties share Tear Off, UV Symmetry and the editable Shift+D toggle. Tear Off starts off each session. Points and edges carry their polygons provisionally (UVT-Q30), and Bend's UV spine fit and drag are provisional. Stretch is available through Scale U and Scale V while the separate tool name is clarified.
+- **UV tab layout (UVT-300–302).** Create through Utilities now open in spec order, with live Unwrap and the Relax, Rectangle, Peeler row at the top. The Edit tab keeps its one-shot dialogs. The short-screen target (UVT-Q35) and collapsible sections are provisional.
+- **UV Project (#755).** UVT-330..334 set the Project defaults, match the Planar Y and angular directions, fill Planar Automatic per axis, preserve Barycentric face proportions, and share the selection bounds across the six Cubic directions. Barycentric triangle placement is provisional (UVT-Q33).
+- **UV seam partner colour (UVT-343, provisional UVT-Q32).** The UV view draws split points and edges in lavender and brightens the other UV copies of the picked component. Both swatches are editable under Display > Colors > UV View.
+- **UV view context menus and clipboard keys (UVT-340/341, #781/#782).** Right-click in a UV view for mode-specific form menus, right-drag to lasso, and use the editable clipboard keys to cut, copy and paste polygon UVs in selection order. Point and edge UV Delete await commands. Flip, Rotate and Mirror use provisional menu defaults.
 
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 

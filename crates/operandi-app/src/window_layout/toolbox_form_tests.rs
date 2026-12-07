@@ -78,6 +78,141 @@ fn store(files: &[(&str, &str)]) -> FormStore {
 
 const UV: &str = "operandi.uv.preset uv.flipU";
 
+fn uv_button_label(a: &Operandi, control: &cf::Control) -> String {
+    if let Some(cf::FormRef::Inline(form)) = &control.form {
+        return form
+            .controls
+            .iter()
+            .map(|c| uv_button_label(a, c))
+            .collect::<Vec<_>>()
+            .join(" / ");
+    }
+    let line = control.command.as_deref().expect("UV button command");
+    for line in std::iter::once(line).chain(control.variants.all().map(cf::Variant::line)) {
+        assert!(
+            operandi_core::command_registry::find_line(line).is_some(),
+            "{line}"
+        );
+        assert!(a.line_state(line).is_some(), "no app command for {line}");
+    }
+    if let Some(icon) = control.icon.as_deref() {
+        assert!(
+            icons::Icon::from_slug(icon).is_some(),
+            "unknown icon {icon}"
+        );
+    }
+    control.label.clone()
+}
+
+#[test]
+fn uv_tab_layout_uses_spec_order_and_registered_commands() {
+    // UVT-300 / UIC-210: exercise the form plan used to draw the toolbox.
+    let a = Operandi::empty();
+    let items = cf::plan(
+        &a.forms,
+        toolbox_form::UV_FORM,
+        Proficiency::Advanced,
+        &|_| true,
+    );
+    let layout: Vec<String> = items
+        .into_iter()
+        .filter_map(|item| {
+            Some(match item {
+                Item::Section { label, .. } => format!("[{label}]"),
+                Item::SectionEnd => return None,
+                Item::Widget(id) => id,
+                Item::Button(c, _) => uv_button_label(&a, &c),
+                Item::Row(controls, _, _) => controls
+                    .iter()
+                    .map(|c| uv_button_label(&a, c))
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+                Item::Menu {
+                    label, controls, ..
+                } => {
+                    let choices = controls
+                        .iter()
+                        .map(|c| uv_button_label(&a, c))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{label}: {choices}")
+                }
+                _ => panic!("unexpected UV form item"),
+            })
+        })
+        .collect();
+    assert_eq!(
+        layout,
+        [
+            "uv.mapField",
+            "[Create]",
+            "Project",
+            "Project from View",
+            "Unwrap",
+            "Cut Map…: UV Seam..., Add Seam, Clear Seam, Select Seam, Delete Map, Unwrap Tool, Unwrap & Relax, Seam Marker",
+            "Relax | Rectangle | Peeler",
+            "[Tools]",
+            "Box Transform | Move / Rotate / Scale | Smooth / Jitter / Shear / Taper / Pole",
+            "Element Move",
+            "[Align]",
+            "Align Up | Align Down | Align Left | Align Right",
+            "Quick Auto | Quick U | Quick V",
+            "Island Align: U Min, U Center, U Max, V Min, V Center, V Max",
+            "[Align and Pack]",
+            "Orient Pieces",
+            "Pack UVs...",
+            "Fit UVs",
+            "Flip: Flip U, Flip V, With Options…",
+            "Mirror: Mirror U, Mirror V, With Options…",
+            "Align: Radial, Linear",
+            "[Split and Sew]",
+            "Split and Sew Tool",
+            "Split | Sew | Move and Sew",
+            "[Symmetry]",
+            "Sym Off | Sym U | Sym V",
+            "Symmetrize... | Center",
+            "[Utilities]",
+            "Select Error UVs…",
+            "UDIM Indicator: Select Tile..., Tile ◀, Tile ▶, Tile ▲, Tile ▼",
+            "Select: Select Border, Select Unmapped",
+            "Edit UVs: Cut, Copy, Paste, Delete, Set Value..., Rotate, To Origin, Texel Density..., Merge UV Maps…, Transfer UVs",
+            "Export: Export UVs to SVG…, Export UVs to EPS…",
+            "Real World Size…",
+        ]
+    );
+}
+
+#[test]
+fn uv_tab_create_buttons_fit_at_default_size() {
+    // UVT-A44 / UVT-Q35 (provisional): default panel at 1440 × 900.
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    let viewport = vec2(1440., 900.);
+    draw(&mut a, &ctx, viewport, vec![]);
+    // The form divides the available width in thirds before the buttons
+    // snap to pixels. Allow half a point at the outer edge.
+    const DRAWER_ROUNDING: f32 = 0.5;
+    let drawer = a.toolbox_rects[crate::tool_tab_cycle::DRAWER].expand(DRAWER_ROUNDING);
+    for line in [
+        "UV Project",
+        "Unwrap Tool",
+        "UV Relax",
+        "operandi.uv.rectangle",
+        "Peeler",
+    ] {
+        let rect = button_by_line(&a, line);
+        assert!(drawer.contains_rect(rect), "{line}: {rect:?}");
+    }
+    let relax = button_by_line(&a, "UV Relax");
+    let rectangle = button_by_line(&a, "operandi.uv.rectangle");
+    let peeler = button_by_line(&a, "Peeler");
+    assert_eq!(relax.top(), rectangle.top());
+    assert_eq!(rectangle.top(), peeler.top());
+    assert!(relax.right() <= rectangle.left() && rectangle.right() <= peeler.left());
+    assert!((relax.width() - rectangle.width()).abs() < 1.);
+    assert!((rectangle.width() - peeler.width()).abs() < 1.);
+}
+
 #[test]
 fn shipped_forms_read_and_every_line_is_a_command() {
     let a = Operandi::empty();
@@ -152,8 +287,9 @@ fn a_file_is_one_form_of_exactly_one_kind_per_control() {
 }
 
 #[test]
-fn user_copy_wins_and_revert_drops_it() {
-    // The UV operations, shared by the UV and Edit tabs (batch 6).
+fn uv_ops_user_copy_wins_and_revert_drops_it() {
+    // UVT-301: a saved copy of the Edit tab's one-shot form still wins
+    // there. The UV tab gets its Pack button from its own layout.
     const OPS: &str = "toolbox.uv.ops";
     let root = crate::layouts_tests::data_root();
     let ctx = Context::default();
@@ -176,12 +312,11 @@ fn user_copy_wins_and_revert_drops_it() {
     assert_ne!(b.forms.shipped(OPS), Some(&mine));
     b.category = toolbox::Category::Uv;
     draw(&mut b, &ctx, SIZE, vec![]);
-    assert!(b.toolbox_rects.contains_key("Pack Islands..."));
-    // The Edit tab shows the same copy.
+    assert!(b.toolbox_rects.contains_key("Pack UVs..."));
+    assert!(!b.toolbox_rects.contains_key("Pack Islands..."));
     b.category = toolbox::Category::Edit;
     draw(&mut b, &ctx, SIZE, vec![]);
     assert!(b.toolbox_rects.contains_key("Pack Islands..."));
-    b.category = toolbox::Category::Uv;
     // Revert, as a command line: the file goes, the shipped form shows.
     b.execute("operandi.form.revert toolbox.uv.ops");
     assert!(!file.exists(), "{}", b.status);
@@ -367,19 +502,38 @@ fn paint_dump_uv_tab() {
 fn uv_tab_buttons_run_their_lines() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
-    // Unwrap... and Pack UVs... open their dialogs.
-    click_line(&mut a, &ctx, "UV Unwrap", Modifiers::NONE);
+    a.tool_properties_open = false;
+    // UVT-301: keep the Edit tab's one-shot dialog and open the UV tab's
+    // Unwrap as a live tool instead.
+    a.category = toolbox::Category::Edit;
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "UV Unwrap", Modifiers::NONE);
     assert!(
         matches!(a.uv_dialog, Some(uv_dialogs::UvDialog::Unwrap(_))),
         "{}",
         a.status
     );
     a.uv_dialog = None;
+    assert!(a.form_rects.contains_key("operandi.uv.atlas"));
+    a.category = toolbox::Category::Uv;
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(!a.form_rects.contains_key("UV Unwrap"));
+    assert!(!a.form_rects.contains_key("operandi.uv.atlas"));
+    click_line(&mut a, &ctx, "Unwrap Tool", Modifiers::NONE);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::UvUnwrap)
+    );
+    assert!(a.uv_dialog.is_none());
+    a.run(Command::Cancel);
+    draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, "Pack UVs", Modifiers::NONE);
     assert!(matches!(a.uv_dialog, Some(uv_dialogs::UvDialog::Pack(_))));
     a.uv_dialog = None;
     // Flip U runs as one undo step.
     let before = a.editor.scene.active().unwrap().mesh.uv_maps["Texture"][0][0].unwrap();
+    click_line(&mut a, &ctx, "menu:Flip", Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, UV, Modifiers::NONE);
     assert_eq!(
         a.editor.history.undo.last().unwrap().label,
@@ -411,9 +565,7 @@ fn uv_tab_buttons_run_their_lines() {
         a.status
     );
     a.uv_dialog = None;
-    // The shared top row's Rotate (the form no longer repeats it, Jason
-    // 2026-11-24) starts its tool; the started one is lit (its command's
-    // answer).
+    // The started tool lights from its command's answer.
     a.execute("Rotate");
     assert_eq!(
         a.editor.session.live.as_ref().map(|l| l.tool),
@@ -426,6 +578,8 @@ fn uv_tab_buttons_run_their_lines() {
     assert_eq!(a.line_state(UV).unwrap().unavailable, None);
     let steps = a.editor.history.undo.len();
     draw(&mut a, &ctx, SIZE, vec![]);
+    click_line(&mut a, &ctx, "menu:Flip", Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![]);
     click_line(&mut a, &ctx, UV, Modifiers::NONE);
     assert!(a.editor.history.undo.len() > steps, "{}", a.status);
     assert_eq!(
@@ -435,10 +589,28 @@ fn uv_tab_buttons_run_their_lines() {
 }
 
 #[test]
+fn uv_cut_map_popover_lists_seam_actions_and_closes_on_leave() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    let seam = "operandi.uv.seam action:add";
+    assert!(!a.form_rects.contains_key(seam));
+    click_line(&mut a, &ctx, "menu:Cut Map…", Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.form_rects.contains_key(seam));
+
+    let far = button_by_line(&a, "menu:Cut Map…").center() + vec2(500., 300.);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(far)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(!a.form_rects.contains_key(seam));
+}
+
+#[test]
 fn uv_tab_section_folds_under_its_old_key() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
-    let header = a.toolbox_rects["UV Tools"].center();
+    // UVT-302 / UIC-212: the Create disclosure keeps the original UV
+    // fold key, and folding it leaves the next section available.
+    let header = a.toolbox_rects["Create"].center();
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(header)]);
     draw(
         &mut a,
@@ -452,9 +624,50 @@ fn uv_tab_section_folds_under_its_old_key() {
     assert!(a.create_folded.contains("uv-tools"));
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(
-        !a.form_rects.contains_key("UV Unwrap"),
-        "folded: no buttons"
+        !a.form_rects.contains_key("Unwrap Tool"),
+        "folded: no Create buttons"
     );
+    assert!(a.form_rects.contains_key("Box Transform"));
+}
+
+#[test]
+fn uv_merge_dialog_requires_a_source_and_commits_one_undo_step() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    let item = a.editor.scene.active_mut().unwrap();
+    let source = item.mesh.uv_maps["Texture"].clone();
+    let mesh = &mut *item.mesh;
+    mesh.uv_maps.insert("Source, second".into(), source.clone());
+    mesh.uv_maps.get_mut("Texture").unwrap()[0].fill(None);
+    mesh.attributes.current_uv_map = Some("Texture".into());
+    let before = a.editor.scene.active().unwrap().mesh.uv_maps.clone();
+    let steps = a.editor.history.undo.len();
+
+    a.execute("operandi.uv.dialog mergeMaps");
+    let Some(uv_dialogs::UvDialog::Op(form, kind)) = a.uv_dialog.take() else {
+        panic!("Merge UV Maps dialog: {}", a.status);
+    };
+    let mut values = form.values;
+    assert!(a.uv_op_dialog_ok(&kind, &values).is_err());
+    assert_eq!(a.editor.scene.active().unwrap().mesh.uv_maps, before);
+    assert_eq!(a.editor.history.undo.len(), steps);
+
+    values.set("source-1", form::Value::Bool(true));
+    a.uv_op_dialog_ok(&kind, &values).unwrap();
+    let merged = &a.editor.scene.active().unwrap().mesh.uv_maps;
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged["Texture"], source);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.uv_maps, before);
+    a.run(Command::Redo);
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.uv_maps["Texture"],
+        source
+    );
+    let bytes = persistence::encode(&a.editor.scene).unwrap();
+    let reopened = persistence::decode(&bytes).unwrap();
+    assert_eq!(reopened.active().unwrap().mesh.uv_maps["Texture"], source);
 }
 
 /// Batch 3's form controls: a heading is a plain title, a `flyout`

@@ -31,6 +31,7 @@ pub(super) struct UvData {
     distortion: OnceCell<Vec<Color32>>,
     flipped: OnceCell<Vec<bool>>,
     coverage: OnceCell<f64>,
+    point_copies: OnceCell<Vec<(u32, DVec2)>>,
     /// The GPU layers made from this version (uv_layers.rs).
     pub gpu: super::uv_layers::GpuLayers,
 }
@@ -54,8 +55,14 @@ impl UvData {
             distortion: OnceCell::new(),
             flipped: OnceCell::new(),
             coverage: OnceCell::new(),
+            point_copies: OnceCell::new(),
             gpu: Default::default(),
         }
+    }
+
+    pub fn point_copies(&self) -> &[(u32, DVec2)] {
+        self.point_copies
+            .get_or_init(|| super::uv_partners::point_copies(&self.geometry))
     }
 
     /// UVV-02: per polygon, whether its UVs overlap another polygon's.
