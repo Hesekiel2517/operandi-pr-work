@@ -84,8 +84,10 @@ fn one_tab_saves_the_shown_rows_and_loads_onto_another_item() {
     select_only(&mut a, second);
     frame(&mut a, &ctx);
     // A headless editor with different selection and no preset store.
-    let mut replay = Editor::default();
-    replay.scene = a.editor.scene.clone();
+    let mut replay = Editor {
+        scene: a.editor.scene.clone(),
+        ..Default::default()
+    };
     replay.dispatch(Command::SelectItem(Some(first))).unwrap();
     let undo = a.editor.history.undo.len();
     a.value_presets.panel.pending = Some(Pending::Load(0));
