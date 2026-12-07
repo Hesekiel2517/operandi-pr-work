@@ -236,85 +236,7 @@ impl Operandi {
                 .on_hover_text("Each copy also takes the prototype's own rotation and scale");
                 crate::option_row::check(ui, "Hierarchy", &mut next.hierarchy)
                     .on_hover_text("Copies include the prototype's children");
-                let vector = |ui: &mut Ui, label: &str, v: &mut DVec3, suffix: &str, hint: &str| {
-                    for (axis, value) in [("X", &mut v.x), ("Y", &mut v.y), ("Z", &mut v.z)] {
-                        ui.horizontal(|ui| {
-                            crate::option_row::label(ui, &format!("{label} {axis}"));
-                            crate::option_row::fill(ui, |ui| {
-                                ui.add(
-                                    crate::numeric_tab::DragValue::new(value)
-                                        .speed(0.1)
-                                        .suffix(suffix),
-                                )
-                                .on_hover_text(hint);
-                            });
-                        });
-                    }
-                };
-                vector(
-                    ui,
-                    "Random Position",
-                    &mut next.random_position,
-                    " m",
-                    "Each copy moves by up to this much either way",
-                );
-                vector(
-                    ui,
-                    "Random Rotation",
-                    &mut next.random_rotation,
-                    "°",
-                    "Each copy turns by up to this much either way",
-                );
-                vector(
-                    ui,
-                    "Random Scale",
-                    &mut next.random_scale,
-                    " %",
-                    "Each copy's size varies by up to this much either way",
-                );
-                crate::option_row::check(ui, "Uniform Scale", &mut next.uniform_scale)
-                    .on_hover_text("One random scale for all three axes");
-                let number = |ui: &mut Ui,
-                              label: &str,
-                              v: &mut f64,
-                              range: std::ops::RangeInclusive<f64>,
-                              hint: &str| {
-                    ui.horizontal(|ui| {
-                        crate::option_row::label(ui, label);
-                        crate::option_row::fill(ui, |ui| {
-                            ui.add(
-                                crate::numeric_tab::DragValue::new(v)
-                                    .range(range)
-                                    .speed(0.5)
-                                    .suffix(" %"),
-                            )
-                            .on_hover_text(hint);
-                        });
-                    });
-                };
-                number(
-                    ui,
-                    "Base Scale",
-                    &mut next.base_scale,
-                    0.0..=10_000.,
-                    "Every copy's size",
-                );
-                crate::option_row::check(ui, "Snap Rotation", &mut next.snap_rotation)
-                    .on_hover_text("Random rotation snaps to whole 90° steps (provisional, RP-Q1)");
-                number(
-                    ui,
-                    "Density",
-                    &mut next.density,
-                    0.0..=100.,
-                    "Share of points that get a copy in renders and exports",
-                );
-                number(
-                    ui,
-                    "Display Density",
-                    &mut next.display_density,
-                    0.0..=100.,
-                    "Share of the copies drawn in the viewport",
-                );
+                random_rows(ui, &mut next);
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Seed");
                     crate::option_row::fill(ui, |ui| {
@@ -437,6 +359,90 @@ impl Operandi {
         let instance = operandi_core::replicator::copy_instance(&self.editor.scene, id, true);
         Some((rep, instance))
     }
+}
+
+/// The random placement rows (Random Position, Rotation and Scale,
+/// Uniform Scale, Base Scale, Snap Rotation) and the two densities.
+fn random_rows(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::Replicator) {
+    let vector = |ui: &mut Ui, label: &str, v: &mut DVec3, suffix: &str, hint: &str| {
+        for (axis, value) in [("X", &mut v.x), ("Y", &mut v.y), ("Z", &mut v.z)] {
+            ui.horizontal(|ui| {
+                crate::option_row::label(ui, &format!("{label} {axis}"));
+                crate::option_row::fill(ui, |ui| {
+                    ui.add(
+                        crate::numeric_tab::DragValue::new(value)
+                            .speed(0.1)
+                            .suffix(suffix),
+                    )
+                    .on_hover_text(hint);
+                });
+            });
+        }
+    };
+    vector(
+        ui,
+        "Random Position",
+        &mut next.random_position,
+        " m",
+        "Each copy moves by up to this much either way",
+    );
+    vector(
+        ui,
+        "Random Rotation",
+        &mut next.random_rotation,
+        "°",
+        "Each copy turns by up to this much either way",
+    );
+    vector(
+        ui,
+        "Random Scale",
+        &mut next.random_scale,
+        " %",
+        "Each copy's size varies by up to this much either way",
+    );
+    crate::option_row::check(ui, "Uniform Scale", &mut next.uniform_scale)
+        .on_hover_text("One random scale for all three axes");
+    let number = |ui: &mut Ui,
+                  label: &str,
+                  v: &mut f64,
+                  range: std::ops::RangeInclusive<f64>,
+                  hint: &str| {
+        ui.horizontal(|ui| {
+            crate::option_row::label(ui, label);
+            crate::option_row::fill(ui, |ui| {
+                ui.add(
+                    crate::numeric_tab::DragValue::new(v)
+                        .range(range)
+                        .speed(0.5)
+                        .suffix(" %"),
+                )
+                .on_hover_text(hint);
+            });
+        });
+    };
+    number(
+        ui,
+        "Base Scale",
+        &mut next.base_scale,
+        0.0..=10_000.,
+        "Every copy's size",
+    );
+    crate::option_row::check(ui, "Snap Rotation", &mut next.snap_rotation)
+        .on_hover_text("Random rotation snaps to whole 90° steps (provisional, RP-Q1)");
+    number(
+        ui,
+        "Density",
+        &mut next.density,
+        0.0..=100.,
+        "Share of points that get a copy in renders and exports",
+    );
+    number(
+        ui,
+        "Display Density",
+        &mut next.display_density,
+        0.0..=100.,
+        "Share of the copies drawn in the viewport",
+    );
 }
 
 /// Weighted variants (Replicators 2.0): the list of meshes with their

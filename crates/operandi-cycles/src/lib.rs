@@ -1693,7 +1693,6 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
             asset_name: item.name.clone(),
             material_name: item.name.clone(),
             segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
-            random_id: 0,
             item_id: item.id,
             shader: Some(RenderShader {
                 ops: Vec::new(),
@@ -1740,7 +1739,7 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
                 values: [-1; MaterialValue::COUNT],
             }),
             // No UVs, light links, attributes, normals, placement (world
-            // space already) or surface for render snapshots.
+            // space already), random id or surface for render snapshots.
             ..Default::default()
         });
     }

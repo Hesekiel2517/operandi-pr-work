@@ -1,6 +1,7 @@
 //! Drawing one 3D view: the scene, wireframes and overlays, the live tool's
 //! handles and falloff, rollovers, and the view's own menu and messages.
 use super::*;
+use operandi_core::duplication::instance_lod;
 
 impl Operandi {
     /// One view's toolbar, drawing and input. The view being drawn has its
@@ -107,14 +108,9 @@ impl Operandi {
             // view's Replicators option shades them.
             // RP2-Q11: Instancers' viewport level of detail (proxy, box or
             // point past their distance from this view's eye).
-            let lod_snapshot = operandi_core::duplication::instance_lod::viewport_lod(
-                display_scene,
-                self.camera.basis().0,
-            );
-            let (display_scene, lod_boxes) = match &lod_snapshot {
-                Some((scene, boxes)) => (scene, Some(boxes)),
-                None => (display_scene, None),
-            };
+            let lod_snapshot = instance_lod::viewport_lod(display_scene, self.camera.basis().0);
+            let lod_boxes = lod_snapshot.as_ref().map(|(_, boxes)| boxes);
+            let display_scene = lod_snapshot.as_ref().map_or(display_scene, |(s, _)| s);
             let boxed_snapshot = self.boxed_replicas(display_scene);
             let display_scene = boxed_snapshot.as_ref().unwrap_or(display_scene);
             // The picking surface is built only when something this frame
@@ -227,60 +223,21 @@ impl Operandi {
             // HT-5/HT-6: the geometry carries the tints some view shows
             // (it is shared by every view); each view's look picks its own.
             crate::gpu_scene::set_tints(self.view_tints());
-            // Graphics memory stand-ins (gpu_memory.rs) always draw as
-            // boxes, and the card lets go of their geometry. Bounding Box
-            // Threshold: near the memory budget, more items draw as boxes
-            // while the view is navigated.
-            let over_cap = self.gpu_memory.pressed()
-                && self.viewport_preferences.box_threshold
-                    != crate::viewport_preferences::BoxThreshold::None
-                && matches!(
-                    self.navigation.as_ref().map(|g| &g.kind),
-                    Some(input::GestureKind::Navigate(_))
-                );
+            // Graphics memory stand-ins, Instancer copies this view
+            // doesn't shade and so on draw as boxes (view_item_sets.rs).
+            let boxed = self.boxed_items(display_scene, lod_boxes);
+            // Instancer copies drawn by instancing (instance_batches.rs).
+            let mode = self.editor.inferred_mode();
+            let mode = mode.unwrap_or(self.editor.scene.selection.mode);
+            let instanced = view_item_sets::instanced_copies(
+                &mut self.instance_batches,
+                &self.display,
+                mode,
+                display_scene,
+                (&resident, &boxed),
+            );
             let stand_ins = &self.gpu_memory.stand_ins;
-            let boxed: std::collections::BTreeSet<u64> = display_scene
-                .items
-                .iter()
-                .map(|i| i.id)
-                .filter(|id| {
-                    stand_ins.contains(id)
-                        || (over_cap && self.draws_as_box(*id, true))
-                        // G8 RP-3: copies of an Instancer this view doesn't
-                        // shade draw as wire boxes. Their mesh is already
-                        // the box's twelve lines (`boxed_replicas`), which
-                        // the graphics card's shaded pass has no triangles
-                        // for, so they go through the box strokes here.
-                        || self.replica_boxed(*id)
-                        || lod_boxes.is_some_and(|b| b.contains(id))
-                })
-                .collect();
-            // Instancer copies drawn by instancing (instance_batches.rs):
-            // shaded copies in a solid inactive look.
-            let mode = self
-                .editor
-                .inferred_mode()
-                .unwrap_or(self.editor.scene.selection.mode);
-            // With no Instancer shaded (every copy a box) there is
-            // nothing to gather, and 20,000 copies aren't walked for it.
-            let instancing = resident_on
-                && self.display.settings.drawing.replicators
-                    != crate::view_display::ReplicatorDisplay::None
-                && self.display.group(false).is_some()
-                && !crate::gpu::Look::pair(&self.display, mode)[1].see_through();
-            let instanced = if instancing {
-                self.instance_batches.gather(display_scene, |i| {
-                    resident.contains(&i.id) && !boxed.contains(&i.id)
-                })
-            } else {
-                Default::default()
-            };
-            let held: std::collections::BTreeSet<u64> = resident
-                .difference(stand_ins)
-                .copied()
-                .filter(|id| !instanced.members.contains(id))
-                .chain(instanced.ids())
-                .collect();
+            let held = view_item_sets::held_items(&resident, stand_ins, &instanced);
             // Boxed items' wire colour (inactive ones in Inactive Wireframe).
             let box_wire: std::collections::BTreeMap<u64, Color32> = boxed
                 .iter()
@@ -289,23 +246,7 @@ impl Operandi {
             // The wire of an item waiting to be built (its box;
             // gpu_memory.rs `Fill`).
             let waiting_wire = self.plain_wire_as(false);
-            // MU-41: muscles draw as wire only, always in their own Draw
-            // Options colour (CP-D07; a new muscle gets a red), brighter
-            // while selected. Only a muscle with no colour of its own uses
-            // the view's wire colours.
-            let muscle_wire: std::collections::BTreeMap<u64, Color32> = display_scene
-                .items
-                .iter()
-                .filter(|i| operandi_core::muscle::is_muscle(i))
-                .map(|i| {
-                    let color = muscle_wire_color(
-                        crate::item_extras_ui::draw_options_color(i),
-                        self.editor.scene.selection.has_item(i.id),
-                        || self.plain_wire_as(active_now.contains(&i.id)),
-                    );
-                    (i.id, color)
-                })
-                .collect();
+            let muscle_wire = self.muscle_wires(display_scene, &active_now);
             let radii = self.point_radii();
             // Show Selections as drawn now (off while a brush hides it).
             let selections_drawn = self.shows_selections();
@@ -375,18 +316,12 @@ impl Operandi {
                 if resident_on {
                     gpu.retain_resident(&held);
                 }
-                let reps: std::collections::BTreeSet<u64> = self
-                    .editor
-                    .scene
-                    .items
-                    .iter()
-                    .filter(|i| i.replicator.is_some())
-                    .map(|i| i.id)
-                    .collect();
-                self.replica_boxes.retain(&reps);
-                gpu.retain_replica_boxes(&self.replica_boxes.ids());
-                self.instance_batches.retain(&reps);
-                gpu.retain_instance_lists(&self.instance_batches.ids());
+                view_item_sets::retain_instancer_lists(
+                    &self.editor.scene,
+                    &mut self.replica_boxes,
+                    &mut self.instance_batches,
+                    gpu,
+                );
                 // A painted image's changed tiles (undo, redo, UV-view
                 // strokes) go into the texture the views already have.
                 #[cfg(feature = "painting")]
