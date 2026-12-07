@@ -247,7 +247,23 @@ impl Editor {
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
-            Command::DuplicateSelectedPolygons => self.duplicate_selected_polygons()?,
+            Command::DuplicateSelectedPolygons => {
+                let (mut scene, label) = self.duplicated_polygons()?;
+                // #799: a copied point carries its source's Replica Id; give
+                // it its own so the source's copy keeps its random values.
+                if let Some(target) = scene.active_mut()
+                    && target
+                        .mesh
+                        .attributes
+                        .typed_maps
+                        .contains_key(crate::replicator::ID_MAP)
+                    && let Some(with_ids) = crate::replicator::with_ids(&target.mesh)
+                {
+                    target.mesh = with_ids.into();
+                }
+                let before = std::mem::replace(&mut self.scene, scene);
+                self.record(label.into(), before);
+            }
             Command::ConfigureChamfer(parameters) => {
                 let live = self
                     .session

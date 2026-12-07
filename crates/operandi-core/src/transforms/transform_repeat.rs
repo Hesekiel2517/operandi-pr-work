@@ -127,9 +127,11 @@ impl Editor {
     /// the current mode. Vertex and Edge mode copy the polygons whose points
     /// or edges are all selected. Vertex mode also copies the selected
     /// points no polygon uses, such as an Instancer's point cloud (#799),
-    /// with their vertex maps; on a cloud with stable instance ids the
-    /// copies get ids of their own.
-    pub(crate) fn duplicate_selected_polygons(&mut self) -> Result<()> {
+    /// with their vertex maps. Returns the scene with the copies and the
+    /// undo label; the editor's dispatch gives copied cloud points Replica
+    /// Ids of their own and records it (transforms doesn't reach into
+    /// duplication, docs/AREA_DEPENDENCIES.md).
+    pub(crate) fn duplicated_polygons(&self) -> Result<(Scene, &'static str)> {
         self.require_idle()?;
         let sel = &self.scene.selection;
         let mode = sel.mode;
@@ -202,17 +204,6 @@ impl Editor {
         let mut scene = self.scene.clone();
         let target = scene.active_mut().ok_or("Select a mesh")?;
         crate::append_mesh(&mut target.mesh, copy)?;
-        // A copied point carries its source's Replica Id; give it its own
-        // so the source's copy keeps its random values (#799).
-        if target
-            .mesh
-            .attributes
-            .typed_maps
-            .contains_key(crate::replicator::ID_MAP)
-            && let Some(with_ids) = crate::replicator::with_ids(&target.mesh)
-        {
-            target.mesh = with_ids.into();
-        }
         let s = &mut scene.selection;
         s.vertices.clear();
         s.edges.clear();
@@ -234,13 +225,11 @@ impl Editor {
             }
         }
         scene.validate()?;
-        let before = std::mem::replace(&mut self.scene, scene);
         let label = if copy_faces.is_empty() {
             "Duplicate Points"
         } else {
             "Duplicate Polygons"
         };
-        self.record(label.into(), before);
-        Ok(())
+        Ok((scene, label))
     }
 }
