@@ -25,6 +25,10 @@ Click the gear again, click anywhere outside the popover or press Esc to close i
 | **Play Real Time** | Plays at the scene's frame rate, skipping frames if needed. Off, playback shows every frame, however long each one takes. |
 | **Auto Update Existing Keys** | A change made exactly on a key updates that key. Only available while **Auto Key** is **Off**. |
 
+## Working while it plays
+
+On a scene that takes a while to show each frame (rigs, physics, many moving items), playback doesn't hold up the rest of Operandi. Between two frames of the scene, the viewport and panels keep drawing, so you can orbit, pan, hover and click the timeline buttons while it plays. While you work (move the pointer, press keys or navigate), playback leaves more time to you. With **Play Real Time** on, it then skips frames to keep the scene's rate; with it off, it shows every frame and plays slower until you stop working.
+
 ## Change a frame number
 
 - **Type** a number in the box and press Enter or Tab.
