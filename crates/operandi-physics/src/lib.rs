@@ -25,6 +25,8 @@ pub mod fit;
 mod forces;
 pub mod hooks;
 pub mod opsim;
+#[cfg(feature = "gpu")]
+mod particle_gpu;
 mod particle_world;
 mod particles;
 mod rapier_joints;
@@ -52,7 +54,7 @@ pub use results::{
     DebugPoint, FrameState, FrameStatus, Outcome, Progress,
 };
 pub use setup::{
-    BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, FrameRate,
+    BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, Compute, FrameRate,
     IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
     Vec3, Velocity,
 };
@@ -70,6 +72,8 @@ mod forces_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
 #[cfg(test)]

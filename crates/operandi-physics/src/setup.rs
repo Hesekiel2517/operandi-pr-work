@@ -115,6 +115,30 @@ pub struct SolverSettings {
     /// made before the choice existed keep their hash.
     #[serde(default, skip_serializing_if = "SolverMethod::is_default")]
     pub method: SolverMethod,
+    /// Where particles are computed (stage 7). Left out while it is the
+    /// CPU, like `method`.
+    #[serde(default, skip_serializing_if = "Compute::is_default")]
+    pub compute: Compute,
+}
+
+/// Where a simulation computes what it can. The CPU is the reference; the
+/// graphics card gives the same result on the same machine and driver and
+/// stays within a small tolerance of the CPU elsewhere, so a cache records
+/// which made it (`solver::ComputePath`). Without a usable card, or in a
+/// build without the `gpu` feature, everything runs on the CPU.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compute {
+    #[default]
+    Cpu,
+    /// Particles on the graphics card; bodies and cloth stay on the CPU.
+    Gpu,
+}
+
+impl Compute {
+    fn is_default(&self) -> bool {
+        *self == Compute::default()
+    }
 }
 
 /// The rigid-body solver a simulation uses. Both have an exact CPU path and

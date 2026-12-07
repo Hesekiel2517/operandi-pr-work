@@ -235,6 +235,13 @@ impl ForceField {
         self.forces.is_empty() && self.goals.is_empty() && self.hook.is_none()
     }
 
+    /// Whether any force pushes the body (or particle system) `id`.
+    pub fn reaches(&self, id: BodyId) -> bool {
+        self.forces
+            .iter()
+            .any(|f| f.bodies.as_ref().is_none_or(|b| b.contains(&id)))
+    }
+
     pub fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn StepHook>>) {
         self.hook = hook;
     }

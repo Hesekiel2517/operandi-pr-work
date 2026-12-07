@@ -3377,10 +3377,12 @@ name = "operandi-physics"
 version = "0.1.0"
 dependencies = [
  "parry3d",
+ "pollster",
  "postcard",
  "rapier3d",
  "serde",
  "serde_json",
+ "wgpu",
  "zstd",
 ]
 

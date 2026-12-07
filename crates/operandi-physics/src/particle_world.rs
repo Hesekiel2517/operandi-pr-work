@@ -29,11 +29,20 @@ const HIT_SPEED: f32 = 0.5;
 /// share it, with I = 2/5 m r²).
 const ROLL_SHARE: f32 = 2.0 / 7.0;
 
+/// The graphics card's frame step (stage 7).
+#[cfg(feature = "gpu")]
+#[path = "particle_world_gpu.rs"]
+mod gpu_step;
+
 /// One body collider as particles see it.
 struct ParticleCollider {
     body: BodyId,
     shape: SharedShape,
     offset: RPose,
+    /// The shape as the graphics card knows it; `None` for shapes only the
+    /// CPU path collides with.
+    #[cfg(feature = "gpu")]
+    gpu: Option<crate::particle_gpu::GpuShape>,
 }
 
 /// A surface emitter's triangles with their running area, for picking.
@@ -51,6 +60,13 @@ pub(crate) struct ParticleWorld {
     gravity: Vec3,
     frame_seconds: f32,
     substeps: u32,
+    /// The graphics card, when the solver computes there (stage 7).
+    #[cfg(feature = "gpu")]
+    gpu: Option<std::sync::Arc<crate::particle_gpu::Gpu>>,
+    /// Which systems the graphics card can step: no force reaches them
+    /// and they collide only with spheres, boxes and capsules.
+    #[cfg(feature = "gpu")]
+    on_gpu: Vec<bool>,
 }
 
 /// What happened in the rigid step into this frame that emitters use.
@@ -71,7 +87,7 @@ impl ParticleWorld {
         for s in &mut systems {
             s.emitters.sort_by_key(|e| e.id);
         }
-        let colliders = setup
+        let colliders: Vec<ParticleCollider> = setup
             .colliders
             .iter()
             .filter_map(|c| {
@@ -80,6 +96,8 @@ impl ParticleWorld {
                     body: c.body,
                     shape,
                     offset: rapier_pose(c.offset),
+                    #[cfg(feature = "gpu")]
+                    gpu: crate::particle_gpu::GpuShape::of(&c.shape),
                 })
             })
             .collect();
@@ -104,19 +122,39 @@ impl ParticleWorld {
             }
         }
         let s = &setup.settings;
+        let forces = ForceField::new(
+            &setup.forces,
+            &[],
+            s.frame_rate.frame_seconds(),
+            s.frame_start,
+        );
+        #[cfg(feature = "gpu")]
+        let (gpu, on_gpu) = {
+            let gpu = (s.compute == crate::setup::Compute::Gpu)
+                .then(crate::particle_gpu::gpu)
+                .flatten();
+            let on_gpu = systems
+                .iter()
+                .map(|sys| {
+                    gpu.is_some()
+                        && !forces.reaches(BodyId(sys.id.0))
+                        && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
+                })
+                .collect();
+            (gpu, on_gpu)
+        };
         Ok(Some(ParticleWorld {
             systems,
             colliders,
             surfaces,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces,
             gravity: s.gravity,
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             substeps: s.substeps.max(1),
+            #[cfg(feature = "gpu")]
+            gpu,
+            #[cfg(feature = "gpu")]
+            on_gpu,
         }))
     }
 
@@ -160,23 +198,39 @@ impl ParticleWorld {
             })
             .collect();
         let h = self.frame_seconds / self.substeps as f32;
-        for k in 0..self.substeps {
-            let t0 = k as f32 / self.substeps as f32;
-            let t1 = (k + 1) as f32 / self.substeps as f32;
-            let colliders = self.collider_poses(before, now, t1);
-            for (si, system) in self.systems.iter().enumerate() {
-                let p = &mut state[si];
+        let colliders: Vec<_> = (0..self.substeps)
+            .map(|k| self.collider_poses(before, now, (k + 1) as f32 / self.substeps as f32))
+            .collect();
+        // Systems don't touch each other within a step (event emitters
+        // read the step before), so each runs all its substeps in turn.
+        for (si, system) in self.systems.iter().enumerate() {
+            let p = &mut state[si];
+            #[cfg(feature = "gpu")]
+            if self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h) {
+                continue;
+            }
+            let cap = system.max_particles as usize;
+            for k in 0..self.substeps {
+                let t0 = k as f32 / self.substeps as f32;
+                let t1 = (k + 1) as f32 / self.substeps as f32;
                 if k == 0 {
-                    self.emit_events(si, p, frame, impacts, &last_hits);
+                    self.emit_events(si, p, frame, impacts, &last_hits, cap);
                 }
-                self.emit_timed(si, p, frame, t0, h, k == 0);
+                self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, frame, t1, h);
                 if system.collide {
-                    self.collide(system, p, &colliders);
+                    self.collide(system, p, &colliders[k as usize]);
                 }
                 age(p, h);
             }
         }
+    }
+
+    /// The graphics card's path, when it steps any system.
+    #[cfg(feature = "gpu")]
+    pub fn compute_path(&self) -> Option<crate::solver::ComputePath> {
+        let gpu = self.gpu.as_ref()?;
+        self.on_gpu.iter().any(|&on| on).then(|| gpu.path())
     }
 
     /// Every collider's pose at `t` through the step, its bounding box and
@@ -215,7 +269,9 @@ impl ParticleWorld {
         (pose, velocity)
     }
 
-    /// Burst and rate emitters for one substep.
+    /// Burst and rate emitters for one substep; no more than `cap`
+    /// particles live at once.
+    #[allow(clippy::too_many_arguments)]
     fn emit_timed(
         &self,
         si: usize,
@@ -224,6 +280,7 @@ impl ParticleWorld {
         t: f32,
         h: f32,
         first: bool,
+        cap: usize,
     ) {
         let system = &self.systems[si];
         for (ei, e) in system.emitters.iter().enumerate() {
@@ -255,6 +312,7 @@ impl ParticleWorld {
                     dir,
                     scale(velocity, e.inherit),
                     pose.rotation,
+                    cap,
                 );
             }
         }
@@ -268,6 +326,7 @@ impl ParticleWorld {
         frame: i32,
         impacts: &[Impact],
         last: &[(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)],
+        cap: usize,
     ) {
         let system = &self.systems[si];
         for e in &system.emitters {
@@ -298,7 +357,7 @@ impl ParticleWorld {
                 for _ in 0..per_event {
                     let r = Rand::new(system.seed, p.next_id);
                     let dir = cone(rotate(pose.rotation, [0.0, 1.0, 0.0]), e.spread, &r);
-                    spawn(system, e, p, at, dir, [0.0; 3], pose.rotation);
+                    spawn(system, e, p, at, dir, [0.0; 3], pose.rotation, cap);
                 }
             }
         }
@@ -493,7 +552,8 @@ impl ParticleWorld {
     }
 }
 
-/// Adds one particle, unless the system is full.
+/// Adds one particle, unless `cap` particles live already.
+#[allow(clippy::too_many_arguments)]
 fn spawn(
     s: &ParticleSystemDesc,
     e: &EmitterDesc,
@@ -502,10 +562,11 @@ fn spawn(
     dir: Vec3,
     inherited: Vec3,
     rotation: Quat,
+    cap: usize,
 ) {
     let id = p.next_id;
     p.next_id += 1;
-    if p.len() >= s.max_particles as usize {
+    if p.len() >= cap {
         return;
     }
     let r = Rand::new(s.seed, id);

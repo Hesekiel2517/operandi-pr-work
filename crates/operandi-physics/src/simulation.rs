@@ -109,6 +109,10 @@ impl Simulation {
 
     /// Which path makes this simulation's frames.
     pub fn compute_path(&self) -> crate::solver::ComputePath {
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.particles.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
         self.solver.compute_path()
     }
 
