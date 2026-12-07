@@ -173,6 +173,7 @@
     - [UV tools]()
         - [Fit UVs](uv/fit-uvs.md)
         - [Flip U and Flip V](uv/flip-uvs.md)
+        - [Project](uv/project.md)
     - [Modeling aids]()
         - [Reset and Freeze transforms](modeling/reset-freeze-transforms.md)
 - [Sculpting]()

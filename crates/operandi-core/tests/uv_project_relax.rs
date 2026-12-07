@@ -90,6 +90,113 @@ fn tube() -> Mesh {
 }
 
 #[test]
+fn uvt_330_project_starts_with_the_specified_fields() {
+    let mut e = editor_with(grid(1, 1, 2., 1.), Mode::Polygon);
+    e.dispatch(Command::Activate(Tool::UvProject)).unwrap();
+    let o = &e.session.live.as_ref().unwrap().params.uv_project;
+    assert_eq!(o.kind, ProjectionKind::Planar);
+    assert_eq!(o.axis, Axis3::Y);
+    assert!(!o.manual);
+    assert_eq!(o.seam_angle, 0.);
+    assert_eq!(o.atlas.relative_gap, 0.2);
+    assert!(o.atlas.orientation);
+    assert_eq!(o.atlas.segments, 6);
+    assert_eq!(o.atlas.iterations, 2);
+    assert_eq!(
+        ProjectionKind::ALL.map(ProjectionKind::label),
+        [
+            "Planar",
+            "Cylindrical",
+            "Spherical",
+            "Atlas",
+            "Barycentric",
+            "Atlas 2",
+            "Cubic"
+        ]
+    );
+    assert_eq!(
+        mesh(&e).attributes.current_uv_map.as_deref(),
+        Some("Texture")
+    );
+}
+
+#[test]
+fn uvt_332_project_directions_match_the_ground_quad_and_unit_cube() {
+    let mut plane = editor_with(grid(1, 1, 2., 1.), Mode::Polygon);
+    run(&mut plane, Tool::UvProject, |_| {});
+    let row = &uvs(&plane, "Texture")[0];
+    // This checks the directions independently of the fit (UVT-331).
+    assert!(near(row[0], DVec2::ZERO));
+    assert!(row[1].y > row[0].y);
+    assert!(row[2].x > row[1].x);
+    assert!(near(row[2], DVec2::new(row[3].x, row[1].y)));
+    assert!(near(row[1], DVec2::new(row[0].x, row[2].y)));
+    assert!(near(row[3], DVec2::new(row[2].x, row[0].y)));
+
+    let mut cube = primitive::segmented_cube(DVec3::ZERO, DVec3::ONE, [1; 3]).unwrap();
+    cube.uv_maps.clear();
+    let mut e = editor_with(cube, Mode::Polygon);
+    for kind in [ProjectionKind::Cylindrical, ProjectionKind::Spherical] {
+        run(&mut e, Tool::UvProject, |p| p.uv_project.kind = kind);
+        for (face, row) in uvs(&e, "Texture").iter().enumerate() {
+            let normal = mesh(&e).normal(face);
+            let lo = row.iter().fold(DVec2::MAX, |lo, &uv| lo.min(uv));
+            let hi = row.iter().fold(DVec2::MIN, |hi, &uv| hi.max(uv));
+            if normal.y.abs() > 0.5 {
+                if kind == ProjectionKind::Cylindrical {
+                    let cap = if normal.y > 0. { 1. } else { 0. };
+                    assert!((lo.y - cap).abs() < 1e-9 && (hi.y - cap).abs() < 1e-9);
+                }
+                continue;
+            }
+            let (min_u, max_u) = if normal.z < -0.5 {
+                (-0.125, 0.125)
+            } else if normal.x < -0.5 {
+                (0.125, 0.375)
+            } else if normal.z > 0.5 {
+                (0.375, 0.625)
+            } else {
+                (0.625, 0.875)
+            };
+            assert!((lo.x - min_u).abs() < 1e-9 && (hi.x - max_u).abs() < 1e-9);
+            let (min_v, max_v) = if kind == ProjectionKind::Cylindrical {
+                (0., 1.)
+            } else {
+                (0.304087, 0.695913)
+            };
+            assert!((lo.y - min_v).abs() < 1e-6 && (hi.y - max_v).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn uv_project_preview_cancel_commit_and_reopen_agree() {
+    // UIC-77: Project starts live from the selection.
+    let mut e = editor_with(grid(1, 1, 2., 1.), Mode::Polygon);
+    let before = e.scene.clone();
+    e.dispatch(Command::Activate(Tool::UvProject)).unwrap();
+    let mut invalid = e.session.live.as_ref().unwrap().params.clone();
+    invalid.uv_project.size = DVec3::ZERO;
+    let preview = e.scene.clone();
+    assert_ne!(preview, before);
+    assert!(e.dispatch(Command::Preview(invalid)).is_err());
+    assert_eq!(e.scene, preview);
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(e.scene, before);
+
+    e.dispatch(Command::Activate(Tool::UvProject)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    let saved_uvs = mesh(&e).uv_maps.clone();
+    assert_eq!(saved_uvs, preview.active().unwrap().mesh.uv_maps);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(mesh(&e).uv_maps, saved_uvs);
+    let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(reopened.active().unwrap().mesh.uv_maps, saved_uvs);
+}
+
+#[test]
 fn uvt_a01_planar_y_automatic_spans_the_tile_on_the_longer_side() {
     let mut e = editor_with(grid(2, 1, 2., 1.), Mode::Polygon);
     let points = mesh(&e).vertices.clone();
@@ -129,6 +236,18 @@ fn uvt_a02_barycentric_gives_every_cube_face_the_whole_tile() {
 }
 
 #[test]
+fn uvt_333_barycentric_quad_takes_all_four_tile_corners() {
+    let mut e = editor_with(grid(1, 1, 2., 1.), Mode::Polygon);
+    run(&mut e, Tool::UvProject, |p| {
+        p.uv_project.kind = ProjectionKind::Barycentric
+    });
+    assert_eq!(
+        uvs(&e, "Texture")[0],
+        [DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::Y]
+    );
+}
+
+#[test]
 fn uvt_a03_cylindrical_y_goes_once_round_with_one_seam() {
     let mut e = editor_with(tube(), Mode::Polygon);
     run(&mut e, Tool::UvProject, |p| {
@@ -151,7 +270,7 @@ fn uvt_a03_cylindrical_y_goes_once_round_with_one_seam() {
         "no polygon spans the seam: {widest}"
     );
     assert!(
-        lo >= -1e-9 && (hi - lo - 1.).abs() < 1e-9,
+        (lo + 1. / 12.).abs() < 1e-9 && (hi - 11. / 12.).abs() < 1e-9,
         "once round: {lo}..{hi}"
     );
     // V runs along the axis: 0 at the bottom ring, 1 at the top.
@@ -215,12 +334,9 @@ fn manual_planar_maps_size_onto_the_tile_about_center() {
         p.uv_project.size = DVec3::splat(2.);
         p.uv_project.center = DVec3::ZERO;
     });
-    // Point (1, 0, 1): Top view U = x, V = -z, a 2 m frame about 0.
+    // Point (1, 0, 1): U = x, V = z, a 2 m frame about 0.
     let rows = uvs(&e, "Texture");
-    assert!(
-        rows[0].iter().any(|p| near(*p, DVec2::new(1., 0.))),
-        "{rows:?}"
-    );
+    assert!(rows[0].iter().any(|p| near(*p, DVec2::ONE)), "{rows:?}");
     assert!(rows[0].iter().any(|p| near(*p, DVec2::new(0.5, 0.5))));
 }
 

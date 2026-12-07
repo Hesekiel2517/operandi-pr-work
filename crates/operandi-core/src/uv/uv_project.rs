@@ -13,12 +13,9 @@
 //!
 //! Atlas and Atlas 2 (UVT-16/17) are the xatlas port, built separately.
 //!
-//! Provisional (docs/SPECIFICATION_QUESTIONS.md UVT-Q02, UVT-Q09,
-//! UVT-P01..P04): starting values Planar on Y; Automatic keeps the aspect,
-//! the longer side spanning the tile from its lower-left corner (Planar,
-//! Cubic, View) while Cylindrical and Spherical fill 0..1 in V over the
-//! selection's height; points are measured in the item's own space (View:
-//! world space, as the view sees them).
+//! Automatic currently keeps aspect for Planar, Cubic and View. Cylindrical
+//! fits the selection's height in V, and Spherical uses latitude. Project
+//! measures points in item space and Project from View uses world space.
 use crate::topology::edge_key;
 use crate::uv_tools::Axis3;
 use crate::{Mesh, Mode, Result, Scene};
@@ -28,7 +25,7 @@ use std::collections::BTreeSet;
 /// Projection Type (UVT-10 order; Atlas types come later).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ProjectionKind {
-    /// UVT-Q02 (build guess): the starting type.
+    /// UVT-330: the starting type.
     #[default]
     Planar,
     Cylindrical,
@@ -88,7 +85,7 @@ pub struct ProjectOptions {
     #[serde(skip)]
     pub uv_map: Option<String>,
     pub kind: ProjectionKind,
-    /// UVT-Q02 (build guess): Y.
+    /// UVT-330: Y.
     pub axis: Axis3,
     /// Settings: Automatic (false) sizes the shape to the selection's
     /// bounds; Manual (true) uses Size, Center and Rotation.
@@ -105,6 +102,9 @@ pub struct ProjectOptions {
 }
 impl Default for ProjectOptions {
     fn default() -> Self {
+        // UVT-330 defaults shown in the existing Tool Properties rows (UIC-117).
+        const ATLAS_SEGMENTS: u32 = 6;
+        const ATLAS_ITERATIONS: u32 = 2;
         Self {
             uv_map: None,
             kind: ProjectionKind::Planar,
@@ -114,7 +114,12 @@ impl Default for ProjectOptions {
             center: DVec3::ZERO,
             rotation: DVec3::ZERO,
             seam_angle: 0.,
-            atlas: Default::default(),
+            atlas: crate::uv_charts::AtlasChartOptions {
+                orientation: true,
+                segments: ATLAS_SEGMENTS,
+                iterations: ATLAS_ITERATIONS,
+                ..Default::default()
+            },
         }
     }
 }
@@ -220,22 +225,21 @@ pub fn target_faces(scene: &Scene) -> Result<Vec<u32>> {
     Ok(faces)
 }
 
-/// (side U, up along the axis, side V) for an axis, as `uv_tools`' Initial
-/// Projection frames.
+/// (U origin, up, U quarter turn) for the angular projections.
 fn axis_frame(axis: Axis3) -> (DVec3, DVec3, DVec3) {
     match axis {
         Axis3::X => (DVec3::Y, DVec3::X, DVec3::Z),
-        Axis3::Y => (DVec3::Z, DVec3::Y, DVec3::X),
+        // UVT-332: U starts at −Z and increases toward −X.
+        Axis3::Y => (DVec3::NEG_Z, DVec3::Y, DVec3::NEG_X),
         Axis3::Z => (DVec3::X, DVec3::Z, DVec3::Y),
     }
 }
 
-/// Planar U and V seen from the positive end of `axis` (as Unwrap's
-/// Planar Initial Projection, UV-Q22): Y is the Top view (U = X, V = −Z).
+/// Planar U and V. UVT-332 specifies +X and +Z for Axis Y.
 fn planar(p: DVec3, axis: Axis3) -> DVec2 {
     match axis {
         Axis3::X => DVec2::new(-p.z, p.y),
-        Axis3::Y => DVec2::new(p.x, -p.z),
+        Axis3::Y => DVec2::new(p.x, p.z),
         Axis3::Z => DVec2::new(p.x, p.y),
     }
 }
@@ -302,16 +306,16 @@ fn fit_keep_aspect(rows: &mut [Vec<DVec2>]) {
     }
 }
 
-/// A polygon's wrapped U values made continuous: one that straddles the
-/// seam gets 1 added to its low side, so it doesn't span the tile (UVT-12).
+/// Keep a polygon crossing the seam continuous on the low side (UVT-332).
 fn unwrap_seam(row: &mut [DVec2]) {
+    const HALF_TURN: f64 = 0.5;
     let (lo, hi) = row.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
         (lo.min(p.x), hi.max(p.x))
     });
-    if hi - lo > 0.5 {
+    if hi - lo > HALF_TURN {
         for p in row.iter_mut() {
-            if p.x < 0.5 {
-                p.x += 1.;
+            if p.x >= HALF_TURN {
+                p.x -= 1.;
             }
         }
     }
