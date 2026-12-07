@@ -22,7 +22,10 @@ report a problem.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is.
+   stays as it is. To switch to the next set at once, press **Option+Tab**
+   on a Mac or **Control+Page Down** on Windows and Linux. For the
+   previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
+   wrap round at the ends.
    The **Setup** set's first tab also has **Locator** (adds a Locator,
    **L**; the **Animation** set has it too), the **Match** buttons and a
    **Work Plane** row. For **Match**, **Position**, **Rotation** and

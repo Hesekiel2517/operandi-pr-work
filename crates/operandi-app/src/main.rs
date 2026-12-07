@@ -3824,6 +3824,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
+        self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
@@ -3998,6 +4000,8 @@ impl eframe::App for Operandi {
         numeric_tab::take_tab(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
+        // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
+        self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {

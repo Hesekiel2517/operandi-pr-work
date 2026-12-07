@@ -800,6 +800,7 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     key_commands(&mut r);
+    crate::window_layout::tool_set_cycle::register(&mut r);
     tables(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
