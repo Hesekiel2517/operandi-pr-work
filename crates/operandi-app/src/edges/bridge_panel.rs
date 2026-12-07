@@ -919,6 +919,7 @@ mod tests {
         a.editor.scene.selection.mode = Mode::Edge;
         a.editor.scene.selection.edges = vec![(2, 3), (4, 5)].into();
         a.editor.scene.workplane = operandi_core::scene::Workplane {
+            rotation: None,
             fixed: true,
             plane: 1,
             center: DVec3::ZERO,

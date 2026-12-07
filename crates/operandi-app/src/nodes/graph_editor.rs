@@ -557,52 +557,7 @@ impl Operandi {
         let rate = self.editor.scene.time.rate;
         let painter = ui.painter_at(map.rect);
         painter.rect_filled(map.rect, CornerRadius::ZERO, theme::field());
-        // Grid: frames across, values up.
-        let step = |span: f64, px: f64| {
-            let raw = span * 60. / px.max(1.);
-            let p = 10f64.powf(raw.log10().floor());
-            [1., 2., 5., 10.]
-                .into_iter()
-                .map(|m| m * p)
-                .find(|s| *s >= raw)
-                .unwrap_or(raw)
-        };
-        let fs = step(map.f1 - map.f0, map.rect.width() as f64).max(1.);
-        let mut f = (map.f0 / fs).ceil() * fs;
-        while f <= map.f1 {
-            let x = map.x(f);
-            painter.line_segment(
-                [pos2(x, map.rect.top()), pos2(x, map.rect.bottom())],
-                Stroke::new(0.5f32, theme::border()),
-            );
-            painter.text(
-                pos2(x + 2., map.rect.top() + 1.),
-                egui::Align2::LEFT_TOP,
-                fmt(f),
-                egui::FontId::proportional(9.),
-                theme::weak_text(),
-            );
-            f += fs;
-        }
-        if !self.graph.normalised && !self.graph.stacked {
-            let vs = step(map.v1 - map.v0, map.rect.height() as f64);
-            let mut v = (map.v0 / vs).ceil() * vs;
-            while v <= map.v1 {
-                let y = map.y(v);
-                painter.line_segment(
-                    [pos2(map.rect.left(), y), pos2(map.rect.right(), y)],
-                    Stroke::new(0.5f32, theme::border()),
-                );
-                painter.text(
-                    pos2(map.rect.left() + 2., y - 1.),
-                    egui::Align2::LEFT_BOTTOM,
-                    fmt((v * 1e4).round() / 1e4),
-                    egui::FontId::proportional(9.),
-                    theme::weak_text(),
-                );
-                v += vs;
-            }
-        }
+        self.graph_grid(&painter, &map);
         let selected = self.editor.live_selected_keys();
         let hover = ui
             .input(|i| i.pointer.hover_pos())
@@ -673,107 +628,7 @@ impl Operandi {
             if isolated.as_ref().is_some_and(|k| *k != s.key) {
                 continue;
             }
-            let m = curve_map(i, s);
-            let Some(curve) = &s.curve else {
-                // GE-12: no keys, a dotted flat line at its value.
-                let y = m.y(s.value);
-                let mut x = m.rect.left();
-                while x < m.rect.right() {
-                    painter.line_segment(
-                        [pos2(x, y), pos2((x + 4.).min(m.rect.right()), y)],
-                        Stroke::new(1.0f32, s.colour.gamma_multiply(0.7)),
-                    );
-                    x += 8.;
-                }
-                continue;
-            };
-            // GE-80: the shadow, faded behind.
-            if self.graph.show_shadow
-                && let Some(sh) = self.editor.scene.animation.shadows.get(&s.key)
-            {
-                draw_curve(&painter, &m, sh, rate, s.colour.gamma_multiply(0.3), 1.0);
-            }
-            draw_curve(&painter, &m, curve, rate, s.colour, 1.6);
-            // GE-81 Velocity: the rate of change, per frame.
-            if self.graph.velocity && shown.len() == 1 {
-                let fps = rate.as_f64();
-                let pts: Vec<Pos2> = (0..=m.rect.width() as i32 / 2)
-                    .map(|px| {
-                        let f = m.f(m.rect.left() + px as f32 * 2.);
-                        let d = curve.derivative(animation::at_frames(rate, f)) / fps;
-                        pos2(m.x(f), m.y(d))
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(pts, Stroke::new(1.0f32, theme::cyan())));
-            }
-            // Keys: unified white, broken magenta, selected accent (GE-51).
-            let keys = if curve.cycle {
-                curve.cycled()
-            } else {
-                curve.clone()
-            };
-            let n = curve.keys.len();
-            // GE-X7: only keys in view; where keys are closer than 3 px
-            // the curve shows them and only selected keys draw.
-            let dense = m.per_frame() < 3.;
-            for (j, k) in curve.keys.iter().enumerate() {
-                let f = animation::frames(rate, k.time);
-                if f < m.f0 - 1. || f > m.f1 + 1. {
-                    continue;
-                }
-                let is_sel = selected.contains(&(s.key.clone(), k.time));
-                if dense && !is_sel {
-                    continue;
-                }
-                let shown_v = keys.keys[j].value;
-                let (mut x, mut y) = (m.x(f), m.y(shown_v));
-                if is_sel && let Some(Drag::Keys { from, to, axes }) = &self.graph.drag {
-                    if axes.0 {
-                        let df = ((to.x - from.x) as f64 / m.per_frame()).round();
-                        x = m.x(f + df);
-                    }
-                    if axes.1 {
-                        y += to.y - from.y;
-                    }
-                }
-                // GE-62: the last key's own value as a ghost, joined.
-                if curve.cycle && j == n - 1 && (k.value - shown_v).abs() > 1e-9 {
-                    let gy = m.y(k.value);
-                    painter.line_segment(
-                        [pos2(x, gy), pos2(x, y)],
-                        Stroke::new(1.0f32, theme::weak_text()),
-                    );
-                    painter.rect_stroke(
-                        Rect::from_center_size(pos2(x, gy), vec2(KEY_R * 2., KEY_R * 2.)),
-                        CornerRadius::ZERO,
-                        Stroke::new(1.0f32, theme::weak_text()),
-                        egui::StrokeKind::Middle,
-                    );
-                }
-                if is_sel {
-                    self.graph_handles(&painter, &m, curve, j, pos2(x, y), &s.key);
-                }
-                let fill = if is_sel {
-                    theme::orange()
-                } else if k.broken {
-                    broken_key()
-                } else {
-                    Color32::WHITE
-                };
-                painter.rect_filled(
-                    Rect::from_center_size(pos2(x, y), vec2(KEY_R * 2., KEY_R * 2.)),
-                    CornerRadius::ZERO,
-                    fill,
-                );
-                // GE-X4: an Auto slope that overshoots a neighbour.
-                if overshoots(curve, j, rate) {
-                    painter.circle_stroke(
-                        pos2(x, y),
-                        KEY_R + 3.,
-                        Stroke::new(1.2f32, theme::orange()),
-                    );
-                }
-            }
+            self.graph_curve(&painter, &curve_map(i, s), s, &selected, shown.len());
         }
         // GE-81 Speed: distance per frame of the shown positions.
         if self.graph.speed {
@@ -851,6 +706,168 @@ impl Operandi {
             );
         }
         self.graph_input(ui, map, shown, &curve_map, hover);
+    }
+
+    /// The graph's grid: frame lines across, value lines up (none in
+    /// Normalised or Stacked, where each curve has its own values).
+    fn graph_grid(&self, painter: &egui::Painter, map: &Map) {
+        // Grid: frames across, values up.
+        let step = |span: f64, px: f64| {
+            let raw = span * 60. / px.max(1.);
+            let p = 10f64.powf(raw.log10().floor());
+            [1., 2., 5., 10.]
+                .into_iter()
+                .map(|m| m * p)
+                .find(|s| *s >= raw)
+                .unwrap_or(raw)
+        };
+        let fs = step(map.f1 - map.f0, map.rect.width() as f64).max(1.);
+        let mut f = (map.f0 / fs).ceil() * fs;
+        while f <= map.f1 {
+            let x = map.x(f);
+            painter.line_segment(
+                [pos2(x, map.rect.top()), pos2(x, map.rect.bottom())],
+                Stroke::new(0.5f32, theme::border()),
+            );
+            painter.text(
+                pos2(x + 2., map.rect.top() + 1.),
+                egui::Align2::LEFT_TOP,
+                fmt(f),
+                egui::FontId::proportional(9.),
+                theme::weak_text(),
+            );
+            f += fs;
+        }
+        if !self.graph.normalised && !self.graph.stacked {
+            let vs = step(map.v1 - map.v0, map.rect.height() as f64);
+            let mut v = (map.v0 / vs).ceil() * vs;
+            while v <= map.v1 {
+                let y = map.y(v);
+                painter.line_segment(
+                    [pos2(map.rect.left(), y), pos2(map.rect.right(), y)],
+                    Stroke::new(0.5f32, theme::border()),
+                );
+                painter.text(
+                    pos2(map.rect.left() + 2., y - 1.),
+                    egui::Align2::LEFT_BOTTOM,
+                    fmt((v * 1e4).round() / 1e4),
+                    egui::FontId::proportional(9.),
+                    theme::weak_text(),
+                );
+                v += vs;
+            }
+        }
+    }
+
+    /// One shown curve in its own value map `m` (GE-12, GE-50/51, GE-62,
+    /// GE-80/81, GE-X4, GE-X7): the curve, its shadow and velocity, its
+    /// keys and the selected keys' handles. `count` is how many curves
+    /// are shown (Velocity draws for one only).
+    fn graph_curve(
+        &self,
+        painter: &egui::Painter,
+        m: &Map,
+        s: &Shown,
+        selected: &[(ChannelKey, Tick)],
+        count: usize,
+    ) {
+        let rate = self.editor.scene.time.rate;
+        let Some(curve) = &s.curve else {
+            // GE-12: no keys, a dotted flat line at its value.
+            let y = m.y(s.value);
+            let mut x = m.rect.left();
+            while x < m.rect.right() {
+                painter.line_segment(
+                    [pos2(x, y), pos2((x + 4.).min(m.rect.right()), y)],
+                    Stroke::new(1.0f32, s.colour.gamma_multiply(0.7)),
+                );
+                x += 8.;
+            }
+            return;
+        };
+        // GE-80: the shadow, faded behind.
+        if self.graph.show_shadow
+            && let Some(sh) = self.editor.scene.animation.shadows.get(&s.key)
+        {
+            draw_curve(painter, m, sh, rate, s.colour.gamma_multiply(0.3), 1.0);
+        }
+        draw_curve(painter, m, curve, rate, s.colour, 1.6);
+        // GE-81 Velocity: the rate of change, per frame.
+        if self.graph.velocity && count == 1 {
+            let fps = rate.as_f64();
+            let pts: Vec<Pos2> = (0..=m.rect.width() as i32 / 2)
+                .map(|px| {
+                    let f = m.f(m.rect.left() + px as f32 * 2.);
+                    let d = curve.derivative(animation::at_frames(rate, f)) / fps;
+                    pos2(m.x(f), m.y(d))
+                })
+                .collect();
+            painter.add(egui::Shape::line(pts, Stroke::new(1.0f32, theme::cyan())));
+        }
+        // Keys: unified white, broken magenta, selected accent (GE-51).
+        let keys = if curve.cycle {
+            curve.cycled()
+        } else {
+            curve.clone()
+        };
+        let n = curve.keys.len();
+        // GE-X7: only keys in view; where keys are closer than 3 px
+        // the curve shows them and only selected keys draw.
+        let dense = m.per_frame() < 3.;
+        for (j, k) in curve.keys.iter().enumerate() {
+            let f = animation::frames(rate, k.time);
+            if f < m.f0 - 1. || f > m.f1 + 1. {
+                continue;
+            }
+            let is_sel = selected.contains(&(s.key.clone(), k.time));
+            if dense && !is_sel {
+                continue;
+            }
+            let shown_v = keys.keys[j].value;
+            let (mut x, mut y) = (m.x(f), m.y(shown_v));
+            if is_sel && let Some(Drag::Keys { from, to, axes }) = &self.graph.drag {
+                if axes.0 {
+                    let df = ((to.x - from.x) as f64 / m.per_frame()).round();
+                    x = m.x(f + df);
+                }
+                if axes.1 {
+                    y += to.y - from.y;
+                }
+            }
+            // GE-62: the last key's own value as a ghost, joined.
+            if curve.cycle && j == n - 1 && (k.value - shown_v).abs() > 1e-9 {
+                let gy = m.y(k.value);
+                painter.line_segment(
+                    [pos2(x, gy), pos2(x, y)],
+                    Stroke::new(1.0f32, theme::weak_text()),
+                );
+                painter.rect_stroke(
+                    Rect::from_center_size(pos2(x, gy), vec2(KEY_R * 2., KEY_R * 2.)),
+                    CornerRadius::ZERO,
+                    Stroke::new(1.0f32, theme::weak_text()),
+                    egui::StrokeKind::Middle,
+                );
+            }
+            if is_sel {
+                self.graph_handles(painter, m, curve, j, pos2(x, y), &s.key);
+            }
+            let fill = if is_sel {
+                theme::orange()
+            } else if k.broken {
+                broken_key()
+            } else {
+                Color32::WHITE
+            };
+            painter.rect_filled(
+                Rect::from_center_size(pos2(x, y), vec2(KEY_R * 2., KEY_R * 2.)),
+                CornerRadius::ZERO,
+                fill,
+            );
+            // GE-X4: an Auto slope that overshoots a neighbour.
+            if overshoots(curve, j, rate) {
+                painter.circle_stroke(pos2(x, y), KEY_R + 3., Stroke::new(1.2f32, theme::orange()));
+            }
+        }
     }
 
     /// GE-50: a selected key's handles.

@@ -1614,6 +1614,55 @@ fn a_build_nobody_takes_does_not_hold_up_the_other_meshes() {
     assert!(resident.holds(second.id) && !resident.holds(first.id));
 }
 
+/// The first point move on a giant mesh in the light form (nobody was
+/// editing it) is built in its frame and shows at once; the moves after
+/// it are patches. Built behind the frames, a drag showed nothing move
+/// for as long as it lasted.
+#[test]
+fn the_first_move_on_a_giant_mesh_shows_in_its_frame() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, item: &Item, editing: bool| {
+        resident.begin_items(
+            [(item.id, item.mesh.shared().addr(), item.id)].into_iter(),
+            [item.id].into_iter(),
+            editing,
+        );
+        resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    // Item mode: the light form, built behind the frames.
+    let mut light = None;
+    for _ in 0..20_000 {
+        light = frame(&mut resident, &source, false);
+        if light.is_some() && !resident.building_behind() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (light, ..) = light.expect("the light form");
+    assert!(!light.indices.is_empty(), "not the light form");
+    // A point moves: this frame shows it.
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, _, patch, _) = frame(&mut resident, &moved, true).expect("the move, at once");
+    crate::gpu_scene::set_behind_from(None);
+    assert!(patch.is_none() && !resident.building_behind());
+    assert_eq!(resident.builds(), 2);
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+    // The next move is a patch.
+    let again = showing(&moved, &nudged(&moved.mesh));
+    let (_, _, patch, _) = frame(&mut resident, &again, true).expect("the next move");
+    assert!(patch.is_some());
+    assert_eq!((resident.builds(), resident.patches()), (2, 1));
+}
+
 /// An edit made while a giant mesh is still being built behind the
 /// frames isn't lost and doesn't start over: the build is taken as it
 /// was started, and the edit patched into it.

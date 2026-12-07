@@ -123,6 +123,11 @@ impl<T: Send + 'static> Behind<T> {
         poll
     }
 
+    /// Whether item `id`'s job is running (or done and not taken yet).
+    pub fn has(&self, id: u64) -> bool {
+        self.jobs.iter().any(|j| j.id == id)
+    }
+
     /// Whether a job is running (or done and not taken yet).
     pub fn busy(&self) -> bool {
         !self.jobs.is_empty()

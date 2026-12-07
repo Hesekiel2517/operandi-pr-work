@@ -5,12 +5,13 @@
 //! masked to that material tag, named "<name> (Material)", holding a
 //! Material ("Material", "Material (2)"...) and an image layer per
 //! recognised map line. Groups come in definition order, the first on
-//! top, directly below the Base Shader. A `usemtl` name no definition has
-//! keeps its tag and gets no group (MTL-08).
+//! top, directly below the Base Shader.
 //!
 //! Departures (Jason, 2026-12-06): the scene keeps its Base Material
 //! (MTL-Q02), and `_NNN` sequences in names are not decoded (MTL-09,
-//! MTL-Q03). Operandi's Material fields take 0 to 1, so out-of-range
+//! MTL-Q03). A `usemtl` name that polygons use but no definition has
+//! (MTL-08 gives it no group) gets a plain group below the others, in
+//! first-use order, with or without a library (MTL-D3). Operandi's Material fields take 0 to 1, so out-of-range
 //! colours and roughness are clamped (MTL-13, MTL-15, MTL-Q04).
 use super::obj_read::MaterialStatements;
 use crate::shader_tree::{
@@ -239,6 +240,15 @@ fn read_libraries(
 
 /// The Material's settings for `definition` (MTL-12..20), clamped into
 /// the ranges Operandi's fields take. `ignore_ambient` skips `Ka`.
+/// A new Material layer's values: what a first Shader Tree edit gives a
+/// tag's group (no bump or displacement, unlike the Base Material).
+pub(super) fn new_material() -> MaterialChannels {
+    match NewLayer::Material.kind() {
+        NodeKind::Material(m) => *m,
+        _ => unreachable!("a new Material layer is a Material"),
+    }
+}
+
 pub(super) fn channels(definition: &MtlDefinition, ignore_ambient: bool) -> MaterialChannels {
     let mut m = MaterialChannels::default();
     let unit = |c: [f64; 3]| c.map(|v| v.clamp(0., 1.));
@@ -320,6 +330,17 @@ fn map_layer(scene: &mut Scene, map: &MtlMap, folder: &Path) -> Result<(String, 
 /// Add `definition`'s group at sibling place `at` under Render: the
 /// group, its Material at the bottom, then its maps, the last line on top
 /// (MTL-22).
+/// The "<name> (Material)" group masked to `definition`'s tag, at `at`.
+fn insert_group(tree: &mut ShaderTree, definition: &MtlDefinition, at: Drop) -> NodeId {
+    let name = tree.unique_name(&format!("{} (Material)", definition.name));
+    let mask = GroupMask {
+        tag_type: TagType::Material,
+        tag: TagMask::Name(definition.name.clone()),
+        ..Default::default()
+    };
+    insert(tree, at, name, NodeKind::Group(mask), Layer::default())
+}
+
 fn add_group(
     scene: &mut Scene,
     definition: &MtlDefinition,
@@ -328,13 +349,7 @@ fn add_group(
     ignore_ambient: bool,
 ) -> Result<()> {
     let tree = &mut scene.shader_tree;
-    let name = tree.unique_name(&format!("{} (Material)", definition.name));
-    let mask = GroupMask {
-        tag_type: TagType::Material,
-        tag: TagMask::Name(definition.name.clone()),
-        ..Default::default()
-    };
-    let group = insert(tree, at, name, NodeKind::Group(mask), Layer::default());
+    let group = insert_group(tree, definition, at);
     let inside = Drop {
         parent: Some(group),
         index: 0,
@@ -358,6 +373,33 @@ fn add_group(
 /// Give `scene` (an OBJ file's new scene) a material group per `.mtl`
 /// definition the file's `mtllib` lines lead to (MTL-01..07). Nothing
 /// happens without a library. Image layers get their Texture Locators.
+/// A group for a `usemtl` name no library defines (departure MTL-D3): the
+/// same "<name> (Material)" group with a plain Material that the first
+/// Shader Tree edit would otherwise make later, so every name used shows
+/// in the tree right after import.
+fn add_plain_group(scene: &mut Scene, tag: &str, at: Drop) {
+    let mut material = new_material();
+    material.copy_from(&scene.material_or_default(tag));
+    let definition = MtlDefinition {
+        name: tag.to_owned(),
+        ..Default::default()
+    };
+    let tree = &mut scene.shader_tree;
+    let group = insert_group(tree, &definition, at);
+    let name = tree.unique_name("Material");
+    let inside = Drop {
+        parent: Some(group),
+        index: 0,
+    };
+    insert(
+        tree,
+        inside,
+        name,
+        NodeKind::Material(Box::new(material)),
+        Layer::default(),
+    );
+}
+
 pub(super) fn add_materials(
     scene: &mut Scene,
     obj: &Path,
@@ -366,10 +408,22 @@ pub(super) fn add_materials(
     notes: &mut Vec<String>,
 ) -> Result<()> {
     let folder = obj.parent().map(Path::to_path_buf).unwrap_or_default();
-    let definitions: Vec<MtlDefinition> = read_libraries(statements, &folder, notes)
+    let mut definitions: Vec<MtlDefinition> = read_libraries(statements, &folder, notes)
         .into_iter()
         .filter(|d| d.has_statements)
         .collect();
+    let defined: std::collections::HashSet<String> =
+        definitions.iter().map(|d| d.name.clone()).collect();
+    let plain = statements
+        .materials
+        .iter()
+        .filter(|name| !defined.contains(*name))
+        .map(|name| MtlDefinition {
+            name: name.clone(),
+            ..Default::default()
+        });
+    let first_plain = definitions.len();
+    definitions.extend(plain);
     if definitions.is_empty() {
         return Ok(());
     }
@@ -379,7 +433,11 @@ pub(super) fn add_materials(
             parent: first.parent,
             index: first.index + k,
         };
-        add_group(scene, definition, at, &folder, ignore_ambient)?;
+        if k < first_plain {
+            add_group(scene, definition, at, &folder, ignore_ambient)?;
+        } else {
+            add_plain_group(scene, &definition.name, at);
+        }
     }
     let mut next = scene.next_id;
     scene.give_layers_locators(&mut next)?;
