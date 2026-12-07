@@ -1295,14 +1295,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `pinned` (boolean): false unpins them; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
-- **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are joined by a Bond Dynamics Constraint with a Break Force (bonded pieces move as one until a hit breaks the bonds near it). `preset:` (glass, ceramic, ice, concrete, stone) sets pieces, pattern, break force and density. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
+- **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
+  - `preset` (string): A material to start from: glass, ceramic, ice, concrete or stone (pieces, pattern, break force and density); other arguments win.
   - `pieces` (integer): How many pieces, 2 to 500; default 20.
   - `seed` (integer): Another seed gives other pieces; default 1.
   - `pattern` (string): uniform (default): pieces of about one size; impact: small pieces around impact, large ones away from it.
   - `impact` (array): Where the impact pattern crowds its pieces, [x, y, z] in metres (world); default the mesh's middle.
-  - `glue` (boolean): Glue neighbouring pieces; default true.
-  - `breakForce` (any): The glue's Break Force in newtons, or none to never break; default 500.
+  - `glue` (boolean): Bond neighbouring pieces; default true.
+  - `breakForce` (any): The bonds' Break Force: newtons of impact past the body's weight, or none to never break; default 500.
   - `minVolume` (number): Leave out pieces smaller than this share of the mesh's volume, 0 to 0.5; default 0.0001.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
