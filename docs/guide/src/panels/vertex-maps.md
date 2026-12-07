@@ -26,6 +26,15 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 - **Delete a map**: right-click it and choose **Delete**. The mesh's
   points stay; only the map goes.
 
+## Find the other side of a UV seam
+
+1. Open the **UV Editor** and switch to **Vertex** or **Edge** mode.
+2. Click a lavender point or edge along a seam. The copy you click takes
+   the selection color. The matching copy on the other island brightens.
+
+You can change **UV Discontinuity** and **Seam Partner** under
+**Preferences > Display > Colors > UV View**.
+
 ## Related
 
 - [Properties panel](properties.md)

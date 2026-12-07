@@ -41,6 +41,10 @@ layout bar).
 11. **Split and Sew.** Select a shared UV edge, Shift+Split: the islands
     come apart. Select it again, Sew: they join halfway. Move and Sew on a
     far island brings it to the seam.
+    For UVT-343, click each side of a split edge in turn, then repeat on
+    one of its endpoints in Vertex mode. The clicked copy takes the
+    selection colour and its partner brightens. Join the seam and check
+    that a click shows only the selection colour.
 12. **Utilities.** Border selects every island outline; Error UVs... with
     Flipped finds a mirrored island; Delete then Unmapped selects that
     polygon; Copy, select another polygon, Paste puts the UVs there;
