@@ -71,7 +71,6 @@
 246 crates/operandi-app/src/render/render_passes_ui.rs passes_toolbar
 157 crates/operandi-app/src/render/render_ui.rs poll_render
 337 crates/operandi-app/src/render/render_ui.rs prepare_render
-156 crates/operandi-app/src/settings/navigation_preferences.rs remapping_page
 242 crates/operandi-app/src/settings/preferences.rs colors_page
 172 crates/operandi-app/src/settings/preferences.rs reset_page
 184 crates/operandi-app/src/settings/selection_preferences.rs selection_page

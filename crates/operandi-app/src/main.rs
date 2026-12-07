@@ -178,8 +178,8 @@ use view::{
 #[allow(unused_imports)]
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, path_slice_view, path_tool_view, picking, selection_normals, slice_view,
-    snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
     view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
