@@ -89,6 +89,9 @@ struct State {
     /// #133: the pass in which the pointer was last over a scope with
     /// channel rows.
     over_channels_pass: Option<u64>,
+    /// Panel presets: while `Some`, every keyable row drawn adds its
+    /// channels here (`capture_channels`).
+    capture: Option<Vec<String>>,
 }
 
 /// #133: a press on a channel label dragged over the rows: the rows from
@@ -129,7 +132,35 @@ pub(crate) struct ChannelDrag {
 
 /// Marks the next row as keyable channels `row` (after `set_status`).
 pub(crate) fn anim_channel(row: AnimRow) {
-    STATE.with(|s| s.borrow_mut().anim = Some(row));
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(seen) = s.capture.as_mut() {
+            for key in &row.channels {
+                if !seen.contains(key) {
+                    seen.push(key.clone());
+                }
+            }
+        }
+        s.anim = Some(row);
+    });
+}
+
+/// Panel presets: runs `draw` and returns the channels (`item:name`, every
+/// selected item's) of the keyable rows it drew, in order.
+pub(crate) fn capture_channels(draw: impl FnOnce()) -> Vec<String> {
+    let outer = STATE.with(|s| s.borrow_mut().capture.replace(Vec::new()));
+    draw();
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let seen = s.capture.take().unwrap_or_default();
+        s.capture = outer;
+        seen
+    })
+}
+
+/// Whether rows are being drawn for `capture_channels`.
+pub(crate) fn capturing() -> bool {
+    STATE.with(|s| s.borrow().capture.is_some())
 }
 
 /// The lines rows asked for since the last call.

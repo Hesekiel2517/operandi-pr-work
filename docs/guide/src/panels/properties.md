@@ -75,6 +75,18 @@ button's name) shows in full in its tooltip.
   copied value of the same name; if you select rows on the other item
   first, only those take a value. One **Undo** takes it back. Away from
   Properties, Cmd+C and Cmd+V copy and paste geometry as before.
+- **Save and load presets**: the small menus at the top of the panel
+  keep settings for the kind of thing selected (a mesh, a spot light, a
+  material…). **One Tab** saves the values of the tab on show under a
+  name you type ("(new for Spot Light)"); **All Tabs** saves every tab,
+  or only the tabs you tick. **All Tabs** is available when exactly one
+  item or shader layer is selected. Pick a saved preset from **One Tab**, **All
+  Tabs** or **Presets** (every preset for this kind) to load it onto the
+  selected items: each value goes onto the setting of the same name, and
+  one **Undo** takes it back. **(rename)** and **(delete)** tidy the list.
+  Presets are yours, not the scene's: they stay after a restart and work
+  in every scene. They hold the settings that have a status dot; text
+  fields and links to other items aren't saved yet.
 - **Freeze** the transform into the mesh, or **Reset** it to zero, with the
   **Reset** and **Freeze** buttons under **Item Transform**: each opens a
   list of Position, Rotation, Scale and All.

@@ -48,6 +48,9 @@ pub(crate) mod panel_maximize_tests;
 pub(crate) mod panel_popover;
 #[cfg(test)]
 pub(crate) mod panel_popover_tests;
+pub(crate) mod panel_presets;
+#[cfg(test)]
+pub(crate) mod panel_presets_tests;
 pub(crate) mod panel_registry;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;

@@ -1639,6 +1639,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `frame` (number): Time in frames.
   - `time` (number): Time in seconds (instead of frame).
   - `reset` (boolean): Follow the current time again.
+- **`operandi.channel.applyPreset`** — Apply Properties preset values to explicit item or shader layer channels.
+  - `preset` (object, required): Preset name and channels as [target, value] pairs. Targets use item:name or layer:id:name.
 - **`operandi.channel.copy`** — Copies channel values for Paste.
   - `channels` (string): item:name,... (default the selected channels).
 - **`operandi.channel.paste`** — Pastes copied channel values: by name, else in order; one undo step.

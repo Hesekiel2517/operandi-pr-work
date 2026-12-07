@@ -17,6 +17,9 @@ impl Editor {
         if let Command::ResetTransform { items, part } = cmd {
             return self.reset_transform(items, part).map(|()| None);
         }
+        if let Command::ApplyChannelPreset(preset) = cmd {
+            return self.apply_channel_preset(preset).map(|()| None);
+        }
         if let Command::FreezeTransform { items, part } = cmd {
             return self.freeze_transform(items, part).map(|()| None);
         }
