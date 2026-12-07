@@ -1449,6 +1449,9 @@ step; an existing material of that name is updated.
   items, and LXE-00 says not to improvise items Modo hasn't been checked to
   read. Research needed: the material item/mask layout and channels Modo
   17.1 writes for a basic material, for both export and import.
+  Update (#764): LSS-05/LSS-07 now cover static material import in newer
+  scenes. LXO export still writes tags only. The importer supplies native
+  defaults for missing base layers and outputs in a partial Render tree.
 - MAT-Q07 *Provisional*: OBJ keeps tag names (usemtl) only; no .mtl file is
   written or read yet. glTF saves the colour (× Diffuse) and Specular (as
   KHR_materials_ior), with Operandi's exact settings in `extras` for a

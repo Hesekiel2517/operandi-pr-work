@@ -34,7 +34,7 @@ pub(super) fn report_skipped(items: &BTreeMap<u32, RawItem>, report: &mut Report
             .filter(|i| kept_kinds.contains(&i.kind.as_str()))
             .count();
         report.notes.push(format!(
-            "{n} items Operandi has no item for were kept with the scene for kits ({} types: {})",
+            "{n} source item records were kept with the scene for kits ({} types: {})",
             kept_kinds.len(),
             kept_kinds.join(", ")
         ));

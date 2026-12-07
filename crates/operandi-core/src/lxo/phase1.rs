@@ -2,9 +2,8 @@
 //! content of a Modo scene file. Mesh items and names, points, polygons and
 //! polygon types, material and part tags, UV maps, subdivision edge
 //! weights, item transforms, parenting and visibility; locators, group
-//! locators and mesh instances with them (LXO-AN-Q01..Q03). Everything else
-//! (cameras, lights, shader tree, envelopes, actions, animation) is skipped
-//! without failing.
+//! locators and mesh instances with them (LXO-AN-Q01..Q03). The scene also
+//! carries cameras, lights, animation, rigging and static surface materials.
 //!
 //! Points are stored left-handed: Modo's coordinates negate Z. Polygon
 //! corners are stored the other way round: Modo's order keeps the first
@@ -144,8 +143,19 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
 pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, extras, report) = gather(chunks, c)?;
-    scene(layers, items, extras, report, c, preset)
+    let (layers, items, extras, mut report) = gather(chunks, c)?;
+    let shaders = if preset {
+        None
+    } else {
+        super::shading_import::build(&items, &mut report, c)?
+    };
+    let mut candidate = scene(layers, items, extras, report, c, preset)?;
+    if let Some(tree) = shaders {
+        // The tree was validated separately. Item masks name the same
+        // mesh IDs as the scene conversion above.
+        candidate.scene.shader_tree = tree;
+    }
+    Ok(candidate)
 }
 
 /// Every keyed channel's curve as the file holds it, by item label and

@@ -116,7 +116,7 @@ impl Notes {
 // ------------------------------------------------------------ materials
 
 /// A number channel or `default`.
-fn num(m: &PresetItem, key: &str, default: f64) -> f64 {
+pub(crate) fn num(m: &PresetItem, key: &str, default: f64) -> f64 {
     m.number(key).filter(|v| v.is_finite()).unwrap_or(default)
 }
 fn col(m: &PresetItem, key: &str, default: [f64; 3]) -> [f64; 3] {
@@ -124,7 +124,7 @@ fn col(m: &PresetItem, key: &str, default: [f64; 3]) -> [f64; 3] {
         .or_else(|| m.number(key).map(|v| [v; 3]))
         .unwrap_or(default)
 }
-fn flag(m: &PresetItem, key: &str, default: bool) -> bool {
+pub(crate) fn flag(m: &PresetItem, key: &str, default: bool) -> bool {
     match m.channels.get(key) {
         Some(v) => match v.number() {
             Some(n) => n != 0.,
@@ -445,7 +445,7 @@ pub fn engine_values(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> (Values
     (v, extras)
 }
 
-/// The Material a preset's material item makes.
+/// The Material a scene or preset material item makes.
 pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> MaterialChannels {
     let advanced = m.kind.eq_ignore_ascii_case("advancedMaterial");
     let (values, extras) = if advanced {
@@ -616,7 +616,7 @@ pub fn reads_linear(colour_space: Option<&str>, effect: TextureEffect) -> bool {
     }
 }
 
-fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
+pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
     let v = m.channels.get("blend")?;
     let t = v.text()?.to_ascii_lowercase().replace([' ', '_'], "");
     Some(match t.as_str() {
@@ -1255,7 +1255,7 @@ fn image_settings(m: &PresetItem, effect: TextureEffect) -> ImageSettings {
     s
 }
 
-fn layer_of(m: &PresetItem) -> Layer {
+pub(crate) fn layer_of(m: &PresetItem) -> Layer {
     Layer {
         enable: flag(m, "enable", true),
         opacity: num(m, "opacity", 1.).clamp(0., 1.),
