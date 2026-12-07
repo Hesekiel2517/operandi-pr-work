@@ -8,6 +8,10 @@
 pub mod physics_adapter;
 #[cfg(feature = "physics")]
 pub mod physics_bake;
+pub mod physics_cloth;
+#[cfg(feature = "physics")]
+pub mod physics_cloth_adapter;
+pub mod physics_cloth_commands;
 pub mod physics_commands;
 pub mod physics_constraint_commands;
 pub mod physics_constraints;

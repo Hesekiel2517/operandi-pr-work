@@ -19,7 +19,19 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = PARTICLE_VERSION;
+const CURRENT_VERSION: u32 = CLOTH_VERSION;
+/// Version 101: cloth (physics_cloth.rs), one more kind of physics block.
+/// A v100 build would refuse the unknown variant; a scene without cloth
+/// keeps its number.
+const CLOTH_VERSION: u32 = 101;
+fn has_v101_cloth(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Cloth(_))
+        )
+    })
+}
 /// Version 100: Particles items and Particle Emitters
 /// (physics_particles.rs), two more kinds of physics block. A v99 build
 /// would refuse the unknown variants; a scene without them keeps its
@@ -988,7 +1000,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v100_particles(scene) {
+    if has_v101_cloth(scene) {
+        CLOTH_VERSION
+    } else if has_v100_particles(scene) {
         PARTICLE_VERSION
     } else if has_v98_forces(scene) {
         FORCE_VERSION
@@ -1841,6 +1855,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < CLOTH_VERSION && has_v101_cloth(&doc.scene) {
+        return Err("Cloth requires native version 101".into());
     }
     if doc.version < PARTICLE_VERSION && has_v100_particles(&doc.scene) {
         return Err("Particles and Particle Emitters require native version 100".into());

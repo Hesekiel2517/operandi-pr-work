@@ -309,6 +309,34 @@ fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
     out
 }
 
+/// Every simulated cloth's points (world) at `frame`, by cloth item.
+/// Nothing before a solver's first stepped frame: the mesh shows itself.
+fn cloth_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<Vec<DVec3>>> {
+    let mut out = BTreeMap::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+            continue;
+        };
+        for c in &view.state.cloths {
+            let points = c
+                .positions
+                .iter()
+                .map(|p| DVec3::from_array(p.map(f64::from)))
+                .collect();
+            out.insert(c.cloth.0, Arc::new(points));
+        }
+    }
+    out
+}
+
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     PointData {
@@ -359,11 +387,13 @@ impl Editor {
         if state.runs.is_empty()
             && self.scene.physics_poses.is_empty()
             && self.scene.particle_points.is_empty()
+            && self.scene.cloth_points.is_empty()
         {
             return;
         }
         let poses = poses_at(&mut state, frame, step);
         let points = points_at(&state, frame);
+        let cloth = cloth_at(&state, frame);
         drop(state);
         if step {
             runtime.bump();
@@ -376,6 +406,7 @@ impl Editor {
             .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
+        self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -629,6 +660,7 @@ impl Editor {
         let mut shown = self.scene.clone();
         shown.physics_poses = Default::default();
         shown.particle_points = Default::default();
+        shown.cloth_points = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
             if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {

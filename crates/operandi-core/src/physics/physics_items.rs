@@ -542,6 +542,9 @@ pub enum PhysicsData {
     /// A Particle Emitter's settings (a `ParticleEmitter` locator,
     /// physics_particles.rs). Native version 100.
     Emitter(crate::physics_particles::ParticleEmitter),
+    /// A cloth's settings (a mesh item, physics_cloth.rs). Native version
+    /// 101.
+    Cloth(crate::physics_cloth::ClothSettings),
 }
 
 impl Item {

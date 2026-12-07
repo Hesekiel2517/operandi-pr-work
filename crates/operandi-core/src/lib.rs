@@ -40,14 +40,14 @@ mod physics;
 #[cfg(feature = "physics")]
 #[allow(unused_imports)]
 pub(crate) use physics::{
-    physics_adapter, physics_bake, physics_force_adapter, physics_particle_adapter,
-    physics_replica_adapter,
+    physics_adapter, physics_bake, physics_cloth_adapter, physics_force_adapter,
+    physics_particle_adapter, physics_replica_adapter,
 };
 #[allow(unused_imports)]
 pub use physics::{
-    physics_commands, physics_constraint_commands, physics_constraints, physics_force_commands,
-    physics_forces, physics_items, physics_particle_commands, physics_particles, physics_replicas,
-    physics_runtime,
+    physics_cloth, physics_cloth_commands, physics_commands, physics_constraint_commands,
+    physics_constraints, physics_force_commands, physics_forces, physics_items,
+    physics_particle_commands, physics_particles, physics_replicas, physics_runtime,
 };
 mod splats;
 #[allow(unused_imports)]

@@ -4,6 +4,32 @@
 use super::*;
 
 const ITEM: JsonArg = jopt("item", "integer", "The item; default the selected items.");
+const CLOTH_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide or substeps.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off.",
+    ),
+    ITEM,
+];
+const CLOTH_PIN_ARGS: &[JsonArg] = &[
+    jopt(
+        "item",
+        "integer",
+        "The mesh; default the one whose points are selected.",
+    ),
+    jopt(
+        "points",
+        "array",
+        "Point indices; default the selected points.",
+    ),
+    jopt("pinned", "boolean", "false unpins them; default true."),
+];
 const SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -325,6 +351,51 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.emitter.set attr:rate value:200"),
+    script("operandi.physics.cloth.make", Items, "Makes the selected meshes cloth the solver moves; adds a Dynamics Solver when the scene has none.")
+        .on_editor(
+            "Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, and points in their Pin map follow the item. Adds a Dynamics Solver when the scene has none. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.make"),
+    script("operandi.physics.cloth.remove", Items, "Takes the cloth off the selected meshes.")
+        .on_editor(
+            "Take the cloth settings off the selected (or given) meshes; their Pin maps stay. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.remove"),
+    script("operandi.physics.cloth.set", Items, "Sets one setting of the selected cloth meshes.")
+        .on_editor(
+            "Set one setting of the selected (or given) cloth meshes. One undo step.",
+            CLOTH_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.set attr:pressure value:1.2"),
+    script("operandi.physics.cloth.pin", Items, "Pins the selected points of a mesh (Pin map): they follow the item instead of the simulation.")
+        .on_editor(
+            "Pin (or with pinned:false unpin) the selected (or given) points of a mesh: weight 1 in its Pin weight map, which cloth reads. One undo step.",
+            CLOTH_PIN_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.pin"),
+    script("operandi.physics.cloth.freeze", Items, "Writes the simulated cloth at the current frame into its meshes and ends their cloth.")
+        .on_editor(
+            "Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.freeze"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",

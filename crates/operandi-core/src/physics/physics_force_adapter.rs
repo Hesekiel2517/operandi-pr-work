@@ -27,9 +27,10 @@ pub(crate) fn add_forces_and_goals(
         .filter(|b| b.kind == op::BodyKind::Dynamic)
         .map(|b| b.id.0)
         .collect();
-    // What forces may push: dynamic bodies and particle systems.
+    // What forces may push: dynamic bodies, particle systems and cloth.
     let mut pushed = dynamic.clone();
     pushed.extend(out.setup.particles.iter().map(|p| p.id.0));
+    pushed.extend(out.setup.cloths.iter().map(|c| c.id.0));
     if pushed.is_empty() {
         return Ok(());
     }

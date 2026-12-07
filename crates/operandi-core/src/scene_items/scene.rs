@@ -558,6 +558,10 @@ pub struct Scene {
     /// never compared.
     #[serde(skip)]
     pub particle_points: crate::physics_particles::ParticlePoints,
+    /// The simulated cloth at the current time, shown as each cloth
+    /// item's points (physics_cloth.rs). Never saved and never compared.
+    #[serde(skip)]
+    pub cloth_points: crate::physics_cloth::ClothPoints,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
@@ -607,6 +611,7 @@ impl Default for Scene {
             index: Default::default(),
             physics_poses: Default::default(),
             particle_points: Default::default(),
+            cloth_points: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
         }

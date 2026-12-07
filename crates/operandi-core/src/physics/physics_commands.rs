@@ -56,6 +56,8 @@ pub enum PhysicsCommand {
     FreezeReplicas {
         items: Vec<u64>,
     },
+    /// Makes, edits, pins or freezes cloth (physics_cloth_commands.rs).
+    Cloth(crate::physics_cloth_commands::ClothCommand),
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -133,6 +135,7 @@ impl Editor {
             PhysicsCommand::Force(c) => self.physics_force(c),
             PhysicsCommand::Particles(c) => self.physics_particles(c),
             PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
+            PhysicsCommand::Cloth(c) => self.physics_cloth(c),
         }
     }
 
@@ -462,6 +465,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         {
             crate::physics_particle_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.cloth.") => {
+            crate::physics_cloth_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -547,6 +553,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "forces": forces,
         "particles": particles,
         "emitters": emitters,
+        "cloths": crate::physics_cloth_commands::query(e),
     })
     .to_string()))
 }
