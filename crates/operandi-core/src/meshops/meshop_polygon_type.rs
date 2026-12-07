@@ -45,8 +45,9 @@ impl TypedOp for SetPolygonTypeOp {
     }
 }
 
+/// Set Polygon Type, then CDT Triangulation: both reshape polygons in place.
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    vec![Arc::new(Typed::<SetPolygonTypeOp>::new(
+    let mut table: Vec<Arc<dyn OpDef>> = vec![Arc::new(Typed::<SetPolygonTypeOp>::new(
         "poly.setType.meshop.item",
         "Set Polygon Type",
         "Polygon",
@@ -60,5 +61,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 "Catmull-Clark".into(),
             ]),
         )],
-    ))]
+    ))];
+    table.extend(crate::meshops::meshop_cdt::entries());
+    table
 }

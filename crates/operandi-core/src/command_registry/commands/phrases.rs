@@ -131,7 +131,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Relax Mesh", Modeling, "Opens Relax Mesh: evens out the selected points (whole mesh with nothing selected); open borders stay put.")
         .operandi().aliases(&["Relax Mesh..."]).ui(),
-    // Taz' kits (heat_weight.rs, auto_part.rs, skeleton_tool.rs). Bare, each opens its
+    // Taz' kits (heat_weight.rs, auto_part.rs, skeleton_tool.rs, cdt_triangulate.rs). Bare, each opens its
     // dialog; with arguments it runs at once.
     script("operandi.heatWeight", Modeling, "Writes a weight map falling off with the distance across the surface from the selection (heat method); bare, opens the dialog.")
         .aliases(&["Heat Weight..."])
@@ -147,6 +147,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Straight Skeleton..."])
         .args(&[opt("mode", ArgType::Choice(&["skeleton", "roof", "inset", "offset"]), N, Some("skeleton")), opt("height", FLOAT, N, Some("0")), opt("scale", FLOAT, N, Some("100")), opt("offset", FLOAT, N, Some("0.1")), opt("shift", FLOAT, N, Some("0")), opt("steps", INT, N, Some("1"))])
         .example("poly.skeleton mode:roof scale:50 height:0.2")
+        .operandi().undo(),
+    script("poly.cdt", Modeling, "CDT Triangulation: splits the selected polygons (all with none selected) into constrained or conforming Delaunay triangles, or into the fewest convex polygons; bare, opens the dialog.")
+        .aliases(&["CDT Triangulation..."])
+        .args(&[opt("type", ArgType::Choice(&["constraint", "conforming", "convexPartitioning"]), N, Some("constraint")), opt("quad", ArgType::Choice(&["split1to3", "split2to4", "shortest", "longest"]), N, Some("split1to3")), opt("edge", ArgType::Choice(&["ratio", "length"]), N, Some("ratio")), opt("edgeScale", FLOAT, N, Some("50")), opt("edgeSize", FLOAT, N, Some("0.5")), opt("angle", FLOAT, N, Some("20.7"))])
+        .example("poly.cdt type:conforming edge:length edgeSize:0.1 angle:25")
         .operandi().undo(),
     script("sculpt.relaxMesh", Modeling, "Relax Mesh with these values and no dialog; bare, opens the dialog.")
         .args(&[

@@ -2145,6 +2145,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &["operandi.autoPart"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::AutoPart, c.rest)
     });
+    on_words(r, &["poly.cdt"], |a, c| {
+        a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Triangulate, c.rest)
+    });
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)
     });

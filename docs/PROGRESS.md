@@ -5433,3 +5433,10 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-07 — UV Split and Sew brush drops like a tool (branch uv-brush-drop)
 
 - #769: Q (Drop) and plain Esc over a view now turn the UV Split and Sew brush off. Starting another tool replaces the brush, so after dropping Move you can select UVs again. The brush shares the Drop and Esc key rules with paint tools. Guide page `uv/uv-tab.md`.
+## 2026-12-07 — CDT Triangulation (branch taz-triangulate)
+
+Beyond Modo, after the idea of Taz's triangulate kit (docs/DEPENDENCIES.md).
+- CDT Triangulation... (Geometry > Polygon menu, `poly.cdt`, the kit's argument names and values): the selected polygons (all with none selected). Constrained Delaunay over the polygon's corners (spade), convex quads by the Quad Rule (Split 1 to 3, Split 2 to 4, Shortest, Longest). Conforming Delaunay: spade's Ruppert/Chew refinement to Minimum Angle (1–30°, default 20.7°) and an edge size By Ratio (Scale × √area) or By Length; points on an edge go into the polygon on the other side too (no T-junctions), shared edges get the same points from both sides. Convex Partitioning: optimal (Keil-Snoeyink, from PolyPartition, MIT), checked, Hertel-Mehlhorn fallback; convex polygons stay. One undo step; the new polygons end up selected; polygons it can't split are named on the status line (`command_note`).
+- Mesh Stack op CDT Triangulation (`poly.cdt.meshop.item`, Polygon group) with the same fields.
+- New points: UVs blended inside their polygon, point weights, morphs, colours, point UVs and typed point maps blended, vertex sets kept when every source point is in them. Corner weights/colours on new interior corners are refused (as Straight Skeleton); the cut edges' corner data interpolate as Add Point.
+- Provisional: the kit's edge-length bound is kept through an area bound (√3/4 · size²) plus even cuts on the edges, so an edge can come out somewhat longer than Size; 200,000 new points at most per run. Not ported: the kit's interactive tool (tool pipe) and its keyhole handling (Operandi has no keyholes). GUI check pending: docs/TAZ_TRIANGULATE_GUI_QA.md.

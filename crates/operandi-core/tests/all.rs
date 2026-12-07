@@ -142,6 +142,8 @@ mod camera_light;
 mod camera_properties;
 #[path = "capsule_drawn_height.rs"]
 mod capsule_drawn_height;
+#[path = "cdt_triangulate.rs"]
+mod cdt_triangulate;
 #[path = "chamfer_basic.rs"]
 mod chamfer_basic;
 #[cfg(operandi_specs)]

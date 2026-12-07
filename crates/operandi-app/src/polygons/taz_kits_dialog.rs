@@ -1,13 +1,17 @@
 //! Dialogs of Taz' kits that edit the mesh: Heat Weight... (weight map by
 //! heat-method distance, heat_weight.rs) and Auto Part by Distance...
-//! (Part tags by cluster, auto_part.rs) and Straight Skeleton...
-//! (skeleton_tool.rs). Built with the shared dialog
+//! (Part tags by cluster, auto_part.rs), Straight Skeleton...
+//! (skeleton_tool.rs) and CDT Triangulation... (cdt_triangulate.rs).
+//! Built with the shared dialog
 //! (UIC-80..99); OK runs one command, one undo step (UIC-96); values are
 //! remembered (UIC-95). With `name:value` arguments the command runs at
 //! once without the dialog.
 use crate::*;
 use operandi_core::FalloffShape;
 use operandi_core::auto_part::{AutoPartOptions, AutoPartSpace};
+use operandi_core::cdt_triangulate::{
+    EdgeSizeMode, MIN_ANGLE_RANGE, QuadRule, TriangulateOptions, TriangulateType, parse_choice,
+};
 use operandi_core::heat_weight::HeatWeightOptions;
 use operandi_core::{SkeletonMode, SkeletonOptions};
 use select_tools_ui::parse_form_args;
@@ -18,6 +22,7 @@ pub(crate) enum KitDialogKind {
     HeatWeight,
     AutoPart,
     Skeleton,
+    Triangulate,
 }
 
 const SHAPES: [&str; 5] = ["Linear", "Ease-In", "Ease-Out", "Smooth", "Constant"];
@@ -28,6 +33,7 @@ impl KitDialogKind {
             Self::HeatWeight => "Heat Weight",
             Self::AutoPart => "Auto Part by Distance",
             Self::Skeleton => "Straight Skeleton",
+            Self::Triangulate => "CDT Triangulation",
         }
     }
     fn rows(self) -> Vec<form::Row> {
@@ -87,6 +93,7 @@ impl KitDialogKind {
                         .tip("Offset Copy: how many copies, evenly up to Offset"),
                 ]
             }
+            Self::Triangulate => triangulate_rows(),
         }
     }
 }
@@ -127,6 +134,90 @@ fn auto_part_options(v: &form::Values) -> AutoPartOptions {
     }
 }
 
+/// CDT Triangulation's rows: the kit's arguments, greyed out where its
+/// Type doesn't use them (UIC-92).
+fn triangulate_rows() -> Vec<form::Row> {
+    use form::{Row, Unit, When};
+    let d = TriangulateOptions::default();
+    let types: Vec<&str> = TriangulateType::ALL.iter().map(|t| t.label()).collect();
+    let quads: Vec<&str> = QuadRule::ALL.iter().map(|q| q.label()).collect();
+    let edges: Vec<&str> = EdgeSizeMode::ALL.iter().map(|e| e.label()).collect();
+    let conforming = || When::ChoiceIn("type", vec![1]);
+    vec![
+        Row::choice("type", "Type", &types, 0).tip(
+            "Constrained Delaunay: triangles over the polygon's own corners. Conforming Delaunay: new points until every triangle meets Minimum Angle and the edge size. Convex Partitioning: the fewest convex polygons",
+        ),
+        Row::choice("quad", "Quad Rule", &quads, 0)
+            .when(When::ChoiceIn("type", vec![0]))
+            .tip("How a convex quad is split (Constrained Delaunay)"),
+        Row::choice("edge", "Maximum Edge Size", &edges, 0)
+            .when(conforming())
+            .tip("By Ratio: a share of each polygon's size. By Length: one length for all"),
+        Row::number("edgeScale", "Scale", Unit::Percent, d.scale * 100.)
+            .range(0., 100.)
+            .when(When::All(vec![conforming(), When::ChoiceIn("edge", vec![0])]))
+            .tip("Edge size as a share of the square root of the polygon's area; 0 sets no limit"),
+        Row::number("edgeSize", "Size", Unit::Distance, d.size)
+            .range(0., 1e9)
+            .when(When::All(vec![conforming(), When::ChoiceIn("edge", vec![1])]))
+            .tip("Edge size; 0 sets no limit"),
+        Row::number("angle", "Minimum Angle", Unit::Angle, d.min_angle)
+            .range(MIN_ANGLE_RANGE.0, MIN_ANGLE_RANGE.1)
+            .when(conforming())
+            .tip("No new triangle gets a smaller angle (except where two edges already meet at a smaller one)"),
+    ]
+}
+
+fn triangulate_options(v: &form::Values) -> TriangulateOptions {
+    TriangulateOptions {
+        kind: TriangulateType::ALL
+            .get(v.choice("type"))
+            .copied()
+            .unwrap_or_default(),
+        quad: QuadRule::ALL
+            .get(v.choice("quad"))
+            .copied()
+            .unwrap_or_default(),
+        edge: EdgeSizeMode::ALL
+            .get(v.choice("edge"))
+            .copied()
+            .unwrap_or_default(),
+        scale: v.number("edgeScale") / 100.,
+        size: v.number("edgeSize"),
+        min_angle: v.number("angle"),
+    }
+}
+
+/// The kit's choice names (`type:constraint`, `edge:ratio`) as row
+/// numbers, so its script lines run here as written.
+fn triangulate_script_args(rest: &str) -> String {
+    rest.split_whitespace()
+        .map(|arg| {
+            let Some((key, value)) = arg.split_once(':') else {
+                return arg.to_owned();
+            };
+            let index = match key.to_ascii_lowercase().as_str() {
+                "type" => parse_choice(
+                    &TriangulateType::ALL,
+                    |t| (t.script_name(), t.label()),
+                    value,
+                )
+                .and_then(|t| TriangulateType::ALL.iter().position(|&x| x == t)),
+                "quad" => parse_choice(&QuadRule::ALL, |q| (q.script_name(), q.label()), value)
+                    .and_then(|q| QuadRule::ALL.iter().position(|&x| x == q)),
+                "edge" => parse_choice(&EdgeSizeMode::ALL, |e| (e.script_name(), e.label()), value)
+                    .and_then(|e| EdgeSizeMode::ALL.iter().position(|&x| x == e)),
+                _ => None,
+            };
+            match index {
+                Some(i) => format!("{key}:{i}"),
+                None => arg.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn skeleton_options(v: &form::Values) -> SkeletonOptions {
     SkeletonOptions {
         mode: SkeletonMode::ALL
@@ -153,8 +244,13 @@ impl Operandi {
             return;
         }
         let mut form = self.form_dialog(kind.title(), kind.rows());
+        let rest = if kind == KitDialogKind::Triangulate {
+            triangulate_script_args(rest)
+        } else {
+            rest.to_owned()
+        };
         if !rest.trim().is_empty() {
-            match parse_form_args(kind.title(), &form.rows, &mut form.values, rest) {
+            match parse_form_args(kind.title(), &form.rows, &mut form.values, &rest) {
                 Ok(()) => {
                     self.run_kit(kind, &form.values);
                 }
@@ -205,6 +301,22 @@ impl Operandi {
                         "Straight Skeleton ({}): {made} polygons made",
                         o.mode.label()
                     );
+                }
+                ok
+            }
+            KitDialogKind::Triangulate => {
+                let o = triangulate_options(values);
+                let ok = self.run_ok(Command::Triangulate(o));
+                let note = self.editor.command_note.take();
+                if ok {
+                    let made = self.editor.scene.selection.faces.len();
+                    self.status = format!(
+                        "CDT Triangulation ({}): {made} polygons made",
+                        o.kind.label()
+                    );
+                    if let Some(note) = note {
+                        self.status = format!("{}; {note}", self.status);
+                    }
                 }
                 ok
             }
