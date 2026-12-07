@@ -332,6 +332,10 @@ pub struct SimSetup {
     /// before constraints existed keep their hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDesc>,
+    /// FLIP liquid domains (stage 10), stepped after the smoke each frame.
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flips: Vec<crate::flip::FlipDesc>,
     /// Force fields (stage 3), applied in id order. Left out while empty,
     /// like constraints.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -371,6 +375,7 @@ impl SimSetup {
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
         self.constraints.sort_by_key(|c| c.id);
+        self.flips.sort_by_key(|f| f.id);
         self.forces.sort_by_key(|f| f.id);
         self.goals.sort_by_key(|g| g.body);
         self.particles.sort_by_key(|p| p.id);
@@ -450,8 +455,40 @@ impl SimSetup {
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
         self.validate_cloths(&ids)?;
+        self.validate_flips(&ids)?;
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)
+    }
+
+    fn flip_ids(&self) -> Vec<crate::flip::FlipId> {
+        let mut ids: Vec<crate::flip::FlipId> = self.flips.iter().map(|f| f.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_flips(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.flip_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("liquid {} appears twice", pair[0].0));
+        }
+        let (systems, cloths, smokes) = (self.particle_ids(), self.cloth_ids(), self.smoke_ids());
+        let mpms = self.mpm_ids();
+        if let Some(id) = ids.iter().find(|f| {
+            bodies.binary_search(&BodyId(f.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(f.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(f.0)).is_ok()
+                || mpms.binary_search(&crate::mpm::MpmId(f.0)).is_ok()
+                || smokes.binary_search(&crate::smoke::SmokeId(f.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a liquid and also a body, particle system, cloth, material body or smoke",
+                id.0
+            ));
+        }
+        for flip in &self.flips {
+            crate::flip::validate_flip(flip, pose_ok)?;
+        }
+        Ok(())
     }
 
     fn mpm_ids(&self) -> Vec<crate::mpm::MpmId> {
@@ -592,12 +629,14 @@ impl SimSetup {
             }
             let systems = self.particle_ids();
             let cloths = self.cloth_ids();
+            let flips = self.flip_ids();
             let mpms = self.mpm_ids();
             let smokes = self.smoke_ids();
             validate_force(force, |b| {
                 ids.binary_search(&b).is_ok()
                     || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
                     || cloths.binary_search(&crate::cloth::ClothId(b.0)).is_ok()
+                    || flips.binary_search(&crate::flip::FlipId(b.0)).is_ok()
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
             })?;

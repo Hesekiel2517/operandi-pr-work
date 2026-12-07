@@ -22,6 +22,10 @@ mod debug_draw;
 mod error;
 mod events;
 pub mod fit;
+mod flip;
+mod flip_grid;
+mod flip_seed;
+mod flip_world;
 mod forces;
 pub mod hooks;
 mod mpm;
@@ -52,6 +56,10 @@ pub use cloth::{ClothDesc, ClothFrame, ClothId};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
+pub use flip::{
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape,
+    MAX_FLIP_PARTICLES, MAX_FLIP_VOXELS,
+};
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
 };
@@ -85,6 +93,8 @@ mod cloth_contact_tests;
 mod cloth_tests;
 #[cfg(test)]
 mod constraint_tests;
+#[cfg(test)]
+mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
 #[cfg(test)]

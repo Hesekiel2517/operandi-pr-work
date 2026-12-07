@@ -61,11 +61,27 @@ pub(crate) struct SmokeGrid {
     pub w: Vec<f32>,
 }
 
-/// One body collider as smoke sees it.
-struct SmokeCollider {
-    body: BodyId,
-    shape: SharedShape,
-    offset: RPose,
+/// One body collider as smoke (and the FLIP liquid) sees it.
+pub(crate) struct SmokeCollider {
+    pub body: BodyId,
+    pub shape: SharedShape,
+    pub offset: RPose,
+}
+
+/// Every body collider of the setup that has a shape.
+pub(crate) fn body_colliders(setup: &SimSetup, shapes: &mut ShapeCache) -> Vec<SmokeCollider> {
+    setup
+        .colliders
+        .iter()
+        .filter_map(|c| {
+            let shape = shapes.get_or_build(&c.shape, || shared_shape(&c.shape))?;
+            Some(SmokeCollider {
+                body: c.body,
+                shape,
+                offset: rapier_pose(c.offset),
+            })
+        })
+        .collect()
 }
 
 /// A domain and its grid.
@@ -84,9 +100,9 @@ pub(crate) struct SmokeWorld {
 }
 
 /// Solid voxels and their velocity for one step.
-struct Solids {
-    solid: Vec<bool>,
-    velocity: Vec<[f32; 3]>,
+pub(crate) struct Solids {
+    pub solid: Vec<bool>,
+    pub velocity: Vec<[f32; 3]>,
 }
 
 impl SmokeWorld {
@@ -97,18 +113,7 @@ impl SmokeWorld {
         }
         let mut descs = setup.smokes.clone();
         descs.sort_by_key(|s| s.id);
-        let colliders = setup
-            .colliders
-            .iter()
-            .filter_map(|c| {
-                let shape = shapes.get_or_build(&c.shape, || shared_shape(&c.shape))?;
-                Some(SmokeCollider {
-                    body: c.body,
-                    shape,
-                    offset: rapier_pose(c.offset),
-                })
-            })
-            .collect();
+        let colliders = body_colliders(setup, shapes);
         let s = &setup.settings;
         let g = s.gravity;
         let g_len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
@@ -201,7 +206,7 @@ impl SmokeWorld {
             let t = (k + 1) as f32 / steps as f32;
             advect_grid(d, grid, h);
             if run.desc.collide && !self.colliders.is_empty() {
-                self.mark_solids(d, before, now, t, &mut solids);
+                mark_solids(&self.colliders, d, before, now, t, &mut solids);
                 for (c, _) in solids.solid.iter().enumerate().filter(|(_, s)| **s) {
                     grid.density[c] = 0.0;
                     grid.temperature[c] = 0.0;
@@ -218,6 +223,7 @@ impl SmokeWorld {
                 solid: &solids.solid,
                 solid_velocity: &solids.velocity,
                 closed: run.desc.closed_walls,
+                liquid: None,
             };
             project(
                 d,
@@ -226,43 +232,6 @@ impl SmokeWorld {
                 run.desc.pressure_iterations,
                 run.desc.pressure_tolerance,
             );
-        }
-    }
-
-    /// Marks the voxels whose centres are inside a body at `t` through the
-    /// step, with the body's velocity there.
-    fn mark_solids(
-        &self,
-        d: &Dims,
-        before: &FrameState,
-        now: &FrameState,
-        t: f32,
-        out: &mut Solids,
-    ) {
-        out.solid.fill(false);
-        out.velocity.fill([0.0; 3]);
-        for c in &self.colliders {
-            let Some(b) = now.body(c.body) else {
-                continue;
-            };
-            let a = before.body(c.body).unwrap_or(b);
-            let body_pose = blend(a, b, t);
-            let pose = body_pose * c.offset;
-            let aabb = c.shape.compute_aabb(&pose);
-            let lo = [aabb.mins.x, aabb.mins.y, aabb.mins.z];
-            let hi = [aabb.maxs.x, aabb.maxs.y, aabb.maxs.z];
-            let Some(range) = cell_range(d, lo, hi) else {
-                continue;
-            };
-            let lin = vector(b.velocity.linear);
-            let ang = vector(b.velocity.angular);
-            for_cells(d, range, |cell, p| {
-                let p = vector(p);
-                if c.shape.contains_point(&pose, p) {
-                    out.solid[cell] = true;
-                    out.velocity[cell] = array(lin + ang.cross(p - body_pose.translation));
-                }
-            });
         }
     }
 
@@ -355,6 +324,43 @@ impl SmokeWorld {
                 *change += add;
             }
         }
+    }
+}
+
+/// Marks the voxels whose centres are inside a body at `t` through the
+/// step, with the body's velocity there.
+pub(crate) fn mark_solids(
+    colliders: &[SmokeCollider],
+    d: &Dims,
+    before: &FrameState,
+    now: &FrameState,
+    t: f32,
+    out: &mut Solids,
+) {
+    out.solid.fill(false);
+    out.velocity.fill([0.0; 3]);
+    for c in colliders {
+        let Some(b) = now.body(c.body) else {
+            continue;
+        };
+        let a = before.body(c.body).unwrap_or(b);
+        let body_pose = blend(a, b, t);
+        let pose = body_pose * c.offset;
+        let aabb = c.shape.compute_aabb(&pose);
+        let lo = [aabb.mins.x, aabb.mins.y, aabb.mins.z];
+        let hi = [aabb.maxs.x, aabb.maxs.y, aabb.maxs.z];
+        let Some(range) = cell_range(d, lo, hi) else {
+            continue;
+        };
+        let lin = vector(b.velocity.linear);
+        let ang = vector(b.velocity.angular);
+        for_cells(d, range, |cell, p| {
+            let p = vector(p);
+            if c.shape.contains_point(&pose, p) {
+                out.solid[cell] = true;
+                out.velocity[cell] = array(lin + ang.cross(p - body_pose.translation));
+            }
+        });
     }
 }
 
@@ -674,7 +680,7 @@ fn add_confinement(
 
 /// The voxels whose centres lie in `lo..=hi`, as inclusive index ranges,
 /// or `None` when that misses the grid.
-fn cell_range(d: &Dims, lo: [f32; 3], hi: [f32; 3]) -> Option<[(usize, usize); 3]> {
+pub(crate) fn cell_range(d: &Dims, lo: [f32; 3], hi: [f32; 3]) -> Option<[(usize, usize); 3]> {
     let mut range = [(0, 0); 3];
     for a in 0..3 {
         let first = ((lo[a] - d.origin[a]) / d.dx - 0.5).ceil().max(0.0);
@@ -694,7 +700,11 @@ fn cell_range(d: &Dims, lo: [f32; 3], hi: [f32; 3]) -> Option<[(usize, usize); 3
 
 /// Calls `visit(cell, centre)` for every voxel in the ranges, in voxel
 /// order.
-fn for_cells(d: &Dims, range: [(usize, usize); 3], mut visit: impl FnMut(usize, [f32; 3])) {
+pub(crate) fn for_cells(
+    d: &Dims,
+    range: [(usize, usize); 3],
+    mut visit: impl FnMut(usize, [f32; 3]),
+) {
     for k in range[2].0..=range[2].1 {
         for j in range[1].0..=range[1].1 {
             for i in range[0].0..=range[0].1 {
@@ -794,10 +804,10 @@ pub(crate) fn split_state(bytes: &[u8]) -> Result<(&[u8], Vec<SmokeGrid>)> {
     Ok((&bytes[..start], grids))
 }
 
-fn vector(v: [f32; 3]) -> Vector {
+pub(crate) fn vector(v: [f32; 3]) -> Vector {
     Vector::new(v[0], v[1], v[2])
 }
 
-fn array(v: Vector) -> [f32; 3] {
+pub(crate) fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
 }

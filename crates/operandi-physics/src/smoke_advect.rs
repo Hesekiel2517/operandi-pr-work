@@ -127,7 +127,7 @@ impl Stencil {
 /// A trilinear sample of a field at `g` (in voxels from the grid's
 /// corner), clamped to the grid.
 #[inline]
-fn sample(f: &Field, g: [f32; 3]) -> f32 {
+pub(crate) fn sample(f: &Field, g: [f32; 3]) -> f32 {
     let st = Stencil::new(f, g);
     st.blend(&st.corners(f.data))
 }

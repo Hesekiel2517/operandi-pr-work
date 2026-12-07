@@ -13,6 +13,7 @@ use crate::cache::{CachedFrame, SimCache};
 use crate::cloth::ClothFrame;
 use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
+use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -41,6 +42,11 @@ const TAG_BROKEN: [u8; 4] = *b"BRKN";
 /// Every frame's particles (stage 4): a format byte, then the frames and
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
+/// Every frame's FLIP liquid particles (stage 10), laid out like the
+/// particles; only written when there is liquid. They are the liquid's
+/// whole state, so a resume needs nothing else.
+const TAG_FLIPS: [u8; 4] = *b"FLIP";
+const FLIPS_FORMAT: u8 = 1;
 const PARTICLES_FORMAT: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
@@ -176,12 +182,14 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     let broken = encode_broken(&sim.cache);
     let particles = encode_particles(&sim.cache)?;
     let cloths = encode_cloths(&sim.cache)?;
+    let flips = encode_flips(&sim.cache)?;
     let mpms = encode_mpms(&sim.cache)?;
     let smokes = encode_smokes(&sim.cache)?;
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(particles.is_some())
         + u32::from(cloths.is_some())
+        + u32::from(flips.is_some())
         + u32::from(mpms.is_some())
         + u32::from(smokes.is_some())
         + sim.cache.checkpoints.len() as u32;
@@ -196,6 +204,9 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     }
     if let Some(raw) = cloths {
         put_chunk(out, TAG_CLOTHS, &raw)?;
+    }
+    if let Some(raw) = flips {
+        put_chunk(out, TAG_FLIPS, &raw)?;
     }
     if let Some(raw) = mpms {
         put_chunk(out, TAG_MPMS, &raw)?;
@@ -229,6 +240,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     let mut broken = None;
     let mut particles = None;
     let mut cloths = None;
+    let mut flips = None;
     let mut mpms = None;
     let mut smokes = None;
     for _ in 0..r.u32()? {
@@ -239,6 +251,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             TAG_BROKEN => broken = Some(raw),
             TAG_PARTICLES => particles = Some(raw),
             TAG_CLOTHS => cloths = Some(raw),
+            TAG_FLIPS => flips = Some(raw),
             TAG_MPMS => mpms = Some(raw),
             TAG_SMOKES => smokes = Some(raw),
             TAG_CHECKPOINT => {
@@ -258,6 +271,9 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     }
     if let Some(raw) = cloths {
         decode_cloths(&raw, &mut cache)?;
+    }
+    if let Some(raw) = flips {
+        decode_flips(&raw, &mut cache)?;
     }
     if let Some(raw) = mpms {
         decode_mpms(&raw, &mut cache)?;
@@ -394,6 +410,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
                 frame,
                 bodies,
                 broken: Vec::new(),
+                flips: Vec::new(),
                 particles: Vec::new(),
                 cloths: Vec::new(),
                 mpms: Vec::new(),
@@ -514,6 +531,44 @@ fn decode_cloths(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved.state.cloths = cloths;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with liquid: `(frame, domains)` pairs, after a format byte.
+fn encode_flips(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<FlipFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.flips.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.flips))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![FLIPS_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty liquid chunk");
+    };
+    if format != FLIPS_FORMAT {
+        return Ok(()); // a later format: the frames come in without liquid
+    }
+    let frames: Vec<(i32, Vec<FlipFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("liquid: {e}")))?;
+    for (frame, flips) in frames {
+        if flips.iter().any(|f| !f.is_consistent()) {
+            return format_error("a liquid frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.flips = flips;
         }
     }
     Ok(())

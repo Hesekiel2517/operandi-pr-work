@@ -16,6 +16,8 @@ use crate::cloth_world::ClothWorld;
 use crate::debug_draw::Segment;
 use crate::error::{PhysicsError, Result};
 use crate::events::{SimEvent, events_between};
+use crate::flip::FlipFrame;
+use crate::flip_world::FlipWorld;
 use crate::mpm::MpmFrame;
 use crate::mpm_world::MpmWorld;
 use crate::particle_world::{Impact, ParticleWorld};
@@ -73,6 +75,12 @@ pub struct Simulation {
     /// The smoke where the solver is now (`solver_at`); it goes into every
     /// checkpoint.
     smoke_state: Vec<SmokeGrid>,
+    /// FLIP liquid (stage 10), stepped after the smoke; `None` without
+    /// any.
+    flips: Option<FlipWorld>,
+    /// The liquid where the solver is now (`solver_at`); a cached frame
+    /// holds all of it.
+    flip_state: Vec<FlipFrame>,
 }
 
 impl Simulation {
@@ -87,7 +95,10 @@ impl Simulation {
         let cloths = ClothWorld::new(&setup, &mut shapes)?;
         let mpms = MpmWorld::new(&setup, &mut shapes)?;
         let smokes = SmokeWorld::new(&setup, &mut shapes)?;
+        let flips = FlipWorld::new(&setup, &mut shapes)?;
         let mut sim = Simulation {
+            flips,
+            flip_state: Vec::new(),
             smokes,
             smoke_state: Vec::new(),
             particles,
@@ -159,6 +170,11 @@ impl Simulation {
             .smokes
             .as_ref()
             .map_or_else(Vec::new, |w| w.frames(&self.smoke_state));
+        self.flip_state = self
+            .flips
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.start(&solved.state));
+        solved.state.flips = self.flip_state.clone();
         self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, self.snapshot()?);
         self.solver_at = Some(start);
@@ -229,6 +245,7 @@ impl Simulation {
             self.step_cloths(&mut solved, frame);
             self.step_mpms(&mut solved, frame);
             self.step_smokes(&mut solved, frame);
+            self.step_flips(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -278,6 +295,15 @@ impl Simulation {
             Some(c) if !c.solved.state.mpms.is_empty() => c.solved.state.mpms.clone(),
             _ => self.mpms.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
+        self.flip_state = match self.cache.frames.get(&at) {
+            Some(c) => c.solved.state.flips.clone(),
+            None => Vec::new(),
+        };
+        if self.flips.as_ref().map_or(0, |w| w.runs.len()) != self.flip_state.len() {
+            return Err(PhysicsError::Solver(format!(
+                "the liquid of frame {at} isn't cached; simulate from the start"
+            )));
+        }
         Ok(at)
     }
 
@@ -360,6 +386,21 @@ impl Simulation {
         solved.state.smokes = world.frames(&self.smoke_state);
     }
 
+    /// Steps the liquid into `frame` against the bodies of the frame before
+    /// (cached) and of `solved`, and puts it in `solved`.
+    fn step_flips(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(world) = &self.flips else {
+            return;
+        };
+        let before = self
+            .cache
+            .frames
+            .get(&(frame - 1))
+            .map_or(&solved.state, |c| &c.solved.state);
+        world.step(&mut self.flip_state, before, &solved.state, frame);
+        solved.state.flips = self.flip_state.clone();
+    }
+
     /// The solver's snapshot, with the smoke's whole state after it.
     fn snapshot(&self) -> Result<Vec<u8>> {
         let mut bytes = self.solver.snapshot()?;
@@ -404,6 +445,7 @@ impl Simulation {
         self.cloths = ClothWorld::new(&new, &mut self.shapes)?;
         self.mpms = MpmWorld::new(&new, &mut self.shapes)?;
         self.smokes = SmokeWorld::new(&new, &mut self.shapes)?;
+        self.flips = FlipWorld::new(&new, &mut self.shapes)?;
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;

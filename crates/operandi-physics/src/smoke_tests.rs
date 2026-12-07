@@ -49,6 +49,7 @@ fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        flips: Vec::new(),
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
@@ -158,6 +159,7 @@ fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
             })
             .collect(),
         broken: Vec::new(),
+        flips: Vec::new(),
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: Vec::new(),

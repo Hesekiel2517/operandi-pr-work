@@ -71,6 +71,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             colliders: Vec::new(),
             kinematic_tracks: Vec::new(),
             constraints: Vec::new(),
+            flips: Vec::new(),
             forces: Vec::new(),
             goals: Vec::new(),
             hook_key: None,

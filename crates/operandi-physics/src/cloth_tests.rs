@@ -64,6 +64,7 @@ pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        flips: Vec::new(),
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,

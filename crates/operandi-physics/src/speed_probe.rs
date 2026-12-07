@@ -29,6 +29,7 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        flips: Vec::new(),
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
@@ -145,6 +146,7 @@ fn a_hundred_thousand_particles_per_frame() {
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        flips: Vec::new(),
         forces: vec![ForceDesc {
             id: ForceId(4),
             kind: ForceKind::Turbulence {

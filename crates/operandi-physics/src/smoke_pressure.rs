@@ -15,6 +15,11 @@
 //! several times fewer iterations than a Jacobi (diagonal) one on smoke
 //! grids, and it is still a fixed sweep order, so the same input gives
 //! the same bits. Vectors and sums are f64 and summed in voxel order.
+//!
+//! A liquid (stage 10, FLIP) passes a mask of its liquid voxels: only
+//! those get a pressure unknown, and the open voxels outside it are air
+//! with a pressure of zero (the free surface, Dirichlet), as in Foster
+//! and Fedkiw 2001 and Bridson's "Fluid Simulation for Computer Graphics".
 
 use crate::smoke_advect::Dims;
 
@@ -29,6 +34,21 @@ pub(crate) struct Boundary<'a> {
     pub solid: &'a [bool],
     pub solid_velocity: &'a [[f32; 3]],
     pub closed: [bool; 6],
+    /// For a liquid: its voxels. The other open voxels are air at zero
+    /// pressure. `None` for smoke, which fills every open voxel.
+    pub liquid: Option<&'a [bool]>,
+}
+
+impl Boundary<'_> {
+    /// A voxel with a pressure to solve for.
+    fn fluid(&self, c: usize) -> bool {
+        !self.solid[c] && self.liquid.is_none_or(|l| l[c])
+    }
+
+    /// An open voxel outside the liquid: its pressure is zero.
+    fn air(&self, c: usize) -> bool {
+        !self.solid[c] && self.liquid.is_some_and(|l| !l[c])
+    }
 }
 
 /// Calls `visit(face, lower, upper)` for every face across `axis`, with
@@ -112,7 +132,8 @@ struct System {
     /// unknown too, bit `2a + 1` for the one after.
     links: Vec<u8>,
     stride: [usize; 3],
-    /// Some voxel touches an open wall, so the pressure is pinned there.
+    /// Some voxel touches an open wall or air, so the pressure is pinned
+    /// there.
     pinned: bool,
 }
 
@@ -127,7 +148,7 @@ impl System {
             for j in 0..n[1] {
                 for i in 0..n[0] {
                     let c = d.cell(i, j, k);
-                    if b.solid[c] {
+                    if !b.fluid(c) {
                         continue;
                     }
                     let ijk = [i, j, k];
@@ -140,8 +161,11 @@ impl System {
                                 } else {
                                     c + stride[a]
                                 };
-                                if !b.solid[m] {
+                                if b.fluid(m) {
                                     count += 1.0;
+                                } else if b.air(m) {
+                                    count += 1.0;
+                                    pinned = true;
                                 }
                             } else if !b.closed[2 * a + side] {
                                 count += 1.0;
@@ -353,6 +377,7 @@ pub(crate) fn project(
         for_each_face(d, axis, |face, lower, upper| {
             let side = |c: Option<usize>, wall: usize| match c {
                 Some(c) if sys.unknown[c] => Some(p[c]),
+                Some(c) if b.air(c) => Some(0.0),
                 Some(_) => None,
                 None if !b.closed[wall] => Some(0.0),
                 None => None,

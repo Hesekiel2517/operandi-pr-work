@@ -44,6 +44,7 @@ fn scene(at: Vec3, frames: i32, emitter: impl FnOnce(&mut EmitterDesc)) -> SimSe
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        flips: Vec::new(),
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,

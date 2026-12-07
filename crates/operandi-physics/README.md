@@ -37,13 +37,15 @@ Setup, sent by core (`src/setup.rs`):
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps; stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
 | `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity; collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
 | `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
+| `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities); per material body an `MpmFrame` (point ids, positions, velocities, and the solver state that makes a resume exact); per smoke domain a `SmokeFrame` |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities); per material body an `MpmFrame` (point ids, positions, velocities, and the solver state that makes a resume exact); per smoke domain a `SmokeFrame`; per FLIP liquid a `FlipFrame` |
+| `FlipFrame` | stage 10: a liquid's particles in id order (ids, positions, velocities), the next id, the volume each stands for and the voxel size; `volume()` is particles × that volume. It is the liquid's whole state (the grid is rebuilt from it each step), so it is all a resume needs |
 | `SmokeFrame` | stage 9: the grid (dims, origin, voxel size) and the box around the busy voxels, with dense density, temperature, fuel and flame (and optionally velocity) over that box; `voxels(channel)` walks the non-zero voxels for core's VDB writer. The full state (face velocities too) rides in the checkpoints |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
@@ -68,6 +70,28 @@ chunk; the dense state is appended to each solver checkpoint.
 Not there yet: a sparse or adaptive grid, the graphics card, multigrid,
 upres or turbulence detail, smoke pushing bodies or particles, a moving
 domain, and writing VDB (core's job).
+
+Stage 10, FLIP liquid (`src/flip_world.rs`, `flip_grid.rs`,
+`flip_seed.rs`): incompressible liquid on particles and the smoke's MAC
+grid, stepped after the smoke, after Zhu and Bridson 2005 and Bridson's
+"Fluid Simulation for Computer Graphics". Per step: emit, mark voxels
+inside bodies solid (with their velocity), particles to grid (trilinear
+on the faces), liquid voxels are those holding a particle, gravity and
+the setup's forces, the smoke's MIC(0) pressure solve over the liquid
+voxels only with zero pressure in the air (the free surface), velocity
+extended into the air layer by layer, grid to particles (FLIP change
+blended with PIC), midpoint (RK2) advection, particles pushed out of
+bodies (no-slip optional), held by closed walls and dropped at open
+ones. Seeding and emitting hash the seed with where they are, so nothing
+random is carried. The `.opsim` file keeps every frame's particles in a
+`FLIP` chunk. Per frame on the dam-break probe (single run on a busy
+machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
+particles) 3-6 ms, 48 (21k) about 65 ms, 96 (166k) about 1.4 s.
+Not there yet: surfacing (a mesh or SDF from the particles; core's job
+or a later stage), ghost-fluid free surface and fractional (cut-cell)
+solid boundaries, density correction or reseeding, spray, foam and
+bubbles, viscosity, surface tension, liquid pushing bodies (two-way),
+a narrow band or sparse grid, the graphics card, and multigrid.
 
 ## Calls
 

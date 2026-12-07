@@ -27,6 +27,10 @@ pub struct FrameState {
     /// broken, a constraint stays broken.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub broken: Vec<ConstraintId>,
+    /// Every FLIP liquid at the end of this frame (stage 10), in id
+    /// order; empty without liquid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flips: Vec<crate::flip::FlipFrame>,
     /// Every particle system at the end of this frame (stage 4), in id
     /// order; empty without particles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -243,6 +243,7 @@ impl RapierSolver {
             frame,
             bodies,
             broken: self.broken(),
+            flips: Vec::new(),
             particles: Vec::new(),
             cloths: Vec::new(),
             mpms: Vec::new(),
