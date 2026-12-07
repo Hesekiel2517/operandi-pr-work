@@ -124,6 +124,8 @@ pub(crate) type Chooser = fn(Choose) -> Option<PathBuf>;
 /// What to do with the chosen path.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Purpose {
+    /// Browse… under Folder in Render Frame Range or Playblast (#705).
+    AnimFolder,
     SaveAs,
     Open,
     /// File > Import: into the current scene (`scene.importReference`).
@@ -800,6 +802,7 @@ impl crate::Operandi {
     fn chosen(&mut self, purpose: Purpose, path: PathBuf) {
         use crate::project_files::{REFERENCES, SOURCE_IMAGES};
         match purpose {
+            Purpose::AnimFolder => self.anim_dialog_folder(&path),
             Purpose::SaveAs => {
                 if self.save(path)
                     && let Some(action) = self.pending.take()

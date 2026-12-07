@@ -22,7 +22,10 @@ report a problem.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is.
+   stays as it is. To switch to the next set at once, press **Option+Tab**
+   on a Mac or **Control+Page Down** on Windows and Linux. For the
+   previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
+   wrap round at the ends.
    The **Setup** set's first tab also has **Locator** (adds a Locator,
    **L**; the **Animation** set has it too), the **Match** buttons and a
    **Work Plane** row. For **Match**, **Position**, **Rotation** and
@@ -210,6 +213,11 @@ A floated tab has one header, with its name and a **×**. Drag another tab
 onto the floating window and it joins it: the window then shows a tab row
 instead, and you can drag tabs along it, out of it, or right-click one for
 **Float Tab** and **Close Tab**.
+
+The same goes for a whole panel floated with **Float Panel**: drag a tab
+over its window and the window lights up; let go on its tab row to put the
+tab at that place, or anywhere else on the window to add it at the end. A
+panel's only tab stays where it is.
 
 A tab docked on its own (let go on a guide arrow) has the same header, and
 you can drag it by that header again at any time: out to float it, onto

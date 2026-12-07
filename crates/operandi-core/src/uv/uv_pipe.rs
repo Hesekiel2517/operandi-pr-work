@@ -402,6 +402,26 @@ impl UvProxy {
     }
 }
 
+/// The selected points as proxy points: every UV position of a point
+/// selected whole (UVP-02), only the picked UV copies of a point selected
+/// in a UV view (UVP-01, UVP-08; uv_copy_selection.rs).
+fn proxy_vertices(s: &Selection, corners: &[Vec<u32>], points: &[u32]) -> Vec<u32> {
+    let chosen: BTreeSet<u32> = s.vertices.iter().copied().collect();
+    let picks = s.uv_copy_picks();
+    let picked: BTreeSet<u32> = picks
+        .into_iter()
+        .flat_map(|m| m.values().flatten())
+        .filter_map(|&(f, c)| corners.get(f as usize)?.get(c as usize).copied())
+        .collect();
+    let by_copy = |p: &u32| picks.is_some_and(|m| m.contains_key(p));
+    points
+        .iter()
+        .enumerate()
+        .filter(|&(k, p)| chosen.contains(p) && (!by_copy(p) || picked.contains(&(k as u32))))
+        .map(|(k, _)| k as u32)
+        .collect()
+}
+
 /// The real selection in proxy indices: polygons keep their polygon (by
 /// position in the proxy), points become all their UV positions, edges all
 /// their UV edges. Item mode, or nothing selected, is nothing selected
@@ -445,15 +465,7 @@ fn map_selection(
                 .filter(|&f| f != u32::MAX)
                 .collect();
         }
-        Mode::Vertex => {
-            let chosen: BTreeSet<u32> = s.vertices.iter().copied().collect();
-            out.vertices = points
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| chosen.contains(p))
-                .map(|(k, _)| k as u32)
-                .collect();
-        }
+        Mode::Vertex => out.vertices = proxy_vertices(s, corners, points).into(),
         Mode::Edge => {
             let chosen: BTreeSet<(u32, u32)> =
                 s.edges.iter().map(|&(a, b)| edge_key(a, b)).collect();

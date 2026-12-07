@@ -123,3 +123,17 @@ Use a cube with its UV map (Cube tool, Make UVs on), UV layout, Polygon mode.
     and drag sideways: the UV edge slides along its UV neighbours.
 35. **3D unchanged.** In the Perspective view, the same tools (W, T, Soft
     Move) still move the mesh and leave its UVs alone.
+
+## Relax controls (UVT-350)
+
+1. Start **Relax** with a visible UV map. Check the starting values and the
+   order of the new Tool Properties rows. Hover each control and inspect its
+   tooltip (UIC-119, UIC-239).
+2. Enable **Interactive** and **Pause**, place two pins, and drag one. The UVs
+   hold still until **Pause** is cleared. Enable **Save Constraints**, drop
+   Relax, reopen it on the same map, and turn on **Interactive** to see the pins.
+3. Choose **U**, **V** and **Off** in **UV Symmetry** and verify that the UV
+   view's dropdown follows. Change it in the UV view and verify the reverse.
+4. Enable **Show Transform Handles**. Move, scale and rotate the box, and
+   move its pivot. Check that the corresponding fields follow the drags.
+   Drop Relax, undo once, then redo. The 3D mesh stays in place.

@@ -477,7 +477,9 @@ impl Editor {
             .cloned()
             .collect();
         let level = self.stack_level(r.item)?;
-        let (mesh, _) = self.stack_level_mesh(r.item, level)?;
+        // #731: with the lower ops' named groups, as the stack resolves
+        // the rows, or Select by Previous Operation finds none.
+        let mesh = self.stack_level_mesh_with_groups(r.item, level)?;
         let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
         Some((r.item, element, picked.unwrap_or_default()))
     }

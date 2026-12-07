@@ -18,3 +18,4 @@ pub(crate) mod selection_symmetry;
 pub mod shared_list;
 pub mod shared_set;
 pub mod tag_selection;
+pub mod uv_copy_selection;

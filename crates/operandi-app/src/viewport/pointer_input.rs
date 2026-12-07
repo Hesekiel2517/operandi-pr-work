@@ -321,6 +321,14 @@ impl Operandi {
             } else {
                 self.gesture_move(&g, pos, r);
             }
+            // Orbit Momentum reads the pointer's speed at the release.
+            if matches!(
+                g.kind,
+                input::GestureKind::Navigate(input::NavigationKind::Orbit)
+            ) {
+                let first = g.last == g.start;
+                self.note_orbit_place(ui.ctx(), first, ui.input(|i| i.time), pos);
+            }
             ui.ctx().request_repaint();
             g.last = pos;
             self.navigation = Some(g);
