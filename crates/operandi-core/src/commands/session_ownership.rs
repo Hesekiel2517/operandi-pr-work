@@ -29,7 +29,7 @@ pub(crate) struct HistoryPosition {
 impl HistoryPosition {
     pub(crate) fn of(editor: &Editor) -> Self {
         Self {
-            undo_len: editor.history.undo.len(),
+            undo_len: editor.history.scene_step_count(),
             has_completed_redo: !editor.history.redo.is_empty(),
         }
     }

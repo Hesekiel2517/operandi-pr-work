@@ -533,9 +533,9 @@ struct Operandi {
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
-    /// FO-52: the Lasso falloff's last outline, in view pixels.
+    /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
-    /// FO-54: the Image falloff's picture, by path, in grey.
+    /// FO-54: the last browsed Image falloff picture, used for the picker folder.
     falloff_image: Option<(String, std::sync::Arc<operandi_core::GrayImage>)>,
     /// FO-53: clicks in the view add Path falloff points.
     falloff_path_editing: bool,

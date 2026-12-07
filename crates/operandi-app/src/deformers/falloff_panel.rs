@@ -1059,6 +1059,7 @@ fn image_rows(app: &Operandi, i: usize, m: ImageFalloff, rows: &mut LayerRows) {
         fields, buttons, ..
     } = rows;
     let name = app
+        .editor
         .falloff_image
         .as_ref()
         .and_then(|(p, _)| std::path::Path::new(p).file_name())
@@ -1450,29 +1451,44 @@ impl ToolFields for FalloffFields {
         f
     }
     fn publish(app: &mut Operandi, p: FalloffP) -> Result<()> {
-        let Some(&(first, mix)) = p.layers.first() else {
-            return app.editor.dispatch(Command::SpatialFalloff(None));
-        };
-        for (f, _) in &p.layers {
-            f.validate()?;
+        for (field, _) in &p.layers {
+            field.validate()?;
         }
-        if app.editor.spatial_falloff != Some(first) {
-            app.editor.dispatch(Command::SpatialFalloff(Some(first)))?;
+        let screen = app.screen_layer();
+        let started = app.editor.begin_falloff_edit();
+        let result = publish_stack(app, p);
+        if result.is_ok() {
+            if screen != app.screen_layer() {
+                app.restamp_screen_falloffs();
+            }
+            if started && !app.editor.session.tweak_held {
+                app.editor.finish_falloff_edit();
+            }
+        } else if started {
+            app.editor.cancel_falloff_edit()?;
         }
-        if app.editor.spatial_falloff_mix != mix {
-            app.editor.dispatch(Command::SpatialFalloffMix(mix))?;
-        }
-        let added = p.layers[1..].to_vec();
-        if app.editor.added_falloffs != added {
-            app.editor.dispatch(Command::AddedFalloffs(added))?;
-        }
-        Ok(())
+        result
     }
     fn published(app: &mut Operandi) {
-        // FO-43/52: Screen and Lasso weights follow their options.
-        app.restamp_screen_falloffs();
         app.status = "Falloff changed".into();
     }
+}
+
+fn publish_stack(app: &mut Operandi, p: FalloffP) -> Result<()> {
+    let Some(&(first, mix)) = p.layers.first() else {
+        return app.editor.dispatch(Command::SpatialFalloff(None));
+    };
+    if app.editor.spatial_falloff != Some(first) {
+        app.editor.dispatch(Command::SpatialFalloff(Some(first)))?;
+    }
+    if app.editor.spatial_falloff_mix != mix {
+        app.editor.dispatch(Command::SpatialFalloffMix(mix))?;
+    }
+    let added = p.layers[1..].to_vec();
+    if app.editor.added_falloffs != added {
+        app.editor.dispatch(Command::AddedFalloffs(added))?;
+    }
+    Ok(())
 }
 
 /// The first Selection layer of the stack and where it is (0 = the active
@@ -1635,17 +1651,7 @@ impl Operandi {
                     }
                 }
                 if next != current {
-                    // FO-04: a geometric falloff chosen with a tool open
-                    // fits the selection; FO-05: the next press draws it.
-                    let next = next.map(|f| fitted_on_choose(&self.editor, f));
-                    self.run(Command::SpatialFalloff(next));
-                    self.falloff_draw_armed = next.is_some_and(|f| {
-                        f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
-                    });
-                    // FO-53: a Path starts in point-adding mode.
-                    self.falloff_path_editing = matches!(next, Some(Falloff::Path(_)));
-                    // FO-54: an Image falloff stamps at once.
-                    self.restamp_screen_falloffs();
+                    self.choose_tool_falloff(next.map(|f| fitted_on_choose(&self.editor, f)));
                 }
                 ui.separator();
                 // FO-21, the built types in the spec's order.
@@ -1685,6 +1691,24 @@ impl Operandi {
             },
         );
         ui.weak("Options are in Tool Properties.");
+    }
+
+    pub(crate) fn choose_tool_falloff(&mut self, next: Option<Falloff>) {
+        let started = self.editor.begin_falloff_edit();
+        if self.run_ok(Command::SpatialFalloff(next)) {
+            // FO-05/53: drawn kinds wait for a press, Path for clicks.
+            self.falloff_draw_armed = next.is_some_and(|f| {
+                f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
+            });
+            self.falloff_path_editing = matches!(next, Some(Falloff::Path(_)));
+            if matches!(next, Some(Falloff::Image(_))) && self.editor.falloff_image.is_none() {
+                self.editor.falloff_image = self.falloff_image.clone();
+            }
+            self.restamp_screen_falloffs();
+        }
+        if started {
+            self.editor.finish_falloff_edit();
+        }
     }
 
     /// FO-21: what Add offers, built types only, in the spec's order.

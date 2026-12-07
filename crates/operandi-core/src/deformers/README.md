@@ -40,6 +40,10 @@ draws the Deform tab and falloff handles.
 
 ## Gotchas
 
+- Tool falloff settings are runtime context. Their undo snapshots live
+  in `editor/falloff_history.rs`. Mesh Stack falloffs are stored with the
+  scene and use ordinary scene history.
+
 - Screen-space falloffs (Screen, Lasso, Airbrush) depend on the view, so
   their weights need the camera from the app.
 - Falloff spec IDs are FO-xx; grep them to find code and tests together.

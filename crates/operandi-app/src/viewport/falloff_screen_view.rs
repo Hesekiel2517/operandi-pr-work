@@ -125,7 +125,7 @@ impl Operandi {
             }
             // FO-54: through the selected UV map, or laid over the view.
             Falloff::Image(f) => {
-                let Some((_, image)) = self.falloff_image.clone() else {
+                let Some((_, image)) = self.editor.falloff_image.clone() else {
                     return;
                 };
                 let stamps = if f.use_uv {
@@ -160,8 +160,8 @@ impl Operandi {
                 };
                 self.set_stamps(layer, stamps);
             }
-            Falloff::Lasso(l) if self.lasso_outline.len() >= 3 => {
-                let outline = self.lasso_outline.clone();
+            Falloff::Lasso(l) if self.editor.falloff_outline.len() >= 3 => {
+                let outline = self.editor.falloff_outline.clone();
                 let stamps = self.stamp_with(r, |m, w, v| {
                     fs::lasso_weights(m, w, v, &outline, l.soft_border)
                 });
@@ -196,6 +196,7 @@ impl Operandi {
         stroke: AirbrushStroke,
     ) -> input::GestureKind {
         let at = DVec2::new((pos.x - r.min.x) as f64, (pos.y - r.min.y) as f64);
+        self.editor.begin_falloff_edit();
         self.falloff_draw_armed = false;
         match f {
             Falloff::Airbrush(_) => {
@@ -255,7 +256,11 @@ impl Operandi {
     /// Lasso is stamped once the drag ends.
     pub(crate) fn screen_falloff_release(&mut self) {
         if matches!(self.screen_layer(), Some((_, Falloff::Lasso(_)))) {
-            self.restamp_screen_falloffs();
+            let outline = std::mem::take(&mut self.lasso_outline);
+            if outline.len() >= 3 {
+                self.editor.falloff_outline = outline.into();
+                self.restamp_screen_falloffs();
+            }
         }
         self.status = "Falloff drawn".into();
     }
@@ -355,8 +360,12 @@ impl Operandi {
             return;
         };
         let center = DVec2::new((pos.x - r.min.x) as f64, (pos.y - r.min.y) as f64);
+        let started = self.editor.begin_falloff_edit();
         self.replace_falloff_layer(layer, Falloff::Screen(ScreenFalloff { center, ..s }));
         self.restamp_screen_falloffs();
+        if started {
+            self.editor.forget_falloff_edit();
+        }
     }
 
     /// FO-44: right-drag resizes the brush; under Soft Drag it resizes the
@@ -434,12 +443,17 @@ impl Operandi {
         };
         let to_screen = |p: DVec2| Pos2::new(r.min.x + p.x as f32, r.min.y + p.y as f32);
         let stroke = Stroke::new(1.5_f32, palette::selection());
+        let outline = if self.lasso_outline.is_empty() {
+            self.editor.falloff_outline.as_slice()
+        } else {
+            &self.lasso_outline
+        };
         match f {
             Falloff::Screen(s) if s.size > 0. => {
                 painter.circle_stroke(to_screen(s.center), s.size as f32, stroke);
             }
-            Falloff::Lasso(_) if self.lasso_outline.len() >= 2 => {
-                let mut pts: Vec<Pos2> = self.lasso_outline.iter().map(|&p| to_screen(p)).collect();
+            Falloff::Lasso(_) if outline.len() >= 2 => {
+                let mut pts: Vec<Pos2> = outline.iter().map(|&p| to_screen(p)).collect();
                 pts.push(pts[0]);
                 painter.add(egui::Shape::line(
                     pts,
@@ -476,7 +490,8 @@ impl Operandi {
             Ok(img) => {
                 let grey = img.to_luma32f();
                 let (width, height) = (grey.width() as usize, grey.height() as usize);
-                self.falloff_image = Some((
+                let started = self.editor.begin_falloff_edit();
+                self.editor.falloff_image = Some((
                     path.to_string_lossy().into_owned(),
                     std::sync::Arc::new(operandi_core::GrayImage {
                         width,
@@ -484,7 +499,11 @@ impl Operandi {
                         pixels: grey.into_raw(),
                     }),
                 ));
+                self.falloff_image = self.editor.falloff_image.clone();
                 self.restamp_screen_falloffs();
+                if started {
+                    self.editor.finish_falloff_edit();
+                }
                 self.status = format!("Image falloff: {}", path.display());
             }
             Err(e) => self.status = format!("Couldn't read {}: {e}", path.display()),

@@ -74,6 +74,7 @@ impl Editor {
             &mut b.session.gesture_partners,
         );
         swap(&mut a.symmetry_unpaired, &mut b.symmetry_unpaired);
+        swap(&mut a.history.falloff_edit, &mut b.history.falloff_edit);
         swap(&mut a.falloff_element, &mut b.falloff_element);
         swap(&mut a.falloff_stamps, &mut b.falloff_stamps);
         swap(&mut a.background_cache, &mut b.background_cache);
@@ -130,6 +131,8 @@ fn every_field_is_sorted(e: Editor) {
         spatial_falloff_mix: _,
         added_falloffs: _,
         falloff_path: _,
+        falloff_outline: _,
+        falloff_image: _,
         selected_weight_map: _,
         background_constraint: _,
         background_constraint_preset: _,
@@ -185,6 +188,7 @@ fn every_field_is_sorted(e: Editor) {
 #[allow(dead_code)]
 fn every_history_field_is_sorted(h: crate::History) {
     let crate::History {
+        falloff_edit: _,
         // Document (swapped above).
         undo: _,
         redo: _,

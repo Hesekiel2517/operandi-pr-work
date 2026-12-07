@@ -32,6 +32,13 @@ impl Operandi {
             self.drop_drag = None;
             return;
         }
+        if self.pointer_held
+            && self.editor.falloff_edit_pending()
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.end_gesture();
+            return;
+        }
         let mut events = self.view_events(ui, r);
         // G8: presses the user moved become the factory chords the press
         // handling below is written for (mouse_actions.rs).

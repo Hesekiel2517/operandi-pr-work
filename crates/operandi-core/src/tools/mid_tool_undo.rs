@@ -24,8 +24,10 @@
 //! whole session is one undo step. Applies to Move/Rotate/Scale/Transform,
 //! the drawn primitives and the numeric primitive sessions; Tweak keeps one
 //! document step per drag (TWK-24). `ToolSession::tweaks`.
+use crate::editor::falloff_history::{self, FalloffChange, FalloffState};
 use crate::{ActiveTask, Command, Editor, IdentityScene, Live, NumericCone, NumericEllipsoid};
 use crate::{NumericBridge, NumericShape, NumericSpike, Result, Scene, Tool};
+use std::sync::Arc;
 
 /// A tool's own undo history while it is active: the state before each
 /// tweak. Not document state; cleared when the tool closes or records a
@@ -57,7 +59,14 @@ impl ToolTweaks {
 }
 
 #[derive(Clone, PartialEq)]
-struct TweakState {
+struct FalloffTweak {
+    settings: Arc<FalloffState>,
+    transform: Option<Box<crate::transform_repeat::TransformStep>>,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct TweakState {
+    falloff: Option<Arc<FalloffTweak>>,
     /// The tweak began with Bevel's Continue: `scene` is where one bevel of
     /// the session ended and the next began (TA-07).
     bevel_start: bool,
@@ -304,6 +313,7 @@ impl Editor {
             ReopenSession::Bridge(self.session.bridge.clone()?)
         };
         Some(TweakState {
+            falloff: None,
             bevel_start: false,
             named: None,
             session,
@@ -312,7 +322,12 @@ impl Editor {
             records: self.history.pending_records.clone(),
         })
     }
-    fn restore_snapshot(&mut self, state: TweakState) -> Result<()> {
+    pub(crate) fn restore_snapshot(&mut self, state: TweakState) -> Result<()> {
+        if let Some(falloff) = state.falloff {
+            let falloff = Arc::unwrap_or_clone(falloff);
+            falloff.settings.restore(self);
+            self.session.last_transform_step = falloff.transform;
+        }
         self.history.pending_records = state.records;
         self.scene = state.scene;
         self.identities.current = state.identities;
@@ -326,6 +341,51 @@ impl Editor {
             ReopenSession::Bridge(s) => self.session.bridge = Some(s),
         }
         Ok(())
+    }
+
+    fn capture_falloff_tweak(&self, settings: Arc<FalloffState>) -> Arc<FalloffTweak> {
+        Arc::new(FalloffTweak {
+            settings,
+            transform: self.session.last_transform_step.clone(),
+        })
+    }
+
+    pub(crate) fn falloff_tweak_snapshot(&self, settings: Arc<FalloffState>) -> Option<TweakState> {
+        let mut snapshot = self.session_snapshot()?;
+        snapshot.falloff = Some(self.capture_falloff_tweak(settings));
+        snapshot.named = Some(falloff_history::LABEL.into());
+        Some(snapshot)
+    }
+
+    pub(crate) fn session_falloff_change(&self) -> Option<FalloffChange> {
+        let before = &self
+            .session
+            .tweaks
+            .undo
+            .iter()
+            .find_map(|tweak| tweak.falloff.as_ref())?
+            .settings;
+        let after = Arc::new(FalloffState::capture(self));
+        (before != &after).then(|| FalloffChange {
+            before: before.clone(),
+            after,
+        })
+    }
+
+    pub(crate) fn keep_falloff_tweak(&mut self, state: TweakState) {
+        self.session.tweaks.undo.push(state);
+        self.session.tweaks.redo.clear();
+        self.session.tweaks.open = false;
+    }
+
+    pub(crate) fn without_preview_tweak(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let open = std::mem::replace(&mut self.session.tweaks.open, true);
+        let result = apply(self);
+        self.session.tweaks.open = open;
+        result
     }
 
     /// `cmd` adjusts the active tool. Bevel's Continue (Shift+click/drag
@@ -408,6 +468,7 @@ impl Editor {
     pub fn end_tweak(&mut self) {
         self.session.tweak_held = false;
         self.session.tweaks.open = false;
+        self.finish_falloff_edit();
     }
 
     /// Undo the active tool's last tweak; the tool stays.
@@ -422,6 +483,9 @@ impl Editor {
         // The step keeps its kind across Undo/Redo (a Continue stays one).
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
+        if state.falloff.is_some() {
+            now.falloff = Some(self.capture_falloff_tweak(Arc::new(FalloffState::capture(self))));
+        }
         let label = now.session.label();
         self.restore_snapshot(state)?;
         self.session.tweaks.redo.push(now);
@@ -440,6 +504,9 @@ impl Editor {
         let mut now = self.session_snapshot().ok_or("No active tool")?;
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
+        if state.falloff.is_some() {
+            now.falloff = Some(self.capture_falloff_tweak(Arc::new(FalloffState::capture(self))));
+        }
         let label = now.session.label();
         self.restore_snapshot(state)?;
         self.session.tweaks.undo.push(now);
@@ -502,7 +569,7 @@ impl Editor {
             self.identities.record_before = ids;
             self.record(label.clone(), before);
             if after_ids.is_some()
-                && let Some(step) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
+                && let Some(step) = self.history.undo.last_mut().map(Arc::make_mut)
             {
                 step.identity_after = after_ids;
             }

@@ -298,12 +298,7 @@ impl Editor {
             | Command::FalloffElementPick(_)
             | Command::FalloffStamps(_)
             | Command::FalloffPath(_)) => {
-                let reweight = self.session.last_transform_step.is_some()
-                    && self.falloff_edit_changes_weights(&cmd);
-                self.dispatch_bevel(cmd)?;
-                if reweight {
-                    self.reapply_transform_falloff()?;
-                }
+                self.dispatch_falloff_edit(cmd)?;
             }
             cmd => return self.run_tool_lifecycle_command(cmd, report),
         }
@@ -311,7 +306,7 @@ impl Editor {
         Ok(())
     }
 
-    fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
+    pub(super) fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
         // Screen-space options take effect through their stamps. A screen
         // handle drag updates the options and then submits the new weights.
         let same_stamp_kind = |a: Falloff, b: Falloff| {

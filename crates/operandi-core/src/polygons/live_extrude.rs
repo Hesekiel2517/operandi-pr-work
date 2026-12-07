@@ -129,7 +129,7 @@ impl Editor {
             .ok_or(HistoryRefusal::NoLocalExtrudeRedo)?;
         match s.cursor {
             0 => {
-                if s.anchor != self.history.undo.len() || !self.history.redo.is_empty() {
+                if s.anchor != self.history.scene_step_count() || !self.history.redo.is_empty() {
                     return Err(HistoryRefusal::ParkedAnchor);
                 }
                 self.i2_resume_owner()?;
@@ -354,7 +354,7 @@ impl Editor {
             .clone();
         let stage = ExtrudeStage {
             key,
-            anchor: self.history.undo.len(),
+            anchor: self.history.scene_step_count(),
             base: StageImage {
                 scene: l.base.clone(),
                 identities: l.identity_base.clone().ok_or("Missing source identities")?,
