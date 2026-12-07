@@ -195,7 +195,11 @@ impl TreeHooks<ShaderKey> for ShadingHooks<'_> {
     }
     fn row_menu(&mut self, ui: &mut Ui, key: ShaderKey, rename: &mut dyn FnMut()) {
         match key {
-            ShaderKey::Layer(id) => self.app.layer_menu(ui, id, rename),
+            ShaderKey::Layer(id) => {
+                // #299: a Material Group's own item, above Rename… (provisional).
+                self.app.rename_material_menu_item(ui, id);
+                self.app.layer_menu(ui, id, rename)
+            }
             ShaderKey::Environment(id) => self.app.environment_menu(ui, Some(id), rename),
             // EP §Save: the Environment Material's menu saves a preset.
             ShaderKey::EnvironmentMaterial(id) => {
@@ -229,6 +233,9 @@ impl TreeHooks<ShaderKey> for ShadingHooks<'_> {
 pub(crate) struct ShadingPanel {
     /// Texture rows whose locator row is shown (the small expander).
     pub(crate) locator_open: BTreeSet<NodeId>,
+    /// The open Rename Material… dialog (#299).
+    pub(crate) rename_material:
+        Option<crate::materials::material_rename_dialog::RenameMaterialDialog>,
     pub(crate) layer_tab: LayerTab,
     /// Selected rows, in click order.
     pub(crate) selected: Vec<NodeId>,

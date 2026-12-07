@@ -3167,6 +3167,10 @@ impl Operandi {
             ),
             (self.mesh_cleanup.is_some(), "Mesh Cleanup dialog"),
             (self.set_part.is_some(), "Set Part dialog"),
+            (
+                self.shading.rename_material.is_some(),
+                "Rename Material dialog",
+            ),
             (self.kit_manager.dialog_open(), "kit dialog"),
             (self.saving_profile(), "Save Profile Preset dialog"),
             (self.selection_set.is_some(), "Selection Set dialog"),
@@ -3887,6 +3891,7 @@ impl Operandi {
         self.dialogs(ctx);
         self.mesh_cleanup_dialog(ctx);
         self.set_part_dialog(ctx);
+        self.rename_material_dialog(ctx);
         self.kit_manager_dialogs(ctx);
         self.save_profile_dialog(ctx);
         self.selection_set_dialog(ctx);

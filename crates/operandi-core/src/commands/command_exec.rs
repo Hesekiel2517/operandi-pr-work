@@ -401,6 +401,9 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::materials::material_rename::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }

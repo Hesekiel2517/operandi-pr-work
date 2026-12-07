@@ -137,6 +137,20 @@ pub(super) const COMMANDS: &[Entry] = &[
             ],
         )
         .example("operandi.shader.create studio.paint"),
+    // #299: Rename Material (materials/material_rename.rs). Provisional
+    // place in the UI: a Material Group's right-click menu (SPECIFICATION_QUESTIONS).
+    script("operandi.material.rename", Shading, "Rename Material: material tag old: becomes new: on every polygon that carries it in every mesh, in every Material Group mask, in its stored settings and its <tag> Material layer; a group label still reading old: follows. One undo step. Refuses an empty name, Default and a name another material has.")
+        .operandi()
+        .args(&[arg("old", ArgType::Text, N), arg("new", ArgType::Text, N)])
+        .undo()
+        .headless(
+            "Rename a material tag everywhere (polygons, masks, settings, its Material layer), one undo step.",
+            &[
+                jreq("old", "string", "The material's current name."),
+                jreq("new", "string", "The new name."),
+            ],
+        )
+        .example("operandi.material.rename old:Red new:Paint"),
     script("texture.delete", Shading, "Deletes texture layer item: (a layer id) from the Shader Tree or an environment, with the Texture Locator no other layer uses (Clear Image on an environment). One undo step.")
         .args(&[arg("item", INT, N)])
         .undo()

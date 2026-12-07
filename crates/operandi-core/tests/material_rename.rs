@@ -1,17 +1,21 @@
-//! Renaming a material in the Shader Tree renames its tag (GitHub #299).
-//! Acceptance criteria:
+//! Rename Material, `operandi.material.rename old:<tag> new:<tag>` (GitHub
+//! #299, Jason's review 2026-12-01). Acceptance criteria:
 //!
-//! 1. Renaming the Material Group named after tag `Paint` renames the tag on
-//!    its polygons, the group's mask, its `Paint Material` layer and the
-//!    stored material; the polygon statistics list the new name.
-//! 2. Undo puts every one of them back; redo renames again.
-//! 3. An empty name, the default material's name or another material's
-//!    name is refused and changes nothing.
-//! 4. A group whose name differs from its tag isn't a material name:
-//!    RenameMaterial refuses it (the panel renames only its label).
+//! 1. It renames tag `Paint` on its polygons, the group's mask, its `Paint
+//!    Material` layer and the stored material; Statistics list the new name.
+//! 2. The group's label follows only while it still reads the old tag; a
+//!    label the user chose stays.
+//! 3. Undo puts every one of them back; redo renames again; the result
+//!    survives save and reopen.
+//! 4. An empty name, `Default` (either side), another material's name or an
+//!    unknown material is refused and changes nothing.
+//! 5. It runs from a command line, as one undo step labelled for its name.
+//! 6. Renaming a group in the Shader Tree (Replace with a new label) still
+//!    leaves the polygons' tag and the mask alone.
 use glam::DVec3;
 use operandi_core::shader_tree::*;
 use operandi_core::*;
+use serde_json::{Map, Value};
 
 /// A box with face 0 tagged `Paint` and face 1 tagged `Other`.
 fn tagged_box() -> (Editor, NodeId) {
@@ -43,11 +47,12 @@ fn group_of(e: &Editor, tag: &str) -> NodeId {
         .id
 }
 
-fn rename(e: &mut Editor, group: NodeId, name: &str) -> Result<()> {
-    e.dispatch(Command::ShaderTree(ShaderTreeEdit::RenameMaterial {
-        group,
-        name: name.into(),
-    }))
+/// Rename Material as a script runs it.
+fn rename(e: &mut Editor, old: &str, new: &str) -> Result<()> {
+    let mut args = Map::new();
+    args.insert("old".into(), Value::String(old.into()));
+    args.insert("new".into(), Value::String(new.into()));
+    command_exec::run(e, "operandi.material.rename", &args).map(|_| ())
 }
 
 fn face_tag(e: &Editor, face: usize) -> String {
@@ -64,14 +69,19 @@ fn layer_names(e: &Editor) -> Vec<String> {
 }
 
 #[test]
-fn renaming_a_material_group_renames_its_tag_everywhere() {
+fn renaming_a_material_renames_its_tag_everywhere() {
     let (mut e, group) = tagged_box();
-    assert_eq!(e.scene.material_group_tag(group).as_deref(), Some("Paint"));
-    rename(&mut e, group, " Lacquer ").unwrap();
+    let steps = e.history.undo.len();
+    rename(&mut e, "Paint", " Lacquer ").unwrap();
+    assert_eq!(e.history.undo.len(), steps + 1, "one undo step");
+    assert_eq!(
+        e.history.undo.last().unwrap().label,
+        "Rename Material Lacquer"
+    );
     assert_eq!(face_tag(&e, 0), "Lacquer");
     assert_eq!(face_tag(&e, 1), "Other", "other materials stay");
     let node = e.scene.shader_tree.get(group).unwrap();
-    assert_eq!(node.name, "Lacquer");
+    assert_eq!(node.name, "Lacquer", "the automatic label follows");
     assert!(matches!(&node.kind, NodeKind::Group(g) if g.tag == TagMask::Name("Lacquer".into())));
     let names = layer_names(&e);
     assert!(names.contains(&"Lacquer Material".to_owned()), "{names:?}");
@@ -85,10 +95,30 @@ fn renaming_a_material_group_renames_its_tag_everywhere() {
 }
 
 #[test]
-fn undo_and_redo_a_material_rename() {
+fn a_group_label_the_user_chose_stays() {
     let (mut e, group) = tagged_box();
+    relabel(&mut e, group, "My label");
+    rename(&mut e, "Paint", "Lacquer").unwrap();
+    let node = e.scene.shader_tree.get(group).unwrap();
+    assert_eq!(node.name, "My label");
+    assert!(matches!(&node.kind, NodeKind::Group(g) if g.tag == TagMask::Name("Lacquer".into())));
+    assert_eq!(face_tag(&e, 0), "Lacquer");
+}
+
+#[test]
+fn relabelling_a_group_in_the_shader_tree_keeps_the_tag() {
+    let (mut e, group) = tagged_box();
+    relabel(&mut e, group, "Lacquer");
+    assert_eq!(face_tag(&e, 0), "Paint");
+    let node = e.scene.shader_tree.get(group).unwrap();
+    assert!(matches!(&node.kind, NodeKind::Group(g) if g.tag == TagMask::Name("Paint".into())));
+}
+
+#[test]
+fn undo_redo_and_save_reopen_a_material_rename() {
+    let (mut e, _) = tagged_box();
     let before = e.scene.clone();
-    rename(&mut e, group, "Lacquer").unwrap();
+    rename(&mut e, "Paint", "Lacquer").unwrap();
     let after = e.scene.clone();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(face_tag(&e, 0), "Paint");
@@ -97,29 +127,44 @@ fn undo_and_redo_a_material_rename() {
     e.dispatch(Command::Redo).unwrap();
     assert_eq!(face_tag(&e, 0), "Lacquer");
     assert_eq!(e.scene.shader_tree, after.shader_tree);
+    let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(reopened.items[0].mesh.faces[0].material, "Lacquer");
+    assert_eq!(reopened.shader_tree, e.scene.shader_tree);
+    assert_eq!(reopened.materials, e.scene.materials);
 }
 
 #[test]
-fn a_bad_material_name_is_refused_and_changes_nothing() {
-    let (mut e, group) = tagged_box();
+fn a_bad_material_rename_is_refused_and_changes_nothing() {
+    let (mut e, _) = tagged_box();
     let before = e.scene.clone();
-    for name in ["", "  ", "Default", "Other"] {
-        assert!(rename(&mut e, group, name).is_err(), "{name:?} was taken");
-        assert_eq!(e.scene, before, "{name:?} changed the scene");
+    let steps = e.history.undo.len();
+    for (old, new) in [
+        ("Paint", ""),
+        ("Paint", "  "),
+        ("Paint", "Default"),
+        ("Paint", "Other"),
+        ("Default", "Lacquer"),
+        ("Missing", "Lacquer"),
+    ] {
+        assert!(
+            rename(&mut e, old, new).is_err(),
+            "{old} -> {new:?} was taken"
+        );
+        assert_eq!(e.scene, before, "{old} -> {new:?} changed the scene");
     }
+    // Its own name changes nothing and records nothing.
+    rename(&mut e, "Paint", "Paint").unwrap();
+    assert_eq!(e.scene, before);
+    assert_eq!(e.history.undo.len(), steps);
 }
 
-#[test]
-fn a_group_named_apart_from_its_tag_is_not_a_material_name() {
-    let (mut e, group) = tagged_box();
+/// The Shader Tree's Rename…: a new label for `group`, nothing else.
+fn relabel(e: &mut Editor, group: NodeId, label: &str) {
     let mut node = e.scene.shader_tree.get(group).unwrap().clone();
-    node.name = "My label".into();
+    node.name = label.into();
     e.dispatch(Command::ShaderTree(ShaderTreeEdit::Replace {
         node,
         continuing: false,
     }))
     .unwrap();
-    assert_eq!(e.scene.material_group_tag(group), None);
-    assert!(rename(&mut e, group, "Lacquer").is_err());
-    assert_eq!(face_tag(&e, 0), "Paint");
 }

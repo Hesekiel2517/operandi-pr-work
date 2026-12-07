@@ -366,16 +366,11 @@ impl Operandi {
                 .is_some_and(|i| i.light.is_some())
     }
 
-    /// A layer renamed in place. A Material Group named after its
-    /// material tag renames the material with it (#299), so the polygons,
-    /// Statistics and Set Material show the new name too.
+    /// A layer renamed in place: only its label changes. A Material
+    /// Group keeps masking its tag; **Rename Material…** in its menu renames
+    /// the material itself (#299, material_rename_menu.rs).
     pub(crate) fn rename_layer(&mut self, id: NodeId, name: String) {
-        if self.editor.scene.material_group_tag(id).is_some() {
-            self.run(Command::ShaderTree(ShaderTreeEdit::RenameMaterial {
-                group: id,
-                name,
-            }));
-        } else if let Some(node) = self.editor.scene.shader_tree.get(id) {
+        if let Some(node) = self.editor.scene.shader_tree.get(id) {
             let mut edited = node.clone();
             edited.name = name;
             self.replace_layer(edited, false);

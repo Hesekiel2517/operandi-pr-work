@@ -1757,6 +1757,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.shader.create`** — Add a kit's material (a renderer-owned material) to the Shader Tree.
   - `type` (string, required): The kit material type, <kit id>.<name>.
   - `layer` (integer): The selected layer it is placed relative to.
+- **`operandi.material.rename`** — Rename a material tag everywhere (polygons, masks, settings, its Material layer), one undo step.
+  - `old` (string, required): The material's current name.
+  - `new` (string, required): The new name.
 - **`texture.delete`** — Delete a texture layer (Shader Tree or environment) and its unshared Texture Locator.
   - `item` (integer, required): The texture layer's id.
 - **`texture.setLocator`** — Set a texture layer's Texture Locator item (or none).

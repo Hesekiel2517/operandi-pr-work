@@ -366,6 +366,13 @@ pub enum Command {
         kind: String,
         selected: Option<u64>,
     },
+    /// `operandi.material.rename old:<tag> new:<tag>` (#299): material tag
+    /// `old` becomes `new` on polygons, masks, settings and its Material
+    /// layer, one undo step (materials::material_rename).
+    RenameMaterial {
+        old: String,
+        new: String,
+    },
     /// Set value `key` of kit item `item` (checked against its kind).
     SetKitItemValue {
         item: u64,

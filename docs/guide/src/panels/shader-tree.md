@@ -31,14 +31,16 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 - **Select a layer**: click it; its settings show in the
   [Properties panel](properties.md).
-- **Rename a material**: right-click its material group (the group named
-  after the material, holding its Material layer), choose **Rename…** and
-  type the new name.
-  The material is renamed everywhere: on its polygons, in **Statistics**
-  and in **Set Material**, and its Material layer follows. A name another
-  material already has, or `Default`, is refused. Renaming any other layer,
-  or a group you named differently from its material, changes only the
-  label in the tree.
+- **Rename a layer or group**: right-click it and choose **Rename…**. Only
+  its label in the tree changes. A material group keeps the same material:
+  its polygons keep their material name.
+- **Rename a material**: right-click its material group and choose
+  **Rename Material…**, then type the new name. The material is renamed
+  everywhere, in one undo step: on its polygons in every mesh, in
+  **Statistics** and **Set Material**, in every material group that masks
+  it, and on its `<name> Material` layer. A group's label follows only if it
+  still reads the old name; a label you chose stays. `Default` and a name
+  another material already has are refused.
 - **Select a light**: open **Lights** and click it. This selects the light
   itself, as clicking it in the Items list does, and its settings show in
   **Properties**. Shift-click selects a range and Ctrl-click (Cmd-click)

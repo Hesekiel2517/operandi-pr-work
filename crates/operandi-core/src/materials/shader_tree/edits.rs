@@ -31,12 +31,6 @@ pub enum ShaderTreeEdit {
         node: Node,
         continuing: bool,
     },
-    /// #299: rename Material Group `group`, which is named after the
-    /// material tag it masks, and that tag with it (material_rename.rs).
-    RenameMaterial {
-        group: NodeId,
-        name: String,
-    },
     /// MN-07.1: a picture dropped on a surface. A new Image Map layer
     /// showing it goes to the top of the material group masking `tag` (the
     /// polygon's material), or to the tree's top level when no group masks
@@ -187,10 +181,6 @@ fn apply_edit(
         }
         ShaderTreeEdit::Replace { node, continuing } => {
             replace_layer(candidate, fold, node, continuing)?
-        }
-        ShaderTreeEdit::RenameMaterial { group, name } => {
-            candidate.rename_material(group, &name)?;
-            format!("Rename Material {}", name.trim())
         }
         ShaderTreeEdit::AddImageForTag { tag, image } => {
             add_image_for_tag(candidate, next, tag, image)?

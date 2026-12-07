@@ -11101,3 +11101,8 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **MTL-I1** Colours (`Kd`, `Ks`, `Ka`) and roughness outside 0..1 are clamped: Operandi's Material fields take 0 to 1 (MTL-13, MTL-15, MTL-Q04). *Provisional.*
 - **MTL-I2** File > Import into a scene that already has a group for a material tag keeps that group and adds none (the preset rule PB-Q6); the reference always adds a new group on top (MTL-10, MTL-06 clash names). Needs `preset_candidate` (allowlisted) split first; follow-up. *Provisional.*
 - **MTL-I3** Picture colour space is the Image Map's default (MTL-Q05 unmeasured). *Provisional.*
+
+## Rename Material (GitHub #299, Jason's review 2026-12-01, branch material-rename-stats)
+
+- **RMAT-Q1** Where users reach Rename Material isn't researched. Built *provisionally* as **Rename Material…** at the top of a Material Group's right-click menu in the Shader Tree (a group masking a material tag other than Default), above the label-only **Rename…**; it asks for the new name and runs `operandi.material.rename old:<tag> new:<tag>`. Where does the reference put it (menu, Polygon Tags/Statistics, a dialog), and does it ask for the name the same way?
+- **RMAT-Q2** Mesh-op and procedural fields that name a material (so procedural items keep theirs after a rename) are not renamed yet. Follow-up.
