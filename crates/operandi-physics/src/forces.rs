@@ -236,6 +236,7 @@ impl ForceField {
     }
 
     /// Whether any force pushes the body (or particle system) `id`.
+    #[cfg(feature = "gpu")]
     pub fn reaches(&self, id: BodyId) -> bool {
         self.forces
             .iter()
