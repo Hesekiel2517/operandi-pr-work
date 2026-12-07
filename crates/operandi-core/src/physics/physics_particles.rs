@@ -652,7 +652,7 @@ impl std::fmt::Debug for ParticlePoints {
     }
 }
 
-fn vector_map(values: impl Iterator<Item = (u32, Vec<f64>)>) -> TypedMap {
+pub(crate) fn vector_map(values: impl Iterator<Item = (u32, Vec<f64>)>) -> TypedMap {
     TypedMap {
         kind: "vector3".into(),
         dimension: 3,

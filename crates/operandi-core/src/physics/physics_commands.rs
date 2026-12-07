@@ -51,6 +51,11 @@ pub enum PhysicsCommand {
     /// Adds or edits particle systems and emitters, or puts a Replicator
     /// on particles (physics_particle_commands.rs).
     Particles(crate::physics_particle_commands::ParticleCommand),
+    /// Writes simulated Instancer copies into their Point Sources and
+    /// ends the Instancers' physics (physics_replicas.rs).
+    FreezeReplicas {
+        items: Vec<u64>,
+    },
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -127,6 +132,7 @@ impl Editor {
             PhysicsCommand::Constraint(c) => self.physics_constraint(c),
             PhysicsCommand::Force(c) => self.physics_force(c),
             PhysicsCommand::Particles(c) => self.physics_particles(c),
+            PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
         }
     }
 
@@ -446,6 +452,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             Ok(None)
         }
         "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        "operandi.physics.replicas.freeze" => {
+            Ok(Some(Command::Physics(PhysicsCommand::FreezeReplicas {
+                items: items_arg(e, a)?,
+            })))
+        }
         _ if name.starts_with("operandi.physics.particles.")
             || name.starts_with("operandi.physics.emitter.") =>
         {

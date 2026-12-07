@@ -60,6 +60,16 @@ The item's scale is part of its shape: a box scaled up twice is twice as big to 
 
 With several solvers, each frame is worked out solver by solver in the order they are in the Items list.
 
+## Simulate an Instancer's copies
+
+An [Instancer](../duplicate/index.md) can be a body too: select it and choose **Make Dynamic** (or **Make Collider**). Each of its copies then becomes a body of its own, shaped like the mesh it copies at the copy's own size, turn and scale: stones that tumble down a slope and pile up, or a field of rocks other bodies bounce off.
+
+- The Physics tab's settings (shape, density, friction, bounce, start velocity) apply to every copy. **Collision Shape** can be Automatic, Box, Sphere, Capsule or Convex Hull; a copy's hull is worked out once per mesh and sized for each copy.
+- The copies start where the Instancer puts them at the solver's first frame, with its random offsets. Only copies drawn at full **Density** are simulated, up to 50,000.
+- A [force](#push-bodies-with-forces) whose body list names the Instancer pushes all its copies.
+- **Freeze Simulation** (on the Physics tab, or Animate > Dynamics) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
+- Copies can't be Kinematic, have no goal and aren't baked by **Bake to Keys**: freeze them instead.
+
 ## Join bodies with constraints
 
 A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.

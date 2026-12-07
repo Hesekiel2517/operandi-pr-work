@@ -48,6 +48,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Simulate" => Some("operandi.physics.simulate"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
+        "Freeze Simulation" => Some("operandi.physics.replicas.freeze"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
     };
@@ -102,7 +103,11 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
     ];
     for line in makes {
         r.answer(line, |a, _| {
-            state(picked(a, |i| i.can_be_body(), "Select a mesh or locator"))
+            state(picked(
+                a,
+                |i| i.can_be_body(),
+                "Select a mesh, locator or Instancer",
+            ))
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
@@ -111,6 +116,14 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
             a,
             |i| i.physics_body().is_some(),
             "Select a physics body",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.replicas.freeze", |a, _| {
+        state(picked(
+            a,
+            |i| i.replicator.is_some() && i.physics_body().is_some(),
+            "Select an Instancer that is a physics body",
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
@@ -233,9 +246,12 @@ impl Operandi {
             .filter(|i| i.can_be_body())
             .map(|i| (Some(i.id), i.name.clone()))
             .collect();
-        crate::form::rows::section(ui, "Goal", false, |ui| {
-            crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals);
-        });
+        // An Instancer's copies have no goal (stage 5): each would need its own.
+        if item.replicator.is_none() {
+            crate::form::rows::section(ui, "Goal", false, |ui| {
+                crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals);
+            });
+        }
         let solvers: Vec<(Option<u64>, String)> = std::iter::once((None, "First Solver".into()))
             .chain(
                 self.editor
@@ -255,6 +271,18 @@ impl Operandi {
         )
         .response
         .on_hover_text("The Dynamics Solver that simulates this body");
+        if item.replicator.is_some()
+            && crate::option_row::button(ui, "Freeze Simulation")
+                .on_hover_text(
+                    "Write where the copies are now into the Point Source and stop simulating them",
+                )
+                .clicked()
+        {
+            self.run(Command::Physics(PhysicsCommand::FreezeReplicas {
+                items: self.editor.scene.picked_items(),
+            }));
+            return;
+        }
         if crate::option_row::button(ui, "Remove Physics").clicked() {
             self.run(Command::Physics(PhysicsCommand::Remove {
                 items: self.editor.scene.picked_items(),

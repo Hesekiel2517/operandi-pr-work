@@ -298,6 +298,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.particles.replicate"),
+    script("operandi.physics.replicas.freeze", Items, "Writes where an Instancer's simulated copies are now into its Point Source and ends its physics.")
+        .on_editor(
+            "Freeze Simulation on the selected (or given) Instancers that are physics bodies: each copy's point takes the place and turn the copy has at the current frame (its random offsets stay), and the Instancer stops being a body. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.replicas.freeze"),
     script("operandi.physics.emitter.add", Items, "Adds a Particle Emitter feeding a Particles item and selects it.")
         .on_editor(
             "Add a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y, feeding the selected (or given, else the first) Particles item. One undo step.",

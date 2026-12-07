@@ -186,3 +186,21 @@ fn a_goal_is_a_body_edit() {
     a.run(Command::Undo);
     assert_eq!(goal(&a), None);
 }
+
+/// An Instancer becomes a body from Animate > Dynamics (stage 5): it gets
+/// the Physics tab, and Freeze Simulation is offered only once it is one.
+#[test]
+fn an_instancer_gets_the_physics_tab_and_freeze() {
+    let mut a = Operandi::empty();
+    let rep = a.editor.scene.add_replicator().unwrap();
+    a.editor.scene.select_item(Some(rep));
+    assert!(!a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    let freeze = "operandi.physics.replicas.freeze";
+    assert!(!a.line_enabled(freeze));
+    a.run_command_line("operandi.physics.makeDynamic");
+    if !cfg!(feature = "physics") {
+        return;
+    }
+    assert!(a.property_tabs().contains(&physics_ui::PHYSICS_TAB));
+    assert!(a.line_enabled(freeze));
+}

@@ -38,6 +38,9 @@ pub struct SolverSetup {
     /// Constraint items that ride on their body A: (item, body A, the
     /// item's world matrix in body A's unscaled start frame).
     pub followers: Vec<(u64, u64, DMat4)>,
+    /// The bodies an Instancer's copies became (stage 5), by Instancer
+    /// item: a force whose body list names the Instancer pushes them all.
+    pub replicas: BTreeMap<u64, Vec<u64>>,
 }
 
 /// The setup of Dynamics Solver `solver_id`; `None` when it is off or not
@@ -76,6 +79,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         scales: BodyScales::new(),
         problems: Vec::new(),
         followers: Vec::new(),
+        replicas: BTreeMap::new(),
     };
     let mut kinematic = Vec::new();
     for item in &start.items {
@@ -83,6 +87,15 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             continue;
         };
         if start.solver_of(item) != Some(solver_id) {
+            continue;
+        }
+        if item.replicator.is_some() {
+            // An Instancer: each of its copies is a body (stage 5).
+            if let Err(e) =
+                crate::physics_replica_adapter::add_replicas(&start, item, body, &mut out)
+            {
+                out.problems.push(format!("{}: {e}", item.name));
+            }
             continue;
         }
         match add_body(&start, item, body, &mut out) {
@@ -218,7 +231,21 @@ pub(crate) fn world_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3
 fn add_body(scene: &Scene, item: &Item, body: &PhysicsBody, out: &mut SolverSetup) -> Result<()> {
     let (scale, rotation, position) = world_parts(scene, item.id)?;
     let (shape, offset) = collider_shape(item, body, scale)?;
-    let id = op::BodyId(item.id);
+    push_body(item.id, body, pose(position, rotation), shape, offset, out);
+    out.scales.insert(item.id, scale);
+    Ok(())
+}
+
+/// Adds body `id` with `body`'s settings, its start pose and one collider.
+pub(crate) fn push_body(
+    id: u64,
+    body: &PhysicsBody,
+    start_pose: op::Pose,
+    shape: op::ColliderShape,
+    offset: op::Pose,
+    out: &mut SolverSetup,
+) {
+    let id = op::BodyId(id);
     out.setup.bodies.push(op::BodyDesc {
         id,
         kind: match body.role {
@@ -230,7 +257,7 @@ fn add_body(scene: &Scene, item: &Item, body: &PhysicsBody, out: &mut SolverSetu
             MassMode::Density => op::MassSpec::Density(body.density as f32),
             MassMode::Mass => op::MassSpec::Mass(body.mass as f32),
         },
-        start_pose: pose(position, rotation),
+        start_pose,
         start_velocity: op::Velocity {
             linear: body.velocity.as_vec3().to_array(),
             angular: body.spin.as_vec3().to_array(),
@@ -249,8 +276,6 @@ fn add_body(scene: &Scene, item: &Item, body: &PhysicsBody, out: &mut SolverSetu
             filter: body.filter,
         },
     });
-    out.scales.insert(item.id, scale);
-    Ok(())
 }
 
 pub(crate) fn pose(position: DVec3, rotation: DQuat) -> op::Pose {
@@ -293,12 +318,27 @@ fn collider_shape(
     if points.is_empty() {
         return Ok(sized_primitive(body.shape, body.size * scale));
     }
+    shape_from_points(
+        body.shape,
+        body.role == BodyRole::Dynamic,
+        points,
+        triangles,
+    )
+}
+
+/// The collider `choice` makes of `points` (and `triangles`, for the mesh
+/// shapes), in the body's own scaled space; `moves` for a dynamic body.
+pub(crate) fn shape_from_points(
+    choice: ColliderChoice,
+    moves: bool,
+    points: Vec<op::Vec3>,
+    triangles: Vec<[u32; 3]>,
+) -> Result<(op::ColliderShape, op::Pose)> {
     let (lo, hi) = bounds(&points);
     let centre = (lo + hi) * 0.5;
     let half = ((hi - lo) * 0.5).max(DVec3::splat(MIN_HALF_EXTENT));
     let at = op::Pose::at(centre.as_vec3().to_array());
-    let moves = body.role == BodyRole::Dynamic;
-    Ok(match body.shape {
+    Ok(match choice {
         ColliderChoice::Auto => {
             if let Some(fit) = op::fit::fit_primitive(&points, op::fit::DEFAULT_FIT_TOLERANCE) {
                 fit

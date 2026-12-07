@@ -41,11 +41,13 @@ mod physics;
 #[allow(unused_imports)]
 pub(crate) use physics::{
     physics_adapter, physics_bake, physics_force_adapter, physics_particle_adapter,
+    physics_replica_adapter,
 };
 #[allow(unused_imports)]
 pub use physics::{
     physics_commands, physics_constraint_commands, physics_constraints, physics_force_commands,
-    physics_forces, physics_items, physics_particle_commands, physics_particles, physics_runtime,
+    physics_forces, physics_items, physics_particle_commands, physics_particles, physics_replicas,
+    physics_runtime,
 };
 mod splats;
 #[allow(unused_imports)]

@@ -83,3 +83,16 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Particles: an Instancer shows a mesh on every particle, tumbling and
     mixed between the two; the dots are gone. Save, reopen: particles,
     emitters and the Instancer come back, and so does the cached motion.
+26. Dynamic Replicator (stage 5). A collider floor, a small rock mesh and
+    an Instancer with a Point Source of about 200 points 2 m up and the
+    rock as Prototype, Random Rotation 180°. Select the Instancer,
+    Animate > Dynamics > Make Dynamic: it gets a Physics tab (no Goal
+    section). Play: the rocks fall, tumble and pile up on the floor.
+27. Random Scale 50 %: Simulate again; big rocks rest higher than small
+    ones and keep their size. Collision Shape Sphere: they roll away.
+    Make Kinematic: the Physics tab shows a red problem and the rocks stay.
+28. A Directional Force whose Bodies lists the Instancer: all rocks are
+    pushed; a plain dynamic cube that isn't listed isn't.
+29. At the last frame, Freeze Simulation: the rocks stay where they lie,
+    the Physics tab is gone, the Point Source's points moved. Ctrl+Z puts
+    the points and the Physics tab back. Save, reopen: the frozen pile.

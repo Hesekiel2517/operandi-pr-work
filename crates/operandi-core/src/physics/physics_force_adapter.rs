@@ -2,7 +2,7 @@
 //! forces and goals (physics stage 3, core side). Part of the adapter
 //! (`physics_adapter.rs`): read at the solver's start frame, with
 //! animated force and goal items sampled once per frame.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DQuat, DVec3};
 use operandi_physics as op;
@@ -33,6 +33,10 @@ pub(crate) fn add_forces_and_goals(
     if pushed.is_empty() {
         return Ok(());
     }
+    // Looked up once per listed body: a set, as an Instancer's copies
+    // can be thousands of bodies.
+    let pushed: BTreeSet<u64> = pushed.into_iter().collect();
+    let replicas = out.replicas.clone();
     let mut animated = Vec::new();
     let mut goal_items = Vec::new();
     for item in &start.items {
@@ -42,7 +46,7 @@ pub(crate) fn add_forces_and_goals(
         if !f.enabled {
             continue;
         }
-        match force_desc(start, item, f, &pushed) {
+        match force_desc(start, item, f, &pushed, &replicas) {
             Ok(Some(desc)) => {
                 out.setup.forces.push(desc);
                 animated.push(item.id);
@@ -100,16 +104,22 @@ fn force_desc(
     scene: &Scene,
     item: &Item,
     f: &PhysicsForce,
-    pushed: &[u64],
+    pushed: &BTreeSet<u64>,
+    replicas: &BTreeMap<u64, Vec<u64>>,
 ) -> Result<Option<op::ForceDesc>> {
     let bodies = if f.bodies.is_empty() {
         None
     } else {
+        // An Instancer in the list stands for its copies' bodies.
         let mine: Vec<op::BodyId> = f
             .bodies
             .iter()
+            .flat_map(|b| match replicas.get(b) {
+                Some(copies) => copies.clone(),
+                None => vec![*b],
+            })
             .filter(|b| pushed.contains(b))
-            .map(|&b| op::BodyId(b))
+            .map(op::BodyId)
             .collect();
         if mine.is_empty() {
             return Ok(None);

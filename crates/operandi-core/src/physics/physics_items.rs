@@ -586,8 +586,12 @@ impl Item {
     /// Whether this item can carry a physics block: a mesh item (not a
     /// Static Mesh's edit rule matters here: placing it is allowed) or a
     /// transform locator.
+    /// An Instancer can be one too: each of its copies becomes a body
+    /// (stage 5, physics_replica_adapter.rs).
     pub fn can_be_body(&self) -> bool {
-        (self.is_mesh() && !self.is_particles()) || self.is_transform_locator()
+        (self.is_mesh() && !self.is_particles())
+            || self.is_transform_locator()
+            || self.replicator.is_some()
     }
 }
 

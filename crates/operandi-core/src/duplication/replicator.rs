@@ -328,6 +328,9 @@ pub struct ReplicaOptions {
 const COPY_BASE: u64 = 1 << 62;
 /// Copies per Replicator in the id space.
 const COPY_BITS: u32 = 24;
+/// The highest instance id a copy can keep as its own evaluated id (a
+/// simulated copy's body is named by it).
+pub const MAX_REPLICA_ID: u64 = (1 << COPY_BITS) - 1;
 
 /// The evaluated scene's id of copy `k` of Replicator `replicator`.
 pub fn copy_id(replicator: u64, k: usize) -> u64 {
@@ -500,6 +503,10 @@ pub struct Copy {
     pub source: u64,
     /// The copy's world matrix.
     pub world: DMat4,
+    /// The copy's own offset from its point: the Replicator's random
+    /// position, rotation and scale and the prototype's own turn and size
+    /// (`world` = cloud × point × `offset`, before any simulation).
+    pub offset: DMat4,
 }
 
 /// The rotation and scale of `m` without its translation.
@@ -602,6 +609,8 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
     } else {
         rep.pick
     };
+    let simulated = !scene.physics_poses.is_empty();
+    let rep_id = id;
     let mut out = Vec::with_capacity(points.len().min(MAX_COPIES));
     for (v, point) in points.into_iter().enumerate() {
         if out.len() >= MAX_COPIES {
@@ -679,12 +688,21 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
         } else {
             DMat4::IDENTITY
         };
-        let world = cloud_world * point * random * own;
+        let offset = random * own;
+        let mut world = cloud_world * point * offset;
+        // A simulated copy (physics stage 5) is where its body is.
+        if simulated
+            && id <= MAX_REPLICA_ID
+            && let Some(pose) = scene.physics_poses.get(copy_id(rep_id, id as usize))
+        {
+            world = pose;
+        }
         if world.is_finite() {
             out.push(Copy {
                 id,
                 source: member,
                 world,
+                offset,
             });
         }
     }

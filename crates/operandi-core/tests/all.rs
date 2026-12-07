@@ -786,6 +786,8 @@ mod physics_core;
 mod physics_forces;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_replicas.rs"]
+mod physics_replicas;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

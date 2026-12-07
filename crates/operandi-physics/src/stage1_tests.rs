@@ -485,3 +485,18 @@ both_solvers! {
         assert_eq!(lines_of(&sim, 101), 3 * 24, "the ball keeps its circles");
     }
 }
+
+/// The hull's corners: a subdivided cube's 98 points come down to its 8
+/// corners; too few points come back as given.
+#[test]
+fn hull_points_keep_only_the_corners() {
+    let corners = crate::fit::hull_points(&subdivided_cube(0.5, 4));
+    assert_eq!(corners.len(), 8);
+    assert!(
+        corners
+            .iter()
+            .all(|p| p.iter().all(|v| (v.abs() - 0.5).abs() < 1e-6))
+    );
+    let few = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+    assert_eq!(crate::fit::hull_points(&few), few);
+}

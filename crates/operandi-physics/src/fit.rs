@@ -30,6 +30,25 @@ pub fn auto_shape(points: &[Vec3], tolerance: f32) -> (ColliderShape, Pose) {
     })
 }
 
+/// The corners of the convex hull of `points` (Parry's, the hull Rapier
+/// collides with): far fewer points to copy and hash when many bodies
+/// share one shape at different sizes (an Instancer's copies). Fewer than
+/// four points, or a hull Parry can't build, come back as given.
+pub fn hull_points(points: &[Vec3]) -> Vec<Vec3> {
+    if points.len() < MIN_POINTS || points.iter().flatten().any(|v| !v.is_finite()) {
+        return points.to_vec();
+    }
+    let input: Vec<parry3d::math::Vector> = points
+        .iter()
+        .map(|p| parry3d::math::Vector::new(p[0], p[1], p[2]))
+        .collect();
+    let (corners, _) = parry3d::transformation::convex_hull(&input);
+    if corners.len() < MIN_POINTS {
+        return points.to_vec();
+    }
+    corners.iter().map(|p| [p.x, p.y, p.z]).collect()
+}
+
 /// A box or sphere matching the points within `tolerance`, or `None`.
 pub fn fit_primitive(points: &[Vec3], tolerance: f32) -> Option<(ColliderShape, Pose)> {
     if points.len() < MIN_POINTS || points.iter().flatten().any(|v| !v.is_finite()) {

@@ -21,6 +21,9 @@ pub mod physics_particle_adapter;
 pub mod physics_particle_commands;
 pub mod physics_particles;
 #[cfg(feature = "physics")]
+pub mod physics_replica_adapter;
+pub mod physics_replicas;
+#[cfg(feature = "physics")]
 pub mod physics_runtime;
 #[cfg(not(feature = "physics"))]
 #[path = "physics_disabled.rs"]

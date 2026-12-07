@@ -651,6 +651,11 @@ impl Editor {
                 if !items.is_empty() && !items.contains(&id) {
                     continue;
                 }
+                // An Instancer's copies have no keys of their own: Freeze
+                // Simulation writes them into the points instead.
+                if crate::replicator::copy_replicator(id).is_some() {
+                    continue;
+                }
                 let scale = run.scales.get(&id).copied().unwrap_or(DVec3::ONE);
                 let (frames, poses) = run.sim.body_track(op::BodyId(id));
                 let track = frames

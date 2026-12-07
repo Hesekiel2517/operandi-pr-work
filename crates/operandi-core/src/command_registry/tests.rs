@@ -238,8 +238,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.constraint.add / constraint.set / glue (stage 2).
     // operandi.physics.force.add / force.set / events (stage 3).
     // operandi.physics.particles.add / set / replicate, emitter.add / set
-    // (stage 4).
-    assert_eq!(crate::command_exec::specs().count(), 499);
+    // (stage 4). operandi.physics.replicas.freeze (stage 5).
+    assert_eq!(crate::command_exec::specs().count(), 500);
 }
 
 #[test]
