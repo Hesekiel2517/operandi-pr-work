@@ -715,9 +715,30 @@ fn pivot_note(mesh: &str, pivot: DVec3) -> Option<String> {
 /// locators become Group Locators, Operandi's one transform-only item
 /// (provisional, LXO-AN-Q01); a mesh instance becomes a Mesh Instance.
 pub(super) fn scene_kind(kind: &str) -> bool {
-    matches!(kind, "mesh" | "locator" | "groupLocator" | "meshInst")
+    matches!(kind, "mesh" | "locator" | "groupLocator" | "meshInst" | "replicator")
         || kind == "camera"
         || super::cameras_lights::light_kind(kind).is_some()
+}
+
+/// A Modo Replicator as Operandi's: the point source is the item its
+/// `particle` link names, the prototype the one its `source` link names
+/// (a mesh, or a group of meshes); their ids are the imported items'.
+/// Its random spread isn't read yet (Operandi's own defaults).
+fn replicator(
+    item: &RawItem,
+    items: &BTreeMap<u32, RawItem>,
+) -> Option<Box<crate::replicator::Replicator>> {
+    let link = |graph: &str| {
+        item.links
+            .iter()
+            .find(|(g, target, _)| g == graph && items.contains_key(target))
+            .map(|(_, target, _)| u64::from(*target) + 1)
+    };
+    Some(Box::new(crate::replicator::Replicator {
+        point_source: link("particle")?,
+        prototype: link("source")?,
+        ..Default::default()
+    }))
 }
 
 /// An item's transform from its stack of transform items. Each of
@@ -891,6 +912,12 @@ fn scene(
                     .map(|(_, target, _)| u64::from(*target) + 1)
             })
             .flatten();
+        // A Replicator: copies of its `source` item (the prototype) on the
+        // points of its `particle` item (the point source).
+        let replicator = (item.kind == "replicator").then(|| replicator(item, &items)).flatten();
+        if item.kind == "replicator" && replicator.is_none() {
+            report.omit("replicators without a point source or prototype");
+        }
         let locator = matches!(item.kind.as_str(), "locator" | "groupLocator").then(|| {
             if rig_plan.joints.contains(&id) {
                 crate::locator::LocatorKind::Joint
@@ -941,7 +968,7 @@ fn scene(
             volume: None,
             splats: None,
             instance_of,
-            replicator: None,
+            replicator,
             falloff: None,
             multires: None,
             usd_origin: None,
