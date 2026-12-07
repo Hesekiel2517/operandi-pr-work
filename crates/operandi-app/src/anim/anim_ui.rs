@@ -267,12 +267,10 @@ pub(crate) struct Job {
     pub(crate) step: u32,
     /// Playblast: burn the frame numbers into the movie (Playblast+).
     pub(crate) burn_in: bool,
-    /// Playblast: a transparent background (#807): each frame is shot
-    /// over black, then over white (playblast_alpha.rs).
+    /// Playblast: a transparent background (#807): each frame is the
+    /// view's own picture, read from the graphics card
+    /// (playblast_alpha.rs).
     pub(crate) alpha: bool,
-    /// The current frame's shot over black, while its shot over white is
-    /// on its way.
-    pub(crate) over_black: Option<std::sync::Arc<egui::ColorImage>>,
 }
 
 impl Job {
@@ -287,7 +285,7 @@ impl Job {
 }
 
 /// A playblast screenshot's tag.
-pub(crate) struct PlayblastShot(pub(crate) i64, pub(crate) bool);
+struct PlayblastShot(i64);
 
 /// A movie encode on its own thread: the movie and the encoder used.
 type Encoding = std::thread::JoinHandle<std::result::Result<(PathBuf, String), String>>;
@@ -687,7 +685,6 @@ impl Operandi {
             step: 1,
             burn_in: false,
             alpha: false,
-            over_black: None,
         };
         match request {
             AnimRequest::RenderRange {
@@ -954,39 +951,38 @@ impl Operandi {
     }
 
     fn playblast_step(&mut self, ctx: &Context, job: &mut Job) {
-        // The screenshot of the frame drawn last time.
-        let shot: Option<std::sync::Arc<egui::ColorImage>> = ctx.input(|i| {
-            i.raw.events.iter().find_map(|e| match e {
-                Event::Screenshot {
-                    user_data, image, ..
-                } => user_data
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.downcast_ref::<PlayblastShot>())
-                    .filter(|s| Some(s.0) == job.shot && s.1 == job.over_black.is_some())
-                    .map(|_| image.clone()),
-                _ => None,
-            })
-        });
-        if let Some(image) = shot {
-            if job.alpha && job.over_black.is_none() {
-                // #807: the shot over black is in; the view draws over
-                // white from this frame on, and that is shot next.
-                job.over_black = Some(image);
-                ctx.send_viewport_cmd_to(
-                    egui::ViewportId::ROOT,
-                    ViewportCommand::Screenshot(egui::UserData::new(PlayblastShot(
-                        job.shot.unwrap_or_default(),
-                        true,
-                    ))),
-                );
-                return;
+        // The picture of the frame posed last time, and where in it the
+        // view is: the window's screenshot, or for a transparent playblast
+        // (#807) the view's own picture, alpha and all.
+        let picture: Option<(std::sync::Arc<egui::ColorImage>, Pos2)> = if job.alpha {
+            if job.shot.is_none() {
+                None
+            } else {
+                match self.playblast_view_picture() {
+                    Ok((image, view)) => Some((std::sync::Arc::new(image), view.min)),
+                    Err(e) => {
+                        self.status = format!("Playblast: {e}");
+                        job.next = job.frames.len();
+                        return;
+                    }
+                }
             }
-            // With alpha, `image` is the shot over white.
-            let (image, over_white) = match job.over_black.take() {
-                Some(black) => (black, Some(image)),
-                None => (image, None),
-            };
+        } else {
+            ctx.input(|i| {
+                i.raw.events.iter().find_map(|e| match e {
+                    Event::Screenshot {
+                        user_data, image, ..
+                    } => user_data
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.downcast_ref::<PlayblastShot>())
+                        .filter(|s| Some(s.0) == job.shot)
+                        .map(|_| (image.clone(), Pos2::ZERO)),
+                    _ => None,
+                })
+            })
+        };
+        if let Some((image, origin)) = picture {
             let frame = job.shot.take().unwrap_or_default();
             let path = job.path(job.next, frame);
             let rect = match job.aspect {
@@ -995,8 +991,8 @@ impl Operandi {
             };
             match save_view(
                 &image,
-                over_white.as_deref(),
-                rect,
+                job.alpha,
+                rect.translate(-origin.to_vec2()),
                 ctx.pixels_per_point(),
                 job.scale,
                 job.target,
@@ -1018,15 +1014,18 @@ impl Operandi {
         if job.shot.is_some() || job.next >= job.frames.len() {
             return;
         }
-        // Pose this frame; the screenshot is taken of the next drawn frame.
+        // Pose this frame; it is taken from the next drawn frame (the
+        // view's picture is read on the next step).
         let frame = job.frames[job.next];
         let t = self.editor.scene.time.rate.tick_of(frame);
         let _ = self.editor.set_current_time(t, true);
         job.shot = Some(frame);
-        ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            ViewportCommand::Screenshot(egui::UserData::new(PlayblastShot(frame, false))),
-        );
+        if !job.alpha {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                ViewportCommand::Screenshot(egui::UserData::new(PlayblastShot(frame))),
+            );
+        }
     }
 
     /// Gives the next property row the status light of `channel` on the
@@ -1167,11 +1166,11 @@ impl RowLight {
 }
 
 /// The view's pixels from a window screenshot, scaled, as a PNG. With
-/// `over_white`, `image` is the shot over black and the PNG gets their
-/// alpha (#807, playblast_alpha.rs).
+/// `alpha`, `image` is the view's own picture (premultiplied) and the PNG
+/// keeps its alpha (#807, playblast_alpha.rs).
 pub(crate) fn save_view(
     image: &egui::ColorImage,
-    over_white: Option<&egui::ColorImage>,
+    alpha: bool,
     rect: Rect,
     ppp: f32,
     scale: f32,
@@ -1187,23 +1186,11 @@ pub(crate) fn save_view(
     if w < 2 || h < 2 {
         return Err("The view has no visible area".into());
     }
-    if over_white.is_some_and(|white| white.size != image.size) {
-        return Err("The view changed size while recording".into());
-    }
     let mut rgba = Vec::with_capacity(w * h * 4);
     for y in y0..y1 {
-        let row = y * iw + x0..y * iw + x1;
-        match over_white {
-            Some(white) => {
-                for (b, w) in image.pixels[row.clone()].iter().zip(&white.pixels[row]) {
-                    rgba.extend_from_slice(&crate::anim::playblast_alpha::matte(*b, *w));
-                }
-            }
-            None => {
-                for p in &image.pixels[row] {
-                    rgba.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
-                }
-            }
+        for p in &image.pixels[y * iw + x0..y * iw + x1] {
+            let a = if alpha { p.a() } else { 255 };
+            rgba.extend_from_slice(&[p.r(), p.g(), p.b(), a]);
         }
     }
     let picture = image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or("Wrong size")?;
@@ -1226,7 +1213,7 @@ pub(crate) fn save_view(
     // Scaled while premultiplied, so no dark fringe creeps in from the
     // empty pixels around an edge.
     let mut picture = picture;
-    if over_white.is_some() {
+    if alpha {
         crate::anim::playblast_alpha::unpremultiply(&mut picture);
     }
     picture

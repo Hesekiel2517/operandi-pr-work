@@ -1720,7 +1720,7 @@ impl Operandi {
         ctx: &egui::Context,
     ) -> Option<crate::environment_gpu::SkyDraw> {
         // #807: a transparent playblast leaves the environment out.
-        if self.playblast_matte().is_some() {
+        if self.playblast_clear() {
             return None;
         }
         let sky = self

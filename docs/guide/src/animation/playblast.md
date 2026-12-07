@@ -41,7 +41,7 @@ With **Transparent Background** on, the playblast leaves out the view's backgrou
 - **MOV Movie** writes ProRes 4444, which keeps the alpha channel (if your ffmpeg has no ProRes 4444 encoder, QuickTime Animation or PNG in a .mov).
 - **MP4** can't hold an alpha channel, so the option is greyed out for it.
 
-While it records, the view flickers between a black and a white background: each frame is recorded once over each, and the difference between the two gives the transparency. Soft edges and see-through materials come out partly transparent. Reference images (Backdrop items) stay in the picture.
+The frames come straight from the 3D view's own picture, which has the transparency in it, so the view looks as usual while it records (only the grid goes). Soft edges come out partly transparent. Reference images (Backdrop items) stay in the picture.
 
 ## Names and versions
 

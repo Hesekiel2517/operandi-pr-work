@@ -1551,9 +1551,18 @@ impl ViewportGpu {
     /// The views' last pictures, RGBA8 rows, by view (tests compare them).
     #[cfg(test)]
     pub fn read_views(&self) -> Vec<(u32, [u32; 2], Vec<u8>)> {
+        self.targets
+            .keys()
+            .filter_map(|&view| self.read_view(view).map(|(size, rgba)| (view, size, rgba)))
+            .collect()
+    }
+    /// `view`'s last picture, RGBA8 rows with the colours multiplied by
+    /// their alpha, the background clear (a transparent playblast, #807).
+    /// Waits for the graphics card.
+    pub fn read_view(&self, view: u32) -> Option<([u32; 2], Vec<u8>)> {
         let device = &self.state.device;
-        let mut out = Vec::new();
-        for (&view, target) in &self.targets {
+        {
+            let target = self.targets.get(&view)?;
             let [w, h] = target.size;
             let padded = (w * 4).div_ceil(256) * 256;
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1588,9 +1597,8 @@ impl ViewportGpu {
                 rgba.extend_from_slice(&row[..(w * 4) as usize]);
             }
             drop(mapped);
-            out.push((view, [w, h], rgba));
+            Some(([w, h], rgba))
         }
-        out
     }
     /// The bytes sent for items' lists so far, by list: where a scene's
     /// graphics memory goes (the big-scene probe prints it).
