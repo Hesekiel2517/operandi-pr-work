@@ -41,6 +41,8 @@ tag (`materials_create`), one material's colour is changed
 (`material_edit`: a fifteenth of the parts show it; then
 `material_edit_again`, without the first change's one-off shader compile)
 and the Base Material's (`base_material_edit`: no part shows it), then
+every material's at once (`all_materials_edit`: every part is built
+again, as for a material most of a model shows), then
 the view turns a quarter (`material_orbit`: the edited scene must draw as
 fast as before). No limits yet:
 they come with the next baseline. `OPERANDI_HUGE_ONLY=materials` runs

@@ -1499,6 +1499,84 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     assert!(rebuilt.fill == in_frame(&fewer).fill);
 }
 
+/// A material edit that changes what many small parts show builds a
+/// frame's share of them again (gpu_scene.rs `RELOOK_POLYGONS`); the
+/// rest show their old colours and are built in the frames after it. A
+/// frame that must show everything builds them all. A new Base Material
+/// colour on a many-part model was 3 seconds of nothing (2026-12-06).
+#[test]
+fn a_material_edit_builds_small_parts_a_share_per_frame() {
+    use operandi_core::shader_tree::NodeKind;
+    let mut scene = operandi_core::Scene::default();
+    for _ in 0..3 {
+        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        for face in mesh.faces.iter_mut() {
+            face.material = "Red".into();
+        }
+        scene.new_mesh().unwrap();
+        let last = scene.items.len() - 1;
+        scene.items[last].mesh = mesh.into();
+    }
+    let recolour = |scene: &mut operandi_core::Scene, colour: [f64; 3]| {
+        let grey = operandi_core::Material::default();
+        let id = scene.shader_tree.ensure_material("Red", &grey).unwrap();
+        let mut node = scene.shader_tree.get(id).unwrap().clone();
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = colour;
+            m.diffuse_amount = 1.;
+        }
+        scene.shader_tree.replace(node).unwrap();
+    };
+    let s = SmoothingSettings::default();
+    // One frame: every item drawn; their colours.
+    let frame =
+        |resident: &mut Resident, scene: &operandi_core::Scene| -> Vec<eframe::egui::Color32> {
+            resident.set_materials(MaterialLooks::of(scene));
+            let items: Vec<&Item> = scene.items.iter().collect();
+            begin(resident, &items, 0, &[]);
+            items
+                .iter()
+                .map(|item| {
+                    let drawn = resident
+                        .item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+                            false
+                        })
+                        .expect("something to draw");
+                    drawn.0.fill[0].color
+                })
+                .collect()
+        };
+    recolour(&mut scene, [1., 0., 0.]);
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    // (A first picture is no material edit: all built at once.)
+    crate::gpu_scene::set_relook_most(Some(1));
+    let red = frame(&mut resident, &scene)[0];
+    assert_eq!(resident.builds(), 3);
+    assert!(!resident.building_behind());
+
+    recolour(&mut scene, [0., 1., 0.]);
+    let first = frame(&mut resident, &scene);
+    assert_eq!(resident.builds(), 4, "more than a frame's share was built");
+    assert!(first[0] != red && first[1] == red && first[2] == red);
+    assert!(resident.building_behind(), "no frame follows for the rest");
+    let second = frame(&mut resident, &scene);
+    assert!(second[1] == first[0] && second[2] == red);
+    assert!(resident.building_behind());
+    let third = frame(&mut resident, &scene);
+    assert!(third.iter().all(|c| *c == first[0]));
+    assert_eq!(resident.builds(), 6);
+    // (The frame that built the last one saw nothing left waiting.)
+    assert!(!resident.building_behind());
+
+    // A frame that must show everything (a picture capture).
+    recolour(&mut scene, [0., 0., 1.]);
+    resident.set_behind(false);
+    let all = frame(&mut resident, &scene);
+    crate::gpu_scene::set_relook_most(None);
+    assert!(all.iter().all(|c| *c != first[0]) && resident.builds() == 9);
+}
+
 /// A build behind the frames whose mesh stops asking for it (it draws as
 /// a box to save memory, or was built another way meanwhile) doesn't keep
 /// the other giant meshes waiting for good: it is let go, and theirs run.

@@ -521,13 +521,17 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
                 .flat_map(|i| i.mesh.face_summary().materials.clone())
                 .filter(|tag| !operandi_core::material::is_default_name(tag))
                 .collect();
-            all.into_iter().take(huge_scene_shapes::TAGS).collect()
+            all.into_iter().collect()
         }
         None => (0..huge_scene_shapes::TAGS)
             .map(huge_scene_shapes::tag)
             .collect(),
     };
     assert!(!tags.is_empty(), "the scene has no material tags");
+    // Every tag (a model of one's own has as many as it has), for the
+    // edit that changes all of them; the first few for the others.
+    let every = tags.clone();
+    let tags: Vec<String> = tags.into_iter().take(huge_scene_shapes::TAGS).collect();
     let (lo, hi) = match &own {
         Some(_) => item_bounds(a).values().flatten().fold(
             (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
@@ -581,6 +585,24 @@ fn material_edits(run: &mut Run, a: &mut Operandi) {
         recolour(a, id, [0.1, 0.6, 0.2]);
         (shown(run, a), 0)
     });
+    // Every material at once, as one change (written into the tree
+    // directly): what an edit of a material most parts show costs, such
+    // as the Base Material of a model imported without materials. Every
+    // part is built again.
+    run.measure(a, "all_materials_edit", |run, a| {
+        for tag in &every {
+            let tree = &mut a.editor.scene.shader_tree;
+            let Some(id) = tree.material_for_tag(tag) else {
+                continue;
+            };
+            let mut node = tree.get(id).unwrap().clone();
+            if let NodeKind::Material(m) = &mut node.kind {
+                m.diffuse_color = [0.7, 0.5, 0.1];
+            }
+            tree.replace(node).unwrap();
+        }
+        (shown(run, a), 0)
+    });
     // A quarter turn once the edits are shown: the edited scene must draw
     // as fast as before them (its rebuilt parts in the same form).
     run.measure(a, "material_orbit", |run, a| {
@@ -601,8 +623,32 @@ fn shown(run: &Run, a: &mut Operandi) -> Vec<f64> {
     while (a.gpu_memory.fill.waiting > 0 || a.resident_cache.building_behind())
         && t.elapsed().as_secs_f64() < ACTION_MOST_SECS
     {
-        std::thread::sleep(FILL_LOOK);
+        // (As the app: at once while a material edit's parts wait their
+        // frame, a look later while something is built behind them.)
+        if !a.resident_cache.relooks_left() {
+            std::thread::sleep(FILL_LOOK);
+        }
         frames.push(run.frame(a, vec![]));
+    }
+    // Parts still in their old colours now would be built by whatever
+    // frames come next, and charged to the next action.
+    let left: Vec<usize> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| a.resident_cache.looks_changed(i))
+        .map(|i| i.mesh.polygon_count())
+        .collect();
+    if !left.is_empty() {
+        println!(
+            "HUGE-NOTE parts left in old colours: {} ({} polygons, biggest {}); building behind: {}, waiting: {}",
+            left.len(),
+            left.iter().sum::<usize>(),
+            left.iter().max().copied().unwrap_or(0),
+            a.resident_cache.building_behind(),
+            a.gpu_memory.fill.waiting,
+        );
     }
     frames
 }
