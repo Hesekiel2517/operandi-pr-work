@@ -67,6 +67,30 @@ pub fn write_atomic_with(
     path: &Path,
     fill: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    write_replacing(path, fill, true)
+}
+
+/// `write_atomic_with` without waiting for the disk: the file still
+/// appears whole or not at all if the program stops, but a power cut
+/// straight after may lose or tear it. Only for a file whose reader
+/// checks it (a checksum) and that is one of many written together: a
+/// sync per file took most of 19 s for the 2,000 mesh files of a recovery
+/// journal. Call [`sync_folder`] on one of them once all are written.
+pub fn write_atomic_unsynced_with(
+    path: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    write_replacing(path, fill, false)
+}
+
+/// The one safe file writer: `fill` writes a temporary beside `path`,
+/// which then takes its place; `synced` waits for the disk first and puts
+/// the folder's entry on disk after.
+fn write_replacing(
+    path: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), String>,
+    synced: bool,
+) -> Result<(), String> {
     let temp = temporary_beside(path)?;
     if REFUSE_NEXT.with(|r| r.replace(false)) {
         return Err(format!(
@@ -90,13 +114,17 @@ pub fn write_atomic_with(
         // a file opened read-only ("Access is denied"), which made every
         // save fail there. Opening it without truncate keeps what `fill`
         // wrote.
-        OpenOptions::new()
-            .write(true)
-            .open(&temp)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+        if synced {
+            OpenOptions::new()
+                .write(true)
+                .open(&temp)
+                .and_then(|f| f.sync_all())
+                .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+        }
         fs::rename(&temp, path).map_err(|e| format!("Cannot replace {}: {e}", path.display()))?;
-        sync_folder(path);
+        if synced {
+            sync_folder(path);
+        }
         Ok(())
     })();
     if result.is_err() {
@@ -107,7 +135,7 @@ pub fn write_atomic_with(
 
 /// Puts the folder's entry for `path` on disk (POSIX needs it for the
 /// rename to survive a power cut; elsewhere it isn't possible or needed).
-fn sync_folder(path: &Path) {
+pub fn sync_folder(path: &Path) {
     #[cfg(unix)]
     if let Some(dir) = path.parent() {
         let dir = if dir.as_os_str().is_empty() {
@@ -278,6 +306,23 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".operandi-tmp"))
             .collect()
+    }
+
+    #[test]
+    fn an_unsynced_write_replaces_the_file_and_leaves_no_temporary() {
+        let dir = folder("unsynced");
+        let path = dir.join("a.opmesh");
+        fs::write(&path, b"old").unwrap();
+        write_atomic_unsynced_with(&path, |temp| {
+            fs::write(temp, b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        sync_folder(&path);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        let failed = write_atomic_unsynced_with(&path, |_| Err("no".into()));
+        assert_eq!(failed, Err("no".to_string()));
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert!(leftovers(&dir).is_empty());
     }
 
     #[test]
