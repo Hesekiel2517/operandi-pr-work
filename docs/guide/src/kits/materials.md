@@ -55,7 +55,7 @@ command = "operandi.shader.create studio.paint"
 | `label` | text | yes | The new layer's name and its Properties heading. |
 | `version` | integer | no | The kind's data version (default 1), saved on each layer. |
 | `color` | three numbers | no | The stand-in Diffuse Color Cycles shows, linear RGB 0 to 1 (default mid grey). |
-| `[[material.field]]` | tables | no | Its values, as [`[[item.field]]`](items.md). |
+| `[[material.field]]` | tables | no | Its values, as [`[[item.field]]`](items.md), plus the kind `color`: three linear RGB numbers 0 or more (`default = [0.8, 0.2, 0.1]`, default 0.8 grey), shown as a colour field and set with `item.channel <key> {0.8 0.2 0.1} layer:<id>`. |
 
 A node graph or anything else larger can live in a `text` value (JSON,
 say) that the kit's own panel or view edits.

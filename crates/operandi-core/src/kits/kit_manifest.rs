@@ -851,6 +851,13 @@ pub const FIELD_KINDS: [&str; 10] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text", "item", "items",
 ];
 
+/// The kinds a `[[material]]` field may be: [`FIELD_KINDS`] and `color`,
+/// three linear RGB numbers (a colour picker in the Shader Tree).
+pub const MATERIAL_FIELD_KINDS: [&str; 11] = [
+    "distance", "angle", "percent", "number", "count", "choice", "check", "text", "item", "items",
+    "color",
+];
+
 /// Refuse a `[kit]` table that needs a newer kit API or a newer Operandi
 /// than this build, with what to update.
 fn refuse_newer(kit: &toml::Value) -> Result<()> {
@@ -1048,7 +1055,7 @@ impl KitManifest {
             check_fields(
                 &format!("Material kind {}", m.name),
                 &m.fields,
-                &FIELD_KINDS,
+                &MATERIAL_FIELD_KINDS,
             )?;
         }
         Ok(())
