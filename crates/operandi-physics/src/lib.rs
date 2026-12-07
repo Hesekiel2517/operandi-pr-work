@@ -63,6 +63,8 @@ pub use simulation::{FrameView, Simulation};
 #[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
+mod cloth_contact_tests;
+#[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
 mod constraint_tests;

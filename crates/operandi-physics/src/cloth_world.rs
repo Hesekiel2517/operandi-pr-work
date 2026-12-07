@@ -1,7 +1,9 @@
 //! Stepping cloth (stage 6). [`crate::Simulation`] runs it after the rigid
 //! solver (and the particles) have stepped a frame: the bodies' poses at
 //! the frame before and now are blended per substep, so cloth slides off
-//! moving bodies too. Cloth doesn't push bodies back yet (one way).
+//! moving bodies too. Points, triangles and rope spans all keep out of
+//! the bodies, so a thin rod can't slip between two points. Cloth doesn't
+//! push bodies back yet (one way).
 //!
 //! XPBD in the "small steps" form: many substeps of one projection each,
 //! Gauss-Seidel over the constraints in a fixed order, so a run is the
@@ -21,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 use parry3d::math::{Matrix, Rotation};
 use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::bounding_volume::BoundingVolume;
+use rapier3d::parry::query;
+use rapier3d::parry::shape::{Segment, Shape, Triangle};
 use rapier3d::prelude::SharedShape;
 
 use crate::cloth::{ClothDesc, ClothFrame};
@@ -250,13 +254,7 @@ impl ClothWorld {
         before: &FrameState,
         now: &FrameState,
         t: f32,
-        out: &mut Vec<(
-            usize,
-            RPose,
-            Vector,
-            Vector,
-            rapier3d::parry::bounding_volume::Aabb,
-        )>,
+        out: &mut Vec<PosedCollider>,
     ) {
         out.clear();
         for (i, c) in self.colliders.iter().enumerate() {
@@ -283,13 +281,7 @@ impl ClothWorld {
         run: &ClothRun,
         x: &mut [Vector],
         prev: &[Vector],
-        colliders: &[(
-            usize,
-            RPose,
-            Vector,
-            Vector,
-            rapier3d::parry::bounding_volume::Aabb,
-        )],
+        colliders: &[PosedCollider],
         h: f32,
     ) {
         let d = &run.desc;
@@ -329,6 +321,103 @@ impl ClothWorld {
                 }
             }
         }
+        self.collide_spans(run, x, colliders);
+    }
+
+    /// Pushes triangles and rope spans out of bodies that poke between
+    /// their points (a thin rod under a coarse cloth, a sharp box edge):
+    /// the nearest place on the triangle or span moves out to
+    /// `thickness`, shared among its points by their weight there and
+    /// their mass (an XPBD contact on the barycentric point).
+    fn collide_spans(&self, run: &ClothRun, x: &mut [Vector], colliders: &[PosedCollider]) {
+        let d = &run.desc;
+        let r = d.thickness;
+        let w = &run.inv_mass;
+        for (ci, pose, _, _, aabb) in colliders {
+            let near = aabb.loosened(r);
+            let shape = &*self.colliders[*ci].shape;
+            for tri in &d.triangles {
+                let [a, b, c] = tri.map(|i| i as usize);
+                if w[a] + w[b] + w[c] <= 0.0 {
+                    continue;
+                }
+                let element = Triangle::new(x[a], x[b], x[c]);
+                if !near.intersects(&element.local_aabb()) {
+                    continue;
+                }
+                let Some((point, normal, depth)) = span_contact(&element, pose, shape, r) else {
+                    continue;
+                };
+                let weights = barycentric(x[a], x[b], x[c], point);
+                push_out(&[a, b, c], &weights, normal * depth, w, x);
+            }
+            for line in &d.lines {
+                let [a, b] = line.map(|i| i as usize);
+                if w[a] + w[b] <= 0.0 {
+                    continue;
+                }
+                let element = Segment::new(x[a], x[b]);
+                if !near.intersects(&element.local_aabb()) {
+                    continue;
+                }
+                let Some((point, normal, depth)) = span_contact(&element, pose, shape, r) else {
+                    continue;
+                };
+                let along = element.scaled_direction();
+                let t =
+                    ((point - x[a]).dot(along) / along.length_squared().max(TINY)).clamp(0.0, 1.0);
+                push_out(&[a, b], &[1.0 - t, t], normal * depth, w, x);
+            }
+        }
+    }
+}
+
+/// A body collider at a moment of the step: its index, pose, linear and
+/// angular velocity, and bounding box.
+type PosedCollider = (
+    usize,
+    RPose,
+    Vector,
+    Vector,
+    rapier3d::parry::bounding_volume::Aabb,
+);
+
+/// Where a cloth triangle or span (in world space) comes closer than `r`
+/// to a body: the place on it, the way out and how far.
+fn span_contact(
+    element: &dyn Shape,
+    pose: &RPose,
+    shape: &dyn Shape,
+    r: f32,
+) -> Option<(Vector, Vector, f32)> {
+    let c = query::contact(&RPose::IDENTITY, element, pose, shape, r).ok()??;
+    let depth = r - c.dist;
+    (depth > 0.0).then_some((c.point1, -c.normal1, depth))
+}
+
+/// The weights of `p` (on the triangle) for its three corners.
+fn barycentric(a: Vector, b: Vector, c: Vector, p: Vector) -> [f32; 3] {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d00, d01, d11) = (ab.dot(ab), ab.dot(ac), ac.dot(ac));
+    let (d20, d21) = (ap.dot(ab), ap.dot(ac));
+    let det = d00 * d11 - d01 * d01;
+    if det.abs() <= TINY {
+        return [1.0 / 3.0; 3];
+    }
+    let v = ((d11 * d20 - d01 * d21) / det).clamp(0.0, 1.0);
+    let u = ((d00 * d21 - d01 * d20) / det).clamp(0.0, 1.0 - v);
+    [1.0 - v - u, v, u]
+}
+
+/// Moves the weighted place on points `ids` by `shift`, each point as
+/// much as its weight there and its inverse mass say.
+fn push_out(ids: &[usize], weights: &[f32], shift: Vector, w: &[f32], x: &mut [Vector]) {
+    let sum: f32 = ids.iter().zip(weights).map(|(&i, b)| w[i] * b * b).sum();
+    if sum <= TINY {
+        return;
+    }
+    for (&i, b) in ids.iter().zip(weights) {
+        x[i] += shift * (w[i] * b / sum);
     }
 }
 
