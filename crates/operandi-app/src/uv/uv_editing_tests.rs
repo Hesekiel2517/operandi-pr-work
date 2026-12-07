@@ -939,11 +939,14 @@ fn another_tool_replaces_the_uv_brush() {
     a.execute("operandi.uv.brush split");
     let center = view(&a).rect.center();
     uv_brush_key(&mut a, &ctx, center, Key::W, true);
-    assert!(a.uv_tool_live(), "Move is active");
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|tool| tool.tool),
+        Some(Tool::Move)
+    );
     assert!(a.uv_brush.is_none(), "Move replaced the brush");
     uv_brush_key(&mut a, &ctx, center, Key::W, false);
     uv_brush_key(&mut a, &ctx, center, Key::Q, true);
-    assert!(!a.uv_tool_live(), "Q dropped Move");
+    assert!(a.editor.session.live.is_none(), "Q dropped Move");
     let v = view(&a);
     // Polygon 0 (UVs 0..0.5 square) is selected by a click inside it.
     let at = v.to_screen(v.rect, DVec2::splat(0.25));
