@@ -2939,6 +2939,16 @@ pub fn set_behind_from(polygons: Option<usize>) {
     BEHIND_FROM.with(|c| c.set(polygons));
 }
 
+/// The size from which a mesh built again for a material edit goes behind
+/// the frames. Not below `OWN_SPACE_POLYGONS`: only meshes that big are
+/// named to `Resident::begin_items` as shown, and a build behind the
+/// frames for an item not named there is let go at the next frame (tried
+/// from `PARALLEL_BUILD`: the parts between the two sizes started their
+/// builds again every frame and a 47-million-triangle model's change of
+/// every colour never finished, 2026-12-07). The smaller ones are built in
+/// the frame, a share at a time (`RELOOK_POLYGONS`).
+const RELOOK_BEHIND_POLYGONS: usize = OWN_SPACE_POLYGONS;
+
 thread_local! {
     /// Tests: a frame's share of a material edit's builds
     /// (`RELOOK_POLYGONS` otherwise).
@@ -3801,17 +3811,17 @@ impl Resident {
     /// subdivision surface is borrowed from the frame that evaluated it).
     ///
     /// `relooked`: it is built again because a material it shows changed
-    /// (`looks_changed`). Then any mesh too big to be built ahead with the
-    /// small ones (`prebuild`, under `PARALLEL_BUILD`) goes behind the
-    /// frames, showing its old colours meanwhile: a many-part model has
-    /// hundreds of parts between the two sizes, and building those in the
-    /// frame was seconds of nothing after each change of a colour.
+    /// (`looks_changed`). Then any mesh from `RELOOK_BEHIND_POLYGONS` up
+    /// goes behind the frames, showing its old colours meanwhile: a
+    /// many-part model has hundreds of parts between the two sizes, and
+    /// building those in the frame was seconds of nothing after each
+    /// change of a colour.
     fn builds_behind(&self, item: &Item, inputs: &BuildInputs, relooked: bool) -> bool {
         let from = BEHIND_FROM
             .with(std::cell::Cell::get)
             .unwrap_or(BEHIND_POLYGONS);
         let from = if relooked {
-            from.min(PARALLEL_BUILD)
+            from.min(RELOOK_BEHIND_POLYGONS)
         } else {
             from
         };
