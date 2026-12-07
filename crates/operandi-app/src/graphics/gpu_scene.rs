@@ -2809,6 +2809,12 @@ pub struct Resident {
     /// Items this frame left in their old colours for a later frame to
     /// build again (`waits_relook`).
     relooks_left: bool,
+    /// A mesh found no room behind the frames this frame (other builds
+    /// were in flight) and shows as it was: another frame follows to
+    /// start its build. Without this the frame in which the others were
+    /// taken, after it was walked, was the last one, and the biggest
+    /// parts of a model kept their old colours (2026-12-07).
+    waits_room: bool,
     /// Items the walk took from those built ahead (`prebuild`; tests).
     taken_ahead: u64,
     /// Patches of moved polygons (speed guards).
@@ -3730,6 +3736,7 @@ impl Resident {
         self.indexing = Some(editing);
         self.relooked_now = 0;
         self.relooks_left = false;
+        self.waits_room = false;
         self.shown.clear();
         self.shown
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
@@ -3754,7 +3761,7 @@ impl Resident {
     /// Whether a mesh is being built behind the frames: another frame
     /// should follow to take it.
     pub fn building_behind(&self) -> bool {
-        self.behind.busy() || self.relooks_left
+        self.behind.busy() || self.relooks_left || self.waits_room
     }
 
     /// Whether `item`, about to be built again in this frame because a
@@ -3910,6 +3917,7 @@ impl Resident {
         });
         // (Other meshes' builds are running: this one's turn comes.)
         if started || self.behind.busy() {
+            self.waits_room |= !started;
             ControlFlow::Break(self.meanwhile(item.id, matrix))
         } else {
             ControlFlow::Continue(key)
