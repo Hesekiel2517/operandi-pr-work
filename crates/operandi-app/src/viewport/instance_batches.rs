@@ -53,7 +53,7 @@ impl Gathered {
 
 /// The batches across frames: each batch's copies' placements, made
 /// again only when its copies or the scene change.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct InstanceBatches {
     /// Per batch: its Instancer, the key its placements were made for,
     /// and them.

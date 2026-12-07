@@ -105,12 +105,36 @@ pub(super) fn held_items(
         .collect()
 }
 
+/// What the views keep across frames for drawing Instancers: the box
+/// lists and the instancing batches. It lives in egui's memory (taken for
+/// a frame and put back), like the orbit throw's samples, so the app's
+/// start-up list of fields doesn't grow.
+#[derive(Clone, Default)]
+pub(super) struct InstancerDraw {
+    pub boxes: replica_boxes::ReplicaBoxes,
+    pub batches: instance_batches::InstanceBatches,
+}
+
+impl InstancerDraw {
+    fn id() -> egui::Id {
+        egui::Id::new("operandi-instancer-draw")
+    }
+    /// This frame's: what earlier frames kept, or new.
+    pub(super) fn take(ctx: &egui::Context) -> Self {
+        ctx.data_mut(|d| d.remove_temp::<Self>(Self::id()))
+            .unwrap_or_default()
+    }
+    /// Kept for the next frame.
+    pub(super) fn keep(self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(Self::id(), self));
+    }
+}
+
 /// Forgets the box lists and instance batches of Instancers no longer in
 /// `scene`, here and on the graphics card.
 pub(super) fn retain_instancer_lists(
     scene: &operandi_core::Scene,
-    boxes: &mut replica_boxes::ReplicaBoxes,
-    batches: &mut instance_batches::InstanceBatches,
+    InstancerDraw { boxes, batches }: &mut InstancerDraw,
     gpu: &mut crate::graphics::gpu::ViewportGpu,
 ) {
     let reps: BTreeSet<u64> = scene

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// One frame's boxed copies, gathered per Instancer, and the stroke lists
 /// built from earlier frames.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ReplicaBoxes {
     /// This frame's boxes: per (Instancer, colour), the hash of every
     /// copy's box so far and the boxes themselves.
@@ -27,7 +27,7 @@ pub(crate) struct ReplicaBoxes {
 /// A built list: the key it was built for and its strokes.
 type Built = (u64, Arc<Vec<EdgeVertex>>);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Pending {
     hash: operandi_core::fxhash::FxHasher,
     boxes: Vec<((glam::DVec3, glam::DVec3), DMat4)>,

@@ -229,8 +229,9 @@ impl Operandi {
             // Instancer copies drawn by instancing (instance_batches.rs).
             let mode = self.editor.inferred_mode();
             let mode = mode.unwrap_or(self.editor.scene.selection.mode);
+            let mut instancers = view_item_sets::InstancerDraw::take(ctx);
             let instanced = view_item_sets::instanced_copies(
-                &mut self.instance_batches,
+                &mut instancers.batches,
                 &self.display,
                 mode,
                 display_scene,
@@ -258,9 +259,9 @@ impl Operandi {
                     volumes: &mut self.volumes,
                     splat_clouds: &mut self.splat_clouds,
                     resident_cache: &mut self.resident_cache,
-                    replica_boxes: &mut self.replica_boxes,
+                    replica_boxes: &mut instancers.boxes,
                     instanced: &instanced,
-                    instance_refused: &mut self.instance_batches.refused,
+                    instance_refused: &mut instancers.batches.refused,
                     gpu_memory: &mut self.gpu_memory,
                     viewport_gpu: &mut self.viewport_gpu,
                     subdivision_cache: &self.subdivision_cache,
@@ -316,12 +317,8 @@ impl Operandi {
                 if resident_on {
                     gpu.retain_resident(&held);
                 }
-                view_item_sets::retain_instancer_lists(
-                    &self.editor.scene,
-                    &mut self.replica_boxes,
-                    &mut self.instance_batches,
-                    gpu,
-                );
+                view_item_sets::retain_instancer_lists(&self.editor.scene, &mut instancers, gpu);
+                instancers.keep(ctx);
                 // A painted image's changed tiles (undo, redo, UV-view
                 // strokes) go into the texture the views already have.
                 #[cfg(feature = "painting")]

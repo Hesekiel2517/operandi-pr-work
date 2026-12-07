@@ -10,6 +10,7 @@ impl Operandi {
     /// `screen_rule`: the Screen falloff's fresh-edit rule is on (MN-03.3).
     pub(super) fn primary_press_gesture(
         &mut self,
+        ctx: &egui::Context,
         press: Press,
         continues: bool,
         screen_rule: bool,
@@ -128,7 +129,7 @@ impl Operandi {
                 self.last_component_press = Some((press_time, pos));
             }
             self.run(Command::BeginSelection);
-            let hit = self.select_at(pos, r, modifiers);
+            let hit = self.click_at(Some(ctx), pos, r, modifiers);
             self.select_press_hit = hit;
             // A possible first press of a Shift+double-click on
             // empty space (Expand Selection, empty_expand.rs).

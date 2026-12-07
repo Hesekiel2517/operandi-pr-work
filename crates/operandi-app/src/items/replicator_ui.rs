@@ -126,8 +126,7 @@ impl Operandi {
             .collect();
         let mut edit_points = false;
         let mut detach = false;
-        let picked: Vec<u64> = self
-            .picked_copies
+        let picked: Vec<u64> = picked_copies(ui.ctx())
             .iter()
             .filter(|p| p.0 == item.id)
             .map(|p| p.1)
@@ -283,7 +282,7 @@ impl Operandi {
                 item: item.id,
                 ids: picked,
             });
-            self.picked_copies.clear();
+            remember_picked_copy(ui.ctx(), None, false);
         }
         if edit_points {
             let cloud = current.point_source;
@@ -307,23 +306,6 @@ impl Operandi {
             .iter()
             .find(|i| i.parent == Some(group) && i.replicator.is_some())
             .cloned()
-    }
-
-    /// Keeps the copies a click picked (`copy`: Instancer and instance id):
-    /// Shift adds to the copies of the same Instancer; any other click
-    /// starts over.
-    pub(crate) fn remember_picked_copy(&mut self, copy: Option<(u64, u64)>, add: bool) {
-        match copy {
-            Some(c) if add && self.picked_copies.first().is_some_and(|p| p.0 == c.0) => {
-                if let Some(at) = self.picked_copies.iter().position(|p| *p == c) {
-                    self.picked_copies.remove(at);
-                } else {
-                    self.picked_copies.push(c);
-                }
-            }
-            Some(c) => self.picked_copies = vec![c],
-            None => self.picked_copies.clear(),
-        }
     }
 
     /// Item mode: a click that hits no document item but one of an
@@ -359,6 +341,38 @@ impl Operandi {
         let instance = operandi_core::replicator::copy_instance(&self.editor.scene, id, true);
         Some((rep, instance))
     }
+}
+
+/// The Instancer copies a click in the view picked (Instancer, instance
+/// id), for single-copy overrides and Detach Selected
+/// (instance_override.rs). Kept in egui's memory, like the orbit throw's
+/// samples.
+fn picked_copies(ctx: &egui::Context) -> Vec<(u64, u64)> {
+    ctx.data(|d| d.get_temp(picked_copies_id()))
+        .unwrap_or_default()
+}
+
+fn picked_copies_id() -> egui::Id {
+    egui::Id::new("operandi-picked-instancer-copies")
+}
+
+/// Keeps the copies a click picked (`copy`: Instancer and instance id):
+/// Shift adds to the copies of the same Instancer; any other click
+/// starts over.
+pub(crate) fn remember_picked_copy(ctx: &egui::Context, copy: Option<(u64, u64)>, add: bool) {
+    let mut picked = picked_copies(ctx);
+    match copy {
+        Some(c) if add && picked.first().is_some_and(|p| p.0 == c.0) => {
+            if let Some(at) = picked.iter().position(|p| *p == c) {
+                picked.remove(at);
+            } else {
+                picked.push(c);
+            }
+        }
+        Some(c) => picked = vec![c],
+        None => picked.clear(),
+    }
+    ctx.data_mut(|d| d.insert_temp(picked_copies_id(), picked));
 }
 
 /// The random placement rows (Random Position, Rotation and Scale,
@@ -962,8 +976,11 @@ mod tests {
         let at = |a: &Operandi, w: glam::DVec3| a.camera.project(w, r).unwrap().0;
         a.run(Command::SelectItem(None));
         let p = at(&a, on_copy);
-        a.select_at(p, r, Modifiers::NONE);
+        let ctx = egui::Context::default();
+        a.click_at(Some(&ctx), p, r, Modifiers::NONE);
         assert_eq!(a.editor.scene.selection.item, Some(rep));
+        // The click also picked that copy, for the Picked Copies rows.
+        assert_eq!(super::picked_copies(&ctx), [(rep, 0)]);
         // Off the centre: the Instancer's group locator sits at the
         // origin, where the source's centre is, and takes that click.
         let p = at(&a, on_source + glam::DVec3::new(-0.4, 0.4, 0.));
