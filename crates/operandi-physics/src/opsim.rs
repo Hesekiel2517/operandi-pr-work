@@ -18,6 +18,7 @@ use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
 use crate::simulation::Simulation;
+use crate::smoke::SmokeFrame;
 use crate::solver::{ComputePath, SolvedFrame};
 
 /// Catches text-mode mangling (the CR LF) and `type`-ing the file (the ^Z).
@@ -49,6 +50,11 @@ const CLOTHS_FORMAT: u8 = 1;
 /// only written when there are material bodies.
 const TAG_MPMS: [u8; 4] = *b"MPMS";
 const MPMS_FORMAT: u8 = 1;
+/// Every frame's smoke voxels (stage 9), laid out like the particles;
+/// only written when there is smoke. The smoke's full state (velocity
+/// included) rides in the checkpoints.
+const TAG_SMOKES: [u8; 4] = *b"SMOK";
+const SMOKES_FORMAT: u8 = 1;
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -171,11 +177,13 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     let particles = encode_particles(&sim.cache)?;
     let cloths = encode_cloths(&sim.cache)?;
     let mpms = encode_mpms(&sim.cache)?;
+    let smokes = encode_smokes(&sim.cache)?;
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(particles.is_some())
         + u32::from(cloths.is_some())
         + u32::from(mpms.is_some())
+        + u32::from(smokes.is_some())
         + sim.cache.checkpoints.len() as u32;
     put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
@@ -191,6 +199,9 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     }
     if let Some(raw) = mpms {
         put_chunk(out, TAG_MPMS, &raw)?;
+    }
+    if let Some(raw) = smokes {
+        put_chunk(out, TAG_SMOKES, &raw)?;
     }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
@@ -219,6 +230,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     let mut particles = None;
     let mut cloths = None;
     let mut mpms = None;
+    let mut smokes = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
@@ -228,6 +240,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             TAG_PARTICLES => particles = Some(raw),
             TAG_CLOTHS => cloths = Some(raw),
             TAG_MPMS => mpms = Some(raw),
+            TAG_SMOKES => smokes = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -248,6 +261,9 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     }
     if let Some(raw) = mpms {
         decode_mpms(&raw, &mut cache)?;
+    }
+    if let Some(raw) = smokes {
+        decode_smokes(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -381,6 +397,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
                 particles: Vec::new(),
                 cloths: Vec::new(),
                 mpms: Vec::new(),
+                smokes: Vec::new(),
             },
             contacts,
         };
@@ -536,6 +553,44 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved.state.mpms = mpms;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with smoke: `(frame, domains)` pairs, after a format byte.
+fn encode_smokes(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<SmokeFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.smokes.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.smokes))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![SMOKES_FORMAT];
+    let body =
+        postcard::to_stdvec(&frames).map_err(|e| PhysicsError::Format(format!("smoke: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_smokes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty smoke chunk");
+    };
+    if format != SMOKES_FORMAT {
+        return Ok(()); // a later format: the frames come in without smoke
+    }
+    let frames: Vec<(i32, Vec<SmokeFrame>)> =
+        postcard::from_bytes(body).map_err(|e| PhysicsError::Format(format!("smoke: {e}")))?;
+    for (frame, smokes) in frames {
+        if smokes.iter().any(|s| !s.is_consistent()) {
+            return format_error("a smoke frame's channels don't fit its box");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.smokes = smokes;
         }
     }
     Ok(())

@@ -92,6 +92,7 @@ fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: vec![desc],
+        smokes: Vec::new(),
     }
 }
 

@@ -70,6 +70,7 @@ pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
         particles: Vec::new(),
         cloths: vec![desc],
         mpms: Vec::new(),
+        smokes: Vec::new(),
     }
 }
 

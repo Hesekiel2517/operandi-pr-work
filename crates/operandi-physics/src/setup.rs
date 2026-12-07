@@ -356,6 +356,10 @@ pub struct SimSetup {
     /// cloth each frame. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mpms: Vec<crate::mpm::MpmDesc>,
+    /// Smoke and fire domains (stage 9), stepped after the cloth each
+    /// frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smokes: Vec<crate::smoke::SmokeDesc>,
 }
 
 impl SimSetup {
@@ -375,6 +379,7 @@ impl SimSetup {
         }
         self.cloths.sort_by_key(|c| c.id);
         self.mpms.sort_by_key(|m| m.id);
+        self.smokes.sort_by_key(|s| s.id);
         self
     }
 
@@ -445,7 +450,8 @@ impl SimSetup {
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
         self.validate_cloths(&ids)?;
-        self.validate_mpms(&ids)
+        self.validate_mpms(&ids)?;
+        self.validate_smokes(&ids)
     }
 
     fn mpm_ids(&self) -> Vec<crate::mpm::MpmId> {
@@ -473,6 +479,44 @@ impl SimSetup {
         }
         for mpm in &self.mpms {
             crate::mpm::validate_mpm(mpm)?;
+        }
+        Ok(())
+    }
+
+    fn smoke_ids(&self) -> Vec<crate::smoke::SmokeId> {
+        let mut ids: Vec<crate::smoke::SmokeId> = self.smokes.iter().map(|s| s.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_smokes(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.smoke_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("smoke {} appears twice", pair[0].0));
+        }
+        let (systems, cloths) = (self.particle_ids(), self.cloth_ids());
+        if let Some(id) = ids.iter().find(|s| {
+            bodies.binary_search(&BodyId(s.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(s.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(s.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a smoke domain and also a body, particle system or cloth",
+                id.0
+            ));
+        }
+        let mpms = self.mpm_ids();
+        if let Some(id) = ids
+            .iter()
+            .find(|s| mpms.binary_search(&crate::mpm::MpmId(s.0)).is_ok())
+        {
+            return invalid(format!(
+                "{} is a smoke domain and also a material body",
+                id.0
+            ));
+        }
+        for smoke in &self.smokes {
+            crate::smoke::validate_smoke(smoke, pose_ok)?;
         }
         Ok(())
     }
@@ -549,11 +593,13 @@ impl SimSetup {
             let systems = self.particle_ids();
             let cloths = self.cloth_ids();
             let mpms = self.mpm_ids();
+            let smokes = self.smoke_ids();
             validate_force(force, |b| {
                 ids.binary_search(&b).is_ok()
                     || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
                     || cloths.binary_search(&crate::cloth::ClothId(b.0)).is_ok()
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
+                    || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
             })?;
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();

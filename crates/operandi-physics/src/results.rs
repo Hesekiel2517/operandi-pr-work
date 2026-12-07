@@ -39,6 +39,10 @@ pub struct FrameState {
     /// order; empty without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mpms: Vec<crate::mpm::MpmFrame>,
+    /// Every smoke domain at the end of this frame (stage 9), in id
+    /// order; empty without smoke.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smokes: Vec<crate::smoke::SmokeFrame>,
 }
 
 impl FrameState {

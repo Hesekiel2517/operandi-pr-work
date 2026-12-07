@@ -89,6 +89,7 @@ fn fountain(frames: i32) -> SimSetup {
         particles: vec![system],
         cloths: Vec::new(),
         mpms: Vec::new(),
+        smokes: Vec::new(),
     }
 }
 

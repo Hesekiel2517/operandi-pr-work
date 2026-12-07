@@ -41,6 +41,10 @@ pub mod runner;
 mod setup;
 mod shape_cache;
 mod simulation;
+mod smoke;
+mod smoke_advect;
+mod smoke_pressure;
+mod smoke_world;
 pub mod solver;
 mod usd_samples;
 
@@ -67,6 +71,9 @@ pub use setup::{
     Vec3, Velocity,
 };
 pub use simulation::{FrameView, Simulation};
+pub use smoke::{
+    FireSettings, MAX_VOXELS, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId, SmokeShape, SmokeSource,
+};
 
 #[cfg(test)]
 mod avbd_tests;
@@ -96,6 +103,8 @@ mod rope_tests;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(test)]
+mod smoke_tests;
 #[cfg(test)]
 mod speed_probe;
 #[cfg(test)]

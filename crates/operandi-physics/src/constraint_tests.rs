@@ -73,6 +73,7 @@ fn one_cube(position: Vec3, frames: i32, constraint: ConstraintDesc) -> SimSetup
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: Vec::new(),
+        smokes: Vec::new(),
     }
 }
 
@@ -263,6 +264,7 @@ both_solvers! {
             particles: Vec::new(),
             cloths: Vec::new(),
             mpms: Vec::new(),
+            smokes: Vec::new(),
         };
         let sim = run(setup, 24);
         let (sa, sb) = (state(&sim, 24, HANGING), state(&sim, 24, OTHER));
@@ -351,6 +353,7 @@ both_solvers! {
                 particles: Vec::new(),
                 cloths: Vec::new(),
                 mpms: Vec::new(),
+                smokes: Vec::new(),
             };
             setup.settings.gravity = [0.0; 3];
             run(setup, 12)
@@ -391,6 +394,7 @@ both_solvers! {
                 particles: Vec::new(),
                 cloths: Vec::new(),
                 mpms: Vec::new(),
+                smokes: Vec::new(),
             };
             setup.settings.checkpoint_interval = 10;
             setup

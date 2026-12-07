@@ -76,6 +76,8 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
         hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
     }
 }
 

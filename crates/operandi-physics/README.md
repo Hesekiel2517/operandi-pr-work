@@ -36,13 +36,15 @@ Setup, sent by core (`src/setup.rs`):
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps; stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
 | `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity; collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
+| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities); per material body an `MpmFrame` (point ids, positions, velocities, and the solver state that makes a resume exact) |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities); per material body an `MpmFrame` (point ids, positions, velocities, and the solver state that makes a resume exact); per smoke domain a `SmokeFrame` |
+| `SmokeFrame` | stage 9: the grid (dims, origin, voxel size) and the box around the busy voxels, with dense density, temperature, fuel and flame (and optionally velocity) over that box; `voxels(channel)` walks the non-zero voxels for core's VDB writer. The full state (face velocities too) rides in the checkpoints |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
 | `Progress` | frames done and left, running, finished or cancelled (cancelled keeps the finished frames) |
@@ -53,6 +55,19 @@ folder): they arrive as new optional fields and new enum variants (the
 shape and kind enums are `#[non_exhaustive]`), and as new chunk kinds in
 `.opsim`, which readers skip when they don't know them. An optional field
 left unset doesn't change `setup_hash()`.
+
+Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
+`smoke_pressure.rs`): a MAC grid stepped after the cloth, after Stam 1999
+and Fedkiw, Stam and Jensen 2001. MacCormack advection (Selle et al.
+2008, clamped), buoyancy, vorticity confinement, the setup's forces on
+each voxel's air, voxels inside bodies solid with the body's velocity,
+and a pressure projection by conjugate gradients with an MIC(0)
+preconditioner. One thread, fixed order: reruns and resumes are bit for
+bit the same. The `.opsim` file keeps the frames' voxels in a `SMOK`
+chunk; the dense state is appended to each solver checkpoint.
+Not there yet: a sparse or adaptive grid, the graphics card, multigrid,
+upres or turbulence detail, smoke pushing bodies or particles, a moving
+domain, and writing VDB (core's job).
 
 ## Calls
 

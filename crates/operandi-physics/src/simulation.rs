@@ -23,6 +23,7 @@ use crate::particles::ParticleFrame;
 use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
 use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
+use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::solver::{SolvedFrame, Solver, new_solver_reusing};
 
 /// A cached frame as core sees it.
@@ -66,6 +67,12 @@ pub struct Simulation {
     mpms: Option<MpmWorld>,
     /// The material points where the solver is now (`solver_at`).
     mpm_state: Vec<MpmFrame>,
+    /// Smoke and fire (stage 9), stepped after the cloth; `None` without
+    /// any.
+    smokes: Option<SmokeWorld>,
+    /// The smoke where the solver is now (`solver_at`); it goes into every
+    /// checkpoint.
+    smoke_state: Vec<SmokeGrid>,
 }
 
 impl Simulation {
@@ -79,7 +86,10 @@ impl Simulation {
         let particles = ParticleWorld::new(&setup, &mut shapes)?;
         let cloths = ClothWorld::new(&setup, &mut shapes)?;
         let mpms = MpmWorld::new(&setup, &mut shapes)?;
+        let smokes = SmokeWorld::new(&setup, &mut shapes)?;
         let mut sim = Simulation {
+            smokes,
+            smoke_state: Vec::new(),
             particles,
             cloths,
             cloth_state: Vec::new(),
@@ -144,8 +154,13 @@ impl Simulation {
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
         solved.state.mpms = self.mpm_state.clone();
+        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.smokes = self
+            .smokes
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.frames(&self.smoke_state));
         self.cache.store_frame(solved);
-        self.cache.store_checkpoint(start, self.solver.snapshot()?);
+        self.cache.store_checkpoint(start, self.snapshot()?);
         self.solver_at = Some(start);
         Ok(())
     }
@@ -213,12 +228,13 @@ impl Simulation {
             self.step_particles(&mut solved, frame);
             self.step_cloths(&mut solved, frame);
             self.step_mpms(&mut solved, frame);
+            self.step_smokes(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
             }
             if (frame - self.start()) % self.setup.settings.checkpoint_interval as i32 == 0 {
-                self.cache.store_checkpoint(frame, self.solver.snapshot()?);
+                self.cache.store_checkpoint(frame, self.snapshot()?);
             }
             on_progress(progress(done + 1, total - done - 1, Outcome::Running));
         }
@@ -242,7 +258,12 @@ impl Simulation {
             return Ok(at);
         }
         let at = checkpoint;
+        let (snapshot, smoke) = match &self.smokes {
+            Some(_) => crate::smoke_world::split_state(snapshot)?,
+            None => (snapshot, Vec::new()),
+        };
         self.solver.restore(snapshot)?;
+        self.smoke_state = smoke;
         self.solver_at = Some(at);
         // A cached frame holds the particles' whole state.
         self.particle_state = match self.cache.frames.get(&at) {
@@ -324,12 +345,36 @@ impl Simulation {
         solved.state.mpms = self.mpm_state.clone();
     }
 
+    /// Steps the smoke into `frame` against the bodies of the frame before
+    /// (cached) and of `solved`, and puts it in `solved`.
+    fn step_smokes(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(world) = &self.smokes else {
+            return;
+        };
+        let before = self
+            .cache
+            .frames
+            .get(&(frame - 1))
+            .map_or(&solved.state, |c| &c.solved.state);
+        world.step(&mut self.smoke_state, before, &solved.state, frame);
+        solved.state.smokes = world.frames(&self.smoke_state);
+    }
+
+    /// The solver's snapshot, with the smoke's whole state after it.
+    fn snapshot(&self) -> Result<Vec<u8>> {
+        let mut bytes = self.solver.snapshot()?;
+        if self.smokes.is_some() {
+            crate::smoke_world::append_state(&mut bytes, &self.smoke_state)?;
+        }
+        Ok(bytes)
+    }
+
     /// A checkpoint where the solver is now, unless one is there already.
     fn checkpoint_here(&mut self) -> Result<()> {
         if let Some(at) = self.solver_at
             && !self.cache.checkpoints.contains_key(&at)
         {
-            self.cache.store_checkpoint(at, self.solver.snapshot()?);
+            self.cache.store_checkpoint(at, self.snapshot()?);
         }
         Ok(())
     }
@@ -358,6 +403,7 @@ impl Simulation {
         self.particles = ParticleWorld::new(&new, &mut self.shapes)?;
         self.cloths = ClothWorld::new(&new, &mut self.shapes)?;
         self.mpms = MpmWorld::new(&new, &mut self.shapes)?;
+        self.smokes = SmokeWorld::new(&new, &mut self.shapes)?;
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;
