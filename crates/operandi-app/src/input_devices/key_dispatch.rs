@@ -38,8 +38,15 @@ pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, UV_VIEW_RECTS, rect);
 }
 
+/// The UV view rects are kept per window, so a torn-off UV view and the
+/// main window don't read each other's rects. The Items list and Mesh
+/// Stack keep their one shared entry, as before.
 fn rect_id(ctx: &Context, which: &str) -> Id {
-    Id::new(which).with(ctx.viewport_id())
+    if which == UV_VIEW_RECTS {
+        Id::new(which).with(ctx.viewport_id())
+    } else {
+        Id::new(which)
+    }
 }
 
 fn note_rect(ctx: &Context, which: &str, rect: Rect) {
