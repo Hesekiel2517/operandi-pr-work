@@ -171,6 +171,7 @@
         - [Auto Part by Distance](polygon/auto-part.md)
         - [Straight Skeleton](polygon/straight-skeleton.md)
     - [UV tools]()
+        - [Relax UVs](uv/relax.md)
         - [Fit UVs](uv/fit-uvs.md)
         - [Flip U and Flip V](uv/flip-uvs.md)
         - [Selecting UVs](uv/selecting-uvs.md)

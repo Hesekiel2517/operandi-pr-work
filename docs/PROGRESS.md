@@ -5419,3 +5419,5 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-07 — UV Scale centre square scales steadily (branch uv-scale-centre)
 
 - #753: in a UV view, Scale's (and Transform's) centre square now scales as the 3D centre handle does: right or up enlarges, left or down shrinks, at the same rate per pixel. Before, it divided distances from the pivot, so a press on the square (next to the pivot) blew up and could never shrink. Guide: deform/transform-tools.md.
+
+- 2026-12-07 · UVT-350 adds Relax Pause, Save Constraints, shared UV Symmetry and numeric transform handles (handle behaviour provisional, UV-Q13).

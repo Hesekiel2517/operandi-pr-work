@@ -343,6 +343,17 @@ impl Editor {
         }
         if let Command::UvSymmetry(s) = &cmd {
             s.validate()?;
+            if let Some(live) = self
+                .session
+                .live
+                .as_ref()
+                .filter(|l| l.tool == Tool::UvRelax)
+            {
+                let mut params = live.params.clone();
+                params.relax_session.symmetry = *s;
+                self.dispatch(Command::Preview(params))?;
+                return Ok(None);
+            }
             self.uv_symmetry = *s;
             // A live UV tool redoes its result with the new layer.
             if let Some(l) = self

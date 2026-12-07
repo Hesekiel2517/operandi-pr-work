@@ -12,6 +12,8 @@ use crate::Tool;
 pub struct ToolSession {
     /// The open tool: its base scene, parameters and preview (editor.rs).
     pub live: Option<crate::Live>,
+    pub(crate) relax_preview: Option<crate::uv_relax::RelaxDisplay>,
+    pub(crate) relax_constraints: Option<crate::uv_relax::SavedConstraints>,
     /// CS-01: the live tool is armed: picked, values editable, nothing
     /// drawn and the mesh as it was, until the first click or Apply.
     pub armed: Option<Tool>,
