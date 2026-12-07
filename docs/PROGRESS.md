@@ -5406,3 +5406,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-05 — Extrude along a curve v1.2 (branch curve-extrude-ec28)
 
 - EC-28 frame carried step by step on curves that leave a plane (tested; code already did it); EC-29 new Curve Extrude/Clone/Pen Clone ops start Start at Source off, Cap Start on, Invert off; EC-30b the op's Invert ignores the source's facing; EC-31b Align to Normal on the Curve/Bezier/B-Spline Extrude and Clone panels; EC-33 the first empty click takes a selected or background curve as the path. Open: several background curves (first in Items order, provisional).
+## 2026-12-07 — UV Scale centre square scales steadily (branch uv-scale-centre)
+
+- #753: in a UV view, Scale's (and Transform's) centre square now scales as the 3D centre handle does: right or up enlarges, left or down shrinks, at the same rate per pixel. Before, it divided distances from the pivot, so a press on the square (next to the pivot) blew up and could never shrink. Guide: deform/transform-tools.md.

@@ -10,6 +10,8 @@
 3. Drag a handle in the view, or type values in **Tool Properties**.
 4. Press **Q**, or click **Drop Tool**, to keep the change. **Cancel** takes it back.
 
+**Scale**'s centre handle (the large circle in a 3D view, the centre square in a UV view) resizes evenly: drag right or up to enlarge, left or down to shrink.
+
 ## Properties
 
 | Name | What it does | Default |

@@ -118,6 +118,31 @@ fn move_in_a_uv_view_drags_uvs_on_the_u_arrow_and_leaves_3d() {
     assert!(uvs(&a)[0][0].x.abs() < 1e-9);
 }
 
+/// #753: Scale's centre square scales evenly at the 3D views' steady
+/// rate: right or up enlarges, left or down shrinks.
+#[test]
+fn scale_centre_square_shrinks_left_and_grows_right_steadily() {
+    for (dx, dy) in [(-50., 0.), (50., 0.), (0., -50.), (0., 50.)] {
+        let ctx = Context::default();
+        let mut a = uv_app(&ctx);
+        a.run(Command::Activate(Tool::Scale));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let v = view(&a);
+        let pivot = a.uv_tool_pivot().unwrap();
+        let c = v.to_screen(v.rect, pivot);
+        drag(&mut a, &ctx, c, c + vec2(dx, dy), Modifiers::NONE);
+        let k = 1. + (dx - dy) as f64 * crate::viewport::FREE_SCALE_PER_PX;
+        // UV (0, 0) moves along the line through the pivot (0.5, 0.5).
+        let want = pivot + (DVec2::ZERO - pivot) * k;
+        let got = uvs(&a)[0][0];
+        assert!(
+            (got - want).length() < 1e-3,
+            "drag ({dx}, {dy}): {got} want {want}: {}",
+            a.status
+        );
+    }
+}
+
 #[test]
 fn ctrl_constrains_move_and_steps_rotate() {
     let ctx = Context::default();
