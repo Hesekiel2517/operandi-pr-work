@@ -282,3 +282,35 @@ fn a_shattered_cube_resting_on_the_floor_stays_whole() {
     let held = spread_after_drop(0.5, "none");
     assert!((resting - held).abs() < 1e-3, "{resting} / {held}");
 }
+
+#[test]
+fn bonds_save_as_version_102_and_come_back() {
+    let mut e = Editor::default();
+    let cube = add_box(&mut e, "Block", DVec3::ZERO, DVec3::ONE);
+    ok(
+        &mut e,
+        &format!("operandi.physics.shatter item:{cube} pieces:4"),
+    );
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 102);
+    let back = persistence::decode(&bytes).unwrap();
+    let kinds = |s: &Scene| {
+        s.items
+            .iter()
+            .filter_map(|i| match i.common.physics.as_deref() {
+                Some(PhysicsData::Constraint(c)) => Some(c.kind),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(!kinds(&back).is_empty());
+    assert_eq!(kinds(&back), kinds(&e.scene));
+    let mut old = doc.clone();
+    old["version"] = 101.into();
+    let old = serde_json::to_vec(&old).unwrap();
+    assert!(
+        persistence::decode(&old).is_err(),
+        "a v101 file can't hold bonds"
+    );
+}

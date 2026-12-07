@@ -19,7 +19,20 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = CLOTH_VERSION;
+const CURRENT_VERSION: u32 = BOND_VERSION;
+/// Version 102: the Bond constraint type (physics_constraints.rs, stage
+/// 8b). A v101 build would refuse the unknown type; a scene without bonds
+/// keeps its number.
+const BOND_VERSION: u32 = 102;
+fn has_v102_bonds(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Constraint(c))
+                if c.kind == crate::physics_constraints::ConstraintType::Bond
+        )
+    })
+}
 /// Version 101: cloth (physics_cloth.rs), one more kind of physics block.
 /// A v100 build would refuse the unknown variant; a scene without cloth
 /// keeps its number.
@@ -1000,7 +1013,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v101_cloth(scene) {
+    if has_v102_bonds(scene) {
+        BOND_VERSION
+    } else if has_v101_cloth(scene) {
         CLOTH_VERSION
     } else if has_v100_particles(scene) {
         PARTICLE_VERSION
@@ -1855,6 +1870,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < BOND_VERSION && has_v102_bonds(&doc.scene) {
+        return Err("Bond constraints require native version 102".into());
     }
     if doc.version < CLOTH_VERSION && has_v101_cloth(&doc.scene) {
         return Err("Cloth requires native version 101".into());
