@@ -12,7 +12,7 @@ use crate::form::Unit;
 use crate::live_fields::{check, pick, plain, whole};
 use crate::tool_form::{self as tf, ToolForm};
 use crate::*;
-use operandi_core::uv_project::ProjectionKind;
+use operandi_core::uv_project::{ProjectOptions, ProjectionKind};
 use operandi_core::uv_relax::{RelaxBoundary, RelaxMode, RelaxOptions};
 use operandi_core::uv_tools::{
     Axis3, InitialProjection, SeamSource, UnwrapOptions, UnwrapSolver, UvAxis,
@@ -69,6 +69,13 @@ fn map_field(
 /// Project (UVT §2.3).
 pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
     let o = &p.uv_project;
+    project_type_fields(app, o.kind, f);
+    project_frame_fields(o, f);
+    project_atlas_fields(o.kind, f);
+    f.note("Projects the selected polygons (all visible ones with none selected) straight away; changing a field projects again. Drop the tool to keep it.");
+}
+
+fn project_type_fields(app: &Operandi, kind: ProjectionKind, f: &mut Form) {
     let kinds: Vec<(ProjectionKind, &str)> = ProjectionKind::ALL
         .iter()
         .map(|&k| (k, k.label()))
@@ -97,7 +104,7 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.axis,
             |p, a| p.uv_project.axis = a,
         )
-        .enabled_if(o.kind.uses_axis(), "Barycentric has no direction"),
+        .enabled_if(kind.uses_axis(), "Barycentric has no direction"),
     )
     .field(
         pick(
@@ -107,9 +114,12 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.manual,
             |p, m| p.uv_project.manual = m,
         )
-        .enabled_if(o.kind.uses_frame(), "Barycentric has no shape to size")
+        .enabled_if(kind.uses_frame(), "Barycentric has no shape to size")
         .tip("Automatic fits the selection; Manual uses Size, Center and Rotation"),
     );
+}
+
+fn project_frame_fields(o: &ProjectOptions, f: &mut Form) {
     let manual = o.manual && o.kind.uses_frame();
     let why = "Settings: Manual sizes the shape by hand";
     for (key, label, get, set) in [
@@ -170,9 +180,12 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             "Only Cylindrical and Spherical wrap round",
         ),
     );
+}
+
+fn project_atlas_fields(kind: ProjectionKind, f: &mut Form) {
     // Atlas types (UVT §2.3).
-    let atlas = o.kind.is_atlas();
-    let atlas2 = o.kind == ProjectionKind::Atlas2;
+    let atlas = kind.is_atlas();
+    let atlas2 = kind == ProjectionKind::Atlas2;
     let why = "Only the Atlas types make charts";
     f.field(
         plain(
@@ -209,7 +222,7 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p, on| p.uv_project.atlas.orientation = on,
         )
         .enabled_if(
-            o.kind == ProjectionKind::Atlas,
+            kind == ProjectionKind::Atlas,
             "Always on for Atlas 2; only the Atlas types make charts",
         )
         .tip("Turn each chart so up in the model runs up V"),
@@ -234,9 +247,11 @@ pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
             |p| p.uv_project.atlas.iterations as f64,
             |p, n| p.uv_project.atlas.iterations = n.max(1),
         )
-        .enabled_if(atlas2, "Atlas 2 only: more gives less stretch and more charts"),
-    )
-    .note("Projects the selected polygons (all visible ones with none selected) straight away; changing a field projects again. Drop the tool to keep it.");
+        .enabled_if(
+            atlas2,
+            "Atlas 2 only: more gives less stretch and more charts",
+        ),
+    );
 }
 
 /// Project from View (UVT-19).
@@ -786,3 +801,6 @@ pub(crate) fn box_form(p: &Parameters, f: &mut Form) {
         .note("Drag inside the box to move (Ctrl: one axis, Shift: corner to the grid). Drag the round handle to turn about the pivot (Ctrl: Snap Angle steps); drag the pivot cross to move it. Right-drag a side or corner to scale from the opposite one.");
     let _ = pivot;
 }
+
+#[cfg(test)]
+mod project_form_tests;
