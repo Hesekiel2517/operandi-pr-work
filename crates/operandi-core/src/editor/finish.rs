@@ -275,6 +275,9 @@ impl Editor {
             .then(|| self.session_falloff_change())
             .flatten();
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.remember_relax_constraints(&l);
+            }
             // RPT-08: dropping the tool forgets the amount a middle-click
             // repeats.
             self.session.last_transform_step = None;
@@ -402,6 +405,9 @@ impl Editor {
             change.before.restore(self);
         }
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.session.relax_preview = None;
+            }
             self.session.last_transform_step = None;
             if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend) {
                 // Cancel restores this stage and keeps the bevels finished

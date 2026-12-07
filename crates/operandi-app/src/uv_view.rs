@@ -632,7 +632,14 @@ impl Operandi {
             return Some(space.map.clone());
         }
         let mesh = &self.editor.scene.active()?.mesh;
-        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, None))
+        let relax_map = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .filter(|live| live.tool == Tool::UvRelax)
+            .and_then(|live| live.params.uv_relax.uv_map.as_deref());
+        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, relax_map))
     }
 
     /// A/Shift+A in a UV view: frame all UVs or the selection's. Returns

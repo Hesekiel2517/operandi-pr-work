@@ -628,6 +628,9 @@ impl Editor {
         } else {
             params
         };
+        if t == Tool::UvRelax {
+            return self.start_relax_controls(params);
+        }
         self.remembered_primitive_settings(t, params)
     }
 

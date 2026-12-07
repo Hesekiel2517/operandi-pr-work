@@ -122,7 +122,7 @@ pub struct ToolReopen {
 
 #[derive(Clone, PartialEq)]
 enum ReopenSession {
-    Live(Box<Live>),
+    Live(Box<Live>, Option<crate::uv_relax::RelaxDisplay>),
     Cone(NumericCone),
     Ellipsoid(NumericEllipsoid),
     Shape(NumericShape),
@@ -199,7 +199,7 @@ impl Editor {
                 self.identities.current = ids.clone();
                 self.identities.observe(&self.scene)?;
             }
-            ReopenSession::Live(Box::new(l))
+            ReopenSession::Live(Box::new(l), self.session.relax_preview.take())
         } else if let Some(s) = self.session.cone.take() {
             ReopenSession::Cone(s)
         } else if let Some(s) = self.session.ellipsoid.take() {
@@ -237,11 +237,12 @@ impl Editor {
         };
         let label = r.session.label();
         match r.session {
-            ReopenSession::Live(l) => {
+            ReopenSession::Live(l, relax) => {
                 self.scene = r.shown;
                 self.identities.current = r.shown_identities;
                 self.identities.observe(&self.scene)?;
                 self.session.live = Some(*l);
+                self.restore_relax_display(relax);
             }
             ReopenSession::Cone(s) => self.session.cone = Some(s),
             ReopenSession::Ellipsoid(s) => self.session.ellipsoid = Some(s),
@@ -300,7 +301,7 @@ impl Editor {
             return None;
         }
         let session = if let Some(l) = &self.session.live {
-            ReopenSession::Live(Box::new(l.clone()))
+            ReopenSession::Live(Box::new(l.clone()), self.session.relax_preview.clone())
         } else if let Some(s) = &self.session.cone {
             ReopenSession::Cone(s.clone())
         } else if let Some(s) = &self.session.ellipsoid {
@@ -333,7 +334,10 @@ impl Editor {
         self.identities.current = state.identities;
         self.identities.observe(&self.scene)?;
         match state.session {
-            ReopenSession::Live(l) => self.session.live = Some(*l),
+            ReopenSession::Live(l, relax) => {
+                self.session.live = Some(*l);
+                self.restore_relax_display(relax);
+            }
             ReopenSession::Cone(s) => self.session.cone = Some(s),
             ReopenSession::Ellipsoid(s) => self.session.ellipsoid = Some(s),
             ReopenSession::Shape(s) => self.session.shape = Some(s),
@@ -587,7 +591,7 @@ pub(crate) struct TweakStart {
 impl ReopenSession {
     fn label(&self) -> &'static str {
         match self {
-            Self::Live(l) => l.tool.label(),
+            Self::Live(l, _) => l.tool.label(),
             Self::Cone(_) => "Cone",
             Self::Ellipsoid(_) => "Ellipsoid",
             Self::Shape(s) => s.kind().label(),

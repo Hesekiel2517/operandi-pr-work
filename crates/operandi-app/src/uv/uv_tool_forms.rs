@@ -490,8 +490,6 @@ fn relax_fields(
         )
         .tip("Click UV points in the UV view to pin them (Ctrl/Cmd+click removes one); drag a pin to pull the map"),
     )
-    .unbuilt("Pause", "off", "UVR-P06: the map re-solves while pins move")
-    .unbuilt("Save Constraints", "off", "UVR-P06: pins last for the tool session")
     .field(
         check(
             seal_key,
@@ -554,12 +552,6 @@ fn relax_fields(
             move |p, on| put(p).ignore_edge_selection = on,
         )
         .tip("Off: islands holding a selected edge stay still"),
-    )
-    .unbuilt("UV Symmetry", "Off", "Comes with UV Symmetry (UV stage 4)")
-    .unbuilt(
-        "Show Transform Handles",
-        "off",
-        "UV-Q13: what the handle drives is still open",
     );
 }
 
@@ -569,7 +561,12 @@ pub(crate) fn relax_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         app,
         "name",
         |p| p.uv_relax.uv_map.clone(),
-        |p, m| p.uv_relax.uv_map = m,
+        |p, m| {
+            if p.uv_relax.uv_map != m {
+                p.uv_relax.pins.clear();
+                p.uv_relax.uv_map = m;
+            }
+        },
     ));
     relax_fields(
         &p.uv_relax,
@@ -579,7 +576,126 @@ pub(crate) fn relax_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         "iter",
         "seal",
     );
+    relax_session_fields(p, f);
     f.note("Relaxes every visible island of the map. Drag left or right in a view for fewer or more Iterations; a falloff limits where it works.");
+}
+
+/// UVT-350. Use shared panel rows (UIC-113/115/119). Keep the pin
+/// controls visible and dimmed outside Interactive mode (UIC-117).
+fn relax_session_fields(p: &Parameters, f: &mut Form) {
+    use operandi_core::uv_edit::UvAxis;
+    let pin_tip = "Only with Interactive on";
+    f.field(
+        check(
+            "pause",
+            "Pause",
+            |p| p.relax_session.pause,
+            |p, on| p.relax_session.pause = on,
+        )
+        .enabled_if(p.uv_relax.interactive, pin_tip)
+        .tip("Hold the current result while you place or move pins"),
+    )
+    .field(
+        check(
+            "saveConstraints",
+            "Save Constraints",
+            |p| p.relax_session.save_constraints,
+            |p, on| p.relax_session.save_constraints = on,
+        )
+        .enabled_if(p.uv_relax.interactive, pin_tip)
+        .tip("Keep the pins for the next Relax session on this mesh and map"),
+    )
+    .field(
+        pick(
+            "uvSymmetry",
+            "UV Symmetry",
+            &[
+                (None, "Off"),
+                (Some(UvAxis::U), "U"),
+                (Some(UvAxis::V), "V"),
+            ],
+            |p| p.relax_session.symmetry.axis,
+            |p, axis| p.relax_session.symmetry.axis = axis,
+        )
+        // UIC-165: the field and the UV view's dropdown run the same command.
+        .command(|app, p| app.run(Command::UvSymmetry(p.relax_session.symmetry)))
+        .tip("Mirror Relax across the UV Symmetry line for U or V"),
+    )
+    .field(
+        check(
+            "showHandle",
+            "Show Transform Handles",
+            |p| p.relax_session.show_handles,
+            |p, on| p.relax_session.show_handles = on,
+        )
+        .tip("Show move, scale and rotate handles around the relaxed UVs"),
+    );
+    relax_transform_fields(p, f);
+}
+
+fn relax_transform_fields(p: &Parameters, f: &mut Form) {
+    use operandi_core::uv_relax::RELAX_PIVOT;
+    let enabled = p.relax_session.show_handles;
+    let tip = "Only with Show Transform Handles on";
+    // UIC-114: keep each pair together, with the shorter second label.
+    for (component, keys, label, description) in [
+        (
+            0,
+            ["offsetU", "offsetV"],
+            "Offset U",
+            "Move the relaxed UVs along this axis",
+        ),
+        (
+            1,
+            ["scaleU", "scaleV"],
+            "Scale U",
+            "Scale the relaxed UVs along this axis",
+        ),
+        (
+            2,
+            ["pivotU", "pivotV"],
+            "Pivot U",
+            "Set the transform pivot along this axis",
+        ),
+    ] {
+        for (axis, (key, name)) in keys.into_iter().zip([label, "V"]).enumerate() {
+            let get = move |p: &Parameters| match component {
+                0 => p.uv_box.offset[axis],
+                1 => p.uv_box.scale[axis],
+                _ => p.uv_box.pivot.unwrap_or(RELAX_PIVOT)[axis],
+            };
+            let row = if component == 1 {
+                tf::percent(key, name, " %", get, move |p, value| {
+                    p.uv_box.scale[axis] = value / 100.;
+                    p.uv_box.anchor = None;
+                    p.uv_box.validate()
+                })
+            } else {
+                plain(key, name, get, move |p, value| {
+                    if component == 0 {
+                        p.uv_box.offset[axis] = value;
+                    } else {
+                        p.uv_box.pivot.get_or_insert(RELAX_PIVOT)[axis] = value;
+                    }
+                })
+            };
+            f.field(row.tip(description).enabled_if(enabled, tip));
+        }
+    }
+    f.field(
+        tf::number(
+            "angle",
+            "Angle",
+            Unit::Angle,
+            |p: &Parameters| p.uv_box.angle,
+            |p, value| {
+                p.uv_box.angle = value;
+                Ok(())
+            },
+        )
+        .enabled_if(enabled, tip)
+        .tip("Turn the relaxed UVs around the pivot"),
+    );
 }
 
 /// Unwrap & Relax (UVS-1 §1.5): both halves' fields, each with its switch.
@@ -785,4 +901,46 @@ pub(crate) fn box_form(p: &Parameters, f: &mut Form) {
         .unbuilt("Gaps", "0", "UVB-P03: not built yet")
         .note("Drag inside the box to move (Ctrl: one axis, Shift: corner to the grid). Drag the round handle to turn about the pivot (Ctrl: Snap Angle steps); drag the pivot cross to move it. Right-drag a side or corner to scale from the opposite one.");
     let _ = pivot;
+}
+
+#[cfg(test)]
+mod relax_tests {
+    use super::*;
+
+    #[test]
+    fn uv_relax_fields_follow_order_and_enable_with_their_controls() {
+        let app = Operandi::empty();
+        let mut p = Parameters::default();
+        let keys = [
+            "pause",
+            "saveConstraints",
+            "uvSymmetry",
+            "showHandle",
+            "offsetU",
+            "offsetV",
+            "scaleU",
+            "scaleV",
+            "pivotU",
+            "pivotV",
+            "angle",
+        ];
+        for enabled in [false, true] {
+            p.uv_relax.interactive = enabled;
+            p.relax_session.show_handles = enabled;
+            let mut form = Form::default();
+            relax_form(&app, &p, &mut form);
+            let fields = form.fields();
+            let extras = &fields[fields.len() - keys.len()..];
+            for (field, key) in extras.iter().zip(keys) {
+                assert_eq!(field.row.key, key);
+                let always_enabled = matches!(key, "uvSymmetry" | "showHandle");
+                assert_eq!(
+                    field.disabled_tip.is_none(),
+                    enabled || always_enabled,
+                    "{key}"
+                );
+            }
+            assert!(extras[2].command.is_some());
+        }
+    }
 }

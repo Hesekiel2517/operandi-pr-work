@@ -43,6 +43,11 @@ impl Editor {
         // The open tool waits in its scene for the scene's return, with its
         // own history and sessions.
         swap(&mut a.session.live, &mut b.session.live);
+        swap(&mut a.session.relax_preview, &mut b.session.relax_preview);
+        swap(
+            &mut a.session.relax_constraints,
+            &mut b.session.relax_constraints,
+        );
         swap(&mut a.session.armed, &mut b.session.armed);
         swap(
             &mut a.session.extend_from_click,
@@ -214,6 +219,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
     let crate::ToolSession {
         // Document (swapped above).
         live: _,
+        relax_preview: _,
+        relax_constraints: _,
         armed: _,
         extend_from_click: _,
         preset: _,

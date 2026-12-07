@@ -5409,3 +5409,5 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-05 — Extrude along a curve v1.2 (branch curve-extrude-ec28)
 
 - EC-28 frame carried step by step on curves that leave a plane (tested; code already did it); EC-29 new Curve Extrude/Clone/Pen Clone ops start Start at Source off, Cap Start on, Invert off; EC-30b the op's Invert ignores the source's facing; EC-31b Align to Normal on the Curve/Bezier/B-Spline Extrude and Clone panels; EC-33 the first empty click takes a selected or background curve as the path. Open: several background curves (first in Items order, provisional).
+
+- 2026-12-07 · UVT-350 adds Relax Pause, Save Constraints, shared UV Symmetry and numeric transform handles (handle behaviour provisional, UV-Q13).
