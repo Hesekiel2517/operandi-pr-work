@@ -1149,6 +1149,8 @@ mod uv_transform_pipe;
 mod vdb_deformers;
 #[path = "vdb_volumes.rs"]
 mod vdb_volumes;
+#[path = "vdb_write.rs"]
+mod vdb_write;
 #[path = "vertex_bevel_round.rs"]
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
