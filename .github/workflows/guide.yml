@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pick the folder
         id: where
@@ -88,7 +88,7 @@ jobs:
           mv docs/guide/book "$RUNNER_TEMP/guide"
 
       - name: Check out the website
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: operandi3d/website
           token: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}

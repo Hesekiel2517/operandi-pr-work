@@ -73,7 +73,7 @@ jobs:
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h /
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
 
@@ -83,7 +83,7 @@ jobs:
       # Cycles, its patches, the build script or the container change.
       - name: Restore the Cycles build
         id: cycles-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             development/cycles/src
@@ -110,7 +110,7 @@ jobs:
       # is never thrown away. Only when it isn't already the cached one.
       - name: Save the Cycles build
         if: always() && steps.cycles-cache.outputs.cache-hit != 'true' && hashFiles('development/cycles-rocky8/install/lib/**') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             development/cycles/src
@@ -132,7 +132,7 @@ jobs:
           rm -rf squashfs-root
           wc -l "$RUNNER_TEMP/contents.list"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: ${{ runner.temp }}/release-out/*.AppImage
@@ -140,7 +140,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-contents
           path: ${{ runner.temp }}/contents.list
