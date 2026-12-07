@@ -471,6 +471,8 @@ impl Bridge {
             scene: scene.clone(),
             ..Default::default()
         };
+        // Its simulation cache, `<scene>.opsim`, as File > Open reads it.
+        self.editor.physics_load_cache(std::path::Path::new(path));
         self.document = Document {
             path: Some(path.into()),
             saved: scene,
@@ -478,17 +480,26 @@ impl Bridge {
         Ok(self.summary())
     }
 
-    /// `scene_save`: writes the scene; a copy leaves the document path alone.
+    /// `scene_save`: writes the scene and, beside it, its simulation cache
+    /// as the app's Save does (PHYS-Q06); a copy gets one too but leaves
+    /// the document path alone.
     fn scene_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let (path, copy) = scene_save_args(args)?;
         self.editor.save_committed(std::path::Path::new(path))?;
+        let cache = self.editor.physics_save_cache(std::path::Path::new(path));
         if !copy {
             self.document = Document {
                 path: Some(path.into()),
                 saved: self.editor.scene.clone(),
             };
         }
-        Ok(json!({"saved": path}))
+        Ok(match cache {
+            Ok(None) => json!({"saved": path}),
+            Ok(Some(warning)) => json!({"saved": path, "warning": warning}),
+            Err(e) => {
+                json!({"saved": path, "warning": format!("The simulation cache wasn't saved: {e}")})
+            }
+        })
     }
 
     /// `preset_save`: saves items, an assembly, an environment, render

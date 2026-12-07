@@ -3,28 +3,13 @@
 use super::{UvGeometry, uv_positions_match};
 use glam::DVec2;
 use operandi_core::click_select::ClickHow;
+use operandi_core::uv_copy_selection::Corner;
 use operandi_core::{Component, Mode, Selection, SharedList};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 type Edge = (u32, u32);
 type Segment = (DVec2, DVec2);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum PickKey {
-    Point(u32),
-    Edge(Edge),
-}
-
-impl PickKey {
-    fn from_hit(hit: Component) -> Option<Self> {
-        match hit {
-            Component::Vertex(point) => Some(Self::Point(point)),
-            Component::Edge(a, b) => Some(Self::Edge((a.min(b), a.max(b)))),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct PickRevision(Rc<()>);
@@ -35,14 +20,13 @@ impl PartialEq for PickRevision {
     }
 }
 
-/// The mesh selection stores component IDs. Keep a UV view's picked faces
-/// alongside that selection so a transform can move the UVs without losing
-/// the picked side. Without a UV pick, every copy uses the selection colour.
+/// Edge selection stores mesh edge IDs. Remember the picked faces so an
+/// edge's picked side survives a UV transform. Point copies live in Selection.
 #[derive(Debug, Default)]
 pub(super) struct PickSides {
     map: String,
     selection: Selection,
-    faces: BTreeMap<PickKey, u32>,
+    faces: BTreeMap<Edge, u32>,
     revision: PickRevision,
 }
 
@@ -50,12 +34,8 @@ impl PickSides {
     fn matches(&self, map: &str, sel: &Selection) -> bool {
         self.map == map
             && self.selection.item == sel.item
-            && self.selection.mode == sel.mode
-            && match sel.mode {
-                Mode::Vertex => SharedList::same(&self.selection.vertices, &sel.vertices),
-                Mode::Edge => SharedList::same(&self.selection.edges, &sel.edges),
-                _ => false,
-            }
+            && sel.mode == Mode::Edge
+            && SharedList::same(&self.selection.edges, &sel.edges)
     }
 
     pub(super) fn active(&self, map: &str, sel: &Selection) -> Option<&Self> {
@@ -78,7 +58,8 @@ impl PickSides {
             self.faces.clear();
         }
         for (hit, face) in hits {
-            if let Some(key) = PickKey::from_hit(hit) {
+            if let Component::Edge(a, b) = hit {
+                let key = (a.min(b), a.max(b));
                 if how == ClickHow::Remove {
                     self.faces.remove(&key);
                 } else {
@@ -89,10 +70,6 @@ impl PickSides {
         self.map = map;
         self.selection = after.clone();
         self.revision = PickRevision::default();
-    }
-
-    fn face(&self, key: PickKey) -> Option<u32> {
-        self.faces.get(&key).copied()
     }
 }
 
@@ -137,33 +114,25 @@ impl UvGeometry {
         &self.wire[start..end]
     }
 
-    fn picked_copy(&self, picks: Option<&PickSides>, key: PickKey) -> Option<UvMark> {
-        let face = picks?.face(key)?;
-        let k = self.polygons.binary_search_by_key(&face, |p| p.0).ok()?;
-        let (_, vertices, uv) = &self.polygons[k];
-        match key {
-            PickKey::Point(point) => {
-                let i = vertices.iter().position(|&p| p == point)?;
-                Some(UvMark::Point(uv[i]))
-            }
-            PickKey::Edge((a, b)) => {
-                let i = vertices.iter().position(|&p| p == a)?;
-                let next = (i + 1) % vertices.len();
-                let prev = (i + vertices.len() - 1) % vertices.len();
-                let j = [next, prev].into_iter().find(|&j| vertices[j] == b)?;
-                Some(UvMark::Edge((uv[i], uv[j])))
-            }
-        }
+    fn polygon(&self, face: u32) -> Option<(&[u32], &[DVec2])> {
+        let index = self.polygons.binary_search_by_key(&face, |p| p.0).ok()?;
+        let (_, vertices, uv) = &self.polygons[index];
+        Some((vertices, uv))
     }
-}
 
-fn same_copy(a: UvMark, b: UvMark) -> bool {
-    match (a, b) {
-        (UvMark::Point(a), UvMark::Point(b)) => uv_positions_match(a, b),
-        (UvMark::Edge((a, b)), UvMark::Edge((c, d))) => {
-            uv_positions_match(a, c) && uv_positions_match(b, d)
-        }
-        _ => false,
+    fn corner_position(&self, point: u32, (face, corner): Corner) -> Option<DVec2> {
+        let (vertices, uv) = self.polygon(face)?;
+        let corner = corner as usize;
+        (vertices.get(corner) == Some(&point)).then(|| uv[corner])
+    }
+
+    fn edge_position(&self, (a, b): Edge, face: u32) -> Option<Segment> {
+        let (vertices, uv) = self.polygon(face)?;
+        let i = vertices.iter().position(|&p| p == a)?;
+        let next = (i + 1) % vertices.len();
+        let prev = (i + vertices.len() - 1) % vertices.len();
+        let j = [next, prev].into_iter().find(|&j| vertices[j] == b)?;
+        Some((uv[i], uv[j]))
     }
 }
 
@@ -176,26 +145,37 @@ pub(super) fn selection_marks(
     picks: Option<&PickSides>,
     mut draw: impl FnMut(UvMark, bool),
 ) {
-    let mut mark_copies = |key, copies: &mut dyn Iterator<Item = UvMark>| {
-        let primary = geometry.picked_copy(picks, key);
-        for copy in copies {
-            draw(copy, primary.is_some_and(|picked| !same_copy(copy, picked)));
-        }
-    };
     match sel.mode {
         Mode::Vertex => {
+            let picks = sel.uv_copy_picks();
             for &point in &sel.vertices {
-                let mut copies = points_for(points, point)
-                    .iter()
-                    .map(|&(_, uv)| UvMark::Point(uv));
-                mark_copies(PickKey::Point(point), &mut copies);
+                let picked = picks.and_then(|picks| picks.get(&point));
+                for &(_, copy) in points_for(points, point) {
+                    // UVP-01/07: a dot is selected if a picked corner is drawn there.
+                    // Whole-point selection has no corner restriction.
+                    let partner = picked.is_some_and(|corners| {
+                        !corners.iter().any(|&corner| {
+                            geometry
+                                .corner_position(point, corner)
+                                .is_some_and(|uv| uv_positions_match(copy, uv))
+                        })
+                    });
+                    draw(UvMark::Point(copy), partner);
+                }
             }
         }
         Mode::Edge => {
             for &(a, b) in &sel.edges {
                 let edge = (a.min(b), a.max(b));
-                let mut copies = geometry.edge_copies(edge).iter().copied().map(UvMark::Edge);
-                mark_copies(PickKey::Edge(edge), &mut copies);
+                let picked = picks
+                    .and_then(|picks| picks.faces.get(&edge))
+                    .and_then(|&face| geometry.edge_position(edge, face));
+                for &(a, b) in geometry.edge_copies(edge) {
+                    let partner = picked.is_some_and(|(c, d)| {
+                        !uv_positions_match(a, c) || !uv_positions_match(b, d)
+                    });
+                    draw(UvMark::Edge((a, b)), partner);
+                }
             }
         }
         _ => {}

@@ -39,7 +39,7 @@ fn strip(joined: bool) -> Operandi {
 fn marks(app: &Operandi, uv: &UvView) -> Vec<(UvMark, bool)> {
     let data = uv_cache::uv_data(app.editor.scene.active().unwrap(), MAP);
     let sel = &app.editor.scene.selection;
-    let picks = uv.picks.borrow();
+    let picks = uv.edge_picks.borrow();
     let mut marks = Vec::new();
     uv_partners::selection_marks(
         &data.geometry,
@@ -102,7 +102,7 @@ fn uv_seam_partners_follow_the_picked_edge_and_point_copy() {
     assert_eq!(
         marks(&app, &UvView::default()),
         [
-            (UvMark::Point(point(0.4)), false),
+            (UvMark::Point(point(0.4)), true),
             (UvMark::Point(point(0.5)), false)
         ]
     );
@@ -123,4 +123,40 @@ fn uv_seam_partners_follow_the_picked_edge_and_point_copy() {
         egui::Modifiers::NONE,
     );
     assert_eq!(marks(&app, &uv), [(UvMark::Point(point(0.4)), false)]);
+}
+
+#[test]
+fn uv_seam_point_layer_refreshes_when_a_different_copy_is_picked() {
+    let mut app = strip(false);
+    let uv = UvView::default();
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(400., 400.));
+    app.run(Command::Mode(Mode::Vertex));
+    let click = |app: &mut Operandi, u, mods| {
+        app.uv_view_click(rect, &uv, uv.to_screen(rect, DVec2::new(u, 0.)), mods);
+    };
+    let layer = |app: &Operandi| {
+        let item = app.editor.scene.active().unwrap();
+        let data = uv_cache::uv_data(item, MAP);
+        uv_layers::layers(&data, &item.mesh, &uv, &app.editor.scene.selection)
+            .pop()
+            .unwrap()
+    };
+
+    click(&mut app, 0.4, egui::Modifiers::NONE);
+    let left = layer(&app);
+    assert!(std::sync::Arc::ptr_eq(&left, &layer(&app)));
+
+    click(&mut app, 0.5, egui::Modifiers::NONE);
+    let right = layer(&app);
+    assert_eq!(app.editor.scene.selection.vertices.as_slice(), &[1]);
+    assert!(!std::sync::Arc::ptr_eq(&left, &right));
+
+    click(&mut app, 0.4, egui::Modifiers::SHIFT);
+    assert_eq!(
+        marks(&app, &uv),
+        [
+            (UvMark::Point(DVec2::new(0.4, 0.)), false),
+            (UvMark::Point(DVec2::new(0.5, 0.)), false)
+        ]
+    );
 }

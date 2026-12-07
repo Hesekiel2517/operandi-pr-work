@@ -188,3 +188,35 @@ fn a_panel_docked_into_the_bar_column_still_lets_it_collapse() {
         "{properties:?}"
     );
 }
+
+/// #747 (Simone): narrowing the tool bar never throws the bottom mode bar
+/// to the right. It used to follow Tool Properties' right edge left, then
+/// jump right to a fixed spot when Tool Properties popped out (Compact).
+/// Now it follows only down to the message line's least width and stays
+/// there in every mode.
+#[test]
+fn narrowing_the_tool_bar_never_throws_the_mode_bar_right() {
+    let (mut a, ctx) = model();
+    assert!(a.layouts.mixed_dock && a.layouts.mode_bar_bottom);
+    let mut lefts = vec![a.layouts.mode_bar_rect.unwrap().left()];
+    for width in [230., 200., 170., 155., 140., 100., 60.] {
+        drag_to_width(&mut a, &ctx, width);
+        lefts.push(a.layouts.mode_bar_rect.unwrap().left());
+    }
+    for mode in ["compact", "collapsed"] {
+        a.execute(&format!("operandi.toolbox.mode {mode}"));
+        idle(&mut a, &ctx, SIZE);
+        lefts.push(a.layouts.mode_bar_rect.unwrap().left());
+    }
+    for pair in lefts.windows(2) {
+        assert!(
+            pair[1] <= pair[0] + 0.5,
+            "the mode bar moved right: {lefts:?}"
+        );
+    }
+    let last = *lefts.last().unwrap();
+    assert!(
+        lefts[1..].iter().all(|&x| (x - last).abs() < 0.5),
+        "once narrower than the message line, it stays put: {lefts:?}"
+    );
+}

@@ -12,7 +12,9 @@ use super::uv_gpu::{Fills, Layer, Segments};
 use super::uv_partners::{PickRevision, selection_marks};
 use super::*;
 use operandi_core::SharedList;
+use operandi_core::uv_copy_selection::Corner;
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The wire's, seams', selected edges' widths and the points' radii in
@@ -43,7 +45,7 @@ fn memo<K: PartialEq>(cell: &Memo<K>, key: K, make: impl FnOnce() -> Arc<Layer>)
 struct SelectionKey {
     components: SelectedComponents,
     colours: [Color32; 3],
-    picks: Option<PickRevision>,
+    edge_picks: Option<PickRevision>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -54,6 +56,8 @@ enum SelectedComponents {
     Item,
 }
 
+type PointPicks = BTreeMap<u32, BTreeSet<Corner>>;
+
 /// The layers kept with one mesh version's `UvData`.
 #[derive(Default)]
 pub(super) struct GpuLayers {
@@ -63,7 +67,7 @@ pub(super) struct GpuLayers {
     wire: Memo<Color32>,
     seams: Memo<Color32>,
     points: Memo<[Color32; 2]>,
-    selection: Memo<SelectionKey>,
+    selection: Memo<(SelectionKey, Option<PointPicks>)>,
 }
 
 /// Every layer a UV view shows this frame, bottom first.
@@ -91,7 +95,7 @@ pub(super) fn layers(
             tinted(&mut data.distortion(mesh).iter().map(|&c| Some(c)))
         }));
     }
-    let picks = uv.picks.borrow();
+    let picks = uv.edge_picks.borrow();
     let selection = selection_layers(data, sel, picks.active(&data.key.map, sel));
     if sel.mode == Mode::Polygon {
         out.push(selection.clone());
@@ -168,33 +172,51 @@ fn selection_layers(
             palette::selection(),
             palette::uv_seam_partner(),
         ],
-        picks: picks.map(PickSides::revision),
+        edge_picks: picks.map(PickSides::revision),
     };
-    let [fill, selected, partner] = key.colours;
-    memo(&data.gpu.selection, key, || {
-        if sel.mode == Mode::Polygon {
-            let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
-            let mut f = Fills::default();
-            for (p, _, q) in &data.geometry.polygons {
-                if faces.contains(p) {
-                    f.polygon(q, fill);
-                }
+    // The selected point IDs can stay the same when the picked corners change.
+    // Compare the corner record by reference and copy it only on a cache miss.
+    let point_picks = sel.uv_copy_picks();
+    let mut slot = data.gpu.selection.borrow_mut();
+    if let Some(((old_key, old_picks), layer)) = slot.as_ref()
+        && *old_key == key
+        && old_picks.as_ref() == point_picks
+    {
+        return layer.clone();
+    }
+    let layer = draw_selection(data, sel, picks, key.colours);
+    *slot = Some(((key, point_picks.cloned()), layer.clone()));
+    layer
+}
+
+fn draw_selection(
+    data: &UvData,
+    sel: &operandi_core::Selection,
+    picks: Option<&PickSides>,
+    [fill, selected, partner]: [Color32; 3],
+) -> Arc<Layer> {
+    if sel.mode == Mode::Polygon {
+        let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
+        let mut f = Fills::default();
+        for (p, _, q) in &data.geometry.polygons {
+            if faces.contains(p) {
+                f.polygon(q, fill);
             }
-            return f.finish();
         }
-        let points = if sel.mode == Mode::Vertex {
-            data.point_copies()
-        } else {
-            &[]
-        };
-        let mut s = Segments::default();
-        selection_marks(&data.geometry, points, sel, picks, |mark, paired| {
-            let colour = if paired { partner } else { selected };
-            match mark {
-                UvMark::Point(p) => s.dot(p, SELECTED_POINT_RADIUS, colour),
-                UvMark::Edge((a, b)) => s.line(a, b, SELECTED_EDGE_WIDTH, colour),
-            }
-        });
-        s.finish()
-    })
+        return f.finish();
+    }
+    let points = if sel.mode == Mode::Vertex {
+        data.point_copies()
+    } else {
+        &[]
+    };
+    let mut s = Segments::default();
+    selection_marks(&data.geometry, points, sel, picks, |mark, paired| {
+        let colour = if paired { partner } else { selected };
+        match mark {
+            UvMark::Point(p) => s.dot(p, SELECTED_POINT_RADIUS, colour),
+            UvMark::Edge((a, b)) => s.line(a, b, SELECTED_EDGE_WIDTH, colour),
+        }
+    });
+    s.finish()
 }

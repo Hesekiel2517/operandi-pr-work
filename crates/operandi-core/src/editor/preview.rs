@@ -58,6 +58,9 @@ impl Editor {
     }
     pub(super) fn preview_tool(&mut self, p: Parameters, apply: bool) -> Result<()> {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
+        if live.tool == Tool::UvRelax {
+            return self.preview_relax(p);
+        }
         // Started from a UV view: the pipe runs on the map's UVs (UVT-130,
         // uv_pipe.rs).
         if p.uv.is_some() && crate::uv_pipe::runs_on_uvs(live.tool) {
@@ -202,7 +205,7 @@ impl Editor {
 
     /// The shared end of every preview: the edited scene becomes the
     /// editor's scene and the live tool remembers the values that made it.
-    pub(super) fn finish_preview(
+    pub(crate) fn finish_preview(
         &mut self,
         mut scene: Scene,
         p: Parameters,

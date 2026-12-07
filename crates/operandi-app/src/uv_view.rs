@@ -28,6 +28,7 @@ mod seam_tests;
 mod speed_tests;
 mod tools;
 mod uv_cache;
+mod uv_copy_pick;
 mod uv_gpu;
 mod uv_layers;
 mod uv_partners;
@@ -109,7 +110,9 @@ pub(super) struct UvView {
     /// Box Transform's box as last worked out (corners, pivot), for
     /// painting.
     pub(super) box_now: Option<([DVec2; 4], DVec2)>,
-    picks: std::rc::Rc<std::cell::RefCell<PickSides>>,
+    edge_picks: std::rc::Rc<std::cell::RefCell<PickSides>>,
+    /// This frame's click is the second of a double-click (#754).
+    double_click: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -229,7 +232,8 @@ impl Default for UvView {
             tweak_hover: None,
             tweak_clicked: None,
             box_now: None,
-            picks: Default::default(),
+            edge_picks: Default::default(),
+            double_click: false,
         }
     }
 }
@@ -652,7 +656,14 @@ impl Operandi {
             return Some(space.map.clone());
         }
         let mesh = &self.editor.scene.active()?.mesh;
-        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, None))
+        let relax_map = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .filter(|live| live.tool == Tool::UvRelax)
+            .and_then(|live| live.params.uv_relax.uv_map.as_deref());
+        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, relax_map))
     }
 
     /// A/Shift+A in a UV view: frame all UVs or the selection's. Returns
@@ -675,12 +686,18 @@ impl Operandi {
         let faces: std::collections::BTreeSet<u32> = sel.faces.iter().copied().collect();
         let points: std::collections::BTreeSet<u32> = sel.vertices.iter().copied().collect();
         let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
+        let picks = sel.uv_copy_picks();
         for (f, verts, uvs) in &geometry.polygons {
-            for (p, q) in verts.iter().zip(uvs) {
+            for (k, (p, q)) in verts.iter().zip(uvs).enumerate() {
                 let take = !selection
                     || match sel.mode {
                         Mode::Polygon => faces.contains(f),
-                        Mode::Vertex => points.contains(p),
+                        Mode::Vertex => {
+                            points.contains(p)
+                                && operandi_core::uv_copy_selection::corner_picked(
+                                    picks, *p, *f, k as u32,
+                                )
+                        }
                         Mode::Edge => sel.edges.iter().any(|&(a, b)| a == *p || b == *p),
                         Mode::Item => true,
                     };
@@ -734,6 +751,7 @@ impl Operandi {
         }
         if active {
             self.viewport_rect = r;
+            uv.double_click = response.double_clicked();
             self.uv_view_input_with_falloff_history(ui, &response, r, &mut uv);
         }
         let painter = ui.painter_at(r);
@@ -1319,12 +1337,12 @@ impl Operandi {
                 scale_by(&mut out, DVec2::new(1., ratio(1)))
             }
             (Tool::Scale | Tool::Transform, Handle::ScaleAll) => {
-                let (u, v) = (a - centre, b - centre);
-                let k = if u.length() < 1e-9 {
-                    1.
-                } else {
-                    v.length() / u.length()
-                };
+                // #753: as the 3D views' centre handle (handle_drag.rs):
+                // right or up enlarges, left or down shrinks, at a steady
+                // rate. A ratio of distances from the pivot blew up, since
+                // the press on the centre square is next to the pivot.
+                let pixels = ((p.x - start.x) - (p.y - start.y)) as f64;
+                let k = 1. + pixels * crate::viewport::FREE_SCALE_PER_PX;
                 scale_by(&mut out, DVec2::splat(k));
             }
             (Tool::Scale, _) => {
@@ -1356,7 +1374,7 @@ impl Operandi {
                 .iter()
                 .flat_map(|(f, v, q)| v.iter().zip(q).map(move |(&v, &q)| (*f, v, q)))
                 .map(|(f, v, q)| ((Component::Vertex(v), f), (uv.to_screen(r, q) - p).length()))
-                .filter(|(_, d)| *d <= 10.)
+                .filter(|(_, d)| *d <= uv_copy_pick::POINT_PICK_PX)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(hit, _)| hit),
             Mode::Edge => geometry
@@ -1381,7 +1399,8 @@ impl Operandi {
     }
 
     /// A click in a UV view selects the component under it (Shift adds,
-    /// Ctrl removes), shared with the 3D views.
+    /// Ctrl removes), shared with the 3D views. The second click of a
+    /// double-click on a component then selects its UV island (#754).
     fn uv_view_click(&mut self, r: Rect, uv: &UvView, p: Pos2, mods: egui::Modifiers) {
         let Some(item) = self.editor.scene.active() else {
             return;
@@ -1395,20 +1414,66 @@ impl Operandi {
             self.status = "Pick Vertices, Edges or Polygons to select in the UV view".into();
             return;
         }
+        let (add, remove) = (mods.shift, mods.ctrl || mods.command);
+        let how = ClickHow::from_keys(add, remove);
+        if self.editor.scene.selection.mode == Mode::Vertex
+            && let Some(hit) = self.uv_copy_hit(r, uv, p)
+        {
+            // UVP-01: a point pick here takes the UV copy under the pointer.
+            self.run(Command::BeginSelection);
+            self.select_uv_copy(id, hit, how);
+            self.run(Command::EndSelection { cancel: false });
+            if uv.double_click && !remove {
+                self.uv_island_double_click();
+            }
+            return;
+        }
         let hit = self.uv_hit(r, uv, p);
-        let how = ClickHow::from_keys(mods.shift, mods.ctrl || mods.command);
         self.run(Command::BeginSelection);
         // The one selection-click path (AR-23), as in the 3D views.
-        let before = self.editor.scene.selection.clone();
+        let before = (self.editor.scene.selection.mode == Mode::Edge)
+            .then(|| self.editor.scene.selection.clone());
         self.click_select(operandi_core::click_select::Click {
             hit: hit.map(|(hit, _)| (id, hit)),
             how,
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
-        uv.picks
-            .borrow_mut()
-            .record(map, &before, &self.editor.scene.selection, how, hit);
+        if let Some(before) = before {
+            uv.edge_picks
+                .borrow_mut()
+                .record(map, &before, &self.editor.scene.selection, how, hit);
+        }
+        if uv.double_click && hit.is_some() && !remove {
+            self.uv_island_double_click();
+        }
+    }
+
+    /// #754: a double-click on a point, edge or polygon selects every
+    /// component of its UV island, as Select Connected does in a UV view
+    /// (UVV-04). The first click was an ordinary click and its own undo
+    /// step; the island is one more "Select Connected" step. With Shift
+    /// both clicks add, so the island joins the selection.
+    fn uv_island_double_click(&mut self) {
+        // `run` turns Select Connected into Select UV Islands on the map
+        // this view shows.
+        if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
+            // UIC-160: report the result of the command the gesture ran.
+            let s = &self.editor.scene.selection;
+            self.status = format!(
+                "Select Connected: {} selected {:?}",
+                s.component_count(),
+                s.mode
+            );
+        }
+    }
+
+    /// The UV copy under `p` in the UV view (Vertex mode).
+    fn uv_copy_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<uv_copy_pick::CopyHit> {
+        let item = self.editor.scene.active()?;
+        let map = self.uv_view_map(uv)?;
+        let data = uv_cache::uv_data(item, &map);
+        uv_copy_pick::copy_at(&data.geometry.polygons, p, |q| uv.to_screen(r, q))
     }
 
     /// One step of paint selection: the component under `p` joins the
@@ -1420,25 +1485,36 @@ impl Operandi {
         let Some(id) = self.editor.scene.active().map(|i| i.id) else {
             return;
         };
+        if self.editor.scene.selection.mode == Mode::Vertex {
+            if let Some(hit) = self.uv_copy_hit(r, uv, p)
+                && uv_copy_pick::copy_selected(&self.editor.scene.selection, &hit) == remove
+            {
+                let how = ClickHow::from_keys(true, remove);
+                self.select_uv_copy(id, hit, how);
+            }
+            return;
+        }
         if let Some((hit, face)) = self.uv_hit(r, uv, p) {
             let selected = component_selected(&self.editor.scene.selection, hit);
-            if selected == remove
-                && let Some(map) = self.uv_view_map(uv)
-            {
-                let before = self.editor.scene.selection.clone();
+            if selected == remove {
+                let before = (self.editor.scene.selection.mode == Mode::Edge)
+                    .then(|| self.editor.scene.selection.clone());
+                let edge_map = before.as_ref().and_then(|_| self.uv_view_map(uv));
                 let how = ClickHow::from_keys(true, remove);
                 self.click_select(operandi_core::click_select::Click {
                     hit: Some((id, hit)),
                     how,
                     over_skipped_mesh: false,
                 });
-                uv.picks.borrow_mut().record(
-                    map,
-                    &before,
-                    &self.editor.scene.selection,
-                    how,
-                    [(hit, face)],
-                );
+                if let (Some(before), Some(map)) = (before, edge_map) {
+                    uv.edge_picks.borrow_mut().record(
+                        map,
+                        &before,
+                        &self.editor.scene.selection,
+                        how,
+                        [(hit, face)],
+                    );
+                }
             }
         }
     }
@@ -1471,15 +1547,14 @@ impl Operandi {
                 }
             }
             Mode::Vertex => {
-                let mut seen = std::collections::BTreeSet::new();
-                for (f, v, q) in &geometry.polygons {
-                    for (p, w) in v.iter().zip(q) {
-                        if !seen.contains(p) && lasso::contains(&region, uv.to_screen(r, *w)) {
-                            seen.insert(*p);
-                            hits.push((Component::Vertex(*p), *f));
-                        }
-                    }
-                }
+                // UVP-07: the lasso takes the UV copies inside it.
+                let copies = uv_copy_pick::copies_inside(
+                    &geometry.polygons,
+                    |q| uv.to_screen(r, q),
+                    |dot| lasso::contains(&region, dot),
+                );
+                self.uv_lasso_copies(id, copies, mods);
+                return;
             }
             Mode::Edge => {
                 let mut seen = std::collections::BTreeSet::new();
@@ -1503,7 +1578,8 @@ impl Operandi {
         }
         let remove = mods.ctrl || mods.command;
         let how = ClickHow::from_keys(mods.shift, remove);
-        let before = self.editor.scene.selection.clone();
+        let before = (self.editor.scene.selection.mode == Mode::Edge)
+            .then(|| self.editor.scene.selection.clone());
         self.run(Command::BeginSelection);
         if how == ClickHow::Replace {
             self.run(Command::ClearSelection);
@@ -1516,9 +1592,35 @@ impl Operandi {
             });
         }
         self.run(Command::EndSelection { cancel: false });
-        uv.picks
-            .borrow_mut()
-            .record(map, &before, &self.editor.scene.selection, how, hits);
+        if let Some(before) = before {
+            uv.edge_picks.borrow_mut().record(
+                map,
+                &before,
+                &self.editor.scene.selection,
+                how,
+                hits,
+            );
+        }
+    }
+
+    /// A UV view lasso in Vertex mode: Shift adds, Ctrl removes, plain
+    /// starts over (UVP-07).
+    fn uv_lasso_copies(
+        &mut self,
+        id: u64,
+        copies: Vec<uv_copy_pick::CopyHit>,
+        mods: egui::Modifiers,
+    ) {
+        let remove = mods.ctrl || mods.command;
+        self.run(Command::BeginSelection);
+        if !mods.shift && !remove {
+            self.run(Command::ClearSelection);
+        }
+        let how = ClickHow::from_keys(true, remove);
+        for hit in copies {
+            self.select_uv_copy(id, hit, how);
+        }
+        self.run(Command::EndSelection { cancel: false });
     }
 
     fn paint_uv_view(&self, painter: &egui::Painter, view: u32, r: Rect, uv: &UvView) {
@@ -1753,7 +1855,7 @@ impl Operandi {
             &[]
         };
 
-        let picks = uv.picks.borrow();
+        let picks = uv.edge_picks.borrow();
         let picks = picks.active(&data.key.map, sel);
         let (selected, partner) = (palette::selection(), palette::uv_seam_partner());
         uv_partners::selection_marks(&data.geometry, points, sel, picks, |mark, paired| {

@@ -40,7 +40,7 @@ mod anim;
 #[allow(unused_imports)]
 use anim::{
     anim_keys, anim_switch, anim_ui, channel_links_ui, channel_panel_ui, channel_row, clip_picker,
-    playblast_output, timeline,
+    physics_cache_bar, playblast_output, timeline,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -112,8 +112,8 @@ use items::vertex_maps_ui_tests;
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
-    meshblend_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui,
-    vertex_normal_ui, volume_ui,
+    meshblend_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -178,8 +178,8 @@ use view::{
 #[allow(unused_imports)]
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, path_slice_view, path_tool_view, picking, selection_normals, slice_view,
-    snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
     view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
@@ -2857,6 +2857,7 @@ impl Operandi {
         };
         self.saved = scene;
         self.remember_scene(&path);
+        self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -2906,8 +2907,9 @@ impl Operandi {
                 self.clear_fields();
                 self.saved = self.editor.scene.clone();
                 self.remember_scene(&path);
-                self.path = Some(path);
                 self.status = "Scene saved".into();
+                self.physics_after_save(&path);
+                self.path = Some(path);
                 #[cfg(feature = "painting")]
                 self.after_scene_save();
                 true
@@ -3822,6 +3824,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
+        self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
@@ -3996,6 +4000,8 @@ impl eframe::App for Operandi {
         numeric_tab::take_tab(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
+        // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
+        self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {

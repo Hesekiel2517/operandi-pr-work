@@ -29,7 +29,7 @@ mod selections;
 #[allow(unused_imports)]
 pub use selections::{
     click_select, element_state, multi_active, select_conditional, select_tools, selection,
-    selection_inference, selection_sets, tag_selection,
+    selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{

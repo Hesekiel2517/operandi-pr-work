@@ -284,6 +284,8 @@ impl Operandi {
             self.marker_row(ui, r, scale);
         }
         self.ruler(ui, ruler, scale);
+        let bars = self.editor.physics_cache_bars();
+        crate::physics_cache_bar::paint_cache_bars(&painter, ruler, &bars, |f| scale.x(f));
         self.range_bar(ui, range, scale);
         if let Some(r) = track_rect {
             self.track_rows(ui, r, scale);

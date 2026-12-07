@@ -103,6 +103,16 @@ impl Editor {
     /// selection. Provisional (Jason, 2026-11-03; HND-Q03): the tool's
     /// fields restart from zero after each drag.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
+        // Relax reuses the UV Box handles, but keeps one undo step per
+        // Relax session (UVS-1 §3).
+        if self
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::UvRelax)
+        {
+            return Ok(());
+        }
         self.finish_transform_step(false)
     }
 

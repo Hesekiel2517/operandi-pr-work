@@ -156,6 +156,7 @@ pub struct Parameters {
     pub uv_relax: crate::uv_relax::RelaxOptions,
     pub uv_pelt: crate::uv_relax::PeltOptions,
     pub uv_peel: crate::uv_peel::PeelOptions,
+    pub relax_session: crate::uv_relax::RelaxControls,
     pub uv_box: crate::uv_box::BoxTransform,
 }
 impl Default for Parameters {
@@ -242,6 +243,7 @@ impl Default for Parameters {
             uv_relax: Default::default(),
             uv_pelt: Default::default(),
             uv_peel: Default::default(),
+            relax_session: Default::default(),
             uv_box: Default::default(),
         }
     }

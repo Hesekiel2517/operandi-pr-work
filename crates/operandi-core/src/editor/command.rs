@@ -642,6 +642,8 @@ pub enum Command {
         replace: bool,
         remove: bool,
     },
+    /// A UV view pick of one UV copy of a point (#758, UVP-01).
+    SelectUvCopy(crate::selections::uv_copy_selection::UvCopyClick),
     BeginSelection,
     EndSelection {
         cancel: bool,
