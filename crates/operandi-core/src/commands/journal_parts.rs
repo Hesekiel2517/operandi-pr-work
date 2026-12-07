@@ -139,13 +139,20 @@ fn write_parts(
         .map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
     let write = |(file, at): &(PathBuf, usize)| {
         let mesh = &scene.items[*at].mesh;
-        persistence::stream_atomic(file, go_on, |out| persistence::write_mesh_part(mesh, out))
+        persistence::stream_atomic_unsynced(file, go_on, |out| {
+            persistence::write_mesh_part(mesh, out)
+        })
     };
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(PART_WRITERS)
         .build()
         .map_err(|e| format!("Cannot start the journal's writers: {e}"))?;
     let whole: Result<Vec<bool>> = pool.install(|| missing.par_iter().map(write).collect());
+    // One sync for the folder's entries, not one per file: scene b of the
+    // huge-scene test (2,000 meshes) spent 19 s of its first journal in
+    // per-file syncs. A mesh file torn by a power cut fails its checksum
+    // when read; the small journal file written next is still synced.
+    operandi_files::sync_folder(&missing[0].0);
     Ok(whole?.into_iter().all(|whole| whole))
 }
 
