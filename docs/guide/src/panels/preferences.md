@@ -105,6 +105,18 @@ applies to every view.
   It works for orbit, pan, zoom, tool handles and the drags that change a
   value; selecting, drawing and brush strokes stay under the pointer.
 
+## Orbit Momentum
+
+**Orbit Momentum** on the **Remapping** page, on at first: orbit with
+**Option+Command** + left drag (Mac), let go while the mouse is still
+moving, and the view keeps turning the same way, slowing down until it
+stops, as if you had thrown it. Hold the mouse still for a moment before
+letting go and the view stops where it is. A plain **Option** orbit always
+stops when you let go. Any
+click, key or **Esc** stops a turning view at once. Views looking through
+a camera or a light don't keep turning. Turn the option off and every
+orbit stops the moment you let go.
+
 ## Smooth Navigation
 
 **Smooth Navigation** on the **Remapping** page, on at first, lets a turn

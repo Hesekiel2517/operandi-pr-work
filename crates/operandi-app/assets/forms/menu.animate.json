@@ -12,6 +12,7 @@
     { "command": "operandi.anim.setup", "label": "Setup" },
     { "form": "menu.animate.constrain" },
     { "form": "menu.animate.rig" },
+    { "form": "menu.animate.dynamics" },
     { "command": "operandi.rig.links", "label": "Channel Links" },
     { "command": "operandi.rig.schematicView", "label": "Schematic" },
     { "divider": "" },

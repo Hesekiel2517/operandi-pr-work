@@ -526,6 +526,7 @@ impl Operandi {
             // GL-13: its own tab first, then the shared ones.
             Some(i) if i.is_group_locator() => vec![GROUP_LOCATOR_TAB],
             Some(i) if i.is_plain_locator() => vec![crate::render::locator_shape_ui::LOCATOR_TAB],
+            Some(i) if i.is_dynamics_solver() => vec![crate::physics_ui::SOLVER_TAB],
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
@@ -542,6 +543,13 @@ impl Operandi {
                 None => vec!["Mesh", "Surface"],
             },
         };
+        // Physics: a body's own tab, after the kind's (physics_ui.rs). Only
+        // on bodies: Animate > Dynamics makes an item one (Leo, 2026-12-06).
+        if let Some(i) = self.editor.scene.active()
+            && i.physics_body().is_some()
+        {
+            tabs.push(crate::physics_ui::PHYSICS_TAB);
+        }
         tabs.extend(shared);
         tabs
     }
@@ -1047,6 +1055,14 @@ impl Operandi {
         }
         if tab == crate::item_extras_ui::TAGS_TAB {
             self.tags_tab(ui);
+            return;
+        }
+        if tab == crate::physics_ui::PHYSICS_TAB {
+            self.physics_body_tab(ui);
+            return;
+        }
+        if tab == crate::physics_ui::SOLVER_TAB {
+            self.dynamics_solver_tab(ui);
             return;
         }
         let Some(item) = self.editor.scene.active().cloned() else {

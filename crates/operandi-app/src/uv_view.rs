@@ -102,6 +102,8 @@ pub(super) struct UvView {
     /// Box Transform's box as last worked out (corners, pivot), for
     /// painting.
     pub(super) box_now: Option<([DVec2; 4], DVec2)>,
+    /// This frame's click is the second of a double-click (#754).
+    double_click: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -221,6 +223,7 @@ impl Default for UvView {
             tweak_hover: None,
             tweak_clicked: None,
             box_now: None,
+            double_click: false,
         }
     }
 }
@@ -714,6 +717,7 @@ impl Operandi {
         }
         if active {
             self.viewport_rect = r;
+            uv.double_click = response.double_clicked();
             self.uv_view_input_with_falloff_history(ui, &response, r, &mut uv);
         }
         let painter = ui.painter_at(r);
@@ -1361,7 +1365,8 @@ impl Operandi {
     }
 
     /// A click in a UV view selects the component under it (Shift adds,
-    /// Ctrl removes), shared with the 3D views.
+    /// Ctrl removes), shared with the 3D views. The second click of a
+    /// double-click on a component then selects its UV island (#754).
     fn uv_view_click(&mut self, r: Rect, uv: &UvView, p: Pos2, mods: egui::Modifiers) {
         let Some(item) = self.editor.scene.active() else {
             return;
@@ -1385,6 +1390,28 @@ impl Operandi {
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
+        if uv.double_click && hit.is_some() && !remove {
+            self.uv_island_double_click();
+        }
+    }
+
+    /// #754: a double-click on a point, edge or polygon selects every
+    /// component of its UV island, as Select Connected does in a UV view
+    /// (UVV-04). The first click was an ordinary click and its own undo
+    /// step; the island is one more "Select Connected" step. With Shift
+    /// both clicks add, so the island joins the selection.
+    fn uv_island_double_click(&mut self) {
+        // `run` turns Select Connected into Select UV Islands on the map
+        // this view shows.
+        if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
+            // UIC-160: report the result of the command the gesture ran.
+            let s = &self.editor.scene.selection;
+            self.status = format!(
+                "Select Connected: {} selected {:?}",
+                s.component_count(),
+                s.mode
+            );
+        }
     }
 
     /// One step of paint selection: the component under `p` joins the

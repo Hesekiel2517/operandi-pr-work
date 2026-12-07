@@ -357,7 +357,13 @@ pub(crate) fn snapshot(id: &str) -> String {
             a.painting.hide_menus = true;
             a
         };
-        let menu = find_menu(&a, &ctx, id);
+        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        let mut menu = find_menu(&a, &ctx, id);
+        // Animate > Dynamics shows only in a physics build; it is checked
+        // in physics_ui_tests.rs.
+        #[cfg(feature = "physics")]
+        menu.entries
+            .retain(|e| !matches!(e, Entry::Submenu(s) if s.id == "menu.animate.dynamics"));
         out.push_str(&format!("## {state}: {}\n", menu.title));
         snapshot_entries(&menu.entries, 0, &mut out);
     }

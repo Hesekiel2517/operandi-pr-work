@@ -1,0 +1,19 @@
+--- src/native/wgpu_integration.rs.orig	2026-12-07 12:23:07.827004420 +0000
++++ src/native/wgpu_integration.rs	2026-12-07 12:23:07.837437456 +0000
+@@ -799,8 +799,16 @@
+         // is ok, state will switch back upon next resize event.
+         //
+         // See: https://github.com/emilk/egui/issues/903
++        //
++        // Operandi patch (#748): dragging a window's left or top edge on
++        // macOS moves the window as well as resizing it, so a `Moved` event
++        // comes between the `Resized` ones. Upstream took that as the end
++        // of the resize and switched `present_with_transaction` off and on
++        // again around every frame, so the picture jittered. A move is part
++        // of the same resize.
+         if let Some(id) = viewport_id
+             && shared.resized_viewport == viewport_id
++            && !matches!(event, winit::event::WindowEvent::Moved(_))
+         {
+             shared.painter.on_window_resize_state_change(id, false);
+             shared.resized_viewport = None;
