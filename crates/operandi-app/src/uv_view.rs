@@ -1396,6 +1396,9 @@ impl Operandi {
             self.run(Command::BeginSelection);
             self.select_uv_copy(id, hit, how);
             self.run(Command::EndSelection { cancel: false });
+            if uv.double_click && !remove {
+                self.uv_island_double_click();
+            }
             return;
         }
         let hit = self.uv_hit(r, uv, p);
