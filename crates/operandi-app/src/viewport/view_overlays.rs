@@ -426,6 +426,7 @@ impl Operandi {
     /// frames, and the frame time.
     pub(super) fn draw_view_hud(&self, ui: &mut Ui, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
+        self.draw_particles(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
         self.draw_item_labels(painter, r);

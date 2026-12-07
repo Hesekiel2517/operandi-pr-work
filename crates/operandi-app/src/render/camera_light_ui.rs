@@ -1247,6 +1247,7 @@ impl Operandi {
             }
             _ if item.is_physics_constraint() => self.physics_constraint_marks(item, r, grow)?,
             _ if item.is_physics_force() => self.physics_force_marks(item, r, grow)?,
+            _ if item.is_particle_emitter() => self.particle_emitter_marks(item, r, grow)?,
             // GL-10 / LS-05 / LS-06: Display Size and Shape.
             _ if item.has_locator_shape() => self.locator_shape_marks(item, r, grow)?,
             _ => return None,

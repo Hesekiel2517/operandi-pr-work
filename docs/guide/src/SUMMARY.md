@@ -197,6 +197,7 @@
     - [Graph Editor](animation/graph-editor.md)
     - [Playblast](animation/playblast.md)
     - [Rigid-body physics](animation/rigid-body-physics.md)
+    - [Particles](animation/particles.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging]()
     - [Auto Rig](rigging/auto-rig.md)

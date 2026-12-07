@@ -555,6 +555,8 @@ impl Operandi {
                 vec![crate::physics_constraint_ui::CONSTRAINT_TAB]
             }
             Some(i) if i.is_physics_force() => vec![crate::physics_force_ui::FORCE_TAB],
+            Some(i) if i.is_particle_emitter() => vec![crate::physics_particle_ui::EMITTER_TAB],
+            Some(i) if i.is_particles() => vec![crate::physics_particle_ui::PARTICLES_TAB],
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
@@ -1099,6 +1101,14 @@ impl Operandi {
         }
         if tab == crate::physics_force_ui::FORCE_TAB {
             self.physics_force_tab(ui);
+            return;
+        }
+        if tab == crate::physics_particle_ui::PARTICLES_TAB {
+            self.physics_particles_tab(ui);
+            return;
+        }
+        if tab == crate::physics_particle_ui::EMITTER_TAB {
+            self.physics_emitter_tab(ui);
             return;
         }
         let Some(item) = self.editor.scene.active().cloned() else {

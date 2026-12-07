@@ -66,3 +66,20 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 20. Events: drop a cube from 3 m onto the floor: a light tick appears above
     the cache bar where it lands. A breaking glue (step 14) gives a red
     tick. Save, reopen: force, goal and their settings come back.
+21. Particles (stage 4). A collider floor. Animate > Dynamics > Add
+    Particles (Point Emitter): a Particles item and a Particle Emitter at
+    the origin with an arrow up. Lift the emitter 2 m and play: dots
+    rise, fall and bounce on the floor; the Particles tab counts them.
+    Ctrl+Z removes both items.
+22. Emitter Type Sphere, Size X 0.5 m: a dotted sphere; particles start
+    inside it. Disc: a dotted circle. Spread 180: they spray every way.
+    Rate 500, Max Particles 200: never more than 200.
+23. Add a Wind Force along X: the particles drift sideways. Gravity Scale
+    0: they float. Die on Hit on: they vanish on the floor.
+24. Select the floor, Add Particles (Surface Emitter): particles leave the
+    floor's polygons upward. Drop a cube onto the floor with an Add
+    Particles (Impact Emitter): a puff where it lands.
+25. Select the Particles item and two small meshes, Replicate on
+    Particles: an Instancer shows a mesh on every particle, tumbling and
+    mixed between the two; the dots are gone. Save, reopen: particles,
+    emitters and the Instancer come back, and so does the cached motion.

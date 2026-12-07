@@ -32,13 +32,15 @@ Setup, sent by core (`src/setup.rs`):
 | `ConstraintDesc` | stage 2: a joint between body A and body B (or the world) with one frame in world space at the start frame; fixed (glue), ball, hinge and slider about or along the frame's X axis with limits and a velocity motor, spring; break force and torque; collide connected (`src/constraint.rs`) |
 | `ForceDesc` | stage 3: a force field with a frame (Y is its direction or axis): directional, wind, radial, Newton, drag, vortex, turbulence; strength per mass or in newtons; sphere, box, cylinder or linear falloff with a curve; optional body list and per-frame track (`src/forces.rs`) |
 | `GoalDesc` | stage 3: a damped spring pulling a dynamic body's origin (and optionally its turn) to a pose per frame |
+| `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
+| `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes) |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
 | `Progress` | frames done and left, running, finished or cancelled (cancelled keeps the finished frames) |

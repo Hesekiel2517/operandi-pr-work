@@ -48,6 +48,9 @@ pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
 pub(crate) mod physics_constraint_ui;
 pub(crate) mod physics_force_ui;
+pub(crate) mod physics_particle_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_particle_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;

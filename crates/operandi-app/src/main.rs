@@ -112,8 +112,9 @@ use items::vertex_maps_ui_tests;
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
-    meshblend_ui, physics_constraint_ui, physics_force_ui, physics_ui, replica_rows, replicator_ui,
-    rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui, volume_ui,
+    meshblend_ui, physics_constraint_ui, physics_force_ui, physics_particle_ui, physics_ui,
+    replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui,
+    volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]

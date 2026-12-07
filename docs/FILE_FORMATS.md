@@ -300,6 +300,13 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   with broken constraints; per frame: frame `i32`, count `u32`, constraint
   ids `u64` (every constraint broken by the end of that frame). Read after
   `FRMS`, whatever the chunk order.
+- `PRTC` (stage 4, only when the solver has particles): format `u8` (1),
+  then in postcard form every frame that has particles as
+  `(frame i32, [ParticleFrame])`: per system its id, and per particle id,
+  position, velocity, orientation, spin, scale, age, lifetime and
+  prototype, plus the emitters' carry-over and the frame's hit and death
+  points. A reader skips a format it doesn't know (the frames then come
+  in without particles).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).
