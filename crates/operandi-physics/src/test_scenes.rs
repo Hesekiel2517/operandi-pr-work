@@ -120,6 +120,7 @@ pub fn falling_cubes(count: u64, frame_end: i32) -> SimSetup {
         hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
+        mpms: Vec::new(),
     }
 }
 
@@ -147,6 +148,7 @@ pub fn mixed_shapes(frame_end: i32) -> SimSetup {
         hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
+        mpms: Vec::new(),
     };
     for (i, shape) in shapes.into_iter().enumerate() {
         let id = 200 + i as u64;

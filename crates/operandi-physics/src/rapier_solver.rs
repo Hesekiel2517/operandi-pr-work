@@ -245,6 +245,7 @@ impl RapierSolver {
             broken: self.broken(),
             particles: Vec::new(),
             cloths: Vec::new(),
+            mpms: Vec::new(),
         }
     }
 

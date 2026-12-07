@@ -16,6 +16,8 @@ use crate::cloth_world::ClothWorld;
 use crate::debug_draw::Segment;
 use crate::error::{PhysicsError, Result};
 use crate::events::{SimEvent, events_between};
+use crate::mpm::MpmFrame;
+use crate::mpm_world::MpmWorld;
 use crate::particle_world::{Impact, ParticleWorld};
 use crate::particles::ParticleFrame;
 use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
@@ -59,6 +61,11 @@ pub struct Simulation {
     cloths: Option<ClothWorld>,
     /// The cloth where the solver is now (`solver_at`).
     cloth_state: Vec<ClothFrame>,
+    /// Sand, snow, soil and liquid (stage 8), stepped after the cloth;
+    /// `None` without any.
+    mpms: Option<MpmWorld>,
+    /// The material points where the solver is now (`solver_at`).
+    mpm_state: Vec<MpmFrame>,
 }
 
 impl Simulation {
@@ -71,10 +78,13 @@ impl Simulation {
         let solver = new_solver_reusing(&setup, &mut shapes)?;
         let particles = ParticleWorld::new(&setup, &mut shapes)?;
         let cloths = ClothWorld::new(&setup, &mut shapes)?;
+        let mpms = MpmWorld::new(&setup, &mut shapes)?;
         let mut sim = Simulation {
             particles,
             cloths,
             cloth_state: Vec::new(),
+            mpms,
+            mpm_state: Vec::new(),
             particle_state: Vec::new(),
             shapes,
             outlines: OnceLock::new(),
@@ -132,6 +142,8 @@ impl Simulation {
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
         solved.state.cloths = self.cloth_state.clone();
+        self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.mpms = self.mpm_state.clone();
         self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, self.solver.snapshot()?);
         self.solver_at = Some(start);
@@ -200,6 +212,7 @@ impl Simulation {
             let mut solved = self.solver.step_frame(frame)?;
             self.step_particles(&mut solved, frame);
             self.step_cloths(&mut solved, frame);
+            self.step_mpms(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -239,6 +252,10 @@ impl Simulation {
         self.cloth_state = match self.cache.frames.get(&at) {
             Some(c) if !c.solved.state.cloths.is_empty() => c.solved.state.cloths.clone(),
             _ => self.cloths.as_ref().map_or_else(Vec::new, |w| w.start()),
+        };
+        self.mpm_state = match self.cache.frames.get(&at) {
+            Some(c) if !c.solved.state.mpms.is_empty() => c.solved.state.mpms.clone(),
+            _ => self.mpms.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
         Ok(at)
     }
@@ -292,6 +309,21 @@ impl Simulation {
         solved.state.cloths = self.cloth_state.clone();
     }
 
+    /// Steps the material bodies into `frame` against the bodies of the
+    /// frame before (cached) and of `solved`, and puts them in `solved`.
+    fn step_mpms(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(world) = &self.mpms else {
+            return;
+        };
+        let before = self
+            .cache
+            .frames
+            .get(&(frame - 1))
+            .map_or(&solved.state, |c| &c.solved.state);
+        world.step(&mut self.mpm_state, before, &solved.state, frame);
+        solved.state.mpms = self.mpm_state.clone();
+    }
+
     /// A checkpoint where the solver is now, unless one is there already.
     fn checkpoint_here(&mut self) -> Result<()> {
         if let Some(at) = self.solver_at
@@ -325,6 +357,7 @@ impl Simulation {
         self.solver = new_solver_reusing(&new, &mut self.shapes)?;
         self.particles = ParticleWorld::new(&new, &mut self.shapes)?;
         self.cloths = ClothWorld::new(&new, &mut self.shapes)?;
+        self.mpms = MpmWorld::new(&new, &mut self.shapes)?;
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;

@@ -35,13 +35,14 @@ Setup, sent by core (`src/setup.rs`):
 | `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps; stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
+| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity; collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities) |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities); per material body an `MpmFrame` (point ids, positions, velocities, and the solver state that makes a resume exact) |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
 | `Progress` | frames done and left, running, finished or cancelled (cancelled keeps the finished frames) |
@@ -127,6 +128,18 @@ older caches stay valid. Both solvers run the shared tests
 (`test_scenes::both_solvers!` makes a `::rapier` and an `::avbd` test of
 each), including exact resume from a checkpoint and a pinned fingerprint of
 every pose (`avbd_tests.rs`), which CI checks on other machines.
+
+Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
+2018) on a dense grid over each body's domain box (at most
+`MAX_MPM_GRID_NODES`, 128 MB, allocated while a frame steps; at most
+`MAX_MPM_POINTS` points). Snow is Stomakhin et al. 2013, sand Klár et al.
+2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
+compressible with a viscosity. Bodies push the material, not the other
+way yet. A cached frame holds every point's whole state, in the `MPMS`
+chunk of `.opsim`. Per-frame cost (release, 3,456 points in 5 cm cells,
+on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
+so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
+operandi-physics mpm_speed_probe -- --ignored --nocapture`.
 
 ## Headless runner
 

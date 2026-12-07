@@ -69,6 +69,7 @@ pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
         hook_key: None,
         particles: Vec::new(),
         cloths: vec![desc],
+        mpms: Vec::new(),
     }
 }
 

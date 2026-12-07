@@ -24,6 +24,10 @@ mod events;
 pub mod fit;
 mod forces;
 pub mod hooks;
+mod mpm;
+mod mpm_fill;
+mod mpm_material;
+mod mpm_world;
 pub mod opsim;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
@@ -46,6 +50,9 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
+};
+pub use mpm::{
+    MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MpmDesc, MpmFrame, MpmId, MpmMaterial, MpmSource,
 };
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
@@ -73,6 +80,8 @@ mod cloth_tests;
 mod constraint_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(test)]
+mod mpm_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

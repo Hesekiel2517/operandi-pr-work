@@ -35,6 +35,10 @@ pub struct FrameState {
     /// without cloth.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cloths: Vec<crate::cloth::ClothFrame>,
+    /// Every material body at the end of this frame (stage 8), in id
+    /// order; empty without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mpms: Vec<crate::mpm::MpmFrame>,
 }
 
 impl FrameState {

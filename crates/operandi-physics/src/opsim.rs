@@ -13,6 +13,7 @@ use crate::cache::{CachedFrame, SimCache};
 use crate::cloth::ClothFrame;
 use crate::constraint::ConstraintId;
 use crate::error::{PhysicsError, Result};
+use crate::mpm::MpmFrame;
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, SimSetup, Velocity};
@@ -44,6 +45,10 @@ const PARTICLES_FORMAT: u8 = 1;
 /// written when there is cloth.
 const TAG_CLOTHS: [u8; 4] = *b"CLTH";
 const CLOTHS_FORMAT: u8 = 1;
+/// Every frame's material points (stage 8), laid out like the particles;
+/// only written when there are material bodies.
+const TAG_MPMS: [u8; 4] = *b"MPMS";
+const MPMS_FORMAT: u8 = 1;
 const PATH_CPU: u8 = 0;
 const PATH_GPU: u8 = 1;
 const CODEC_STORED: u8 = 0;
@@ -165,10 +170,12 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     let broken = encode_broken(&sim.cache);
     let particles = encode_particles(&sim.cache)?;
     let cloths = encode_cloths(&sim.cache)?;
+    let mpms = encode_mpms(&sim.cache)?;
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(particles.is_some())
         + u32::from(cloths.is_some())
+        + u32::from(mpms.is_some())
         + sim.cache.checkpoints.len() as u32;
     put_u32(out, chunks);
     put_chunk(out, TAG_MADE_BY, &encode_made_by(&sim.compute_path()))?;
@@ -181,6 +188,9 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     }
     if let Some(raw) = cloths {
         put_chunk(out, TAG_CLOTHS, &raw)?;
+    }
+    if let Some(raw) = mpms {
+        put_chunk(out, TAG_MPMS, &raw)?;
     }
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
@@ -208,6 +218,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     let mut broken = None;
     let mut particles = None;
     let mut cloths = None;
+    let mut mpms = None;
     for _ in 0..r.u32()? {
         let (tag, raw) = read_chunk(r)?;
         match tag {
@@ -216,6 +227,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
             TAG_BROKEN => broken = Some(raw),
             TAG_PARTICLES => particles = Some(raw),
             TAG_CLOTHS => cloths = Some(raw),
+            TAG_MPMS => mpms = Some(raw),
             TAG_CHECKPOINT => {
                 let mut c = Reader::new(&raw);
                 let frame = c.i32()?;
@@ -233,6 +245,9 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     }
     if let Some(raw) = cloths {
         decode_cloths(&raw, &mut cache)?;
+    }
+    if let Some(raw) = mpms {
+        decode_mpms(&raw, &mut cache)?;
     }
     Ok(SolverBlock {
         key,
@@ -365,6 +380,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
                 broken: Vec::new(),
                 particles: Vec::new(),
                 cloths: Vec::new(),
+                mpms: Vec::new(),
             },
             contacts,
         };
@@ -481,6 +497,45 @@ fn decode_cloths(raw: &[u8], cache: &mut SimCache) -> Result<()> {
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved.state.cloths = cloths;
+        }
+    }
+    Ok(())
+}
+
+/// Frames with material points: `(frame, bodies)` pairs, after a format
+/// byte.
+fn encode_mpms(cache: &SimCache) -> Result<Option<Vec<u8>>> {
+    let frames: Vec<(i32, &Vec<MpmFrame>)> = cache
+        .frames
+        .iter()
+        .filter(|(_, f)| !f.solved.state.mpms.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved.state.mpms))
+        .collect();
+    if frames.is_empty() {
+        return Ok(None);
+    }
+    let mut out = vec![MPMS_FORMAT];
+    let body = postcard::to_stdvec(&frames)
+        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    out.extend_from_slice(&body);
+    Ok(Some(out))
+}
+
+fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, body)) = raw.split_first() else {
+        return format_error("empty material point chunk");
+    };
+    if format != MPMS_FORMAT {
+        return Ok(()); // a later format: the frames come in without them
+    }
+    let frames: Vec<(i32, Vec<MpmFrame>)> = postcard::from_bytes(body)
+        .map_err(|e| PhysicsError::Format(format!("material points: {e}")))?;
+    for (frame, mpms) in frames {
+        if mpms.iter().any(|m| !m.is_consistent()) {
+            return format_error("a material point frame's lists differ in length");
+        }
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved.state.mpms = mpms;
         }
     }
     Ok(())

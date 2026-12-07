@@ -352,6 +352,10 @@ pub struct SimSetup {
     /// Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cloths: Vec<crate::cloth::ClothDesc>,
+    /// Sand, snow, soil and liquid bodies (stage 8), stepped after the
+    /// cloth each frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mpms: Vec<crate::mpm::MpmDesc>,
 }
 
 impl SimSetup {
@@ -370,6 +374,7 @@ impl SimSetup {
             p.emitters.sort_by_key(|e| e.id);
         }
         self.cloths.sort_by_key(|c| c.id);
+        self.mpms.sort_by_key(|m| m.id);
         self
     }
 
@@ -439,7 +444,37 @@ impl SimSetup {
         }
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
-        self.validate_cloths(&ids)
+        self.validate_cloths(&ids)?;
+        self.validate_mpms(&ids)
+    }
+
+    fn mpm_ids(&self) -> Vec<crate::mpm::MpmId> {
+        let mut ids: Vec<crate::mpm::MpmId> = self.mpms.iter().map(|m| m.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn validate_mpms(&self, bodies: &[BodyId]) -> Result<()> {
+        let ids = self.mpm_ids();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("material body {} appears twice", pair[0].0));
+        }
+        let systems = self.particle_ids();
+        let cloths = self.cloth_ids();
+        if let Some(id) = ids.iter().find(|m| {
+            bodies.binary_search(&BodyId(m.0)).is_ok()
+                || systems.binary_search(&ParticleSystemId(m.0)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(m.0)).is_ok()
+        }) {
+            return invalid(format!(
+                "{} is a material body and also a body, particle system or cloth",
+                id.0
+            ));
+        }
+        for mpm in &self.mpms {
+            crate::mpm::validate_mpm(mpm)?;
+        }
+        Ok(())
     }
 
     fn cloth_ids(&self) -> Vec<crate::cloth::ClothId> {
@@ -513,10 +548,12 @@ impl SimSetup {
             }
             let systems = self.particle_ids();
             let cloths = self.cloth_ids();
+            let mpms = self.mpm_ids();
             validate_force(force, |b| {
                 ids.binary_search(&b).is_ok()
                     || systems.binary_search(&ParticleSystemId(b.0)).is_ok()
                     || cloths.binary_search(&crate::cloth::ClothId(b.0)).is_ok()
+                    || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
             })?;
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();

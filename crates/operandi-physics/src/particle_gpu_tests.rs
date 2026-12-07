@@ -88,6 +88,7 @@ fn fountain(frames: i32) -> SimSetup {
         hook_key: None,
         particles: vec![system],
         cloths: Vec::new(),
+        mpms: Vec::new(),
     }
 }
 

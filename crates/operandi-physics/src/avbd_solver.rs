@@ -586,6 +586,7 @@ impl AvbdSolver {
             broken: broken(&self.joints, &self.joint_states),
             particles: Vec::new(),
             cloths: Vec::new(),
+            mpms: Vec::new(),
         }
     }
 
