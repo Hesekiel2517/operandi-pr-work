@@ -25,6 +25,48 @@
 use crate::*;
 
 impl Operandi {
+    /// For a tool the input map's Drop doesn't reach (a paint tool, the UV
+    /// Split and Sew brush): takes this frame's Drop chord, or plain Esc over
+    /// a view on the factory map (SC-078, SC-080, UIC-24), and says whether
+    /// it was pressed. A focused field, a menu or a modal dialog keeps the
+    /// key.
+    pub(crate) fn take_side_tool_drop_key(&self, ctx: &Context) -> bool {
+        if ctx.memory(|m| m.focused().is_some())
+            || egui::Popup::is_any_open(ctx)
+            || self.has_modal()
+        {
+            return false;
+        }
+        let drop_chord = self.bindings.get("Drop").cloned().unwrap_or_default();
+        let escape_drops = self.escape_is_factory_drop()
+            && ctx
+                .pointer_hover_pos()
+                .is_some_and(|p| self.viewport_rect.contains(p));
+        let hit = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if (!drop_chord.is_empty()
+                    && input::matches_chord(&drop_chord, *key, *modifiers))
+                    || (escape_drops && *key == Key::Escape && modifiers.is_none()) =>
+                {
+                    Some((*modifiers, *key))
+                }
+                _ => None,
+            })
+        });
+        let Some((modifiers, key)) = hit else {
+            return false;
+        };
+        ctx.input_mut(|i| i.consume_key(modifiers, key));
+        ctx.request_repaint();
+        true
+    }
+
     /// Start of a frame, before anything draws: the Drop chord pressed in
     /// a Tool Properties number field confirms the field and hands the
     /// keyboard back, so `keyboard` drops the tool this same frame. The
