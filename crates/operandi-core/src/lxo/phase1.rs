@@ -810,6 +810,45 @@ fn rotation_order(word: &str) -> Option<crate::scene::RotationOrder> {
     })
 }
 
+/// A plain mesh item `id` named `name`, as a layer without an item
+/// imports (the converted items start from it too).
+fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
+    Item {
+        id,
+        name,
+        source_id: None,
+        source_display_name: None,
+        subdivision: None,
+        backdrop: None,
+        camera: None,
+        light: None,
+        texture: None,
+        locator: None,
+        environment: None,
+        common: Default::default(),
+        elements: Default::default(),
+        hides_children: false,
+        mesh_stack: None,
+        kit: None,
+        volume: None,
+        splats: None,
+        instance_of: None,
+        replicator: None,
+        falloff: None,
+        multires: None,
+        usd_origin: None,
+        reference: None,
+        visible: true,
+        parent: None,
+        transform: Transform {
+            zxy: true,
+            order: None,
+            ..Default::default()
+        },
+        mesh: mesh.into(),
+    }
+}
+
 fn scene(
     layers: Vec<Layer>,
     items: BTreeMap<u32, RawItem>,
@@ -927,36 +966,18 @@ fn scene(
             }
             Mesh::default()
         };
-        scene.items.push(Item {
-            id: u64::from(id) + 1,
-            name,
-            source_id: Some(id),
-            source_display_name: item.visible_name.clone(),
-            subdivision: None,
-            backdrop: None,
-            camera: (item.kind == "camera").then(|| super::cameras_lights::camera(item)),
-            light: super::cameras_lights::light(item, &items),
-            texture: None,
-            locator,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            visible,
-            parent,
-            transform,
-            mesh: mesh.into(),
-        });
+        let mut out = layer_item(u64::from(id) + 1, name, mesh);
+        out.source_id = Some(id);
+        out.source_display_name = item.visible_name.clone();
+        out.camera = (item.kind == "camera").then(|| super::cameras_lights::camera(item));
+        out.light = super::cameras_lights::light(item, &items);
+        out.locator = locator;
+        out.hides_children = hides_children;
+        out.instance_of = instance_of;
+        out.visible = visible;
+        out.parent = parent;
+        out.transform = transform;
+        scene.items.push(out);
     }
     // A mesh preset's layers without an item: meshes in place, named after
     // the layer.
@@ -971,40 +992,7 @@ fn scene(
         report.notes.extend(pivot_note(&name, layer.pivot));
         let (mesh, note) = build_mesh(layer, &name, None)?;
         report.notes.extend(note);
-        scene.items.push(Item {
-            id: next,
-            name,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            visible: true,
-            parent: None,
-            transform: Transform {
-                zxy: true,
-                order: None,
-                ..Default::default()
-            },
-            mesh: mesh.into(),
-        });
+        scene.items.push(layer_item(next, name, mesh));
     }
     let joints = rig_plan.joints.len() + rig_plan.goals.len();
     if locators > joints {
