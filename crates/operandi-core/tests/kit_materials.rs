@@ -87,7 +87,10 @@ fn shader_create_adds_a_stand_in_material_with_the_kits_values() {
     };
     assert_eq!(m.diffuse_color, [0.8, 0.1, 0.1]);
     let k = node.extras.kit.as_deref().unwrap();
-    assert_eq!(k.values, json!({"flakes": 0.25, "coat": true, "tint": [0.9, 0.8, 0.7]}));
+    assert_eq!(
+        k.values,
+        json!({"flakes": 0.25, "coat": true, "tint": [0.9, 0.8, 0.7]})
+    );
     e.dispatch(Command::Undo).unwrap();
     assert!(
         e.scene
@@ -119,7 +122,11 @@ fn item_channel_sets_and_reads_a_kit_material_value() {
             .values
             .clone()
     };
-    line(&mut e, &format!("item.channel tint {{0.2 0.4 1}} layer:{id}")).unwrap();
+    line(
+        &mut e,
+        &format!("item.channel tint {{0.2 0.4 1}} layer:{id}"),
+    )
+    .unwrap();
     assert_eq!(
         values(&e),
         json!({"flakes": 0.5, "coat": false, "tint": [0.2, 0.4, 1.0]})
@@ -255,7 +262,13 @@ fn texture_layers_on_metallic_specular_opacity_and_bump_reach_the_snapshot() {
             .shader_tree
             .add(NewLayer::Procedural(ProceduralKind::Noise), None)
             .unwrap();
-        let i = e.scene.shader_tree.nodes.iter().position(|n| n.id == id).unwrap();
+        let i = e
+            .scene
+            .shader_tree
+            .nodes
+            .iter()
+            .position(|n| n.id == id)
+            .unwrap();
         if let NodeKind::Texture(t) = &mut e.scene.shader_tree.nodes[i].kind {
             t.effect = effect;
         }
@@ -267,6 +280,9 @@ fn texture_layers_on_metallic_specular_opacity_and_bump_reach_the_snapshot() {
     // the box's faces have no tag of their own
     let m = &s["materials"][""];
     for key in ["metallic_osl", "specular_osl", "bump_osl"] {
-        assert!(m[key].as_str().is_some_and(|c| c.contains("shader")), "{key}");
+        assert!(
+            m[key].as_str().is_some_and(|c| c.contains("shader")),
+            "{key}"
+        );
     }
 }

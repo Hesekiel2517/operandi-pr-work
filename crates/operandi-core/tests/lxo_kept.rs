@@ -712,22 +712,31 @@ fn lxo_scene_material_conversion_can_be_cancelled() {
 }
 
 #[test]
-fn a_replicator_copies_its_source_onto_its_particle_items_points() {
+fn a_replicator_copies_its_prototype_onto_its_point_sources_points() {
     let mut f = File::new(&["Default"], &["visible"]);
     f.layer("Points", 10);
     f.layer("Probe", 11);
     f.quad();
-    f.item("mesh", "Points", 10, &[]);
+    // as Modo writes it: the replicator's particle link names the
+    // prototype, the point source's own particle link the replicator
+    f.item("mesh", "Points", 10, &[link("particle", 12, 0)]);
     f.item("mesh", "Probe", 11, &[]);
     f.item(
         "replicator",
         "Sphere replicator",
         12,
-        &[link("particle", 10, 0), link("source", 11, 0)],
+        &[link("particle", 11, 0)],
     );
     f.item("replicator", "Empty", 13, &[]);
     let c = import(&f.bytes());
-    let id = |name: &str| c.scene.items.iter().find(|i| i.name == name).expect(name).id;
+    let id = |name: &str| {
+        c.scene
+            .items
+            .iter()
+            .find(|i| i.name == name)
+            .expect(name)
+            .id
+    };
     let rep = c
         .scene
         .items
