@@ -62,14 +62,16 @@ fn the_toggles_sit_at_the_top_bars_right_end_in_zone_order() {
 fn every_toggle_is_clickable_at_the_minimum_width_with_in_window_menus() {
     let (mut a, ctx) = app();
     a.menus_in_system_bar = false;
-    // Give both history buttons action labels, as they have while editing.
+    // A long Undo label used to wrap the top bar and crowd out toolbox tabs.
+    let mark = a.editor.history_mark();
     a.run(Command::NewMesh);
+    let label = "Rebuild the front and side panels of the cabinet ".repeat(3);
+    operandi_core::command_exec::fold_steps(&mut a.editor, mark, &label);
     a.run(Command::NewMesh);
     a.run(Command::Undo);
-    assert!(
-        a.editor
-            .history_eligibility(HistoryAction::Undo)
-            .is_available()
+    assert_eq!(
+        a.editor.history_eligibility(HistoryAction::Undo).label,
+        Some(label.as_str())
     );
     assert!(
         a.editor
