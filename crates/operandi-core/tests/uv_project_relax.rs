@@ -197,7 +197,9 @@ fn uv_project_preview_cancel_commit_and_reopen_agree() {
 }
 
 #[test]
-fn uvt_a01_planar_y_automatic_spans_the_tile_on_the_longer_side() {
+/// UVT-331 (uv-tools-parity-2026-12-07) replaces the old keep-aspect fit
+/// (UVT-Q09): Automatic stretches each UV axis on its own.
+fn uvt_a01_planar_y_automatic_fills_the_tile_per_axis() {
     let mut e = editor_with(grid(2, 1, 2., 1.), Mode::Polygon);
     let points = mesh(&e).vertices.clone();
     run(&mut e, Tool::UvProject, |p| {
@@ -208,7 +210,7 @@ fn uvt_a01_planar_y_automatic_spans_the_tile_on_the_longer_side() {
     let lo = all.iter().fold(DVec2::MAX, |a, &b| a.min(b));
     let hi = all.iter().fold(DVec2::MIN, |a, &b| a.max(b));
     assert!(near(lo, DVec2::ZERO), "{lo}");
-    assert!(near(hi, DVec2::new(1., 0.5)), "aspect kept: {hi}");
+    assert!(near(hi, DVec2::ONE), "each axis fills 0..1: {hi}");
     assert_eq!(mesh(&e).vertices, points, "UVT-06");
     assert_eq!(
         mesh(&e).attributes.current_uv_map.as_deref(),
@@ -558,4 +560,163 @@ fn relax_pins_hold_their_points_and_pull_the_map() {
     assert!(near(uv_of(&e, 24), DVec2::ONE), "the other pin stays");
     // The point next to the dragged pin followed it left.
     assert!(uv_of(&e, 1).x < 0.25 - 1e-3, "{}", uv_of(&e, 1));
+}
+
+#[test]
+fn uvt_330_project_map_creation_and_world_space_take_effect_in_preview() {
+    let mut input = grid(1, 1, 2., 1.);
+    let existing = vec![vec![Some(DVec2::ZERO); 4]];
+    input.uv_maps.insert("Existing".into(), existing.clone());
+    input.attributes.current_uv_map = Some("Existing".into());
+    let mut e = editor_with(input, Mode::Polygon);
+    let item = e.scene.active_mut().unwrap();
+    item.transform.rotation.y = std::f64::consts::FRAC_PI_2;
+
+    e.dispatch(Command::Activate(Tool::UvProject)).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    assert_eq!(params.uv_project.uv_map.as_deref(), Some("Texture"));
+    assert!(params.uv_project.create_new_map);
+    assert!(params.uv_project.world_space);
+    assert_eq!(
+        mesh(&e).attributes.current_uv_map.as_deref(),
+        Some("Texture")
+    );
+    assert_eq!(mesh(&e).uv_maps["Existing"], existing);
+    let world_row = &uvs(&e, "Texture")[0];
+    assert!(near(world_row[0], DVec2::Y));
+    assert!(near(world_row[1], DVec2::ONE));
+    assert!(near(world_row[2], DVec2::X));
+    assert!(near(world_row[3], DVec2::ZERO));
+
+    params.uv_project.create_new_map = false;
+    params.uv_project.world_space = false;
+    e.dispatch(Command::Preview(params)).unwrap();
+    assert!(!mesh(&e).uv_maps.contains_key("Texture"));
+    assert_eq!(
+        mesh(&e).attributes.current_uv_map.as_deref(),
+        Some("Existing")
+    );
+    assert_eq!(
+        uvs(&e, "Existing")[0],
+        [DVec2::ZERO, DVec2::Y, DVec2::ONE, DVec2::X]
+    );
+}
+
+#[test]
+fn uvt_331_uv_project_automatic_planar_fills_both_axes() {
+    // UVT-A31: a 2 by 1 quad in the XZ plane, in fixture corner order.
+    let m = Mesh {
+        vertices: vec![DVec3::ZERO, DVec3::X * 2., DVec3::new(2., 0., 1.), DVec3::Z],
+        faces: vec![face(&[0, 1, 2, 3])].into(),
+        ..Default::default()
+    };
+    let mut e = editor_with(m, Mode::Polygon);
+    run(&mut e, Tool::UvProject, |_| {});
+    assert_eq!(
+        uvs(&e, "Texture")[0],
+        [DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::Y]
+    );
+}
+
+#[test]
+fn uvt_333_uv_project_barycentric_keeps_triangle_and_ngon_shape() {
+    let triangle = [DVec3::ZERO, DVec3::X * 3., DVec3::Y];
+    let tilt = DMat4::from_rotation_x(std::f64::consts::FRAC_PI_4);
+    let pentagon = (0..5).map(|i| {
+        let a = std::f64::consts::TAU * f64::from(i) / 5.;
+        tilt.transform_point3(DVec3::new(-a.sin(), a.cos(), 0.)) + DVec3::splat(4.)
+    });
+    let m = Mesh {
+        vertices: triangle.into_iter().chain(pentagon).collect(),
+        faces: vec![face(&[0, 1, 2]), face(&[3, 4, 5, 6, 7])].into(),
+        ..Default::default()
+    };
+    let mut e = editor_with(m, Mode::Polygon);
+    run(&mut e, Tool::UvProject, |p| {
+        p.uv_project.kind = ProjectionKind::Barycentric;
+    });
+    let rows = uvs(&e, "Texture");
+    // UVT-Q33: the known requirements are shape and containment in the tile.
+    let [a, b, c] = rows[0][..] else {
+        panic!("Expected three triangle corners");
+    };
+    let long = b - a;
+    let short = c - a;
+    assert!((long.dot(short)).abs() < 1e-9);
+    assert!((long.length() / short.length() - 3.).abs() < 1e-9);
+    assert!(
+        rows[0]
+            .iter()
+            .all(|p| (0. ..=1.).contains(&p.x) && (0. ..=1.).contains(&p.y))
+    );
+
+    // UVT-A35: a regular pentagon starts at the top of the inscribed circle.
+    assert!(near(rows[1][0], DVec2::new(0.5, 1.)));
+    for p in &rows[1] {
+        assert!(((p - DVec2::splat(0.5)).length() - 0.5).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn uvt_334_uv_project_cubic_uses_one_box_for_every_direction() {
+    // UVT-A36: two +Y quads and one +X quad.
+    let m = Mesh {
+        vertices: vec![
+            DVec3::ZERO,
+            DVec3::Z,
+            DVec3::new(1., 0., 1.),
+            DVec3::X,
+            DVec3::new(3., 0., 0.),
+            DVec3::new(3., 0., 0.5),
+            DVec3::new(5., 0., 0.5),
+            DVec3::new(5., 0., 0.),
+            DVec3::new(6., 0., 1.),
+            DVec3::new(6., 0., 0.),
+            DVec3::new(6., 1., 0.),
+            DVec3::new(6., 1., 1.),
+        ],
+        faces: vec![
+            face(&[0, 1, 2, 3]),
+            face(&[4, 5, 6, 7]),
+            face(&[8, 9, 10, 11]),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let mut e = editor_with(m, Mode::Polygon);
+    run(&mut e, Tool::UvProject, |p| {
+        p.uv_project.kind = ProjectionKind::Cubic;
+    });
+    let rows = uvs(&e, "Texture");
+    let expected = [
+        [
+            DVec2::X,
+            DVec2::ONE,
+            DVec2::new(5. / 6., 1.),
+            DVec2::new(5. / 6., 0.),
+        ],
+        [
+            DVec2::new(0.5, 0.),
+            DVec2::splat(0.5),
+            DVec2::new(1. / 6., 0.5),
+            DVec2::new(1. / 6., 0.),
+        ],
+        [DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::Y],
+    ];
+    for (actual, expected) in rows.into_iter().zip(expected) {
+        for (a, b) in actual.into_iter().zip(expected) {
+            assert!(near(a, b), "{a} should be {b}");
+        }
+    }
+}
+
+#[test]
+fn uv_project_rejects_an_empty_mesh_or_invalid_polygon_selection() {
+    for (input, selected) in [(Mesh::default(), vec![]), (grid(1, 1, 1., 1.), vec![99])] {
+        let mut e = editor_with(input, Mode::Polygon);
+        e.scene.selection.faces = selected.into();
+        let before = e.scene.clone();
+        assert!(e.dispatch(Command::Activate(Tool::UvProject)).is_err());
+        assert_eq!(e.scene, before);
+    }
 }

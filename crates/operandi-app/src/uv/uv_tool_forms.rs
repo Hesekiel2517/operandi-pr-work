@@ -15,7 +15,7 @@ use crate::*;
 use operandi_core::uv_project::{ProjectOptions, ProjectionKind};
 use operandi_core::uv_relax::{RelaxBoundary, RelaxMode, RelaxOptions};
 use operandi_core::uv_tools::{
-    Axis3, InitialProjection, SeamSource, UnwrapOptions, UnwrapSolver, UvAxis,
+    Axis3, DEFAULT_UV_MAP, InitialProjection, SeamSource, UnwrapOptions, UnwrapSolver, UvAxis,
 };
 
 type Form = ToolForm<Parameters>;
@@ -69,24 +69,74 @@ fn map_field(
 /// Project (UVT §2.3).
 pub(crate) fn project_form(app: &Operandi, p: &Parameters, f: &mut Form) {
     let o = &p.uv_project;
-    project_type_fields(app, o.kind, f);
+    project_map_fields(app, o, f);
+    project_type_fields(o.kind, f);
     project_frame_fields(o, f);
     project_atlas_fields(o.kind, f);
+    // UIC-115/119: shared checkbox row with a tooltip explaining the space.
+    f.field(
+        check(
+            "world",
+            "World Space",
+            |p| p.uv_project.world_space,
+            |p, on| p.uv_project.world_space = on,
+        )
+        .tip("Include the item's scene transform when projecting"),
+    );
     f.note("Projects the selected polygons (all visible ones with none selected) straight away; changing a field projects again. Drop the tool to keep it.");
 }
 
-fn project_type_fields(app: &Operandi, kind: ProjectionKind, f: &mut Form) {
+fn project_map_fields(app: &Operandi, o: &ProjectOptions, f: &mut Form) {
+    // Read names from the base scene so a live preview cannot change the choices.
+    let scene = app
+        .editor
+        .session
+        .live
+        .as_ref()
+        .map_or(&app.editor.scene, |live| &live.base);
+    let mesh = scene.active().map(|item| &item.mesh);
+    let selected = o.uv_map.as_deref().unwrap_or(DEFAULT_UV_MAP);
+    let mut names = vec![DEFAULT_UV_MAP.to_owned(), selected.to_owned()];
+    if let Some(mesh) = mesh {
+        names.extend(mesh.uv_maps.keys().cloned());
+        if o.create_new_map {
+            names.push(operandi_core::uv_maps::free_name(mesh, DEFAULT_UV_MAP));
+        }
+    }
+    names.sort();
+    names.dedup();
+    let options: Vec<_> = names
+        .iter()
+        .map(|name| (name.clone(), name.as_str()))
+        .collect();
+    // UIC-113/115/119: standard dropdown and checkbox, both with tooltips.
+    f.field(
+        pick(
+            "uvmap",
+            "UV Map",
+            &options,
+            |p| p.uv_project.uv_map.clone().unwrap_or_else(|| DEFAULT_UV_MAP.into()),
+            |p, name| p.uv_project.uv_map = Some(name),
+        )
+        .tip("Choose the UV map to write"),
+    )
+    .field(
+        check(
+            "newmap",
+            "Create New Map",
+            |p| p.uv_project.create_new_map,
+            |p, on| p.uv_project.create_new_map = on,
+        )
+        .tip("Make the named map if missing. When off, a missing name uses the current map if available"),
+    );
+}
+
+fn project_type_fields(kind: ProjectionKind, f: &mut Form) {
     let kinds: Vec<(ProjectionKind, &str)> = ProjectionKind::ALL
         .iter()
         .map(|&k| (k, k.label()))
         .collect();
-    f.field(map_field(
-        app,
-        "uvmap",
-        |p| p.uv_project.uv_map.clone(),
-        |p, m| p.uv_project.uv_map = m,
-    ))
-    .field(
+    f.field(
         pick(
             "proj",
             "Projection Type",
@@ -115,7 +165,7 @@ fn project_type_fields(app: &Operandi, kind: ProjectionKind, f: &mut Form) {
             |p, m| p.uv_project.manual = m,
         )
         .enabled_if(kind.uses_frame(), "Barycentric has no shape to size")
-        .tip("Automatic fits the selection; Manual uses Size, Center and Rotation"),
+        .tip("Automatic fits the selection. Manual uses Size, Center and Rotation"),
     );
 }
 
@@ -183,18 +233,23 @@ fn project_frame_fields(o: &ProjectOptions, f: &mut Form) {
 }
 
 fn project_atlas_fields(kind: ProjectionKind, f: &mut Form) {
-    // Atlas types (UVT §2.3).
+    // UIC-113/117: show the gap in percent and dim fields outside Atlas.
     let atlas = kind.is_atlas();
     let atlas2 = kind == ProjectionKind::Atlas2;
     let why = "Only the Atlas types make charts";
     f.field(
-        plain(
+        tf::percent(
             "gaps",
             "Relative Gap Size",
-            |p| p.uv_project.atlas.relative_gap,
-            |p, v| p.uv_project.atlas.relative_gap = if v.is_finite() { v.max(0.) } else { 0. },
+            " %",
+            |p: &Parameters| p.uv_project.atlas.relative_gap,
+            |p, v| {
+                p.uv_project.atlas.relative_gap = if v.is_finite() { v.max(0.) / 100. } else { 0. };
+                Ok(())
+            },
         )
-        .enabled_if(atlas, why),
+        .enabled_if(atlas, why)
+        .tip("Spacing between charts as a percentage of the tile"),
     )
     .field(
         check(

@@ -1,6 +1,6 @@
 # Milestone progress ledger
 
-- **UV Project (#755).** Updated the Atlas starting values and the Planar Y, Cylindrical and Spherical directions (UVT-330, UVT-332). Automatic fit, Barycentric shape, Cubic and the remaining starting controls await the split-first work.
+- **UV Project (#755).** UVT-330..334 set the Project defaults, match the Planar Y and angular directions, fill Planar Automatic per axis, preserve Barycentric face proportions, and share the selection bounds across the six Cubic directions. Barycentric triangle placement is provisional (UVT-Q33).
 
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 
