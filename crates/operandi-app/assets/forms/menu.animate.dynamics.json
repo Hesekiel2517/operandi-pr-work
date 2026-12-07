@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "menu.animate.dynamics",
+  "label": "Dynamics",
+  "style": "menu",
+  "showWhen": "operandi.physics.solver.add",
+  "controls": [
+    { "command": "operandi.physics.makeDynamic", "label": "Make Dynamic" },
+    { "command": "operandi.physics.makeKinematic", "label": "Make Kinematic" },
+    { "command": "operandi.physics.makeCollider", "label": "Make Collider" },
+    { "command": "operandi.physics.remove", "label": "Remove Physics" },
+    { "divider": "" },
+    { "command": "operandi.physics.solver.add", "label": "Add Dynamics Solver" },
+    { "command": "operandi.physics.simulate", "label": "Simulate" },
+    { "command": "operandi.physics.clearCache", "label": "Clear Cache" },
+    { "command": "operandi.physics.bake", "label": "Bake to Keys" }
+  ]
+}
