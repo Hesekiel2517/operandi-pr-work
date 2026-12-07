@@ -3776,6 +3776,19 @@ impl Resident {
         false
     }
 
+    /// Items a material edit changed were left for a later frame by the
+    /// caller (`prebuild_waiting`'s share): another frame follows.
+    pub fn leave_relooks(&mut self) {
+        self.relooks_left = true;
+    }
+
+    /// Whether this frame left items in their old colours for the next
+    /// one to build again: that frame should follow at once (nothing is
+    /// being waited for, unlike a build behind the frames).
+    pub fn relooks_left(&self) -> bool {
+        self.relooks_left
+    }
+
     /// Whether a material edit's items may be built again this frame
     /// without limit (`RELOOK_POLYGONS` holds otherwise): a frame that
     /// must show everything.

@@ -623,8 +623,32 @@ fn shown(run: &Run, a: &mut Operandi) -> Vec<f64> {
     while (a.gpu_memory.fill.waiting > 0 || a.resident_cache.building_behind())
         && t.elapsed().as_secs_f64() < ACTION_MOST_SECS
     {
-        std::thread::sleep(FILL_LOOK);
+        // (As the app: at once while a material edit's parts wait their
+        // frame, a look later while something is built behind them.)
+        if !a.resident_cache.relooks_left() {
+            std::thread::sleep(FILL_LOOK);
+        }
         frames.push(run.frame(a, vec![]));
+    }
+    // Parts still in their old colours now would be built by whatever
+    // frames come next, and charged to the next action.
+    let left: Vec<usize> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .filter(|i| a.resident_cache.looks_changed(i))
+        .map(|i| i.mesh.polygon_count())
+        .collect();
+    if !left.is_empty() {
+        println!(
+            "HUGE-NOTE parts left in old colours: {} ({} polygons, biggest {}); building behind: {}, waiting: {}",
+            left.len(),
+            left.iter().sum::<usize>(),
+            left.iter().max().copied().unwrap_or(0),
+            a.resident_cache.building_behind(),
+            a.gpu_memory.fill.waiting,
+        );
     }
     frames
 }

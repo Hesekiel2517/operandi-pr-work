@@ -461,8 +461,12 @@ impl WorldFrame<'_> {
             })
             .filter_map(|i| Some((i, display_scene.world_matrix(i.id).ok()?)))
             .collect();
+        let left = !relooks_all && relooked > crate::gpu_scene::relook_most();
         self.resident_cache
             .prebuild(&waiting, &display_scene.smoothing);
+        if left {
+            self.resident_cache.leave_relooks();
+        }
     }
 
     /// Every resident item's geometry, selection tint and rollover.
@@ -613,7 +617,7 @@ impl WorldFrame<'_> {
         // one that waited for another mesh's build: the frame that takes
         // that build is the last to see a build running, and an item it
         // walked before then stayed a box until the pointer next moved.
-        if self.gpu_memory.fill.waits_its_turn() {
+        if self.gpu_memory.fill.waits_its_turn() || self.resident_cache.relooks_left() {
             ctx.request_repaint();
         } else if self.resident_cache.building_behind() || self.gpu_memory.fill.waits_behind() {
             ctx.request_repaint_after(BEHIND_LOOK);

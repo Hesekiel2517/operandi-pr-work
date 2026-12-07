@@ -22,14 +22,17 @@ use std::time::{Duration, Instant};
 
 /// The most work in flight at once (started and not taken yet), in the
 /// unit `start` is given sizes in (polygons, for the viewport's meshes):
-/// a job starts beside others only while the sum stays under it. Eight
-/// times the size a mesh is built behind the frames from
-/// (gpu_scene.rs `BEHIND_POLYGONS`), about 1 GB of lists at the most.
-pub(crate) const FLIGHT: usize = 4_000_000;
+/// a job starts beside others only while the sum stays under it. Twice
+/// the size a mesh is built behind the frames from (gpu_scene.rs
+/// `BEHIND_POLYGONS`): a frame takes every job that is done and sends
+/// its lists to the graphics card, and with 4 million in flight those
+/// frames took 0.8 to 1 second each on a 47-million-triangle model
+/// (2026-12-07).
+pub(crate) const FLIGHT: usize = 1_000_000;
 
 /// The most jobs in flight at once: each has a thread of its own until a
 /// frame takes its result.
-pub(crate) const JOBS: usize = 16;
+pub(crate) const JOBS: usize = 8;
 
 /// How long a job may go unasked for (`Behind::poll`) before it is let
 /// go (`Behind::keep_asked`). Its item is asked for in every frame that
