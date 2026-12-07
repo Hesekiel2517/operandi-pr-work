@@ -164,10 +164,8 @@ impl Operandi {
                     .into_iter()
                     .map(|(_, k)| k)
                     .collect();
-                match self.editor.apply_channel_preset(&preset, &keys) {
-                    Ok(()) => self.status = format!("Loaded preset \"{}\"", preset.name),
-                    Err(e) => self.status = e,
-                }
+                let edit = channel_presets::resolve(&self.editor.scene, &preset, keys);
+                self.execute_from(operandi_core::Source::Menu, &edit.line());
             }
         }
     }
@@ -186,15 +184,18 @@ impl Operandi {
             return;
         };
         self.load_panel_presets();
+        let all_tabs_enabled = self.panel_all_tabs_enabled();
         ui.horizontal(|ui| {
             ui.set_height(HEADER);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
-                    a.panel_all_tabs_menu(ui, &kind, &label, tabs)
-                })
-                .on_hover_text(format!(
-                    "Presets for every tab (or chosen tabs) of a {label}"
-                ));
+                ui.add_enabled_ui(all_tabs_enabled, |ui| {
+                    self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
+                        a.panel_all_tabs_menu(ui, &kind, &label, tabs)
+                    })
+                    .on_hover_text(format!(
+                        "Presets for every tab (or chosen tabs) of a {label}"
+                    ));
+                });
                 self.panel_preset_menu(ui, "One Tab ⏷", |a, ui| {
                     a.panel_one_tab_menu(ui, &kind, &label, tab)
                 })
@@ -205,6 +206,35 @@ impl Operandi {
                 .on_hover_text(format!("Every saved preset for a {label}"));
             });
         });
+    }
+
+    /// UIC-103: All Tabs is available for exactly one Properties target.
+    pub(crate) fn panel_all_tabs_enabled(&self) -> bool {
+        if self.shading_tab() && !self.shading_light_selected() {
+            return self.shading.environment.is_some()
+                || self.render_item_selected()
+                || self.shading.selected.len() == 1;
+        }
+        self.editor.scene.selected_items().len() == 1
+    }
+
+    /// Use the same app dispatch as other panel edits, including when a
+    /// transform tool is open (the core channel edit settles and restarts it).
+    pub(crate) fn apply_panel_preset_line(&mut self, line: &str) {
+        match operandi_core::command_line::command_for_line(&mut self.editor, line) {
+            Some(Ok(Some(command))) => {
+                if self.run_ok(command)
+                    && let Some(note) = self.editor.command_note.take()
+                {
+                    self.status = note;
+                }
+            }
+            Some(Err(error)) => {
+                self.last_failure = Some(error.clone());
+                self.status = error;
+            }
+            _ => {}
+        }
     }
 
     fn panel_preset_menu(

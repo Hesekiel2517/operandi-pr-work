@@ -3,7 +3,7 @@
 //! channels the preset doesn't hold, and ones the target lacks, are left.
 use glam::DVec3;
 use operandi_core::animation::{self, ChannelKey};
-use operandi_core::preset::channel_presets::{self, ChannelPresets};
+use operandi_core::preset::channel_presets::{self, ChannelPresets, Preset};
 use operandi_core::*;
 
 fn two_items() -> (Editor, u64, u64) {
@@ -22,6 +22,10 @@ fn read(e: &Editor, item: u64, name: &str) -> f64 {
 fn keys(item: u64, names: &[&str]) -> Vec<ChannelKey> {
     names.iter().map(|n| ChannelKey::new(item, n)).collect()
 }
+fn apply(e: &mut Editor, preset: &Preset, keys: Vec<ChannelKey>) -> Result<()> {
+    let edit = channel_presets::resolve(&e.scene, preset, keys);
+    command_line::run_line(e, &edit.line()).unwrap().map(|_| ())
+}
 
 #[test]
 fn a_saved_preset_loads_onto_another_item_as_one_undo_step() {
@@ -37,8 +41,12 @@ fn a_saved_preset_loads_onto_another_item_as_one_undo_step() {
     let preset = store.of("Mesh")[0].clone();
 
     let undo = e.history.undo.len();
-    e.apply_channel_preset(&preset, &keys(b, &["pos.X", "pos.Y", "pos.Z", "rot.Y"]))
-        .unwrap();
+    apply(
+        &mut e,
+        &preset,
+        keys(b, &["pos.X", "pos.Y", "pos.Z", "rot.Y"]),
+    )
+    .unwrap();
     assert_eq!(read(&e, b, "pos.X"), 1.);
     assert_eq!(read(&e, b, "pos.Y"), 2.);
     assert_eq!(read(&e, b, "rot.Y"), 30.);
@@ -64,13 +72,53 @@ fn a_preset_onto_nothing_it_holds_is_refused_and_records_nothing() {
         .unwrap();
     let preset = store.of("Mesh")[0].clone();
     let undo = e.history.undo.len();
-    assert!(
-        e.apply_channel_preset(&preset, &keys(b, &["pos.Y"]))
-            .is_err()
-    );
-    assert!(e.apply_channel_preset(&preset, &[]).is_err());
+    assert!(apply(&mut e, &preset, keys(b, &["pos.Y"])).is_err());
+    assert!(apply(&mut e, &preset, vec![]).is_err());
     // Loading values the item already has changes nothing: no step.
-    e.apply_channel_preset(&preset, &keys(a, &["pos.X"]))
-        .unwrap();
+    apply(&mut e, &preset, keys(a, &["pos.X"])).unwrap();
     assert_eq!(e.history.undo.len(), undo);
+}
+
+#[test]
+fn a_resolved_preset_undoes_small_edits_and_rejects_a_missing_target_atomically() {
+    let (mut e, _, b) = two_items();
+    let undo = e.history.undo.len();
+    let run = |e: &mut Editor, channels: &str| {
+        let line = format!(
+            r#"operandi.channel.applyPreset preset:{{{{"name":"Test","channels":[{channels}]}}}}"#
+        );
+        command_line::run_line(e, &line).unwrap()
+    };
+    let value = 1e-12;
+    let edit = format!(r#"["{b}:pos.X",{value}]"#);
+    assert!(run(&mut e, &format!(r#"{edit},["{b}:missing",1]"#)).is_err());
+    assert_eq!(read(&e, b, "pos.X"), 0.);
+    assert_eq!(e.history.undo.len(), undo);
+    run(&mut e, &edit).unwrap();
+    assert_eq!(read(&e, b, "pos.X"), value);
+    assert_eq!(e.history.undo.len(), undo + 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(read(&e, b, "pos.X"), 0.);
+}
+
+#[test]
+fn a_resolved_preset_can_target_a_shader_layer_through_script_arguments() {
+    use serde_json::json;
+    let mut e = Editor::default();
+    let layer = e.scene.shader_tree.material_for_tag("Default").unwrap();
+    let key = ChannelKey::layer(layer, "diffuse_amount");
+    let before = animation::read(&e.scene, &key).unwrap();
+    let value = if before == 0.25 { 0.5 } else { 0.25 };
+    let arguments = json!({
+        "preset": {"name": "Diffuse", "channels": [[key.text(), value]]}
+    });
+    command_exec::run(
+        &mut e,
+        "operandi.channel.applyPreset",
+        arguments.as_object().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(animation::read(&e.scene, &key), Some(value));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(animation::read(&e.scene, &key), Some(before));
 }

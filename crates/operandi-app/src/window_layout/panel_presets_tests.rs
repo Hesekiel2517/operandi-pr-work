@@ -70,7 +70,8 @@ fn one_tab_saves_the_shown_rows_and_loads_onto_another_item() {
     let moved_x = read(&a, first, "pos.X");
     let turned = read(&a, first, "rot.Y");
     assert!(moved_x != 0. && turned != 0.);
-    save(&mut a, &ctx, "Moved", true, &["Mesh"]);
+    let name = r#"Moved {left "a""#;
+    save(&mut a, &ctx, name, true, &["Mesh"]);
     let presets = a.value_presets.panel.store.of("Item/Mesh").to_vec();
     assert_eq!(presets.len(), 1, "{}", a.status);
     assert!(presets[0].one_tab);
@@ -82,14 +83,50 @@ fn one_tab_saves_the_shown_rows_and_loads_onto_another_item() {
     assert_ne!(second, first);
     select_only(&mut a, second);
     frame(&mut a, &ctx);
+    // A headless editor with different selection and no preset store.
+    let mut replay = Editor::default();
+    replay.scene = a.editor.scene.clone();
+    replay.dispatch(Command::SelectItem(Some(first))).unwrap();
     let undo = a.editor.history.undo.len();
     a.value_presets.panel.pending = Some(Pending::Load(0));
     frame(&mut a, &ctx);
     assert_eq!(read(&a, second, "pos.X"), moved_x, "{}", a.status);
     assert_eq!(read(&a, second, "rot.Y"), turned);
     assert_eq!(a.editor.history.undo.len(), undo + 1, "one undo step");
+    let step = a.editor.history.undo.last().unwrap();
+    assert_eq!(step.label, format!("Load Preset {name}"));
+    let [record] = step.records.0.as_slice() else {
+        panic!("the load should have one command record");
+    };
+    assert!(record.ok);
+    assert_eq!(record.class, operandi_core::CommandClass::Undoable);
+    assert_eq!(record.source, operandi_core::Source::Menu);
+    assert_eq!(a.status, format!("Loaded preset \"{name}\""));
+    operandi_core::command_line::run_line(&mut replay, &record.line)
+        .expect("the recorded command is registered")
+        .expect("replay applies with no preset store");
+    for (item, channel) in [(first, "pos.X"), (second, "pos.X"), (second, "rot.Y")] {
+        let key = ChannelKey::new(item, channel);
+        assert_eq!(
+            animation::read(&replay.scene, &key),
+            animation::read(&a.editor.scene, &key)
+        );
+    }
     a.run(Command::Undo);
     assert_eq!(read(&a, second, "pos.X"), 0.);
+    a.run(Command::Redo);
+    assert_eq!(read(&a, second, "pos.X"), moved_x);
+}
+
+#[test]
+fn all_tabs_requires_one_selected_item() {
+    let (mut a, _, first) = app();
+    assert!(a.panel_all_tabs_enabled());
+    a.run(Command::NewMesh);
+    let second = a.editor.scene.active().unwrap().id;
+    a.run(Command::SelectItems(vec![first, second]));
+    assert!(a.panel_preset_kind().is_some());
+    assert!(!a.panel_all_tabs_enabled());
 }
 
 #[test]
@@ -170,9 +207,12 @@ fn a_light_tab_saves_and_loads_like_a_mesh_tab() {
     assert_ne!(first, second);
     // Change the second light's first saved channel, then load.
     let changed = value + 1.;
-    a.editor
-        .write_channels("test", vec![(ChannelKey::new(second, &channel), changed)])
-        .unwrap();
+    animation::write(
+        &mut a.editor.scene,
+        &ChannelKey::new(second, &channel),
+        changed,
+    )
+    .unwrap();
     assert_eq!(read(&a, second, &channel), changed);
     frame(&mut a, &ctx);
     a.value_presets.panel.pending = Some(Pending::Load(0));

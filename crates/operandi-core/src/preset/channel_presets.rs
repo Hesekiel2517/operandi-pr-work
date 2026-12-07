@@ -169,27 +169,23 @@ pub fn capture(scene: &crate::Scene, keys: &[(String, ChannelKey)]) -> Vec<Value
     out
 }
 
-/// What applying `preset` to `keys` (the channels showing now) writes:
-/// each key whose channel the preset holds, with that value.
-pub fn pairs(preset: &Preset, keys: &[ChannelKey]) -> Vec<(ChannelKey, f64)> {
-    keys.iter()
-        .filter_map(|k| Some((k.clone(), preset.value(&k.channel)?)))
-        .collect()
-}
-
-impl crate::Editor {
-    /// Loads `preset` onto `keys`, the channels the panel shows now: each
-    /// takes the preset's value of its name; the rest are left. One undo
-    /// step named after the preset.
-    pub fn apply_channel_preset(&mut self, preset: &Preset, keys: &[ChannelKey]) -> Result<()> {
-        let pairs: Vec<(ChannelKey, f64)> = pairs(preset, keys)
-            .into_iter()
-            .filter(|(k, _)| crate::animation::read(&self.scene, k).is_some())
-            .collect();
-        if pairs.is_empty() {
-            return Err(format!("Nothing here takes the preset \"{}\"", preset.name));
-        }
-        self.write_channels(&format!("Load Preset {}", preset.name), pairs)
+/// Resolve the channels shown by the panel before recording the edit.
+pub fn resolve(
+    scene: &crate::Scene,
+    preset: &Preset,
+    keys: Vec<ChannelKey>,
+) -> crate::anim::apply_channel_preset::ApplyChannelPreset {
+    let values = keys
+        .into_iter()
+        .filter_map(|key| {
+            let value = preset.value(&key.channel)?;
+            crate::animation::read(scene, &key)?;
+            Some((key, value))
+        })
+        .collect();
+    crate::anim::apply_channel_preset::ApplyChannelPreset {
+        name: preset.name.clone(),
+        values,
     }
 }
 

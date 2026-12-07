@@ -79,7 +79,8 @@ button's name) shows in full in its tooltip.
   keep settings for the kind of thing selected (a mesh, a spot light, a
   material…). **One Tab** saves the values of the tab on show under a
   name you type ("(new for Spot Light)"); **All Tabs** saves every tab,
-  or only the tabs you tick. Pick a saved preset from **One Tab**, **All
+  or only the tabs you tick. **All Tabs** is available when exactly one
+  item or shader layer is selected. Pick a saved preset from **One Tab**, **All
   Tabs** or **Presets** (every preset for this kind) to load it onto the
   selected items: each value goes onto the setting of the same name, and
   one **Undo** takes it back. **(rename)** and **(delete)** tidy the list.

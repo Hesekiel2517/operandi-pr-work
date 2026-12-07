@@ -572,13 +572,21 @@ impl Editor {
     /// Writes each value to its channel as one undo step named `label`
     /// (Paste Channels, panel presets). Nothing is recorded when no value
     /// changes.
-    pub fn write_channels(&mut self, label: &str, pairs: Vec<(ChannelKey, f64)>) -> Result<()> {
+    pub(crate) fn write_channels(
+        &mut self,
+        label: &str,
+        pairs: Vec<(ChannelKey, f64)>,
+    ) -> Result<()> {
         self.anim_step(label, move |e| {
             let mut changed = false;
             for (k, v) in &pairs {
-                changed |=
-                    animation::read(&e.scene, k).is_some_and(|now| animation::differs(now, *v));
+                let before = animation::read(&e.scene, k)
+                    .ok_or_else(|| format!("Channel {} is unavailable", k.text()))?;
+                if before == *v {
+                    continue;
+                }
                 animation::write(&mut e.scene, k, *v)?;
+                changed |= animation::read(&e.scene, k) != Some(before);
             }
             Ok(changed)
         })

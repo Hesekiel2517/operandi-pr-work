@@ -26,6 +26,7 @@ pub enum Command {
     /// The scene's frame rate, time range and current time
     /// (scene_time.rs), one undo step.
     SetSceneTime(crate::scene_time::SceneTime),
+    ApplyChannelPreset(crate::anim::apply_channel_preset::ApplyChannelPreset),
     Pen(crate::PenInput),
     /// `tool.set solid.sketch on` (options: the bare tool's or `SS
     /// Default`'s). `resume` picks up the mesh's stored sketch (spec 5.5).
