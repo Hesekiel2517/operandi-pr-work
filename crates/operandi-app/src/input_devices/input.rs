@@ -734,7 +734,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Cmd+Tab belongs to the system.
     (crate::tool_tab_cycle::NEXT, "Ctrl+Tab"),
     (crate::tool_tab_cycle::PREVIOUS, "Ctrl+Shift+Tab"),
-    // Tool set cycling (tool_set_cycle.rs): Alt is Option on a Mac.
+    // Tool set cycling (tool_set_cycle.rs): Alt is Option on a Mac. On
+    // Windows and Linux `default_bindings` swaps in `NON_MAC_DEFAULTS`.
     (crate::window_layout::tool_set_cycle::NEXT, "Alt+Tab"),
     (
         crate::window_layout::tool_set_cycle::PREVIOUS,
@@ -772,9 +773,26 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Key Scale", ""),
     ("Key Transforms", ""),
 ];
+/// Defaults that differ off macOS (#430): Alt+Tab is the system's app
+/// switcher on Windows and most Linux desktops, so it never reaches
+/// Operandi there. Ctrl+Alt+Tab is taken too (Windows' sticky switcher,
+/// GNOME's system controls), and Ctrl+Tab stays with the tool tabs.
+pub(crate) const NON_MAC_DEFAULTS: &[(&str, &str)] = &[
+    (crate::window_layout::tool_set_cycle::NEXT, "Ctrl+PageDown"),
+    (
+        crate::window_layout::tool_set_cycle::PREVIOUS,
+        "Ctrl+PageUp",
+    ),
+];
 pub fn default_bindings() -> std::collections::BTreeMap<String, String> {
+    default_bindings_on(cfg!(target_os = "macos"))
+}
+/// The factory map on macOS (`mac`) or on Windows and Linux.
+pub(crate) fn default_bindings_on(mac: bool) -> std::collections::BTreeMap<String, String> {
+    let platform: &[(&str, &str)] = if mac { &[] } else { NON_MAC_DEFAULTS };
     ACTIONS
         .iter()
+        .chain(platform)
         .map(|&(action, chord)| (action.into(), chord.into()))
         .collect()
 }

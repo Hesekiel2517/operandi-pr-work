@@ -1,4 +1,6 @@
-//! Alt+Tab / Alt+Shift+Tab switch straight to the next or previous tool set
+//! Alt+Tab / Alt+Shift+Tab on macOS (Ctrl+PageDown / Ctrl+PageUp on
+//! Windows and Linux, whose Alt+Tab is the system's app switcher; #430)
+//! switch straight to the next or previous tool set
 //! of the tool set bar (**Model**, **UV**, **Brush**, …; Sylvain,
 //! 2026-12-03), as Ctrl+Tab pages the tool tabs (tool_tab_cycle.rs): each
 //! press switches at once, in the bar's order, wrapping at the ends. No
