@@ -77,6 +77,8 @@ mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
 #[cfg(test)]
+mod rope_tests;
+#[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;

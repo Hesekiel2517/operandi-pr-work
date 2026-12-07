@@ -8,6 +8,12 @@
 //! (one way: cloth doesn't push bodies yet) and, when asked, with itself.
 //! A closed cloth can hold a pressure (a balloon or a soft cushion).
 //!
+//! The same model makes ropes and soft bodies: a rope is a chain of
+//! two-point lines (stretch along it, bend at each point between two
+//! lines), and a soft body is a closed cloth that also keeps its shape
+//! (shape matching: Müller, Heidelberger, Teschner and Gross 2005), with
+//! pressure for its volume.
+//!
 //! The model is XPBD in the "small steps" form (many substeps, one
 //! projection each), ported from aisPhysics (`cloth.py`, XPBDCloth and its
 //! long-range attachments, strain limit, pressure, aerodynamics and
@@ -37,6 +43,10 @@ pub struct ClothDesc {
     /// (edge and bend lengths are measured here).
     pub points: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
+    /// Rope segments: they resist stretching, and each point joining two
+    /// of them resists bending. A cloth may have triangles, lines or both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<[u32; 2]>,
     /// Points that follow their frame instead of the simulation, in
     /// ascending order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -50,6 +60,14 @@ pub struct ClothDesc {
     pub track_first_frame: i32,
     /// kg per square metre of cloth.
     pub mass_per_area: f32,
+    /// kg per metre of rope (the lines).
+    #[serde(default = "default_mass_per_length")]
+    pub mass_per_length: f32,
+    /// How much of the way back to its rest shape (turned and moved to
+    /// where it is now) the cloth goes each frame, 0 to 1: a soft body
+    /// keeps its shape; 0 is off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shape_stiffness: f32,
     /// How far an edge gives under a newton, m/N (0: it doesn't stretch).
     pub stretch_compliance: f32,
     /// The same across inner edges (0: it doesn't bend).
@@ -94,11 +112,14 @@ impl ClothDesc {
             id,
             points,
             triangles,
+            lines: Vec::new(),
             pinned: Vec::new(),
             frame: Pose::IDENTITY,
             track: Vec::new(),
             track_first_frame: 0,
             mass_per_area: 0.2,
+            mass_per_length: default_mass_per_length(),
+            shape_stiffness: 0.0,
             stretch_compliance: 0.0,
             bend_compliance: 0.01,
             strain_limit: None,
@@ -115,6 +136,15 @@ impl ClothDesc {
             substeps: 20,
         }
     }
+}
+
+/// A thin rope: 50 g a metre.
+fn default_mass_per_length() -> f32 {
+    0.05
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A cloth at the end of one frame: its whole state (a cached frame is
@@ -146,8 +176,21 @@ fn bad<T>(message: String) -> Result<T> {
 pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
     let id = c.id.0;
     let n = c.points.len();
-    if !(3..=MAX_POINTS).contains(&n) || c.triangles.is_empty() {
-        return bad(format!("cloth {id} needs at least one triangle"));
+    if !(2..=MAX_POINTS).contains(&n) || (c.triangles.is_empty() && c.lines.is_empty()) {
+        return bad(format!("cloth {id} needs at least one triangle or line"));
+    }
+    if c.lines
+        .iter()
+        .any(|l| l.iter().any(|&v| v as usize >= n) || l[0] == l[1])
+    {
+        return bad(format!("cloth {id} has a bad line"));
+    }
+    if !(c.mass_per_length > 0.0 && c.mass_per_length.is_finite())
+        || !(0.0..=1.0).contains(&c.shape_stiffness)
+    {
+        return bad(format!(
+            "cloth {id}: mass per length is above 0, keep shape 0 to 1"
+        ));
     }
     if !c.points.iter().flatten().all(|v| v.is_finite()) {
         return bad(format!("cloth {id} has a bad point"));

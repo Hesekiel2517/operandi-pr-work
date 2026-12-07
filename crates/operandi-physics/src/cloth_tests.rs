@@ -8,16 +8,16 @@ use crate::opsim_tests::scratch;
 use crate::test_scenes::*;
 use crate::*;
 
-const CLOTH: u64 = 300;
-const SECOND: i32 = 25;
+pub(crate) const CLOTH: u64 = 300;
+pub(crate) const SECOND: i32 = 25;
 
-fn run(setup: SimSetup, to: i32) -> Simulation {
+pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();
     sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
     sim
 }
 
-fn cloth(sim: &Simulation, frame: i32) -> ClothFrame {
+pub(crate) fn cloth(sim: &Simulation, frame: i32) -> ClothFrame {
     sim.frame(frame)
         .unwrap()
         .state
@@ -30,7 +30,7 @@ fn cloth(sim: &Simulation, frame: i32) -> ClothFrame {
 
 /// A flat square of `n` × `n` points, `size` metres wide, centred on
 /// `centre`, in the XZ plane (`vertical`: the XY plane instead).
-fn grid(n: u32, size: f32, centre: Vec3, vertical: bool) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+pub(crate) fn grid(n: u32, size: f32, centre: Vec3, vertical: bool) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let mut points = Vec::new();
     for j in 0..n {
         for i in 0..n {
@@ -56,7 +56,7 @@ fn grid(n: u32, size: f32, centre: Vec3, vertical: bool) -> (Vec<Vec3>, Vec<[u32
 }
 
 /// A scene with a ground and one cloth.
-fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
+pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
     let (ground, ground_collider) = ground();
     SimSetup {
         settings: settings(frames),
@@ -81,11 +81,11 @@ fn curtain() -> ClothDesc {
     desc
 }
 
-fn length(a: Vec3, b: Vec3) -> f32 {
+pub(crate) fn length(a: Vec3, b: Vec3) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-fn volume(points: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
+pub(crate) fn volume(points: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
     triangles
         .iter()
         .map(|t| {
@@ -102,7 +102,7 @@ fn volume(points: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
 }
 
 /// A closed cube of side `size` around `centre`, its triangles facing out.
-fn cube(size: f32, centre: Vec3) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+pub(crate) fn cube(size: f32, centre: Vec3) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let h = size / 2.0;
     let points = (0..8)
         .map(|i| {

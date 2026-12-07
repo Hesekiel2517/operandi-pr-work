@@ -10,10 +10,15 @@
 //! limit, pressure, aerodynamics, self-collision) under the MIT licence;
 //! its copyright and permission notice is in LICENSES/MIT-aisPhysics.txt.
 //! Collisions with bodies, friction and the per-point mass from triangle
-//! areas are Operandi's own.
+//! areas are Operandi's own, and so are ropes (lines with bending at each
+//! joint) and keeping the shape of a soft body (shape matching, after
+//! Müller et al. 2005, with the rotation found as in Müller, Bender,
+//! Chentanez and Macklin 2016, "A Robust Method to Extract the Rotational
+//! Part of Deformations").
 
-use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 
+use parry3d::math::{Matrix, Rotation};
 use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::prelude::SharedShape;
@@ -31,6 +36,9 @@ use crate::shape_cache::ShapeCache;
 const TINY: f32 = 1.0e-9;
 /// Passes of the strain limit per substep (a few converge the cap).
 const STRAIN_PASSES: usize = 4;
+/// Iterations finding the rest shape's turn per substep (from the last
+/// substep's, so a few suffice).
+const ROTATION_PASSES: usize = 8;
 
 /// One body collider as cloth sees it.
 struct ClothCollider {
@@ -57,6 +65,9 @@ struct ClothRun {
     volume: f32,
     /// Point pairs that share an edge, skipped by self-collision.
     neighbours: HashSet<(u32, u32)>,
+    /// Each point's rest place from the rest shape's centre of mass
+    /// (keeping the shape); empty when that is off.
+    rest: Vec<Vector>,
 }
 
 pub(crate) struct ClothWorld {
@@ -145,6 +156,11 @@ impl ClothWorld {
         let mut prev = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
+        // Keep Shape is a share per frame; spread over the substeps.
+        let shape_share = 1.0 - (1.0 - d.shape_stiffness).powf(1.0 / substeps as f32);
+        // The turn of the rest shape, found again from no turn each frame
+        // so a resumed frame gives the same result.
+        let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
         for k in 0..substeps {
             let t = (k + 1) as f32 / substeps as f32;
@@ -194,8 +210,13 @@ impl ClothWorld {
                 &mut x,
             );
             project_pairs(&run.bends, alpha(d.bend_compliance), &run.inv_mass, &mut x);
-            if let Some(factor) = d.pressure {
+            if let Some(factor) = d.pressure
+                && run.volume.abs() > TINY
+            {
                 project_volume(run, factor, &mut x);
+            }
+            if !run.rest.is_empty() {
+                keep_shape(run, shape_share, &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
@@ -328,6 +349,21 @@ fn prepare(desc: ClothDesc) -> ClothRun {
             edge_tris.entry((i.min(j), i.max(j))).or_default().push(t);
         }
     }
+    // Each line's mass goes in halves to its ends; a point joining two
+    // lines bends between its neighbours.
+    let mut line_set: BTreeSet<(u32, u32)> = BTreeSet::new();
+    for &[i, j] in &desc.lines {
+        if line_set.insert((i.min(j), i.max(j))) {
+            let half = 0.5 * (p[i as usize] - p[j as usize]).length() * desc.mass_per_length;
+            mass[i as usize] += half;
+            mass[j as usize] += half;
+        }
+    }
+    let mut along: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(i, j) in &line_set {
+        along.entry(i).or_default().push(j);
+        along.entry(j).or_default().push(i);
+    }
     let pinned: HashSet<u32> = desc.pinned.iter().copied().collect();
     let inv_mass: Vec<f32> = (0..n)
         .map(|i| {
@@ -339,9 +375,10 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         })
         .collect();
     let length = |i: u32, j: u32| (p[i as usize] - p[j as usize]).length();
-    let edges: Vec<(u32, u32, f32)> = edge_tris
-        .keys()
-        .map(|&(i, j)| (i, j, length(i, j)))
+    let edge_set: BTreeSet<(u32, u32)> = edge_tris.keys().copied().chain(line_set).collect();
+    let edges: Vec<(u32, u32, f32)> = edge_set
+        .into_iter()
+        .map(|(i, j)| (i, j, length(i, j)))
         .collect();
     let mut bend_set: Vec<(u32, u32)> = Vec::new();
     for (&(i, j), tris) in &edge_tris {
@@ -360,6 +397,11 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         if let [a, b] = opposite[..]
             && a != b
         {
+            bend_set.push((a.min(b), a.max(b)));
+        }
+    }
+    for ends in along.values() {
+        if let [a, b] = ends[..] {
             bend_set.push((a.min(b), a.max(b)));
         }
     }
@@ -387,6 +429,12 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     } else {
         HashSet::new()
     };
+    let rest = if desc.shape_stiffness > 0.0 {
+        let centre = centre_of(&p, &mass);
+        p.iter().map(|q| *q - centre).collect()
+    } else {
+        Vec::new()
+    };
     ClothRun {
         desc,
         inv_mass,
@@ -397,6 +445,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         tethers,
         volume,
         neighbours,
+        rest,
     }
 }
 
@@ -493,6 +542,52 @@ fn project_volume(run: &ClothRun, factor: f32, x: &mut [Vector]) {
     for (i, g) in grad.iter().enumerate() {
         x[i] += *g * (dl * run.inv_mass[i]);
     }
+}
+
+/// The mass-weighted centre of `x`.
+fn centre_of(x: &[Vector], mass: &[f32]) -> Vector {
+    let total: f32 = mass.iter().sum();
+    if total <= TINY {
+        return x.iter().copied().sum::<Vector>() / x.len().max(1) as f32;
+    }
+    x.iter().zip(mass).map(|(p, m)| *p * *m).sum::<Vector>() / total
+}
+
+/// Shape matching: moves each free point `share` of the way to its rest
+/// place, turned by the rest shape's best-fitting rotation (`turn`, kept
+/// from substep to substep) about the cloth's centre of mass now.
+fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector]) {
+    let centre = centre_of(x, &run.mass);
+    let mut a = Matrix::ZERO;
+    for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
+        let d = (*p - centre) * *m;
+        a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
+    }
+    *turn = rotation_of(a, *turn);
+    for (i, r) in run.rest.iter().enumerate() {
+        if run.inv_mass[i] > 0.0 {
+            let goal = centre + *turn * *r;
+            x[i] += (goal - x[i]) * share;
+        }
+    }
+}
+
+/// The rotation part of `a`, by Müller et al.'s iteration from `q`.
+fn rotation_of(a: Matrix, mut q: Rotation) -> Rotation {
+    for _ in 0..ROTATION_PASSES {
+        let r = Matrix::from_quat(q);
+        let omega = (r.x_axis.cross(a.x_axis)
+            + r.y_axis.cross(a.y_axis)
+            + r.z_axis.cross(a.z_axis))
+            / ((r.x_axis.dot(a.x_axis) + r.y_axis.dot(a.y_axis) + r.z_axis.dot(a.z_axis)).abs()
+                + 1.0e-9);
+        let w = omega.length();
+        if w < 1.0e-9 {
+            break;
+        }
+        q = (Rotation::from_axis_angle(omega / w, w) * q).normalize();
+    }
+    q
 }
 
 fn volume_of(x: &[Vector], tris: &[[u32; 3]]) -> f32 {
