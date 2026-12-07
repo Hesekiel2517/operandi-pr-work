@@ -783,6 +783,10 @@ impl Operandi {
             }
             // The scene's name and its unsaved mark are in the window title
             // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
+            // #809: the viewport zone toggles end the row.
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                self.zone_toggles(ui);
+            });
         });
     }
     fn history_button(&self, ui: &mut Ui, redo: bool) -> Response {
