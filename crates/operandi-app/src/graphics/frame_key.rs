@@ -245,6 +245,7 @@ impl Key {
             overlay_look,
             dots,
             replica_boxes,
+            instances,
             seams,
             key_light,
             shadows,
@@ -292,6 +293,11 @@ impl Key {
         for (id, generation, _strokes) in replica_boxes {
             self.word(*id);
             self.word(*generation);
+        }
+        self.count(instances.len());
+        for list in instances {
+            self.word(list.id);
+            self.word(list.key);
         }
         self.count(seams.len());
         for (id, generation, _strokes, matrix) in seams {
@@ -357,6 +363,7 @@ mod tests {
             overlay_look: crate::gpu::LookGroup::Active,
             dots: Vec::new(),
             replica_boxes: Vec::new(),
+            instances: Vec::new(),
             seams: Vec::new(),
             key_light: KeyLight::default(),
             shadows: false,

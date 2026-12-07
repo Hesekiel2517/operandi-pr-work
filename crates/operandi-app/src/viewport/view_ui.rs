@@ -255,8 +255,32 @@ impl Operandi {
                         || lod_boxes.is_some_and(|b| b.contains(id))
                 })
                 .collect();
-            let held: std::collections::BTreeSet<u64> =
-                resident.difference(stand_ins).copied().collect();
+            // Instancer copies drawn by instancing (instance_batches.rs):
+            // shaded copies in a solid inactive look.
+            let mode = self
+                .editor
+                .inferred_mode()
+                .unwrap_or(self.editor.scene.selection.mode);
+            // With no Instancer shaded (every copy a box) there is
+            // nothing to gather, and 20,000 copies aren't walked for it.
+            let instancing = resident_on
+                && self.display.settings.drawing.replicators
+                    != crate::view_display::ReplicatorDisplay::None
+                && self.display.group(false).is_some()
+                && !crate::gpu::Look::pair(&self.display, mode)[1].see_through();
+            let instanced = if instancing {
+                self.instance_batches.gather(display_scene, |i| {
+                    resident.contains(&i.id) && !boxed.contains(&i.id)
+                })
+            } else {
+                Default::default()
+            };
+            let held: std::collections::BTreeSet<u64> = resident
+                .difference(stand_ins)
+                .copied()
+                .filter(|id| !instanced.members.contains(id))
+                .chain(instanced.ids())
+                .collect();
             // Boxed items' wire colour (inactive ones in Inactive Wireframe).
             let box_wire: std::collections::BTreeMap<u64, Color32> = boxed
                 .iter()
@@ -294,6 +318,8 @@ impl Operandi {
                     splat_clouds: &mut self.splat_clouds,
                     resident_cache: &mut self.resident_cache,
                     replica_boxes: &mut self.replica_boxes,
+                    instanced: &instanced,
+                    instance_refused: &mut self.instance_batches.refused,
                     gpu_memory: &mut self.gpu_memory,
                     viewport_gpu: &mut self.viewport_gpu,
                     subdivision_cache: &self.subdivision_cache,
@@ -359,6 +385,8 @@ impl Operandi {
                     .collect();
                 self.replica_boxes.retain(&reps);
                 gpu.retain_replica_boxes(&self.replica_boxes.ids());
+                self.instance_batches.retain(&reps);
+                gpu.retain_instance_lists(&self.instance_batches.ids());
                 // A painted image's changed tiles (undo, redo, UV-view
                 // strokes) go into the texture the views already have.
                 #[cfg(feature = "painting")]

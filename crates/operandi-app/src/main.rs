@@ -1088,6 +1088,9 @@ struct Operandi {
     /// Instancer copies drawn as boxes, one list per Instancer kept on
     /// the graphics card (viewport/replica_boxes.rs).
     replica_boxes: viewport::replica_boxes::ReplicaBoxes,
+    /// Instancer copies drawn by instancing, per batch
+    /// (viewport/instance_batches.rs).
+    instance_batches: viewport::instance_batches::InstanceBatches,
     recovery_warning: Option<String>,
     journal_blocked: bool,
     /// The keys that fire in the current layout: `global_keys.actions` with
@@ -1892,6 +1895,7 @@ impl Operandi {
             fold_serial: 0,
             picked_copies: Vec::new(),
             replica_boxes: Default::default(),
+            instance_batches: Default::default(),
             recovery_warning: None,
             journal_blocked: false,
             bindings: input::default_bindings(),

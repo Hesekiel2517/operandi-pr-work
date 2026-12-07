@@ -37,6 +37,9 @@ pub(crate) mod grid;
 pub(crate) mod grid_depth_tests;
 #[cfg(test)]
 pub(crate) mod heavy_mesh_frames_tests;
+pub(crate) mod instance_draw;
+#[cfg(test)]
+pub(crate) mod instance_draw_tests;
 #[cfg(test)]
 pub(crate) mod instancer_frames_tests;
 pub(crate) mod item_kinds_gpu;

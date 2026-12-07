@@ -78,6 +78,11 @@ More on the **Instancer** tab:
   a **Proxy** (a lighter mesh you pick, placed like each copy), a
   **Bounding Box** or a small **Point** marker. Renders and Freeze always
   use the full copies.
+  Shaded copies of one prototype are drawn together on the graphics
+  card, the prototype's shape built once, so tens of thousands of copies
+  still orbit smoothly. With **Transparency** overrides on inactive items,
+  or a see-through or cut-out material on the prototype, the copies are
+  drawn one at a time instead: they look the same, only slower.
 - To give each copy its own colour in renders, add a **Variation
   Texture** to the prototype's material and set its **Source** to
   **Particle**: every copy reads its own random number (from the
