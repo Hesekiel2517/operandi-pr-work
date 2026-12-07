@@ -85,7 +85,7 @@ pub fn item_frame(
     let item = scene.item(id).ok_or("Select an item")?;
     let center = match (placed, context.center) {
         (Some(at), _) => at,
-        (None, CenterMode::Origin) => DVec3::ZERO,
+        (None, CenterMode::Origin) => scene.workplane_origin(),
         (None, CenterMode::Parent) => match item.parent {
             Some(parent) => scene.item_pivot(parent)?,
             None => DVec3::ZERO,

@@ -203,6 +203,19 @@ impl Scene {
             .then(|| AxisOrientation::Workplane(plane.plane).basis().ok())
             .flatten()
     }
+    /// Where the Origin centre (C-ORIGIN) sits: the work plane's centre
+    /// once the work plane is fixed (Work Plane > Plane, or aligned to a
+    /// selection), otherwise the world origin. Provisional, from Jason's
+    /// report (2026-12-07, ACR-Q49): with the work plane aligned to a
+    /// part, Origin's handle belongs at that part, not at the grid.
+    pub fn workplane_origin(&self) -> DVec3 {
+        let plane = &self.workplane;
+        if plane.fixed && plane.center.is_finite() {
+            plane.center
+        } else {
+            DVec3::ZERO
+        }
+    }
 }
 impl ActionContext {
     /// The Local Action Center: each cluster about its own centre
@@ -313,7 +326,7 @@ impl ActionContext {
                 box_centre(border.iter().map(|&v| item.mesh.vertices[v as usize]))
             }
         } else if self.center == CenterMode::Origin {
-            DVec3::ZERO
+            scene.workplane_origin()
         } else {
             // None is like Automatic (rulebook ACS table); Selection, its
             // Auto Axis twin, Local's handle and the item centres' fallback

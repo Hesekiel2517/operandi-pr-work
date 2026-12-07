@@ -12,7 +12,7 @@ The same choice also steers other tools that work about a center, such as **Flex
 
 Each name is a pair: a center and a set of axes. Picking a name sets both.
 
-You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **Alt+W** chooses **Origin** (the world origin) and **Alt+S** chooses **Selection**. The menu shows these keys next to the names, and you can change them in the Input Map.
+You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **Alt+W** chooses **Origin** (the origin) and **Alt+S** chooses **Selection**. The menu shows these keys next to the names, and you can change them in the Input Map.
 
 | Name | Center | Axes |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **A
 | **Selection Center Auto Axis** | Middle of the box around the selection. | World, or the work plane's |
 | **Element** | The polygon, edge or point you press. | From what you pressed |
 | **Screen** | Where you press in the view. | Face the view |
-| **Origin** | The world origin. | World, always |
+| **Origin** | The world origin, or the work plane's center once you have fixed or aligned the work plane. | World, always |
 | **Parent** | The parent item's position. | The parent item's |
 | **Local** | Each connected piece about its own middle. | Each piece's own |
 | **Pivot** | The item's own position. | The item's own, turned with the item |
@@ -136,7 +136,7 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 
 | Action Center | Center | Axes |
 | --- | --- | --- |
-| **Origin** | The world origin. | World |
+| **Origin** | The world origin, or the fixed work plane's center. | World |
 | **Parent** | The pivot of the item's parent. The world origin for an item with no parent. | The parent's |
 | **Pivot Center Parent Axis** | The item's own pivot. | The parent's |
 | **Selection**, **Selection Border**, **Local**, **Pivot** | The item's own pivot. | The item's own |
@@ -144,7 +144,7 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 | **Element** | The polygon, edge or point you press. | The item's own |
 | **Screen** | The pivot of the item you selected last, until you press in the view. | Face the view |
 
-When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
+When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin (or the fixed work plane's center) and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
 
 With several items selected, each one uses its own center and its own axes. Under **Parent**, two items with different parents each go round their own parent. Under **Local** or **Pivot**, each turns about itself along its own axes, however it has been rotated. The one handle sits on the item you selected last and shows that item's center and axes.
 
