@@ -343,6 +343,9 @@ pub struct WorldDraw {
     /// first dot vertex that is a selected point for the x-ray; selected
     /// dots come last, `u32::MAX` for none).
     pub dots: Vec<WorldDots>,
+    /// Instancer copies drawn as boxes: (list, key, strokes in world
+    /// space) per Instancer (viewport/replica_boxes.rs).
+    pub replica_boxes: Vec<crate::viewport::replica_boxes::BoxList>,
     /// Show UV Seam: (item, generation, strokes, matrix) per shown item.
     pub seams: Vec<(
         u64,
@@ -1207,6 +1210,8 @@ pub struct ViewportGpu {
     edge_arena: Arena,
     /// UV seam strokes per item, the same way.
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Instancer box lists (`WorldDraw::replica_boxes`).
+    box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
     /// The identity placement, for this frame's overlays (built at the
     /// item's current placement).
@@ -1475,6 +1480,7 @@ impl ViewportGpu {
             slim,
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
+            box_buffers: Default::default(),
             placement_layout,
             identity,
             shared: Default::default(),
@@ -2077,6 +2083,19 @@ impl ViewportGpu {
                 dot_bytes(dots)
             });
         }
+        for (id, generation, strokes) in &world.replica_boxes {
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: strokes.len(),
+                matrix: glam::Mat4::IDENTITY,
+                stride: EDGE_STRIDE,
+                label: "Operandi Instancer boxes",
+            };
+            sent += list.sync(device, queue, layout, &mut self.box_buffers, &|| {
+                edge_bytes(strokes)
+            });
+        }
         for (id, generation, seams, matrix) in &world.seams {
             let list = StrokeList {
                 id: *id,
@@ -2245,6 +2264,10 @@ impl ViewportGpu {
         }
         self.dot_buffers.retain(|id, _| items.contains(id));
         self.seam_buffers.retain(|id, _| items.contains(id));
+    }
+    /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
+    pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {
+        self.box_buffers.retain(|id, _| ids.contains(id));
     }
     /// Keep only these Backdrop pictures' textures (the loaded ones).
     /// Keep only the environment pictures still drawn (by key).
@@ -2421,6 +2444,24 @@ impl ViewportGpu {
                 pass.set_bind_group(3, &self.identity.group, &[]);
                 pass.set_pipeline(&self.world_edges);
                 buffer.draw(&mut pass, 0..world.overlay.edges.len() as u32);
+            }
+            // Instancer copies as boxes: lists kept on the card, each in
+            // world space (viewport/replica_boxes.rs).
+            if let Some(world) = world
+                && !world.replica_boxes.is_empty()
+            {
+                pass.set_bind_group(0, &self.cameras[&view].1, &[]);
+                pass.set_bind_group(1, &self.looks[&view][0].1, &[]);
+                pass.set_bind_group(2, &self.scene_group, &[]);
+                pass.set_pipeline(&self.world_edges);
+                for (id, ..) in &world.replica_boxes {
+                    if let Some(b) = self.box_buffers.get(id)
+                        && b.count > 0
+                    {
+                        pass.set_bind_group(3, &b.placement.group, &[]);
+                        b.buffer.draw(&mut pass, 0..b.count);
+                    }
+                }
             }
             self.draw_dots(&mut pass, world, view);
             // Selection x-ray: where a surface hides the selection, it

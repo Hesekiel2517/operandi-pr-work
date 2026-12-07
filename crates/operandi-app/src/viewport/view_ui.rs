@@ -293,6 +293,7 @@ impl Operandi {
                     volumes: &mut self.volumes,
                     splat_clouds: &mut self.splat_clouds,
                     resident_cache: &mut self.resident_cache,
+                    replica_boxes: &mut self.replica_boxes,
                     gpu_memory: &mut self.gpu_memory,
                     viewport_gpu: &mut self.viewport_gpu,
                     subdivision_cache: &self.subdivision_cache,
@@ -348,6 +349,16 @@ impl Operandi {
                 if resident_on {
                     gpu.retain_resident(&held);
                 }
+                let reps: std::collections::BTreeSet<u64> = self
+                    .editor
+                    .scene
+                    .items
+                    .iter()
+                    .filter(|i| i.replicator.is_some())
+                    .map(|i| i.id)
+                    .collect();
+                self.replica_boxes.retain(&reps);
+                gpu.retain_replica_boxes(&self.replica_boxes.ids());
                 // A painted image's changed tiles (undo, redo, UV-view
                 // strokes) go into the texture the views already have.
                 #[cfg(feature = "painting")]

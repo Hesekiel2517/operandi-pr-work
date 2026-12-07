@@ -24,6 +24,8 @@ pub(super) struct WorldFrame<'a> {
     pub volumes: &'a mut volume_cache::VolumeCache,
     pub splat_clouds: &'a mut splat_cache::SplatCache,
     pub resident_cache: &'a mut gpu_scene::Resident,
+    /// Instancer copies drawn as boxes, built once per change.
+    pub replica_boxes: &'a mut super::replica_boxes::ReplicaBoxes,
     pub gpu_memory: &'a mut gpu_memory::MemoryWatch,
     pub viewport_gpu: &'a mut Option<gpu::ViewportGpu>,
     pub subdivision_cache: &'a subdivision_view::SubdivisionCache,
@@ -139,6 +141,7 @@ impl WorldFrame<'_> {
         let mut draw = self.start_draw(selection.mode);
         let pass = self.begin_items(&draw);
         self.add_items(&mut draw, selection, &pass);
+        draw.replica_boxes = self.replica_boxes.finish();
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
@@ -217,6 +220,7 @@ impl WorldFrame<'_> {
             overlay: Default::default(),
             overlay_look: crate::gpu::LookGroup::Active,
             dots: Vec::new(),
+            replica_boxes: Vec::new(),
             seams: Vec::new(),
             key_light,
             shadows: shadows
@@ -716,6 +720,14 @@ impl WorldFrame<'_> {
         let waiting_wire = self.waiting_wire;
         let muscle_wire = self.muscle_wire;
         let &ItemPass { remembered, .. } = pass;
+        if boxed.contains(&item.id)
+            && let Some(rep) = operandi_core::replicator::copy_replicator(item.id)
+        {
+            let color = box_colour(box_wire[&item.id]);
+            self.replica_boxes
+                .add(rep, item.mesh.bounds(), matrix, color);
+            return true;
+        }
         if boxed.contains(&item.id) {
             box_strokes(
                 item.mesh.bounds(),
