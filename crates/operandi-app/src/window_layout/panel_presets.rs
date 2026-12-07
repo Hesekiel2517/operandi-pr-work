@@ -184,11 +184,14 @@ impl Operandi {
             return;
         };
         self.load_panel_presets();
-        let all_tabs_enabled = self.panel_all_tabs_enabled();
+        let all_tabs_gate = crate::unavailable::unless(
+            self.panel_all_tabs_enabled(),
+            "Select one item or shader layer to use All Tabs",
+        );
         ui.horizontal(|ui| {
             ui.set_height(HEADER);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_enabled_ui(all_tabs_enabled, |ui| {
+                ui.gated_ui(all_tabs_gate, |ui| {
                     self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
                         a.panel_all_tabs_menu(ui, &kind, &label, tabs)
                     })
