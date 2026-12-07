@@ -580,6 +580,9 @@ impl Operandi {
         {
             tabs.push(crate::physics_ui::PHYSICS_TAB);
         }
+        if self.editor.scene.active().is_some_and(|i| i.is_cloth()) {
+            tabs.push(crate::physics_cloth_ui::CLOTH_TAB);
+        }
         tabs.extend(shared);
         tabs
     }
@@ -1089,6 +1092,10 @@ impl Operandi {
         }
         if tab == crate::physics_ui::PHYSICS_TAB {
             self.physics_body_tab(ui);
+            return;
+        }
+        if tab == crate::physics_cloth_ui::CLOTH_TAB {
+            self.physics_cloth_tab(ui);
             return;
         }
         if tab == crate::physics_ui::SOLVER_TAB {

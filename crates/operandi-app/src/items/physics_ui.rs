@@ -48,7 +48,13 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Simulate" => Some("operandi.physics.simulate"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
+        "Freeze Simulation" if tab == crate::physics_cloth_ui::CLOTH_TAB => {
+            Some("operandi.physics.cloth.freeze")
+        }
         "Freeze Simulation" => Some("operandi.physics.replicas.freeze"),
+        "Make Cloth" => Some("operandi.physics.cloth.make"),
+        "Remove Cloth" => Some("operandi.physics.cloth.remove"),
+        "Pin Selected Points" | "Unpin Selected Points" => Some("operandi.physics.cloth.pin"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
     };
@@ -60,6 +66,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
             Some("operandi.physics.constraint.set")
         }
         crate::physics_force_ui::FORCE_TAB if label != "Name" => Some("operandi.physics.force.set"),
+        crate::physics_cloth_ui::CLOTH_TAB if label != "Name" => Some("operandi.physics.cloth.set"),
         _ => None,
     }
 }
@@ -127,6 +134,23 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.cloth.make", |a, _| {
+        state(picked(
+            a,
+            |i| i.can_be_cloth() && !i.is_cloth() && !i.mesh.faces.is_empty(),
+            "Select a mesh with polygons",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    for line in [
+        "operandi.physics.cloth.remove",
+        "operandi.physics.cloth.freeze",
+    ] {
+        r.answer(line, |a, _| {
+            state(picked(a, |i| i.is_cloth(), "Select a cloth mesh"))
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
     r.answer("operandi.physics.solver.add", |_, _| state(built()))
         .unwrap_or_else(|e| panic!("{e}"));
     for line in [

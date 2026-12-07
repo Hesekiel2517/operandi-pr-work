@@ -274,7 +274,11 @@ fn pinned_points_follow_the_items_animation() {
     go_to(&mut e, 8);
     let bottom = (N * N - 1) as usize;
     let early = shown(&e, sheet);
-    assert!(early[bottom].x < rest[bottom].x - 0.001, "{:?}", early[bottom]);
+    assert!(
+        early[bottom].x < rest[bottom].x - 0.001,
+        "{:?}",
+        early[bottom]
+    );
 }
 
 #[test]

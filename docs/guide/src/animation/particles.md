@@ -76,5 +76,6 @@ Particles are cached with their solver, saved next to the scene in the `.opsim` 
 
 ## Related
 
+- [Cloth](cloth.md)
 - [Rigid-body physics](rigid-body-physics.md)
 - [Duplicate tab and Instancers](../duplicate/index.md)

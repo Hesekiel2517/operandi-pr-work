@@ -34,13 +34,14 @@ Setup, sent by core (`src/setup.rs`):
 | `GoalDesc` | stage 3: a damped spring pulling a dynamic body's origin (and optionally its turn) to a pose per frame |
 | `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
+| `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps (`src/cloth.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
 
 | Type | What |
 |---|---|
-| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes) |
+| `FrameState` | per body: pose, linear and angular velocity, asleep; the constraints broken so far; per particle system a `ParticleFrame` (ids, positions, velocities, orientations, spins, scales, ages, prototypes); per cloth a `ClothFrame` (point positions and velocities) |
 | `Contact` | touching body pairs at the end of a frame: point, normal, impulse |
 | `CacheStatus` | per frame: valid, stale or missing |
 | `Progress` | frames done and left, running, finished or cancelled (cancelled keeps the finished frames) |

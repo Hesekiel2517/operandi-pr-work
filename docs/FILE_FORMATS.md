@@ -307,6 +307,11 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   prototype, plus the emitters' carry-over and the frame's hit and death
   points. A reader skips a format it doesn't know (the frames then come
   in without particles).
+- `CLTH` (stage 6, only when the solver has cloth): format `u8` (1), then
+  in postcard form every frame that has cloth as `(frame i32,
+  [ClothFrame])`: per cloth its id and per point its world position and
+  velocity. A reader skips a format it doesn't know (the frames then come
+  in without cloth).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).

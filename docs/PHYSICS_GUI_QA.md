@@ -96,3 +96,19 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 29. At the last frame, Freeze Simulation: the rocks stay where they lie,
     the Physics tab is gone, the Point Source's points moved. Ctrl+Z puts
     the points and the Physics tab back. Save, reopen: the frozen pile.
+30. Cloth (stage 6). A collider box 0.5 m high, and above it a plane
+    1.5 m wide with about 30 × 30 segments at y = 1. Select the plane,
+    Animate > Dynamics > Make Cloth: it gets a Cloth tab. Play: it falls,
+    drapes over the box with folds at the corners and stops; nothing
+    pokes through. Scrub back to the start: the flat plane.
+31. A vertical plane; in Vertex mode select its top row, Pin Selected
+    Points: the tab says how many are pinned. Play: it hangs. Key the
+    plane moving 2 m along X over a second: the top row follows exactly,
+    the bottom trails and swings. Tethers on, Stretch 0.01: it sags less.
+32. A closed subdivided cube made cloth, Gravity Scale 0, Pressure 1.5:
+    it puffs up round. Self Collision on a cloth falling onto itself in
+    folds: the layers stay apart. A Wind Force listing the cloth in
+    Bodies: it flutters.
+33. At the last frame, Freeze Simulation on the Cloth tab: the draped
+    shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
+    Save, reopen, open the cache: the same cloth at the same frame.

@@ -149,5 +149,6 @@ Changing a body or the solver makes the cache out of date. Changing a kinematic 
 ## Related
 
 - [Particles](particles.md)
+- [Cloth](cloth.md)
 - [Time settings](time-settings.md)
 - [Channel panel](channel-panel.md)
