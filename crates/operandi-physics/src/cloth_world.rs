@@ -321,7 +321,7 @@ impl ClothWorld {
                 }
             }
         }
-        self.collide_spans(run, x, colliders);
+        self.collide_spans(run, x, prev, colliders, h);
     }
 
     /// Pushes triangles and rope spans out of bodies that poke between
@@ -329,11 +329,25 @@ impl ClothWorld {
     /// the nearest place on the triangle or span moves out to
     /// `thickness`, shared among its points by their weight there and
     /// their mass (an XPBD contact on the barycentric point).
-    fn collide_spans(&self, run: &ClothRun, x: &mut [Vector], colliders: &[PosedCollider]) {
+    fn collide_spans(
+        &self,
+        run: &ClothRun,
+        x: &mut [Vector],
+        prev: &[Vector],
+        colliders: &[PosedCollider],
+        h: f32,
+    ) {
         let d = &run.desc;
         let r = d.thickness;
         let w = &run.inv_mass;
-        for (ci, pose, _, _, aabb) in colliders {
+        for (ci, pose, lin, ang, aabb) in colliders {
+            let contact = Contact {
+                pose,
+                lin: *lin,
+                ang: *ang,
+                friction: d.friction,
+                h,
+            };
             let near = aabb.loosened(r);
             let shape = &*self.colliders[*ci].shape;
             for tri in &d.triangles {
@@ -349,7 +363,7 @@ impl ClothWorld {
                     continue;
                 };
                 let weights = barycentric(x[a], x[b], x[c], point);
-                push_out(&[a, b, c], &weights, normal * depth, w, x);
+                contact.resolve(&[a, b, c], &weights, point, normal, depth, w, x, prev);
             }
             for line in &d.lines {
                 let [a, b] = line.map(|i| i as usize);
@@ -366,7 +380,7 @@ impl ClothWorld {
                 let along = element.scaled_direction();
                 let t =
                     ((point - x[a]).dot(along) / along.length_squared().max(TINY)).clamp(0.0, 1.0);
-                push_out(&[a, b], &[1.0 - t, t], normal * depth, w, x);
+                contact.resolve(&[a, b], &[1.0 - t, t], point, normal, depth, w, x, prev);
             }
         }
     }
@@ -407,6 +421,45 @@ fn barycentric(a: Vector, b: Vector, c: Vector, p: Vector) -> [f32; 3] {
     let v = ((d11 * d20 - d01 * d21) / det).clamp(0.0, 1.0);
     let u = ((d00 * d21 - d01 * d20) / det).clamp(0.0, 1.0 - v);
     [1.0 - v - u, v, u]
+}
+
+/// A body a cloth triangle or span touches this substep.
+struct Contact<'a> {
+    pose: &'a RPose,
+    lin: Vector,
+    ang: Vector,
+    friction: f32,
+    h: f32,
+}
+
+impl Contact<'_> {
+    /// Pushes the place weighted by `weights` on points `ids` out along
+    /// `normal` by `depth`, then takes friction × `depth` off its slide
+    /// along the body's surface, like a point's contact.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve(
+        &self,
+        ids: &[usize],
+        weights: &[f32],
+        point: Vector,
+        normal: Vector,
+        depth: f32,
+        w: &[f32],
+        x: &mut [Vector],
+        prev: &[Vector],
+    ) {
+        push_out(ids, weights, normal * depth, w, x);
+        let place =
+            |p: &[Vector]| -> Vector { ids.iter().zip(weights).map(|(&i, b)| p[i] * *b).sum() };
+        let surface = (self.lin + self.ang.cross(point - self.pose.translation)) * self.h;
+        let moved = place(x) - place(prev) - surface;
+        let slide = moved - normal * moved.dot(normal);
+        let slide_len = slide.length();
+        if slide_len > TINY {
+            let stop = (self.friction * depth).min(slide_len);
+            push_out(ids, weights, -slide * (stop / slide_len), w, x);
+        }
+    }
 }
 
 /// Moves the weighted place on points `ids` by `shift`, each point as
