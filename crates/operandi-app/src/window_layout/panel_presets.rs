@@ -23,7 +23,7 @@ use operandi_core::preset::channel_presets::{self, ChannelPresets};
 pub(crate) const HEADER: f32 = 18.;
 
 /// The panel presets and the header menus' state.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PanelPresets {
     pub(crate) store: ChannelPresets,
     /// A new preset's name being typed.
@@ -35,6 +35,8 @@ pub(crate) struct PanelPresets {
     /// What a menu asked for; done where the panel is drawn (it needs the
     /// panel's rows).
     pub(crate) pending: Option<Pending>,
+    /// `store` was read from the data folder (on first use).
+    pub(crate) loaded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,12 +101,22 @@ impl Operandi {
         out
     }
 
+    /// Reads the saved presets the first time the panel needs them.
+    fn load_panel_presets(&mut self) {
+        let presets = &mut self.value_presets.panel;
+        if !presets.loaded {
+            presets.store = ChannelPresets::load(&self.environment.paths().panel_presets());
+            presets.loaded = true;
+        }
+    }
+
     /// Does what a header menu asked for (Properties' draw calls it with
     /// the panel's `ui` and its tabs).
     pub(crate) fn run_panel_preset(&mut self, ui: &mut Ui, tabs: &[String]) {
-        let Some(pending) = self.panel_presets.pending.take() else {
+        let Some(pending) = self.value_presets.panel.pending.take() else {
             return;
         };
+        self.load_panel_presets();
         let Some((kind, label)) = self.panel_preset_kind() else {
             return;
         };
@@ -127,7 +139,12 @@ impl Operandi {
                     .filter(|(_, k)| Some(k.item) == first)
                     .collect();
                 let values = channel_presets::capture(&self.editor.scene, &keys);
-                match self.panel_presets.store.add(&kind, &name, one_tab, values) {
+                match self
+                    .value_presets
+                    .panel
+                    .store
+                    .add(&kind, &name, one_tab, values)
+                {
                     Ok(()) => {
                         self.save_panel_presets();
                         self.status = format!("Saved preset \"{}\" for {label}", name.trim());
@@ -136,7 +153,8 @@ impl Operandi {
                 }
             }
             Pending::Load(index) => {
-                let Some(preset) = self.panel_presets.store.of(&kind).get(index).cloned() else {
+                let Some(preset) = self.value_presets.panel.store.of(&kind).get(index).cloned()
+                else {
                     return;
                 };
                 let wanted: Vec<String> =
@@ -156,7 +174,7 @@ impl Operandi {
 
     pub(crate) fn save_panel_presets(&mut self) {
         let path = self.environment.paths().panel_presets();
-        if let Err(error) = self.panel_presets.store.save(&path) {
+        if let Err(error) = self.value_presets.panel.store.save(&path) {
             self.status = format!("Could not save the panel presets: {error}");
         }
     }
@@ -167,6 +185,7 @@ impl Operandi {
         let Some((kind, label)) = self.panel_preset_kind() else {
             return;
         };
+        self.load_panel_presets();
         ui.horizontal(|ui| {
             ui.set_height(HEADER);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -217,7 +236,9 @@ impl Operandi {
         });
         let mut opening = draft.is_none();
         let mut draft = rename.map(|(_, old)| draft.map_or_else(|| old.to_owned(), |(t, _)| t));
-        let name = draft.as_mut().unwrap_or(&mut self.panel_presets.naming);
+        let name = draft
+            .as_mut()
+            .unwrap_or(&mut self.value_presets.panel.naming);
         let hint = if rename.is_some() {
             "New name, then Enter"
         } else {
@@ -254,7 +275,7 @@ impl Operandi {
     fn panel_preset_loads(&mut self, ui: &mut Ui, saved: &[(usize, String)]) {
         for (i, name) in saved {
             if ui.button(name).clicked() {
-                self.panel_presets.pending = Some(Pending::Load(*i));
+                self.value_presets.panel.pending = Some(Pending::Load(*i));
                 ui.close();
             }
         }
@@ -264,7 +285,8 @@ impl Operandi {
     /// their tab.
     fn panel_presets_menu(&mut self, ui: &mut Ui, kind: &str, label: &str) {
         let saved: Vec<(usize, String)> = self
-            .panel_presets
+            .value_presets
+            .panel
             .store
             .of(kind)
             .iter()
@@ -288,7 +310,8 @@ impl Operandi {
     /// One Tab ⏷: the shown tab's presets, (new for …), (rename), (delete).
     fn panel_one_tab_menu(&mut self, ui: &mut Ui, kind: &str, label: &str, tab: &str) {
         let saved: Vec<(usize, String)> = self
-            .panel_presets
+            .value_presets
+            .panel
             .store
             .one_tab(kind, tab)
             .into_iter()
@@ -300,7 +323,7 @@ impl Operandi {
         }
         ui.menu_button(format!("(new for {label})"), |ui| {
             if let Some(name) = self.panel_preset_name(ui, None) {
-                self.panel_presets.pending = Some(Pending::Save {
+                self.value_presets.panel.pending = Some(Pending::Save {
                     name,
                     one_tab: true,
                     tabs: vec![tab.to_owned()],
@@ -315,16 +338,17 @@ impl Operandi {
     /// (new, selected tabs …), (rename), (delete).
     fn panel_all_tabs_menu(&mut self, ui: &mut Ui, kind: &str, label: &str, tabs: &[String]) {
         let find = ui.add(
-            TextEdit::singleline(&mut self.panel_presets.find)
+            TextEdit::singleline(&mut self.value_presets.panel.find)
                 .hint_text("Find")
                 .id_salt("panel-preset-find")
                 .desired_width(170.),
         );
         self.text_editors.insert(find.id);
-        crate::numeric_tab::register(ui, &find, Some(&self.panel_presets.find));
-        let needle = self.panel_presets.find.trim().to_lowercase();
+        crate::numeric_tab::register(ui, &find, Some(&self.value_presets.panel.find));
+        let needle = self.value_presets.panel.find.trim().to_lowercase();
         let saved: Vec<(usize, String)> = self
-            .panel_presets
+            .value_presets
+            .panel
             .store
             .all_tabs(kind)
             .into_iter()
@@ -335,7 +359,7 @@ impl Operandi {
         ui.separator();
         ui.menu_button(format!("(new, all tabs for {label})"), |ui| {
             if let Some(name) = self.panel_preset_name(ui, None) {
-                self.panel_presets.pending = Some(Pending::Save {
+                self.value_presets.panel.pending = Some(Pending::Save {
                     name,
                     one_tab: false,
                     tabs: tabs.to_vec(),
@@ -345,9 +369,9 @@ impl Operandi {
         });
         ui.menu_button(format!("(new, selected tabs for {label})"), |ui| {
             for tab in tabs {
-                let mut on = self.panel_presets.chosen_tabs.contains(tab);
+                let mut on = self.value_presets.panel.chosen_tabs.contains(tab);
                 if ui.checkbox(&mut on, tab.as_str()).changed() {
-                    let chosen = &mut self.panel_presets.chosen_tabs;
+                    let chosen = &mut self.value_presets.panel.chosen_tabs;
                     chosen.retain(|t| t != tab);
                     if on {
                         chosen.push(tab.clone());
@@ -356,7 +380,7 @@ impl Operandi {
             }
             let chosen: Vec<String> = tabs
                 .iter()
-                .filter(|t| self.panel_presets.chosen_tabs.contains(t))
+                .filter(|t| self.value_presets.panel.chosen_tabs.contains(t))
                 .cloned()
                 .collect();
             ui.gated_ui(
@@ -366,7 +390,7 @@ impl Operandi {
                 ),
                 |ui| {
                     if let Some(name) = self.panel_preset_name(ui, None) {
-                        self.panel_presets.pending = Some(Pending::Save {
+                        self.value_presets.panel.pending = Some(Pending::Save {
                             name,
                             one_tab: false,
                             tabs: chosen.clone(),
@@ -388,7 +412,7 @@ impl Operandi {
                     for (i, name) in saved {
                         ui.menu_button(name, |ui| {
                             if let Some(new) = self.panel_preset_name(ui, Some((*i, name))) {
-                                self.panel_presets.store.rename(kind, *i, &new);
+                                self.value_presets.panel.store.rename(kind, *i, &new);
                                 self.save_panel_presets();
                                 ui.close();
                             }
@@ -398,7 +422,7 @@ impl Operandi {
                 ui.menu_button("(delete)", |ui| {
                     for (i, name) in saved {
                         if ui.button(name).clicked() {
-                            self.panel_presets.store.delete(kind, *i);
+                            self.value_presets.panel.store.delete(kind, *i);
                             self.save_panel_presets();
                             self.status = format!("Deleted preset \"{name}\"");
                             ui.close();

@@ -29,14 +29,14 @@ fn app() -> (Operandi, Context, u64) {
     (a, ctx, id)
 }
 fn save(a: &mut Operandi, ctx: &Context, name: &str, one_tab: bool, tabs: &[&str]) {
-    a.panel_presets.pending = Some(Pending::Save {
+    a.value_presets.panel.pending = Some(Pending::Save {
         name: name.into(),
         one_tab,
         tabs: tabs.iter().map(|t| t.to_string()).collect(),
     });
     frame(a, ctx);
     assert!(
-        a.panel_presets.pending.is_none(),
+        a.value_presets.panel.pending.is_none(),
         "run where Properties draws"
     );
 }
@@ -71,7 +71,7 @@ fn one_tab_saves_the_shown_rows_and_loads_onto_another_item() {
     let turned = read(&a, first, "rot.Y");
     assert!(moved_x != 0. && turned != 0.);
     save(&mut a, &ctx, "Moved", true, &["Mesh"]);
-    let presets = a.panel_presets.store.of("Item/Mesh").to_vec();
+    let presets = a.value_presets.panel.store.of("Item/Mesh").to_vec();
     assert_eq!(presets.len(), 1, "{}", a.status);
     assert!(presets[0].one_tab);
     assert_eq!(presets[0].tabs, ["Mesh"]);
@@ -83,7 +83,7 @@ fn one_tab_saves_the_shown_rows_and_loads_onto_another_item() {
     select_only(&mut a, second);
     frame(&mut a, &ctx);
     let undo = a.editor.history.undo.len();
-    a.panel_presets.pending = Some(Pending::Load(0));
+    a.value_presets.panel.pending = Some(Pending::Load(0));
     frame(&mut a, &ctx);
     assert_eq!(read(&a, second, "pos.X"), moved_x, "{}", a.status);
     assert_eq!(read(&a, second, "rot.Y"), turned);
@@ -99,7 +99,7 @@ fn all_tabs_holds_tabs_that_are_not_on_show() {
     assert!(tabs.len() > 1, "{tabs:?}");
     let owned: Vec<&str> = tabs.to_vec();
     save(&mut a, &ctx, "Everything", false, &owned);
-    let preset = a.panel_presets.store.of("Item/Mesh")[0].clone();
+    let preset = a.value_presets.panel.store.of("Item/Mesh")[0].clone();
     assert!(!preset.one_tab);
     assert!(
         preset.tabs.len() > 1,
@@ -115,8 +115,16 @@ fn saved_presets_survive_a_restart_and_delete() {
     save(&mut a, &ctx, "Keep", true, &["Mesh"]);
     let path = a.environment.paths().panel_presets();
     let back = operandi_core::preset::channel_presets::ChannelPresets::load(&path);
-    assert_eq!(back, a.panel_presets.store);
-    assert!(a.panel_presets.store.delete("Item/Mesh", 0));
+    assert_eq!(back, a.value_presets.panel.store);
+    // A new app on the same data folder reads them when Properties draws.
+    let mut again = Operandi::empty_at(a.environment.paths().data_root().to_path_buf());
+    again.run(Command::NewMesh);
+    again.properties_tab = "Mesh".into();
+    assert!(!again.value_presets.panel.loaded);
+    frame(&mut again, &Context::default());
+    assert!(again.value_presets.panel.loaded);
+    assert_eq!(again.value_presets.panel.store, back);
+    assert!(a.value_presets.panel.store.delete("Item/Mesh", 0));
     a.save_panel_presets();
     let back = operandi_core::preset::channel_presets::ChannelPresets::load(&path);
     assert!(back.of("Item/Mesh").is_empty());
@@ -126,7 +134,7 @@ fn saved_presets_survive_a_restart_and_delete() {
 fn a_blank_tab_or_nothing_selected_saves_nothing() {
     let (mut a, ctx, _) = app();
     save(&mut a, &ctx, "None", true, &["No Such Tab"]);
-    assert!(a.panel_presets.store.of("Item/Mesh").is_empty());
+    assert!(a.value_presets.panel.store.of("Item/Mesh").is_empty());
     assert!(a.status.contains("Nothing here"), "{}", a.status);
     a.run(Command::SelectItem(None));
     frame(&mut a, &ctx);
@@ -153,7 +161,7 @@ fn a_light_tab_saves_and_loads_like_a_mesh_tab() {
     assert_eq!(key, format!("Item/{tab}"));
     assert_eq!(label, tab);
     save(&mut a, &ctx, "Bright", true, &[&tab]);
-    let preset = a.panel_presets.store.of(&key)[0].clone();
+    let preset = a.value_presets.panel.store.of(&key)[0].clone();
     assert!(!preset.values.is_empty(), "{}", a.status);
     let (channel, value) = (preset.values[0].channel.clone(), preset.values[0].value);
 
@@ -167,8 +175,8 @@ fn a_light_tab_saves_and_loads_like_a_mesh_tab() {
         .unwrap();
     assert_eq!(read(&a, second, &channel), changed);
     frame(&mut a, &ctx);
-    a.panel_presets.pending = Some(Pending::Load(0));
+    a.value_presets.panel.pending = Some(Pending::Load(0));
     frame(&mut a, &ctx);
     assert_eq!(read(&a, second, &channel), value, "{}", a.status);
-    assert_eq!(a.panel_presets.store.of("Item/Mesh").len(), 1);
+    assert_eq!(a.value_presets.panel.store.of("Item/Mesh").len(), 1);
 }

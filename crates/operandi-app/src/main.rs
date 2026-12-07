@@ -467,8 +467,6 @@ struct Operandi {
     film_backs: camera_props_ui::FilmBackPresets,
     /// Saved values behind numeric fields' preset arrows (UIC-55).
     value_presets: value_presets::ValuePresets,
-    /// Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs).
-    panel_presets: panel_presets::PanelPresets,
     film_back_naming: Option<String>,
     subdivision_cache: subdivision_view::SubdivisionCache,
     /// VDB Volumes' voxels, read in the background (volume_cache.rs).
@@ -1400,9 +1398,6 @@ impl Operandi {
             camera_props_ui::FilmBackPresets::load(&app.environment.paths().film_back_presets());
         app.value_presets =
             value_presets::ValuePresets::load(&app.environment.paths().value_presets());
-        app.panel_presets.store = operandi_core::preset::channel_presets::ChannelPresets::load(
-            &app.environment.paths().panel_presets(),
-        );
         app.render_preferences = render_preferences::RenderPreferences::load(
             &app.environment.paths().render_preferences(),
         );
@@ -1549,7 +1544,6 @@ impl Operandi {
             locator_draft: None,
             film_backs: Default::default(),
             value_presets: Default::default(),
-            panel_presets: Default::default(),
             film_back_naming: None,
             subdivision_cache: Default::default(),
             volumes: Default::default(),
