@@ -41,7 +41,7 @@ half = "=2.7.1"
 ab_glyph = "=0.2.32"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "exr", "tiff", "hdr", "bmp", "tga"] }
 # OpenEXR multilayer render saves (Cryptomatte); the version `image` uses.
-exr = { version = "=1.74.2", default-features = false }
+exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
 
 # Our patched copy (vendor/egui-winit): tells keypad digits from the main
@@ -103,3 +103,9 @@ usd = ["operandi-usd/usd"]
 # Python); scripts/check-no-painting.sh checks that build has none of it.
 default = ["painting", "python"]
 painting = ["operandi-core/painting"]
+# Rigid-body physics (physics handoff spec): simulating, the cache bar,
+# debug drawing and Bake to Keys. Off by default until Jason has tried it
+# (his guardrail, 2026-12-05); scripts/bundle-dev.sh builds it with
+# OPERANDI_PHYSICS=1. Without it, scenes with physics bodies still open
+# and save, and the physics commands say the build has no physics.
+physics = ["operandi-core/physics"]

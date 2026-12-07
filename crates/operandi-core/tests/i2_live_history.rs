@@ -284,12 +284,14 @@ fn routing_changed_noop_refusal_cone_metadata_and_other_owner() {
             "mode-changed" => Command::Mode(Mode::Vertex),
             "mode-same" => Command::Mode(Mode::Polygon),
             "workplane-changed" => Command::Workplane(Workplane {
+                rotation: None,
                 fixed: true,
                 plane: 1,
                 center: DVec3::ZERO,
             }),
             "workplane-same" => Command::Workplane(Default::default()),
             "workplane-invalid" => Command::Workplane(Workplane {
+                rotation: None,
                 fixed: true,
                 plane: 3,
                 center: DVec3::ZERO,
@@ -332,10 +334,16 @@ fn routing_changed_noop_refusal_cone_metadata_and_other_owner() {
             row["request_delta"].as_u64().unwrap(),
             "{id} request"
         );
+        // A changed work plane is its own undo step now (Jason,
+        // 2026-12-06), one past the recorded case's cursor.
+        let added = usize::from(id == "workplane-changed");
         assert_eq!(
             e.history.undo.len(),
-            row["document_cursor"].as_u64().unwrap() as usize
+            row["document_cursor"].as_u64().unwrap() as usize + added
         );
+        if added == 1 {
+            assert_eq!(e.history.undo.last().unwrap().label, "Work Plane");
+        }
         assert!(e.history.redo.is_empty());
         for (c, d) in e
             .history
@@ -385,7 +393,10 @@ fn routing_changed_noop_refusal_cone_metadata_and_other_owner() {
                 .as_ref()
                 .map_or(0, |s| 2 + usize::from(s.movement.is_some()))
             + usize::from(e.session.live.is_some());
-        assert_eq!(roots as u64, row["root_pairs"]["total"].as_u64().unwrap());
+        assert_eq!(
+            roots as u64,
+            row["root_pairs"]["total"].as_u64().unwrap() + 2 * added as u64
+        );
         assert_eq!(e.identities.next_id().unwrap(), 83);
         assert_eq!(e.i2.serial.next().unwrap(), 2);
         let selected = e

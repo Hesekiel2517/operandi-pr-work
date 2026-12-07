@@ -27,16 +27,16 @@ impl Operandi {
         let work_plane_grid = self.viewport_preferences.workplane_display
             && drawing.work_plane_grid(work_plane_moved);
         let floor_grid = drawing.floor_grid(work_plane_moved, work_plane_grid);
-        let grid_step = grid::spacing(
-            &self.camera,
-            r,
-            if work_plane_grid { plane } else { 0 },
-            if work_plane_grid {
-                plane_center
-            } else {
-                DVec3::ZERO
-            },
-        );
+        // A plane aligned onto a slanted selection draws turned (WP-01).
+        let work_plane_turn = {
+            let w = &self.editor.scene.workplane;
+            w.rotation.filter(|_| w.fixed).map(|_| w.frame())
+        };
+        let grid_step = match (work_plane_grid, work_plane_turn) {
+            (true, Some(frame)) => grid::spacing_along(&self.camera, r, frame.y_axis, plane_center),
+            (true, None) => grid::spacing(&self.camera, r, plane, plane_center),
+            (false, _) => grid::spacing(&self.camera, r, 0, DVec3::ZERO),
+        };
         let grid_label = if work_plane_grid {
             format!("Work plane: {grid_step} m minor")
         } else if floor_grid {
@@ -53,6 +53,7 @@ impl Operandi {
                 r,
                 grid::Display {
                     plane: crate::camera::ground_plane(),
+                    turn: None,
                     center: DVec3::ZERO,
                     axes: false,
                     workplane: false,
@@ -70,6 +71,7 @@ impl Operandi {
                 r,
                 grid::Display {
                     plane,
+                    turn: work_plane_turn,
                     center: plane_center,
                     axes: self.axes,
                     workplane: true,
@@ -102,6 +104,7 @@ impl Operandi {
                 r,
                 grid::Display {
                     plane: crate::camera::ground_plane(),
+                    turn: None,
                     center: DVec3::ZERO,
                     axes: true,
                     workplane: false,
@@ -122,6 +125,7 @@ impl Operandi {
                 r,
                 grid::Display {
                     plane,
+                    turn: None,
                     center: DVec3::ZERO,
                     axes: false,
                     workplane: false,

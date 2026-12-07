@@ -389,8 +389,10 @@ fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
     let path = dir.join("huge-scene-journal.opscene");
     let gate = crate::files::journal_gate::JournalGate::default();
     let written = crate::write_journal(&path, scene.clone(), &gate);
-    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-    let _ = std::fs::remove_file(&path);
+    // The big meshes are in files beside the journal: count and remove
+    // them too.
+    let bytes = operandi_core::journal_parts::bytes(&path);
+    operandi_core::journal_parts::remove(&path);
     assert!(written.is_ok(), "journal write failed: {:?}", written.err());
     bytes
 }
@@ -485,7 +487,124 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     if run.shape == Shape::ManyParts {
         fill_while_orbiting(run, a, path);
         fill_zoomed_in(run, a, path);
+        material_edits(run, a);
     }
+}
+
+/// Scene b with a material tag on every part, in a fresh app, the whole
+/// scene in view: a Shader Tree group made for each tag, then one
+/// material's colour changed, then the Base Material's, each until its
+/// picture is whole. A tester's 47-million-triangle model froze for 30 to
+/// 40 seconds on every colour change (2026-12-06).
+fn material_edits(run: &mut Run, a: &mut Operandi) {
+    use operandi_core::shader_tree::{NodeKind, ShaderTreeEdit};
+    let dir = std::env::var_os("OPERANDI_HUGE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("operandi-huge-scenes"));
+    // `OPERANDI_HUGE_MATERIALS_FILE`: a model of one's own instead (a
+    // tester's, which is never checked in), with its own material tags.
+    let own = std::env::var_os("OPERANDI_HUGE_MATERIALS_FILE").map(PathBuf::from);
+    let path = match &own {
+        Some(path) => path.clone(),
+        None => huge_scene_shapes::write_tagged(&dir, run.scale).expect("writing the tagged scene"),
+    };
+    drop(std::mem::replace(a, Operandi::empty()));
+    *a = fresh_app(&run.card);
+    run.frame(a, vec![]);
+    a.import_interchange(path);
+    let tags: Vec<String> = match &own {
+        Some(_) => {
+            let scene = &a.editor.scene;
+            let all: std::collections::BTreeSet<String> = scene
+                .items
+                .iter()
+                .flat_map(|i| i.mesh.face_summary().materials.clone())
+                .filter(|tag| !operandi_core::material::is_default_name(tag))
+                .collect();
+            all.into_iter().take(huge_scene_shapes::TAGS).collect()
+        }
+        None => (0..huge_scene_shapes::TAGS)
+            .map(huge_scene_shapes::tag)
+            .collect(),
+    };
+    assert!(!tags.is_empty(), "the scene has no material tags");
+    let (lo, hi) = match &own {
+        Some(_) => item_bounds(a).values().flatten().fold(
+            (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
+            |(lo, hi), corner| (lo.min(*corner), hi.max(*corner)),
+        ),
+        None => huge_scene_shapes::bounds(run.shape, run.scale),
+    };
+    a.fit_view_to(lo, hi);
+    run.until_filled(a, false);
+    run.measure(a, "materials_create", |run, a| {
+        for tag in &tags {
+            // (Written into the tree directly: the groups are the set-up,
+            // the frames that show them the cost.)
+            let grey = operandi_core::Material::default();
+            let tree = &mut a.editor.scene.shader_tree;
+            tree.ensure_material(tag, &grey).unwrap();
+        }
+        (shown(run, a), 0)
+    });
+    let recolour = |a: &mut Operandi, id: u64, colour: [f64; 3]| {
+        let mut node = a.editor.scene.shader_tree.get(id).unwrap().clone();
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = colour;
+        }
+        a.run(Command::ShaderTree(ShaderTreeEdit::Replace {
+            node,
+            continuing: false,
+        }));
+    };
+    run.measure(a, "material_edit", |run, a| {
+        let tree = &a.editor.scene.shader_tree;
+        let id = tree.material_for_tag(&tags[0]).unwrap();
+        recolour(a, id, [0.8, 0.1, 0.1]);
+        (shown(run, a), 0)
+    });
+    // Once more: the first change also makes the scene's first material
+    // program (a shader compile); this is what every later click costs.
+    run.measure(a, "material_edit_again", |run, a| {
+        let tree = &a.editor.scene.shader_tree;
+        let id = tree.material_for_tag(&tags[0]).unwrap();
+        recolour(a, id, [0.1, 0.2, 0.8]);
+        (shown(run, a), 0)
+    });
+    run.measure(a, "base_material_edit", |run, a| {
+        let id = a
+            .editor
+            .scene
+            .shader_tree
+            .material_for_tag("Default")
+            .unwrap();
+        recolour(a, id, [0.1, 0.6, 0.2]);
+        (shown(run, a), 0)
+    });
+    // A quarter turn once the edits are shown: the edited scene must draw
+    // as fast as before them (its rebuilt parts in the same form).
+    run.measure(a, "material_orbit", |run, a| {
+        let frames = run.frames(a, ORBIT_FRAMES / 4, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    });
+}
+
+/// Frames, a look apart, until the picture is whole after a material
+/// edit: no item waits its turn and none is being built behind the
+/// frames (a big part showing an edited material is).
+fn shown(run: &Run, a: &mut Operandi) -> Vec<f64> {
+    let t = Instant::now();
+    let mut frames = vec![run.frame(a, vec![])];
+    while (a.gpu_memory.fill.waiting > 0 || a.resident_cache.building_behind())
+        && t.elapsed().as_secs_f64() < ACTION_MOST_SECS
+    {
+        std::thread::sleep(FILL_LOOK);
+        frames.push(run.frame(a, vec![]));
+    }
+    frames
 }
 
 /// Scene b again, this time orbiting with the pointer held through the
@@ -687,6 +806,12 @@ fn huge_scene_actions() {
     run.frame(&mut a, vec![]);
     crate::graphics::memory_readout::note_start();
 
+    // `OPERANDI_HUGE_ONLY=materials`: only the material edits, for a quick
+    // look while working on them (the limits want every action).
+    if std::env::var("OPERANDI_HUGE_ONLY").is_ok_and(|only| only == "materials") {
+        material_edits(&mut run, &mut a);
+        return;
+    }
     run_actions(&mut run, &mut a, &path, &scratch);
     run.measure(&mut a, "close", |_, a| {
         // Closing the scene: everything it held is let go.

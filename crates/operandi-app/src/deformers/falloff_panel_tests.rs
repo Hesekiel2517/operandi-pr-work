@@ -1018,3 +1018,160 @@ fn radial_and_cylinder_layers_have_a_solid_core_row() {
             .all(|f| f.row.key != "falloff0_solidCore")
     );
 }
+
+// #741: asymmetric, fractional weights on the box make both edits visible.
+fn app_with_live_falloff(tool: Tool, mode: Mode) -> Operandi {
+    const RAMP_HALF_WIDTH: f64 = 2.;
+    let mut a = box_app();
+    a.run(Command::Mode(mode));
+    a.run(Command::Selection(SelectionOperation::All));
+    a.run(Command::SpatialFalloff(Some(
+        LinearFalloff {
+            start: DVec3::NEG_X * RAMP_HALF_WIDTH,
+            end: DVec3::X * RAMP_HALF_WIDTH,
+            ..Default::default()
+        }
+        .into(),
+    )));
+    a.activate(tool);
+    assert_eq!(a.editor.session.live.as_ref().unwrap().tool, tool);
+    a
+}
+
+fn drag_live_falloff_transform(a: &mut Operandi, tool: Tool) -> Parameters {
+    // Drive the viewport's drag update, then the same commit as pointer-up.
+    const HANDLE_OFFSET: Vec2 = vec2(40., 0.);
+    const DRAG: Vec2 = vec2(30., 25.);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let center = a.camera.project(a.transform_handle_center(), r).unwrap().0;
+    let start = center + HANDLE_OFFSET;
+    let end = start + DRAG;
+    let axis = if tool == Tool::Rotate { 1 } else { 0 };
+    let before = a.editor.scene.clone();
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.update_handle(axis, params, start, end, tool, r);
+    assert_ne!(a.editor.scene, before, "{tool:?} drag changed the mesh");
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.editor.end_tweak();
+    a.editor.dispatch(Command::CommitTransformStep).unwrap();
+    params
+}
+
+fn drag_linear_end(a: &mut Operandi) {
+    const END_DRAG: Vec2 = vec2(60., 0.);
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let field = a.editor.spatial_falloff.unwrap();
+    let from = a.camera.project(a.falloff_points()[1], r).unwrap().0;
+    a.drag_falloff(1, field, from, from + END_DRAG, r);
+    assert_ne!(a.editor.spatial_falloff, Some(field));
+}
+
+fn edit_linear_shape(a: &mut Operandi) {
+    let mut p = FalloffFields::params(a).unwrap();
+    choose(&form(a), &mut p, "falloff0_shape-preset", "Ease-In");
+    assert!(
+        a.publish_form::<FalloffFields>(p, vec!["falloff0_shape-preset".into()]),
+        "{}",
+        a.status
+    );
+    assert!(matches!(
+        a.editor.spatial_falloff,
+        Some(Falloff::Linear(l)) if l.shape == FalloffShape::EaseIn
+    ));
+}
+
+fn assert_falloff_reapplies_from_base(tool: Tool, mode: Mode, edit: fn(&mut Operandi)) {
+    let mut a = app_with_live_falloff(tool, mode);
+    let mut fresh = a.editor.clone();
+    let params = drag_live_falloff_transform(&mut a, tool);
+    let old_preview = a.editor.scene.clone();
+    edit(&mut a);
+
+    fresh
+        .dispatch(Command::SpatialFalloff(a.editor.spatial_falloff))
+        .unwrap();
+    fresh.dispatch(Command::Preview(params)).unwrap();
+    assert_ne!(fresh.scene, old_preview, "{tool:?} fixture weights changed");
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.vertices,
+        fresh.scene.active().unwrap().mesh.vertices,
+        "{tool:?} {mode:?} preview after a falloff edit"
+    );
+}
+
+#[test]
+fn live_falloff_handle_reapplies_scale_move_and_rotate() {
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate, Tool::Transform] {
+        assert_falloff_reapplies_from_base(tool, Mode::Polygon, drag_linear_end);
+    }
+}
+
+#[test]
+fn live_falloff_shape_reapplies_scale_move_and_rotate() {
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate, Tool::Transform] {
+        assert_falloff_reapplies_from_base(tool, Mode::Vertex, edit_linear_shape);
+    }
+}
+
+#[test]
+fn live_falloff_edit_drops_as_one_step_and_round_trips() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let steps = a.editor.history.undo.len();
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    let tweaks = a.editor.session.tweaks.undo_steps();
+    drag_linear_end(&mut a);
+    edit_linear_shape(&mut a);
+    let preview = a.editor.scene.clone();
+    assert_eq!(a.editor.history.undo.len(), steps);
+    assert_eq!(a.editor.session.tweaks.undo_steps(), tweaks);
+
+    a.editor.dispatch(Command::Drop).unwrap();
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    assert_eq!(a.editor.scene, preview);
+    let path = a.environment.paths().data_root().join("falloff.opscene");
+    persistence::save(&path, &a.editor.scene).unwrap();
+    assert_eq!(persistence::load(&path).unwrap(), preview);
+    a.editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(a.editor.scene, base);
+    a.editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(a.editor.scene, preview);
+}
+
+#[test]
+fn live_falloff_edit_cancels_to_base() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let steps = a.editor.history.undo.len();
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    drag_linear_end(&mut a);
+    a.editor.dispatch(Command::Cancel).unwrap();
+    assert_eq!(a.editor.scene, base);
+    assert_eq!(a.editor.history.undo.len(), steps);
+}
+
+#[test]
+fn live_falloff_edit_before_a_drag_leaves_the_mesh_alone() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    drag_linear_end(&mut a);
+    edit_linear_shape(&mut a);
+    assert_eq!(a.editor.scene, base);
+    assert!(!a.editor.session.live.as_ref().unwrap().applied);
+}
+
+#[test]
+fn live_falloff_can_restore_a_transform_after_zeroing_its_weights() {
+    let mut a = app_with_live_falloff(Tool::Scale, Mode::Polygon);
+    let base = a.editor.scene.clone();
+    let ramp = a.editor.spatial_falloff;
+    drag_live_falloff_transform(&mut a, Tool::Scale);
+    let preview = a.editor.scene.clone();
+
+    a.editor
+        .dispatch(Command::SpatialFalloff(Some(Falloff::Invert)))
+        .unwrap();
+    assert_eq!(a.editor.scene, base);
+    a.editor.dispatch(Command::SpatialFalloff(ramp)).unwrap();
+    assert_eq!(a.editor.scene, preview);
+}

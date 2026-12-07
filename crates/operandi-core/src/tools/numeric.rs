@@ -12,6 +12,42 @@ pub fn parse(text: &str) -> Result<f64> {
     parse_quantity(text, Quantity::Distance)
 }
 pub fn parse_quantity(text: &str, quantity: Quantity) -> Result<f64> {
+    parse_strict(text, quantity).or_else(|e| typed_after_shown(text, quantity).ok_or(e))
+}
+
+/// #671: a number typed after a field's shown value and unit (`0 m` then
+/// `1`, so `0 m1`) replaces the value, in the shown unit unless it brings
+/// its own (`0 m5 cm` is 5 cm). Only tried when the whole text isn't an
+/// expression, so `1 m/4` and `3' 6"` read as before.
+fn typed_after_shown(text: &str, quantity: Quantity) -> Option<f64> {
+    let t = text.trim();
+    let is_number = |c: char| c.is_ascii_digit() || c == '.';
+    let number_end = t
+        .char_indices()
+        .find(|&(i, c)| !(is_number(c) || (i == 0 && matches!(c, '-' | '+'))))?
+        .0;
+    let after = t[number_end..].trim_start();
+    let is_unit = |c: char| c.is_alphabetic() || !c.is_ascii() || matches!(c, '%' | '\'' | '"');
+    let unit_len = after.find(|c: char| !is_unit(c)).unwrap_or(after.len());
+    if number_end == 0 || unit_len == 0 {
+        return None;
+    }
+    let (unit, rest) = after.split_at(unit_len);
+    let rest = rest.trim_start();
+    if !rest.starts_with(is_number) {
+        return None;
+    }
+    let shown_len = t.len() - rest.len();
+    parse_strict(&t[..shown_len], quantity).ok()?;
+    let brings_unit = rest.trim_end().ends_with(is_unit);
+    if brings_unit {
+        parse_strict(rest, quantity).ok()
+    } else {
+        parse_strict(&format!("{rest} {unit}"), quantity).ok()
+    }
+}
+
+fn parse_strict(text: &str, quantity: Quantity) -> Result<f64> {
     if text.len() > 256 {
         return Err("Expression is too long".into());
     }
@@ -168,5 +204,29 @@ impl Parser<'_> {
         }
         self.depth -= 1;
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #671: typing after the shown value and unit replaces the value.
+    #[test]
+    fn a_number_typed_after_the_unit_replaces_the_value() {
+        let d = |t| parse_quantity(t, Quantity::Distance).unwrap();
+        assert_eq!(d("0 m1"), 1.0);
+        assert_eq!(d("0 m 2.5"), 2.5);
+        assert!((d("0 m5 cm") - 0.05).abs() < 1e-12);
+        assert!((d("12 mm3") - 0.003).abs() < 1e-12);
+        assert_eq!(parse_quantity("0°45", Quantity::Angle).unwrap(), 45.0);
+        assert_eq!(parse_quantity("100 %50", Quantity::Percent).unwrap(), 50.0);
+        // Expressions read as before.
+        assert_eq!(d("1 m/4"), 0.25);
+        assert!((d("3' 6\"") - 1.0668).abs() < 1e-9);
+        // Still refused: no shown unit, or nothing a number.
+        assert!(parse_quantity("0 1", Quantity::Distance).is_err());
+        assert!(parse_quantity("0 mx", Quantity::Distance).is_err());
+        assert!(parse_quantity("0 m1x", Quantity::Distance).is_err());
     }
 }
