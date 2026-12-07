@@ -8,10 +8,17 @@ folder. Claude can't click in Operandi, so this pass is for Jason or Codex.
 Set-up: Create a Box (Segments 2), switch to the UV layout (UV tab in the
 layout bar).
 
-1. **Project.** UV tab > Project. The box gets Planar UVs at once, seen
-   from the top; the UV view shows them. Set Projection Type to Cubic: six
-   squares on top of each other. Barycentric: every face fills the tile.
-   Cylindrical, Axis Y: one band round the box, no face stretched across.
+1. **Project.** UV tab > Project. The box gets Planar UVs at once. With
+   Axis Y, U increases along +X and V along +Z. Check that UV Map starts
+   at Texture with Create New Map and World Space on. Project a 2 × 1
+   ground quad with Planar Y and Settings Automatic. Both axes fill the
+   tile. Rotate its item about Y and toggle World Space to compare the
+   world and item directions. On a one-segment cube, Cubic gives six
+   squares on top of each other. With Barycentric, a quad hits the tile
+   corners and a 3:1 right triangle keeps its proportions.
+   Cylindrical, Axis Y: one band round the box, with the seam on the −Z
+   side. Repeat on a one-segment cube and check that the −Z face extends
+   below U = 0.
    Settings Manual greys nothing but Seam Angle (not Cylindrical) and moves
    the projection with Size and Center. Space drops it; Cmd+Z undoes it.
 2. **Project from View.** Front view, select the front face, UV tab >

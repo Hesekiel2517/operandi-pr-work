@@ -58,7 +58,7 @@ map in **UV Map** or **Map Name**; a map that doesn't exist yet is made.
 
 | Step | Works on | What it does |
 |---|---|---|
-| **Create UV Map** | Polygons | Projects the chosen polygons into the map: Planar, Cylindrical, Spherical, Atlas, Barycentric, Atlas 2 or Cubic. **Settings: Automatic** fits the shape to the polygons; **Manual** uses **Center**, **Size** and **Rotation**. |
+| **Create UV Map** | Polygons | Projects the chosen polygons into the map using the mesh’s own coordinates. **Automatic** fits the shape to the polygons. **Manual** uses **Center**, **Size** and **Rotation**. See [Project](../uv/project.md) for the projection types. |
 | **UV Relax** | Polygons | Relaxes the chosen polygons' UVs, as the UV Relax tool. **Iterations** starts at 0, which leaves the UVs alone, so raise it to see a change. Polygons not chosen stay still. |
 | **UV Unwrap and Relax** | Polygons | A UV Unwrap followed by a UV Relax, each switched on or off with its own checkbox and with its own **Iterations**. |
 | **UV Flip** | Polygons | Mirrors the chosen polygons' UVs in U or V about their middle, as [Flip UVs](../uv/flip-uvs.md). **Flip per Polygon** flips each polygon on its own. |
