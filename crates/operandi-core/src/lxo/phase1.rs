@@ -720,23 +720,33 @@ pub(super) fn scene_kind(kind: &str) -> bool {
         || super::cameras_lights::light_kind(kind).is_some()
 }
 
-/// A Modo Replicator as Operandi's: the point source is the item its
-/// `particle` link names, the prototype the one its `source` link names
-/// (a mesh, or a group of meshes); their ids are the imported items'.
-/// Its random spread isn't read yet (Operandi's own defaults).
+/// A Modo Replicator as Operandi's. In the file the replicator's own
+/// `particle` link names its prototype (a mesh, or a group of meshes) and
+/// the point source links into the replicator with a `particle` link of
+/// its own (a Modo scene with a replicator, 7.12.); ids are the imported
+/// items'. Its random spread isn't read yet (Operandi's own defaults).
 fn replicator(
+    id: u32,
     item: &RawItem,
     items: &BTreeMap<u32, RawItem>,
 ) -> Option<Box<crate::replicator::Replicator>> {
-    let link = |graph: &str| {
-        item.links
-            .iter()
-            .find(|(g, target, _)| g == graph && items.contains_key(target))
-            .map(|(_, target, _)| u64::from(*target) + 1)
-    };
+    let prototype = item
+        .links
+        .iter()
+        .find(|(g, target, _)| (g == "particle" || g == "source") && items.contains_key(target))
+        .map(|(_, target, _)| u64::from(*target) + 1)?;
+    let point_source = items
+        .iter()
+        .find(|(_, other)| {
+            other
+                .links
+                .iter()
+                .any(|(g, target, _)| g == "particle" && *target == id)
+        })
+        .map(|(source, _)| u64::from(*source) + 1)?;
     Some(Box::new(crate::replicator::Replicator {
-        point_source: link("particle")?,
-        prototype: link("source")?,
+        point_source,
+        prototype,
         ..Default::default()
     }))
 }
@@ -912,9 +922,10 @@ fn scene(
                     .map(|(_, target, _)| u64::from(*target) + 1)
             })
             .flatten();
-        // A Replicator: copies of its `source` item (the prototype) on the
-        // points of its `particle` item (the point source).
-        let replicator = (item.kind == "replicator").then(|| replicator(item, &items)).flatten();
+        // A Replicator: copies of its prototype on its point source's points.
+        let replicator = (item.kind == "replicator")
+            .then(|| replicator(id, item, &items))
+            .flatten();
         if item.kind == "replicator" && replicator.is_none() {
             report.omit("replicators without a point source or prototype");
         }
