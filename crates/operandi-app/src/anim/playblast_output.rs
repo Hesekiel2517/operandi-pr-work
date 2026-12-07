@@ -53,6 +53,15 @@ impl Container {
             Container::Mov => &["prores_ks", "prores", "prores_aw", "mjpeg"],
         }
     }
+
+    /// Encoders that keep an alpha channel, in order of preference
+    /// (#807): ProRes 4444, else QuickTime Animation, else PNG in a .mov.
+    fn alpha_ladder(self) -> &'static [&'static str] {
+        match self {
+            Container::Mp4 => &[],
+            Container::Mov => &["prores_ks", "prores_aw", "qtrle", "png"],
+        }
+    }
 }
 
 /// Characters a file name keeps; the rest become `_`.
@@ -223,9 +232,17 @@ pub(crate) fn parse_encoders(listing: &str) -> Vec<String> {
 }
 
 /// The best encoder for `container` among `available`.
-pub(crate) fn choose<'a>(container: Container, available: &[String]) -> Option<&'a str> {
-    container
-        .ladder()
+pub(crate) fn choose<'a>(
+    container: Container,
+    alpha: bool,
+    available: &[String],
+) -> Option<&'a str> {
+    let ladder = if alpha {
+        container.alpha_ladder()
+    } else {
+        container.ladder()
+    };
+    ladder
         .iter()
         .copied()
         .find(|e| available.iter().any(|a| a == e))
@@ -274,6 +291,8 @@ pub(crate) struct EncodeOptions {
     /// Keep the frames folder after a good encode.
     pub(crate) keep: bool,
     pub(crate) burn_in: Option<BurnIn>,
+    /// The frames carry alpha (#807): a .mov keeps it (ProRes 4444).
+    pub(crate) alpha: bool,
 }
 
 pub(crate) fn encode_args(
@@ -282,9 +301,14 @@ pub(crate) fn encode_args(
     movie: &Path,
     container: Container,
     codec: &str,
-    size: [u32; 2],
-    burn_in: Option<BurnIn>,
+    options: EncodeOptions,
 ) -> Vec<std::ffi::OsString> {
+    let EncodeOptions {
+        size,
+        burn_in,
+        alpha,
+        ..
+    } = options;
     let rate = format!("{fps:.3}")
         .trim_end_matches('0')
         .trim_end_matches('.')
@@ -319,11 +343,19 @@ pub(crate) fn encode_args(
             push(&bitrate);
             "yuv420p"
         }
+        c if c.starts_with("prores") && alpha => {
+            // ProRes 4444, which carries alpha.
+            push("-profile:v");
+            push("4");
+            "yuva444p10le"
+        }
         c if c.starts_with("prores") => {
             push("-profile:v");
             push("3");
             "yuv422p10le"
         }
+        "qtrle" => "argb",
+        "png" => "rgba",
         "mjpeg" => {
             push("-q:v");
             push("2");
@@ -335,7 +367,8 @@ pub(crate) fn encode_args(
             "yuv420p"
         }
     };
-    let mut filters = "pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:black".to_owned();
+    let pad = if alpha { "black@0" } else { "black" };
+    let mut filters = format!("pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:{pad}");
     if let Some(b) = burn_in {
         filters.push(',');
         filters.push_str(&b.filter(size[1]));
@@ -363,21 +396,18 @@ pub(crate) fn encode(
     movie: &Path,
     options: EncodeOptions,
 ) -> std::result::Result<(PathBuf, String), String> {
-    let EncodeOptions {
-        size,
-        keep,
-        burn_in,
-    } = options;
+    let EncodeOptions { keep, alpha, .. } = options;
     let container = match movie.extension().and_then(|e| e.to_str()) {
         Some("mov") => Container::Mov,
         _ => Container::Mp4,
     };
     let available = encoders(ffmpeg);
-    let codec = choose(container, &available).ok_or_else(|| {
+    let codec = choose(container, alpha, &available).ok_or_else(|| {
         format!(
-            "{} has no encoder for .{}",
+            "{} has no encoder for .{}{}",
             ffmpeg.display(),
-            container.extension()
+            container.extension(),
+            if alpha { " with alpha" } else { "" }
         )
     })?;
     let log = movie.with_extension("ffmpeg.log");
@@ -389,8 +419,7 @@ pub(crate) fn encode(
             movie,
             container,
             codec,
-            size,
-            burn_in,
+            EncodeOptions { burn_in, ..options },
         );
         let out = std::process::Command::new(ffmpeg)
             .args(&args)
@@ -408,9 +437,9 @@ pub(crate) fn encode(
         text.push_str("\n\n");
         Ok(out.status.success() && movie.is_file())
     };
-    let mut ok = run(burn_in)?;
+    let mut ok = run(options.burn_in)?;
     let mut note = "";
-    if !ok && burn_in.is_some() {
+    if !ok && options.burn_in.is_some() {
         // An ffmpeg built without drawtext (or without a font): the movie
         // without frame numbers beats no movie.
         ok = run(None)?;
@@ -471,11 +500,24 @@ mod tests {
     fn the_encoder_ladder_picks_the_best_available() {
         let listing = " V....D libx265  x265\n V..... h264_videotoolbox VideoToolbox H.264\n V....D mpeg4  MPEG-4 part 2\n A....D aac  AAC\n------\n";
         let have = parse_encoders(listing);
-        assert_eq!(choose(Container::Mp4, &have), Some("h264_videotoolbox"));
-        assert_eq!(choose(Container::Mov, &have), None);
+        assert_eq!(
+            choose(Container::Mp4, false, &have),
+            Some("h264_videotoolbox")
+        );
+        assert_eq!(choose(Container::Mov, false, &have), None);
         let have = parse_encoders(" V....D libx264  H.264\n VF...D prores_ks ProRes\n");
-        assert_eq!(choose(Container::Mp4, &have), Some("libx264"));
-        assert_eq!(choose(Container::Mov, &have), Some("prores_ks"));
+        assert_eq!(choose(Container::Mp4, false, &have), Some("libx264"));
+        assert_eq!(choose(Container::Mov, false, &have), Some("prores_ks"));
+        // #807: alpha needs ProRes 4444 (not the prores encoder, which
+        // can't write it) or another encoder that keeps alpha.
+        assert_eq!(choose(Container::Mov, true, &have), Some("prores_ks"));
+        let have = parse_encoders(
+            " V....D prores  ProRes
+ V....D qtrle  Animation
+",
+        );
+        assert_eq!(choose(Container::Mov, true, &have), Some("qtrle"));
+        assert_eq!(choose(Container::Mp4, true, &have), None);
     }
 
     #[test]
@@ -486,6 +528,12 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
+        let options = |size, burn_in, alpha| EncodeOptions {
+            size,
+            keep: false,
+            burn_in,
+            alpha,
+        };
         let p = Path::new("f/x_%05d.png");
         let mp4 = s(encode_args(
             p,
@@ -493,8 +541,7 @@ mod tests {
             Path::new("x.mp4"),
             Container::Mp4,
             "h264_videotoolbox",
-            [1920, 1080],
-            None,
+            options([1920, 1080], None, false),
         ));
         assert!(mp4.contains("-b:v 15M"), "{mp4}");
         assert!(mp4.contains("-movflags +faststart"), "{mp4}");
@@ -505,8 +552,7 @@ mod tests {
             Path::new("x.mov"),
             Container::Mov,
             "prores_ks",
-            [64, 64],
-            Some(BurnIn { first: -3, step: 2 }),
+            options([64, 64], Some(BurnIn { first: -3, step: 2 }), false),
         ));
         assert!(
             mov.contains("drawtext=text='%{eif\\:n*2-3\\:d}'") && mov.contains("fontsize=12"),
@@ -520,6 +566,21 @@ mod tests {
         assert!(
             mov.contains("-framerate 23.976 ") && !mov.contains("faststart"),
             "{mov}"
+        );
+        // #807: ProRes 4444 with alpha, padded with transparent pixels.
+        let alpha = s(encode_args(
+            p,
+            24.,
+            Path::new("x.mov"),
+            Container::Mov,
+            "prores_ks",
+            options([64, 64], None, true),
+        ));
+        assert!(
+            alpha.contains("-profile:v 4")
+                && alpha.contains("yuva444p10le")
+                && alpha.contains(":black@0"),
+            "{alpha}"
         );
     }
 }

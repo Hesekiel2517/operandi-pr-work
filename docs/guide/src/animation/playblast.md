@@ -8,7 +8,7 @@ A playblast records the 3D view over a frame range as a movie, so you can check 
 1. Choose **Animate > Playblast…**.
 2. Check **First Frame** and **Last Frame**. They start as the current range; a range that begins below 0 is fine.
 3. Pick a **Camera** from the list: **Active View** records the view as it is, **Render Camera** looks through the scene's render camera, and below them every camera in the scene is listed by name.
-4. Pick a **Size**, for example **50 %** for a quick check, and a **Format**.
+4. Pick a **Size**, for example **50 %** for a quick check, and a **Format**. With **MOV Movie** or **PNG Image Sequence** you can turn on **Transparent Background** (see below).
 5. For a long shot, set **Frame Step** to record only every second or third frame, and turn on **Frame Numbers** to print each frame's number in the movie's lower left corner.
 6. Change **Folder** if you like, typed or picked with **Browse…** under it.
 7. Click **OK**. The timeline shows the progress; **Stop the frame render or playblast** on the timeline stops it.
@@ -32,6 +32,16 @@ When it is done the movie opens in your system's player.
 A movie needs ffmpeg installed (for example through Homebrew). To use a particular ffmpeg, set the environment variable `OPERANDI_FFMPEG` to its full path before starting Operandi. Operandi asks ffmpeg which encoders it has and uses the best one: libx264, else the system's own H.264 encoder. Without ffmpeg you get the PNG frames instead, and the status line says so. ffmpeg's report is written next to the movie as `<name>.ffmpeg.log`.
 
 With a **Frame Step** above 1 the movie plays at the scene's frame rate divided by the step, so the motion keeps its real speed. Frame numbers are drawn by ffmpeg; if your ffmpeg can't draw text, the movie is written without them and the status line says so. PNG frames never carry numbers.
+
+## Transparent background
+
+With **Transparent Background** on, the playblast leaves out the view's background and the grid: only the objects are in the picture, and everything around them is transparent. Use it to lay a playblast over other footage in an editor or compositor.
+
+- **PNG Image Sequence** writes PNG frames with an alpha channel.
+- **MOV Movie** writes ProRes 4444, which keeps the alpha channel (if your ffmpeg has no ProRes 4444 encoder, QuickTime Animation or PNG in a .mov).
+- **MP4** can't hold an alpha channel, so the option is greyed out for it.
+
+While it records, the view flickers between a black and a white background: each frame is recorded once over each, and the difference between the two gives the transparency. Soft edges and see-through materials come out partly transparent. Reference images (Backdrop items) stay in the picture.
 
 ## Names and versions
 
@@ -60,6 +70,7 @@ The dialog offers the sizes 25 %, 50 %, 100 %, 150 % and 200 %; a typed command 
 | `name` | Name template | `<scene>_<camera>_v<v>` |
 | `step` | Record every n-th frame, 1 to 100 | 1 |
 | `burnIn` | Print the frame number into the movie | Off |
+| `alpha` | Transparent background (`mov` or `images` only) | Off |
 | `keep` | Keep the PNG frames next to the movie | Off |
 | `open` | Open the result when done | On |
 

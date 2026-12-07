@@ -14,6 +14,10 @@ impl Operandi {
         plane_center: DVec3,
     ) -> (Vec<grid::PlaneGrid>, String) {
         let mut grids = Vec::new();
+        // #807: a transparent playblast leaves the grid out.
+        if self.playblast_matte().is_some() {
+            return (grids, String::new());
+        }
         // Show Grid / Show Work Plane (Viewport Properties > Visibility):
         // the work plane counts as moved once it is fixed or centred
         // off the origin. The work plane draws only while its own
@@ -143,6 +147,11 @@ impl Operandi {
     /// The view's background: a flat colour, the gradient or the
     /// environment's own gradient.
     pub(super) fn paint_view_background(&self, painter: &Painter, r: Rect) {
+        // #807: a transparent playblast shoots over plain black and white.
+        if let Some(matte) = self.playblast_matte() {
+            painter.rect_filled(r, 0., matte);
+            return;
+        }
         match self.display.settings.drawing.background {
             view_display::Background::None => {
                 painter.rect_filled(r, 0., palette::background());

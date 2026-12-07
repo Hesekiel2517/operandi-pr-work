@@ -273,6 +273,7 @@ fn playblast_frames_encode_to_a_movie() {
             size: [33, 21],
             keep: false,
             burn_in: Some(crate::playblast_output::BurnIn { first: 10, step: 2 }),
+            alpha: false,
         },
     )
     .unwrap();
@@ -387,10 +388,10 @@ fn playblast_frames_are_cropped_and_sized_exactly() {
         Rect::from_min_size(Pos2::ZERO, egui::vec2(200., 100.)),
         1.,
     );
-    let size = crate::anim_ui::save_view(&img, rect, 1., 1., Some([64, 64]), &path).unwrap();
+    let size = crate::anim_ui::save_view(&img, None, rect, 1., 1., Some([64, 64]), &path).unwrap();
     assert_eq!(size, [64, 64]);
     assert_eq!(image::image_dimensions(&path).unwrap(), (64, 64));
-    let size = crate::anim_ui::save_view(&img, rect, 1., 0.5, None, &path).unwrap();
+    let size = crate::anim_ui::save_view(&img, None, rect, 1., 0.5, None, &path).unwrap();
     assert_eq!(size, [50, 50]);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -939,4 +940,115 @@ fn playblast_frames_are_not_drawn_as_a_scrub() {
     a.execute("operandi.render.cancelRange");
     frames(&mut a, &ctx, 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A window screenshot as the app gets it: `size` pixels of `background`
+/// with an opaque red square in the middle.
+fn shot(size: egui::Vec2, background: Color32) -> std::sync::Arc<egui::ColorImage> {
+    let [w, h] = [size.x as usize, size.y as usize];
+    let mut image = egui::ColorImage::filled([w, h], background);
+    for y in h / 2 - 10..h / 2 + 10 {
+        for x in w / 2 - 10..w / 2 + 10 {
+            image.pixels[y * w + x] = Color32::from_rgb(220, 20, 20);
+        }
+    }
+    std::sync::Arc::new(image)
+}
+
+fn shot_event(image: std::sync::Arc<egui::ColorImage>, frame: i64, white: bool) -> Event {
+    Event::Screenshot {
+        viewport_id: egui::ViewportId::ROOT,
+        user_data: egui::UserData::new(crate::anim_ui::PlayblastShot(frame, white)),
+        image,
+    }
+}
+
+/// #807: a transparent playblast shoots each frame over black, then over
+/// white, and writes a PNG whose background is clear and whose objects
+/// are opaque. The grid and background are left out meanwhile.
+#[test]
+fn transparent_playblast_writes_alpha_from_two_shots() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    frames(&mut a, &ctx, 1);
+    let dir = std::env::temp_dir().join(format!("operandi-pb-alpha-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    a.execute(&format!(
+        "operandi.view.playblast start:3 end:3 format:images alpha:true open:false name:Clear folder:{{{}}}",
+        dir.display()
+    ));
+    assert!(a.playblast_matte().is_none(), "not running yet");
+    frames(&mut a, &ctx, 1);
+    assert!(a.playblasting(), "{}", a.status);
+    assert_eq!(
+        a.playblast_matte(),
+        Some(Color32::BLACK),
+        "first over black"
+    );
+    let _ = draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![shot_event(shot(SIZE, Color32::BLACK), 3, false)],
+    );
+    assert_eq!(a.playblast_matte(), Some(Color32::WHITE), "then over white");
+    // A stray shot of the wrong kind is ignored.
+    let _ = draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![shot_event(shot(SIZE, Color32::BLACK), 3, false)],
+    );
+    assert_eq!(a.playblast_matte(), Some(Color32::WHITE));
+    let _ = draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![shot_event(shot(SIZE, Color32::WHITE), 3, true)],
+    );
+    assert!(!a.playblasting(), "{}", a.status);
+    assert!(a.playblast_matte().is_none());
+    let png = std::fs::read_dir(dir.join("Clear_frames"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "png"))
+        .expect("a frame");
+    let picture = image::open(&png).unwrap().to_rgba8();
+    let [w, h] = [picture.width(), picture.height()];
+    assert_eq!(picture.get_pixel(1, 1).0[3], 0, "the background is clear");
+    // The red square sits at the window's middle; find it in the crop.
+    let opaque: Vec<_> = picture.pixels().filter(|p| p.0[3] == 255).collect();
+    assert!(!opaque.is_empty(), "{w}x{h}: the object is opaque");
+    assert!(opaque.iter().all(|p| p.0[..3] == [220, 20, 20]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #807: MP4 has no alpha channel, so the command refuses it, and the
+/// dialog greys Transparent Background unless MOV or PNG is chosen.
+#[test]
+fn transparent_background_needs_mov_or_png() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    frames(&mut a, &ctx, 1);
+    a.execute("operandi.view.playblast format:mp4 alpha:true open:false");
+    frames(&mut a, &ctx, 1);
+    assert!(a.anim_ui.job.is_none());
+    assert!(a.status.contains("no alpha"), "{}", a.status);
+    a.execute("operandi.anim.dialog kind:playblast");
+    let d = a.anim_ui.dialog.as_mut().expect("the dialog");
+    let form = d.form.as_mut().unwrap();
+    form.values.set("alpha", form::Value::Bool(true));
+    let row = form.rows.iter().find(|r| r.key == "alpha").unwrap().clone();
+    assert!(!row.when.holds(&form.values), "greyed with MP4");
+    assert!(!d.command_line().contains("alpha"), "{}", d.command_line());
+    let form = d.form.as_mut().unwrap();
+    form.values.set("format", form::Value::Choice(1));
+    assert!(row.when.holds(&form.values), "on with MOV");
+    let line = d.command_line();
+    assert!(
+        line.contains(" format:mov") && line.contains(" alpha:true"),
+        "{line}"
+    );
+    a.anim_ui.dialog = None;
 }
