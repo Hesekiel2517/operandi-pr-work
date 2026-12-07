@@ -11124,3 +11124,9 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
 - **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+
+## UV view context menu — 2026-12-07 (provisional)
+
+UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
+Mirror. Does each entry act immediately or offer axes or other choices?
+The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.

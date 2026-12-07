@@ -24,6 +24,7 @@ use operandi_core::uv_tools::target_uv_map;
 mod speed_tests;
 mod tools;
 mod uv_cache;
+mod uv_context_menu;
 mod uv_copy_pick;
 mod uv_gpu;
 mod uv_layers;
@@ -724,6 +725,10 @@ impl Operandi {
         let strip = self.uv_editor_strip_width(view);
         let size = vec2((whole.width() - strip).max(1.), whole.height());
         let (r, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        crate::input_devices::key_dispatch::note_uv_view_rect(
+            ui.ctx(),
+            r.intersect(ui.clip_rect()),
+        );
         let mut uv = self.uv_views.get(&view).cloned().unwrap_or_default();
         uv.rect = r;
         if !self.is_uv_editor(view) {
@@ -733,6 +738,7 @@ impl Operandi {
             self.viewport_rect = r;
             uv.double_click = response.double_clicked();
             self.uv_view_input_with_falloff_history(ui, &response, r, &mut uv);
+            self.uv_context_menu(ui, &response, &uv);
         }
         let painter = ui.painter_at(r);
         self.paint_uv_view(&painter, view, r, &uv);
