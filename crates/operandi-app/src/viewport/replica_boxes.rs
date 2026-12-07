@@ -5,8 +5,8 @@
 //! strokes every frame (10 fps). Now each Instancer's boxes are built only
 //! when a copy's placement, size or colour changes, and a still or
 //! orbiting view only sends the card a key.
-use crate::gpu_scene::EdgeVertex;
 use crate::Color32;
+use crate::gpu_scene::EdgeVertex;
 use glam::DMat4;
 use std::collections::BTreeMap;
 use std::hash::Hasher;

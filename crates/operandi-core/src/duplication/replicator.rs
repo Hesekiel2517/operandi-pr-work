@@ -793,7 +793,63 @@ fn place(
 
 /// `scene` with every Replicator's copies added as Mesh Instance items
 /// (ids from [`copy_id`]); `None` when it has no Replicator.
+///
+/// The last result for the view and for renders is kept (`ExpandMemo`)
+/// and given again while the items, the time and the animation are as
+/// they were (Leo, 2026-12-07: a still or orbiting view of 20,000 copies
+/// spent a quarter of every frame making them again). The copies read
+/// nothing else of the scene. The memo's items are shared, not copied, and
+/// keep their stamp, so the view's own caches see an unchanged list too.
 pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
+    if !scene.items.iter().any(|i| i.replicator.is_some()) {
+        return None;
+    }
+    let slot = &EXPAND_MEMO[usize::from(display)];
+    if let Ok(memo) = slot.lock()
+        && let Some(memo) = memo.as_ref()
+        && memo.answers(scene)
+    {
+        let mut out = scene.clone();
+        out.items = memo.out.clone();
+        return Some(out);
+    }
+    let out = expand_anew(scene, display)?;
+    if let Ok(mut memo) = slot.lock() {
+        *memo = Some(ExpandMemo {
+            items: scene.items.clone(),
+            time: scene.time,
+            animation: scene.animation.clone(),
+            out: out.items.clone(),
+        });
+    }
+    Some(out)
+}
+
+/// The last [`expand`] for renders (0) and for the view (1).
+static EXPAND_MEMO: [std::sync::Mutex<Option<ExpandMemo>>; 2] =
+    [std::sync::Mutex::new(None), std::sync::Mutex::new(None)];
+
+/// What one [`expand`] read and made.
+struct ExpandMemo {
+    items: crate::scene_items::stamped_items::StampedItems,
+    time: crate::scene_time::SceneTime,
+    animation: crate::animation::Animation,
+    out: crate::scene_items::stamped_items::StampedItems,
+}
+
+impl ExpandMemo {
+    /// Whether `scene` makes the same copies: its items equal (at once
+    /// when the stamps match, else item by item, meshes by address
+    /// first), the same time and the same animation (per-instance time).
+    fn answers(&self, scene: &Scene) -> bool {
+        self.time == scene.time
+            && (self.items.stamp() == scene.items.stamp() || self.items == scene.items)
+            && self.animation == scene.animation
+    }
+}
+
+/// [`expand`] without the memo.
+fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     let reps: Vec<u64> = scene
         .items
         .iter()
@@ -1057,15 +1113,44 @@ pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
     if boxes.is_empty() {
         return None;
     }
+    // The last answer is given again while the items are the same list
+    // (an unchanged `expand` keeps its stamp) and the same copies are
+    // boxed: making 20,000 boxes copied the whole item list every frame.
+    let stamp = scene.items.stamp();
+    if let Ok(memo) = BOXED_MEMO.lock()
+        && let Some((s, b, items)) = memo.as_ref()
+        && *s == stamp
+        && *b == boxes
+    {
+        let mut out = scene.clone();
+        out.items = items.clone();
+        return Some(out);
+    }
     let mut out = scene.clone();
-    for n in boxes {
+    // Copies of one prototype share one box.
+    let mut made: crate::fxhash::FxHashMap<usize, crate::MeshSlot> = Default::default();
+    for &n in &boxes {
         let item = &mut out.items[n];
-        item.mesh = box_lines(item.mesh.shared());
+        item.mesh = made
+            .entry(item.mesh.cache_id())
+            .or_insert_with(|| box_lines(item.mesh.shared()))
+            .clone();
         item.subdivision = None;
         item.instance_of = None;
     }
+    if let Ok(mut memo) = BOXED_MEMO.lock() {
+        *memo = Some((stamp, boxes, out.items.clone()));
+    }
     Some(out)
 }
+
+/// The last [`boxed`]: the items' stamp, the boxed indexes, the result.
+type BoxedMemo = (
+    u64,
+    Vec<usize>,
+    crate::scene_items::stamped_items::StampedItems,
+);
+static BOXED_MEMO: std::sync::Mutex<Option<BoxedMemo>> = std::sync::Mutex::new(None);
 
 // ---------------------------------------------------------- making one
 
