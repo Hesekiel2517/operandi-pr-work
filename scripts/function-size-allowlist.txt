@@ -79,7 +79,6 @@
 227 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
 426 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
-170 crates/operandi-app/src/uv/uv_tool_forms.rs project_form
 321 crates/operandi-app/src/uv_view.rs uv_view_input
 188 crates/operandi-app/src/view/duplicate_view.rs duplicate_drag
 350 crates/operandi-app/src/view/snapping.rs snapping_popover_ui
@@ -223,7 +222,6 @@
 171 crates/operandi-core/src/uv/uv_edit.rs plan
 189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
-157 crates/operandi-core/src/uv/uv_project.rs project_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
 379 crates/operandi-cycles/src/lib.rs emit
 156 crates/operandi-cycles/src/lib.rs light_volumes
