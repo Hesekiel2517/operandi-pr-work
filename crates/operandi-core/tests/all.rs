@@ -1113,6 +1113,8 @@ mod usd_origin;
 mod uv_atlas_peel_export;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_map_paste.rs"]
+mod uv_map_paste;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]
