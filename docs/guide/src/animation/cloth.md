@@ -73,7 +73,7 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
 - Cloth doesn't tear yet.
-- Ropes collide point by point: a thin body can slip between two points of a rope with long segments. Give the rope more points.
+- Cloth and ropes collide along their triangles and segments too, so a thin rod or a sharp edge can't slip between two points. Thickness and Friction work there as at the points.
 - A soft body's inside isn't filled: it is its surface keeping its shape. Very fast hits can still dent it for a moment.
 
 ## Related
