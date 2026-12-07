@@ -234,3 +234,39 @@ fn a_kit_finds_and_adds_material_groups_for_its_materials() {
     e.dispatch(Command::Undo).unwrap();
     assert!(!tree_rows(&e).iter().any(|r| r["tag"] == "Lid"));
 }
+
+#[test]
+fn texture_layers_on_metallic_specular_opacity_and_bump_reach_the_snapshot() {
+    use operandi_core::procedural::ProceduralKind;
+    use operandi_core::shader_tree::{NewLayer, TextureEffect};
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.items[0].mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0)
+        .unwrap()
+        .into();
+    for effect in [
+        TextureEffect::Metallic,
+        TextureEffect::SpecularAmount,
+        TextureEffect::Dissolve,
+        TextureEffect::Bump,
+    ] {
+        let id = e
+            .scene
+            .shader_tree
+            .add(NewLayer::Procedural(ProceduralKind::Noise), None)
+            .unwrap();
+        let i = e.scene.shader_tree.nodes.iter().position(|n| n.id == id).unwrap();
+        if let NodeKind::Texture(t) = &mut e.scene.shader_tree.nodes[i].kind {
+            t.effect = effect;
+        }
+    }
+    let text = scene_snapshot::answer(&e, "operandi.scene.snapshot", &Default::default())
+        .unwrap()
+        .unwrap();
+    let s: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // the box's faces have no tag of their own
+    let m = &s["materials"][""];
+    for key in ["metallic_osl", "specular_osl", "bump_osl"] {
+        assert!(m[key].as_str().is_some_and(|c| c.contains("shader")), "{key}");
+    }
+}
