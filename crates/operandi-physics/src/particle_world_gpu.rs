@@ -127,7 +127,9 @@ impl ParticleWorld {
             p.spins[slot] = o.spin;
             keep.push(o.death.is_none());
         }
-        p.retain(&keep);
+        if keep.contains(&false) {
+            p.retain(&keep);
+        }
         p.next_id = fresh.next_id;
         p.carry = fresh.carry;
         true

@@ -290,3 +290,41 @@ fn the_compute_choice_changes_the_hash_only_when_set() {
     assert_eq!(on(fountain(5), Compute::Cpu).setup_hash(), cpu.setup_hash());
     assert_ne!(on(fountain(5), Compute::Gpu).setup_hash(), cpu.setup_hash());
 }
+
+/// How much faster the card is: a fountain of 20 000 particles a second
+/// for two seconds, on each path. Run with
+/// `cargo test --release --workspace --features operandi-app/physics -- particle_gpu_speed --ignored --nocapture`.
+#[test]
+#[ignore = "opt-in timing probe on the real graphics card"]
+fn particle_gpu_speed() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 49;
+    let setup = || {
+        let mut s = fountain(frames);
+        // OPERANDI_GPU_PROBE_RATE and _SUBSTEPS make it bigger.
+        let number = |name: &str, default: f32| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(default)
+        };
+        s.particles[0].emitters[0].rate = number("OPERANDI_GPU_PROBE_RATE", 20_000.0);
+        s.settings.substeps = number("OPERANDI_GPU_PROBE_SUBSTEPS", 4.0) as u32;
+        s.particles[0].max_particles = 2_000_000;
+        s.particles[0].emitters[0].lifetime = 4.0;
+        s
+    };
+    for compute in [Compute::Cpu, Compute::Gpu] {
+        let started = std::time::Instant::now();
+        let sim = run(on(setup(), compute), frames);
+        let took = started.elapsed();
+        let count = particles(&sim, frames, SYSTEM).len();
+        println!(
+            "{compute:?}: {count} particles at the end, {frames} frames in {:.2} s ({:.1} ms a frame)",
+            took.as_secs_f64(),
+            took.as_secs_f64() * 1000.0 / f64::from(frames - 1)
+        );
+    }
+}

@@ -15,8 +15,6 @@
 
 use std::sync::{Arc, OnceLock};
 
-use wgpu::util::DeviceExt;
-
 use crate::setup::{Quat, Vec3};
 use crate::solver::ComputePath;
 
@@ -38,6 +36,52 @@ pub(crate) struct Gpu {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     path: ComputePath,
+    /// The buffers of the last dispatch, kept for the next; locked for
+    /// the whole of a dispatch.
+    buffers: std::sync::Mutex<Pool>,
+}
+
+/// What each kept buffer is for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Slot {
+    Params,
+    Particles,
+    Colliders,
+    Hits,
+    Count,
+    ParticlesBack,
+    CountBack,
+    HitsBack,
+}
+
+/// Buffers kept on the card between frames; each grows to the next power
+/// of two when a frame needs more.
+#[derive(Default)]
+struct Pool(std::collections::HashMap<Slot, wgpu::Buffer>);
+
+impl Pool {
+    fn get(
+        &mut self,
+        device: &wgpu::Device,
+        slot: Slot,
+        size: u64,
+        usage: wgpu::BufferUsages,
+    ) -> wgpu::Buffer {
+        let size = size.max(16).next_power_of_two();
+        if let Some(b) = self.0.get(&slot)
+            && b.size() >= size
+        {
+            return b.clone();
+        }
+        let b = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("particles"),
+            size,
+            usage,
+            mapped_at_creation: false,
+        });
+        self.0.insert(slot, b.clone());
+        b
+    }
 }
 
 static GPU: OnceLock<Option<Arc<Gpu>>> = OnceLock::new();
@@ -211,6 +255,7 @@ impl Gpu {
             queue,
             pipeline,
             layout,
+            buffers: Default::default(),
             path: ComputePath::Gpu {
                 device: info.name,
                 driver: format!("{} {}", info.driver, info.driver_info)
@@ -249,7 +294,8 @@ impl Gpu {
     }
 
     /// One dispatch: the particles' words, the hit words and how many hits
-    /// there were (more than `capacity` means some weren't kept).
+    /// there were (more than `capacity` means some weren't kept). The
+    /// buffers stay on the card for the next frame and only grow.
     fn dispatch(
         &self,
         f: &GpuFrame,
@@ -270,55 +316,69 @@ impl Gpu {
             flags,
             capacity,
         ]);
-        let particles = particle_words(f.particles);
+        let particle_bytes = (f.particles.len() * PARTICLE_WORDS * 4) as u64;
         let mut colliders = collider_words(f.colliders);
         if colliders.is_empty() {
             colliders = vec![0; COLLIDER_WORDS];
         }
-        let d = &self.device;
-        let init = |label, words: &[u32], usage| {
-            d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: &bytes(words),
-                usage,
-            })
-        };
-        use wgpu::BufferUsages as U;
-        let params = init("params", &params, U::UNIFORM);
-        let particle_buf = init("particles", &particles, U::STORAGE | U::COPY_SRC);
-        let collider_buf = init("colliders", &colliders, U::STORAGE);
+        let colliders = bytes(&colliders);
         let hit_bytes = u64::from(capacity) * (HIT_WORDS as u64 * 4);
-        let hit_buf = d.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("hits"),
-            size: hit_bytes,
-            usage: U::STORAGE | U::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let count_buf = init("hit count", &[0], U::STORAGE | U::COPY_SRC);
-        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+        use wgpu::BufferUsages as U;
+        let mut pool = self.buffers.lock().ok()?;
+        let params_buf = pool.get(&self.device, Slot::Params, 48, U::UNIFORM | U::COPY_DST);
+        let particle_buf = pool.get(
+            &self.device,
+            Slot::Particles,
+            particle_bytes,
+            U::STORAGE | U::COPY_SRC | U::COPY_DST,
+        );
+        let collider_buf = pool.get(
+            &self.device,
+            Slot::Colliders,
+            colliders.len() as u64,
+            U::STORAGE | U::COPY_DST,
+        );
+        let hit_buf = pool.get(
+            &self.device,
+            Slot::Hits,
+            hit_bytes,
+            U::STORAGE | U::COPY_SRC,
+        );
+        let count_buf = pool.get(
+            &self.device,
+            Slot::Count,
+            4,
+            U::STORAGE | U::COPY_SRC | U::COPY_DST,
+        );
+        let read = U::MAP_READ | U::COPY_DST;
+        let particles_back = pool.get(&self.device, Slot::ParticlesBack, particle_bytes, read);
+        let count_back = pool.get(&self.device, Slot::CountBack, 4, read);
+        let hits_back = pool.get(&self.device, Slot::HitsBack, hit_bytes, read);
+        // `pool` stays locked until the frame is read back: one dispatch at
+        // a time uses the buffers.
+        self.queue.write_buffer(&params_buf, 0, &bytes(&params));
+        {
+            let mut view = self.queue.write_buffer_with(
+                &particle_buf,
+                0,
+                std::num::NonZeroU64::new(particle_bytes)?,
+            )?;
+            write_particles(f.particles, &mut view);
+        }
+        self.queue.write_buffer(&collider_buf, 0, &colliders);
+        self.queue.write_buffer(&count_buf, 0, &[0; 4]);
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("particles"),
             layout: &self.layout,
             entries: &[
-                bind(0, &params),
+                bind(0, &params_buf),
                 bind(1, &particle_buf),
                 bind(2, &collider_buf),
                 bind(3, &hit_buf),
                 bind(4, &count_buf),
             ],
         });
-        let particle_bytes = (particles.len() * 4) as u64;
-        let read = |label, size| {
-            d.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: U::MAP_READ | U::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let particles_back = read("particles back", particle_bytes);
-        let hits_back = read("hits back", hit_bytes);
-        let count_back = read("hit count back", 4);
-        let mut encoder = d.create_command_encoder(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.pipeline);
@@ -326,21 +386,28 @@ impl Gpu {
             pass.dispatch_workgroups(count.div_ceil(WORKGROUP), 1, 1);
         }
         encoder.copy_buffer_to_buffer(&particle_buf, 0, &particles_back, 0, particle_bytes);
-        encoder.copy_buffer_to_buffer(&hit_buf, 0, &hits_back, 0, hit_bytes);
         encoder.copy_buffer_to_buffer(&count_buf, 0, &count_back, 0, 4);
         self.queue.submit([encoder.finish()]);
-        let words = self.read_back(&particles_back)?;
-        let total = self.read_back(&count_back)?[0];
-        let hits = if total == 0 {
+        let total = self.read_back(&count_back, 4)?[0];
+        // Only as many hits as there were come back.
+        let kept = u64::from(total.min(capacity)) * (HIT_WORDS as u64 * 4);
+        if kept > 0 {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            encoder.copy_buffer_to_buffer(&hit_buf, 0, &hits_back, 0, kept);
+            self.queue.submit([encoder.finish()]);
+        }
+        let words = self.read_back(&particles_back, particle_bytes)?;
+        let hits = if kept == 0 {
             Vec::new()
         } else {
-            self.read_back(&hits_back)?
+            self.read_back(&hits_back, kept)?
         };
         Some((words, hits, total))
     }
 
-    fn read_back(&self, buffer: &wgpu::Buffer) -> Option<Vec<u32>> {
-        let slice = buffer.slice(..);
+    /// The first `size` bytes of `buffer`, as words.
+    fn read_back(&self, buffer: &wgpu::Buffer, size: u64) -> Option<Vec<u32>> {
+        let slice = buffer.slice(..size);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
@@ -374,14 +441,16 @@ fn f(v: f32) -> u32 {
     v.to_bits()
 }
 
-fn particle_words(particles: &[GpuParticle]) -> Vec<u32> {
-    let mut w = Vec::with_capacity(particles.len() * PARTICLE_WORDS);
-    for p in particles {
+/// Writes the particles into `out`, `PARTICLE_WORDS` words each, straight
+/// into the card's upload memory.
+fn write_particles(particles: &[GpuParticle], out: &mut [u8]) {
+    let rows = out.as_chunks_mut::<{ PARTICLE_WORDS * 4 }>().0;
+    for (p, row) in particles.iter().zip(rows) {
         let [px, py, pz] = p.position;
         let [vx, vy, vz] = p.velocity;
         let [qx, qy, qz, qw] = p.orientation;
         let [sx, sy, sz] = p.spin;
-        w.extend([
+        let words = [
             f(px),
             f(py),
             f(pz),
@@ -406,9 +475,11 @@ fn particle_words(particles: &[GpuParticle]) -> Vec<u32> {
             0,
             0,
             0,
-        ]);
+        ];
+        for (w, b) in words.iter().zip(row.as_chunks_mut::<4>().0) {
+            *b = w.to_le_bytes();
+        }
     }
-    w
 }
 
 fn collider_words(colliders: &[GpuCollider]) -> Vec<u32> {
