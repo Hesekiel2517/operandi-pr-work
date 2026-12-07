@@ -797,6 +797,7 @@ fn build() -> Commands {
     }
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
+    crate::commands::work_plane_commands::register(&mut r);
     key_commands(&mut r);
     tables(&mut r);
     workbench(&mut r);

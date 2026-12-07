@@ -413,6 +413,7 @@ fn m11_history_hidden_items_identity_and_scene_state() {
     assert_eq!(mesh, e.scene.active().unwrap().mesh);
     assert!(!e.scene.active().unwrap().visible);
     e.dispatch(Command::Workplane(Workplane {
+        rotation: None,
         fixed: true,
         plane: 2,
         center: DVec3::ZERO,

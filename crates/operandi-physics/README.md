@@ -6,9 +6,9 @@ solvers, a Rapier rigid-body solver, the stepper with checkpoints, the
 
 The crate knows nothing of Operandi's scene. Core turns the scene into a
 `SimSetup`, hands it over, and turns the answers back into poses, keys and
-overlays. Nothing in Operandi links this crate yet: after the feature
-freeze core puts it behind a `physics` feature (on by default) and builds
-its half (items, commands, timeline, files, the scene adapter).
+overlays. Core links it behind its `physics` feature, which the app turns on with
+its own `physics` feature (off by default until Jason has tried it), and
+builds its half (items, commands, timeline, files, the scene adapter).
 
 Built from Jason's physics handoff spec (2 Dec 2026): stage 0 and Leo's
 part of stage 1. **All

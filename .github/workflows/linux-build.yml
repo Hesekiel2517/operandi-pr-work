@@ -1,0 +1,148 @@
+# Builds the Linux AppImage on GitHub's own Linux machine (ubuntu-latest),
+# inside the older-Linux container (scripts/build-release-container.sh,
+# Rocky Linux 8 with the CUDA and HIP compilers), so no Linux box of
+# Jason's is needed (2026-12-06: the Proxmox box with the "gaming" VM is
+# being rebuilt as a plain Windows PC).
+#
+# Used two ways:
+#   - scripts/test-build.sh starts it by hand (`gh workflow run`) for the
+#     Linux test build, with ref = the commit and channel = test;
+#   - release-builds.yml calls it for a release tag.
+# Either way it keeps the AppImage for a day as the run artifact "linux",
+# plus "linux-contents" (the list of files inside it, for test-build.sh's
+# check that nothing private is in it).
+#
+# The repo is public, so GitHub's machines cost no minutes. The first run
+# (or the first after Cycles, its patches or the container change) builds
+# Cycles with every GPU kernel; the first run on 2026-12-06 took 56 minutes
+# in all. The Cycles build is cached, so later runs skip it (about 30
+# minutes).
+name: Linux build
+run-name: Linux build ${{ inputs.ref }} (${{ inputs.request_id }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit, branch or tag to build"
+        required: true
+        type: string
+      channel:
+        description: "Update channel baked in (test for test builds; empty for releases)"
+        type: string
+        default: ""
+      request_id:
+        description: "Set by scripts/test-build.sh so it can find this run"
+        type: string
+        default: manual
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      channel:
+        type: string
+        default: ""
+      request_id:
+        type: string
+        default: manual
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux AppImage
+    runs-on: ubuntu-latest
+    # GitHub's limit is 6 hours; a cold Cycles build with every GPU kernel
+    # is the long part.
+    timeout-minutes: 355
+    steps:
+      # GitHub's Linux machine starts with about 14 GB free. The container
+      # (CUDA + ROCm compilers), Blender's library pack and the Rust build
+      # need far more, so remove preinstalled SDKs we never use.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell \
+            /usr/local/share/chromium /usr/local/lib/node_modules /opt/microsoft /opt/google
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # Cycles' download (with Blender's library pack) and the container's
+      # Cycles build, kept between runs (without git-lfs's second copy of
+      # the pack, to stay inside GitHub's 10 GB cache). The key changes when the pinned
+      # Cycles, its patches, the build script or the container change.
+      - name: Restore the Cycles build
+        id: cycles-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            development/cycles/src
+            !development/cycles/src/.git/lfs
+            !development/cycles/src/lib/*/.git/lfs
+            development/cycles-rocky8
+          key: cycles-rocky8-${{ hashFiles('scripts/build-cycles.sh', 'crates/operandi-cycles/cycles/**', 'scripts/linux-build-container/Containerfile') }}
+          restore-keys: cycles-rocky8-
+
+      - name: Build the AppImage
+        env:
+          OPERANDI_DEFAULT_UPDATE_CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -eu
+          podman --version
+          OUT="$RUNNER_TEMP/release-out"
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          [ -n "$OPERANDI_DEFAULT_UPDATE_CHANNEL" ] || unset OPERANDI_DEFAULT_UPDATE_CHANNEL
+          OPERANDI_RELEASE_OUTPUT="$OUT" OPERANDI_CYCLES_KERNEL_JOBS=4 scripts/build-release-container.sh
+          ls -la "$OUT"
+          df -h /
+
+      # Saved even when a later step fails, so an hours-long Cycles build
+      # is never thrown away. Only when it isn't already the cached one.
+      - name: Save the Cycles build
+        if: always() && steps.cycles-cache.outputs.cache-hit != 'true' && hashFiles('development/cycles-rocky8/install/lib/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            development/cycles/src
+            !development/cycles/src/.git/lfs
+            !development/cycles/src/lib/*/.git/lfs
+            development/cycles-rocky8
+          key: ${{ steps.cycles-cache.outputs.cache-primary-key }}
+
+      # The list of files inside the AppImage, for test-build.sh's check
+      # that nothing private (Foundry content, a test model) slipped in.
+      - name: List the files inside
+        run: |
+          set -eu
+          F="$(ls "$RUNNER_TEMP"/release-out/*.AppImage | head -1)"
+          cd "$RUNNER_TEMP"
+          chmod +x "$F"
+          "$F" --appimage-extract >/dev/null
+          find squashfs-root > "$RUNNER_TEMP/contents.list"
+          rm -rf squashfs-root
+          wc -l "$RUNNER_TEMP/contents.list"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: ${{ runner.temp }}/release-out/*.AppImage
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-contents
+          path: ${{ runner.temp }}/contents.list
+          if-no-files-found: error
+          retention-days: 1

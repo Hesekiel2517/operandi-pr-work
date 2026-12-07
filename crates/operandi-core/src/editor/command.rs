@@ -890,6 +890,8 @@ pub enum Command {
     MeshOpCreate(String),
     /// MeshBlend recipe edits (meshblend/commands.rs).
     MeshBlend(crate::meshblend::MeshBlendCommand),
+    /// Physics bodies and Dynamics Solvers (physics_commands.rs).
+    Physics(crate::physics_commands::PhysicsCommand),
     /// Delete ops (`item.delete item:<op>`).
     MeshOpDelete(Vec<crate::mesh_stack_editor::OpRef>),
     /// Move an op to a position in evaluation order (`item.parent`).

@@ -83,6 +83,7 @@ fn cylinder_second_drag_gives_the_base_depth() {
 fn cylinder_drawn_on_a_side_plane_keeps_facing_it() {
     let (mut a, ctx) = setup(Tool::Cylinder);
     a.editor.scene.workplane = operandi_core::scene::Workplane {
+        rotation: None,
         fixed: true,
         plane: 2,
         center: DVec3::ZERO,

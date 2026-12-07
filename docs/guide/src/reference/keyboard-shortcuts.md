@@ -18,6 +18,15 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Maximise Viewport | **Numpad 0** |
 | Maximise Viewport (Alternate) | **Alt+0** |
 | Viewport Properties | **O** |
+| Align Work Plane to Geometry | **Home** |
+| Align Work Plane to Selection | **Shift+Home** |
+| Align Work Plane to View | **Control+Home** |
+| Reset Work Plane | **End** |
+| Walk Work Plane Out | **PageUp** |
+| Walk Work Plane In | **PageDown** |
+| Rotate Work Plane X | **Shift+PageUp** |
+| Rotate Work Plane Z | **Shift+PageDown** |
+| Offset Work Plane to Surface | **Alt+O** |
 | Shaded View | **Numpad 4** |
 | Wireframe View | **Numpad 7** |
 | Wireframe Overlay None | **Numpad /** |

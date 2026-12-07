@@ -1095,6 +1095,7 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
     use import_steps::{BUILDING_MESHES, CHECKING};
     let total = meshes.iter().map(|m| m.faces.len()).sum::<usize>().max(1);
     let mut built = 0;
+    let mut untriangulated = 0;
     let mut scene = Scene::default();
     let mut first = None;
     // HS-15: static items come with one empty, editable mesh.
@@ -1110,24 +1111,33 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
-        let Some(mesh) = built_mesh(raw, notes)? else {
+        let Some(mesh) = built_mesh(raw, notes, &mut untriangulated)? else {
             continue;
         };
         first.get_or_insert(add_mesh_item(&mut scene, name, mesh, static_mesh)?);
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
-    checked_scene(scene, first, steps)
+    checked_scene(scene, first, notes, untriangulated, steps)
 }
 
-/// [`build_mesh`], triangulated when the mesh is to be a Static Mesh.
-fn built_mesh(raw: RawMesh, notes: &mut Vec<String>) -> Result<Option<crate::MeshSlot>> {
+/// [`build_mesh`], triangulated when the mesh is to be a Static Mesh;
+/// polygons Triple refuses stay as they are and are added to
+/// `untriangulated` (provisional, HS-Q10).
+fn built_mesh(
+    raw: RawMesh,
+    notes: &mut Vec<String>,
+    untriangulated: &mut usize,
+) -> Result<Option<crate::MeshSlot>> {
     let static_mesh = raw.static_mesh;
     let Some(mut mesh) = build_mesh(raw, notes)? else {
         return Ok(None);
     };
     if static_mesh {
-        mesh = crate::static_mesh::triangulated(&mesh)?;
+        let (triangulated, refused) =
+            crate::scene_items::static_mesh::triangulated_with_refusals(&mesh)?;
+        mesh = triangulated;
+        *untriangulated += refused;
     }
     Ok(Some(mesh.into()))
 }
@@ -1151,8 +1161,15 @@ fn add_mesh_item(
 }
 
 /// The last steps of building an imported scene: `first` selected, the
-/// scene checked, its Static Meshes packed.
-fn checked_scene(mut scene: Scene, first: Option<u64>, steps: Steps) -> Result<Scene> {
+/// scene checked, its Static Meshes packed, and a note for polygons a
+/// Static Mesh kept untriangulated.
+fn checked_scene(
+    mut scene: Scene,
+    first: Option<u64>,
+    notes: &mut Vec<String>,
+    untriangulated: usize,
+    steps: Steps,
+) -> Result<Scene> {
     steps.at(import_steps::CHECKING, "Checking the scene")?;
     if scene.items.is_empty() {
         return Err("The file has no polygons to import; current document preserved".into());
@@ -1160,6 +1177,11 @@ fn checked_scene(mut scene: Scene, first: Option<u64>, steps: Steps) -> Result<S
     scene.select_item(first);
     scene.validate()?;
     scene.pack_static();
+    if untriangulated > 0 {
+        notes.push(format!(
+            "Static Mesh import kept {untriangulated} polygon(s) untriangulated"
+        ));
+    }
     Ok(scene)
 }
 
@@ -1195,6 +1217,7 @@ fn static_scene_from(
         .sum::<usize>()
         .max(1);
     let mut built = 0;
+    let mut untriangulated = 0;
     let mut scene = Scene::default();
     let mut first = None;
     // HS-15: static items come with one empty, editable mesh.
@@ -1210,7 +1233,7 @@ fn static_scene_from(
         let name = source.name(index).to_owned();
         let mesh = match source.build(index, notes)? {
             obj_read::StaticBuilt::Slot(mesh) => Some(mesh),
-            obj_read::StaticBuilt::Raw(raw) => built_mesh(raw, notes)?,
+            obj_read::StaticBuilt::Raw(raw) => built_mesh(raw, notes, &mut untriangulated)?,
             obj_read::StaticBuilt::Nothing => None,
         };
         let Some(mesh) = mesh else {
@@ -1220,7 +1243,7 @@ fn static_scene_from(
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
-    checked_scene(scene, first, steps)
+    checked_scene(scene, first, notes, untriangulated, steps)
 }
 
 /// Turn file polygons into a mesh the validator accepts, without dropping
