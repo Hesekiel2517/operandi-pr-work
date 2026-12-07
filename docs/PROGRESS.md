@@ -5427,3 +5427,7 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 - #753: in a UV view, Scale's (and Transform's) centre square now scales as the 3D centre handle does: right or up enlarges, left or down shrinks, at the same rate per pixel. Before, it divided distances from the pivot, so a press on the square (next to the pivot) blew up and could never shrink. Guide: deform/transform-tools.md.
 
 - 2026-12-07 · UVT-350 adds Relax Pause, Save Constraints, shared UV Symmetry and numeric transform handles (handle behaviour provisional, UV-Q13).
+
+## 2026-12-07 — UV Split and Sew brush drops like a tool (branch uv-brush-drop)
+
+- #769: Q (Drop) and plain Esc over a view now turn the UV Split and Sew brush off. Starting another tool replaces the brush, so after dropping Move you can select UVs again. The brush shares the Drop and Esc key rules with paint tools. Guide page `uv/uv-tab.md`.

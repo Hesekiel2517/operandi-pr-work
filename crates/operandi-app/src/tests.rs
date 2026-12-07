@@ -60,7 +60,7 @@ pub(super) fn draw_held(
     ctx.run(raw, |ctx| {
         a.begin_input(ctx);
         a.compose(ctx);
-        a.keyboard(ctx);
+        a.finish_keyboard_input(ctx);
     })
 }
 /// Tool Properties field `key`'s mini-slider arrows (UIC-53): just right of
