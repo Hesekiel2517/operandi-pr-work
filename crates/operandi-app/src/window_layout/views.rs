@@ -12,6 +12,29 @@ use operandi_layout::Pane;
 /// The bottom row shared by the mode bar and the message line.
 pub(crate) const MODE_BAR_HEIGHT: f32 = 26.;
 
+/// The message line's width at the left of the bottom row when Tool
+/// Properties isn't above it (the tool bar in Compact or Collapsed, or
+/// Tool Properties elsewhere), and the least it ever gets: about Open's
+/// default tool bar width (`toolbar_mode::OPEN_DEFAULT`).
+const MESSAGE_LINE_MIN_WIDTH: f32 = 240.;
+/// The least room the mode bar keeps at the bottom row's right.
+const MODE_BAR_MIN_WIDTH: f32 = 200.;
+
+/// Where the bottom row's message line ends and the mode bar starts:
+/// under Tool Properties' right edge when Tool Properties reaches the
+/// bottom, but never left of [`MESSAGE_LINE_MIN_WIDTH`]. #747: narrowing
+/// the tool bar used to drag the mode bar left with Tool Properties, then
+/// throw it right again when Tool Properties popped out (Compact). With
+/// the floor the mode bar stays put once the bar is narrower than that,
+/// in every mode.
+fn bottom_row_split(full: Rect, band_top: f32, props: Option<Rect>) -> f32 {
+    let floor = full.left() + MESSAGE_LINE_MIN_WIDTH;
+    props
+        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
+        .map_or(floor, |r| r.right().max(floor))
+        .min(full.right() - MODE_BAR_MIN_WIDTH)
+}
+
 /// What a view's tab asks for while the layout draws.
 #[derive(Default)]
 struct Requests {
@@ -656,12 +679,7 @@ impl Operandi {
             .filter(|&id| tree.tiles.is_visible(id))
             .and_then(|id| tree.tiles.rect(id));
         self.views.main = tree;
-        // Under Tool Properties when it reaches the bottom;
-        // otherwise the message takes a fixed width at the left.
-        let split = props
-            .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
-            .map_or(full.left() + 240., |r| r.right())
-            .min(full.right() - 200.);
+        let split = bottom_row_split(full, band_top, props);
         let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
         let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
         self.message_line(ui, message);
