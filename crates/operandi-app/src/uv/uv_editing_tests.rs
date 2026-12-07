@@ -901,6 +901,66 @@ fn uvt43_box_transform_moves_and_scales_from_the_opposite_side() {
     assert!((lo - 0.1).abs() < 1e-3 && (hi - 0.85).abs() < 2e-3, "{u:?}");
 }
 
+fn uv_brush_key(a: &mut Operandi, ctx: &Context, at: Pos2, key: Key, pressed: bool) {
+    let event = Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at), event]);
+}
+
+/// #769: Q (Drop) works outside the view, and plain Esc works over it.
+#[test]
+fn drop_keys_turn_the_uv_brush_off() {
+    for key in [Key::Q, Key::Escape] {
+        let ctx = Context::default();
+        let mut a = uv_app(&ctx);
+        a.execute("operandi.uv.brush sew");
+        assert!(a.uv_brush.is_some());
+        let at = if key == Key::Escape {
+            view(&a).rect.center()
+        } else {
+            Pos2::ZERO
+        };
+        uv_brush_key(&mut a, &ctx, at, key, true);
+        assert!(a.uv_brush.is_none(), "{key:?}: {}", a.status);
+    }
+}
+
+/// #769: another tool coming on replaces the brush, so once that tool is
+/// dropped a click in the view selects again instead of brushing.
+#[test]
+fn another_tool_replaces_the_uv_brush() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    a.execute("operandi.uv.brush split");
+    let center = view(&a).rect.center();
+    uv_brush_key(&mut a, &ctx, center, Key::W, true);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|tool| tool.tool),
+        Some(Tool::Move)
+    );
+    assert!(a.uv_brush.is_none(), "Move replaced the brush");
+    uv_brush_key(&mut a, &ctx, center, Key::W, false);
+    uv_brush_key(&mut a, &ctx, center, Key::Q, true);
+    assert!(a.editor.session.live.is_none(), "Q dropped Move");
+    let v = view(&a);
+    // Polygon 0 (UVs 0..0.5 square) is selected by a click inside it.
+    let at = v.to_screen(v.rect, DVec2::splat(0.25));
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(&mut a, &ctx, SIZE, vec![pointer(at, true, Modifiers::NONE)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(at, false, Modifiers::NONE)],
+    );
+    assert_eq!(a.editor.scene.selection.faces, vec![0], "{}", a.status);
+}
+
 #[test]
 fn uvt63_split_brush_splits_the_points_it_passes_and_sew_brush_joins_them() {
     let ctx = Context::default();

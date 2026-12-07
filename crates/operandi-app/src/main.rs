@@ -3262,6 +3262,7 @@ impl Operandi {
         self.drop_key_in_tool_field(ctx);
         #[cfg(feature = "painting")]
         self.drop_paint_keys(ctx);
+        self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
         self.frame_action = false;
         self.menu_owned_input = native_menu::tracking()
@@ -3317,6 +3318,12 @@ impl Operandi {
         });
         self.held_tab.extend(held);
     }
+    fn finish_keyboard_input(&mut self, ctx: &Context) {
+        self.keyboard(ctx);
+        // Shortcuts can activate another tool, so settle the UV brush after them.
+        self.keep_uv_brush_exclusive();
+    }
+
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
@@ -4168,7 +4175,7 @@ impl eframe::App for Operandi {
         if let Some(note) = self.editor.skipped_meshes_note.take() {
             self.status = note;
         }
-        self.keyboard(ctx);
+        self.finish_keyboard_input(ctx);
         native_menu::sync(
             self.menu_model(ctx),
             input::preferences_key_equivalent(
