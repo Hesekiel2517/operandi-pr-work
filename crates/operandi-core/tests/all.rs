@@ -1111,6 +1111,8 @@ mod unit_shapes;
 mod usd_origin;
 #[path = "uv_atlas_peel_export.rs"]
 mod uv_atlas_peel_export;
+#[path = "uv_copy_pick.rs"]
+mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
 #[path = "uv_ops.rs"]
