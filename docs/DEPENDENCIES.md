@@ -52,6 +52,14 @@ main row, which upstream discards. The workspace uses it through
 `[patch.crates-io]`; the version and licence are unchanged, and its MIT text
 is kept beside it.
 
+macOS window resize (2026-12-07, #748): eframe 0.33.3 (MIT OR Apache-2.0,
+Emil Ernerfeldt and the egui contributors) is vendored in `vendor/eframe`
+with a one-line patch (`operandi.patch`, explained in `OPERANDI-PATCH.md`):
+a window move no longer ends a resize, so dragging the main window's left
+edge on macOS keeps the picture in step with the edge. Used through
+`[patch.crates-io]` and left out of the workspace's own lint and test runs;
+the version and licence are unchanged, and its MIT text is kept beside it.
+
 The workspace layout crate (operandi-layout, 2026-11-03) adds egui_tiles
 0.14.1 for splits, tabs and drag-and-drop docking, with its dependencies
 itertools, either and enumn, all MIT OR Apache-2.0. egui_tiles 0.14.1 is the

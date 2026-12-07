@@ -52,7 +52,12 @@ impl NavigationPreset {
                 ("Zoom", "Alt + Right drag"),
             ],
         };
-        fixed.map(|(a, c)| (a, c.to_owned())).to_vec()
+        let mut rows = fixed.map(|(a, c)| (a, c.to_owned())).to_vec();
+        // Alt+Cmd orbits with momentum (orbit_throw.rs); Cmd is macOS only.
+        if self == Self::Operandi && cfg!(target_os = "macos") {
+            rows.insert(1, ("Orbit with Momentum", "Alt + Cmd + Left drag".into()));
+        }
+        rows
     }
 
     /// The Custom map that starts as this preset (G8).

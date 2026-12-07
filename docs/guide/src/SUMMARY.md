@@ -194,6 +194,7 @@
     - [Channel status lights](animation/channel-status-lights.md)
     - [Graph Editor](animation/graph-editor.md)
     - [Playblast](animation/playblast.md)
+    - [Rigid-body physics](animation/rigid-body-physics.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging]()
     - [Auto Rig](rigging/auto-rig.md)

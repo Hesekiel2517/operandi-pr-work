@@ -12,6 +12,29 @@ use operandi_layout::Pane;
 /// The bottom row shared by the mode bar and the message line.
 pub(crate) const MODE_BAR_HEIGHT: f32 = 26.;
 
+/// The message line's width at the left of the bottom row when Tool
+/// Properties isn't above it (the tool bar in Compact or Collapsed, or
+/// Tool Properties elsewhere), and the least it ever gets: about Open's
+/// default tool bar width (`toolbar_mode::OPEN_DEFAULT`).
+const MESSAGE_LINE_MIN_WIDTH: f32 = 240.;
+/// The least room the mode bar keeps at the bottom row's right.
+const MODE_BAR_MIN_WIDTH: f32 = 200.;
+
+/// Where the bottom row's message line ends and the mode bar starts:
+/// under Tool Properties' right edge when Tool Properties reaches the
+/// bottom, but never left of [`MESSAGE_LINE_MIN_WIDTH`]. #747: narrowing
+/// the tool bar used to drag the mode bar left with Tool Properties, then
+/// throw it right again when Tool Properties popped out (Compact). With
+/// the floor the mode bar stays put once the bar is narrower than that,
+/// in every mode.
+fn bottom_row_split(full: Rect, band_top: f32, props: Option<Rect>) -> f32 {
+    let floor = full.left() + MESSAGE_LINE_MIN_WIDTH;
+    props
+        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
+        .map_or(floor, |r| r.right().max(floor))
+        .min(full.right() - MODE_BAR_MIN_WIDTH)
+}
+
 /// What a view's tab asks for while the layout draws.
 #[derive(Default)]
 struct Requests {
@@ -568,39 +591,7 @@ impl Operandi {
                     egui_tiles::Tree::empty("operandi-views-drawing"),
                 );
                 if self.layouts.mixed_dock && self.layouts.mode_bar_bottom {
-                    // Jason, 2026-11-19: docked at the bottom, the mode bar
-                    // runs under the views, right of Tool Properties, with
-                    // the message line under Tool Properties on the same
-                    // row.
-                    let full = ui.max_rect();
-                    let band_top = full.bottom() - MODE_BAR_HEIGHT;
-                    let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
-                    let mut child = ui.new_child(UiBuilder::new().max_rect(above));
-                    self.draw_dock_tree(&mut child, &mut tree, &mut requests, count, maximized);
-                    let props = tree
-                        .tiles
-                        .find_pane(&Pane::ToolProperties)
-                        .filter(|&id| tree.tiles.is_visible(id))
-                        .and_then(|id| tree.tiles.rect(id));
-                    self.views.main = tree;
-                    // Under Tool Properties when it reaches the bottom;
-                    // otherwise the message takes a fixed width at the left.
-                    let split = props
-                        .filter(|r| r.bottom() >= band_top - 2. * operandi_layout::GAP)
-                        .map_or(full.left() + 240., |r| r.right())
-                        .min(full.right() - 200.);
-                    let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
-                    let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
-                    self.message_line(ui, message);
-                    let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .id_salt("mode-bar-bottom")
-                            .max_rect(bar.shrink2(vec2(4., 2.)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.set_clip_rect(bar);
-                    self.mode_bar(&mut child);
+                    self.draw_dock_tree_over_bottom_bar(ui, tree, &mut requests, count, maximized);
                     return;
                 }
                 if self.layouts.mixed_dock {
@@ -611,6 +602,106 @@ impl Operandi {
                 self.views.main = tree;
             });
         self.dock_targets_frame(ctx);
+        let closed = self.draw_view_windows(ctx, &mut requests, count);
+        if let Some(view) = requests.tear_off.and_then(Pane::view_key) {
+            self.tear_off_view(view);
+        }
+        if let Some(view) = requests.close.and_then(Pane::view_key) {
+            self.close_view(view);
+        }
+        // Side and registry panels stay available when their window closes.
+        // View-only windows keep their existing close behaviour (LAY-52).
+        for id in closed {
+            // The Node View closes with its window (panel_close.rs).
+            if self.close_panels_with_window(id) {
+                continue;
+            }
+            if self
+                .views
+                .windows
+                .iter()
+                .any(|w| w.id == id && w.has_dock_panels())
+            {
+                if let Some(root) = self.views.main.root
+                    && let Err(error) = self.apply_window_drop(
+                        floating::DockWindow::Tree(id),
+                        crate::panel_dot::DockTarget::Edge(root, operandi_layout::Side::Right),
+                    )
+                {
+                    self.status = error;
+                }
+            } else {
+                self.discard_view_window(id);
+            }
+        }
+        for view in std::mem::take(&mut self.uv_views_to_close) {
+            self.uv_views.remove(&view);
+        }
+        self.corner_requests();
+        self.dot_requests();
+        self.layout_requests();
+        self.view_properties_frame_end();
+        // Whatever happened while drawing, `camera` is the active view's.
+        if let Some(camera) = self.cameras.get(&self.active_view) {
+            self.camera = camera.clone();
+        }
+        if let Some(display) = self.displays.get(&self.active_view) {
+            self.display = display.clone();
+        }
+        if let Some(&rect) = self.view_rects.get(&self.active_view) {
+            self.viewport_rect = rect;
+        }
+    }
+
+    /// The main window's dock tree with the mode bar docked at the
+    /// bottom: the views above, then one row with the message line and
+    /// the mode bar.
+    fn draw_dock_tree_over_bottom_bar(
+        &mut self,
+        ui: &mut Ui,
+        mut tree: egui_tiles::Tree<Pane>,
+        requests: &mut Requests,
+        count: usize,
+        maximized: Option<u32>,
+    ) {
+        // Jason, 2026-11-19: docked at the bottom, the mode bar
+        // runs under the views, right of Tool Properties, with
+        // the message line under Tool Properties on the same
+        // row.
+        let full = ui.max_rect();
+        let band_top = full.bottom() - MODE_BAR_HEIGHT;
+        let above = Rect::from_min_max(full.min, pos2(full.right(), band_top));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(above));
+        self.draw_dock_tree(&mut child, &mut tree, requests, count, maximized);
+        let props = tree
+            .tiles
+            .find_pane(&Pane::ToolProperties)
+            .filter(|&id| tree.tiles.is_visible(id))
+            .and_then(|id| tree.tiles.rect(id));
+        self.views.main = tree;
+        let split = bottom_row_split(full, band_top, props);
+        let band = Rect::from_min_max(pos2(full.left(), band_top), full.max);
+        let message = Rect::from_min_max(band.min, pos2(split, band.bottom()));
+        self.message_line(ui, message);
+        let bar = Rect::from_min_max(pos2(split, band.top()), band.max);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt("mode-bar-bottom")
+                .max_rect(bar.shrink2(vec2(4., 2.)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        child.set_clip_rect(bar);
+        self.mode_bar(&mut child);
+    }
+
+    /// The views' floating windows (torn-off views, floating panels):
+    /// each drawn in its own OS window. Returns the ones closed this frame.
+    fn draw_view_windows(
+        &mut self,
+        ctx: &Context,
+        requests: &mut Requests,
+        count: usize,
+    ) -> Vec<u32> {
         let mut closed = Vec::new();
         for index in 0..self.views.windows.len() {
             let (id, size) = (self.views.windows[index].id, self.views.windows[index].size);
@@ -665,7 +756,7 @@ impl Operandi {
                             app.draw_tree(
                                 &mut body,
                                 &mut tree,
-                                &mut requests,
+                                requests,
                                 count,
                                 Some(id),
                                 dock_tabs,
@@ -684,54 +775,7 @@ impl Operandi {
             self.views.windows[index].tree = tree;
             self.views.windows[index].size = new_size;
         }
-        if let Some(view) = requests.tear_off.and_then(Pane::view_key) {
-            self.tear_off_view(view);
-        }
-        if let Some(view) = requests.close.and_then(Pane::view_key) {
-            self.close_view(view);
-        }
-        // Side and registry panels stay available when their window closes.
-        // View-only windows keep their existing close behaviour (LAY-52).
-        for id in closed {
-            // The Node View closes with its window (panel_close.rs).
-            if self.close_panels_with_window(id) {
-                continue;
-            }
-            if self
-                .views
-                .windows
-                .iter()
-                .any(|w| w.id == id && w.has_dock_panels())
-            {
-                if let Some(root) = self.views.main.root
-                    && let Err(error) = self.apply_window_drop(
-                        floating::DockWindow::Tree(id),
-                        crate::panel_dot::DockTarget::Edge(root, operandi_layout::Side::Right),
-                    )
-                {
-                    self.status = error;
-                }
-            } else {
-                self.discard_view_window(id);
-            }
-        }
-        for view in std::mem::take(&mut self.uv_views_to_close) {
-            self.uv_views.remove(&view);
-        }
-        self.corner_requests();
-        self.dot_requests();
-        self.layout_requests();
-        self.view_properties_frame_end();
-        // Whatever happened while drawing, `camera` is the active view's.
-        if let Some(camera) = self.cameras.get(&self.active_view) {
-            self.camera = camera.clone();
-        }
-        if let Some(display) = self.displays.get(&self.active_view) {
-            self.display = display.clone();
-        }
-        if let Some(&rect) = self.view_rects.get(&self.active_view) {
-            self.viewport_rect = rect;
-        }
+        closed
     }
 
     pub(crate) fn dock_window_viewport(&self, id: u32) -> egui::ViewportId {
