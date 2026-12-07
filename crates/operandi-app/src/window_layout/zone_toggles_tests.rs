@@ -1,9 +1,9 @@
 //! The top bar's zone toggles (#809, zone_toggles.rs): always at the bar's
 //! right end, a click opens and closes its zone, lit while it is open.
 use crate::layouts_tests::{SIZE, data_root, frames, launch};
-use crate::tests::draw;
+use crate::tests::{draw, key};
 use crate::window_layout::zone_toggles::ORDER;
-use crate::window_pie::Zone;
+use crate::window_pie::{ZONE, Zone};
 use crate::*;
 
 fn app() -> (Operandi, Context) {
@@ -24,10 +24,14 @@ fn pointer(at: Pos2, pressed: bool) -> Event {
 
 /// Press and release at `at`, hovering first, as a hand would.
 fn click_at(a: &mut Operandi, ctx: &Context, at: Pos2) {
-    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
-    draw(a, ctx, SIZE, vec![pointer(at, true)]);
-    draw(a, ctx, SIZE, vec![pointer(at, false)]);
+    click_in(a, ctx, SIZE, at);
     frames(a, ctx, 2);
+}
+
+fn click_in(a: &mut Operandi, ctx: &Context, size: Vec2, at: Pos2) {
+    draw(a, ctx, size, vec![Event::PointerMoved(at)]);
+    draw(a, ctx, size, vec![pointer(at, true)]);
+    draw(a, ctx, size, vec![pointer(at, false)]);
 }
 
 fn open(a: &Operandi, zone: Zone) -> bool {
@@ -52,6 +56,132 @@ fn the_toggles_sit_at_the_top_bars_right_end_in_zone_order() {
     }
     // The last one ends near the window's right edge.
     assert!(SIZE.x - rects[2].right() < 24., "{rects:?}");
+}
+
+#[test]
+fn every_toggle_is_clickable_at_the_minimum_width_with_in_window_menus() {
+    let (mut a, ctx) = app();
+    a.menus_in_system_bar = false;
+    // Give both history buttons action labels, as they have while editing.
+    a.run(Command::NewMesh);
+    a.run(Command::NewMesh);
+    a.run(Command::Undo);
+    assert!(
+        a.editor
+            .history_eligibility(HistoryAction::Undo)
+            .is_available()
+    );
+    assert!(
+        a.editor
+            .history_eligibility(HistoryAction::Redo)
+            .is_available()
+    );
+    let size: Vec2 = crate::window_layout::window_state::MIN_SIZE.into();
+    let screen = Rect::from_min_size(Pos2::ZERO, size);
+    draw(&mut a, &ctx, size, vec![]);
+    draw(&mut a, &ctx, size, vec![]);
+    assert!(a.layouts.menu_bar_rect.is_some());
+    for zone in ORDER {
+        let rect = a.window_pie.toggles[&zone];
+        assert!(screen.contains_rect(rect), "{zone:?}: {rect:?}");
+        let was = open(&a, zone);
+        click_in(&mut a, &ctx, size, rect.center());
+        assert_eq!(open(&a, zone), !was, "{zone:?}");
+    }
+}
+
+#[test]
+fn a_toggle_restores_the_saved_zones_content_after_relaunch() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    let zone = Zone::Right;
+    let show = format!("{} show:{{Shader Tree}}", zone.line());
+    a.execute(&show);
+    frames(&mut a, &ctx, 2);
+    assert!(a.line_state(&show).unwrap().on);
+    let at = a.window_pie.toggles[&zone].center();
+    click_at(&mut a, &ctx, at);
+    assert!(!open(&a, zone));
+    drop(a);
+
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    assert!(!open(&a, zone));
+    let at = a.window_pie.toggles[&zone].center();
+    click_at(&mut a, &ctx, at);
+    assert!(a.line_state(&show).unwrap().on);
+}
+
+fn zone_tip_shape(shape: &egui::Shape) -> Option<&str> {
+    match shape {
+        egui::Shape::Text(text) if text.galley.text().contains("Shows or hides it") => {
+            Some(text.galley.text())
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().find_map(zone_tip_shape),
+        _ => None,
+    }
+}
+
+fn tooltip_text(a: &mut Operandi, ctx: &Context, zone: Zone) -> String {
+    let at = a.window_pie.toggles[&zone].center();
+    // Allow egui to lay out the tooltip before inspecting the painted text.
+    let mut out = draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
+    for _ in 0..3 {
+        out = draw(a, ctx, SIZE, vec![]);
+    }
+    out.shapes
+        .iter()
+        .find_map(|shape| zone_tip_shape(&shape.shape))
+        .expect("zone tooltip")
+        .to_owned()
+}
+
+#[test]
+fn a_zone_tooltip_uses_the_live_extra_key_map_for_its_own_command() {
+    let (mut a, ctx) = app();
+    ctx.style_mut(|s| {
+        s.interaction.tooltip_delay = 0.;
+        s.interaction.show_tooltips_only_when_still = false;
+    });
+    a.input_preferences.options.tooltip_delay = 0.;
+    let zone = Zone::Lower;
+    let line = zone.line();
+    let chord = "Ctrl+Alt+Shift+K";
+    let shown = input::display_chord(chord);
+    a.execute(&format!("operandi.key.bind key:{chord} command:{{{line}}}"));
+    assert!(!a.bindings.contains_key(&line));
+    assert!(a.global_keys.extras.iter().any(|b| b.command == line));
+    let tip = tooltip_text(&mut a, &ctx, zone);
+    assert!(tip.contains(zone.title()) && tip.contains(&shown), "{tip}");
+    let other_tip = tooltip_text(&mut a, &ctx, Zone::Right);
+    assert!(!other_tip.contains(&shown), "{other_tip}");
+    a.execute(&format!(
+        "operandi.key.unbind key:{chord} command:{{{line}}}"
+    ));
+    let tip = tooltip_text(&mut a, &ctx, zone);
+    assert!(!tip.contains(&shown), "{tip}");
+}
+
+#[test]
+fn f1_and_a_click_open_zone_help_without_toggling_the_zone() {
+    let (mut a, ctx) = app();
+    for zone in ORDER {
+        let was = open(&a, zone);
+        draw(&mut a, &ctx, SIZE, vec![key(Key::F1)]);
+        let mut release = key(Key::F1);
+        if let Event::Key { pressed, .. } = &mut release {
+            *pressed = false;
+        }
+        draw(&mut a, &ctx, SIZE, vec![release]);
+        assert!(a.help_mode.on);
+        let at = a.window_pie.toggles[&zone].center();
+        click_at(&mut a, &ctx, at);
+        assert_eq!(a.opened_url.take(), Some(crate::help_mode::help_url(ZONE)));
+        assert_eq!(open(&a, zone), was, "{zone:?}");
+        assert!(!a.help_mode.on);
+    }
 }
 
 #[test]

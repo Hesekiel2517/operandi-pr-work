@@ -10,7 +10,7 @@
 //!
 //! The glyphs are drawn here: a window outline with the zone's side filled
 //! in. Placeholder icons until the icon studio has rendered ones.
-use crate::window_pie::Zone;
+use crate::window_pie::{ZONE, Zone};
 use crate::*;
 
 /// The order the buttons sit in, left to right: as the zones lie around
@@ -36,6 +36,8 @@ impl Operandi {
         let line = zone.line();
         let open = self.line_state(&line).is_some_and(|state| state.on);
         let (rect, response) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
+        // UIC-06: F1 and a click open the viewport zones guide topic.
+        self.help_region(response.interact_rect, ZONE);
         #[cfg(test)]
         self.window_pie.toggles.insert(zone, rect);
         if open {
@@ -45,14 +47,23 @@ impl Operandi {
             ui.painter().rect_filled(rect, 3., theme::hover());
         }
         paint_glyph(ui, rect, zone, open);
-        let tip = format!(
-            "{}{}\nShows or hides it",
-            zone.title(),
-            self.shortcut(&line)
-        );
-        if response.on_hover_text(tip).clicked() {
+        if response
+            .on_hover_text(self.zone_toggle_tip(zone, &line))
+            .clicked()
+        {
             self.execute(&line);
         }
+    }
+
+    fn zone_toggle_tip(&self, zone: Zone, line: &str) -> String {
+        // UIC-04: command lines with arguments can be mapped as extra keys.
+        let mut title = format!("{}{}", zone.title(), self.shortcut(line));
+        for binding in &self.global_keys.extras {
+            if binding.command == line && !binding.chord.is_empty() {
+                title.push_str(&format!("  [{}]", input::display_chord(&binding.chord)));
+            }
+        }
+        format!("{title}\nShows or hides it")
     }
 }
 
