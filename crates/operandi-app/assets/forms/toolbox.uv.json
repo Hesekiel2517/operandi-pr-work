@@ -109,7 +109,7 @@
             "label": "Peeler",
             "look": "framed",
             "tooltip": "Peeler · lay clean quad strips out as a regular grid, cut at the selected edges · operandi.uv.peeler",
-            "icon": "uv-rectangle"
+            "icon": "uv-peeler"
           }
         ],
         "icons": "text"
@@ -710,7 +710,7 @@
     },
     {
       "label": "Export",
-      "icon": "export-obj",
+      "icon": "uv-export",
       "form": {
         "style": "menu",
         "controls": [
