@@ -589,6 +589,9 @@ pub enum PhysicsData {
     /// A cloth's settings (a mesh item, physics_cloth.rs). Native version
     /// 101.
     Cloth(crate::physics_cloth::ClothSettings),
+    /// A material body's settings: sand, snow, soil or a liquid (a mesh
+    /// item, physics_continua.rs). Native version 103.
+    Continuum(crate::physics_continua::ContinuumSettings),
 }
 
 impl Item {

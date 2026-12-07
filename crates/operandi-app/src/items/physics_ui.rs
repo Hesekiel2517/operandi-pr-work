@@ -55,6 +55,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Make Cloth" => Some("operandi.physics.cloth.make"),
         "Remove Cloth" => Some("operandi.physics.cloth.remove"),
         "Pin Selected Points" | "Unpin Selected Points" => Some("operandi.physics.cloth.pin"),
+        "Remove Material" => Some("operandi.physics.continuum.remove"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
     };
@@ -67,6 +68,9 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         }
         crate::physics_force_ui::FORCE_TAB if label != "Name" => Some("operandi.physics.force.set"),
         crate::physics_cloth_ui::CLOTH_TAB if label != "Name" => Some("operandi.physics.cloth.set"),
+        crate::physics_continua_ui::MATERIAL_TAB if label != "Name" => {
+            Some("operandi.physics.continuum.set")
+        }
         _ => None,
     }
 }
@@ -152,6 +156,27 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer("operandi.physics.continuum.make", |a, _| {
+        state(picked(
+            a,
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| {
+                i.can_be_cloth()
+                    && (i.common.physics.is_none() || i.is_continuum())
+                    && i.mesh.polygon_count() > 0
+            },
+            "Select a closed mesh without other physics",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.continuum.remove", |a, _| {
+        state(picked(
+            a,
+            |i| i.is_continuum(),
+            "Select a sand, snow, soil or liquid mesh",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.physics.shatter", |a, _| {
         state(picked(
             a,

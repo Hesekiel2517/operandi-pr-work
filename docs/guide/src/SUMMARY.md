@@ -197,6 +197,7 @@
     - [Graph Editor](animation/graph-editor.md)
     - [Playblast](animation/playblast.md)
     - [Rigid-body physics](animation/rigid-body-physics.md)
+    - [Sand, snow, soil and liquids](animation/sand-snow-liquids.md)
     - [Particles](animation/particles.md)
     - [Cloth](animation/cloth.md)
     - [Shatter](animation/shatter.md)

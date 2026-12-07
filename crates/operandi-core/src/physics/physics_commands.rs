@@ -58,6 +58,9 @@ pub enum PhysicsCommand {
     },
     /// Makes, edits, pins or freezes cloth (physics_cloth_commands.rs).
     Cloth(crate::physics_cloth_commands::ClothCommand),
+    /// Makes or edits sand, snow, soil and liquids
+    /// (physics_continua_commands.rs).
+    Continuum(crate::physics_continua_commands::ContinuumCommand),
     /// Breaks a mesh into glued pieces (physics_shatter.rs).
     Shatter {
         item: u64,
@@ -141,6 +144,7 @@ impl Editor {
             PhysicsCommand::Particles(c) => self.physics_particles(c),
             PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
             PhysicsCommand::Cloth(c) => self.physics_cloth(c),
+            PhysicsCommand::Continuum(c) => self.physics_continuum(c),
             PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
@@ -479,6 +483,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ if name.starts_with("operandi.physics.cloth.") => {
             crate::physics_cloth_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.continuum.") => {
+            crate::physics_continua_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -566,6 +573,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "particles": particles,
         "emitters": emitters,
         "cloths": crate::physics_cloth_commands::query(e),
+        "continua": crate::physics_continua_commands::query(e),
     })
     .to_string()))
 }

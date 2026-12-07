@@ -139,4 +139,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     simulated. Drop the same cube from y = 3: it bursts where it lands, the top
     stays in bigger chunks. Shatter Preset > Glass on a sphere: many small
     pieces around its middle, light bonds. Switch the solver to AVBD: the
-    pieces still hold until the landing.
+    pieces still hold until the landing.38. Sand, snow, soil and liquids (stages 8 and 10). A 0.5 m cube at y = 1
+    over a collider floor; Animate > Dynamics > Make Sand: it gets a
+    Material Body tab. Play: past the start frame the cube turns into
+    points that fall and settle into a pile; frame 0 shows the cube again.
+    Type Soil: the pile stands steeper. Type Liquid: the points spread flat
+    across the domain and splash against its walls. Turn Automatic off on
+    the Domain section: Min and Max rows show the box it had. Add a
+    Replicator with a small sphere on the cube: a sphere on every grain.
+    Save, reopen: the type and settings come back, and so does the cache.

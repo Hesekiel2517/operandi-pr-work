@@ -64,6 +64,27 @@ const CLOTH_SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+const CONTINUUM_MAKE_ARGS: &[JsonArg] = &[
+    jopt(
+        "type",
+        "string",
+        "sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).",
+    ),
+    ITEM,
+];
+const CONTINUUM_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, solver, type, resolution, domainMargin, domain, velocity, gravityScale, collide, friction, frictionAngle, cohesion, stiffness, density, viscosity, splash, noSlip or openTop.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), viscosity Pa·s; splash 0 calm to 1 lively.",
+    ),
+    ITEM,
+];
 const CLOTH_PIN_ARGS: &[JsonArg] = &[
     jopt(
         "item",
@@ -443,6 +464,33 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.freeze"),
+    script("operandi.physics.continuum.make", Items, "Makes the selected closed meshes sand, snow, soil or liquid that the solver fills them with; adds a Dynamics Solver when the scene has none.")
+        .on_editor(
+            "Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.",
+            CONTINUUM_MAKE_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.continuum.make type:sand"),
+    script("operandi.physics.continuum.remove", Items, "Takes the sand, snow, soil or liquid off the selected meshes.")
+        .on_editor(
+            "Take the material settings off the selected (or given) meshes. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.continuum.remove"),
+    script("operandi.physics.continuum.set", Items, "Sets one setting of the selected sand, snow, soil or liquid meshes.")
+        .on_editor(
+            "Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.",
+            CONTINUUM_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.continuum.set attr:resolution value:0.03"),
     script("operandi.physics.shatter", Items, "Breaks the selected closed mesh into glued Voronoi pieces that come apart when hit hard enough.")
         .on_editor(
             "Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.",

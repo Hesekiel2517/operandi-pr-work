@@ -1295,6 +1295,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `pinned` (boolean): false unpins them; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
+- **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
+  - `attr` (string, required): enable, solver, type, resolution, domainMargin, domain, velocity, gravityScale, collide, friction, frictionAngle, cohesion, stiffness, density, viscosity, splash, noSlip or openTop.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), viscosity Pa·s; splash 0 calm to 1 lively.
+  - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
   - `preset` (string): A material to start from: glass, ceramic, ice, concrete or stone (pieces, pattern, break force and density); other arguments win.

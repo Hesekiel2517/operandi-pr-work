@@ -782,6 +782,8 @@ mod performance_invariants;
 mod physics_cloth;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
+#[path = "physics_continua.rs"]
+mod physics_continua;
 #[path = "physics_core.rs"]
 mod physics_core;
 #[path = "physics_forces.rs"]

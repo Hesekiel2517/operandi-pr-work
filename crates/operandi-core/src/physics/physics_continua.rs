@@ -1,0 +1,344 @@
+//! Sand, snow, soil and liquids (physics stages 8 and 10, core side): a
+//! closed mesh item whose inside the simulation fills with material.
+//! Sand, snow, soil and the material-point liquid run on the MPM solver
+//! (`operandi-physics` `mpm_world.rs`); Liquid runs on the FLIP solver
+//! (`flip_world.rs`), which keeps its volume like water does.
+//!
+//! The mesh is where the material starts: at the solver's start frame its
+//! inside is filled with points (or liquid particles). The document keeps
+//! the mesh as it is; at any frame a solver has simulated, the shown scene
+//! (`meshops/evaluate.rs`, through `physics_particles::with_particles`)
+//! replaces the mesh with one point per material point, carrying the maps
+//! a Replicator reads, so a Replicator can put a pebble on every grain.
+//!
+//! The material moves inside a box (its domain), the mesh's bounds grown
+//! by Domain Margin unless the box is given; the box's sides are walls.
+//!
+//! Scene data only, like `physics_cloth.rs`. Every name, default and range
+//! here is Operandi's own and *provisional* (PHYS-Q20 in
+//! docs/SPECIFICATION_QUESTIONS.md).
+use glam::DVec3;
+use serde::{Deserialize, Serialize};
+
+use crate::Result;
+use crate::physics_items::PhysicsData;
+use crate::scene::{Item, Scene};
+
+/// What a material body is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContinuumKind {
+    /// Dry sand (MPM): piles at its friction angle.
+    #[default]
+    Sand,
+    /// Snow (MPM): packs, breaks into clumps.
+    Snow,
+    /// Damp soil (MPM): sand that sticks together.
+    Soil,
+    /// A thick liquid on the MPM solver (slightly squeezable, viscous):
+    /// mud, honey, slime.
+    Slurry,
+    /// A liquid on the FLIP solver: keeps its volume, splashes.
+    Liquid,
+}
+
+impl ContinuumKind {
+    pub const ALL: [ContinuumKind; 5] = [
+        ContinuumKind::Sand,
+        ContinuumKind::Snow,
+        ContinuumKind::Soil,
+        ContinuumKind::Slurry,
+        ContinuumKind::Liquid,
+    ];
+    pub fn word(self) -> &'static str {
+        match self {
+            ContinuumKind::Sand => "sand",
+            ContinuumKind::Snow => "snow",
+            ContinuumKind::Soil => "soil",
+            ContinuumKind::Slurry => "slurry",
+            ContinuumKind::Liquid => "liquid",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            ContinuumKind::Sand => "Sand",
+            ContinuumKind::Snow => "Snow",
+            ContinuumKind::Soil => "Soil",
+            ContinuumKind::Slurry => "Slurry",
+            ContinuumKind::Liquid => "Liquid",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        let word = word.trim();
+        Self::ALL
+            .into_iter()
+            .find(|k| k.word().eq_ignore_ascii_case(word) || k.label().eq_ignore_ascii_case(word))
+    }
+    /// Whether it runs on the FLIP solver (else MPM).
+    pub fn is_flip(self) -> bool {
+        self == ContinuumKind::Liquid
+    }
+    /// Degrees; sand and soil only.
+    pub fn default_friction_angle(self) -> f64 {
+        match self {
+            ContinuumKind::Soil => 35.0,
+            _ => 30.0,
+        }
+    }
+}
+
+/// A material body's settings (`PhysicsData::Continuum` on a mesh item).
+/// SI units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ContinuumSettings {
+    /// The Dynamics Solver it belongs to; `None` is the scene's first one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solver: Option<u64>,
+    /// Switched off without deleting it.
+    pub enabled: bool,
+    pub kind: ContinuumKind,
+    /// Metres between points (MPM) or along a voxel (FLIP). Smaller is
+    /// finer and much slower: half the size is eight times the points.
+    pub resolution: f64,
+    /// Metres the domain reaches past the mesh's bounds on every side.
+    pub domain_margin: f64,
+    /// The domain's corners in world space; `None` grows the mesh's
+    /// bounds by Domain Margin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain_min: Option<DVec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain_max: Option<DVec3>,
+    /// m/s the material starts with, world space.
+    pub velocity: DVec3,
+    pub gravity_scale: f64,
+    /// Collide with the rigid bodies (one way: it doesn't push them).
+    pub collide: bool,
+    /// Friction against walls and bodies (MPM).
+    pub friction: f64,
+    /// Degrees: how steep sand and soil pile.
+    pub friction_angle: f64,
+    /// Pa: how much soil holds together.
+    pub cohesion: f64,
+    /// Pa, Young's modulus (MPM solids); 0 is the material's own.
+    pub stiffness: f64,
+    /// kg/m³; 0 is the material's own.
+    pub density: f64,
+    /// Pa·s (Slurry).
+    pub viscosity: f64,
+    /// 1 lively, 0 calm (Liquid).
+    pub flip_ratio: f64,
+    /// Liquid sticks to bodies instead of sliding (Liquid).
+    pub no_slip: bool,
+    /// The domain's top is open (Liquid): liquid leaving it is gone.
+    pub open_top: bool,
+}
+
+impl Default for ContinuumSettings {
+    fn default() -> Self {
+        Self {
+            solver: None,
+            enabled: true,
+            kind: ContinuumKind::Sand,
+            resolution: 0.05,
+            domain_margin: 1.0,
+            domain_min: None,
+            domain_max: None,
+            velocity: DVec3::ZERO,
+            gravity_scale: 1.0,
+            collide: true,
+            friction: 0.5,
+            friction_angle: 30.0,
+            cohesion: 2000.0,
+            stiffness: 0.0,
+            density: 0.0,
+            viscosity: 1.0,
+            flip_ratio: 0.95,
+            no_slip: false,
+            open_top: false,
+        }
+    }
+}
+
+impl ContinuumSettings {
+    /// A new body of `kind` with that kind's defaults.
+    pub fn of(kind: ContinuumKind) -> Self {
+        Self {
+            kind,
+            friction_angle: kind.default_friction_angle(),
+            friction: if matches!(kind, ContinuumKind::Slurry | ContinuumKind::Liquid) {
+                0.0
+            } else {
+                0.5
+            },
+            ..Self::default()
+        }
+    }
+
+    /// The domain box around world bounds `lo`..`hi` of the mesh.
+    pub fn domain(&self, lo: DVec3, hi: DVec3) -> (DVec3, DVec3) {
+        let m = DVec3::splat(self.domain_margin);
+        (
+            self.domain_min.unwrap_or(lo - m),
+            self.domain_max.unwrap_or(hi + m),
+        )
+    }
+}
+
+/// One change to a material body.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ContinuumEdit {
+    Solver(Option<u64>),
+    Enabled(bool),
+    Kind(ContinuumKind),
+    Resolution(f64),
+    DomainMargin(f64),
+    /// Both corners, or `None` for the automatic box.
+    Domain(Option<(DVec3, DVec3)>),
+    Velocity(DVec3),
+    GravityScale(f64),
+    Collide(bool),
+    Friction(f64),
+    FrictionAngle(f64),
+    Cohesion(f64),
+    Stiffness(f64),
+    Density(f64),
+    Viscosity(f64),
+    FlipRatio(f64),
+    NoSlip(bool),
+    OpenTop(bool),
+}
+
+fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
+    if v.is_finite() && (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{name} must be between {lo} and {hi}"))
+    }
+}
+
+impl ContinuumEdit {
+    pub fn label(&self) -> &'static str {
+        match self {
+            ContinuumEdit::Solver(_) => "Material Solver",
+            ContinuumEdit::Enabled(_) => "Material Enabled",
+            ContinuumEdit::Kind(_) => "Material Type",
+            ContinuumEdit::Resolution(_) => "Resolution",
+            ContinuumEdit::DomainMargin(_) => "Domain Margin",
+            ContinuumEdit::Domain(_) => "Domain",
+            ContinuumEdit::Velocity(_) => "Start Velocity",
+            ContinuumEdit::GravityScale(_) => "Gravity Scale",
+            ContinuumEdit::Collide(_) => "Material Collisions",
+            ContinuumEdit::Friction(_) => "Material Friction",
+            ContinuumEdit::FrictionAngle(_) => "Friction Angle",
+            ContinuumEdit::Cohesion(_) => "Cohesion",
+            ContinuumEdit::Stiffness(_) => "Stiffness",
+            ContinuumEdit::Density(_) => "Density",
+            ContinuumEdit::Viscosity(_) => "Viscosity",
+            ContinuumEdit::FlipRatio(_) => "Splashiness",
+            ContinuumEdit::NoSlip(_) => "Sticky Walls",
+            ContinuumEdit::OpenTop(_) => "Open Top",
+        }
+    }
+
+    /// Refuses a value out of range, with what is allowed.
+    pub fn check(&self) -> Result<()> {
+        match self {
+            ContinuumEdit::Resolution(v) => between("Resolution", *v, 0.001, 10.0),
+            ContinuumEdit::DomainMargin(v) => between("Domain Margin", *v, 0.0, 1.0e3),
+            ContinuumEdit::Domain(Some((lo, hi))) => {
+                if lo.is_finite() && hi.is_finite() && lo.cmplt(*hi).all() {
+                    Ok(())
+                } else {
+                    Err("The domain's min corner must be below its max on every axis".into())
+                }
+            }
+            ContinuumEdit::Velocity(v) if !v.is_finite() => {
+                Err("Start Velocity must be finite".into())
+            }
+            ContinuumEdit::GravityScale(v) => between("Gravity Scale", *v, -1.0e3, 1.0e3),
+            ContinuumEdit::Friction(v) => between("Friction", *v, 0.0, 10.0),
+            ContinuumEdit::FrictionAngle(v) => between("Friction Angle", *v, 0.0, 89.0),
+            ContinuumEdit::Cohesion(v) => between("Cohesion", *v, 0.0, 1.0e8),
+            ContinuumEdit::Stiffness(v) => between("Stiffness", *v, 0.0, 1.0e10),
+            ContinuumEdit::Density(v) => between("Density", *v, 0.0, 1.0e5),
+            ContinuumEdit::Viscosity(v) => between("Viscosity", *v, 0.0, 1.0e5),
+            ContinuumEdit::FlipRatio(v) => between("Splashiness", *v, 0.0, 1.0),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn apply(&self, c: &mut ContinuumSettings) {
+        match self {
+            ContinuumEdit::Solver(v) => c.solver = *v,
+            ContinuumEdit::Enabled(v) => c.enabled = *v,
+            ContinuumEdit::Kind(v) => c.kind = *v,
+            ContinuumEdit::Resolution(v) => c.resolution = *v,
+            ContinuumEdit::DomainMargin(v) => c.domain_margin = *v,
+            ContinuumEdit::Domain(v) => {
+                c.domain_min = v.map(|d| d.0);
+                c.domain_max = v.map(|d| d.1);
+            }
+            ContinuumEdit::Velocity(v) => c.velocity = *v,
+            ContinuumEdit::GravityScale(v) => c.gravity_scale = *v,
+            ContinuumEdit::Collide(v) => c.collide = *v,
+            ContinuumEdit::Friction(v) => c.friction = *v,
+            ContinuumEdit::FrictionAngle(v) => c.friction_angle = *v,
+            ContinuumEdit::Cohesion(v) => c.cohesion = *v,
+            ContinuumEdit::Stiffness(v) => c.stiffness = *v,
+            ContinuumEdit::Density(v) => c.density = *v,
+            ContinuumEdit::Viscosity(v) => c.viscosity = *v,
+            ContinuumEdit::FlipRatio(v) => c.flip_ratio = *v,
+            ContinuumEdit::NoSlip(v) => c.no_slip = *v,
+            ContinuumEdit::OpenTop(v) => c.open_top = *v,
+        }
+    }
+}
+
+impl Item {
+    /// Its material settings, when it is a material body (a mesh item).
+    pub fn continuum(&self) -> Option<&ContinuumSettings> {
+        if !self.is_mesh() {
+            return None;
+        }
+        match self.common.physics.as_deref() {
+            Some(PhysicsData::Continuum(c)) => Some(c),
+            _ => None,
+        }
+    }
+    pub fn continuum_mut(&mut self) -> Option<&mut ContinuumSettings> {
+        if !self.is_mesh() {
+            return None;
+        }
+        match self.common.physics.as_deref_mut() {
+            Some(PhysicsData::Continuum(c)) => Some(c),
+            _ => None,
+        }
+    }
+    pub fn is_continuum(&self) -> bool {
+        self.continuum().is_some()
+    }
+    /// Whether the simulation shows it as points (a Particles item or a
+    /// material body).
+    pub fn shows_simulated_points(&self) -> bool {
+        self.is_particles() || self.is_continuum()
+    }
+}
+
+impl Scene {
+    /// The material bodies, in item order.
+    pub fn continua(&self) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(|i| i.is_continuum())
+    }
+    /// The solver a material body belongs to: its own pick when that is
+    /// still a solver, else the scene's first one.
+    pub fn solver_of_continuum(&self, item: &Item) -> Option<u64> {
+        let c = item.continuum()?;
+        if let Some(id) = c.solver
+            && self.item(id).is_some_and(|s| s.dynamics_solver().is_some())
+        {
+            return Some(id);
+        }
+        self.dynamics_solvers().next().map(|s| s.id)
+    }
+}

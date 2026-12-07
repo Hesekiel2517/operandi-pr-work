@@ -337,6 +337,46 @@ fn cloth_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<Vec<DVec3>>> {
     out
 }
 
+/// Every simulated material body's points (sand, snow, soil: MPM; liquid:
+/// FLIP) at `frame`, by item, added to `out`. Nothing before a solver's
+/// first stepped frame: the mesh shows itself until then.
+fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>>) {
+    let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
+    let data = |ids: Vec<u64>, positions: &[op::Vec3], velocities: &[op::Vec3]| {
+        let n = positions.len();
+        PointData {
+            ids,
+            positions: positions.iter().map(v3).collect(),
+            orientations: Vec::new(),
+            sizes: vec![1.0; n],
+            members: vec![0; n],
+            prototypes: 1,
+            velocities: velocities.iter().map(v3).collect(),
+        }
+    };
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+            continue;
+        };
+        for m in &view.state.mpms {
+            let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
+            out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
+        }
+        for f in &view.state.flips {
+            let d = data(f.ids.clone(), &f.positions, &f.velocities);
+            out.insert(f.flip.0, Arc::new(d));
+        }
+    }
+}
+
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     PointData {
@@ -392,7 +432,8 @@ impl Editor {
             return;
         }
         let poses = poses_at(&mut state, frame, step);
-        let points = points_at(&state, frame);
+        let mut points = points_at(&state, frame);
+        continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
         drop(state);
         if step {

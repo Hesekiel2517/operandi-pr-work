@@ -15,6 +15,10 @@ pub mod physics_cloth_commands;
 pub mod physics_commands;
 pub mod physics_constraint_commands;
 pub mod physics_constraints;
+pub mod physics_continua;
+#[cfg(feature = "physics")]
+pub mod physics_continua_adapter;
+pub mod physics_continua_commands;
 #[cfg(feature = "physics")]
 pub mod physics_force_adapter;
 pub mod physics_force_commands;

@@ -751,7 +751,7 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
         let Some(n) = out.items.iter().position(|i| i.id == id) else {
             continue;
         };
-        if !out.items[n].is_particles() {
+        if !out.items[n].shows_simulated_points() {
             continue;
         }
         let Ok(world) = scene.world_matrix(id) else {

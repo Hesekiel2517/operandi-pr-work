@@ -19,7 +19,20 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = BOND_VERSION;
+const CURRENT_VERSION: u32 = CONTINUUM_VERSION;
+/// Version 103: material bodies, sand, snow, soil and liquids
+/// (physics_continua.rs, stages 8 and 10), one more kind of physics block.
+/// A v102 build would refuse the unknown variant; a scene without them
+/// keeps its number.
+const CONTINUUM_VERSION: u32 = 103;
+fn has_v103_continua(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Continuum(_))
+        )
+    })
+}
 /// Version 102: the Bond constraint type (physics_constraints.rs, stage
 /// 8b). A v101 build would refuse the unknown type; a scene without bonds
 /// keeps its number.
@@ -1160,7 +1173,8 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The version the newest physics data in `scene` needs (96 and later),
 /// or `None` without physics.
 fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 6] = [
+    let checks: [(VersionCheck, u32); 7] = [
+        (has_v103_continua, CONTINUUM_VERSION),
         (has_v102_bonds, BOND_VERSION),
         (has_v101_cloth, CLOTH_VERSION),
         (has_v100_particles, PARTICLE_VERSION),
@@ -1880,6 +1894,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < CONTINUUM_VERSION && has_v103_continua(&doc.scene) {
+        return Err("Sand, snow, soil and liquids require native version 103".into());
     }
     if doc.version < BOND_VERSION && has_v102_bonds(&doc.scene) {
         return Err("Bond constraints require native version 102".into());

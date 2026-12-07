@@ -240,7 +240,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.particles.add / set / replicate, emitter.add / set
     // (stage 4). operandi.physics.replicas.freeze (stage 5).
     // operandi.physics.cloth.make / remove / set / pin / freeze (stage 6).
-    assert_eq!(crate::command_exec::specs().count(), 505);
+    // operandi.physics.continuum.make / remove / set (stages 8 and 10).
+    assert_eq!(crate::command_exec::specs().count(), 508);
 }
 
 #[test]
