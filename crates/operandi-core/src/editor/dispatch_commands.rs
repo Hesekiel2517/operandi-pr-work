@@ -4,6 +4,7 @@
 //! of the groups and of the arms inside them is the order of that match:
 //! an arm with a guard comes before the plain arm for the same command.
 use super::*;
+use crate::Falloff;
 
 impl Editor {
     /// The tool sessions' commands: Extrude's start, Smooth Shift, Bridge,
@@ -288,19 +289,65 @@ impl Editor {
             | Command::BevelStateRename(_)
             | Command::BevelStateDelete
             | Command::ResetBevelState
-            | Command::BevelProfile(_)
-            | Command::SpatialFalloff(_)
+            | Command::BevelProfile(_)) => {
+                self.dispatch_bevel(cmd)?;
+            }
+            cmd @ (Command::SpatialFalloff(_)
             | Command::AddedFalloffs(_)
             | Command::SpatialFalloffMix(_)
             | Command::FalloffElementPick(_)
             | Command::FalloffStamps(_)
             | Command::FalloffPath(_)) => {
+                let reweight = self.session.last_transform_step.is_some()
+                    && self.falloff_edit_changes_weights(&cmd);
                 self.dispatch_bevel(cmd)?;
+                if reweight {
+                    self.reapply_transform_falloff()?;
+                }
             }
             cmd => return self.run_tool_lifecycle_command(cmd, report),
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
+    }
+
+    fn falloff_edit_changes_weights(&self, cmd: &Command) -> bool {
+        // Screen-space options take effect through their stamps. A screen
+        // handle drag updates the options and then submits the new weights.
+        let same_stamp_kind = |a: Falloff, b: Falloff| {
+            a.stamped() && std::mem::discriminant(&a) == std::mem::discriminant(&b)
+        };
+        match cmd {
+            Command::SpatialFalloff(field) => {
+                self.spatial_falloff != *field
+                    && !matches!((self.spatial_falloff, field), (Some(a), Some(b))
+                        if same_stamp_kind(a, *b))
+            }
+            Command::AddedFalloffs(added) => {
+                if self.added_falloffs.len() != added.len() {
+                    return true;
+                }
+                let mut edits = self
+                    .added_falloffs
+                    .iter()
+                    .zip(added)
+                    .filter(|(a, b)| a != b);
+                // An in-place edit to one stamped layer keeps its stamps
+                // (remap_falloff_stamps). Other stack changes can remap them.
+                edits.next().is_some_and(|(&(a, a_mix), &(b, b_mix))| {
+                    a_mix != b_mix || !same_stamp_kind(a, b) || edits.next().is_some()
+                })
+            }
+            Command::FalloffElementPick(pick) => self.falloff_element != *pick,
+            Command::FalloffPath(points) => self.falloff_path != *points,
+            Command::FalloffStamps(stamps) => self
+                .falloff_stamps
+                .iter()
+                .map(|(key, weights)| (key, weights.as_ref()))
+                .ne(stamps.iter()),
+            // FO-32: the first layer's Mix Mode has no effect.
+            _ => false,
+        }
     }
 
     /// A tool's life: reset, activate, preview, apply, drop, cancel, and

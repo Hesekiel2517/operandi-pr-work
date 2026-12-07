@@ -4,9 +4,19 @@
 `-D warnings` and `cargo test` on every pull request, every push to `main`,
 and by hand from the repo's Actions tab.
 
-- **Linux** runs on Jason's Linux machine through a self-hosted runner, so
-  it costs no GitHub minutes and keeps its build folder between runs. A
-  manual run with "github_linux" ticked uses GitHub's Linux machine instead.
+- **Where it runs (checked 2026-12-06)**: every run uses GitHub's own
+  machines (`ubuntu-latest`, `macos-latest`), Jason's included. The
+  workflow only picks a self-hosted runner when the person who started the
+  run is the repo's owner, and since the repo moved to the `operandi3d`
+  organization the owner is the organization, never a person. The repo is
+  public, so GitHub's machines cost no minutes. The Linux runner on the
+  old "gaming" box (below) was only still used by release builds, which
+  now build Linux on GitHub too (`linux-build.yml`, see RELEASING.md); the
+  box itself was retired on 2026-12-06. The notes below are kept for
+  setting up a self-hosted runner again.
+- **Linux** (as first set up) ran on Jason's Linux machine through a
+  self-hosted runner. A manual run with "github_linux" ticked uses
+  GitHub's Linux machine instead.
 - **macOS** runs on Jason's Mac through a self-hosted runner, because GitHub
   bills its Mac minutes at 10x on a private repo. While the runner is off,
   the macOS job waits in the queue (up to 24 hours) and runs once it's on.

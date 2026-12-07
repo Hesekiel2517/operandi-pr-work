@@ -389,8 +389,10 @@ fn journal_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
     let path = dir.join("huge-scene-journal.opscene");
     let gate = crate::files::journal_gate::JournalGate::default();
     let written = crate::write_journal(&path, scene.clone(), &gate);
-    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-    let _ = std::fs::remove_file(&path);
+    // The big meshes are in files beside the journal: count and remove
+    // them too.
+    let bytes = operandi_core::journal_parts::bytes(&path);
+    operandi_core::journal_parts::remove(&path);
     assert!(written.is_ok(), "journal write failed: {:?}", written.err());
     bytes
 }

@@ -5,7 +5,7 @@ A **Static Mesh** is a mesh you can place but not edit. It is for very dense mod
 
 ## What a static mesh holds
 
-Geometry only, and all of it triangles. Polygons with more sides are cut into triangles when the item becomes a static mesh. Each polygon keeps its material, so a static mesh shades and renders like the mesh it came from. Morph maps are left out.
+Polygons with more than three sides are cut into triangles when the item becomes a static mesh. If a polygon can't be triangulated, the static mesh keeps it as it is. Each polygon keeps its material. Morph maps are left out.
 
 ## What you can do with one
 
@@ -23,7 +23,7 @@ A command that would change a static mesh's geometry is refused, and the scene s
 1. Right-click a mesh item in the **Items** list.
 2. Choose **Change Type > Static Mesh**.
 
-**Change Type > Mesh** makes it editable again. You get an editable mesh of triangles: the polygons it had before it became static don't come back. Each change is one undo step, so **Undo** right after it does bring them back.
+**Change Type > Mesh** makes it editable again with the polygons stored in the static mesh. Use **Undo** after changing an editable mesh to a static mesh to restore its original polygons.
 
 A mesh with subdivision polygons, a Mesh Stack or sculpt levels has to be frozen before it can become a static mesh.
 
@@ -34,6 +34,8 @@ Scripts use `item.setType staticMesh` and `item.setType mesh` on the selected me
 Turn on **Import as Static Mesh** in the **Import OBJ** options. The file's objects come in as static meshes, packed in file order: small objects share an item until it holds about 10,000 triangles, and the next object starts a new item. An object is never split, however big. Each item is named after its first object. You also get one empty, editable mesh.
 
 **Import Groups as Separate Meshes** is ignored while **Import as Static Mesh** is on.
+
+If triangulation refuses any polygons, the import report gives the number kept untriangulated.
 
 ## Tips
 

@@ -124,6 +124,12 @@ FAL-Q01..Q09. Operandi's readings:
 - FAL-O-09 and FAL-O-10 bevel border points/edges, which Operandi's Edge
   Bevel and Vertex Bevel don't support yet (edge-bevel-chamfer topic). The
   weight rule is tested on a closed box edge and an interior point instead.
+- **#741, falloff-2026-11-01 (provisional, maintainer's call).** After
+  dragging an open component transform, edit the falloff in the viewport
+  or Tool Properties. Reapply the current transform with the new weights
+  from the same starting mesh. For successive drags, reapply the latest
+  drag from its own starting mesh. The spec does not cover edits after
+  releasing the transform handle.
 
 ## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
 
@@ -10727,6 +10733,14 @@ Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a
 - **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
 - **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
 
+## Work Plane stage 2 (spec work-plane-2026-12-06 v1)
+
+- **WP-29 surface roll.** Align to Geometry keeps Z as close to its previous direction as the surface allows. *Provisional.*
+- **WP-Q6 (WP-29b).** Align to View uses the camera target as the centre. *Provisional.*
+- **WP-Q8 (WP-33).** Walk uses one minor grid step at the plane in the view. *Provisional.*
+- **WP-14/WP-40 visibility.** Every plane edit shows the grid, including a reset to Automatic.
+- **WP-50/WP-71 keypad toggle.** Keypad `*` is pending because egui has no distinct `NumpadMultiply` key. The **Show Work Plane** setting controls visibility.
+
 ## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
 
 Built from the public LWO2/LWOB format documents; nothing here claims Modo parity.
@@ -11004,6 +11018,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
 - **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
 - **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+- **HS-Q10** (HS-12) What should happen when triangulation refuses a polygon during OBJ import as a Static Mesh or Change Type to Static Mesh? The provisional behavior keeps the polygon untriangulated and reports the count in the OBJ import notes.
 
 ## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
 

@@ -1848,28 +1848,28 @@ impl Operandi {
                             plane.fixed = true;
                             plane.rotation = None;
                         }
-                        // Runs after this frame's edits below, so the
-                        // fitted plane isn't overwritten by `plane`.
+                        // UIC-04/160: the tooltips use the editable shortcuts,
+                        // and the buttons run the same commands as those keys.
                         let align = rows::button(ui, "Align to Selection")
-                            .on_hover_text("Fix the work plane through the selection, in the major plane that faces it; nothing selected: back to automatic")
+                            .on_hover_text(format!(
+                                "Align to Selection{}\nFits the selection or visible polygons",
+                                app.shortcut("Align Work Plane to Selection"),
+                            ))
                             .clicked();
-                        if rows::button(ui, "Reset / Automatic")
-                            .on_hover_text("Back to the automatic plane through the origin")
-                            .clicked()
-                        {
-                            plane.fixed = false;
-                            plane.center = DVec3::ZERO;
-                        }
-                        // An automatic plane follows the view: no turn.
-                        if !plane.fixed {
-                            plane.rotation = None;
-                        }
-                        if plane != app.editor.scene.workplane {
-                            app.run(Command::Workplane(plane));
-                        }
-                        if align {
+                        let reset = rows::button(ui, "Reset / Automatic")
+                            .on_hover_text(format!(
+                                "Reset / Automatic{}\nRestores the view-following plane",
+                                app.shortcut("Reset Work Plane"),
+                            ))
+                            .clicked();
+                        if reset || (!plane.fixed && app.editor.scene.workplane.fixed) {
+                            app.execute("operandi.workPlane.reset");
+                        } else if align {
                             app.execute(operandi_core::workplane_fit::ALIGN_TO_SELECTION);
+                        } else if plane != app.editor.scene.workplane {
+                            app.set_workplane(plane, "Work plane set");
                         }
+                        app.work_plane_settings_rows(ui);
                         rows::section(ui, "Display", false, |ui| {
                             rows::check(ui, "Ground Grid", &mut app.display.settings.drawing.grid)
                                 .on_hover_text("Draw the ground grid in this view");
@@ -1914,7 +1914,6 @@ impl Operandi {
                             rows::check(ui, "Actual Plane Badge", &mut app.plane_widget)
                                 .on_hover_text("Show which plane the work plane is on");
                         });
-                        rows::note(ui, "Origin-locked major planes. Display does not enable snapping.");
                     });
                 });
             open = open && still_open;

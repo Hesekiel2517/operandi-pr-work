@@ -70,7 +70,7 @@ jobs:
     runs-on: ${{ matrix.name == 'Linux' && ((inputs.github_linux || github.actor != github.repository_owner) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]')) || ((inputs.github_mac || github.actor != github.repository_owner) && 'macos-latest' || fromJSON('["self-hosted", "macOS", "ARM64"]')) }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # GitHub's Linux machine starts with about 14 GB free, and the test
       # build no longer fits ("No space left on device"). Remove preinstalled
@@ -155,8 +155,8 @@ jobs:
     runs-on: ${{ (inputs.github_linux || github.actor != github.repository_owner) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: OpenUSD for Python (usd-core)

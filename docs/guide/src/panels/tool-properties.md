@@ -22,6 +22,10 @@ on the left. Every tool page in this guide lists its rows.
   A **Radial** or **Cylinder** falloff's **Solid Core** keeps that share
   of its radius at full strength; **Shape** eases over the rest (0%, the
   default, eases from the centre).
+  While **Move**, **Rotate**, **Scale** or **Transform** is still open in
+  a component selection mode, editing the falloff updates the latest
+  transform on the mesh. You can drag a falloff handle or change a
+  setting such as **Shape** before you drop the tool.
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
   where the tool has one, **Reset**. On a tool that waits for a click or a
