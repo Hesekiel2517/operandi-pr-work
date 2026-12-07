@@ -1,7 +1,8 @@
 //! Modifier extras for the transform tools (HM rules, Jason 2026-11-07):
 //! Shift-drag continues the drag just committed (HM-02), middle-drag starts
 //! from the previous drag's values (HM-04), and Ctrl+Shift in a component
-//! mode drags a copy of the selected polygons (HM-06).
+//! mode drags a copy of the selected polygons (HM-06), or of selected loose
+//! points (#799).
 use crate::*;
 use std::collections::BTreeSet;
 
@@ -103,10 +104,31 @@ impl Editor {
         Ok(params)
     }
 
+    /// Whether Vertex mode has points selected on the active mesh and no
+    /// polygon uses any of them (a point cloud's points). A Ctrl+Shift Move
+    /// then copies them (#799) instead of sliding them along their edges
+    /// (DT-23), which loose points don't have.
+    pub fn only_loose_points_selected(&self) -> bool {
+        let sel = &self.scene.selection;
+        let Some(item) = self.scene.active().filter(|i| i.is_mesh()) else {
+            return false;
+        };
+        if sel.mode != Mode::Vertex || sel.vertices.is_empty() {
+            return false;
+        }
+        let used = item.mesh.used_points();
+        sel.vertices
+            .iter()
+            .all(|&v| used.get(v as usize) == Some(&false))
+    }
+
     /// HM-06 in a component mode: copy the whole polygons the selection
     /// covers into the same mesh, as one undo step, and select the copy in
     /// the current mode. Vertex and Edge mode copy the polygons whose points
-    /// or edges are all selected.
+    /// or edges are all selected. Vertex mode also copies the selected
+    /// points no polygon uses, such as an Instancer's point cloud (#799),
+    /// with their vertex maps; on a cloud with stable instance ids the
+    /// copies get ids of their own.
     pub(crate) fn duplicate_selected_polygons(&mut self) -> Result<()> {
         self.require_idle()?;
         let sel = &self.scene.selection;
@@ -117,6 +139,17 @@ impl Editor {
             .filter(|i| i.is_mesh() && self.scene.shows(i))
             .ok_or("Select a visible mesh to copy polygons from")?;
         let mesh = &item.mesh;
+        // #799: loose points (a point cloud's) are copied on their own.
+        let loose: BTreeSet<u32> = if mode == Mode::Vertex {
+            let used = mesh.used_points();
+            sel.vertices
+                .iter()
+                .copied()
+                .filter(|&v| used.get(v as usize) == Some(&false))
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let faces: BTreeSet<usize> = match mode {
             Mode::Item => {
                 return Err(
@@ -151,14 +184,14 @@ impl Editor {
                     .collect()
             }
         };
-        if faces.is_empty() {
+        if faces.is_empty() && loose.is_empty() {
             return Err(
                 "Nothing whole to copy: Ctrl+Shift-drag copies complete polygons, so select every point or edge of at least one polygon"
                     .into(),
             );
         }
         let kept = crate::clipboard::whole_faces(mesh, |f| faces.contains(&f));
-        let (copy, _) = crate::clipboard::subset(mesh, &kept, &BTreeSet::new())?;
+        let (copy, _) = crate::clipboard::subset(mesh, &kept, &loose)?;
         let (point_start, face_start) = (mesh.vertices.len() as u32, mesh.faces.len() as u32);
         let copy_faces: Vec<Vec<u32>> = copy
             .faces
@@ -169,6 +202,17 @@ impl Editor {
         let mut scene = self.scene.clone();
         let target = scene.active_mut().ok_or("Select a mesh")?;
         crate::append_mesh(&mut target.mesh, copy)?;
+        // A copied point carries its source's Replica Id; give it its own
+        // so the source's copy keeps its random values (#799).
+        if target
+            .mesh
+            .attributes
+            .typed_maps
+            .contains_key(crate::replicator::ID_MAP)
+            && let Some(with_ids) = crate::replicator::with_ids(&target.mesh)
+        {
+            target.mesh = with_ids.into();
+        }
         let s = &mut scene.selection;
         s.vertices.clear();
         s.edges.clear();
@@ -191,7 +235,12 @@ impl Editor {
         }
         scene.validate()?;
         let before = std::mem::replace(&mut self.scene, scene);
-        self.record("Duplicate Polygons".into(), before);
+        let label = if copy_faces.is_empty() {
+            "Duplicate Points"
+        } else {
+            "Duplicate Polygons"
+        };
+        self.record(label.into(), before);
         Ok(())
     }
 }

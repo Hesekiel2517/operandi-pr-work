@@ -10,6 +10,7 @@
 
 - **Linear falloff symmetry in the Mesh Stack (#843).** The falloff item's Properties now expose the saved Symmetric setting. Start mirrors the ramp beyond End, and End mirrors it before Start.
 
+- **Ctrl+Shift drag copies point-cloud points (GitHub #799, 2026-12-07, branch claude/project-thread-eu0m5o):** in Vertex mode, Control+Shift drag with Move, Rotate, Scale or Transform now copies selected points no polygon uses (an Instancer's point cloud) into the same mesh and drags the copies; Move used to try the DT-23 edge slide ("no edges") and the others refused ("Nothing whole"). `duplicate_selected_polygons` takes the loose points along (`clipboard::subset` extra points), vertex maps follow, and a cloud with a Replica Id map gets fresh ids written for the copies (`replicator::with_ids`). Move keeps DT-23 when any selected point has edges (`Editor::only_loose_points_selected`). Tests: core `duplicate_points.rs` (6), app `ctrl_shift_*_copies_point_cloud_points` (2). Provisional: a mixed Move selection slides (DT-23) and copies nothing. Guide: duplicate/duplicate-mode.md.
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 
 - **LXO material values (#764).** Opening newer LXO scenes restores supported static materials and their tagged groups in the Shader Tree. Texture layers, animated shading and render passes remain outside this import step.

@@ -10808,6 +10808,7 @@ Built from Leo's feature request (no spec beyond IT-PHY-04): Duplicate Mode (Dup
 - TDM-Q01 **Which items, and where.** Every selected item is copied (before: only the primary one). Each copy keeps its source's parent and goes to the end of the item list, as Item > Duplicate does; a selected child is not re-parented under its parent's copy. *Provisional.*
 - TDM-Q02 **Instance of what.** Instance makes Mesh Instances of the mesh items (an instance of an instance points at the first source); items that can't be instanced (locators, lights, cameras) are copied. In Duplicate mode a copy of an instance stays an instance of the same source, as Item > Duplicate does today. *Provisional.*
 - TDM-Q03 **One setting for the session.** The mode is shared by the four tools and kept until quit (not saved, not per tool). Greyed in Vertex, Edge and Polygon mode, where Control+Shift copies polygons (HM-06). *Provisional.*
+- TDM-Q04 **Loose points (#799).** In Vertex mode Control+Shift with Move, Rotate, Scale or Transform copies selected points no polygon uses (point clouds) with their vertex maps; copies get fresh Replica Ids. Move with any selected point that has edges keeps the DT-23 slide and copies nothing; Rotate/Scale/Transform copy whole polygons plus the loose points. Copies keep the source's vertex set membership. *Provisional.*
 
 ## Replicators 2.0, part 1 (stable ids, weighted variants, Convert to Instancer; 2026-11-30, branch replicator-stable-ids, provisional)
 

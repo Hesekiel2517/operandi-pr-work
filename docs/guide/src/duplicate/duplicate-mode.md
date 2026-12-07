@@ -39,6 +39,15 @@ The setting is the same for all four tools and is remembered until you quit.
   nothing: the selected points slide along an edge, the one whose direction
   on screen is closest to the drag, by the full length of the drag. With
   several points selected they all follow the last-selected point's edge.
+- Points no polygon uses, such as the points of an **Instancer**'s point
+  cloud, are copied instead: in **Vertex** mode, **Control**+**Shift**+drag
+  with **Move**, **Rotate**, **Scale** or **Transform** copies the selected
+  points into the same mesh and moves the copies, so each copy adds an
+  instance. The copies keep their rotation, scale and other point values;
+  on a cloud with stable instance ids each copy gets an id of its own, so
+  the instances already there keep their random values. With **Rotate**,
+  **Scale** or **Transform**, whole polygons selected along with them are
+  copied too.
 - Each copy keeps its original's parent and is named *Name (2)*,
   *Name (3)* and so on.
 

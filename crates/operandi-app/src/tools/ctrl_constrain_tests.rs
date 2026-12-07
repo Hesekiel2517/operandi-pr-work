@@ -708,6 +708,66 @@ fn hm06_ctrl_shift_in_vertex_mode_copies_fully_selected_polygons() {
     assert_eq!(rig.a.editor.scene.selection.vertices, vec![16, 17, 18, 19]);
 }
 
+/// #799: a points-only mesh (an Instancer's point cloud) with points 0
+/// and 1 selected in Vertex mode.
+fn cloud_rig() -> Rig {
+    let mut rig = Rig::new();
+    rig.a.editor.scene.selection.faces.clear();
+    rig.a.editor.scene.active_mut().unwrap().mesh = operandi_core::Mesh {
+        vertices: vec![DVec3::new(1., 1., 0.), DVec3::new(2., 1., 0.)],
+        ..Default::default()
+    }
+    .into();
+    rig.a.run(Command::Mode(Mode::Vertex));
+    rig.a.editor.scene.selection.vertices = vec![0, 1].into();
+    rig.a.editor.history.undo.clear();
+    rig.frame(vec![]);
+    rig
+}
+
+/// #799: Ctrl+Shift Move on loose points copies them and drags the copies
+/// (no edge slide, DT-23: they have no edges); one undo takes it back.
+#[test]
+fn ctrl_shift_move_copies_point_cloud_points() {
+    let mut rig = cloud_rig();
+    rig.activate(Tool::Move);
+    let tip = rig.handle_tip(0);
+    rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
+    let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh.vertices.len(), 4, "{}", rig.a.status);
+    assert_eq!(mesh.vertices[0], DVec3::new(1., 1., 0.), "original stays");
+    assert_eq!(mesh.vertices[1], DVec3::new(2., 1., 0.), "original stays");
+    assert!(
+        mesh.vertices[2].x > 1.1,
+        "the copy moved: {}",
+        mesh.vertices[2]
+    );
+    assert!(
+        (mesh.vertices[3] - mesh.vertices[2]).abs_diff_eq(DVec3::X, 1e-9),
+        "the copies moved together"
+    );
+    assert_eq!(rig.a.editor.scene.selection.vertices, vec![2, 3]);
+    rig.a.run(Command::Drop);
+    while !rig.a.editor.history.undo.is_empty() {
+        rig.a.run(Command::Undo);
+    }
+    assert_eq!(rig.a.editor.scene.active().unwrap().mesh.vertices.len(), 2);
+}
+
+/// #799: Scale (and Rotate, Transform) copy loose points too, where they
+/// used to refuse with "Nothing whole to copy".
+#[test]
+fn ctrl_shift_scale_copies_point_cloud_points() {
+    let mut rig = cloud_rig();
+    rig.activate(Tool::Scale);
+    let tip = rig.handle_tip(0);
+    rig.drag(tip, vec2(50., 0.), Modifiers::CTRL | Modifiers::SHIFT);
+    let mesh = rig.a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh.vertices.len(), 4, "{}", rig.a.status);
+    assert_eq!(mesh.vertices[0], DVec3::new(1., 1., 0.), "original stays");
+    assert_eq!(rig.a.editor.scene.selection.vertices, vec![2, 3]);
+}
+
 #[test]
 fn hm02_one_undo_takes_back_the_shift_drag() {
     let mut rig = Rig::new();

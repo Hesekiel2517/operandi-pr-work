@@ -252,7 +252,8 @@ impl Operandi {
     /// mode copies the faces and moves the copy 1:1 with the pointer).
     /// Duplicate Mode (#184) picks plain copies or Mesh Instances in Item
     /// mode; in Vertex/Edge/Polygon mode the whole selected polygons are
-    /// copied into the same mesh.
+    /// copied into the same mesh, and in Vertex mode also the selected
+    /// points no polygon uses (#799, point clouds).
     fn copy_drag_press(
         &mut self,
         l: &operandi_core::Live,
@@ -270,7 +271,12 @@ impl Operandi {
         {
             return self.edge_extend_drag_press(tool, axis);
         }
-        if selection_mode == Mode::Vertex && tool == Tool::Move {
+        // #799: points no polygon uses (a point cloud's) have no edges to
+        // slide along; Ctrl+Shift copies them, as with Rotate and Scale.
+        if selection_mode == Mode::Vertex
+            && tool == Tool::Move
+            && !self.editor.only_loose_points_selected()
+        {
             return self.vertex_edge_move_press();
         }
         let mode = l.params.transform_duplicate;
