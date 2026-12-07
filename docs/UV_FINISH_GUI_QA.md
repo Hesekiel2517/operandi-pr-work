@@ -82,3 +82,8 @@ layout bar).
     points (blue squares), drag one: the island stretches between them.
     Ctrl-click removes a pin.
 25. **Icons.** The UV tab and the Edit tab's UV group show the new icons.
+26. **UV tab layout (UVT-300–302, UVT-A44).** At 1440 × 900 and default
+    panel width, find **Project**, **Unwrap**, and **Relax | Rectangle |
+    Peeler** without scrolling. Collapse **Create**, check that **Tools**
+    is still visible, and reopen **Create**. Open **Cut Map…** to find the
+    seam controls. Check that the one-shot unwrap dialogs are on **Edit**.

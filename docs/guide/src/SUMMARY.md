@@ -170,7 +170,7 @@
         - [Set Part and Set Material](polygon/part-material.md)
         - [Auto Part by Distance](polygon/auto-part.md)
         - [Straight Skeleton](polygon/straight-skeleton.md)
-    - [UV tools]()
+    - [UV tools](uv/uv-tab.md)
         - [Relax UVs](uv/relax.md)
         - [Fit UVs](uv/fit-uvs.md)
         - [Flip U and Flip V](uv/flip-uvs.md)

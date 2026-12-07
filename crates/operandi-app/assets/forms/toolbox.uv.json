@@ -5,82 +5,35 @@
   "exported": true,
   "controls": [
     {
-      "divider": "UV Tools",
-      "id": "uv-tools"
-    },
-    {
       "widget": "uv.mapField"
     },
     {
-      "divider": ""
+      "divider": "Create",
+      "id": "uv-tools"
     },
     {
-      "divider": ""
+      "command": "UV Project",
+      "label": "Project",
+      "tooltip": "Project · UVs for the selected polygons from a Planar, Cylindrical, Spherical, Barycentric or Cubic projection · operandi.uv.project",
+      "icon": "uv-project"
     },
     {
-      "form": "toolbox.uv.ops"
+      "command": "Project from View",
+      "label": "Project from View",
+      "tooltip": "Project from View · click in a 3D view: the selected polygons get UVs as they look from there · operandi.uv.viewProject",
+      "icon": "uv-project-view"
     },
     {
-      "divider": "Create"
+      "command": "Unwrap Tool",
+      "label": "Unwrap",
+      "tooltip": "Unwrap · flatten the visible polygons into the UV map along the selected edges, live; drag for Iterations · uv.unwrap",
+      "icon": "uv-unwrap"
     },
     {
+      "label": "Cut Map…",
+      "icon": "uv-seam",
       "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "UV Project",
-            "label": "Project",
-            "tooltip": "Project · UVs for the selected polygons from a Planar, Cylindrical, Spherical, Barycentric or Cubic projection · operandi.uv.project",
-            "icon": "uv-project"
-          },
-          {
-            "command": "Project from View",
-            "label": "From View",
-            "tooltip": "Project from View · click in a 3D view: the selected polygons get UVs as they look from there · operandi.uv.viewProject",
-            "icon": "uv-project-view"
-          },
-          {
-            "command": "Unwrap Tool",
-            "label": "Unwrap",
-            "tooltip": "Unwrap · flatten the visible polygons into the UV map along the selected edges, live; drag for Iterations · uv.unwrap",
-            "icon": "uv-unwrap"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "UV Relax",
-            "label": "Relax",
-            "tooltip": "Relax · smooth the UV map's islands to take out stretch; drag for Iterations · uv.relax",
-            "icon": "uv-relax"
-          },
-          {
-            "command": "Unwrap & Relax",
-            "label": "Unwrap & Relax",
-            "tooltip": "Unwrap & Relax · unwrap, then relax the result, in one tool · uv.pelt",
-            "icon": "uv-pelt"
-          },
-          {
-            "command": "Peeler",
-            "label": "Peeler",
-            "tooltip": "Peeler · lay clean quad strips out as a regular grid, cut at the selected edges · operandi.uv.peeler",
-            "icon": "uv-rectangle"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "divider": "Cut Map"
-    },
-    {
-      "form": {
-        "style": "horizontal",
+        "style": "menu",
         "controls": [
           {
             "command": "operandi.uv.dialog seamMap",
@@ -99,15 +52,7 @@
             "label": "Clear Seam",
             "tooltip": "Clear Seam · the selected edges (all with none selected) leave the seam map",
             "icon": "uv-seam-clear"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
+          },
           {
             "command": "operandi.uv.seam action:select",
             "label": "Select Seam",
@@ -115,25 +60,11 @@
             "icon": "uv-seam-select"
           },
           {
-            "command": "operandi.uv.seam action:marker",
-            "label": "Seam Marker",
-            "tooltip": "Seam Marker · the loop grown from the selected edge goes into the seam map",
-            "icon": "uv-seam-marker"
-          },
-          {
             "command": "operandi.uv.seam action:delete",
             "label": "Delete Map",
             "tooltip": "Delete Seam Map · remove the seam map",
             "icon": "uv-delete-map"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
+          },
           {
             "command": "operandi.uv.unwrapSeams",
             "label": "Unwrap Tool",
@@ -145,13 +76,183 @@
             "label": "Unwrap & Relax",
             "tooltip": "Unwrap & Relax · cutting at the seam map",
             "icon": "uv-unwrap-relax"
+          },
+          {
+            "command": "operandi.uv.seam action:marker",
+            "label": "Seam Marker",
+            "tooltip": "Seam Marker · the loop grown from the selected edge goes into the seam map",
+            "icon": "uv-seam-marker"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
+          {
+            "command": "UV Relax",
+            "label": "Relax",
+            "look": "framed",
+            "tooltip": "Relax · smooth the UV map's islands to take out stretch; drag for Iterations · uv.relax",
+            "icon": "uv-relax"
+          },
+          {
+            "command": "operandi.uv.rectangle",
+            "label": "Rectangle",
+            "look": "framed",
+            "tooltip": "UV Rectangle · straightens each island that is a full grid of quads into exact rectangles; other islands stay as they are · operandi.uv.rectangle",
+            "icon": "uv-rectangle"
+          },
+          {
+            "command": "Peeler",
+            "label": "Peeler",
+            "look": "framed",
+            "tooltip": "Peeler · lay clean quad strips out as a regular grid, cut at the selected edges · operandi.uv.peeler",
+            "icon": "uv-rectangle"
+          }
+        ],
+        "icons": "text"
+      }
+    },
+    {
+      "divider": "Tools",
+      "id": "toolbox.uv/Tools"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
+          {
+            "command": "Box Transform",
+            "label": "Box Transform",
+            "tooltip": "Box Transform · move, turn and scale the selected UVs by a box round them (UV view) · operandi.uv.boxTransform",
+            "icon": "uv-box-transform"
+          },
+          {
+            "tooltip": "Move · Hold or right-click for Rotate and Scale",
+            "form": {
+              "style": "hold",
+              "controls": [
+                {
+                  "command": "Move",
+                  "label": "Move",
+                  "icon": "move"
+                },
+                {
+                  "command": "Rotate",
+                  "label": "Rotate",
+                  "icon": "rotate"
+                },
+                {
+                  "command": "Scale",
+                  "label": "Scale",
+                  "icon": "scale"
+                }
+              ]
+            }
+          },
+          {
+            "tooltip": "Warp · Hold or right-click for the warp tools",
+            "form": {
+              "style": "hold",
+              "controls": [
+                {
+                  "command": "Smooth",
+                  "label": "Smooth",
+                  "icon": "smooth"
+                },
+                {
+                  "command": "Jitter",
+                  "label": "Jitter",
+                  "icon": "jitter"
+                },
+                {
+                  "command": "Shear",
+                  "label": "Shear",
+                  "icon": "shear"
+                },
+                {
+                  "command": "Taper",
+                  "label": "Taper",
+                  "icon": "taper"
+                },
+                {
+                  "command": "Bulge",
+                  "label": "Pole",
+                  "icon": "bulge"
+                }
+              ]
+            }
           }
         ],
         "icons": "icon"
       }
     },
     {
-      "divider": "Align"
+      "command": "Element Move",
+      "label": "Element Move",
+      "icon": "element-move"
+    },
+    {
+      "divider": "Align",
+      "id": "toolbox.uv/Align"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
+          {
+            "command": "operandi.uv.preset uv.alignUp",
+            "label": "Align Up",
+            "tooltip": "Align Up · Move the selected UVs up to the highest one · Alt: each edge row · Ctrl: options",
+            "look": "flat",
+            "variants": {
+              "shift": "operandi.uv.preset uv.alignUp shift",
+              "alt": "operandi.uv.preset uv.alignUp alt",
+              "ctrl": "operandi.uv.preset uv.alignUp options"
+            },
+            "icon": "uv-align-up"
+          },
+          {
+            "command": "operandi.uv.preset uv.alignDown",
+            "label": "Align Down",
+            "tooltip": "Align Down · Move the selected UVs down to the lowest one · Alt: each edge row · Ctrl: options",
+            "look": "flat",
+            "variants": {
+              "shift": "operandi.uv.preset uv.alignDown shift",
+              "alt": "operandi.uv.preset uv.alignDown alt",
+              "ctrl": "operandi.uv.preset uv.alignDown options"
+            },
+            "icon": "uv-align-down"
+          },
+          {
+            "command": "operandi.uv.preset uv.alignLeft",
+            "label": "Align Left",
+            "tooltip": "Align Left · Move the selected UVs left to the leftmost one · Alt: each edge row · Ctrl: options",
+            "look": "flat",
+            "variants": {
+              "shift": "operandi.uv.preset uv.alignLeft shift",
+              "alt": "operandi.uv.preset uv.alignLeft alt",
+              "ctrl": "operandi.uv.preset uv.alignLeft options"
+            },
+            "icon": "uv-align-left"
+          },
+          {
+            "command": "operandi.uv.preset uv.alignRight",
+            "label": "Align Right",
+            "tooltip": "Align Right · Move the selected UVs right to the rightmost one · Alt: each edge row · Ctrl: options",
+            "look": "flat",
+            "variants": {
+              "shift": "operandi.uv.preset uv.alignRight shift",
+              "alt": "operandi.uv.preset uv.alignRight alt",
+              "ctrl": "operandi.uv.preset uv.alignRight options"
+            },
+            "icon": "uv-align-right"
+          }
+        ],
+        "icons": "icon"
+      }
     },
     {
       "form": {
@@ -183,8 +284,10 @@
       }
     },
     {
+      "label": "Island Align",
+      "icon": "uv-island-align",
       "form": {
-        "style": "horizontal",
+        "style": "menu",
         "controls": [
           {
             "command": "operandi.uv.islandAlign u:min",
@@ -203,15 +306,7 @@
             "label": "U Max",
             "tooltip": "Island Align · line the selected islands' right sides up",
             "icon": "uv-island-u-max"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
+          },
           {
             "command": "operandi.uv.islandAlign v:min",
             "label": "V Min",
@@ -230,54 +325,193 @@
             "tooltip": "Island Align · line the selected islands' tops up",
             "icon": "uv-island-v-max"
           }
-        ],
-        "icons": "icon"
+        ]
       }
     },
     {
-      "divider": "Align and Pack"
+      "divider": "Align and Pack",
+      "id": "toolbox.uv/Align and Pack"
+    },
+    {
+      "command": "operandi.uv.orient mode:auto",
+      "label": "Orient Pieces",
+      "tooltip": "Orient Pieces · turn each selected island to sit squarely · Shift: horizontal · Alt: vertical · Ctrl: options",
+      "variants": {
+        "shift": "operandi.uv.orient mode:horizontal",
+        "alt": "operandi.uv.orient mode:vertical",
+        "ctrl": "operandi.uv.dialog orient"
+      },
+      "icon": "uv-orient"
+    },
+    {
+      "command": "Pack UVs",
+      "label": "Pack UVs...",
+      "tooltip": "Pack UVs... · lay the UV map's islands out in the tile · uv.pack",
+      "look": "framed",
+      "icon": "uv-pack"
+    },
+    {
+      "command": "operandi.uv.preset uv.fitUVs",
+      "label": "Fit UVs",
+      "tooltip": "Fit UVs · Scale and move the selected UVs to fill the tile · Shift: each island · Alt: each polygon · Ctrl: options",
+      "look": "framed",
+      "variants": {
+        "shift": "operandi.uv.preset uv.fitUVs shift",
+        "alt": "operandi.uv.preset uv.fitUVs alt",
+        "ctrl": "operandi.uv.preset uv.fitUVs options"
+      },
+      "icon": "uv-fit"
+    },
+    {
+      "label": "Flip",
+      "icon": "uv-flip-u",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "operandi.uv.preset uv.flipU",
+            "label": "Flip U",
+            "tooltip": "Flip U · Mirror the selected UVs left to right about their centre · Alt: each polygon · Ctrl: options",
+            "look": "framed",
+            "variants": {
+              "shift": "operandi.uv.preset uv.flipU shift",
+              "alt": "operandi.uv.preset uv.flipU alt",
+              "ctrl": "operandi.uv.preset uv.flipU options"
+            },
+            "icon": "uv-flip-u"
+          },
+          {
+            "command": "operandi.uv.preset uv.flipV",
+            "label": "Flip V",
+            "tooltip": "Flip V · Mirror the selected UVs top to bottom about their centre · Alt: each polygon · Ctrl: options",
+            "look": "framed",
+            "variants": {
+              "shift": "operandi.uv.preset uv.flipV shift",
+              "alt": "operandi.uv.preset uv.flipV alt",
+              "ctrl": "operandi.uv.preset uv.flipV options"
+            },
+            "icon": "uv-flip-v"
+          },
+          {
+            "command": "operandi.uv.preset uv.flipU options",
+            "label": "With Options…"
+          }
+        ]
+      }
+    },
+    {
+      "label": "Mirror",
+      "icon": "uv-mirror-u",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "operandi.uv.preset uv.mirrorU",
+            "label": "Mirror U",
+            "tooltip": "Mirror U · Mirror the selected UVs across the line U = Center · Ctrl: options",
+            "look": "framed",
+            "variants": {
+              "shift": "operandi.uv.preset uv.mirrorU shift",
+              "alt": "operandi.uv.preset uv.mirrorU alt",
+              "ctrl": "operandi.uv.preset uv.mirrorU options"
+            },
+            "icon": "uv-mirror-u"
+          },
+          {
+            "command": "operandi.uv.preset uv.mirrorV",
+            "label": "Mirror V",
+            "tooltip": "Mirror V · Mirror the selected UVs across the line V = Center · Ctrl: options",
+            "look": "framed",
+            "variants": {
+              "shift": "operandi.uv.preset uv.mirrorV shift",
+              "alt": "operandi.uv.preset uv.mirrorV alt",
+              "ctrl": "operandi.uv.preset uv.mirrorV options"
+            },
+            "icon": "uv-mirror-v"
+          },
+          {
+            "command": "operandi.uv.preset uv.mirrorU options",
+            "label": "With Options…"
+          }
+        ]
+      }
+    },
+    {
+      "label": "Align",
+      "icon": "radial-align",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "Radial Align",
+            "label": "Radial",
+            "icon": "radial-align"
+          },
+          {
+            "command": "Linear Align",
+            "label": "Linear",
+            "icon": "linear-align"
+          }
+        ]
+      }
+    },
+    {
+      "divider": "Split and Sew",
+      "id": "toolbox.uv/Split and Sew"
+    },
+    {
+      "command": "operandi.uv.brush split",
+      "label": "Split and Sew Tool",
+      "tooltip": "Split and Sew brush · brush over UV points in a UV view to split them (Shift: sew); right-drag sizes it; click again to stop · Alt: sew brush",
+      "variants": {
+        "alt": "operandi.uv.brush sew"
+      },
+      "icon": "uv-brush"
     },
     {
       "form": {
         "style": "horizontal",
         "controls": [
           {
-            "command": "operandi.uv.orient mode:auto",
-            "label": "Orient Pieces",
-            "tooltip": "Orient Pieces · turn each selected island to sit squarely · Ctrl: options",
+            "command": "operandi.uv.split",
+            "label": "Split",
+            "tooltip": "Split · split the selected UVs from the rest · Shift: large · Ctrl: medium · Alt: custom distance",
             "variants": {
-              "ctrl": "operandi.uv.dialog orient"
+              "shift": "operandi.uv.split size:large",
+              "ctrl": "operandi.uv.split size:medium",
+              "alt": "operandi.uv.dialog split"
             },
-            "icon": "uv-orient"
+            "icon": "uv-split"
           },
           {
-            "command": "operandi.uv.toOrigin udim:1001",
-            "label": "To Origin",
-            "tooltip": "To Origin · move the selected islands to tile 1001's corner · Ctrl: pick the tile",
+            "command": "operandi.uv.sew",
+            "label": "Sew",
+            "tooltip": "Sew · join the selected seams halfway · Shift: the selected side onto the other · Alt: the other side onto the selected · Ctrl: options",
             "variants": {
-              "ctrl": "operandi.uv.dialog toOrigin"
+              "shift": "operandi.uv.sew connect:unselected",
+              "alt": "operandi.uv.sew connect:selected",
+              "ctrl": "operandi.uv.dialog sew"
             },
-            "icon": "uv-to-origin"
+            "icon": "uv-sew"
           },
           {
-            "command": "Box Transform",
-            "label": "Box",
-            "tooltip": "Box Transform · move, turn and scale the selected UVs by a box round them (UV view) · operandi.uv.boxTransform",
-            "icon": "uv-box-transform"
+            "command": "operandi.uv.moveSew",
+            "label": "Move and Sew",
+            "tooltip": "Move and Sew · move the island across the seam to meet it, then join · Shift: this island goes · Alt: the other comes · Ctrl: options",
+            "variants": {
+              "shift": "operandi.uv.moveSew connect:unselected",
+              "alt": "operandi.uv.moveSew connect:selected",
+              "ctrl": "operandi.uv.dialog moveSew"
+            },
+            "icon": "uv-move-sew"
           }
         ],
         "icons": "icon"
       }
     },
     {
-      "command": "operandi.uv.dialog texel",
-      "label": "Texel Density...",
-      "tooltip": "Texel Density... · scale islands to a density in pixels per metre, or even them out",
-      "look": "framed",
-      "icon": "uv-texel-density"
-    },
-    {
-      "divider": "Symmetry"
+      "divider": "Symmetry",
+      "id": "toolbox.uv/Symmetry"
     },
     {
       "form": {
@@ -310,172 +544,36 @@
         "style": "horizontal",
         "controls": [
           {
-            "command": "operandi.uv.symmetryCenter",
-            "label": "Center",
-            "tooltip": "Center · weld the UVs lying on the UV symmetry line",
-            "icon": "uv-sym-center"
-          },
-          {
             "command": "operandi.uv.dialog symmetrize",
             "label": "Symmetrize...",
             "tooltip": "Symmetrize... · copy UVs from the other side of a symmetric mesh, mirrored",
             "icon": "uv-symmetrize"
+          },
+          {
+            "command": "operandi.uv.symmetryCenter",
+            "label": "Center",
+            "tooltip": "Center · weld the UVs lying on the UV symmetry line",
+            "icon": "uv-sym-center"
           }
         ],
         "icons": "icon"
       }
     },
     {
-      "divider": "Split and Sew"
+      "divider": "Utilities",
+      "id": "toolbox.uv/Utilities"
     },
     {
+      "command": "operandi.uv.dialog errors",
+      "label": "Select Error UVs…",
+      "tooltip": "Select Error UVs... · overlapping, twisted, flipped, stacked, tile-crossing or zero-area UV polygons",
+      "icon": "uv-errors"
+    },
+    {
+      "label": "UDIM Indicator",
+      "icon": "uv-select-tile",
       "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "operandi.uv.split",
-            "label": "Split",
-            "tooltip": "Split · split the selected UVs from the rest · Shift: large · Ctrl: medium · Alt: custom distance",
-            "variants": {
-              "shift": "operandi.uv.split size:large",
-              "ctrl": "operandi.uv.split size:medium",
-              "alt": "operandi.uv.dialog split"
-            },
-            "icon": "uv-split"
-          },
-          {
-            "command": "operandi.uv.sew",
-            "label": "Sew",
-            "tooltip": "Sew · join the selected seams halfway · Shift: the selected side onto the other · Alt: the other side onto the selected · Ctrl: options",
-            "variants": {
-              "shift": "operandi.uv.sew connect:unselected",
-              "alt": "operandi.uv.sew connect:selected",
-              "ctrl": "operandi.uv.dialog sew"
-            },
-            "icon": "uv-sew"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "operandi.uv.moveSew",
-            "label": "Move and Sew",
-            "tooltip": "Move and Sew · move the island across the seam to meet it, then join · Shift: this island goes · Alt: the other comes · Ctrl: options",
-            "variants": {
-              "shift": "operandi.uv.moveSew connect:unselected",
-              "alt": "operandi.uv.moveSew connect:selected",
-              "ctrl": "operandi.uv.dialog moveSew"
-            },
-            "icon": "uv-move-sew"
-          },
-          {
-            "command": "operandi.uv.brush split",
-            "label": "Brush",
-            "tooltip": "Split and Sew brush · brush over UV points in a UV view to split them (Shift: sew); right-drag sizes it; click again to stop · Alt: sew brush",
-            "variants": {
-              "alt": "operandi.uv.brush sew"
-            },
-            "icon": "uv-brush"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "divider": "Utilities"
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "operandi.uv.selectBorder",
-            "label": "Border",
-            "tooltip": "Select Border · every UV island's outline edges",
-            "icon": "uv-select-border"
-          },
-          {
-            "command": "operandi.uv.dialog errors",
-            "label": "Error UVs...",
-            "tooltip": "Select Error UVs... · overlapping, twisted, flipped, stacked, tile-crossing or zero-area UV polygons",
-            "icon": "uv-errors"
-          },
-          {
-            "command": "operandi.uv.selectUnmapped",
-            "label": "Unmapped",
-            "tooltip": "Select Unmapped · polygons with no UVs in the map · Shift: the mapped ones",
-            "variants": {
-              "shift": "operandi.uv.selectUnmapped invert:true"
-            },
-            "icon": "uv-unmapped"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "operandi.uv.copy",
-            "label": "Copy",
-            "tooltip": "Copy UVs · the selected polygons' UVs onto the UV clipboard",
-            "icon": "uv-copy"
-          },
-          {
-            "command": "operandi.uv.cut",
-            "label": "Cut",
-            "tooltip": "Cut UVs · copy, then remove the selected polygons' UVs",
-            "icon": "uv-cut"
-          },
-          {
-            "command": "operandi.uv.paste",
-            "label": "Paste",
-            "tooltip": "Paste UVs · onto the selected polygons, matched by topology · Ctrl: options",
-            "variants": {
-              "ctrl": "operandi.uv.dialog paste"
-            },
-            "icon": "uv-paste"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
-          {
-            "command": "operandi.uv.delete",
-            "label": "Delete",
-            "tooltip": "Delete UVs · the selected polygons become unmapped",
-            "icon": "uv-delete"
-          },
-          {
-            "command": "operandi.uv.dialog setValue",
-            "label": "Set Value...",
-            "tooltip": "Set UV Value... · type U or V for the selected UVs",
-            "icon": "uv-set-value"
-          },
-          {
-            "command": "operandi.uv.rotatePolygons",
-            "label": "Rotate",
-            "tooltip": "Rotate Polygons · each selected polygon's UVs one corner along: the texture turns 90°",
-            "icon": "uv-rotate"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
+        "style": "menu",
         "controls": [
           {
             "command": "operandi.uv.dialog selectTile",
@@ -494,15 +592,7 @@
             "label": "Tile ▶",
             "tooltip": "Move the selected islands one tile right",
             "icon": "uv-tile-right"
-          }
-        ],
-        "icons": "icon"
-      }
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "controls": [
+          },
           {
             "command": "operandi.uv.nudgeTile v:1",
             "label": "Tile ▲",
@@ -515,9 +605,131 @@
             "tooltip": "Move the selected islands one tile down",
             "icon": "uv-tile-down"
           }
-        ],
-        "icons": "icon"
+        ]
       }
+    },
+    {
+      "label": "Select",
+      "icon": "uv-select-border",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "operandi.uv.selectBorder",
+            "label": "Select Border",
+            "tooltip": "Select Border · every UV island's outline edges",
+            "icon": "uv-select-border"
+          },
+          {
+            "command": "operandi.uv.selectUnmapped",
+            "label": "Select Unmapped",
+            "tooltip": "Select Unmapped · polygons with no UVs in the map · Shift: the mapped ones",
+            "variants": {
+              "shift": "operandi.uv.selectUnmapped invert:true"
+            },
+            "icon": "uv-unmapped"
+          }
+        ]
+      }
+    },
+    {
+      "label": "Edit UVs",
+      "icon": "uv-set-value",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "operandi.uv.cut",
+            "label": "Cut",
+            "tooltip": "Cut UVs · copy, then remove the selected polygons' UVs",
+            "icon": "uv-cut"
+          },
+          {
+            "command": "operandi.uv.copy",
+            "label": "Copy",
+            "tooltip": "Copy UVs · the selected polygons' UVs onto the UV clipboard",
+            "icon": "uv-copy"
+          },
+          {
+            "command": "operandi.uv.paste",
+            "label": "Paste",
+            "tooltip": "Paste UVs · onto the selected polygons, matched by topology · Ctrl: options",
+            "variants": {
+              "ctrl": "operandi.uv.dialog paste"
+            },
+            "icon": "uv-paste"
+          },
+          {
+            "command": "operandi.uv.delete",
+            "label": "Delete",
+            "tooltip": "Delete UVs · the selected polygons become unmapped",
+            "icon": "uv-delete"
+          },
+          {
+            "command": "operandi.uv.dialog setValue",
+            "label": "Set Value...",
+            "tooltip": "Set UV Value... · type U or V for the selected UVs",
+            "icon": "uv-set-value"
+          },
+          {
+            "command": "operandi.uv.rotatePolygons",
+            "label": "Rotate",
+            "tooltip": "Rotate Polygons · each selected polygon's UVs one corner along: the texture turns 90°",
+            "icon": "uv-rotate"
+          },
+          {
+            "command": "operandi.uv.toOrigin udim:1001",
+            "label": "To Origin",
+            "tooltip": "To Origin · move the selected islands to tile 1001's corner · Ctrl: pick the tile",
+            "variants": {
+              "ctrl": "operandi.uv.dialog toOrigin"
+            },
+            "icon": "uv-to-origin"
+          },
+          {
+            "command": "operandi.uv.dialog texel",
+            "label": "Texel Density...",
+            "tooltip": "Texel Density... · scale islands to a density in pixels per metre, or even them out",
+            "look": "framed",
+            "icon": "uv-texel-density"
+          },
+          {
+            "command": "operandi.uv.dialog mergeMaps",
+            "label": "Merge UV Maps…",
+            "icon": "tree-uv-map",
+            "tooltip": "Merge UV Maps · fill one UV map from the others and remove the source maps"
+          },
+          {
+            "command": "operandi.uv.transfer",
+            "label": "Transfer UVs",
+            "icon": "uv-paste",
+            "tooltip": "Transfer UVs · copy the active mesh’s UVs to selected meshes with matching topology"
+          }
+        ]
+      }
+    },
+    {
+      "label": "Export",
+      "icon": "export-obj",
+      "form": {
+        "style": "menu",
+        "controls": [
+          {
+            "command": "Export UVs to SVG...",
+            "label": "Export UVs to SVG…"
+          },
+          {
+            "command": "Export UVs to EPS...",
+            "label": "Export UVs to EPS…"
+          }
+        ]
+      }
+    },
+    {
+      "command": "operandi.uv.dialog realWorldSize",
+      "label": "Real World Size…",
+      "icon": "ruler",
+      "tooltip": "Real World Size · set how much 3D length one UV unit covers"
     }
   ]
 }
