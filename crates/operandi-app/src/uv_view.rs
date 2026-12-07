@@ -24,6 +24,7 @@ use operandi_core::uv_tools::target_uv_map;
 mod speed_tests;
 mod tools;
 mod uv_cache;
+mod uv_copy_pick;
 mod uv_gpu;
 mod uv_layers;
 
@@ -658,12 +659,18 @@ impl Operandi {
         let faces: std::collections::BTreeSet<u32> = sel.faces.iter().copied().collect();
         let points: std::collections::BTreeSet<u32> = sel.vertices.iter().copied().collect();
         let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
+        let picks = sel.uv_copy_picks();
         for (f, verts, uvs) in &geometry.polygons {
-            for (p, q) in verts.iter().zip(uvs) {
+            for (k, (p, q)) in verts.iter().zip(uvs).enumerate() {
                 let take = !selection
                     || match sel.mode {
                         Mode::Polygon => faces.contains(f),
-                        Mode::Vertex => points.contains(p),
+                        Mode::Vertex => {
+                            points.contains(p)
+                                && operandi_core::uv_copy_selection::corner_picked(
+                                    picks, *p, *f, k as u32,
+                                )
+                        }
                         Mode::Edge => sel.edges.iter().any(|&(a, b)| a == *p || b == *p),
                         Mode::Item => true,
                     };
@@ -1340,7 +1347,7 @@ impl Operandi {
                 .iter()
                 .flat_map(|(_, v, q)| v.iter().zip(q))
                 .map(|(&v, &q)| (v, (uv.to_screen(r, q) - p).length()))
-                .filter(|(_, d)| *d <= 10.)
+                .filter(|(_, d)| *d <= uv_copy_pick::POINT_PICK_PX)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(v, _)| operandi_core::Component::Vertex(v)),
             Mode::Edge => geometry
@@ -1380,13 +1387,26 @@ impl Operandi {
             self.status = "Pick Vertices, Edges or Polygons to select in the UV view".into();
             return;
         }
-        let hit = self.uv_hit(r, uv, p);
         let (add, remove) = (mods.shift, mods.ctrl || mods.command);
+        let how = operandi_core::click_select::ClickHow::from_keys(add, remove);
+        if self.editor.scene.selection.mode == Mode::Vertex
+            && let Some(hit) = self.uv_copy_hit(r, uv, p)
+        {
+            // UVP-01: a point pick here takes the UV copy under the pointer.
+            self.run(Command::BeginSelection);
+            self.select_uv_copy(id, hit, how);
+            self.run(Command::EndSelection { cancel: false });
+            if uv.double_click && !remove {
+                self.uv_island_double_click();
+            }
+            return;
+        }
+        let hit = self.uv_hit(r, uv, p);
         self.run(Command::BeginSelection);
         // The one selection-click path (AR-23), as in the 3D views.
         self.click_select(operandi_core::click_select::Click {
             hit: hit.map(|hit| (id, hit)),
-            how: operandi_core::click_select::ClickHow::from_keys(add, remove),
+            how,
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
@@ -1414,6 +1434,14 @@ impl Operandi {
         }
     }
 
+    /// The UV copy under `p` in the UV view (Vertex mode).
+    fn uv_copy_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<uv_copy_pick::CopyHit> {
+        let item = self.editor.scene.active()?;
+        let map = self.uv_view_map(uv)?;
+        let data = uv_cache::uv_data(item, &map);
+        uv_copy_pick::copy_at(&data.geometry.polygons, p, |q| uv.to_screen(r, q))
+    }
+
     /// One step of paint selection: the component under `p` joins the
     /// selection (or leaves it).
     fn uv_paint_at(&mut self, r: Rect, uv: &UvView, p: Pos2, remove: bool) {
@@ -1423,6 +1451,15 @@ impl Operandi {
         let Some(id) = self.editor.scene.active().map(|i| i.id) else {
             return;
         };
+        if self.editor.scene.selection.mode == Mode::Vertex {
+            if let Some(hit) = self.uv_copy_hit(r, uv, p)
+                && uv_copy_pick::copy_selected(&self.editor.scene.selection, &hit) == remove
+            {
+                let how = operandi_core::click_select::ClickHow::from_keys(true, remove);
+                self.select_uv_copy(id, hit, how);
+            }
+            return;
+        }
         if let Some(hit) = self.uv_hit(r, uv, p) {
             let selected = component_selected(&self.editor.scene.selection, hit);
             if selected == remove {
@@ -1463,15 +1500,14 @@ impl Operandi {
                 }
             }
             Mode::Vertex => {
-                let mut seen = std::collections::BTreeSet::new();
-                for (_, v, q) in &geometry.polygons {
-                    for (p, w) in v.iter().zip(q) {
-                        if !seen.contains(p) && lasso::contains(&region, uv.to_screen(r, *w)) {
-                            seen.insert(*p);
-                            hits.push(operandi_core::Component::Vertex(*p));
-                        }
-                    }
-                }
+                // UVP-07: the lasso takes the UV copies inside it.
+                let copies = uv_copy_pick::copies_inside(
+                    &geometry.polygons,
+                    |q| uv.to_screen(r, q),
+                    |dot| lasso::contains(&region, dot),
+                );
+                self.uv_lasso_copies(id, copies, mods);
+                return;
             }
             Mode::Edge => {
                 let mut seen = std::collections::BTreeSet::new();
@@ -1504,6 +1540,26 @@ impl Operandi {
                 how: operandi_core::click_select::ClickHow::from_keys(true, remove),
                 over_skipped_mesh: false,
             });
+        }
+        self.run(Command::EndSelection { cancel: false });
+    }
+
+    /// A UV view lasso in Vertex mode: Shift adds, Ctrl removes, plain
+    /// starts over (UVP-07).
+    fn uv_lasso_copies(
+        &mut self,
+        id: u64,
+        copies: Vec<uv_copy_pick::CopyHit>,
+        mods: egui::Modifiers,
+    ) {
+        let remove = mods.ctrl || mods.command;
+        self.run(Command::BeginSelection);
+        if !mods.shift && !remove {
+            self.run(Command::ClearSelection);
+        }
+        let how = operandi_core::click_select::ClickHow::from_keys(true, remove);
+        for hit in copies {
+            self.select_uv_copy(id, hit, how);
         }
         self.run(Command::EndSelection { cancel: false });
     }
@@ -1748,15 +1804,17 @@ impl Operandi {
             }
             Mode::Vertex => {
                 let points: std::collections::HashSet<u32> = sel.vertices.iter().copied().collect();
-                for (_, v, q) in in_view {
-                    for (p, w) in v.iter().zip(q) {
+                // UVP-01: a point picked by UV copy lights only those dots.
+                let picks = sel.uv_copy_picks();
+                for (f, v, q) in in_view {
+                    for (k, (p, w)) in v.iter().zip(q).enumerate() {
                         let s = uv.to_screen(r, *w);
-                        let c = if points.contains(p) {
-                            selected
-                        } else {
-                            palette::wireframe()
-                        };
-                        painter.circle_filled(s, if points.contains(p) { 3.5 } else { 2. }, c);
+                        let on = points.contains(p)
+                            && operandi_core::uv_copy_selection::corner_picked(
+                                picks, *p, *f, k as u32,
+                            );
+                        let c = if on { selected } else { palette::wireframe() };
+                        painter.circle_filled(s, if on { 3.5 } else { 2. }, c);
                     }
                 }
             }
