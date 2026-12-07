@@ -250,9 +250,8 @@ type Encoding = std::thread::JoinHandle<std::result::Result<(PathBuf, String), S
 /// Per-app animation UI state.
 #[derive(Default)]
 pub(crate) struct AnimUi {
-    /// Playback's last tick and the frames owed since (TK-61).
-    last_tick: Option<Instant>,
-    owed: f64,
+    /// When playback steps the scene (TK-61, playback_clock.rs).
+    clock: crate::anim::playback_clock::PlaybackClock,
     pub(crate) job: Option<Job>,
     pub(crate) dialog: Option<AnimDialog>,
     /// The scene time last frame, and whether it differs this frame (a
@@ -441,29 +440,24 @@ impl Operandi {
             .replace(t)
             .is_some_and(|seen| seen != t);
         let Some(backwards) = self.editor.anim.playing else {
-            if self.anim_ui.last_tick.take().is_some() {
+            if self.anim_ui.clock.stop() {
                 let frame = self.editor.scene.time.current_frame();
                 self.execute(&format!("operandi.time.set frame:{frame}"));
             }
             return;
         };
-        let now = Instant::now();
+        // #768: a heavy scene doesn't step on every frame, so the UI and
+        // navigation keep drawing in between (playback_clock.rs).
         let s = &self.editor.scene;
-        let fps = s.time.rate.as_f64();
-        let settings = s.animation.settings.clone();
-        let due = match self.anim_ui.last_tick.replace(now) {
-            None => 0.,
-            Some(last) if settings.real_time => now.duration_since(last).as_secs_f64() * fps,
-            Some(_) => 1.,
+        let pace = crate::anim::playback_clock::Pace {
+            fps: s.time.rate.as_f64(),
+            real_time: s.animation.settings.real_time,
+            snap: s.animation.settings.snap,
+            input: self.navigation.is_some()
+                || ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()),
         };
-        self.anim_ui.owed += due;
-        let step = if settings.snap || !settings.real_time {
-            self.anim_ui.owed.floor()
-        } else {
-            self.anim_ui.owed
-        };
+        let step = self.anim_ui.clock.tick(Instant::now(), pace);
         if step > 0. {
-            self.anim_ui.owed -= step;
             let s = &self.editor.scene;
             let start = self.editor.anim.play_start.unwrap_or(s.time.current);
             let (t, stop) = animation::playback_step(s, s.time.current, start, step, backwards);
