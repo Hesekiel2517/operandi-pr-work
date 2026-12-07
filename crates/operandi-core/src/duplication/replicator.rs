@@ -514,6 +514,52 @@ fn linear_only(m: DMat4) -> DMat4 {
     DMat4::from_mat3(DMat3::from_mat4(m))
 }
 
+/// Copy `k`'s random offset: the Replicator's random position, rotation
+/// (snapped when asked) and scale, times its base scale.
+fn random_transform(rep: &Replicator, k: usize) -> DMat4 {
+    let seed = rep.seed;
+    let rp = rep.random_position;
+    let offset = DVec3::new(
+        signed(seed, k, 2) * rp.x,
+        signed(seed, k, 3) * rp.y,
+        signed(seed, k, 4) * rp.z,
+    );
+    let rr = rep.random_rotation;
+    let mut angles = DVec3::new(
+        signed(seed, k, 5) * rr.x,
+        signed(seed, k, 6) * rr.y,
+        signed(seed, k, 7) * rr.z,
+    );
+    if rep.snap_rotation {
+        angles = (angles / SNAP_STEP_DEGREES).round() * SNAP_STEP_DEGREES;
+    }
+    let rs = rep.random_scale;
+    let factor = if rep.uniform_scale {
+        let u = signed(seed, k, 8);
+        DVec3::new(u * rs.x, u * rs.x, u * rs.x)
+    } else {
+        DVec3::new(
+            signed(seed, k, 8) * rs.x,
+            signed(seed, k, 9) * rs.y,
+            signed(seed, k, 10) * rs.z,
+        )
+    };
+    let scale = (DVec3::ONE + factor / 100.) * (rep.base_scale / 100.);
+    Transform {
+        translation: offset,
+        rotation: DVec3::new(
+            angles.x.to_radians(),
+            angles.y.to_radians(),
+            angles.z.to_radians(),
+        ),
+        scale,
+        zxy: false,
+        order: None,
+        shear: glam::DVec3::ZERO,
+    }
+    .matrix()
+}
+
 /// Replicator `id`'s copies: for renders (`display` off, Density) or the
 /// viewport (Display Density). Empty when its cloud or prototype is gone.
 pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
@@ -641,46 +687,7 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
             VariantPick::Random => by_weight(random(seed, k, 1)),
         };
         let member = members[pick.min(members.len() - 1)];
-        let rp = rep.random_position;
-        let offset = DVec3::new(
-            signed(seed, k, 2) * rp.x,
-            signed(seed, k, 3) * rp.y,
-            signed(seed, k, 4) * rp.z,
-        );
-        let rr = rep.random_rotation;
-        let mut angles = DVec3::new(
-            signed(seed, k, 5) * rr.x,
-            signed(seed, k, 6) * rr.y,
-            signed(seed, k, 7) * rr.z,
-        );
-        if rep.snap_rotation {
-            angles = (angles / SNAP_STEP_DEGREES).round() * SNAP_STEP_DEGREES;
-        }
-        let rs = rep.random_scale;
-        let factor = if rep.uniform_scale {
-            let u = signed(seed, k, 8);
-            DVec3::new(u * rs.x, u * rs.x, u * rs.x)
-        } else {
-            DVec3::new(
-                signed(seed, k, 8) * rs.x,
-                signed(seed, k, 9) * rs.y,
-                signed(seed, k, 10) * rs.z,
-            )
-        };
-        let scale = (DVec3::ONE + factor / 100.) * (rep.base_scale / 100.);
-        let random = Transform {
-            translation: offset,
-            rotation: DVec3::new(
-                angles.x.to_radians(),
-                angles.y.to_radians(),
-                angles.z.to_radians(),
-            ),
-            scale,
-            zxy: false,
-            order: None,
-            shear: glam::DVec3::ZERO,
-        }
-        .matrix();
+        let random = random_transform(rep, k);
         let own = if rep.use_source_transforms {
             scene
                 .world_matrix(member)
