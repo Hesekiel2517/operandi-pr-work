@@ -11111,3 +11111,9 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **MTL-I1** Colours (`Kd`, `Ks`, `Ka`) and roughness outside 0..1 are clamped: Operandi's Material fields take 0 to 1 (MTL-13, MTL-15, MTL-Q04). *Provisional.*
 - **MTL-I2** File > Import into a scene that already has a group for a material tag keeps that group and adds none (the preset rule PB-Q6); the reference always adds a new group on top (MTL-10, MTL-06 clash names). Needs `preset_candidate` (allowlisted) split first; follow-up. *Provisional.*
 - **MTL-I3** Picture colour space is the Image Map's default (MTL-Q05 unmeasured). *Provisional.*
+
+## UV map list Paste follows the selection (research spec uv-component-pick-copy-2026-12-07, UVM-01..07, GitHub #750, branch uv-map-paste-selection-750)
+
+- Built: UVM-01..05, UVM-07 (`uv/uv_map_paste.rs`). A point's shared value is its stored point UV, else its value in its lowest-numbered polygon (`continuous_uv`, as the seam tools read it).
+- **UVM-Q01** Paste onto another mesh still needs the same polygons (UVE-1 Q3); several maps selected in the list paste into the clicked one only. *Provisional.*
+- **UVM-I1** A selection in Item mode pastes the whole map, like no selection. *Provisional.*
