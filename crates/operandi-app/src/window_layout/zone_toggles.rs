@@ -6,11 +6,18 @@
 //! A click runs the zone's own line (`operandi.layout.zone zone:<word>`,
 //! UIC-220), so the buttons, the Windows pie and scripts share one path.
 //! A button is lit in the accent colour while its zone is open (UIC-23,
-//! a toggle: UIC-24) and its tooltip names the zone and its key (UIC-04).
+//! a toggle: UIC-24) and its tooltip names the zone and its key (UIC-04),
+//! an Input Map row's or one added with Map Command to Key or
+//! `operandi.key.bind`. In What's This? (F1) a click opens the zones'
+//! guide page by the zone command's help id (UIC-06, UIC-302).
+//!
+//! The top bar keeps their room at its right end before it lays out its
+//! other controls (`top_bar_row`), so they stay on screen at the smallest
+//! window width.
 //!
 //! The glyphs are drawn here: a window outline with the zone's side filled
 //! in. Placeholder icons until the icon studio has rendered ones.
-use crate::window_pie::Zone;
+use crate::window_pie::{ZONE, Zone};
 use crate::*;
 
 /// The order the buttons sit in, left to right: as the zones lie around
@@ -23,7 +30,38 @@ const GLYPH: Vec2 = vec2(14., 11.);
 /// How much of the glyph's window the zone's side takes.
 const SIDE_SHARE: f32 = 0.34;
 
+/// The room the toggles take at the end of a row: the buttons, the
+/// spacing between them, and one more as a gap before them.
+pub(crate) fn width(ui: &Ui) -> f32 {
+    let count = ORDER.len() as f32;
+    count * BUTTON + count * ui.spacing().item_spacing.x
+}
+
+/// Whether two command lines are the same line, spacing and letter case
+/// aside.
+fn same_line(a: &str, b: &str) -> bool {
+    a.split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .eq(b.split_whitespace().map(str::to_ascii_lowercase))
+}
+
 impl Operandi {
+    /// The key that runs `line`, as a button shows it ("  [K] "): its
+    /// Input Map row, else a key added for the line (Map Command to Key,
+    /// `operandi.key.bind`), else nothing.
+    pub(crate) fn zone_key(&self, line: &str) -> String {
+        let row = self.shortcut(line);
+        if !row.is_empty() {
+            return row;
+        }
+        self.global_keys
+            .extras
+            .iter()
+            .find(|key| !key.chord.is_empty() && same_line(&key.command, line))
+            .map(|key| format!("  [{}] ", input::display_chord(&key.chord)))
+            .unwrap_or_default()
+    }
+
     /// The three toggles, drawn right to left so they end at the bar's
     /// right edge; `ui` is a right-to-left layout.
     pub(crate) fn zone_toggles(&mut self, ui: &mut Ui) {
@@ -38,6 +76,7 @@ impl Operandi {
         let (rect, response) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
         #[cfg(test)]
         self.window_pie.toggles.insert(zone, rect);
+        self.help_region(rect, ZONE);
         if open {
             ui.painter()
                 .rect_filled(rect, 3., ui.visuals().selection.bg_fill);
@@ -48,7 +87,7 @@ impl Operandi {
         let tip = format!(
             "{}{}\nShows or hides it",
             zone.title(),
-            self.shortcut(&line)
+            self.zone_key(&line)
         );
         if response.on_hover_text(tip).clicked() {
             self.execute(&line);

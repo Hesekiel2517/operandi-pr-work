@@ -746,48 +746,77 @@ impl Operandi {
         #[cfg(test)]
         self.layouts.tool_set_rects.clear();
         ui.horizontal(|ui| {
-            let logo = branding::identity(ui);
-            self.layouts.logo_rect = Some(logo.rect);
-            if logo.clicked() {
-                self.execute("operandi.bar.collapse bar:top on:true");
-            }
-            ui.separator();
-            for &set in toolbox::ToolSet::ALL {
-                let line = format!("operandi.toolbox.set {}", set.label());
-                let response = ui.add(Button::selectable(
-                    self.commands
-                        .state(self, &line)
-                        .is_some_and(|state| state.on),
-                    set.label(),
-                ));
-                #[cfg(test)]
-                self.layouts.tool_set_rects.push((set, response.rect));
-                if response.clicked() {
-                    self.execute(&line);
-                }
-            }
-            ui.separator();
-            // Save, Undo and Redo stay on this row; the menus have their
-            // own row above it (`toolbar`).
-            if !self.menus_in_system_bar() {
-                if ui.button("Save").clicked() {
-                    self.save_current();
-                }
-                if self.history_button(ui, false).clicked() {
-                    self.run(Command::Undo);
-                }
-                if self.history_button(ui, true).clicked() {
-                    self.run(Command::Redo);
-                }
-                ui.separator();
-            }
-            // The scene's name and its unsaved mark are in the window title
-            // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
-            // #809: the viewport zone toggles end the row.
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                self.zone_toggles(ui);
-            });
+            // #809: the viewport zone toggles own the row's right end. The
+            // other controls get the room left of it and are clipped there,
+            // so a narrow window or a long Undo label never pushes the
+            // toggles off the row.
+            let row = ui.max_rect();
+            let reserve = crate::window_layout::zone_toggles::width(ui);
+            let left = Rect::from_min_max(row.min, pos2(row.right() - reserve, row.bottom()));
+            let drawn = ui
+                .scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(left)
+                        .layout(egui::Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.set_clip_rect(ui.clip_rect().intersect(left));
+                        self.top_bar_controls(ui);
+                    },
+                )
+                .response
+                .rect;
+            let right = Rect::from_min_max(
+                pos2(left.right(), drawn.top()),
+                pos2(row.right(), drawn.bottom()),
+            );
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(right)
+                    .layout(egui::Layout::right_to_left(Align::Center)),
+                |ui| self.zone_toggles(ui),
+            );
         });
+    }
+    /// The top bar's controls left of the zone toggles: the logo, the
+    /// tool sets, and Save, Undo and Redo where the menus are in the window.
+    fn top_bar_controls(&mut self, ui: &mut Ui) {
+        let logo = branding::identity(ui);
+        self.layouts.logo_rect = Some(logo.rect);
+        if logo.clicked() {
+            self.execute("operandi.bar.collapse bar:top on:true");
+        }
+        ui.separator();
+        for &set in toolbox::ToolSet::ALL {
+            let line = format!("operandi.toolbox.set {}", set.label());
+            let response = ui.add(Button::selectable(
+                self.commands
+                    .state(self, &line)
+                    .is_some_and(|state| state.on),
+                set.label(),
+            ));
+            #[cfg(test)]
+            self.layouts.tool_set_rects.push((set, response.rect));
+            if response.clicked() {
+                self.execute(&line);
+            }
+        }
+        ui.separator();
+        // Save, Undo and Redo stay on this row; the menus have their
+        // own row above it (`toolbar`).
+        if !self.menus_in_system_bar() {
+            if ui.button("Save").clicked() {
+                self.save_current();
+            }
+            if self.history_button(ui, false).clicked() {
+                self.run(Command::Undo);
+            }
+            if self.history_button(ui, true).clicked() {
+                self.run(Command::Redo);
+            }
+            ui.separator();
+        }
+        // The scene's name and its unsaved mark are in the window title
+        // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
     }
     fn history_button(&self, ui: &mut Ui, redo: bool) -> Response {
         let action = if redo { "Redo" } else { "Undo" };
