@@ -1303,12 +1303,12 @@ impl Operandi {
                 scale_by(&mut out, DVec2::new(1., ratio(1)))
             }
             (Tool::Scale | Tool::Transform, Handle::ScaleAll) => {
-                let (u, v) = (a - centre, b - centre);
-                let k = if u.length() < 1e-9 {
-                    1.
-                } else {
-                    v.length() / u.length()
-                };
+                // #753: as the 3D views' centre handle (handle_drag.rs):
+                // right or up enlarges, left or down shrinks, at a steady
+                // rate. A ratio of distances from the pivot blew up, since
+                // the press on the centre square is next to the pivot.
+                let pixels = ((p.x - start.x) - (p.y - start.y)) as f64;
+                let k = 1. + pixels * crate::viewport::FREE_SCALE_PER_PX;
                 scale_by(&mut out, DVec2::splat(k));
             }
             (Tool::Scale, _) => {

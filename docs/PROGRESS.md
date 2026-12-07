@@ -5415,3 +5415,6 @@ Beyond Modo, after the idea of Taz's skeleton kit (docs/DEPENDENCIES.md).
 ## 2026-12-07 — UV view double-click selects the island (branch uv-island-double-click)
 
 - #754: in a UV view a double-click on a point, edge or polygon selects its whole UV island (Select Connected there, UVV-04; Shift adds), one more undo step after the first click. Before, it selected only the component (or the 3D piece). Guide: selection/selection-modes.md.
+## 2026-12-07 — UV Scale centre square scales steadily (branch uv-scale-centre)
+
+- #753: in a UV view, Scale's (and Transform's) centre square now scales as the 3D centre handle does: right or up enlarges, left or down shrinks, at the same rate per pixel. Before, it divided distances from the pivot, so a press on the square (next to the pivot) blew up and could never shrink. Guide: deform/transform-tools.md.
