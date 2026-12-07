@@ -99,6 +99,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             out.problems.push(format!("{}: {e}", item.name));
         }
     }
+    crate::physics_particle_adapter::add_particles(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
     Ok(Some(out))
@@ -261,7 +262,7 @@ pub(crate) fn pose(position: DVec3, rotation: DQuat) -> op::Pose {
 
 /// The item's points (scaled into world size, in its own axes) and its
 /// polygons as triangles.
-fn scaled_mesh(item: &Item, scale: DVec3) -> (Vec<op::Vec3>, Vec<[u32; 3]>) {
+pub(crate) fn scaled_mesh(item: &Item, scale: DVec3) -> (Vec<op::Vec3>, Vec<[u32; 3]>) {
     let mesh = &item.mesh;
     let points = mesh
         .vertices

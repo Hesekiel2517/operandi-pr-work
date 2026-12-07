@@ -95,6 +95,72 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
     ),
     jopt("item", "integer", "The force; default the selected ones."),
 ];
+const SHAPE_ARG: JsonArg = jopt(
+    "type",
+    "string",
+    "point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.",
+);
+const PARTICLES_ADD_ARGS: &[JsonArg] = &[
+    SHAPE_ARG,
+    jopt(
+        "position",
+        "array",
+        "Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.",
+    ),
+    jopt(
+        "surface",
+        "integer",
+        "A surface emitter's mesh item; default the selected mesh.",
+    ),
+];
+const EMITTER_ADD_ARGS: &[JsonArg] = &[
+    SHAPE_ARG,
+    jopt(
+        "position",
+        "array",
+        "Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.",
+    ),
+    jopt(
+        "surface",
+        "integer",
+        "A surface emitter's mesh item; default the selected mesh.",
+    ),
+    jopt(
+        "system",
+        "integer",
+        "The Particles item it feeds; default the selected one, else the first.",
+    ),
+];
+const PARTICLES_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, maxParticles, prototypes or seed.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s.",
+    ),
+    jopt(
+        "item",
+        "integer",
+        "The Particles item; default the selected ones.",
+    ),
+];
+const EMITTER_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin or randomRotation.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths), speed m/s, spread degrees, lifetime s, spin rad/s.",
+    ),
+    jopt("item", "integer", "The emitter; default the selected ones."),
+];
 
 pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.physics.makeDynamic", Items, "Makes the selected meshes and locators dynamic bodies the solver moves; adds a Dynamics Solver when the scene has none.")
@@ -205,6 +271,51 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.force.set attr:falloff value:sphere"),
+    script("operandi.physics.particles.add", Items, "Adds a Particles item with an emitter (point, sphere, box, disc, surface, impacts, hits or deaths) and selects it.")
+        .on_editor(
+            "Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.",
+            PARTICLES_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.particles.add type:disc"),
+    script("operandi.physics.particles.set", Items, "Sets one setting of the selected Particles items.")
+        .on_editor(
+            "Set one setting of the selected (or given) Particles items. One undo step.",
+            PARTICLES_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.particles.set attr:bounce value:0.6"),
+    script("operandi.physics.particles.replicate", Items, "Puts a Replicator on the selected Particles item: a copy of a selected mesh on every particle.")
+        .on_editor(
+            "Add a Replicator whose Point Source is the selected (or given) Particles item and whose prototypes are the other selected meshes; with several, each particle picks one (the item's Prototypes is set to their number). Copies turn and scale with their particles. One undo step.",
+            &[jopt("item", "integer", "The Particles item; default the selected one.")],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.particles.replicate"),
+    script("operandi.physics.emitter.add", Items, "Adds a Particle Emitter feeding a Particles item and selects it.")
+        .on_editor(
+            "Add a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y, feeding the selected (or given, else the first) Particles item. One undo step.",
+            EMITTER_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.emitter.add type:sphere"),
+    script("operandi.physics.emitter.set", Items, "Sets one setting of the selected Particle Emitters.")
+        .on_editor(
+            "Set one setting of the selected (or given) Particle Emitters. One undo step.",
+            EMITTER_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.emitter.set attr:rate value:200"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",
@@ -234,7 +345,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.bake"),
     script("operandi.physics.query", Items, "Reads every Dynamics Solver and physics body, with the cache's state, as JSON (UIC-163).")
         .on_editor(
-            "Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame) and every Dynamics Force as JSON.",
+            "Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON.",
             &[],
             crate::physics_commands::run,
         )

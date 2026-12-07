@@ -1259,12 +1259,31 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies or enable.
   - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m.
   - `item` (integer): The force; default the selected ones.
+- **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.
+  - `position` (array): Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.
+  - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
+- **`operandi.physics.particles.set`** — Set one setting of the selected (or given) Particles items. One undo step.
+  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, maxParticles, prototypes or seed.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s.
+  - `item` (integer): The Particles item; default the selected ones.
+- **`operandi.physics.particles.replicate`** — Add a Replicator whose Point Source is the selected (or given) Particles item and whose prototypes are the other selected meshes; with several, each particle picks one (the item's Prototypes is set to their number). Copies turn and scale with their particles. One undo step.
+  - `item` (integer): The Particles item; default the selected one.
+- **`operandi.physics.emitter.add`** — Add a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y, feeding the selected (or given, else the first) Particles item. One undo step.
+  - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.
+  - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
+  - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
+  - `system` (integer): The Particles item it feeds; default the selected one, else the first.
+- **`operandi.physics.emitter.set`** — Set one setting of the selected (or given) Particle Emitters. One undo step.
+  - `attr` (string, required): enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin or randomRotation.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths), speed m/s, spread degrees, lifetime s, spin rad/s.
+  - `item` (integer): The emitter; default the selected ones.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
 - **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
 - **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
   - `item` (integer): Only this body; default every dynamic body.
-- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame) and every Dynamics Force as JSON. No arguments.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON. No arguments.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.

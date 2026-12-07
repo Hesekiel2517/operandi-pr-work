@@ -39,11 +39,13 @@ pub(crate) use selections::{
 mod physics;
 #[cfg(feature = "physics")]
 #[allow(unused_imports)]
-pub(crate) use physics::{physics_adapter, physics_bake, physics_force_adapter};
+pub(crate) use physics::{
+    physics_adapter, physics_bake, physics_force_adapter, physics_particle_adapter,
+};
 #[allow(unused_imports)]
 pub use physics::{
     physics_commands, physics_constraint_commands, physics_constraints, physics_force_commands,
-    physics_forces, physics_items, physics_runtime,
+    physics_forces, physics_items, physics_particle_commands, physics_particles, physics_runtime,
 };
 mod splats;
 #[allow(unused_imports)]

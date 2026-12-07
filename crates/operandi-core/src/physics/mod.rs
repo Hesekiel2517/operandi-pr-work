@@ -17,6 +17,10 @@ pub mod physics_force_commands;
 pub mod physics_forces;
 pub mod physics_items;
 #[cfg(feature = "physics")]
+pub mod physics_particle_adapter;
+pub mod physics_particle_commands;
+pub mod physics_particles;
+#[cfg(feature = "physics")]
 pub mod physics_runtime;
 #[cfg(not(feature = "physics"))]
 #[path = "physics_disabled.rs"]

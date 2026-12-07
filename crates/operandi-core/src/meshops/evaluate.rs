@@ -93,6 +93,12 @@ fn shown_from<'a>(
         Purpose::Pick => shown,
         _ => with_patches(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Simulated particles (physics stage 4) as their items' points, before
+    // Replicators so one on a Particles item copies onto every particle.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics_particles::with_particles(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
     // Replicators (G8 RP-1): each copy shows as a Mesh Instance of its
     // prototype, Display Density's share in the viewport and Density's in
     // renders and exports. Picking keeps the document's items.

@@ -45,6 +45,10 @@ pub enum LocatorKind {
     /// the item's Y axis. Drawn as an arrow or rings by kind, with its
     /// falloff. Native version 98.
     DynamicsForce,
+    /// A Particle Emitter (physics_particles.rs): where new particles of a
+    /// Particles item start and which way they leave (its Y axis); its
+    /// settings are in `ItemCommon::physics`. Native version 100.
+    ParticleEmitter,
 }
 
 /// The new item's name, and the Add Item entry (GL-02).

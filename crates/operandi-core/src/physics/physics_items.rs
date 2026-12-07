@@ -536,6 +536,12 @@ pub enum PhysicsData {
     /// A Dynamics Force's settings (a `DynamicsForce` locator,
     /// physics_forces.rs). Native version 98.
     Force(crate::physics_forces::PhysicsForce),
+    /// A particle system's settings (a Particles mesh item,
+    /// physics_particles.rs). Native version 100.
+    Particles(crate::physics_particles::ParticleSystem),
+    /// A Particle Emitter's settings (a `ParticleEmitter` locator,
+    /// physics_particles.rs). Native version 100.
+    Emitter(crate::physics_particles::ParticleEmitter),
 }
 
 impl Item {
@@ -581,7 +587,7 @@ impl Item {
     /// Static Mesh's edit rule matters here: placing it is allowed) or a
     /// transform locator.
     pub fn can_be_body(&self) -> bool {
-        self.is_mesh() || self.is_transform_locator()
+        (self.is_mesh() && !self.is_particles()) || self.is_transform_locator()
     }
 }
 

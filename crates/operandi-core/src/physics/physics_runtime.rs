@@ -26,6 +26,7 @@ use operandi_physics as op;
 use crate::physics_adapter::{self, BodyScales};
 use crate::physics_forces::{EventKind, PhysicsEvent};
 use crate::physics_items::{BodyRole, PhysicsPoses};
+use crate::physics_particles::{ParticlePoints, PointData};
 use crate::{Editor, Result, Scene};
 
 /// File extension of the simulation cache beside a scene.
@@ -40,6 +41,8 @@ struct SolverRun {
     moved: Vec<u64>,
     /// Constraint items that ride on a moved body A (adapter `followers`).
     followers: Vec<(u64, u64, DMat4)>,
+    /// Particles items it simulates (stage 4), shown as points.
+    systems: Vec<u64>,
     problems: Vec<String>,
 }
 
@@ -162,12 +165,14 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
         .filter(|b| b.kind == op::BodyKind::Dynamic)
         .map(|b| b.id.0)
         .collect();
+    let systems: Vec<u64> = built.setup.particles.iter().map(|p| p.id.0).collect();
     let hash = built.setup.setup_hash();
     match state.runs.get_mut(&solver) {
         Some(run) if run.sim.setup_hash() == hash => {
             run.scales = built.scales;
             run.moved = moved;
             run.followers = built.followers;
+            run.systems = systems;
             run.problems = built.problems;
             state.failed.remove(&solver);
         }
@@ -180,6 +185,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                     run.scales = built.scales;
                     run.moved = moved;
                     run.followers = built.followers;
+                    run.systems = systems;
                     run.problems = built.problems;
                     state.failed.remove(&solver);
                 }
@@ -205,6 +211,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
                             scales: built.scales,
                             moved,
                             followers: built.followers,
+                            systems,
                             problems: built.problems,
                         },
                     );
@@ -260,6 +267,65 @@ fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
     out
 }
 
+/// The particles `state`'s caches hold at `frame`, by Particles item:
+/// none (an empty list) at or before a solver's start or where the frame
+/// isn't simulated yet.
+fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
+    let mut out = BTreeMap::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        let view = (frame > start)
+            .then(|| run.sim.frame(frame.min(end) as i32))
+            .flatten();
+        for &system in &run.systems {
+            let prototypes = run
+                .sim
+                .setup()
+                .particles
+                .iter()
+                .find(|p| p.id.0 == system)
+                .map_or(1, |p| p.prototypes);
+            let data = view
+                .and_then(|v| {
+                    v.state
+                        .particles
+                        .iter()
+                        .find(|p| p.system == op::ParticleSystemId(system))
+                })
+                .map_or_else(
+                    || PointData {
+                        prototypes,
+                        ..PointData::default()
+                    },
+                    |p| point_data(p, prototypes),
+                );
+            out.insert(system, Arc::new(data));
+        }
+    }
+    out
+}
+
+fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
+    let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
+    PointData {
+        ids: p.ids.clone(),
+        positions: p.positions.iter().map(v3).collect(),
+        orientations: p
+            .orientations
+            .iter()
+            .map(|q| glam::DQuat::from_array(q.map(f64::from)).normalize())
+            .collect(),
+        sizes: p.scales.iter().map(|&s| f64::from(s)).collect(),
+        members: p.prototypes.clone(),
+        prototypes,
+        velocities: p.velocities.iter().map(v3).collect(),
+    }
+}
+
 impl Editor {
     /// Builds every solver's setup again when the document changed since
     /// the last time; cheap when it didn't.
@@ -290,15 +356,26 @@ impl Editor {
         let frame = self.scene.time.current_frame();
         let runtime = self.physics.clone();
         let mut state = runtime.lock();
-        if state.runs.is_empty() && self.scene.physics_poses.is_empty() {
+        if state.runs.is_empty()
+            && self.scene.physics_poses.is_empty()
+            && self.scene.particle_points.is_empty()
+        {
             return;
         }
         let poses = poses_at(&mut state, frame, step);
+        let points = points_at(&state, frame);
         drop(state);
         if step {
             runtime.bump();
         }
         self.scene.physics_poses = PhysicsPoses::new(poses);
+        // Each system's points in its item's space, for the world matrix
+        // it has now (bodies already in their simulated place).
+        let points = points
+            .into_iter()
+            .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
+            .collect();
+        self.scene.particle_points = ParticlePoints::new(points);
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -551,6 +628,7 @@ impl Editor {
         let before = self.scene.clone();
         let mut shown = self.scene.clone();
         shown.physics_poses = Default::default();
+        shown.particle_points = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
             if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {

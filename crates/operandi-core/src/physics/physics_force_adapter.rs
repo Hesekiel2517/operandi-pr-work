@@ -12,8 +12,8 @@ use crate::physics_forces::{FalloffCurve, FalloffKind, ForceType, PhysicsForce};
 use crate::physics_items::BodyRole;
 use crate::{Item, Result, Scene};
 
-/// Adds every enabled force that reaches a dynamic body of this solver,
-/// and the goals of its dynamic bodies. `start` is the scene at the start
+/// Adds every enabled force that reaches a dynamic body or particle
+/// system of this solver, and the goals of its dynamic bodies. `start` is the scene at the start
 /// frame; `scene` the scene to animate tracks from.
 pub(crate) fn add_forces_and_goals(
     start: &Scene,
@@ -27,7 +27,10 @@ pub(crate) fn add_forces_and_goals(
         .filter(|b| b.kind == op::BodyKind::Dynamic)
         .map(|b| b.id.0)
         .collect();
-    if dynamic.is_empty() {
+    // What forces may push: dynamic bodies and particle systems.
+    let mut pushed = dynamic.clone();
+    pushed.extend(out.setup.particles.iter().map(|p| p.id.0));
+    if pushed.is_empty() {
         return Ok(());
     }
     let mut animated = Vec::new();
@@ -39,7 +42,7 @@ pub(crate) fn add_forces_and_goals(
         if !f.enabled {
             continue;
         }
-        match force_desc(start, item, f, &dynamic) {
+        match force_desc(start, item, f, &pushed) {
             Ok(Some(desc)) => {
                 out.setup.forces.push(desc);
                 animated.push(item.id);
@@ -92,12 +95,12 @@ pub(crate) fn add_forces_and_goals(
 }
 
 /// The crate's force for one item; `None` when it reaches none of this
-/// solver's dynamic bodies.
+/// solver's dynamic bodies and particle systems (`pushed`).
 fn force_desc(
     scene: &Scene,
     item: &Item,
     f: &PhysicsForce,
-    dynamic: &[u64],
+    pushed: &[u64],
 ) -> Result<Option<op::ForceDesc>> {
     let bodies = if f.bodies.is_empty() {
         None
@@ -105,7 +108,7 @@ fn force_desc(
         let mine: Vec<op::BodyId> = f
             .bodies
             .iter()
-            .filter(|b| dynamic.contains(b))
+            .filter(|b| pushed.contains(b))
             .map(|&b| op::BodyId(b))
             .collect();
         if mine.is_empty() {
@@ -127,7 +130,7 @@ fn force_desc(
 }
 
 /// An item's world scale, turn and place; a force item may be flat.
-fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
+pub(crate) fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
     let (scale, rotation, position) = scene.world_matrix(id)?.to_scale_rotation_translation();
     if !position.is_finite() {
         return Err("its place isn't finite".into());

@@ -19,7 +19,24 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = FORCE_VERSION;
+const CURRENT_VERSION: u32 = PARTICLE_VERSION;
+/// Version 100: Particles items and Particle Emitters
+/// (physics_particles.rs), two more kinds of physics block. A v99 build
+/// would refuse the unknown variants; a scene without them keeps its
+/// number. (99 is the Replicators 2.0 branch's, 2026-12-06.)
+const PARTICLE_VERSION: u32 = 100;
+fn has_v100_particles(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.is_particle_emitter()
+            || matches!(
+                i.common.physics.as_deref(),
+                Some(
+                    crate::physics_items::PhysicsData::Particles(_)
+                        | crate::physics_items::PhysicsData::Emitter(_)
+                )
+            )
+    })
+}
 /// Version 98: Dynamics Force items (physics_forces.rs) and body goals.
 /// A v97 build would refuse the new data. Scenes without forces or goals
 /// keep their older number.
@@ -971,7 +988,9 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if has_v98_forces(scene) {
+    if has_v100_particles(scene) {
+        PARTICLE_VERSION
+    } else if has_v98_forces(scene) {
         FORCE_VERSION
     } else if has_v97_constraints(scene) {
         CONSTRAINT_VERSION
@@ -1822,6 +1841,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < PARTICLE_VERSION && has_v100_particles(&doc.scene) {
+        return Err("Particles and Particle Emitters require native version 100".into());
     }
     if doc.version < FORCE_VERSION && has_v98_forces(&doc.scene) {
         return Err("Dynamics Forces and goals require native version 98".into());

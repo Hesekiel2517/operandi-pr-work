@@ -48,6 +48,9 @@ pub enum PhysicsCommand {
     Constraint(crate::physics_constraint_commands::ConstraintCommand),
     /// Adds or edits forces (physics_force_commands.rs).
     Force(crate::physics_force_commands::ForceCommand),
+    /// Adds or edits particle systems and emitters, or puts a Replicator
+    /// on particles (physics_particle_commands.rs).
+    Particles(crate::physics_particle_commands::ParticleCommand),
 }
 
 const NOT_A_BODY: &str = "Select meshes or locators that are physics bodies";
@@ -123,6 +126,7 @@ impl Editor {
             PhysicsCommand::Bake { items } => self.physics_bake(&items),
             PhysicsCommand::Constraint(c) => self.physics_constraint(c),
             PhysicsCommand::Force(c) => self.physics_force(c),
+            PhysicsCommand::Particles(c) => self.physics_particles(c),
         }
     }
 
@@ -442,6 +446,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             Ok(None)
         }
         "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        _ if name.starts_with("operandi.physics.particles.")
+            || name.starts_with("operandi.physics.emitter.") =>
+        {
+            crate::physics_particle_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -519,11 +528,14 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         .collect();
     let constraints = crate::physics_constraint_commands::query(e);
     let forces = crate::physics_force_commands::query(e);
+    let (particles, emitters) = crate::physics_particle_commands::query(e);
     Some(Ok(json!({
         "solvers": solvers,
         "bodies": bodies,
         "constraints": constraints,
         "forces": forces,
+        "particles": particles,
+        "emitters": emitters,
     })
     .to_string()))
 }
