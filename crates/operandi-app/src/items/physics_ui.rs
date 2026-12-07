@@ -137,7 +137,8 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
     r.answer("operandi.physics.cloth.make", |a, _| {
         state(picked(
             a,
-            |i| i.can_be_cloth() && !i.is_cloth() && !i.mesh.faces.is_empty(),
+            // polygon_count: a menu state must not open a packed mesh.
+            |i| i.can_be_cloth() && !i.is_cloth() && i.mesh.polygon_count() > 0,
             "Select a mesh with polygons",
         ))
     })
