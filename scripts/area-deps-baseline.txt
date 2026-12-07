@@ -414,6 +414,7 @@ core/lxo -> core/curve_tools
 core/lxo -> core/geometry
 core/lxo -> core/interchange
 core/lxo -> core/materials
+core/lxo -> core/preset
 core/lxo -> core/render
 core/lxo -> core/rigging
 core/lxo -> core/scene_items
