@@ -37,6 +37,12 @@ color = [0.8, 0.1, 0.1]
   label = "Clear Coat"
   kind = "check"
   default = true
+
+  [[material.field]]
+  key = "tint"
+  label = "Tint"
+  kind = "color"
+  default = [0.9, 0.8, 0.7]
 "#;
 
 fn kit_on() {
@@ -81,7 +87,7 @@ fn shader_create_adds_a_stand_in_material_with_the_kits_values() {
     };
     assert_eq!(m.diffuse_color, [0.8, 0.1, 0.1]);
     let k = node.extras.kit.as_deref().unwrap();
-    assert_eq!(k.values, json!({"flakes": 0.25, "coat": true}));
+    assert_eq!(k.values, json!({"flakes": 0.25, "coat": true, "tint": [0.9, 0.8, 0.7]}));
     e.dispatch(Command::Undo).unwrap();
     assert!(
         e.scene
@@ -113,8 +119,15 @@ fn item_channel_sets_and_reads_a_kit_material_value() {
             .values
             .clone()
     };
-    assert_eq!(values(&e), json!({"flakes": 0.5, "coat": false}));
+    line(&mut e, &format!("item.channel tint {{0.2 0.4 1}} layer:{id}")).unwrap();
+    assert_eq!(
+        values(&e),
+        json!({"flakes": 0.5, "coat": false, "tint": [0.2, 0.4, 1.0]})
+    );
     assert!(line(&mut e, &format!("item.channel coat maybe layer:{id}")).is_err());
+    assert!(line(&mut e, &format!("item.channel tint {{0.2 0.4}} layer:{id}")).is_err());
+    assert!(line(&mut e, &format!("item.channel tint {{-1 0 0}} layer:{id}")).is_err());
+    e.dispatch(Command::Undo).unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(values(&e)["coat"], json!(true));
     let read = line(&mut e, &format!("item.channel flakes ? layer:{id}")).unwrap();
@@ -173,6 +186,7 @@ fn manifests_with_bad_materials_are_refused() {
     assert!(bad("api_version = 3", "api_version = 2"));
     assert!(bad("name = \"paint\"", "name = \"car paint\""));
     assert!(bad("color = [0.8, 0.1, 0.1]", "color = [2.0, 0.1, 0.1]"));
+    assert!(bad("default = [0.9, 0.8, 0.7]", "default = [0.9, 0.8]"));
 }
 
 /// The Shader Tree as `operandi.shader.tree` answers it.

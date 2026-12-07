@@ -142,6 +142,27 @@ pub(crate) fn field_row(
             }
             r
         }
+        "color" => {
+            let read = |v: &Value| -> [f64; 3] {
+                let a = v.as_array();
+                std::array::from_fn(|i| {
+                    a.and_then(|a| a.get(i))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.8)
+                })
+            };
+            let mut rgb = read(&value);
+            let row = crate::option_row::field_row(ui, label, |ui| {
+                crate::colour_field::show(ui, &mut rgb, crate::colour_field::Options::ui())
+            });
+            let field = row.inner;
+            if field.reset {
+                out = Some(json!(read(&default)));
+            } else if field.changed {
+                out = Some(json!(rgb));
+            }
+            field.response.on_hover_text(tip.clone())
+        }
         "items" => rows::value(ui, label, &items_text(&value, items))
             .on_hover_text(format!("Set with item.channel {} <ids> (1,2,3)", f.key)),
         _ => {

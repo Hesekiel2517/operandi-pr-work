@@ -12,6 +12,11 @@ pub fn default_value(f: &MeshOpField) -> Result<Value> {
         toml::Value::Integer(i) => json!(i),
         toml::Value::Float(x) => json!(x),
         toml::Value::Boolean(b) => json!(b),
+        toml::Value::Array(a) if f.kind == "color" => json!(
+            a.iter()
+                .filter_map(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+                .collect::<Vec<_>>()
+        ),
         toml::Value::Array(a) => json!(
             a.iter()
                 .filter_map(toml::Value::as_integer)
@@ -25,6 +30,7 @@ pub fn default_value(f: &MeshOpField) -> Result<Value> {
         "choice" | "item" => given.unwrap_or(json!(0)),
         "check" => given.unwrap_or(json!(false)),
         "text" => given.unwrap_or(json!("")),
+        "color" => given.unwrap_or(json!([0.8, 0.8, 0.8])),
         _ => given.unwrap_or(json!([])),
     };
     check_value(f, &v).map(|()| v)
@@ -67,6 +73,19 @@ pub(crate) fn check_value(f: &MeshOpField, v: &Value) -> Result<()> {
             .as_str()
             .map(|_| ())
             .ok_or_else(|| format!("{} must be a text", f.key)),
+        "color" => match v.as_array() {
+            Some(a)
+                if a.len() == 3
+                    && a.iter()
+                        .all(|x| x.as_f64().is_some_and(|c| c.is_finite() && c >= 0.)) =>
+            {
+                Ok(())
+            }
+            _ => Err(format!(
+                "{} must be a colour: three numbers 0 or more (0.8 0.2 0.1)",
+                f.key
+            )),
+        },
         _ => match v.as_array() {
             Some(a) if a.iter().all(|x| x.as_u64().is_some()) => Ok(()),
             _ => Err(format!("{} must be a list of item ids", f.key)),

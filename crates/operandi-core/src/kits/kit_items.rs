@@ -134,6 +134,15 @@ pub fn parse_value(f: &MeshOpField, text: &str) -> Result<Value> {
             _ => return Err(bad()),
         },
         "text" => json!(text),
+        "color" => {
+            let parts: std::result::Result<Vec<f64>, _> = t
+                .trim_matches(|c| c == '[' || c == ']')
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|s| !s.is_empty())
+                .map(str::parse::<f64>)
+                .collect();
+            json!(parts.map_err(|_| bad())?)
+        }
         _ => {
             let ids: std::result::Result<Vec<u64>, _> = t
                 .trim_matches(|c| c == '[' || c == ']')
