@@ -388,6 +388,10 @@ pub struct Selection {
     /// (provisional).
     #[serde(skip)]
     pub on_stack: Option<Box<crate::meshops::mesh_stack_selection::StackSelection>>,
+    /// Points picked as single UV copies in a UV view (#758,
+    /// uv_copy_selection.rs). Not saved (provisional).
+    #[serde(skip)]
+    pub uv_copies: Option<Box<crate::selections::uv_copy_selection::UvCopyPick>>,
 }
 /// How many world units one unit of an item's own space is, for turning
 /// world distances into the item's units. Uniform scale is assumed (the X

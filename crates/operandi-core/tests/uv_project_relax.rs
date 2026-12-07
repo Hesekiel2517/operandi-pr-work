@@ -720,3 +720,260 @@ fn uv_project_rejects_an_empty_mesh_or_invalid_polygon_selection() {
         assert_eq!(e.scene, before);
     }
 }
+
+fn relax_params(e: &Editor) -> Parameters {
+    e.session.live.as_ref().unwrap().params.clone()
+}
+
+fn preview_relax(e: &mut Editor, edit: impl FnOnce(&mut Parameters)) {
+    let mut p = relax_params(e);
+    edit(&mut p);
+    e.dispatch(Command::Preview(p)).unwrap();
+}
+
+#[test]
+fn uv_relax_fields_start_at_spec_defaults() {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    let p = relax_params(&e);
+    assert_eq!(p.uv_relax.mode, RelaxMode::Conformal);
+    assert_eq!(p.uv_relax.iterations, 0);
+    assert_eq!(p.uv_relax.boundary, RelaxBoundary::Smooth);
+    assert_eq!(p.uv_relax.area_weight, 0.1);
+    assert!(p.uv_relax.ignore_edge_selection);
+    assert_eq!(p.relax_session, Default::default());
+    assert_eq!(p.uv_box.offset, DVec2::ZERO);
+    assert_eq!(p.uv_box.scale, DVec2::ONE);
+    assert_eq!(p.uv_box.pivot, Some(DVec2::splat(0.5)));
+    assert_eq!(p.uv_box.angle, 0.);
+}
+
+#[test]
+fn uv_relax_pause_holds_the_preview_until_resumed() {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    let original = uvs(&e, "Texture");
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    preview_relax(&mut e, |p| {
+        p.uv_relax.interactive = true;
+        p.uv_relax.iterations = 10;
+    });
+    let solved = uvs(&e, "Texture");
+    assert_ne!(solved, original);
+    let pin = uv_relax::UvPin {
+        point: 0,
+        at: DVec2::ZERO,
+        to: DVec2::new(-0.2, 0.),
+    };
+    preview_relax(&mut e, |p| p.relax_session.pause = true);
+    preview_relax(&mut e, |p| p.uv_relax.pins.push(pin));
+    assert_eq!(uvs(&e, "Texture"), solved);
+    preview_relax(&mut e, |p| p.relax_session.pause = false);
+    assert!(near(uv_of(&e, 0), pin.to));
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(uvs(&e, "Texture"), original);
+}
+
+#[test]
+fn uv_relax_save_constraints_rebases_pins_after_drop_and_cancel_keeps_them() {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    let pin = uv_relax::UvPin {
+        point: 0,
+        at: DVec2::ZERO,
+        to: DVec2::new(-0.2, 0.),
+    };
+    run(&mut e, Tool::UvRelax, |p| {
+        p.uv_relax.interactive = true;
+        p.uv_relax.iterations = 10;
+        p.uv_relax.pins.push(pin);
+        p.relax_session.save_constraints = true;
+    });
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    let expected = [uv_relax::UvPin { at: pin.to, ..pin }];
+    assert_eq!(relax_params(&e).uv_relax.pins, expected);
+    preview_relax(&mut e, |p| p.uv_relax.pins.clear());
+    e.dispatch(Command::Cancel).unwrap();
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    assert_eq!(relax_params(&e).uv_relax.pins, expected);
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    assert!(relax_params(&e).uv_relax.pins.is_empty());
+}
+
+#[test]
+fn uv_relax_symmetry_uses_the_shared_layer_and_updates_the_preview() {
+    use uv_edit::UvAxis;
+    use uv_symmetry::UvSymmetry;
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    preview_relax(&mut e, |p| {
+        p.uv_relax.interactive = true;
+        p.uv_relax.iterations = 10;
+        p.uv_relax.pins.push(uv_relax::UvPin {
+            point: 0,
+            at: DVec2::ZERO,
+            to: DVec2::new(-0.7, -0.8),
+        });
+    });
+    let off = uvs(&e, "Texture");
+    for (axis, partner) in [(UvAxis::U, 4), (UvAxis::V, 20)] {
+        let setting = UvSymmetry {
+            axis: Some(axis),
+            ..Default::default()
+        };
+        e.dispatch(Command::UvSymmetry(setting)).unwrap();
+        assert_eq!(relax_params(&e).relax_session.symmetry, setting);
+        assert_eq!(e.uv_symmetry, setting);
+        assert!(near(uv_of(&e, partner), setting.mirror(uv_of(&e, 0))));
+    }
+    e.dispatch(Command::UvSymmetry(UvSymmetry::default()))
+        .unwrap();
+    assert_eq!(uvs(&e, "Texture"), off);
+}
+
+#[test]
+fn uv_relax_show_transform_handles_exposes_the_relaxed_bounds() {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    let before = uvs(&e, "Texture");
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    assert!(e.relax_transform_bounds().is_none());
+    preview_relax(&mut e, |p| p.relax_session.show_handles = true);
+    assert_eq!(e.relax_transform_bounds(), Some((DVec2::ZERO, DVec2::ONE)));
+    assert_eq!(uvs(&e, "Texture"), before);
+    preview_relax(&mut e, |p| p.relax_session.show_handles = false);
+    assert!(e.relax_transform_bounds().is_none());
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.relax_transform_bounds(), Some((DVec2::ZERO, DVec2::ONE)));
+    e.dispatch(Command::Redo).unwrap();
+    assert!(e.relax_transform_bounds().is_none());
+}
+
+fn check_relax_transform(edit: impl FnOnce(&mut uv_box::BoxTransform), expected: DVec2) {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    let original = uvs(&e, "Texture");
+    let vertices = mesh(&e).vertices.clone();
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    preview_relax(&mut e, |p| {
+        p.relax_session.show_handles = true;
+        edit(&mut p.uv_box);
+    });
+    assert!(near(uv_of(&e, 0), expected));
+    assert_eq!(mesh(&e).vertices, vertices);
+    let preview = uvs(&e, "Texture");
+    // Releasing a borrowed handle does not split the Relax undo step.
+    let mark = e.history_mark();
+    e.dispatch(Command::CommitTransformStep).unwrap();
+    assert_eq!(e.history_mark(), mark);
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(uvs(&e, "Texture"), preview);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(uvs(&e, "Texture"), original);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(uvs(&e, "Texture"), preview);
+    let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(reopened.active().unwrap().mesh.uv_maps, mesh(&e).uv_maps,);
+}
+
+#[test]
+fn uv_relax_offset_u() {
+    check_relax_transform(|b| b.offset.x = 0.25, DVec2::new(0.25, 0.));
+}
+
+#[test]
+fn uv_relax_offset_v() {
+    check_relax_transform(|b| b.offset.y = 0.25, DVec2::new(0., 0.25));
+}
+
+#[test]
+fn uv_relax_scale_u() {
+    check_relax_transform(|b| b.scale.x = 2., DVec2::new(-0.5, 0.));
+}
+
+#[test]
+fn uv_relax_scale_v() {
+    check_relax_transform(|b| b.scale.y = 2., DVec2::new(0., -0.5));
+}
+
+#[test]
+fn uv_relax_pivot_u() {
+    check_relax_transform(
+        |b| {
+            b.pivot.as_mut().unwrap().x = 0.25;
+            b.scale.x = 2.;
+        },
+        DVec2::new(-0.25, 0.),
+    );
+}
+
+#[test]
+fn uv_relax_pivot_v() {
+    check_relax_transform(
+        |b| {
+            b.pivot.as_mut().unwrap().y = 0.25;
+            b.scale.y = 2.;
+        },
+        DVec2::new(0., -0.25),
+    );
+}
+
+#[test]
+fn uv_relax_angle() {
+    check_relax_transform(|b| b.angle = 90., DVec2::new(1., 0.));
+}
+
+#[test]
+fn uv_relax_handles_keep_hidden_corners_and_split_their_shared_owner() {
+    let mut authored = crumpled();
+    authored.attributes.uv_records.insert(
+        "Texture".into(),
+        authored
+            .faces
+            .iter()
+            .map(|f| f.vertices.iter().copied().map(Some).collect())
+            .collect(),
+    );
+    let mut e = editor_with(authored, Mode::Polygon);
+    e.scene
+        .active_mut()
+        .unwrap()
+        .elements
+        .hidden
+        .faces
+        .insert(0);
+    let hidden = uvs(&e, "Texture")[0].clone();
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    preview_relax(&mut e, |p| {
+        p.relax_session.show_handles = true;
+        p.uv_box.offset.x = 0.25;
+    });
+    assert_eq!(uvs(&e, "Texture")[0], hidden);
+    assert_ne!(
+        mesh(&e).attributes.uv_records["Texture"][0][3],
+        mesh(&e).attributes.uv_records["Texture"][1][0],
+    );
+    mesh(&e).validate().unwrap();
+}
+
+#[test]
+fn uv_relax_pin_drag_tracks_the_pointer_with_scaled_and_rotated_handles() {
+    let mut e = editor_with(crumpled(), Mode::Polygon);
+    e.dispatch(Command::Activate(Tool::UvRelax)).unwrap();
+    preview_relax(&mut e, |p| {
+        p.uv_relax.interactive = true;
+        p.uv_relax.iterations = 10;
+        p.uv_relax.pins.push(uv_relax::UvPin {
+            point: 0,
+            at: DVec2::ZERO,
+            to: DVec2::ZERO,
+        });
+        p.uv_box.scale.x = 2.;
+        p.uv_box.angle = 90.;
+    });
+    let before = uv_of(&e, 0);
+    let display_delta = DVec2::new(0.25, 0.5);
+    preview_relax(&mut e, |p| {
+        p.relax_session.pin_drag = Some((0, DVec2::ZERO, p.uv_box));
+        p.uv_relax.pins[0].to = display_delta;
+    });
+    assert!(near(uv_of(&e, 0), before + display_delta));
+    assert!(relax_params(&e).relax_session.pin_drag.is_none());
+}

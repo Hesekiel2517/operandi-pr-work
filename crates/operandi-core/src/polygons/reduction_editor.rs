@@ -300,6 +300,8 @@ fn reduced_selection(
         others: selection.others.clone(),
         tag: selection.tag.clone(),
         on_stack: selection.on_stack.clone(),
+        // Point numbers change: copy picks become whole points.
+        uv_copies: None,
         vertices: selection
             .vertices
             .iter()

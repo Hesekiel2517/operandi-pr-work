@@ -523,6 +523,7 @@ impl Editor {
             } => {
                 self.require_idle()?;
                 let before = self.selection_start.is_none().then(|| self.scene.clone());
+                let copies = self.scene.selection.take_uv_copies();
                 self.scene.select_component(item, hit, replace, remove)?;
                 // SYM-B2-10: with Symmetry on, a pick also selects the mirror
                 // counterpart (measured for polygons; points and edges, and
@@ -537,6 +538,7 @@ impl Editor {
                         self.session.gesture_partners.push((item, mirror));
                     }
                 }
+                self.scene.selection.carry_uv_copies(copies, hit);
                 if let Some(before) = before
                     && self.scene != before
                 {
@@ -659,6 +661,7 @@ impl Editor {
                     self.record_selection(operation.label().into(), before);
                 }
             }
+            Command::SelectUvCopy(click) => self.select_uv_copy(click)?,
             Command::ToggleSymmetry => self.toggle_symmetry()?,
             Command::Symmetry(symmetry) => self.set_symmetry(symmetry)?,
             Command::SelectSymmetrical => {
