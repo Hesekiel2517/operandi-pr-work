@@ -520,11 +520,15 @@ impl Operandi {
             return;
         };
         let center = glam::DVec2::new((at.x - r.min.x) as f64, (at.y - r.min.y) as f64);
+        let started = self.editor.begin_falloff_edit();
         self.replace_falloff_layer(
             layer,
             operandi_core::Falloff::Screen(operandi_core::ScreenFalloff { center, ..s }),
         );
         self.uv_restamp_screen(r, uv);
+        if started {
+            self.editor.forget_falloff_edit();
+        }
     }
 
     /// Work the Screen layer's UV stamps out again in this view: each UV
@@ -578,6 +582,7 @@ impl Operandi {
         if s.size == size {
             return;
         }
+        self.editor.begin_falloff_edit();
         self.replace_falloff_layer(
             layer,
             operandi_core::Falloff::Screen(operandi_core::ScreenFalloff { size, ..s }),

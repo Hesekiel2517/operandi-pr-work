@@ -303,6 +303,12 @@ impl Operandi {
         if self.editor.selection_start.is_some() {
             self.run(Command::EndSelection { cancel: true });
         }
+        if self.pointer_held
+            && let Err(error) = self.editor.cancel_falloff_edit()
+        {
+            self.status = error;
+        }
+        self.lasso_outline.clear();
         self.navigation = None;
         // A stroke the pointer left keeps what it did.
         self.finish_sculpt_stroke();

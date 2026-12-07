@@ -2277,12 +2277,7 @@ fn snapping_and_view_phrases(r: &mut Commands) {
             "random" => Some(Falloff::Random(Default::default())),
             _ => None,
         };
-        a.run(Command::SpatialFalloff(falloff));
-        // As the Falloff menu: drawn kinds wait for a press, Path for clicks.
-        a.falloff_draw_armed = falloff.is_some_and(|f| {
-            f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
-        });
-        a.falloff_path_editing = matches!(falloff, Some(Falloff::Path(_)));
+        a.choose_tool_falloff(falloff);
     });
     on(
         r,

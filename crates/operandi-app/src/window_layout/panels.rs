@@ -308,14 +308,7 @@ impl Operandi {
             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             scrub.cancelled = true;
-            let text = scrub.start_text.clone();
-            for (row, text) in scrub.linked_start.clone() {
-                self.fields.insert(row, text);
-            }
-            self.fields.insert(key.into(), text);
-            if self.confirm_fields() {
-                self.status = format!("{label}: restored");
-            }
+            self.cancel_scrub_fields(label);
         }
         let scrub = self.scrub.as_mut().unwrap();
         if handle.dragged() && !scrub.cancelled {
@@ -366,13 +359,39 @@ impl Operandi {
             // Move/Rotate/Scale/Transform record each drag as its own undo
             // step, as their viewport handles do; other tools' sessions are
             // already one step.
-            if !scrub.cancelled && scrub.accepted != 0. && tool.is_some_and(|t| t.is_transform()) {
+            if !scrub.cancelled
+                && scrub.accepted != 0.
+                && !key.starts_with("falloff")
+                && tool.is_some_and(|t| t.is_transform())
+            {
                 self.run(Command::CommitTransformStep);
                 self.clear_fields();
             }
         }
         true
     }
+    fn cancel_scrub_fields(&mut self, label: &str) {
+        let scrub = self.scrub.as_ref().unwrap();
+        if scrub.key.starts_with("falloff") {
+            if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+                return;
+            }
+            self.sync_form::<falloff_panel::FalloffFields>(true);
+            self.status = format!("{label}: restored");
+            return;
+        }
+        let text = scrub.start_text.clone();
+        let key = scrub.key.clone();
+        for (row, text) in scrub.linked_start.clone() {
+            self.fields.insert(row, text);
+        }
+        self.fields.insert(key, text);
+        if self.confirm_fields() {
+            self.status = format!("{label}: restored");
+        }
+    }
+
     /// The Tool Properties header: the name of the tool whose properties
     /// show below it, or "Tool Properties" when no tool is on. Follows the
     /// same order as `parameters`, so the header names what the panel shows.

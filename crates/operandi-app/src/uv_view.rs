@@ -714,7 +714,7 @@ impl Operandi {
         }
         if active {
             self.viewport_rect = r;
-            self.uv_view_input(ui, &response, r, &mut uv);
+            self.uv_view_input_with_falloff_history(ui, &response, r, &mut uv);
         }
         let painter = ui.painter_at(r);
         self.paint_uv_view(&painter, view, r, &uv);
@@ -722,6 +722,31 @@ impl Operandi {
         self.uv_views.insert(view, uv);
         if strip > 0. {
             self.uv_editor_strip(ui, whole);
+        }
+    }
+
+    fn uv_view_input_with_falloff_history(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        r: Rect,
+        uv: &mut UvView,
+    ) {
+        let sizing = matches!(uv.drag, Some(Drag::SoftSize { .. }));
+        if sizing && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            uv.drag = None;
+            if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+            }
+            return;
+        }
+        self.uv_view_input(ui, response, r, uv);
+        if sizing && uv.drag.is_none() {
+            if response.drag_stopped() {
+                self.editor.finish_falloff_edit();
+            } else if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+            }
         }
     }
 

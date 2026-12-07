@@ -25,7 +25,12 @@ on the left. Every tool page in this guide lists its rows.
   While **Move**, **Rotate**, **Scale** or **Transform** is still open in
   a component selection mode, editing the falloff updates the latest
   transform on the mesh. You can drag a falloff handle or change a
-  setting such as **Shape** before you drop the tool.
+  setting such as **Shape** before you drop the tool. Each released
+  handle drag, committed property change, or change to the falloff stack
+  is one **Undo** step. A field scrub counts as one change. While the
+  transform stays open, **Undo** and **Redo** restore both the falloff
+  and the matching mesh preview. **Drop Tool** keeps the session as one
+  step.
 - Its buttons: **Apply** (run once with these values), **Drop Tool** (keep
   the result and close the tool), **Cancel** (take the result back) and,
   where the tool has one, **Reset**. On a tool that waits for a click or a

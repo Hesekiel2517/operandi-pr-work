@@ -131,6 +131,14 @@ FAL-Q01..Q09. Operandi's readings:
   drag from its own starting mesh. The spec does not cover edits after
   releasing the transform handle.
 
+- **#742, falloff-2026-11-01 (provisional, maintainer's call).** With an
+  active tool falloff, drag a viewport handle, commit a field or scrub, or
+  change the stack. Each finished edit is one Undo step. The spec is silent
+  on how these edits enter history. With a component transform open, Undo
+  and Redo restore the falloff together with the mesh preview computed from
+  that drag's base. Drop keeps the session as one step, as for transform
+  tweaks. Tool falloffs are session settings.
+
 ## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
 
 Extrude, Smooth Shift, Thicken, Inset, Shift, Extend, Edge Extrude, Edge
