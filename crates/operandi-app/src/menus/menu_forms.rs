@@ -189,13 +189,7 @@ impl Operandi {
         };
         // The forms that put themselves in another's slot (LAY-84), found
         // once: the bar is built every frame.
-        let slots: Vec<&Form> = self
-            .forms
-            .ids()
-            .into_iter()
-            .filter_map(|id| self.forms.get(id))
-            .filter(|f| f.slot.is_some())
-            .collect();
+        let slots = self.menu_slots();
         let walk = Walk {
             item,
             slots: &slots,
@@ -218,6 +212,38 @@ impl Operandi {
             }
         }
         out
+    }
+
+    /// UIC-210: viewport menus use the same forms, entry state and slots
+    /// as the menu bar.
+    pub(crate) fn context_menu_entries(&self, id: &str) -> Vec<Entry> {
+        let Some(form) = self.forms.get(id).filter(|form| self.form_shows(form)) else {
+            return Vec::new();
+        };
+        let slots = self.menu_slots();
+        let walk = Walk {
+            item: &|action, title, why, checked, command_key| {
+                Entry::Item(crate::app_menu::Item {
+                    action,
+                    title,
+                    enabled: why.is_none(),
+                    why,
+                    checked,
+                    command_key,
+                })
+            },
+            slots: &slots,
+        };
+        self.menu_entries(&walk, form, 0)
+    }
+
+    fn menu_slots(&self) -> Vec<&Form> {
+        self.forms
+            .ids()
+            .into_iter()
+            .filter_map(|id| self.forms.get(id))
+            .filter(|form| form.slot.is_some())
+            .collect()
     }
 
     /// A menu's entries from form `form` (layouts stage 7, UIC-10 /

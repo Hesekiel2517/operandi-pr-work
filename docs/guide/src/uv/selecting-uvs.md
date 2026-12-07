@@ -23,6 +23,28 @@ A selection command that doesn't work dot by dot (Select All, Grow,
 switching mode ...) selects the points whole again. Dot picks are not
 saved with the scene: a reopened scene has those points selected whole.
 
+## Open the UV context menu
+
+Right-click in the UV view. In **Vertices**
+mode, the menu offers **Align Up**, **Align Down**, **Align Left** and
+**Align Right**. **Edges** adds **Sew** and **Move and Sew**. In
+**Polygons** mode, use **Flip**, **Rotate**, **Mirror**, **Cut**, **Copy**,
+**Paste** or **Delete**. Right-drag to lasso UVs.
+
+**Flip** reverses the selected UVs left to right. **Rotate** shifts their
+values one polygon corner along. **Mirror** reflects them across U = 0.5.
+
+## Copy, cut or paste polygon UVs
+
+1. In **Polygons** mode, select the polygons whose UVs you want to copy
+   or cut.
+2. With the pointer over the UV view, press **Ctrl+C** to copy the UVs or
+   **Ctrl+X** to cut them. Cut removes the UVs from the active map.
+3. Select the same number of destination polygons in the order you want
+   them matched. Press **Ctrl+V** over the UV view.
+
+Over a 3D view, these shortcuts act on geometry.
+
 ## Related
 
 - [Fit UVs](fit-uvs.md)

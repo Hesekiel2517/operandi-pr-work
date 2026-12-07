@@ -13,12 +13,14 @@
 use crate::input_devices::input;
 use crate::input_devices::keymap::{Binding, Here, KeyMap, Panel};
 use crate::{Operandi, mini_properties, pie_menu, viewport_buttons};
-use eframe::egui::{Context, Id, Key, Modifiers, Rect};
+use eframe::egui::{Context, Event, Id, Key, Modifiers, Rect};
 
 /// Where the Items list was drawn, and in which pass.
 const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
 /// Where the Mesh Stack panel was drawn, and in which pass.
 const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
+/// UV clipboard shortcuts follow the pointer, including in a torn-off view.
+const UV_VIEW_RECTS: &str = "uv-view-key-rects";
 
 /// Notes that the Items list (docked or a popover copy) covers `rect` this
 /// pass.
@@ -32,8 +34,23 @@ pub(crate) fn note_mesh_stack_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, MESH_STACK_RECTS, rect);
 }
 
+pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, UV_VIEW_RECTS, rect);
+}
+
+/// The UV view rects are kept per window, so a torn-off UV view and the
+/// main window don't read each other's rects. The Items list and Mesh
+/// Stack keep their one shared entry, as before.
+fn rect_id(ctx: &Context, which: &str) -> Id {
+    if which == UV_VIEW_RECTS {
+        Id::new(which).with(ctx.viewport_id())
+    } else {
+        Id::new(which)
+    }
+}
+
 fn note_rect(ctx: &Context, which: &str, rect: Rect) {
-    let id = Id::new(which);
+    let id = rect_id(ctx, which);
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| {
         let (drawn, rects) = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(id);
@@ -47,15 +64,16 @@ fn note_rect(ctx: &Context, which: &str, rect: Rect) {
 
 /// Whether the pointer is over the panel noted as `which` as drawn this
 /// pass or the one before (keys may be read before the panels are drawn).
-fn pointer_over(ctx: &Context, which: &str) -> bool {
+fn pointer_over(ctx: &Context, which: &str, pass_age: u64) -> bool {
     let Some(pointer) = ctx.pointer_hover_pos() else {
         return false;
     };
     let pass = ctx.cumulative_pass_nr();
+    let id = rect_id(ctx, which);
     let (drawn, rects) = ctx
-        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::new(which)))
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(id))
         .unwrap_or_default();
-    drawn + 1 >= pass && rects.iter().any(|r| r.contains(pointer))
+    drawn >= pass.saturating_sub(pass_age) && rects.iter().any(|r| r.contains(pointer))
 }
 
 /// What the shortcut filter needs to know about where the pointer and the
@@ -70,6 +88,7 @@ pub(crate) struct KeyScope {
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
+    uv_clipboard: bool,
     /// The Items list's own keys apply: the pointer is over it, or it has
     /// the focus and the pointer is off the views (KM-10).
     pub(crate) items_list: bool,
@@ -116,6 +135,14 @@ impl Operandi {
             .flatten();
         self.panel_target = hovered_panel;
         let hovered_view = self.view_under_pointer(ctx);
+        // View composition has already run. A UV pane replaced with a
+        // 3D pane this pass must stop receiving UV clipboard shortcuts.
+        let uv_clipboard = pointer_over(ctx, UV_VIEW_RECTS, 0);
+        if uv_clipboard {
+            // The keyboard's focus guards run before key_scope, so text
+            // fields keep the window's ordinary clipboard events.
+            ctx.input_mut(|i| uv_clipboard_key_events(&mut i.events, i.modifiers));
+        }
         // Delete / Backspace over a view delete the selection of the
         // selection mode, with the points left unused
         // (input::viewport_delete_action; Jason, 2026-11-21). The pointer
@@ -152,8 +179,9 @@ impl Operandi {
             pointer_over_view,
             over_panel: hovered_panel.is_some(),
             hovered_view,
-            mesh_stack: !pointer_over_view && pointer_over(ctx, MESH_STACK_RECTS),
-            items_list: pointer_over(ctx, ITEMS_LIST_RECTS)
+            uv_clipboard,
+            mesh_stack: !pointer_over_view && pointer_over(ctx, MESH_STACK_RECTS, 1),
+            items_list: pointer_over(ctx, ITEMS_LIST_RECTS, 1)
                 || (scene_focused
                     && !pointer_over_view
                     && self.scene_focus_tab == Some(crate::panel_registry::PanelKind::Items)),
@@ -178,7 +206,9 @@ impl Operandi {
     /// tool counts as live depends on the command, UIC-306).
     fn key_here<'a>(&'a self, scope: &KeyScope, command: &str) -> Here<'a> {
         Here {
-            panel: if scope.pointer_over_view {
+            panel: if scope.pointer_over_view
+                || (scope.uv_clipboard && uv_clipboard_line(command).is_some())
+            {
                 Panel::View
             } else if scope.mesh_stack {
                 Panel::MeshStack
@@ -233,12 +263,20 @@ impl Operandi {
         }
         let mut event_commands: Vec<String> = winners
             .into_iter()
-            .map(|b| {
+            .filter_map(|b| {
                 if scope.viewport_delete && b.command.starts_with("Delete Item") {
-                    input::viewport_delete_action(scope.mode).to_owned()
-                } else {
-                    b.command.clone()
+                    return Some(input::viewport_delete_action(scope.mode).to_owned());
                 }
+                if scope.uv_clipboard
+                    && let Some(line) = uv_clipboard_line(&b.command)
+                {
+                    // UVT-90/91: require explicitly selected polygons.
+                    // The toolbox's Paste can also target all visible polygons.
+                    let selected = scope.mode == operandi_core::Mode::Polygon
+                        && !self.editor.scene.selection.faces.is_empty();
+                    return selected.then(|| line.to_owned());
+                }
+                Some(b.command.clone())
             })
             .collect();
         event_commands.dedup();
@@ -262,4 +300,73 @@ impl Operandi {
         }
         event_commands
     }
+}
+
+/// UVT-341 / UIC-160: the editable clipboard bindings choose commands
+/// for the view under the pointer.
+fn uv_clipboard_line(action: &str) -> Option<&'static str> {
+    match action {
+        "Copy Selection" => Some("operandi.uv.copy"),
+        "Cut Selection" => Some("operandi.uv.cut"),
+        "Paste Selection" => Some("operandi.uv.paste mode:selection"),
+        _ => None,
+    }
+}
+
+/// The window can report clipboard presses as semantic events, in place
+/// of their keys. Feed these through the same input map as physical keys
+/// so remaps and unbound shortcuts apply to both forms of the event.
+fn uv_clipboard_key_events(events: &mut Vec<Event>, held: Modifiers) {
+    let mut chords =
+        ["Cmd+C", "Cmd+X", "Cmd+V"].map(|chord| clipboard_event_key(events, held, chord));
+    events.retain_mut(|event| {
+        let index = match event {
+            Event::Copy => 0,
+            Event::Cut => 1,
+            Event::Paste(_) => 2,
+            _ => return true,
+        };
+        let (key, modifiers, reported) = &mut chords[index];
+        if std::mem::replace(reported, true) {
+            return false;
+        }
+        *event = Event::Key {
+            key: *key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: *modifiers,
+        };
+        true
+    });
+}
+
+fn clipboard_event_key(
+    events: &[Event],
+    held: Modifiers,
+    default_chord: &str,
+) -> (Key, Modifiers, bool) {
+    let (default, key) = input::chord(default_chord).expect("clipboard key");
+    // The platform can send only Cut/Copy/Paste on press even with Shift
+    // or Alt held. If the keys were released this frame, the release still
+    // has the chord's modifiers even when the frame no longer reports them.
+    let native_key = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Key {
+                key: native,
+                pressed,
+                modifiers,
+                ..
+            } if *native == key && modifiers.command => Some((*modifiers, *pressed)),
+            _ => None,
+        })
+        .max_by_key(|&(_, pressed)| pressed);
+    let (modifiers, has_press) = native_key.unwrap_or((held, false));
+    let modifiers = if modifiers.command {
+        modifiers
+    } else {
+        default
+    };
+    (key, modifiers, has_press)
 }
