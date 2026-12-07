@@ -86,7 +86,9 @@ fn generic_joint(c: &ConstraintDesc, pose_a: Pose, pose_b: Pose) -> GenericJoint
     let mut local_b = rapier_pose(pose_b).inverse() * frame;
     // Body B (or the world) is Rapier's first body, A its second.
     let builder = match c.kind {
-        ConstraintKind::Fixed => GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES),
+        ConstraintKind::Fixed | ConstraintKind::Bond => {
+            GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
+        }
         ConstraintKind::Ball => GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES),
         ConstraintKind::Hinge { limits, motor } => free_axis(
             GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES),

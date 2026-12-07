@@ -163,6 +163,7 @@ fn add_constraint(
     };
     let kind = match c.kind {
         ConstraintType::Fixed => op::ConstraintKind::Fixed,
+        ConstraintType::Bond => op::ConstraintKind::Bond,
         ConstraintType::Ball => op::ConstraintKind::Ball,
         ConstraintType::Hinge => op::ConstraintKind::Hinge {
             limits: limits(c),

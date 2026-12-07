@@ -1,9 +1,11 @@
 //! Shatter (physics stage 8, fracture): a closed mesh breaks into closed
-//! Voronoi pieces that fill it, glued where they share a face; the same
+//! Voronoi pieces that fill it, bonded where they share a face; the same
 //! seed gives the same pieces; the impact pattern crowds small pieces at
-//! the impact; bad input is refused; one undo step. With the solver, a
-//! glued cube that lands hard comes apart and one with unbreakable glue
-//! doesn't. Names and defaults are provisional (PHYS-Q18).
+//! the impact; presets set pieces, pattern, break force and density; bad
+//! input is refused; one undo step. With the solver, a bonded cube that
+//! lands hard comes apart, one with unbreakable bonds doesn't, and one
+//! resting on the floor stays whole. Names and defaults are provisional
+//! (PHYS-Q18, PHYS-Q19).
 use glam::{DVec3, dvec3};
 use operandi_core::physics_items::PhysicsData;
 use operandi_core::*;
@@ -84,7 +86,13 @@ fn a_cube_breaks_into_closed_glued_pieces_that_fill_it() {
         assert!((centre.y - 1.0).abs() <= 0.5, "inside the cube: {centre}");
     }
     let n = bonds(&e);
-    assert!(n >= 11, "neighbours are glued (a connected cube): {n}");
+    assert!(n >= 11, "neighbours are bonded (a connected cube): {n}");
+    for i in &e.scene.items {
+        if let Some(PhysicsData::Constraint(c)) = i.common.physics.as_deref() {
+            assert_eq!(c.kind, physics_constraints::ConstraintType::Bond);
+            assert_eq!(c.break_force, Some(500.0));
+        }
+    }
     assert!(!e.scene.item(cube).unwrap().visible, "the source is hidden");
     let inside = e
         .scene
@@ -106,6 +114,28 @@ fn a_cube_breaks_into_closed_glued_pieces_that_fill_it() {
     assert!(e.scene.item(cube).unwrap().visible);
     assert_eq!(bonds(&e), 0);
     assert_eq!(e.scene.items.iter().filter(|i| i.is_mesh()).count(), 1);
+}
+
+#[test]
+fn a_preset_sets_pieces_break_force_and_density_and_arguments_win() {
+    let mut e = Editor::default();
+    let cube = add_box(&mut e, "Pane", DVec3::ZERO, DVec3::ONE);
+    ok(
+        &mut e,
+        &format!("operandi.physics.shatter item:{cube} preset:glass pieces:12"),
+    );
+    let found = pieces(&e);
+    assert_eq!(found.len(), 12, "pieces: wins over the preset's 40");
+    let glass = physics_shatter_presets::shatter_preset("Glass").unwrap();
+    for (id, ..) in &found {
+        let body = e.scene.item(*id).unwrap().physics_body().unwrap();
+        assert_eq!(body.density, glass.density);
+    }
+    for i in &e.scene.items {
+        if let Some(PhysicsData::Constraint(c)) = i.common.physics.as_deref() {
+            assert_eq!(c.break_force, glass.break_force);
+        }
+    }
 }
 
 #[test]
@@ -167,7 +197,13 @@ fn bad_shatters_are_refused() {
     .into();
     assert!(err(&mut e, &format!("operandi.physics.shatter item:{plane}")).contains("closed"));
     let cube = add_box(&mut e, "Block", DVec3::ZERO, DVec3::ONE);
-    for bad in ["pieces:1", "pieces:9999", "pattern:star", "breakForce:-1"] {
+    for bad in [
+        "pieces:1",
+        "pieces:9999",
+        "pattern:star",
+        "breakForce:-1",
+        "preset:butter",
+    ] {
         err(
             &mut e,
             &format!("operandi.physics.shatter item:{cube} {bad}"),
@@ -186,13 +222,24 @@ fn go_to(e: &mut Editor, frame: i64) {
 /// shown scene, after dropping a shattered cube from 3 m.
 #[cfg(feature = "physics")]
 fn spread_after_landing(break_force: &str) -> f64 {
+    spread_after_drop(3.0, break_force)
+}
+
+/// The same, dropped with its middle at `height` (0.5 rests on the floor).
+#[cfg(feature = "physics")]
+fn spread_after_drop(height: f64, break_force: &str) -> f64 {
     let mut e = Editor::default();
     let floor = add_box(&mut e, "Floor", dvec3(0., -0.25, 0.), dvec3(10., 0.5, 10.));
     ok(
         &mut e,
         &format!("operandi.physics.makeCollider item:{floor}"),
     );
-    let cube = add_box(&mut e, "Block", dvec3(0., 3., 0.), DVec3::ONE);
+    let cube = add_box(&mut e, "Block", dvec3(0., height, 0.), DVec3::ONE);
+    if height > 1.0 {
+        // Corner first, so freed pieces tumble apart rather than settle
+        // where they were.
+        e.scene.item_mut(cube).unwrap().transform.rotation = dvec3(0.4, 0.0, 0.5);
+    }
     ok(
         &mut e,
         &format!("operandi.physics.shatter item:{cube} pieces:10 breakForce:{break_force}"),
@@ -224,4 +271,14 @@ fn weak_glue_breaks_on_landing_and_strong_glue_holds() {
         broken > held + 0.3,
         "weak glue lets it come apart: {broken} / {held}"
     );
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_shattered_cube_resting_on_the_floor_stays_whole() {
+    // Its weight (1000 kg of water) is far past the default break force,
+    // but holding up its own weight never breaks a bond.
+    let resting = spread_after_drop(0.5, "500");
+    let held = spread_after_drop(0.5, "none");
+    assert!((resting - held).abs() < 1e-3, "{resting} / {held}");
 }

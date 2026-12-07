@@ -1,19 +1,19 @@
-<!-- Operandi User Guide: Shatter (physics stage 8, fracture). Provisional names: PHYS-Q18. -->
+<!-- Operandi User Guide: Shatter (physics stages 8 and 8b, fracture). Provisional names: PHYS-Q18, PHYS-Q19. -->
 # Shatter
 
 **Shatter** breaks a closed mesh into pieces that hold together until something hits them hard enough: a vase that bursts on the floor, a wall a ball smashes through, a column that cracks where it is struck.
 
-The pieces are made before the simulation (like most fracture tools do): they fill the mesh exactly, and every two pieces that touch are **glued**. The glue breaks when the force on it passes its **Break Force**, so the pieces come apart where the hit is hardest.
+The pieces are made before the simulation (like most fracture tools do): they fill the mesh exactly, and every two pieces that touch are joined by a **bond**. Until something hits it, the bonded object moves as one solid body. When a hit's force at a bond passes the bond's **Break Force**, the bond breaks. The hit reaches the bonds around the spot it strikes, weaker with every piece it passes. The pieces come apart where the hit is hardest and stay together further away. Resting on something never breaks a bond: only force beyond what holds up the object's own weight counts.
 
-Shatter is part of [rigid-body physics](rigid-body-physics.md): the pieces are ordinary Dynamic bodies and the glue is ordinary Fixed [Dynamics Constraints](rigid-body-physics.md).
+Shatter is part of [rigid-body physics](rigid-body-physics.md): the pieces are ordinary Dynamic bodies and the bonds are [Dynamics Constraints](rigid-body-physics.md) of the type **Bond**.
 
 ## Shatter a mesh
 
 1. Model or pick a **closed** mesh (one that holds a volume, like a box, a sphere or a vase with thickness).
-2. Select it and choose **Animate > Dynamics > Shatter**. For small pieces around one spot choose **Shatter (Impact)** instead.
+2. Select it and choose **Animate > Dynamics > Shatter**. For small pieces around one spot choose **Shatter (Impact)** instead, or pick a material from **Shatter Preset**.
 3. Make the ground a **Collider**, and play or click **Simulate**.
 
-You get a group named after the mesh with one mesh item per piece (each a Dynamic body), and inside it a **Bonds** group with the glue. Your mesh is hidden, not deleted: Undo, or delete the group and show the mesh again, to start over.
+You get a group named after the mesh with one mesh item per piece (each a Dynamic body), and inside it a **Bonds** group with the bonds. Your mesh is hidden, not deleted: Undo, or delete the group and show the mesh again, to start over.
 
 ## Settings
 
@@ -25,11 +25,26 @@ The menu entries use the defaults. For other settings run the command with argum
 | **seed** | Another number gives another set of pieces; the same number always gives the same pieces. | 1 |
 | **pattern** | **uniform**: pieces of about one size. **impact**: small pieces close to the impact point, large ones away from it. | uniform |
 | **impact** | Where the impact pattern crowds its pieces, in world space. | the mesh's middle |
-| **glue** | Glue neighbouring pieces. Off, the pieces fall apart at once. | on |
-| **breakForce** | How hard the glue holds, in newtons; **none** never breaks. | 500 |
+| **preset** | A material to start from (below); any other setting you give wins. | none |
+| **glue** | Bond neighbouring pieces. Off, the pieces fall apart at once. | on |
+| **breakForce** | How hard a hit must be to break a bond, in newtons beyond the object's weight; **none** never breaks. | 500 |
 | **minVolume** | Pieces smaller than this share of the mesh's volume are left out. | 0.0001 |
 
-After shattering, each glue constraint has its own **Break Force** on its tab, so you can make some parts stronger than others: select the glue constraints there and change them together.
+After shattering, each bond has its own **Break Force** on its tab, so you can make some parts stronger than others: select the bonds there and change them together.
+
+## Presets
+
+**Animate > Dynamics > Shatter Preset** offers starting points for common materials. Each sets the number of pieces, the pattern, the bonds' Break Force and the pieces' density:
+
+| Preset | Pieces | Pattern | Break Force | Density |
+|---|---|---|---|---|
+| **Glass** | 40 | impact | 300 N | 2500 kg/m³ |
+| **Ceramic** | 25 | impact | 600 N | 2300 kg/m³ |
+| **Ice** | 30 | uniform | 400 N | 917 kg/m³ |
+| **Concrete** | 30 | uniform | 2500 N | 2400 kg/m³ |
+| **Stone** | 15 | uniform | 4000 N | 2700 kg/m³ |
+
+The values are chosen so the materials look different on objects about a metre across; they aren't measured strengths. From a script: `operandi.physics.shatter preset:glass pieces:60`.
 
 ## Materials
 
@@ -37,8 +52,10 @@ The faces a cut makes get the material tag **Shatter Inside**, so you can give t
 
 ## Good to know
 
-- Heavier pieces need stronger glue: at the default density a 1 m block weighs a tonne, so glue that should survive a drop needs tens of thousands of newtons. The default breaks on almost any landing.
-- Each glue is its own constraint item, so very many pieces make a long item list; keep to a few hundred pieces.
+- A hit's force grows with the object's weight and speed: a 1 m block of the default density weighs a tonne, so bonds that should survive a 1 m drop need tens of thousands of newtons. The default breaks on almost any landing.
+- With the **Rapier** solver the bonded pieces are one body until they break, so even hundreds of pieces cost little before the hit. With **AVBD** each bond is a glue joint instead: it also breaks under the object's own weight when that pulls on it harder than its Break Force.
+- Other constraints on a piece hold it to the body the piece belongs to when the simulation starts; once the piece breaks away they don't follow it yet.
+- Each bond is its own constraint item, so very many pieces make a long item list; keep to a few hundred pieces.
 - The pieces don't break further once they are free.
 
 ## Related

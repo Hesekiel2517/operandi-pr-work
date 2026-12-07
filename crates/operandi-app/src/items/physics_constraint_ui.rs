@@ -182,7 +182,7 @@ fn joint_rows(
         &kinds,
     )
     .response
-    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together");
+    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together; Bond holds shattered pieces as one until a hit breaks it");
     let a_choices: Vec<(Option<u64>, &str)> =
         bodies.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(

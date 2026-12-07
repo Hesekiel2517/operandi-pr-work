@@ -7,6 +7,11 @@ const ITEM: JsonArg = jopt("item", "integer", "The item; default the selected it
 const SHATTER_ARGS: &[JsonArg] = &[
     jopt("item", "integer", "The mesh; default the selected one."),
     jopt(
+        "preset",
+        "string",
+        "A material to start from: glass, ceramic, ice, concrete or stone (pieces, pattern, break force and density); other arguments win.",
+    ),
+    jopt(
         "pieces",
         "integer",
         "How many pieces, 2 to 500; default 20.",
@@ -26,11 +31,11 @@ const SHATTER_ARGS: &[JsonArg] = &[
         "array",
         "Where the impact pattern crowds its pieces, [x, y, z] in metres (world); default the mesh's middle.",
     ),
-    jopt("glue", "boolean", "Glue neighbouring pieces; default true."),
+    jopt("glue", "boolean", "Bond neighbouring pieces; default true."),
     jopt(
         "breakForce",
         "any",
-        "The glue's Break Force in newtons, or none to never break; default 500.",
+        "The bonds' Break Force: newtons of impact past the body's weight, or none to never break; default 500.",
     ),
     jopt(
         "minVolume",

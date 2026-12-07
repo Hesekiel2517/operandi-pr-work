@@ -134,7 +134,7 @@ impl Joint {
         let (ra, fa) = local(&a, anchor_b);
         let (rb, fb) = local(&b, frame_p);
         let rows = match c.kind {
-            ConstraintKind::Fixed => Rows::Fixed,
+            ConstraintKind::Fixed | ConstraintKind::Bond => Rows::Fixed,
             ConstraintKind::Ball => Rows::Ball,
             ConstraintKind::Hinge { limits, motor } => Rows::Hinge { limits, motor },
             ConstraintKind::Slider { limits, motor } => Rows::Slider { limits, motor },

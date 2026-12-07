@@ -29,6 +29,7 @@ pub mod opsim;
 mod particle_gpu;
 mod particle_world;
 mod particles;
+mod rapier_bonds;
 mod rapier_joints;
 mod rapier_solver;
 mod results;
@@ -62,6 +63,8 @@ pub use simulation::{FrameView, Simulation};
 
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod bond_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]

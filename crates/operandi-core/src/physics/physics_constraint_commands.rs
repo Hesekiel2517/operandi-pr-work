@@ -144,7 +144,7 @@ impl Editor {
         let glued = |a: u64, b: u64| {
             self.scene.physics_constraints().any(|i| {
                 let c = i.physics_constraint().expect("filtered");
-                c.kind == ConstraintType::Fixed
+                matches!(c.kind, ConstraintType::Fixed | ConstraintType::Bond)
                     && ((c.body_a == Some(a) && c.body_b == Some(b))
                         || (c.body_a == Some(b) && c.body_b == Some(a)))
             })

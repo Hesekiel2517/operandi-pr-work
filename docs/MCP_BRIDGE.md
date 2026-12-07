@@ -1295,7 +1295,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `pinned` (boolean): false unpins them; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
-- **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
+- **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are joined by a Bond Dynamics Constraint with a Break Force (bonded pieces move as one until a hit breaks the bonds near it). `preset:` (glass, ceramic, ice, concrete, stone) sets pieces, pattern, break force and density. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
   - `pieces` (integer): How many pieces, 2 to 500; default 20.
   - `seed` (integer): Another seed gives other pieces; default 1.

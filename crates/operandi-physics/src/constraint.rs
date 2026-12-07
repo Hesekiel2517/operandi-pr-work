@@ -41,6 +41,14 @@ pub struct Motor {
 pub enum ConstraintKind {
     /// Holds the bodies together as they were: glue.
     Fixed,
+    /// A breakable bond between two pieces of a shattered object (stage
+    /// 8b). On the Rapier solver, dynamic bodies joined by bonds move as
+    /// one rigid compound, and a hit whose force reaches a bond's break
+    /// force breaks it there and splits the compound
+    /// (`rapier_bonds.rs`); only the break force counts. Elsewhere (a bond
+    /// to a static or kinematic body or the world, or on AVBD) it is a
+    /// fixed joint.
+    Bond,
     /// Holds the frame's origin together; the bodies turn freely about it.
     Ball,
     /// Turns about the frame's X axis only. `limits` are the lowest and

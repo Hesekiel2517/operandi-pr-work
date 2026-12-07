@@ -1,7 +1,9 @@
 //! Shatter (physics stage 8, fracture): breaks a closed mesh into Voronoi
-//! pieces ahead of the simulation and glues the pieces that share a face,
-//! so the body holds together until a hit pulls a glue harder than its
-//! Break Force.
+//! pieces ahead of the simulation and bonds the pieces that share a face,
+//! so the body moves as one until a hit's force at a bond passes its
+//! Break Force (stage 8b: on Rapier the bonded pieces are one compound
+//! body, and a hit breaks the bonds near it; see the physics crate's
+//! `rapier_bonds.rs`).
 //!
 //! Each piece is one Voronoi cell of seeds scattered inside the mesh: the
 //! mesh is trimmed by the half-way plane to every other seed that reaches
@@ -9,8 +11,8 @@
 //! closed). A cell that falls apart into islands (a concave mesh) gives one
 //! piece per island. Pieces become mesh items under a new group, each
 //! centred on its own middle, made Dynamic bodies with a convex hull, and
-//! every two pieces that share a cut face are joined by a Fixed Dynamics
-//! Constraint (the glue) under a Bonds group. The source mesh is hidden and
+//! every two pieces that share a cut face are joined by a Bond Dynamics
+//! Constraint under a Bonds group. The source mesh is hidden and
 //! keeps its own settings, so Undo or deleting the pieces brings it back.
 //!
 //! Operandi's own design after the common practice of DCC fracture tools
@@ -32,6 +34,8 @@ type Args = Map<String, Value>;
 pub const MAX_PIECES: u32 = 500;
 /// The material tag of the faces a cut makes.
 pub const INSIDE_MATERIAL: &str = "Shatter Inside";
+/// The name of a bond between two pieces.
+pub const BOND_NAME: &str = "Bond";
 /// Points this close to a cut's plane lie on it, metres.
 const ON_PLANE: f64 = 1.0e-6;
 
@@ -67,12 +71,15 @@ pub struct ShatterOptions {
     /// Where the Impact pattern crowds its seeds (world space); the mesh's
     /// middle when `None`.
     pub impact: Option<DVec3>,
-    /// Glue neighbouring pieces with Fixed constraints.
+    /// Bond neighbouring pieces.
     pub glue: bool,
-    /// The glue's Break Force, newtons; `None` never breaks.
+    /// The bonds' Break Force, newtons of impact past the body's weight;
+    /// `None` never breaks.
     pub break_force: Option<f64>,
     /// Pieces smaller than this share of the mesh's volume are left out.
     pub min_volume: f64,
+    /// The pieces' density, kg/m³; a new body's default when `None`.
+    pub density: Option<f64>,
 }
 
 impl Default for ShatterOptions {
@@ -85,6 +92,7 @@ impl Default for ShatterOptions {
             glue: true,
             break_force: Some(500.0),
             min_volume: 0.0001,
+            density: None,
         }
     }
 }
@@ -497,7 +505,11 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
         item.mesh = mesh.into();
         item.transform.translation = centre;
         item.parent = Some(group);
-        item.common.physics = Some(Box::new(PhysicsData::Body(PhysicsBody::default())));
+        let mut body = PhysicsBody::default();
+        if let Some(density) = o.density {
+            body.density = density;
+        }
+        item.common.physics = Some(Box::new(PhysicsData::Body(body)));
         ids.push(item.id);
     }
     if o.glue && !s.bonds.is_empty() {
@@ -505,11 +517,11 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
         scene.item_mut(bonds).expect("just added").parent = Some(group);
         for &(a, b, at) in &s.bonds {
             let id = scene.add_physics_constraint(
-                ConstraintType::Fixed,
+                ConstraintType::Bond,
                 ids[a],
                 Some(ids[b]),
                 at,
-                crate::physics_constraint_commands::GLUE_NAME,
+                BOND_NAME,
             )?;
             let item = scene.item_mut(id).expect("just added");
             item.parent = Some(bonds);
@@ -523,7 +535,13 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
 
 /// `operandi.physics.shatter`'s options from its arguments.
 fn options(a: &Args) -> Result<ShatterOptions> {
-    let mut o = ShatterOptions::default();
+    let mut o = match a.get("preset") {
+        None => ShatterOptions::default(),
+        Some(Value::String(word)) => crate::physics_shatter_presets::shatter_preset(word)
+            .ok_or_else(|| format!("no Shatter preset is called {word}"))?
+            .options(),
+        Some(_) => return Err("preset is a word, such as glass".into()),
+    };
     if a.contains_key("pieces") {
         let v = number_named(a, "pieces")?;
         if v.fract() != 0.0 || !(2.0..=f64::from(MAX_PIECES)).contains(&v) {

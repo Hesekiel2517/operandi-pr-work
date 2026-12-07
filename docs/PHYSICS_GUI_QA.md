@@ -134,3 +134,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     breaks apart. Select the Bonds' constraints and set Break Force to
     100000: it lands whole. Shatter (Impact) on a sphere: small pieces in
     its middle. Ctrl+Z: the cube is back and alone.
+37. Bonds and presets (stage 8b). Shatter a 1 m cube resting on a
+    collider floor (y = 0.5) with the default settings: it stays whole when
+    simulated. Drop the same cube from y = 3: it bursts where it lands, the top
+    stays in bigger chunks. Shatter Preset > Glass on a sphere: many small
+    pieces around its middle, light bonds. Switch the solver to AVBD: the
+    pieces still hold until the landing.

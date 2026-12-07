@@ -49,15 +49,20 @@ pub enum ConstraintType {
     Slider,
     /// A spring from the item (on A) to the spring end (on B).
     Spring,
+    /// A breakable bond between two pieces of a shattered object (stage
+    /// 8b): bonded bodies move as one until a hit's force at a bond
+    /// passes its break force; to the world or a static body it glues.
+    Bond,
 }
 
 impl ConstraintType {
-    pub const ALL: [ConstraintType; 5] = [
+    pub const ALL: [ConstraintType; 6] = [
         ConstraintType::Fixed,
         ConstraintType::Ball,
         ConstraintType::Hinge,
         ConstraintType::Slider,
         ConstraintType::Spring,
+        ConstraintType::Bond,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -66,6 +71,7 @@ impl ConstraintType {
             ConstraintType::Hinge => "hinge",
             ConstraintType::Slider => "slider",
             ConstraintType::Spring => "spring",
+            ConstraintType::Bond => "bond",
         }
     }
     pub fn label(self) -> &'static str {
@@ -75,6 +81,7 @@ impl ConstraintType {
             ConstraintType::Hinge => "Hinge",
             ConstraintType::Slider => "Slider",
             ConstraintType::Spring => "Spring",
+            ConstraintType::Bond => "Bond (Breaks on Impact)",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
