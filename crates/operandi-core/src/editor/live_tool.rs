@@ -103,6 +103,10 @@ impl Editor {
     /// selection. Provisional (Jason, 2026-11-03; HND-Q03): the tool's
     /// fields restart from zero after each drag.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
+        self.finish_transform_step(false)
+    }
+
+    pub(crate) fn finish_transform_step(&mut self, keep_zero_weight_step: bool) -> Result<()> {
         let live = self
             .session
             .live
@@ -112,7 +116,7 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if live.base == self.scene {
+        if !keep_zero_weight_step && live.base == self.scene {
             return Ok(());
         }
         self.scene.validate()?;
