@@ -211,6 +211,11 @@ onto the floating window and it joins it: the window then shows a tab row
 instead, and you can drag tabs along it, out of it, or right-click one for
 **Float Tab** and **Close Tab**.
 
+The same goes for a whole panel floated with **Float Panel**: drag a tab
+over its window and the window lights up; let go on its tab row to put the
+tab at that place, or anywhere else on the window to add it at the end. A
+panel's only tab stays where it is.
+
 A tab docked on its own (let go on a guide arrow) has the same header, and
 you can drag it by that header again at any time: out to float it, onto
 another arrow to dock it somewhere else, or onto a tab row.
