@@ -9,17 +9,21 @@
 //! with and a theme change makes it again.
 use super::uv_cache::UvData;
 use super::uv_gpu::{Fills, Layer, Segments};
+use super::uv_partners::{PickRevision, selection_marks};
 use super::*;
+use operandi_core::SharedList;
+use operandi_core::uv_copy_selection::Corner;
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The wire's, seams', selected edges' widths and the points' radii in
 /// points, as the shapes drew them.
 const WIRE_WIDTH: f32 = 1.0;
-const SEAM_WIDTH: f32 = 1.5;
-const SELECTED_EDGE_WIDTH: f32 = 2.5;
-const POINT_RADIUS: f32 = 2.;
-const SELECTED_POINT_RADIUS: f32 = 3.5;
+pub(super) const SEAM_WIDTH: f32 = 1.5;
+pub(super) const SELECTED_EDGE_WIDTH: f32 = 2.5;
+pub(super) const POINT_RADIUS: f32 = 2.;
+pub(super) const SELECTED_POINT_RADIUS: f32 = 3.5;
 
 /// One memoised layer: the inputs it was made from, and the layer.
 type Memo<K> = RefCell<Option<(K, Arc<Layer>)>>;
@@ -39,12 +43,20 @@ fn memo<K: PartialEq>(cell: &Memo<K>, key: K, make: impl FnOnce() -> Arc<Layer>)
 /// What the selection layers were made from.
 #[derive(Clone, PartialEq)]
 struct SelectionKey {
-    mode: Mode,
-    faces: Vec<u32>,
-    edges: Vec<(u32, u32)>,
-    vertices: Vec<u32>,
+    components: SelectedComponents,
     colours: [Color32; 3],
+    edge_picks: Option<PickRevision>,
 }
+
+#[derive(Clone, PartialEq)]
+enum SelectedComponents {
+    Faces(SharedList<u32>),
+    Edges(SharedList<(u32, u32)>),
+    Points(SharedList<u32>),
+    Item,
+}
+
+type PointPicks = BTreeMap<u32, BTreeSet<Corner>>;
 
 /// The layers kept with one mesh version's `UvData`.
 #[derive(Default)]
@@ -53,9 +65,9 @@ pub(super) struct GpuLayers {
     overlap: Memo<()>,
     flipped: Memo<()>,
     wire: Memo<Color32>,
-    seams: Memo<()>,
-    points: Memo<Color32>,
-    selection: Memo<SelectionKey>,
+    seams: Memo<Color32>,
+    points: Memo<[Color32; 2]>,
+    selection: Memo<(SelectionKey, Option<PointPicks>)>,
 }
 
 /// Every layer a UV view shows this frame, bottom first.
@@ -83,7 +95,8 @@ pub(super) fn layers(
             tinted(&mut data.distortion(mesh).iter().map(|&c| Some(c)))
         }));
     }
-    let selection = selection_layers(data, sel);
+    let picks = uv.edge_picks.borrow();
+    let selection = selection_layers(data, sel, picks.active(&data.key.map, sel));
     if sel.mode == Mode::Polygon {
         out.push(selection.clone());
     }
@@ -105,17 +118,20 @@ pub(super) fn layers(
         }
         s.finish()
     }));
-    out.push(memo(&g.seams, (), || {
+    let seam = palette::uv_discontinuity();
+    out.push(memo(&g.seams, seam, || {
         let mut s = Segments::default();
         for &(a, b) in &data.geometry.seams {
-            s.line(a, b, SEAM_WIDTH, SEAM);
+            s.line(a, b, SEAM_WIDTH, seam);
         }
         s.finish()
     }));
     match sel.mode {
         Mode::Edge => out.push(selection),
         Mode::Vertex => {
-            out.push(memo(&g.points, wire, || points_layer(data, wire)));
+            out.push(memo(&g.points, [wire, seam], || {
+                points_layer(data, wire, seam)
+            }));
             out.push(selection);
         }
         _ => {}
@@ -126,101 +142,81 @@ pub(super) fn layers(
 
 /// Every UV point once (a point's corners in several polygons share a
 /// spot unless a seam splits it), as the unselected dots.
-fn points_layer(data: &UvData, colour: Color32) -> Arc<Layer> {
-    let mut corners: Vec<(u32, u64, u64)> = data
-        .geometry
-        .polygons
-        .iter()
-        .flat_map(|(_, v, q)| {
-            v.iter()
-                .zip(q)
-                .map(|(&p, w)| (p, w.x.to_bits(), w.y.to_bits()))
-        })
-        .collect();
-    corners.sort_unstable();
-    corners.dedup();
+fn points_layer(data: &UvData, wire: Color32, seam: Color32) -> Arc<Layer> {
     let mut s = Segments::default();
-    for (_, x, y) in corners {
-        s.dot(
-            DVec2::new(f64::from_bits(x), f64::from_bits(y)),
-            POINT_RADIUS,
-            colour,
-        );
+    for copies in data.point_copies().chunk_by(|a, b| a.0 == b.0) {
+        let colour = if copies.len() > 1 { seam } else { wire };
+        for &(_, uv) in copies {
+            s.dot(uv, POINT_RADIUS, colour);
+        }
     }
     s.finish()
 }
 
-/// The selection's layer for the mode: the selected polygons' fill, the
-/// selected edges, or the selected points' dots.
-fn selection_layers(data: &UvData, sel: &operandi_core::Selection) -> Arc<Layer> {
+/// The selection's layer for the mode: polygon fills, edge strokes or dots.
+fn selection_layers(
+    data: &UvData,
+    sel: &operandi_core::Selection,
+    picks: Option<&PickSides>,
+) -> Arc<Layer> {
     use theme::viewport as palette;
     let key = SelectionKey {
-        mode: sel.mode,
-        faces: if sel.mode == Mode::Polygon {
-            sel.faces.to_vec()
-        } else {
-            Vec::new()
-        },
-        edges: if sel.mode == Mode::Edge {
-            sel.edges.to_vec()
-        } else {
-            Vec::new()
-        },
-        vertices: if sel.mode == Mode::Vertex {
-            sel.vertices.to_vec()
-        } else {
-            Vec::new()
+        components: match sel.mode {
+            Mode::Polygon => SelectedComponents::Faces(sel.faces.clone()),
+            Mode::Edge => SelectedComponents::Edges(sel.edges.clone()),
+            Mode::Vertex => SelectedComponents::Points(sel.vertices.clone()),
+            Mode::Item => SelectedComponents::Item,
         },
         colours: [
             palette::selection_fill(),
             palette::selection(),
-            palette::wireframe(),
+            palette::uv_seam_partner(),
         ],
+        edge_picks: picks.map(PickSides::revision),
     };
-    let colours = key.colours;
-    memo(&data.gpu.selection, key, || {
-        let polygons = &data.geometry.polygons;
-        match sel.mode {
-            Mode::Polygon => {
-                let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
-                let mut f = Fills::default();
-                for (p, _, q) in polygons {
-                    if faces.contains(p) {
-                        f.polygon(q, colours[0]);
-                    }
-                }
-                f.finish()
+    // The selected point IDs can stay the same when the picked corners change.
+    // Compare the corner record by reference and copy it only on a cache miss.
+    let point_picks = sel.uv_copy_picks();
+    let mut slot = data.gpu.selection.borrow_mut();
+    if let Some(((old_key, old_picks), layer)) = slot.as_ref()
+        && *old_key == key
+        && old_picks.as_ref() == point_picks
+    {
+        return layer.clone();
+    }
+    let layer = draw_selection(data, sel, picks, key.colours);
+    *slot = Some(((key, point_picks.cloned()), layer.clone()));
+    layer
+}
+
+fn draw_selection(
+    data: &UvData,
+    sel: &operandi_core::Selection,
+    picks: Option<&PickSides>,
+    [fill, selected, partner]: [Color32; 3],
+) -> Arc<Layer> {
+    if sel.mode == Mode::Polygon {
+        let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
+        let mut f = Fills::default();
+        for (p, _, q) in &data.geometry.polygons {
+            if faces.contains(p) {
+                f.polygon(q, fill);
             }
-            Mode::Edge => {
-                let edges: std::collections::HashSet<(u32, u32)> = sel
-                    .edges
-                    .iter()
-                    .map(|&(a, b)| (a.min(b), a.max(b)))
-                    .collect();
-                let mut s = Segments::default();
-                for (_, v, q) in polygons {
-                    for i in 0..v.len() {
-                        let j = (i + 1) % v.len();
-                        if edges.contains(&(v[i].min(v[j]), v[i].max(v[j]))) {
-                            s.line(q[i], q[j], SELECTED_EDGE_WIDTH, colours[1]);
-                        }
-                    }
-                }
-                s.finish()
-            }
-            Mode::Vertex => {
-                let points: std::collections::HashSet<u32> = sel.vertices.iter().copied().collect();
-                let mut s = Segments::default();
-                for (_, v, q) in polygons {
-                    for (p, w) in v.iter().zip(q) {
-                        if points.contains(p) {
-                            s.dot(*w, SELECTED_POINT_RADIUS, colours[1]);
-                        }
-                    }
-                }
-                s.finish()
-            }
-            Mode::Item => Segments::default().finish(),
         }
-    })
+        return f.finish();
+    }
+    let points = if sel.mode == Mode::Vertex {
+        data.point_copies()
+    } else {
+        &[]
+    };
+    let mut s = Segments::default();
+    selection_marks(&data.geometry, points, sel, picks, |mark, paired| {
+        let colour = if paired { partner } else { selected };
+        match mark {
+            UvMark::Point(p) => s.dot(p, SELECTED_POINT_RADIUS, colour),
+            UvMark::Edge((a, b)) => s.line(a, b, SELECTED_EDGE_WIDTH, colour),
+        }
+    });
+    s.finish()
 }

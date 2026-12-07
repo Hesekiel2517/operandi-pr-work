@@ -2,6 +2,7 @@
 
 - **UV tab layout (UVT-300–302).** Create through Utilities now open in spec order, with live Unwrap and the Relax, Rectangle, Peeler row at the top. The Edit tab keeps its one-shot dialogs. The short-screen target (UVT-Q35) and collapsible sections are provisional.
 - **UV Project (#755).** UVT-330..334 set the Project defaults, match the Planar Y and angular directions, fill Planar Automatic per axis, preserve Barycentric face proportions, and share the selection bounds across the six Cubic directions. Barycentric triangle placement is provisional (UVT-Q33).
+- **UV seam partner colour (UVT-343, provisional UVT-Q32).** The UV view draws split points and edges in lavender and brightens the other UV copies of the picked component. Both swatches are editable under Display > Colors > UV View.
 
 - **Tool falloff Undo (#742, provisional).** A released handle drag, a committed panel edit or a stack change is one Undo step. While a transform is open, Undo and Redo restore the falloff and its matching mesh preview together.
 
