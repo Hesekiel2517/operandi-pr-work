@@ -90,3 +90,6 @@ pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
 pub(crate) mod workspace;
+pub(crate) mod zone_toggles;
+#[cfg(test)]
+pub(crate) mod zone_toggles_tests;
