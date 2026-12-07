@@ -1,7 +1,8 @@
 //! Action Center rule sheet v6, A-AUTO (ACR-Q38, Jason 2026-11-30):
 //! Automatic's axes, and (none)'s, are the work plane's when the work
 //! plane has been set off the world's ground plane (fixed to YZ or XY);
-//! otherwise the World's. Origin's axes are the World's always. Move,
+//! otherwise the World's. Origin's centre and axes are a fixed work
+//! plane's, tilt included, else the World's (ACR-Q49, 2026-12-07). Move,
 //! Rotate and Scale take their typed values in that frame, on a mesh and
 //! on items; the preview equals the dropped result and undo round-trips.
 use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot, dvec3};
@@ -172,12 +173,11 @@ fn automatic_and_none_take_the_work_planes_axes_on_a_mesh() {
                 u.edit(centre, plane_axes(plane)),
                 &format!("{what}, Selection Center Auto Axis"),
             );
-            // Origin: the fixed work plane's centre (ACR-Q49), the World
-            // axes, whatever the plane.
+            // Origin: the fixed work plane's centre and axes (ACR-Q49).
             expect(
                 &mesh_after(mode("origin"), true, plane, u),
                 &start,
-                u.edit(PLANE_CENTRE, DMat3::IDENTITY),
+                u.edit(PLANE_CENTRE, plane_axes(plane)),
                 &format!("{what}, Origin"),
             );
             // Automatic's centre with Origin's axes, from the Axis list.
@@ -185,7 +185,7 @@ fn automatic_and_none_take_the_work_planes_axes_on_a_mesh() {
             expect(
                 &mesh_after(mixed, true, plane, u),
                 &start,
-                u.edit(centre, DMat3::IDENTITY),
+                u.edit(centre, plane_axes(plane)),
                 &format!("{what}, Automatic + Origin axis"),
             );
         }
@@ -261,13 +261,13 @@ fn automatic_and_none_take_the_work_planes_axes_in_items_mode() {
                     );
                 }
             }
-            // Origin: about the fixed work plane's centre (ACR-Q49), in
-            // the World axes.
+            // Origin: about the fixed work plane's centre, in its axes
+            // (ACR-Q49).
             let mut r = items(mode("origin"), true, plane);
             let before = [world(&r.e, r.a), world(&r.e, r.b)];
             apply(&mut r.e, u);
             for (id, was) in [r.a, r.b].into_iter().zip(before) {
-                let want = u.edit(PLANE_CENTRE, DMat3::IDENTITY) * was;
+                let want = u.edit(PLANE_CENTRE, plane_axes(plane)) * was;
                 assert!(
                     world(&r.e, id).abs_diff_eq(want, 1e-9),
                     "{:?}, Origin",
@@ -312,10 +312,16 @@ fn the_work_planes_axes_are_its_planes_frame_only_when_set_off_world() {
         );
         let auto = AxisOrientation::World.basis_in(&e.scene).unwrap();
         assert_eq!(auto, axes.unwrap_or(DMat3::IDENTITY));
-        // Origin's axes never follow it.
-        assert_eq!(
-            AxisOrientation::Origin.basis_in(&e.scene).unwrap(),
+        // Origin's follow any fixed plane (ACR-Q49), the ground one too.
+        let origin = AxisOrientation::Origin.basis_in(&e.scene).unwrap();
+        let want = if fixed {
+            plane_axes(plane)
+        } else {
             DMat3::IDENTITY
+        };
+        assert!(
+            origin.abs_diff_eq(want, 1e-12),
+            "fixed {fixed}, plane {plane}"
         );
     }
     // Each frame is right-handed with the plane's normal on Y.
@@ -326,29 +332,28 @@ fn the_work_planes_axes_are_its_planes_frame_only_when_set_off_world() {
     }
 }
 
-/// ACR-Q49 (Jason, 2026-12-07): Origin's centre is the work plane's centre
-/// once the plane is fixed, aligned onto a slanted part included, and the
-/// world origin while the work plane is automatic.
+/// ACR-Q49 (Jason, 2026-12-07): Origin's centre and axes are the work
+/// plane's once the plane is fixed, aligned onto a slanted part included,
+/// and the world origin and World axes while the work plane is automatic.
 #[test]
-fn origin_sits_at_the_fixed_work_planes_centre() {
+fn origin_takes_the_fixed_work_planes_centre_and_axes() {
     let (start, _) = {
         let (e, c) = mesh_editor();
         (points(&e), c)
     };
-    let tilted = scene::Workplane::fixed_with_frame(
-        PLANE_CENTRE,
-        DMat3::from_quat(DQuat::from_euler(EulerRot::XYZ, 0.4, 0.2, -0.3)),
-    );
+    let tilt = DMat3::from_quat(DQuat::from_euler(EulerRot::XYZ, 0.4, 0.2, -0.3));
+    let tilted = scene::Workplane::fixed_with_frame(PLANE_CENTRE, tilt);
     for u in USES {
         let (mut e, _) = mesh_editor();
         e.dispatch(Command::Workplane(tilted.clone())).unwrap();
         e.dispatch(Command::ActionContext(mode("origin"))).unwrap();
         assert_eq!(e.scene.workplane_origin(), PLANE_CENTRE);
+        assert!(e.scene.workplane_origin_axes().abs_diff_eq(tilt, 1e-12));
         apply(&mut e, u);
         expect(
             &points(&e),
             &start,
-            u.edit(PLANE_CENTRE, DMat3::IDENTITY),
+            u.edit(PLANE_CENTRE, e.scene.workplane.frame()),
             &format!("{:?}, aligned plane", u.tool),
         );
         // The automatic work plane leaves Origin at the world origin.

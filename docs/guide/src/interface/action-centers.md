@@ -23,7 +23,7 @@ You can also use a key: **Alt+A** (Option+A on a Mac) chooses **Automatic**, **A
 | **Selection Center Auto Axis** | Middle of the box around the selection. | World, or the work plane's |
 | **Element** | The polygon, edge or point you press. | From what you pressed |
 | **Screen** | Where you press in the view. | Face the view |
-| **Origin** | The world origin, or the work plane's center once you have fixed or aligned the work plane. | World, always |
+| **Origin** | The world origin, or the work plane's center once you have fixed or aligned the work plane. | World, or the fixed work plane's |
 | **Parent** | The parent item's position. | The parent item's |
 | **Local** | Each connected piece about its own middle. | Each piece's own |
 | **Pivot** | The item's own position. | The item's own, turned with the item |
@@ -48,7 +48,7 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 **Automatic** axes, which **(none)**, **Automatic** and **Selection Center Auto Axis** use, are the World axes until you set the work plane to an upright plane. Open **Work Plane…** in the **Mode bar** and set **Plane** to **YZ** or **XY**: the handle turns to that plane, with its green Y arrow along the plane's normal, the way Y stands on the ground normally. On **YZ** the green arrow points along world X; on **XY** it points along world Z. Values you type are measured along those arrows. **Reset / Automatic** in the same settings, or **Plane** set to **XZ**, gives the World axes back.
 
-**Origin** axes are the World axes always, whatever the work plane is. Choose **Axis > Origin** when you want world directions on an upright work plane.
+**Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
 In **Items** mode the same holds: with the work plane set to **YZ** or **XY**, **(none)** moves, turns and scales each item along the plane's axes instead of writing the values straight into the item's own channels.
 
@@ -136,7 +136,7 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 
 | Action Center | Center | Axes |
 | --- | --- | --- |
-| **Origin** | The world origin, or the fixed work plane's center. | World |
+| **Origin** | The world origin, or the fixed work plane's center. | World, or the fixed work plane's |
 | **Parent** | The pivot of the item's parent. The world origin for an item with no parent. | The parent's |
 | **Pivot Center Parent Axis** | The item's own pivot. | The parent's |
 | **Selection**, **Selection Border**, **Local**, **Pivot** | The item's own pivot. | The item's own |

@@ -68,7 +68,9 @@ impl Pick {
                 CentreRule::Screen => {
                     "Center only: where you press in the view with a transform tool on"
                 }
-                CentreRule::Origin => "Center only: the world origin",
+                CentreRule::Origin => {
+                    "Center only: the world origin, or the fixed work plane's center"
+                }
                 CentreRule::Parent => "Center only: the parent item's pivot",
                 CentreRule::Local => "Center only: each connected piece about its own middle",
                 CentreRule::Pivot => "Center only: the item's own pivot",
@@ -82,7 +84,7 @@ impl Pick {
                     "Axes only: from the normal of the polygon, edge or point you press with a transform tool on"
                 }
                 AxisRule::Screen => "Axes only: face the view as it is now",
-                AxisRule::Origin => "Axes only: the World axes, always",
+                AxisRule::Origin => "Axes only: the World axes, or the fixed work plane's",
                 AxisRule::Parent => "Axes only: the parent item's axes",
                 AxisRule::Local => "Axes only: each connected piece's own axes",
                 AxisRule::Pivot => "Axes only: the item's own axes",
