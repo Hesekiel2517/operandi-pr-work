@@ -312,12 +312,6 @@ pub(crate) struct ToolbarState {
     pub(crate) flyout_tool: bool,
     /// When the pointer was last over the strip or the pop-out.
     pub(crate) flyout_inside_at: f64,
-    /// The tool tab being dragged along the strip (TMB-41,
-    /// tool_tab_order.rs).
-    pub(crate) tab_drag: Option<toolbox::Category>,
-    /// That drag was let go this frame: the strip applies it once all its
-    /// tabs are drawn.
-    pub(crate) tab_drop: bool,
 }
 
 impl Default for ToolbarState {
@@ -355,8 +349,6 @@ impl Default for ToolbarState {
             flyout_locked: false,
             flyout_tool: false,
             flyout_inside_at: f64::NEG_INFINITY,
-            tab_drag: None,
-            tab_drop: false,
         }
     }
 }

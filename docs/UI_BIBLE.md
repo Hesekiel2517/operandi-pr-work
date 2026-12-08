@@ -852,8 +852,8 @@ type icons and names; the selected rows darker with names in accent.
   Change (the maintainer, 2026-11-23): dragging a tab sideways **within its
   own tab row** reorders it at any time, outside UI build mode. Dragging a
   tab **out** of its row (to dock or float it) still needs UI build mode,
-  like every other panel move. Tool tabs (Create, Select…) are not
-  reorderable.
+  like every other panel move. Tool tabs (Create, Select…) reorder within their own
+  vertical strip under TMB-41.
   Change (the maintainer, 2026-11-29; may be revisited): tabs can leave
   their panel **outside UI build mode**. Dragging a tab out of its tab row
   and releasing it outside the panel floats that tab as its own window. A

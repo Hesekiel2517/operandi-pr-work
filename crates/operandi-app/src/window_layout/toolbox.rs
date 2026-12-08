@@ -1263,7 +1263,7 @@ impl Operandi {
         ui: &mut Ui,
         tabs: Rect,
         categories: &CategoryTabs,
-    ) {
+    ) -> bool {
         let pixels = ui.ctx().pixels_per_point();
         ui.scope_builder(UiBuilder::new().max_rect(tabs), |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
@@ -1340,8 +1340,9 @@ impl Operandi {
                 self.tool_tab_drag(ui, category, &response);
                 self.category_response(ui, category, response, hit, rect, ink);
             }
-            self.finish_tool_tab_drag(ui, tabs.x_range());
-        });
+            self.finish_tool_tab_drag(ui, tabs)
+        })
+        .inner
     }
 
     // D-07 assigns orientation by dock side. UIC-71 and UIC-193 give the

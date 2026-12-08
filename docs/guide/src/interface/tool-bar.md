@@ -1,4 +1,4 @@
-<!-- help-ids: Toolbox, operandi.toolbox.mode, operandi.toolbox.buttons, Tool Tabs ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Toolbox, operandi.toolbox.mode, operandi.toolbox.buttons, operandi.toolbox.tabOrder, Tool Tabs ; template: panel ; since: 0.1.0 -->
 # The tool bar
 
 The tool bar on the left holds the tools of the tab you picked. It has
@@ -136,12 +136,16 @@ with a key or a script, use **operandi.toolbox.buttons** with the mode
 
 ### Reorder the tabs
 
-Drag a tab up or down the strip: a line shows where it will go, and it
-moves there when you let go. A click without dragging still opens the
-tab. The order is kept for that tool set (**Model**, **Brush**, …) in
-every layout, and **Ctrl+Tab** steps through the tabs in the new order.
+Drag a tab up or down the strip. A line shows where it will go when you
+release it. To cancel, press **Esc** or release outside the strip. A
+click still opens the tab. Each tool set keeps its order across layouts
+and restarts. **Ctrl+Tab** steps through the tabs in their new order.
 To go back to the built-in order, right-click any tab and choose
 **Reset Tab Order**.
+
+To read a set’s order from a script, use `operandi.toolbox.tabOrder Model ?`.
+To apply it again, pass the comma-separated names in braces in place of
+`?`. Use `default` to reset that set.
 
 ### Other panels in the tool bar's column
 

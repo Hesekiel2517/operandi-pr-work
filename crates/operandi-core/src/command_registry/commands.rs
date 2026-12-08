@@ -28,6 +28,7 @@ mod selection;
 mod selection_sets;
 mod statistics;
 mod tool_starters;
+mod tool_tab_order;
 mod view;
 mod viewport_options;
 
