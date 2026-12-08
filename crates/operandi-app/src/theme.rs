@@ -345,6 +345,9 @@ pub mod viewport {
     pub const UV_BACKGROUND: Color32 = Color32::from_gray(0x43);
     pub const UV_GRID: Color32 = Color32::BLACK;
     pub const UV_WIREFRAME: Color32 = Color32::from_rgb(0xB0, 0xB2, 0xB2);
+    /// UVT-343: lavender for discontinuities, brighter for the partner (UVT-Q32).
+    pub const UV_DISCONTINUITY: Color32 = swatch([0.6, 0.6, 1.0]);
+    pub const UV_SEAM_PARTNER: Color32 = swatch([0.8, 0.8, 1.0]);
     pub const UV_AXES: [Color32; 2] = [
         Color32::from_rgb(0xB2, 0x99, 0x1A),
         Color32::from_rgb(0x1A, 0x99, 0xB2),
@@ -555,6 +558,12 @@ pub mod viewport {
             ViewScheme::Orthographic => ColorId::OrthoWireframe,
             ViewScheme::Uv => ColorId::UvWireframe,
         })
+    }
+    pub fn uv_discontinuity() -> Color32 {
+        color(ColorId::UvDiscontinuity)
+    }
+    pub fn uv_seam_partner() -> Color32 {
+        color(ColorId::UvSeamPartner)
     }
     pub fn inactive_wireframe() -> Color32 {
         color(ColorId::InactiveWireframe)
@@ -925,6 +934,9 @@ colors! {
         UvBackground "viewport.uv.background" "Background" = viewport::UV_BACKGROUND;
         UvGrid "viewport.uv.grid" "Grid" = viewport::UV_GRID;
         UvWireframe "viewport.uv.wireframe" "Wireframe" = viewport::UV_WIREFRAME;
+        // UIC-01, UIC-58/59: separate from selection and use the standard colour fields.
+        UvDiscontinuity "viewport.uv.discontinuity" "UV Discontinuity" = viewport::UV_DISCONTINUITY;
+        UvSeamPartner "viewport.uv.seam_partner" "Seam Partner" = viewport::UV_SEAM_PARTNER;
         UvAxisU "viewport.uv.axis_u" "U Axis" = viewport::UV_AXES[0];
         UvAxisV "viewport.uv.axis_v" "V Axis" = viewport::UV_AXES[1];
     }

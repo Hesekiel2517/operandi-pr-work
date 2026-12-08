@@ -58,9 +58,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/discord-bugs.py
+          sparse-checkout: |
+            scripts/discord-bugs.py
+            .github/bug-hunters.json
           sparse-checkout-cone-mode: false
       - run: python3 scripts/discord-bugs.py --self-test
 
@@ -84,12 +86,14 @@ jobs:
         || 'intake' }}
       DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/discord-bugs.py
+          sparse-checkout: |
+            scripts/discord-bugs.py
+            .github/bug-hunters.json
           sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

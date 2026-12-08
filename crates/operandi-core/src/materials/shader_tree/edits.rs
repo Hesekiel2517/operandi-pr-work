@@ -9,6 +9,14 @@ pub enum ShaderTreeEdit {
         /// The selected row Add Layer places relative to.
         selected: Option<NodeId>,
     },
+    /// `operandi.shader.addGroup`: a Material Group masking polygon tag
+    /// `tag` of type `tag_type`, named after the tag, placed as Add Layer
+    /// places a Group relative to `selected`. One step.
+    AddGroup {
+        tag_type: TagType,
+        tag: String,
+        selected: Option<NodeId>,
+    },
     Remove(Vec<NodeId>),
     Move {
         ids: Vec<NodeId>,
@@ -159,6 +167,11 @@ fn apply_edit(
 ) -> crate::Result<String> {
     Ok(match edit {
         ShaderTreeEdit::Add { layer, selected } => add_layer(candidate, next, layer, selected)?,
+        ShaderTreeEdit::AddGroup {
+            tag_type,
+            tag,
+            selected,
+        } => add_group(candidate, tag_type, tag, selected)?,
         ShaderTreeEdit::Remove(ids) => remove_layers(candidate, ids)?,
         ShaderTreeEdit::Move { ids, drop } => move_layers(candidate, ids, drop)?,
         ShaderTreeEdit::SetEnable { ids, enable } => {
@@ -296,6 +309,29 @@ fn add_layer(
         }
         format!("Add {}", layer.label())
     })
+}
+
+/// A Material Group masking `tag` (`operandi.shader.addGroup`).
+fn add_group(
+    candidate: &mut crate::Scene,
+    tag_type: TagType,
+    tag: String,
+    selected: Option<NodeId>,
+) -> crate::Result<String> {
+    if tag.trim().is_empty() {
+        return Err("A Material Group needs a tag name".into());
+    }
+    let tree = &mut candidate.shader_tree;
+    // Scripted group names replay with the same suffix on every thread.
+    let name = tree.unique_name_with_style(&tag, Default::default());
+    let id = tree.add_named(NewLayer::Group, selected, name)?;
+    let mut node = tree.get(id).expect("just added").clone();
+    if let NodeKind::Group(g) = &mut node.kind {
+        g.tag_type = tag_type;
+        g.tag = TagMask::Name(tag);
+    }
+    tree.replace(node)?;
+    Ok("Add Material Group".into())
 }
 
 /// Delete: the layers, their instances and references, and the locators left unused.

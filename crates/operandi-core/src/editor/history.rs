@@ -64,6 +64,9 @@ impl Editor {
                     label: c.label.clone(),
                 };
             }
+            if let Some(change) = &c.falloff {
+                change.before.restore(self);
+            }
             let _undone = std::mem::replace(&mut self.scene, c.before.clone());
             // TK-05: undo never changes the current time.
             crate::animation::keep_time(&_undone, &mut self.scene);
@@ -125,6 +128,9 @@ impl Editor {
                     label: c.label.clone(),
                 };
             }
+            if let Some(change) = &c.falloff {
+                change.after.restore(self);
+            }
             let _redone = std::mem::replace(&mut self.scene, c.after.clone());
             crate::animation::keep_time(&_redone, &mut self.scene);
             #[cfg(feature = "painting")]
@@ -146,34 +152,23 @@ impl Editor {
     }
 
     pub(crate) fn record(&mut self, label: String, before: Scene) {
-        // Rec adds the channels this step changed to its pass group; an
-        // edit of an active pass's channel goes into that pass.
-        if let Some(group) = self.anim.pass_recording {
-            self.anim.pass_recorded +=
-                crate::render_passes::record_changes(&before, &mut self.scene, group);
+        self.record_step(label, before, None);
+    }
+
+    pub(super) fn record_step(
+        &mut self,
+        label: String,
+        before: Scene,
+        falloff: Option<super::falloff_history::FalloffChange>,
+    ) {
+        let scene_changed = falloff.is_none() || before != self.scene;
+        if scene_changed {
+            self.settle_recorded_scene(&before);
         }
-        crate::render_passes::sync(&mut self.scene);
-        // ACS-31: guide symmetry, and rigs drop deleted parts.
-        crate::character_rig::sync(&mut self.scene, &before);
-        // TK-30/31: auto key, in the same step as the edit.
-        self.auto_key_from(&before);
-        // Mesh Instances share their sources' meshes again (an edit made
-        // on an instance reaches its source and the other instances).
-        self.scene.sync_instances(Some(&before));
-        // An edit that removed edges takes them out of saved edge sets.
-        crate::selection_sets::prune_edge_sets(&mut self.scene);
-        // MSS-22: Mesh Stack selection items follow their ops and meshes.
-        crate::meshop_selection_items::settle(&mut self.scene, &before);
-        // Other active meshes keep components only while selected and
-        // unedited (multi_active.rs), or as a tool that ran on them left
-        // them (multi_tools.rs).
-        let fresh = std::mem::take(&mut self.multi_fresh);
-        self.scene
-            .prune_component_selections_keeping(Some(&before), &fresh);
-        self.multi_fresh = fresh;
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
-        if let Some(gesture) = self.history.undo_fold
+        if falloff.is_none()
+            && let Some(gesture) = self.history.undo_fold
             && self.history.redo.is_empty()
             && let Some(last) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
             && last.fold == Some(gesture)
@@ -187,15 +182,20 @@ impl Editor {
             self.history.history_mark += 1;
             return;
         }
-        self.i2_branch();
+        // Pure tool-context steps leave a parked Extrude stage intact.
+        if scene_changed {
+            self.i2_branch();
+        }
         self.history.history_mark += 1;
+        let fold = self.history.undo_fold.filter(|_| falloff.is_none());
         self.history.undo.push(std::sync::Arc::new(Checkpoint {
+            falloff,
             identity_before: self.identities.record_before.clone(),
             identity_after: None,
             label,
             before,
             after: self.scene.clone(),
-            fold: self.history.undo_fold,
+            fold,
             records: std::mem::take(&mut self.history.pending_records),
             mark: self.history.history_mark,
         }));
@@ -210,6 +210,34 @@ impl Editor {
         }
         self.history.history_serial = self.history.history_serial.wrapping_add(1);
     }
+    fn settle_recorded_scene(&mut self, before: &Scene) {
+        // Rec adds the channels this step changed to its pass group; an
+        // edit of an active pass's channel goes into that pass.
+        if let Some(group) = self.anim.pass_recording {
+            self.anim.pass_recorded +=
+                crate::render_passes::record_changes(before, &mut self.scene, group);
+        }
+        crate::render_passes::sync(&mut self.scene);
+        // ACS-31: guide symmetry, and rigs drop deleted parts.
+        crate::character_rig::sync(&mut self.scene, before);
+        // TK-30/31: auto key, in the same step as the edit.
+        self.auto_key_from(before);
+        // Mesh Instances share their sources' meshes again (an edit made
+        // on an instance reaches its source and the other instances).
+        self.scene.sync_instances(Some(before));
+        // An edit that removed edges takes them out of saved edge sets.
+        crate::selection_sets::prune_edge_sets(&mut self.scene);
+        // MSS-22: Mesh Stack selection items follow their ops and meshes.
+        crate::meshop_selection_items::settle(&mut self.scene, before);
+        // Other active meshes keep components only while selected and
+        // unedited (multi_active.rs), or as a tool that ran on them left
+        // them (multi_tools.rs).
+        let fresh = std::mem::take(&mut self.multi_fresh);
+        self.scene
+            .prune_component_selections_keeping(Some(before), &fresh);
+        self.multi_fresh = fresh;
+    }
+
     /// Drops the oldest undo steps while the history's item copies pass
     /// `UNDO_MEMORY_BUDGET`, keeping at least the newest step. Each step
     /// keeps two whole copies of the item list; meshes are shared, so the

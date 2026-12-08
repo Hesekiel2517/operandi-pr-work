@@ -488,17 +488,34 @@ fn material(scene: &crate::Scene, p: &Principled) -> Value {
             m.insert("roughness_osl".into(), json!(code));
         }
     }
+    // Texture layers on these feed them as on Roughness: an image file,
+    // or the whole stack (masks, blend modes, opacity) as OSL.
     for (which, key) in [
         (Input::Metallic, "metallic"),
         (Input::SpecularIorLevel, "specular"),
         (Input::Alpha, "opacity"),
     ] {
-        if let Some(v) = input(which).and_then(scalar) {
+        let Some(e) = input(which) else { continue };
+        if let Some(v) = scalar(e) {
             m.insert(key.into(), json!(v));
         }
+        // A Dissolve image, cutout or mask must be evaluated to get opacity.
+        if (which != Input::Alpha || !crate::shader_osl::worth_a_shader(e))
+            && let Some(path) = image_of(scene, e)
+        {
+            m.insert(format!("{key}_tex"), json!(path));
+        }
+        if let Some(code) = osl_of(scene, e) {
+            m.insert(format!("{key}_osl"), json!(code));
+        }
     }
-    if let Some(path) = p.bump.as_ref().and_then(|e| image_of(scene, e)) {
-        m.insert("bump_tex".into(), json!(path));
+    if let Some(e) = p.bump.as_ref() {
+        if let Some(path) = image_of(scene, e) {
+            m.insert("bump_tex".into(), json!(path));
+        }
+        if let Some(code) = osl_of(scene, e) {
+            m.insert("bump_osl".into(), json!(code));
+        }
     }
     if let Some(path) = p.normal_map.as_ref().and_then(|e| image_of(scene, e)) {
         m.insert("normal_tex".into(), json!(path));

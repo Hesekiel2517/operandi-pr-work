@@ -157,6 +157,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo(),
     action("UV Unwrap", Modeling, "Opens UV Unwrap (uv.unwrap; a dialog until the UV viewport exists).")
         .operandi().ui(),
+    // UIC-225: the shared switch changes editor UI state.
+    action("Toggle UV Tear Off", Modeling, "Toggles the shared Tear Off setting for UV transforms.")
+        .operandi().ui(),
     action("UV View", Modeling, "Shows UV space in the active view, or 3D again (UV spec v1.1 §4).")
         .operandi().ui(),
     action("Open UV Editor", Modeling, "Texture > Open UV Editor: the UV Editor palette, the selected UV map in its own window; again closes it (UVT-200, LAY-54).")

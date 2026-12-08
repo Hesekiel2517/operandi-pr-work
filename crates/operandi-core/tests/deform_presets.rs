@@ -93,7 +93,7 @@ fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     assert_eq!(points(&e), after_two);
     e.dispatch(Command::Drop).unwrap();
     assert!(e.session.live.is_none());
-    assert_eq!(e.history.undo.len(), 1);
+    assert_eq!(e.history.undo.len(), 2, "falloff choice and preset Drop");
     assert_eq!(e.history.undo.last().unwrap().label, "Taper");
     assert_eq!(e.spatial_falloff, Some(mine.into()));
     assert_eq!(e.linear_falloff_preset, linear_before);
@@ -102,6 +102,10 @@ fn drop_names_the_step_after_the_preset_and_gives_back_the_users_falloff() {
     let start = column();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(points(&e), points(&start));
+    assert_eq!(e.spatial_falloff, Some(mine.into()));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e), points(&start));
+    assert_eq!(e.spatial_falloff, None);
 }
 
 #[test]

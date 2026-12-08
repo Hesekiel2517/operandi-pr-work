@@ -29,6 +29,15 @@ modeling implementation. Every edit goes through `Editor::dispatch(Command)`,
 so selection rules, symmetry, falloff, history labels and refusals are the
 app's own.
 
+Renderer kits can query `operandi.shader.tree` before editing an older scene.
+The returned IDs include groups derived from its material tags. A new
+`operandi.shader.addGroup` uses the first free numbered suffix starting at
+` (2)` when the tag name is taken.
+
+In `operandi.scene.snapshot`, `opacity_tex` is an optional direct opacity
+image path (white is opaque). A Dissolve image, mask or cutout needs the
+folded `opacity_osl` shader. A Dissolve image contributes one minus its value.
+
 ### Transport
 
 The MCP **stdio** transport: the client launches `operandi-mcp`, writes one
@@ -670,7 +679,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.item.list`** — Read the items as JSON: id, name, kind (mesh, groupLocator, locator, camera, light, backdrop, environment, kit), parent, visible, tags {type: value} and groups (the item groups it is in, by name), in Items-list order. tag keeps the items that have a tag of that type; value also its value.
   - `tag` (string): Only items with a tag of this type.
   - `value` (string): With tag: only items whose tag has this value.
-- **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sun, haze, intensity} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.
+- **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sun, haze, intensity} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. lxo:true adds the records an LXO import kept for kits.
   - `geometry` (string): Mesh item ids, comma-separated, or all: their evaluated geometry too.
   - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
   - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
@@ -1225,6 +1234,29 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.makeCollider`** — Make the selected (or given) mesh and locator items static colliders that dynamic bodies hit. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, group, filter, size or solver.
+  - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
+- **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed or checkpoint.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s².
+  - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
+  - `frame` (integer): Simulate up to this frame; default each solver's last.
+- **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.
+- **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
+  - `item` (integer): Only this body; default every dynamic body.
+- **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems) and every physics body's settings as JSON. No arguments.
 - **`operandi.acs.rigAdd`** — Add a Biped rig: a root Group Locator named name holding a Guides group with the Biped's guides (ACS3's Biped: spine, neck, head, jaw, eyes, shoulders, arms, fingers and legs with foot pivots, left and right), height tall, standing at position facing +Z. One undo step; the rig is selected.
   - `preset` (string): biped (default: the ACS3 Biped) or simpleBiped (the 15-guide biped of older scenes).
   - `name` (string): The root's name (default Biped).
@@ -1616,6 +1648,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `frame` (number): Time in frames.
   - `time` (number): Time in seconds (instead of frame).
   - `reset` (boolean): Follow the current time again.
+- **`operandi.channel.applyPreset`** — Apply Properties preset values to explicit item or shader layer channels.
+  - `preset` (object, required): Preset name and channels as [target, value] pairs. Targets use item:name or layer:id:name.
 - **`operandi.channel.copy`** — Copies channel values for Paste.
   - `channels` (string): item:name,... (default the selected channels).
 - **`operandi.channel.paste`** — Pastes copied channel values: by name, else in order; one undo step.
@@ -1731,6 +1765,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
   - `layer` (integer, required): The Image Map layer's id.
+- **`operandi.shader.addGroup`** — Add a Material Group masking a polygon tag to the Shader Tree.
+  - `tag` (string, required): The polygon tag the group masks.
+  - `type` (string): Material (default), Part or Selection Set.
+  - `layer` (integer): The selected layer it is placed relative to.
 - **`operandi.shader.create`** — Add a kit's material (a renderer-owned material) to the Shader Tree.
   - `type` (string, required): The kit material type, <kit id>.<name>.
   - `layer` (integer): The selected layer it is placed relative to.
@@ -1763,6 +1801,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Smoothing angle, radians: neighbouring polygons within this angle blend (default 40° = 0.698).
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
+- **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.

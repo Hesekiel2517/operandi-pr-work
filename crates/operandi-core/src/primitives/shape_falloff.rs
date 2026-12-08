@@ -135,7 +135,7 @@ impl ShapeWeights {
     /// read at the mesh's world position ([`crate::falloff::own_space`]).
     pub fn weigher(&self, to_local: glam::DMat4) -> impl Fn(DVec3) -> f64 + '_ {
         let stack = self.stack();
-        let to_own = crate::falloff::own_space(to_local.inverse()) * to_local;
+        let to_own = crate::falloff::world_to_own(to_local);
         move |p| stack.weight_at_local(p, to_own.transform_point3(p), 0, PointInputs::default())
     }
 }

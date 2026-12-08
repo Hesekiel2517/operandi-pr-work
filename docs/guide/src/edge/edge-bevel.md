@@ -24,7 +24,7 @@
 
 - **Inset** (Edge Bevel): the arrow along the selection's average normal. Drag it to widen the bevel.
 - **Mitering Offset** (Edge Bevel): the second arrow, across the strip. Drag it to add an edge beside the bevel on each side.
-- A left drag away from the handles changes **Inset** sideways and (Edge Bevel) **Mitering Offset** up or down, at about a quarter of the pointer's distance; the direction it starts in picks the value. **Control**+drag is ten times finer.
+- A left drag away from the handles changes **Inset** sideways and (Edge Bevel) **Mitering Offset** up or down, at about a quarter of the pointer's distance; a slanted drag changes both. **Control**+drag is ten times finer.
 - A right-drag anywhere in the view changes **Segments** by one every 20 pixels, sideways only: right for more, left for fewer. A middle drag changes **Depth** of the current bevel, 32 % per 100 pixels. With **Edge Shape** Round it does so at any **Segments**, even 1, where **Depth** stays greyed and takes effect once **Segments** goes up.
 
 ## Properties

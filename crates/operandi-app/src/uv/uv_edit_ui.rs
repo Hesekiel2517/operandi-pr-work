@@ -250,7 +250,7 @@ impl TreeHooks<MapKey> for MapHooks<'_> {
                 crate::unavailable::unless(copied, "Copy a UV map first"),
                 Button::new("Paste"),
             )
-            .on_hover_text("Replace this map's values with the copied map's")
+            .on_hover_text("Paste the copied map's values into this map: all of them, or only the selected polygons', points' or edges'")
             .clicked()
         {
             self.app.run(Command::UvMap(UvMapEdit::Paste(name.clone())));

@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -22,7 +22,10 @@ report a problem.
 2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
    **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is.
+   stays as it is. To switch to the next set at once, press **Option+Tab**
+   on a Mac or **Control+Page Down** on Windows and Linux. For the
+   previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
+   wrap round at the ends.
    The **Setup** set's first tab also has **Locator** (adds a Locator,
    **L**; the **Animation** set has it too), the **Match** buttons and a
    **Work Plane** row. For **Match**, **Position**, **Rotation** and
@@ -87,18 +90,36 @@ report a problem.
     grid works the same way.
 15. **Work Plane**: the plane that new shapes are drawn and placed on.
     Unless you fix it, Operandi turns it to face the view; here it is the
-    upright **XY** plane. Click **Work Plane** in the **Mode bar** to lay
-    it on what you have selected: it moves to the middle of the selection
-    and turns to the main plane (XZ, YZ or XY) that faces it most, and
-    stays there until you change it. Click it with nothing selected to go
-    back to the automatic plane. The work plane can't yet tilt to a
-    slanted selection; it takes the nearest of the three. Right-click
-    **Work Plane** for its settings (**Align to Selection** and
-    **Reset / Automatic** are there too). In scripts and the Input Map
-    the same action is `operandi.workPlane.alignToSelection`, and
-    `operandi.workPlane.reset` goes back to automatic. The work plane shows only while
-    **Show Work Plane** is on (in those settings, or **Preferences >
-    Display**), which is off in a new install.
+    upright **XY** plane. The **Work Plane** button in the **Mode bar**
+    is grey while the plane is automatic and lit while it is fixed.
+    Click it while it's grey to lay the plane on what you have selected:
+    it moves onto the selection and turns to face it, even when the
+    selection is slanted, and stays there while you orbit. One polygon
+    puts the plane on that polygon, with its lines along the polygon's
+    longest side; points, edges and items work too, and with nothing
+    selected it lies on the visible mesh. Click it while it's lit to go
+    back to the automatic plane. Each edit shows the grid and gives you
+    one **Work Plane** undo step. A fixed plane is saved with the scene.
+
+    Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    Use **Position and Rotation** to enter the centre and angles in world
+    coordinates. The angles apply in Y, X, Z order. Set all six fields to
+    zero to return to Automatic. In **Rotate and Offset**, choose one of
+    the plane's own axes, then enter an angle and click **Rotate**, or
+    enter a distance and click **Offset**.
+
+    | Key | Work Plane action |
+    | --- | --- |
+    | Home | Align the plane to the surface under the pointer. |
+    | Shift+Home | Align the plane to the selection, or fit the visible polygons when nothing is selected. |
+    | Control+Home | Align the plane to the view through the camera target. |
+    | End | Reset to Automatic. |
+    | Page Up / Page Down | Walk out / in by one grid step along the plane's normal. |
+    | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
+    | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
+
+    With a tilted work plane, placement tools use the nearest major plane
+    through its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
@@ -192,6 +213,11 @@ A floated tab has one header, with its name and a **×**. Drag another tab
 onto the floating window and it joins it: the window then shows a tab row
 instead, and you can drag tabs along it, out of it, or right-click one for
 **Float Tab** and **Close Tab**.
+
+The same goes for a whole panel floated with **Float Panel**: drag a tab
+over its window and the window lights up; let go on its tab row to put the
+tab at that place, or anywhere else on the window to add it at the end. A
+panel's only tab stays where it is.
 
 A tab docked on its own (let go on a guide arrow) has the same header, and
 you can drag it by that header again at any time: out to float it, onto

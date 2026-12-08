@@ -11,7 +11,7 @@ Use the QA app and its own data folder. Start with a new scene (one empty mesh),
 7. On the current node: drag the red square (Size X only), the blue square (Size Z), the green square (Twist; neighbours stay). With Rotate Handles off the rings don't drag; turn it on and drag a ring (red turns about X, green about Y, blue about Z): the node turns and its branch swings. The panel follows every drag; hover a handle for its tooltip.
 8. Type values into Current Node, Center, Size and Twist: the viewport follows. Type a Current Node past the last: it picks the last.
 9. Cmd+Z inside the tool takes back one edit (a whole drag) and keeps the tool on; Cmd+Shift+Z puts it back. Drop (Q), then Cmd+Z once: the whole session goes.
-10. Make a sketch, Drop, add a cube to the same mesh, start Solid Sketch again: the question names the cube's 6 polygons. Yes brings the nodes back and removes the cube; No starts a separate sketch. Tick Don't ask again and check the next start doesn't ask.
+10. Make a sketch, Drop, add a cube to the same mesh, start Solid Sketch again: the question names the cube's 6 polygons and says they stay. Yes brings the nodes back and keeps the cube (#128); add a node and Drop: the cube is still there. No starts a separate sketch. Tick Don't ask again and check the next start doesn't ask.
 11. Select a mesh layer-less item (or delete all meshes) and start Solid Sketch: it refuses with "Solid Sketch needs a mesh layer. Add or select a mesh first."
 12. Turn on vertex snapping with a background mesh, then start Solid Sketch on a sketched mesh: no crash.
 13. Save, reopen, start Solid Sketch: Yes rebuilds the same shape. Export to OBJ: only polygons, no lines.

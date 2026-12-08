@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "id": "menu.uv.polygons",
+  "label": "UV Polygons Context Menu",
+  "style": "menu",
+  "controls": [
+    {
+      "command": "operandi.uv.flip axis:u perPolygon:false",
+      "label": "Flip"
+    },
+    {
+      "command": "operandi.uv.rotatePolygons",
+      "label": "Rotate"
+    },
+    {
+      "command": "operandi.uv.mirror axis:u center:0.5",
+      "label": "Mirror"
+    },
+    {
+      "divider": ""
+    },
+    {
+      "command": "operandi.uv.cut",
+      "label": "Cut",
+      "shortcut": "Cut Selection"
+    },
+    {
+      "command": "operandi.uv.copy",
+      "label": "Copy",
+      "shortcut": "Copy Selection"
+    },
+    {
+      "command": "operandi.uv.paste mode:selection",
+      "label": "Paste",
+      "shortcut": "Paste Selection"
+    },
+    {
+      "command": "operandi.uv.delete",
+      "label": "Delete"
+    }
+  ]
+}

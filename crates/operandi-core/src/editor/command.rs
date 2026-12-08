@@ -26,6 +26,7 @@ pub enum Command {
     /// The scene's frame rate, time range and current time
     /// (scene_time.rs), one undo step.
     SetSceneTime(crate::scene_time::SceneTime),
+    ApplyChannelPreset(crate::anim::apply_channel_preset::ApplyChannelPreset),
     Pen(crate::PenInput),
     /// `tool.set solid.sketch on` (options: the bare tool's or `SS
     /// Default`'s). `resume` picks up the mesh's stored sketch (spec 5.5).
@@ -642,6 +643,8 @@ pub enum Command {
         replace: bool,
         remove: bool,
     },
+    /// A UV view pick of one UV copy of a point (#758, UVP-01).
+    SelectUvCopy(crate::selections::uv_copy_selection::UvCopyClick),
     BeginSelection,
     EndSelection {
         cancel: bool,
@@ -858,6 +861,8 @@ pub enum Command {
     UvSeam(crate::uv_seams::SeamEdit),
     /// The UV Symmetry layer (no undo step, like 3D Symmetry).
     UvSymmetry(crate::uv_symmetry::UvSymmetry),
+    /// Set the shared Tear Off switch for UV transforms (UVT-311).
+    UvTearOff(bool),
     /// UV Symmetry's Center button: weld the UVs on the line.
     UvSymmetryCenter,
     /// Symmetrize UVs (UVT-71).
@@ -890,6 +895,8 @@ pub enum Command {
     MeshOpCreate(String),
     /// MeshBlend recipe edits (meshblend/commands.rs).
     MeshBlend(crate::meshblend::MeshBlendCommand),
+    /// Physics bodies and Dynamics Solvers (physics_commands.rs).
+    Physics(crate::physics_commands::PhysicsCommand),
     /// Delete ops (`item.delete item:<op>`).
     MeshOpDelete(Vec<crate::mesh_stack_editor::OpRef>),
     /// Move an op to a position in evaluation order (`item.parent`).

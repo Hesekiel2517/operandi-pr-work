@@ -145,14 +145,17 @@ pub(crate) fn register(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// An Animate menu dialog (UIC-80..97): its fields, and how OK builds its
+/// An Animate menu dialog (UIC-80..97): its rows, and how OK builds its
 /// one command line.
 pub(crate) struct AnimDialog {
     kind: String,
     title: &'static str,
-    /// (label, argument, value).
-    fields: Vec<(&'static str, &'static str, String)>,
-    /// The shared command dialog showing `fields` (#50: these were plain
+    /// The command's arguments, in the order the rows show them.
+    args: Vec<String>,
+    /// A dropdown's argument values, by its row key, in its options' order
+    /// (#705: Camera, Size and Format are chosen, not typed).
+    choices: Vec<(&'static str, Vec<String>)>,
+    /// The shared command dialog showing the rows (#50: these were plain
     /// windows, against UIC-81..85). Time Settings has none: its rows
     /// apply as they change, so it keeps its own window.
     pub(crate) form: Option<form::Dialog>,
@@ -160,7 +163,8 @@ pub(crate) struct AnimDialog {
 
 impl AnimDialog {
     /// The one command OK runs: the dialog's command and each non-empty
-    /// field as `arg:value` (braced when it has spaces).
+    /// row as `arg:value` (braced when it has spaces). A dropdown gives
+    /// its option's argument value, a checkbox true or false.
     pub(crate) fn command_line(&self) -> String {
         let command = match self.kind.as_str() {
             "ranges" => "operandi.time.settings",
@@ -168,12 +172,23 @@ impl AnimDialog {
             _ => "operandi.view.playblast",
         };
         let mut line = command.to_owned();
-        for (_, arg, value) in &self.fields {
-            let v = match &self.form {
-                Some(form) => form.values.text(arg),
-                None => value.as_str(),
-            }
-            .trim();
+        let Some(form) = &self.form else {
+            return line;
+        };
+        for arg in &self.args {
+            let v = match form.values.get(arg) {
+                Some(form::Value::Text(t)) => t.trim().to_owned(),
+                Some(form::Value::Bool(b)) => b.to_string(),
+                Some(form::Value::Number(n)) => format!("{n}"),
+                Some(form::Value::Choice(i)) => self
+                    .choices
+                    .iter()
+                    .find(|(key, _)| key == arg)
+                    .and_then(|(_, values)| values.get(*i))
+                    .cloned()
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
             if v.is_empty() {
                 continue;
             }
@@ -186,6 +201,21 @@ impl AnimDialog {
         line
     }
 }
+
+/// Playblast's Size choices (#705): label and multiplier.
+const PLAYBLAST_SIZES: &[(&str, &str)] = &[
+    ("25 %", "0.25"),
+    ("50 %", "0.5"),
+    ("100 %", "1"),
+    ("150 %", "1.5"),
+    ("200 %", "2"),
+];
+/// Playblast's Format choices (#705): label and `format` value.
+const PLAYBLAST_FORMATS: &[(&str, &str)] = &[
+    ("MP4 Movie (H.264)", "mp4"),
+    ("MOV Movie (ProRes)", "mov"),
+    ("PNG Image Sequence", "images"),
+];
 
 /// A running frame render or playblast.
 pub(crate) struct Job {
@@ -250,9 +280,8 @@ type Encoding = std::thread::JoinHandle<std::result::Result<(PathBuf, String), S
 /// Per-app animation UI state.
 #[derive(Default)]
 pub(crate) struct AnimUi {
-    /// Playback's last tick and the frames owed since (TK-61).
-    last_tick: Option<Instant>,
-    owed: f64,
+    /// When playback steps the scene (TK-61, playback_clock.rs).
+    clock: crate::anim::playback_clock::PlaybackClock,
     pub(crate) job: Option<Job>,
     pub(crate) dialog: Option<AnimDialog>,
     /// The scene time last frame, and whether it differs this frame (a
@@ -272,6 +301,7 @@ pub(crate) fn frame_path(folder: &std::path::Path, name: &str, frame: i64) -> Pa
 
 impl Operandi {
     fn open_anim_dialog(&mut self, kind: &str) {
+        use form::{Row, Unit, When};
         let s = &self.editor.scene;
         let rate = s.time.rate;
         let f = |t: operandi_core::time_tick::Tick| {
@@ -282,62 +312,117 @@ impl Operandi {
             .job_folder(None)
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        let (title, fields) = match kind {
+        // UIC-116: Browse… sits right under the Folder field, when this
+        // app has a folder panel.
+        let has_panel = self.chooser.is_some() || self.native_panels;
+        let browse = || {
+            Row::button("browse", "Browse…")
+                .when(if has_panel { When::Always } else { When::Never })
+                .tip("Pick the folder in a folder panel")
+        };
+        let text = |arg: &str, label: &str, value: String| Row::text(arg, label, &value).fresh();
+        let mut choices = Vec::new();
+        let (title, rows) = match kind {
             "ranges" => (
                 "Time Ranges",
                 vec![
-                    ("Scene Start", "start", f(s.time.start)),
-                    ("Scene End", "end", f(s.time.end)),
-                    ("Current Start", "rangeStart", f(r0)),
-                    ("Current End", "rangeEnd", f(r1)),
+                    text("start", "Scene Start", f(s.time.start)),
+                    text("end", "Scene End", f(s.time.end)),
+                    text("rangeStart", "Current Start", f(r0)),
+                    text("rangeEnd", "Current End", f(r1)),
                 ],
             ),
             "settings" => ("Time Settings", Vec::new()),
             "render" => (
                 "Render Frame Range",
                 vec![
-                    ("First Frame", "start", f(r0)),
-                    ("Last Frame", "end", f(r1)),
-                    ("Folder", "folder", folder),
-                    ("File Name", "name", "Render".into()),
+                    text("start", "First Frame", f(r0)),
+                    text("end", "Last Frame", f(r1)),
+                    text("folder", "Folder", folder),
+                    browse(),
+                    text("name", "File Name", "Render".into()),
                 ],
             ),
-            "playblast" => (
-                "Playblast",
-                vec![
-                    ("First Frame", "start", f(r0)),
-                    ("Last Frame", "end", f(r1)),
-                    ("Camera (view, render or id)", "camera", "view".into()),
-                    ("Size (multiplier)", "scale", "1".into()),
-                    ("Format (mp4, mov, images)", "format", "mp4".into()),
-                    ("Frame Step", "step", "1".into()),
-                    ("Frame Numbers (true, false)", "burnIn", "false".into()),
-                    ("Folder", "folder", folder),
-                    (
-                        "File Name",
-                        "name",
-                        crate::playblast_output::DEFAULT_TEMPLATE.into(),
-                    ),
-                ],
-            ),
+            "playblast" => {
+                // #705: Camera lists the view, the render camera and every
+                // camera in the scene; it starts at the view each time, as
+                // the cameras differ between scenes.
+                let mut cameras = vec![("Active View".to_owned(), "view".to_owned())];
+                if let Some(id) = s.render_camera() {
+                    let name = s.item(id).map_or("", |i| i.name.as_str());
+                    cameras.push((format!("Render Camera ({name})"), "render".into()));
+                }
+                cameras.extend(
+                    s.items
+                        .iter()
+                        .filter(|i| i.camera.is_some())
+                        .map(|i| (i.name.clone(), i.id.to_string())),
+                );
+                let labels: Vec<&str> = cameras.iter().map(|(l, _)| l.as_str()).collect();
+                let camera = Row::choice("camera", "Camera", &labels, 0).fresh().tip(
+                    "Record the 3D view as it is, or look through a camera at its render size",
+                );
+                choices.push(("camera", cameras.iter().map(|(_, v)| v.clone()).collect()));
+                let pair = |list: &'static [(&'static str, &'static str)]| -> (Vec<&'static str>, Vec<String>) {
+                    list.iter().map(|(l, v)| (*l, v.to_string())).unzip()
+                };
+                let (size_labels, sizes) = pair(PLAYBLAST_SIZES);
+                choices.push(("scale", sizes));
+                let (format_labels, formats) = pair(PLAYBLAST_FORMATS);
+                choices.push(("format", formats));
+                (
+                    "Playblast",
+                    vec![
+                        text("start", "First Frame", f(r0)),
+                        text("end", "Last Frame", f(r1)),
+                        camera,
+                        Row::choice("scale", "Size", &size_labels, 2)
+                            .tip("The picture's size: the view's, or the camera's render size, times this"),
+                        Row::choice("format", "Format", &format_labels, 0)
+                            .tip("A movie needs ffmpeg; without it the PNG images are kept"),
+                        Row::number("step", "Frame Step", Unit::Count, 1.)
+                            .range(1., 100.)
+                            .tip("Record every nth frame"),
+                        Row::check("burnIn", "Frame Numbers", false)
+                            .tip("Burn each frame's number into the movie"),
+                        text("folder", "Folder", folder),
+                        browse(),
+                        text(
+                            "name",
+                            "File Name",
+                            crate::playblast_output::DEFAULT_TEMPLATE.into(),
+                        )
+                        .tip("Tokens: <scene> <camera> <date> <time> <v> (the next free version)"),
+                    ],
+                )
+            }
             other => {
                 self.status = format!("No animation dialog {other}");
                 return;
             }
         };
-        let form = (kind != "settings").then(|| {
-            let rows = fields
-                .iter()
-                .map(|(label, arg, value)| form::Row::text(arg, label, value).fresh())
-                .collect();
-            self.form_dialog(title, rows)
-        });
+        let args = rows
+            .iter()
+            .filter(|r| r.key != "browse")
+            .map(|r| r.key.clone())
+            .collect();
+        let form = (kind != "settings").then(|| self.form_dialog(title, rows));
         self.anim_ui.dialog = Some(AnimDialog {
             kind: kind.to_owned(),
             title,
-            fields,
+            args,
+            choices,
             form,
         });
+    }
+
+    /// The folder panel's answer for the open Render Frame Range or
+    /// Playblast dialog (#705).
+    pub(crate) fn anim_dialog_folder(&mut self, folder: &std::path::Path) {
+        if let Some(form) = self.anim_ui.dialog.as_mut().and_then(|d| d.form.as_mut()) {
+            form.values
+                .set("folder", form::Value::Text(folder.display().to_string()));
+        }
     }
 
     fn anim_dialog(&mut self, ctx: &Context) {
@@ -363,6 +448,7 @@ impl Operandi {
                 .show(ctx, |ui| self.time_settings(ui));
             (!open).then_some(false)
         };
+        let browse = d.form.as_mut().is_some_and(|f| f.take_clicked("browse"));
         match done {
             Some(true) => {
                 let line = d.command_line();
@@ -370,6 +456,23 @@ impl Operandi {
             }
             Some(false) => {}
             None => self.anim_ui.dialog = Some(d),
+        }
+        // After the dialog is back in place, so the answer can fill it in.
+        if browse && self.anim_ui.dialog.is_some() {
+            let start = self
+                .anim_ui
+                .dialog
+                .as_ref()
+                .and_then(|d| d.form.as_ref())
+                .map(|f| PathBuf::from(f.values.text("folder").trim()))
+                .unwrap_or_default();
+            self.choose(
+                crate::file_chooser::Choose::Folder {
+                    folder: start,
+                    title: "Choose the output folder",
+                },
+                crate::file_chooser::Purpose::AnimFolder,
+            );
         }
     }
 
@@ -387,6 +490,7 @@ impl Operandi {
             self.save_undo_autosave();
         }
         self.tick_playback(ctx);
+        self.physics_tick(ctx);
         let requests = std::mem::take(&mut self.editor.anim.requests);
         for r in requests {
             self.start_job(r);
@@ -435,35 +539,37 @@ impl Operandi {
     /// time goes into the history when it stops.
     fn tick_playback(&mut self, ctx: &Context) {
         let t = self.editor.scene.time.current;
-        self.anim_ui.time_moved = self
+        // #706: a playblast poses a frame, then waits a frame for its
+        // screenshot. Counted as a scrub, the waiting frames drew the
+        // moved items through the scrub path while the posed (recorded)
+        // frames drew them exactly, so the view flipped between the two
+        // every frame and shook, though the movie was smooth. While a
+        // playblast runs every frame draws the way the recorded ones do.
+        let moved = self
             .anim_ui
             .seen_time
             .replace(t)
             .is_some_and(|seen| seen != t);
+        self.anim_ui.time_moved = moved && !self.playblasting();
         let Some(backwards) = self.editor.anim.playing else {
-            if self.anim_ui.last_tick.take().is_some() {
+            if self.anim_ui.clock.stop() {
                 let frame = self.editor.scene.time.current_frame();
                 self.execute(&format!("operandi.time.set frame:{frame}"));
             }
             return;
         };
-        let now = Instant::now();
+        // #768: a heavy scene doesn't step on every frame, so the UI and
+        // navigation keep drawing in between (playback_clock.rs).
         let s = &self.editor.scene;
-        let fps = s.time.rate.as_f64();
-        let settings = s.animation.settings.clone();
-        let due = match self.anim_ui.last_tick.replace(now) {
-            None => 0.,
-            Some(last) if settings.real_time => now.duration_since(last).as_secs_f64() * fps,
-            Some(_) => 1.,
+        let pace = crate::anim::playback_clock::Pace {
+            fps: s.time.rate.as_f64(),
+            real_time: s.animation.settings.real_time,
+            snap: s.animation.settings.snap,
+            input: self.navigation.is_some()
+                || ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()),
         };
-        self.anim_ui.owed += due;
-        let step = if settings.snap || !settings.real_time {
-            self.anim_ui.owed.floor()
-        } else {
-            self.anim_ui.owed
-        };
+        let step = self.anim_ui.clock.tick(Instant::now(), pace);
         if step > 0. {
-            self.anim_ui.owed -= step;
             let s = &self.editor.scene;
             let start = self.editor.anim.play_start.unwrap_or(s.time.current);
             let (t, stop) = animation::playback_step(s, s.time.current, start, step, backwards);
@@ -908,8 +1014,9 @@ impl Operandi {
     /// [`Self::anim_row`] for a row that is several channels (a colour's
     /// components).
     pub(crate) fn anim_row_names(&self, names: &[String], non_default: bool) {
-        // The animation switch: no keying on the rows while off.
-        if !crate::anim_switch::enabled() {
+        // The animation switch: no keying on the rows while off (a panel
+        // preset still reads which channels the rows are).
+        if !crate::anim_switch::enabled() && !crate::form::rows::capturing() {
             return;
         }
         let keys: Vec<ChannelKey> = names.iter().flat_map(|n| self.row_channels(n)).collect();
@@ -930,7 +1037,7 @@ impl Operandi {
     pub(crate) fn row_light(&self, keys: &[ChannelKey]) -> Option<RowLight> {
         use crate::form::status::ChannelStatus;
         use operandi_core::channel_state::{self, ChannelState};
-        if !crate::anim_switch::enabled() {
+        if !crate::anim_switch::enabled() && !crate::form::rows::capturing() {
             return None;
         }
         let s = &self.editor.scene;

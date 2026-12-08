@@ -10,6 +10,11 @@
 //! (`Camera::near`, 0.01 unless a wheel zoom to surface came closer);
 //! orthographic clip = (x·sx, y·sy, (z + offset) / range, 1), the slab
 //! `Camera::ortho_depth` fixes about the orbit centre (offset in eye.w).
+#[cfg(test)]
+mod diffuse_tests;
+
+mod diffuse;
+
 use crate::camera::{Camera, View};
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
@@ -239,6 +244,8 @@ fn stroke_uses(
 /// An item's geometry, ready to upload.
 #[derive(Default, Debug, Clone)]
 pub struct ItemGeometry {
+    /// Single material supplying this draw's base colour and principled values.
+    pub diffuse_tag: Option<Arc<str>>,
     /// The fill: each triangle's three corners in turn, or, with
     /// `indices`, the corners they name.
     pub fill: Vec<WorldVertex>,
@@ -313,10 +320,20 @@ pub struct ItemGeometry {
 }
 
 impl ItemGeometry {
+    /// Whether an edit can rewrite its polygons' blocks in these lists:
+    /// not once they were given back, nor in a fill stored by corner
+    /// numbers, nor in a wire kept per stroke without its polygons' blocks.
+    pub fn patchable(&self) -> bool {
+        !self.released
+            && self.indices.is_empty()
+            && (self.strokes.is_empty() || !self.edge_ranges.is_empty())
+    }
+
     /// This geometry without its lists (`released`).
     fn husk(&self) -> Self {
         Self {
             built: self.built,
+            diffuse_tag: self.diffuse_tag.clone(),
             patches: self.patches.clone(),
             clear: self.clear,
             cut: self.cut,
@@ -1260,6 +1277,8 @@ struct Key {
 /// materials, as it does in renders.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MaterialLooks {
+    solid: Option<Color32>,
+    diffuse: std::collections::BTreeMap<String, diffuse::Diffuse>,
     /// `None`: an untouched tree and no stored materials, plain fill
     /// everywhere without folding anything.
     tree: Option<operandi_core::shader_tree::ShaderTree>,
@@ -1790,6 +1809,73 @@ impl MaterialLooks {
                     == self.surface(b, context.0, context.1, context.2)
         })
     }
+    /// A mesh's polygon contexts while no group masks by a selection set:
+    /// each of its material tags with no part and with each of its parts
+    /// (more than its polygons may really have; none is missed).
+    fn contexts(
+        summary: &operandi_core::FaceSummary,
+    ) -> impl Iterator<Item = (&str, Option<&str>)> {
+        summary.materials.iter().flat_map(move |tag| {
+            std::iter::once(None)
+                .chain(summary.parts.iter().map(|p| Some(p.as_str())))
+                .map(move |part| (tag.as_str(), part))
+        })
+    }
+    /// Whether geometry built for `item` with the looks `old` is what
+    /// these looks would build: a material edit that didn't touch any
+    /// surface the item shows. Says no whenever that isn't cheap to tell
+    /// (selection-set masks, a changed image or locator), and when `old`'s
+    /// instance numbers aren't this table's (`ProgramTable::follows`).
+    fn same_surfaces(&self, old: &Self, item: &Item) -> bool {
+        let same_images = self.images.len() == old.images.len()
+            && self.images.iter().zip(&old.images).all(|(a, b)| {
+                a.0 == b.0
+                    && match (a.1, b.1) {
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            });
+        let id = item.id;
+        if !self.programs.follows(&old.programs)
+            || self.all_flat != old.all_flat
+            || !self.set_names.is_empty()
+            || !old.set_names.is_empty()
+            || !same_images
+            || self.graph_images != old.graph_images
+            || self.locators != old.locators
+            || self.frames.get(&id) != old.frames.get(&id)
+            || self.graph_spaces.get(&id) != old.graph_spaces.get(&id)
+        {
+            return false;
+        }
+        let summary = item.mesh.face_summary();
+        if summary.materials.len() * (summary.parts.len() + 1) > CARRY_CONTEXTS {
+            return false;
+        }
+        summary
+            .materials
+            .iter()
+            .all(|tag| self.flat(tag) == old.flat(tag))
+            && Self::contexts(&summary)
+                .all(|(tag, part)| self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0))
+    }
+    /// After `same_surfaces`: `item`'s contexts keep the instances `old`
+    /// gave them, so a later build of the item (a patched edit) writes
+    /// the numbers its kept geometry already carries.
+    fn keep_instances(&self, old: &Self, item: &Item) {
+        if self.programs.id == old.programs.id {
+            return;
+        }
+        let from = old.programs.lock();
+        let mut to = self.programs.lock();
+        for (tag, part) in Self::contexts(&item.mesh.face_summary()) {
+            let key = (item.id, tag.to_owned(), part.map(str::to_owned), 0);
+            if let Some(found) = from.contexts.get(&key) {
+                to.contexts.entry(key).or_insert_with(|| found.clone());
+            }
+        }
+    }
     /// The masked selection sets polygon `f` of `mesh` is in. Zero (and no
     /// work) when no group masks by a selection set.
     fn set_mask(&self, mesh: &Mesh, f: usize) -> SetMask {
@@ -2298,17 +2384,33 @@ pub struct Instance {
 pub struct ProgramTable {
     /// Unique per table, so a snapshot is never mistaken for another's.
     id: u64,
+    /// The tables this one's rows were carried on from (`carried`), newest
+    /// last: an instance number handed out by any of them means the same
+    /// here.
+    line: Vec<u64>,
     inner: std::sync::Mutex<Programs>,
 }
 impl Default for ProgramTable {
     fn default() -> Self {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
-            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            id: Self::fresh_id(),
+            line: Vec::new(),
             inner: Default::default(),
         }
     }
 }
+/// Instances past which a table isn't carried on to the next looks: the
+/// rows of surfaces no longer drawn are never taken out, so a long run of
+/// material edits starts over (one whole rebuild) rather than grow the
+/// table without end.
+const CARRY_INSTANCES: usize = 1 << 16;
+/// Earlier tables a carried table remembers (`ProgramTable::line`): an
+/// item not drawn for this many material edits is built again.
+const CARRY_LINE: usize = 64;
+/// Polygon contexts (material tags x parts) of one mesh past which a
+/// material edit builds it again instead of comparing each one
+/// (`MaterialLooks::same_surfaces`).
+const CARRY_CONTEXTS: usize = 1024;
 impl std::fmt::Debug for ProgramTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ProgramTable")
@@ -2320,6 +2422,53 @@ impl PartialEq for ProgramTable {
     }
 }
 impl ProgramTable {
+    fn fresh_id() -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+    /// A table for the next looks that starts with this one's rows, so
+    /// the instance numbers in geometry built with this one stay right
+    /// and an item whose surfaces a material edit left alone needn't be
+    /// built again (`Resident::carry_looks`). Which context has which
+    /// instance isn't carried: the next looks fold their own. `None` past
+    /// [`CARRY_INSTANCES`], and for a table with generated programs or
+    /// image slots: carried on, the functions and slots of surfaces no
+    /// longer drawn would stay in the shader and use up the image slots,
+    /// so a scene with image-mapped or per-pixel materials starts over unless only diffuse colours changed.
+    fn carried(&self, keep_textures: bool) -> Option<Self> {
+        let rows = self.lock();
+        if rows.instances.len() > CARRY_INSTANCES
+            || (!keep_textures
+                && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
+        {
+            return None;
+        }
+        let mut line = self.line.clone();
+        line.push(self.id);
+        if line.len() > CARRY_LINE {
+            line.remove(0);
+        }
+        Some(Self {
+            id: Self::fresh_id(),
+            line,
+            inner: std::sync::Mutex::new(Programs {
+                contexts: HashMap::new(),
+                diffuse_slots: rows.diffuse_slots.clone(),
+                bodies: rows.bodies.clone(),
+                lists: rows.lists.clone(),
+                instances: rows.instances.clone(),
+                clear: rows.clear.clone(),
+                shadow: rows.shadow.clone(),
+                params: rows.params.clone(),
+                images: rows.images.clone(),
+                version: 0,
+            }),
+        })
+    }
+    /// Whether `old`'s instance numbers mean the same in this table.
+    fn follows(&self, old: &Self) -> bool {
+        self.id == old.id || self.line.contains(&old.id)
+    }
     fn lock(&self) -> std::sync::MutexGuard<'_, Programs> {
         self.inner
             .lock()
@@ -2343,6 +2492,7 @@ struct Made {
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
 #[derive(Default)]
 struct Programs {
+    diffuse_slots: HashMap<String, u32>,
     contexts: HashMap<ContextKey, Option<Arc<Instance>>>,
     /// Distinct generated functions; code k + 1 is `bodies[k]`.
     bodies: Vec<String>,
@@ -2451,6 +2601,9 @@ impl Programs {
 /// image in each texture slot.
 #[derive(Debug)]
 pub struct GpuMaterials {
+    /// Constant instances use the already compiled plain fill pipeline.
+    pub plain_shader: bool,
+    pub diffuse_slots: HashMap<String, u32>,
     /// Changes whenever anything below does.
     pub generation: u64,
     pub source: String,
@@ -2667,6 +2820,23 @@ pub struct Resident {
     next_generation: u64,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
+    /// Items kept through a material edit (`carry_looks`).
+    looks_carried: u64,
+    /// `set_materials` swapped the looks and `carry_looks_of` hasn't
+    /// walked the items since.
+    looks_swapped: bool,
+    /// Polygons built again in this frame because a material they show
+    /// changed (`RELOOK_POLYGONS`).
+    relooked_now: usize,
+    /// Items this frame left in their old colours for a later frame to
+    /// build again (`waits_relook`).
+    relooks_left: bool,
+    /// A mesh found no room behind the frames this frame (other builds
+    /// were in flight) and shows as it was: another frame follows to
+    /// start its build. Without this the frame in which the others were
+    /// taken, after it was walked, was the last one, and the biggest
+    /// parts of a model kept their old colours (2026-12-07).
+    waits_room: bool,
     /// Items the walk took from those built ahead (`prebuild`; tests).
     taken_ahead: u64,
     /// Patches of moved polygons (speed guards).
@@ -2770,6 +2940,12 @@ pub struct Resident {
     /// Whether this frame may leave a giant mesh to be built behind it
     /// (`set_behind`): not one that must show everything at once.
     behind_on: bool,
+    /// The item and mesh (`KeyMesh::cache_id`) whose editable form was
+    /// last built ahead of an edit (`made_ready`): not built ahead twice
+    /// while it stays ready to edit.
+    readied: Option<(u64, usize)>,
+    /// Times `made_ready` installed a build (tests).
+    made_ready: u64,
 }
 
 /// Polygons from which a mesh is built behind the frames instead of in
@@ -2797,6 +2973,32 @@ pub fn set_behind_from(polygons: Option<usize>) {
     BEHIND_FROM.with(|c| c.set(polygons));
 }
 
+/// The size from which a mesh built again for a material edit goes behind
+/// the frames. Not below `OWN_SPACE_POLYGONS`: only meshes that big are
+/// named to `Resident::begin_items` as shown, and a build behind the
+/// frames for an item not named there is let go at the next frame (tried
+/// from `PARALLEL_BUILD`: the parts between the two sizes started their
+/// builds again every frame and a 47-million-triangle model's change of
+/// every colour never finished, 2026-12-07). The smaller ones are built in
+/// the frame, a share at a time (`RELOOK_POLYGONS`).
+const RELOOK_BEHIND_POLYGONS: usize = OWN_SPACE_POLYGONS;
+
+thread_local! {
+    /// Tests: a frame's share of a material edit's builds
+    /// (`RELOOK_POLYGONS` otherwise).
+    static RELOOK_MOST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+pub fn set_relook_most(polygons: Option<usize>) {
+    RELOOK_MOST.with(|c| c.set(polygons));
+}
+/// A frame's share of a material edit's builds, in polygons.
+pub fn relook_most() -> usize {
+    RELOOK_MOST
+        .with(std::cell::Cell::get)
+        .unwrap_or(RELOOK_POLYGONS)
+}
+
 /// An item's geometry built ahead on a worker thread (`Resident::prebuild`),
 /// and what it was built for: `drawn_at` takes it only for the same key and
 /// place.
@@ -2814,6 +3016,18 @@ struct Prebuilt {
 /// about a second of one core's building, a fraction of a frame on all of
 /// them.
 pub const PREBUILD_POLYGONS: usize = 1_000_000;
+
+/// How many polygons one frame builds again after a material edit (in
+/// the frame: the small items `prebuild` takes, and those that can't go
+/// behind the frames). The rest keep their old colours until a later
+/// frame's turn (`Resident::waits_relook`). A new Base Material colour
+/// on a 47-million-triangle model built every small part again in one
+/// frame, 3 seconds of nothing (2026-12-06). Half of what one frame
+/// builds ahead of a first picture (`PREBUILD_POLYGONS`): a million took
+/// 0.6 to 0.7 seconds of a frame on four cores (the cloud test machine),
+/// which is still a stutter; less than this and the frames' own drawing
+/// (a tenth of a second each on that model) makes the whole change slow.
+pub const RELOOK_POLYGONS: usize = PREBUILD_POLYGONS / 2;
 
 /// Polygons a frame rebuilds, at most, for items that only moved
 /// (heavy-mesh-speed). Until then an item draws through a matrix from
@@ -3002,8 +3216,57 @@ impl Resident {
     /// Material colors for the following `item` calls; set once a frame.
     pub fn set_materials(&mut self, looks: MaterialLooks) {
         if *self.materials != looks {
+            // The instance rows so far go on (`ProgramTable::carried`), so
+            // items the change doesn't touch keep their geometry
+            // (`carry_looks`).
+            let mut looks = looks;
+            if let Some(table) = self
+                .materials
+                .programs
+                .carried(looks.only_diffuse_edit(&self.materials))
+            {
+                looks.programs = Arc::new(table);
+            }
+            looks.prepare_diffuse(&self.materials);
             self.materials = LooksRef(Arc::new(looks));
+            self.looks_swapped = true;
         }
+    }
+    /// A material edit swapped the looks (`set_materials`) since `item`'s
+    /// geometry was built, but every surface the item shows folds to what
+    /// it was: the geometry is kept as built for the new looks. Without
+    /// this every item in the scene was built again, in one frame, for any
+    /// material change: 30 to 40 seconds a click on a 47-million-triangle
+    /// model (2026-12-06).
+    fn carry_looks(&mut self, item: &Item, looks: &LooksRef, mesh: &KeyMesh) {
+        let Some(entry) = self.items.get_mut(&item.id) else {
+            return;
+        };
+        let old = &entry.key.materials;
+        if old == looks || entry.key.mesh != *mesh {
+            return;
+        }
+        if let Some(tag) = &entry.geometry.diffuse_tag {
+            if !looks.same_diffuse(old, tag, &entry.key.selected) {
+                return;
+            }
+        } else {
+            // A newly assigned uniform material needs its draw reference even
+            // when it starts at exactly the same colour as the old fill.
+            if looks.diffuse_tag(item, entry.key.patched).is_some()
+                || !looks.same_surfaces(old, item)
+            {
+                return;
+            }
+            looks.keep_instances(old, item);
+        }
+        entry.key.materials = looks.clone();
+        self.looks_carried += 1;
+    }
+    /// Items kept through a material edit so far (`carry_looks`; tests).
+    #[cfg(test)]
+    pub fn looks_carried(&self) -> u64 {
+        self.looks_carried
     }
     /// Reload Image (shader layer menu §7): read `path` again next fold.
     pub fn reload_image(&mut self, path: &str) {
@@ -3089,6 +3352,12 @@ impl Resident {
             })
             .collect();
         let m = Arc::new(GpuMaterials {
+            plain_shader: table.bodies.is_empty() && table.lists.is_empty(),
+            diffuse_slots: looks
+                .diffuse
+                .iter()
+                .map(|(tag, d)| (tag.clone(), d.slot))
+                .collect(),
             generation: self.gpu_generation,
             source: operandi_core::shader_wgsl::module_with_lists(&table.bodies, &table.lists),
             instances: table.instances.clone(),
@@ -3112,7 +3381,9 @@ impl Resident {
     /// images changed, reading each image file once. `all_flat` shades every
     /// polygon flat (Defer Smoothing During Interaction).
     pub fn sync_materials(&mut self, scene: &operandi_core::Scene, all_flat: bool) {
+        let solid = (!reference_drawing()).then(palette::solid);
         if let Some(last) = &self.look_inputs
+            && self.materials.solid == solid
             && last.tree == scene.shader_tree
             && last.materials == scene.materials
             && last.images == scene.images
@@ -3220,7 +3491,11 @@ impl Resident {
             });
             Some(data.clone())
         });
-        self.set_materials(MaterialLooks { all_flat, ..looks });
+        self.set_materials(MaterialLooks {
+            solid,
+            all_flat,
+            ..looks
+        });
         self.look_inputs = Some(inputs);
     }
 
@@ -3300,6 +3575,7 @@ impl Resident {
             patches,
             smoothing,
         };
+        self.carry_looks(item, &key.materials, &key.mesh);
         if !own_space(item, matrix) {
             return self.drawn_at(item, matrix, key, &inputs, live, false);
         }
@@ -3309,7 +3585,8 @@ impl Resident {
         let origin = DMat4::IDENTITY;
         let own = self.items.get(&item.id).is_some_and(|e| e.own);
         if !own && let Some(drawn) = self.reused(item, &key, origin, false) {
-            return Some(placed(drawn, matrix));
+            let ready = self.made_ready(item, origin, &key, &inputs, true);
+            return Some(placed(ready.unwrap_or(drawn), matrix));
         }
         // The item being edited keeps the copy an edit gave it: taking the
         // others' lists again between drags would copy them at each one.
@@ -3374,16 +3651,25 @@ impl Resident {
         let lean = self.indexing.is_some();
         // (Read here: tests keep the reference drawing per thread.)
         let indexes = indexes_fills();
+        let mut relooked_now = 0;
         let todo: Vec<(&Item, DMat4, Key, bool, bool)> = items
             .iter()
             .filter(|(item, matrix)| {
                 polygons(item) < PARALLEL_BUILD
                     && !own_space(item, *matrix)
-                    && (!self.items.contains_key(&item.id) || self.mesh_changed(item))
+                    && (!self.items.contains_key(&item.id)
+                        || self.mesh_changed(item)
+                        || self.looks_changed(item))
                     && !self.prebuilt.contains_key(&item.id)
             })
             .map(|&(item, matrix)| {
-                let edited = self.items.contains_key(&item.id);
+                // (A material edit's rebuild is no edit of the mesh:
+                // `is_edit`.)
+                let relooked = self.looks_changed(item);
+                let edited = self.items.contains_key(&item.id) && !relooked;
+                if relooked {
+                    relooked_now += polygons(item);
+                }
                 let patchable = edited || !lean;
                 let key = self.key(item, None, false, false, smoothing);
                 let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
@@ -3393,6 +3679,7 @@ impl Resident {
         if todo.len() < 2 {
             return;
         }
+        self.relooked_now += relooked_now;
         let state = DrawState::here();
         let built: Vec<(u64, Prebuilt)> = todo
             .into_par_iter()
@@ -3434,6 +3721,32 @@ impl Resident {
             e.key.mesh != KeyMesh::of(item)
                 && (g.released || !g.indices.is_empty() || !g.strokes.is_empty())
         })
+    }
+
+    /// Whether a material edit since `item` was built changed a surface
+    /// it shows, so drawing it builds it again (`carry_looks` keeps the
+    /// others). The parts of a many-part model that show an edited
+    /// material are built ahead on every core, like its first picture.
+    /// Call `carry_looks_of` first.
+    pub fn looks_changed(&self, item: &Item) -> bool {
+        self.items
+            .get(&item.id)
+            .is_some_and(|e| e.key.materials != self.materials)
+    }
+
+    /// After a material edit (`set_materials` swapped the looks): every
+    /// one of `items` whose surfaces the edit left alone keeps its
+    /// geometry (`carry_looks`), so `looks_changed` then names the ones to
+    /// build again. Nothing to do, and no walk, in a frame without such
+    /// an edit.
+    pub fn carry_looks_of<'a>(&mut self, items: impl Iterator<Item = &'a Item>) {
+        if !std::mem::take(&mut self.looks_swapped) {
+            return;
+        }
+        let looks = self.materials.clone();
+        for item in items {
+            self.carry_looks(item, &looks, &KeyMesh::of(item));
+        }
     }
 
     /// Items the walk took from those built ahead, so far (tests).
@@ -3480,11 +3793,22 @@ impl Resident {
         editing: bool,
     ) {
         self.indexing = Some(editing);
+        self.relooked_now = 0;
+        self.relooks_left = false;
+        self.waits_room = false;
         self.shown.clear();
         self.shown
             .extend(shown.map(|(id, addr, source)| (id, (addr, source))));
         self.active.clear();
         self.active.extend(active);
+        // Left the component mode, or no longer the one to edit: made
+        // ready again when it comes back.
+        if self
+            .readied
+            .is_some_and(|(id, _)| !editing || !self.active.contains(&id))
+        {
+            self.readied = None;
+        }
         // A mesh no longer shown isn't waited for.
         let shown = &self.shown;
         self.behind.keep(|id| shown.contains_key(&id));
@@ -3504,16 +3828,90 @@ impl Resident {
     /// Whether a mesh is being built behind the frames: another frame
     /// should follow to take it.
     pub fn building_behind(&self) -> bool {
-        self.behind.busy()
+        self.behind.busy() || self.relooks_left || self.waits_room
+    }
+
+    /// Whether `item`, about to be built again in this frame because a
+    /// material it shows changed, waits for a later frame instead: this
+    /// frame has built its share (`RELOOK_POLYGONS`; the first item of a
+    /// frame is always built, whatever its size). It shows its old
+    /// colours meanwhile (`meanwhile`), and another frame follows
+    /// (`building_behind`). Never in a frame that must show everything
+    /// (`set_behind`).
+    fn waits_relook(&mut self, item: &Item) -> bool {
+        if !self.behind_on || reference_drawing() {
+            return false;
+        }
+        if self.relooked_now >= relook_most() {
+            self.relooks_left = true;
+            return true;
+        }
+        self.relooked_now += polygons(item);
+        false
+    }
+
+    /// Items a material edit changed were left for a later frame by the
+    /// caller (`prebuild_waiting`'s share): another frame follows.
+    pub fn leave_relooks(&mut self) {
+        self.relooks_left = true;
+    }
+
+    /// Whether this frame left items in their old colours for the next
+    /// one to build again: that frame should follow at once (nothing is
+    /// being waited for, unlike a build behind the frames).
+    pub fn relooks_left(&self) -> bool {
+        self.relooks_left
+    }
+
+    /// Whether a material edit's items may be built again this frame
+    /// without limit (`RELOOK_POLYGONS` holds otherwise): a frame that
+    /// must show everything.
+    pub fn relooks_all(&self) -> bool {
+        !self.behind_on || reference_drawing()
+    }
+
+    /// Whether this build is for points moved in a mesh whose cached lists
+    /// no edit can patch (`edited`: `is_edit`), with no build of it under
+    /// way: a drag just started on a giant mesh in the light form. That
+    /// one is built in the frame, whatever its size. Behind the frames the
+    /// drag showed the mesh as it was for as long as it went on: each of
+    /// its frames works on every core, and the build never got its turn
+    /// (a 20-million-triangle mesh on eight cores showed no movement in
+    /// 15 s of dragging, 2026-12-06). A change of the polygons themselves
+    /// stays behind the frames (no patch follows it, so every frame of
+    /// such a drag would be a build), and so does a selection change (no
+    /// drag competes with its build).
+    fn moved_now(&self, item: &Item, key: &Key, edited: bool) -> bool {
+        edited
+            && !self.behind.has(item.id)
+            && self.items.get(&item.id).is_some_and(|e| {
+                e.key.mesh != key.mesh
+                    && e.key
+                        .mesh
+                        .open()
+                        .is_some_and(|old| old.faces.len() == polygons(item))
+            })
     }
 
     /// Whether `item` is built behind the frames when it has to be built:
     /// a giant one (`BEHIND_POLYGONS`) drawn from its own polygons (a
     /// subdivision surface is borrowed from the frame that evaluated it).
-    fn builds_behind(&self, item: &Item, inputs: &BuildInputs) -> bool {
+    ///
+    /// `relooked`: it is built again because a material it shows changed
+    /// (`looks_changed`). Then any mesh from `RELOOK_BEHIND_POLYGONS` up
+    /// goes behind the frames, showing its old colours meanwhile: a
+    /// many-part model has hundreds of parts between the two sizes, and
+    /// building those in the frame was seconds of nothing after each
+    /// change of a colour.
+    fn builds_behind(&self, item: &Item, inputs: &BuildInputs, relooked: bool) -> bool {
         let from = BEHIND_FROM
             .with(std::cell::Cell::get)
             .unwrap_or(BEHIND_POLYGONS);
+        let from = if relooked {
+            from.min(RELOOK_BEHIND_POLYGONS)
+        } else {
+            from
+        };
         self.behind_on
             && polygons(item) >= from
             && inputs.smooth.is_none()
@@ -3542,7 +3940,6 @@ impl Resident {
         ways: (bool, bool),
     ) -> ControlFlow<Option<Drawn>, Key> {
         use crate::graphics::build_behind::Poll;
-        let (edited, patchable) = ways;
         match self.behind.poll(item.id) {
             Poll::Done(built) if built.matrix.to_cols_array() == matrix.to_cols_array() => {
                 let mut geometry = built.geometry;
@@ -3560,11 +3957,26 @@ impl Resident {
             // (Built for another place: built again.)
             Poll::Done(_) | Poll::None => {}
         }
+        let started = self.start_behind(item, matrix, &key, ways);
+        // (Other meshes' builds are running: this one's turn comes.)
+        if started || self.behind.busy() {
+            self.waits_room |= !started;
+            ControlFlow::Break(self.meanwhile(item.id, matrix))
+        } else {
+            ControlFlow::Continue(key)
+        }
+    }
+
+    /// Starts building `item`'s geometry for `key` behind the frames
+    /// (`ways`: built by an edit, and in the form edits patch). False
+    /// when the background scheduler could not start this build.
+    fn start_behind(&mut self, item: &Item, matrix: DMat4, key: &Key, ways: (bool, bool)) -> bool {
+        let (edited, patchable) = ways;
         let state = DrawState::here();
         let strokes = per_stroke(polygons(item), patchable, self.wire_limit());
         let index = !patchable && indexes_fills();
         let (owned, built_for) = (item.clone(), key.clone());
-        let started = self.behind.start(item.id, move || {
+        self.behind.start(item.id, polygons(item), move || {
             state.apply();
             let geometry = build(
                 &owned,
@@ -3583,13 +3995,78 @@ impl Resident {
                 edited,
                 geometry,
             }
-        });
-        // (Another mesh's build is running: this one's turn comes.)
-        if started || self.behind.busy() {
-            ControlFlow::Break(self.meanwhile(item.id, matrix))
-        } else {
-            ControlFlow::Continue(key)
+        })
+    }
+
+    /// A giant mesh about to be edited (the selection is in a component
+    /// mode and it is active) whose cached geometry is in the light form
+    /// no edit can patch: the form edits patch is built behind the frames
+    /// now, so the first click or drag finds it there instead of waiting
+    /// seconds for it (a 20-million-triangle mesh's first point drag
+    /// showed the mesh as it was for 3.6 s, 2026-12-06). Gives that build
+    /// once it is done; nothing until then (the frame draws what it has).
+    /// Once per mesh and stay in the mode (`readied`), and only for lists
+    /// no other item draws.
+    fn made_ready(
+        &mut self,
+        item: &Item,
+        matrix: DMat4,
+        key: &Key,
+        inputs: &BuildInputs,
+        pooled: bool,
+    ) -> Option<Drawn> {
+        use crate::graphics::build_behind::Poll;
+        if self.indexing != Some(true)
+            || !self.active.contains(&item.id)
+            || !self.builds_behind(item, inputs, false)
+        {
+            return None;
         }
+        let entry = self.items.get(&item.id)?;
+        if entry.geometry.patchable() || entry.matrix.to_cols_array() != matrix.to_cols_array() {
+            return None;
+        }
+        if !matches!(
+            self.others(item.id, key.mesh.cache_id(), true),
+            Others::None
+        ) {
+            return None;
+        }
+        match self.behind.poll(item.id) {
+            Poll::Done(built)
+                if built.key == *key && built.matrix.to_cols_array() == matrix.to_cols_array() =>
+            {
+                let mut geometry = built.geometry;
+                geometry.shared = pooled;
+                self.made_ready += 1;
+                return Some(self.keep_built(
+                    item.id,
+                    built.key,
+                    matrix,
+                    Arc::new(geometry),
+                    false,
+                ));
+            }
+            Poll::Building => return None,
+            Poll::Done(_) | Poll::None | Poll::Lost => {}
+        }
+        let mark = (item.id, key.mesh.cache_id());
+        if self.readied != Some(mark) {
+            if self.start_behind(item, matrix, key, (false, true)) {
+                self.readied = Some(mark);
+            } else {
+                // The job taking the room may be collected later in this frame.
+                self.waits_room |= self.behind.busy();
+            }
+        }
+        None
+    }
+
+    /// Times a giant mesh's editable form was built ahead of its first
+    /// edit (`made_ready`; tests).
+    #[cfg(test)]
+    pub fn made_ready_count(&self) -> u64 {
+        self.made_ready
     }
 
     /// What item `id` shows while its geometry is built behind the
@@ -3615,7 +4092,8 @@ impl Resident {
         pooled: bool,
     ) -> Option<Drawn> {
         if let Some(drawn) = self.reused(item, &key, matrix, live) {
-            return Some(drawn);
+            let ready = self.made_ready(item, matrix, &key, inputs, pooled);
+            return Some(ready.unwrap_or(drawn));
         }
         // An edit: the item's mesh and/or polygon selection changed,
         // nothing else. Its lists are then kept for the next edit to patch
@@ -3653,15 +4131,29 @@ impl Resident {
         }
         // A giant mesh: built behind the frames, which show it as it was
         // (or not yet) until it is there.
-        let key = if self.builds_behind(item, inputs) {
-            let ways = (edited, patchable);
-            match self.built_behind(item, matrix, key, inputs, live, pooled, ways) {
-                ControlFlow::Break(drawn) => return drawn,
-                ControlFlow::Continue(key) => key,
-            }
-        } else {
-            key
-        };
+        let relooked = self
+            .items
+            .get(&item.id)
+            .is_some_and(|e| e.key.materials != key.materials);
+        let key =
+            if self.builds_behind(item, inputs, relooked) && !self.moved_now(item, &key, edited) {
+                let ways = (edited, patchable);
+                match self.built_behind(item, matrix, key, inputs, live, pooled, ways) {
+                    ControlFlow::Break(drawn) => return drawn,
+                    ControlFlow::Continue(key) => key,
+                }
+            } else {
+                key
+            };
+        // A material edit builds much of a many-part model again: a
+        // frame's share now, the rest in the frames after it.
+        // (One with nothing to show meanwhile is built now.)
+        if relooked
+            && self.waits_relook(item)
+            && let Some(old) = self.meanwhile(item.id, matrix)
+        {
+            return Some(old);
+        }
         let mut geometry = build(
             item,
             matrix,
@@ -3862,11 +4354,7 @@ impl Resident {
         // Lists given back, a fill stored by corner numbers or a wire
         // kept per stroke without its polygons' blocks have no
         // per-polygon blocks to rewrite.
-        let g = &entry.geometry;
-        if g.released
-            || !g.indices.is_empty()
-            || (!g.strokes.is_empty() && g.edge_ranges.is_empty())
-        {
+        if !entry.geometry.patchable() {
             return None;
         }
         // A Static Mesh is never edited: a new stamp is a new mesh.
@@ -4931,6 +5419,7 @@ impl UvRows<'_> {
 }
 
 struct Source<'a> {
+    diffuse_tag: Option<Arc<str>>,
     item: &'a Item,
     matrix: DMat4,
     /// Turns local normals into world normals (inverse transpose).
@@ -5244,6 +5733,7 @@ impl<'a> Source<'a> {
         lent: Option<LentInputs<'a>>,
     ) -> Self {
         let mut source = Source {
+            diffuse_tag: materials.diffuse_tag(item, patches.is_some()),
             item,
             matrix,
             normal_matrix: glam::DMat3::from_mat4(matrix).inverse().transpose(),
@@ -5936,6 +6426,9 @@ impl<'a> Source<'a> {
     /// A polygon's procedural colour expression, unless it is selected
     /// (the selection fill wins) or has none.
     fn pattern(&self, f: usize) -> Option<operandi_core::shader_eval::Expr> {
+        if self.diffuse_tag.is_some() {
+            return None;
+        }
         let (selected, mirrored) = self.filled(f);
         if selected || mirrored {
             return None;
@@ -5960,6 +6453,9 @@ impl<'a> Source<'a> {
 
     /// The program of polygon `f`'s material, whatever its state.
     fn material_program(&self, f: usize) -> Option<Arc<Instance>> {
+        if self.diffuse_tag.is_some() {
+            return None;
+        }
         let key = self.look_key(f);
         self.programs
             .borrow_mut()
@@ -6227,6 +6723,7 @@ fn build(
         None,
     );
     let mut out = ItemGeometry {
+        diffuse_tag: source.diffuse_tag.clone(),
         built: matrix,
         ..Default::default()
     };
@@ -6632,6 +7129,10 @@ fn patch(
         false,
         None,
     );
+    // Untouched corners of a patch must keep the same source of colour.
+    if geometry.diffuse_tag != source.diffuse_tag {
+        return None;
+    }
     let mut pieces = 0;
     if let Some(surface) = smooth {
         pieces = dirty
@@ -8167,6 +8668,85 @@ mod tests {
         let after = draw(&mut resident, &item);
         assert_eq!(face_color(&after, 0), red);
         assert_eq!(face_color(&after, 3), palette::solid());
+    }
+
+    /// A material edit builds again only the items that show the edited
+    /// material; the others keep their geometry, and the instance numbers
+    /// in it still name their rows.
+    #[test]
+    fn a_material_edit_keeps_the_items_it_does_not_touch() {
+        use operandi_core::shader_tree::NodeKind;
+        let mut scene = operandi_core::Scene::default();
+        for tag in ["Red", "Blue"] {
+            let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+            for face in mesh.faces.iter_mut() {
+                face.material = tag.into();
+            }
+            scene.new_mesh().unwrap();
+            let last = scene.items.len() - 1;
+            scene.items[last].mesh = mesh.into();
+        }
+        let recolour = |scene: &mut operandi_core::Scene, tag: &str, colour: [f64; 3]| {
+            let grey = operandi_core::Material::default();
+            let id = scene.shader_tree.ensure_material(tag, &grey).unwrap();
+            set_node(&mut scene.shader_tree, id, |n| {
+                if let NodeKind::Material(m) = &mut n.kind {
+                    m.diffuse_color = colour;
+                    m.diffuse_amount = 1.;
+                    // (Values of its own, so it has an instance: VM-1.)
+                    m.metallic = 1.;
+                    m.roughness = if tag == "Red" { 0.2 } else { 0.4 };
+                }
+            });
+        };
+        recolour(&mut scene, "Red", [1., 0., 0.]);
+        recolour(&mut scene, "Blue", [0., 0., 1.]);
+        let mut resident = Resident::default();
+        let draw = |resident: &mut Resident, scene: &operandi_core::Scene, i: usize| {
+            resident.set_materials(MaterialLooks::of(scene));
+            let settings = SmoothingSettings::default();
+            resident
+                .item(&scene.items[i], DMat4::IDENTITY, None, None, &settings)
+                .0
+        };
+        let red = draw(&mut resident, &scene, 0);
+        let blue = draw(&mut resident, &scene, 1);
+        let instance = |g: &ItemGeometry| g.fill[0].program;
+        assert_ne!(instance(&red), instance(&blue));
+        assert_ne!(instance(&red), 0);
+        let rows_before = resident.gpu_materials().unwrap();
+        let built = resident.builds();
+
+        // Red turns green: the Red item is built again, the Blue one kept.
+        recolour(&mut scene, "Red", [0., 1., 0.]);
+        let blue_after = draw(&mut resident, &scene, 1);
+        assert!(
+            Arc::ptr_eq(&blue, &blue_after),
+            "the Blue item was built again"
+        );
+        assert_eq!(resident.looks_carried(), 1);
+        let red_after = draw(&mut resident, &scene, 0);
+        assert_eq!(resident.builds(), built + 1);
+        assert_eq!(face_color(&red_after, 0), linear([0., 1., 0.]));
+        // The kept item's instance still names its own row, and the
+        // rebuilt one has a row of its own.
+        let rows = resident.gpu_materials().unwrap();
+        let row = |m: &GpuMaterials, g: &ItemGeometry| m.instances[instance(g) as usize];
+        assert_eq!(row(&rows, &blue_after), row(&rows_before, &blue));
+        assert_ne!(instance(&red_after), instance(&blue_after));
+        let values = |m: &GpuMaterials, g: &ItemGeometry| {
+            let first = row(m, g)[2] as usize;
+            m.params[first..first + operandi_core::blender_principled::SURFACE_ROWS].to_vec()
+        };
+        assert_eq!(values(&rows, &blue_after), values(&rows_before, &blue));
+        assert_ne!(values(&rows, &red_after), values(&rows, &blue_after));
+
+        // Nothing changed: nothing is built, nothing compared again.
+        let carried = resident.looks_carried();
+        draw(&mut resident, &scene, 0);
+        draw(&mut resident, &scene, 1);
+        assert_eq!(resident.builds(), built + 1);
+        assert_eq!(resident.looks_carried(), carried);
     }
 
     /// Viewport materials (VM-1): a material's principled values reach the

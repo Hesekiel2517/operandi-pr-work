@@ -1371,6 +1371,73 @@ fn frames_until_built(resident: &mut Resident, item: &Item) -> crate::gpu_scene:
     panic!("the build behind the frames never arrived");
 }
 
+/// A material edit that changes what a big part shows builds the part
+/// again behind the frames, whatever its size past the small ones built
+/// ahead, and shows it in its old colours meanwhile; an edit that leaves
+/// its surfaces alone builds nothing (gpu_scene.rs `carry_looks`,
+/// `builds_behind`). A many-part model froze for seconds on every colour
+/// change (2026-12-06).
+#[test]
+fn a_material_edit_builds_a_big_part_behind_the_frames() {
+    use operandi_core::shader_tree::NodeKind;
+    let (mut scene, ..) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let recolour = |scene: &mut operandi_core::Scene, tag: &str, colour: [f64; 3]| {
+        let grey = operandi_core::Material::default();
+        let id = scene.shader_tree.ensure_material(tag, &grey).unwrap();
+        let mut node = scene.shader_tree.get(id).unwrap().clone();
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = colour;
+            m.diffuse_amount = 1.;
+        }
+        scene.shader_tree.replace(node).unwrap();
+    };
+    let mut mesh = (*scene.items[0].mesh).clone();
+    for face in mesh.faces.iter_mut() {
+        face.material = "Red".into();
+    }
+    scene.items[0].mesh = mesh.into();
+    let source = scene.items[0].clone();
+    recolour(&mut scene, "Red", [1., 0., 0.]);
+    recolour(&mut scene, "Other", [0., 0., 1.]);
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    resident.set_materials(MaterialLooks::of(&scene));
+    let (built, generation, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 1);
+    let red = built.fill[0].color;
+
+    // A material the part doesn't show: kept as it is.
+    recolour(&mut scene, "Other", [0., 1., 1.]);
+    resident.set_materials(MaterialLooks::of(&scene));
+    let (kept, same, ..) = frames_until_built(&mut resident, &source);
+    assert!(Arc::ptr_eq(&kept, &built) && same == generation);
+    assert!(!resident.building_behind());
+    assert_eq!(resident.builds(), 1);
+
+    // Its own material: the frame shows what it had, then the new build.
+    recolour(&mut scene, "Red", [0., 1., 0.]);
+    resident.set_materials(MaterialLooks::of(&scene));
+    begin(&mut resident, &[&source], source.id, &[source.id]);
+    let (old, same, ..) = resident
+        .item_patched(
+            &source,
+            DMat4::IDENTITY,
+            None,
+            None,
+            None,
+            &s,
+            false,
+            &|_| false,
+        )
+        .expect("what it had, meanwhile");
+    assert!(Arc::ptr_eq(&old, &built) && same == generation);
+    assert!(resident.building_behind());
+    let (rebuilt, ..) = frames_until_built(&mut resident, &source);
+    assert_eq!(resident.builds(), 2);
+    assert_ne!(rebuilt.fill[0].color, red);
+}
+
 /// A giant mesh is built behind the frames (build_behind.rs; any big
 /// mesh here): the frame that first meets it has nothing to draw and
 /// goes on, a later one takes the build, which is the one a frame would
@@ -1432,6 +1499,84 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     assert!(rebuilt.fill == in_frame(&fewer).fill);
 }
 
+/// A material edit that changes what many small parts show builds a
+/// frame's share of them again (gpu_scene.rs `RELOOK_POLYGONS`); the
+/// rest show their old colours and are built in the frames after it. A
+/// frame that must show everything builds them all. A new Base Material
+/// colour on a many-part model was 3 seconds of nothing (2026-12-06).
+#[test]
+fn a_material_edit_builds_small_parts_a_share_per_frame() {
+    use operandi_core::shader_tree::NodeKind;
+    let mut scene = operandi_core::Scene::default();
+    for _ in 0..3 {
+        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        for face in mesh.faces.iter_mut() {
+            face.material = "Red".into();
+        }
+        scene.new_mesh().unwrap();
+        let last = scene.items.len() - 1;
+        scene.items[last].mesh = mesh.into();
+    }
+    let recolour = |scene: &mut operandi_core::Scene, colour: [f64; 3]| {
+        let grey = operandi_core::Material::default();
+        let id = scene.shader_tree.ensure_material("Red", &grey).unwrap();
+        let mut node = scene.shader_tree.get(id).unwrap().clone();
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = colour;
+            m.diffuse_amount = 1.;
+        }
+        scene.shader_tree.replace(node).unwrap();
+    };
+    let s = SmoothingSettings::default();
+    // One frame: every item drawn; their colours.
+    let frame =
+        |resident: &mut Resident, scene: &operandi_core::Scene| -> Vec<eframe::egui::Color32> {
+            resident.set_materials(MaterialLooks::of(scene));
+            let items: Vec<&Item> = scene.items.iter().collect();
+            begin(resident, &items, 0, &[]);
+            items
+                .iter()
+                .map(|item| {
+                    let drawn = resident
+                        .item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+                            false
+                        })
+                        .expect("something to draw");
+                    drawn.0.fill[0].color
+                })
+                .collect()
+        };
+    recolour(&mut scene, [1., 0., 0.]);
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    // (A first picture is no material edit: all built at once.)
+    crate::gpu_scene::set_relook_most(Some(1));
+    let red = frame(&mut resident, &scene)[0];
+    assert_eq!(resident.builds(), 3);
+    assert!(!resident.building_behind());
+
+    recolour(&mut scene, [0., 1., 0.]);
+    let first = frame(&mut resident, &scene);
+    assert_eq!(resident.builds(), 4, "more than a frame's share was built");
+    assert!(first[0] != red && first[1] == red && first[2] == red);
+    assert!(resident.building_behind(), "no frame follows for the rest");
+    let second = frame(&mut resident, &scene);
+    assert!(second[1] == first[0] && second[2] == red);
+    assert!(resident.building_behind());
+    let third = frame(&mut resident, &scene);
+    assert!(third.iter().all(|c| *c == first[0]));
+    assert_eq!(resident.builds(), 6);
+    // (The frame that built the last one saw nothing left waiting.)
+    assert!(!resident.building_behind());
+
+    // A frame that must show everything (a picture capture).
+    recolour(&mut scene, [0., 0., 1.]);
+    resident.set_behind(false);
+    let all = frame(&mut resident, &scene);
+    crate::gpu_scene::set_relook_most(None);
+    assert!(all.iter().all(|c| *c != first[0]) && resident.builds() == 9);
+}
+
 /// A build behind the frames whose mesh stops asking for it (it draws as
 /// a box to save memory, or was built another way meanwhile) doesn't keep
 /// the other giant meshes waiting for good: it is let go, and theirs run.
@@ -1469,6 +1614,55 @@ fn a_build_nobody_takes_does_not_hold_up_the_other_meshes() {
     assert!(resident.holds(second.id) && !resident.holds(first.id));
 }
 
+/// The first point move on a giant mesh in the light form (nobody was
+/// editing it) is built in its frame and shows at once; the moves after
+/// it are patches. Built behind the frames, a drag showed nothing move
+/// for as long as it lasted.
+#[test]
+fn the_first_move_on_a_giant_mesh_shows_in_its_frame() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, item: &Item, editing: bool| {
+        resident.begin_items(
+            [(item.id, item.mesh.shared().addr(), item.id)].into_iter(),
+            [item.id].into_iter(),
+            editing,
+        );
+        resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    // Item mode: the light form, built behind the frames.
+    let mut light = None;
+    for _ in 0..20_000 {
+        light = frame(&mut resident, &source, false);
+        if light.is_some() && !resident.building_behind() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (light, ..) = light.expect("the light form");
+    assert!(!light.indices.is_empty(), "not the light form");
+    // A point moves: this frame shows it.
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, _, patch, _) = frame(&mut resident, &moved, true).expect("the move, at once");
+    crate::gpu_scene::set_behind_from(None);
+    assert!(patch.is_none() && !resident.building_behind());
+    assert_eq!(resident.builds(), 2);
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+    // The next move is a patch.
+    let again = showing(&moved, &nudged(&moved.mesh));
+    let (_, _, patch, _) = frame(&mut resident, &again, true).expect("the next move");
+    assert!(patch.is_some());
+    assert_eq!((resident.builds(), resident.patches()), (2, 1));
+}
+
 /// An edit made while a giant mesh is still being built behind the
 /// frames isn't lost and doesn't start over: the build is taken as it
 /// was started, and the edit patched into it.
@@ -1499,6 +1693,59 @@ fn an_edit_during_a_build_behind_the_frames_is_patched_into_it() {
     begin(&mut other, &[&moved], moved.id, &[moved.id]);
     let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
     assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+}
+
+/// A giant mesh built in the light form (nobody was editing) is made
+/// ready when the selection goes to a component mode: the form edits
+/// patch is built behind the frames, once, the frames showing the light
+/// form meanwhile, so the first edit is a patch and not a build.
+#[test]
+fn a_giant_mesh_is_made_ready_to_edit_behind_the_frames() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    let frame = |resident: &mut Resident, item: &Item, editing: bool| {
+        resident.begin_items(
+            [(item.id, item.mesh.shared().addr(), item.id)].into_iter(),
+            [item.id].into_iter(),
+            editing,
+        );
+        resident.item_patched(item, DMat4::IDENTITY, None, None, None, &s, false, &|_| {
+            false
+        })
+    };
+    // Item mode: the light form, and it stays.
+    let mut light = None;
+    for _ in 0..20_000 {
+        light = frame(&mut resident, &source, false);
+        if light.is_some() && !resident.building_behind() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (light, light_generation, ..) = light.expect("the light form");
+    assert!(!light.patchable(), "built to be edited with nobody editing");
+    assert!(frame(&mut resident, &source, false).is_some() && !resident.building_behind());
+    // A component mode: the frame still shows the light form, and the
+    // editable one is on its way.
+    let (shown, same, ..) = frame(&mut resident, &source, true).expect("the light form");
+    assert!(Arc::ptr_eq(&shown, &light) && same == light_generation);
+    assert!(resident.building_behind());
+    let (ready, generation, ..) = frames_until_built(&mut resident, &source);
+    assert!(ready.patchable() && generation != light_generation);
+    assert_eq!((resident.builds(), resident.made_ready_count()), (2, 1));
+    // The first edit patches it.
+    let moved = showing(&source, &nudged(&source.mesh));
+    let (drawn, _, patch, _) = frame(&mut resident, &moved, true).expect("the edit");
+    assert!(patch.is_some() && !resident.building_behind());
+    assert_eq!((resident.builds(), resident.patches()), (2, 1));
+    let mut other = Resident::default();
+    begin(&mut other, &[&moved], moved.id, &[moved.id]);
+    let (fresh, ..) = other.item_placed(&moved, DMat4::IDENTITY, None, None, &s, false);
+    assert!(drawn.fill == fresh.fill && drawn.strokes == fresh.strokes);
+    crate::gpu_scene::set_behind_from(None);
 }
 
 /// In a view: the first frames show the giant mesh as a box and stay

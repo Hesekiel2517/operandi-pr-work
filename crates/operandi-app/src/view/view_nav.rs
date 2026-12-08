@@ -20,6 +20,16 @@ const TURN_SPEED: f64 = 0.6;
 pub enum Motion {
     /// NAV-13 turntable.
     Turn { last: Instant },
+    /// Orbit Momentum (orbit_throw.rs): a thrown orbit turning on and
+    /// slowing down. `at` is where the drag let go, `velocity` the pointer
+    /// speed it stands for (points per second), `last` the frame time it
+    /// was last advanced, `view` the view it turns.
+    Coast {
+        at: Pos2,
+        velocity: Vec2,
+        last: f64,
+        view: u32,
+    },
 }
 
 impl Operandi {
@@ -271,18 +281,39 @@ impl Operandi {
         let Some(motion) = self.view_motion else {
             return;
         };
-        let (clicked, escape) = ctx.input(|i| {
+        let (clicked, escape, key, time) = ctx.input(|i| {
             (
                 i.pointer.any_pressed(),
                 i.key_pressed(Key::Escape) && i.modifiers == Modifiers::NONE,
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
+                i.time,
             )
         });
         if clicked || escape {
             self.view_motion = None;
             return;
         }
+        let last = match motion {
+            Motion::Turn { last } => last,
+            Motion::Coast {
+                at,
+                velocity,
+                last,
+                view,
+            } => {
+                // Any key stops a thrown view too: a key that switches or
+                // frames the view shouldn't be undone by the turn going on.
+                if key || !self.coast(at, velocity, last, view, time) {
+                    self.view_motion = None;
+                } else {
+                    ctx.request_repaint();
+                }
+                return;
+            }
+        };
         let now = Instant::now();
-        let Motion::Turn { last } = motion;
         let dt = now.duration_since(last).as_secs_f64().min(0.1);
         self.camera.free();
         self.camera.yaw -= TURN_SPEED * dt;

@@ -24,8 +24,10 @@
 //! whole session is one undo step. Applies to Move/Rotate/Scale/Transform,
 //! the drawn primitives and the numeric primitive sessions; Tweak keeps one
 //! document step per drag (TWK-24). `ToolSession::tweaks`.
+use crate::editor::falloff_history::{self, FalloffChange, FalloffState};
 use crate::{ActiveTask, Command, Editor, IdentityScene, Live, NumericCone, NumericEllipsoid};
 use crate::{NumericBridge, NumericShape, NumericSpike, Result, Scene, Tool};
+use std::sync::Arc;
 
 /// A tool's own undo history while it is active: the state before each
 /// tweak. Not document state; cleared when the tool closes or records a
@@ -57,7 +59,10 @@ impl ToolTweaks {
 }
 
 #[derive(Clone, PartialEq)]
-struct TweakState {
+pub(crate) struct TweakState {
+    falloff: Option<Arc<FalloffState>>,
+    /// A falloff edit after Undo or Redo reweights the restored drag from its own base.
+    transform: Option<Arc<crate::transform_repeat::TransformStep>>,
     /// The tweak began with Bevel's Continue: `scene` is where one bevel of
     /// the session ended and the next began (TA-07).
     bevel_start: bool,
@@ -113,7 +118,7 @@ pub struct ToolReopen {
 
 #[derive(Clone, PartialEq)]
 enum ReopenSession {
-    Live(Box<Live>),
+    Live(Box<Live>, Option<crate::uv_relax::RelaxDisplay>),
     Cone(NumericCone),
     Ellipsoid(NumericEllipsoid),
     Shape(NumericShape),
@@ -190,7 +195,7 @@ impl Editor {
                 self.identities.current = ids.clone();
                 self.identities.observe(&self.scene)?;
             }
-            ReopenSession::Live(Box::new(l))
+            ReopenSession::Live(Box::new(l), self.session.relax_preview.take())
         } else if let Some(s) = self.session.cone.take() {
             ReopenSession::Cone(s)
         } else if let Some(s) = self.session.ellipsoid.take() {
@@ -228,11 +233,12 @@ impl Editor {
         };
         let label = r.session.label();
         match r.session {
-            ReopenSession::Live(l) => {
+            ReopenSession::Live(l, relax) => {
                 self.scene = r.shown;
                 self.identities.current = r.shown_identities;
                 self.identities.observe(&self.scene)?;
                 self.session.live = Some(*l);
+                self.restore_relax_display(relax);
             }
             ReopenSession::Cone(s) => self.session.cone = Some(s),
             ReopenSession::Ellipsoid(s) => self.session.ellipsoid = Some(s),
@@ -291,7 +297,7 @@ impl Editor {
             return None;
         }
         let session = if let Some(l) = &self.session.live {
-            ReopenSession::Live(Box::new(l.clone()))
+            ReopenSession::Live(Box::new(l.clone()), self.session.relax_preview.clone())
         } else if let Some(s) = &self.session.cone {
             ReopenSession::Cone(s.clone())
         } else if let Some(s) = &self.session.ellipsoid {
@@ -304,6 +310,8 @@ impl Editor {
             ReopenSession::Bridge(self.session.bridge.clone()?)
         };
         Some(TweakState {
+            falloff: None,
+            transform: self.session.last_transform_step.clone(),
             bevel_start: false,
             named: None,
             session,
@@ -312,13 +320,22 @@ impl Editor {
             records: self.history.pending_records.clone(),
         })
     }
-    fn restore_snapshot(&mut self, state: TweakState) -> Result<()> {
+    pub(crate) fn restore_snapshot(&mut self, state: TweakState) -> Result<()> {
+        if let Some(falloff) = state.falloff {
+            falloff.restore(self);
+        }
         self.history.pending_records = state.records;
         self.scene = state.scene;
         self.identities.current = state.identities;
         self.identities.observe(&self.scene)?;
         match state.session {
-            ReopenSession::Live(l) => self.session.live = Some(*l),
+            ReopenSession::Live(l, relax) => {
+                if l.tool.is_transform() {
+                    self.session.last_transform_step = state.transform;
+                }
+                self.session.live = Some(*l);
+                self.restore_relax_display(relax);
+            }
             ReopenSession::Cone(s) => self.session.cone = Some(s),
             ReopenSession::Ellipsoid(s) => self.session.ellipsoid = Some(s),
             ReopenSession::Shape(s) => self.session.shape = Some(s),
@@ -326,6 +343,43 @@ impl Editor {
             ReopenSession::Bridge(s) => self.session.bridge = Some(s),
         }
         Ok(())
+    }
+
+    pub(crate) fn falloff_tweak_snapshot(&self, settings: Arc<FalloffState>) -> Option<TweakState> {
+        let mut snapshot = self.session_snapshot()?;
+        snapshot.falloff = Some(settings);
+        snapshot.named = Some(falloff_history::LABEL.into());
+        Some(snapshot)
+    }
+
+    pub(crate) fn session_falloff_change(&self) -> Option<FalloffChange> {
+        let before = self
+            .session
+            .tweaks
+            .undo
+            .iter()
+            .find_map(|tweak| tweak.falloff.as_ref())?;
+        let after = Arc::new(FalloffState::capture(self));
+        (before != &after).then(|| FalloffChange {
+            before: before.clone(),
+            after,
+        })
+    }
+
+    pub(crate) fn keep_falloff_tweak(&mut self, state: TweakState) {
+        self.session.tweaks.undo.push(state);
+        self.session.tweaks.redo.clear();
+        self.session.tweaks.open = false;
+    }
+
+    pub(crate) fn without_preview_tweak(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let open = std::mem::replace(&mut self.session.tweaks.open, true);
+        let result = apply(self);
+        self.session.tweaks.open = open;
+        result
     }
 
     /// `cmd` adjusts the active tool. Bevel's Continue (Shift+click/drag
@@ -408,6 +462,7 @@ impl Editor {
     pub fn end_tweak(&mut self) {
         self.session.tweak_held = false;
         self.session.tweaks.open = false;
+        self.finish_falloff_edit();
     }
 
     /// Undo the active tool's last tweak; the tool stays.
@@ -422,6 +477,9 @@ impl Editor {
         // The step keeps its kind across Undo/Redo (a Continue stays one).
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
+        if state.falloff.is_some() {
+            now.falloff = Some(Arc::new(FalloffState::capture(self)));
+        }
         let label = now.session.label();
         self.restore_snapshot(state)?;
         self.session.tweaks.redo.push(now);
@@ -440,6 +498,9 @@ impl Editor {
         let mut now = self.session_snapshot().ok_or("No active tool")?;
         now.bevel_start = state.bevel_start;
         now.named = state.named.clone();
+        if state.falloff.is_some() {
+            now.falloff = Some(Arc::new(FalloffState::capture(self)));
+        }
         let label = now.session.label();
         self.restore_snapshot(state)?;
         self.session.tweaks.undo.push(now);
@@ -502,7 +563,7 @@ impl Editor {
             self.identities.record_before = ids;
             self.record(label.clone(), before);
             if after_ids.is_some()
-                && let Some(step) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
+                && let Some(step) = self.history.undo.last_mut().map(Arc::make_mut)
             {
                 step.identity_after = after_ids;
             }
@@ -520,7 +581,7 @@ pub(crate) struct TweakStart {
 impl ReopenSession {
     fn label(&self) -> &'static str {
         match self {
-            Self::Live(l) => l.tool.label(),
+            Self::Live(l, _) => l.tool.label(),
             Self::Cone(_) => "Cone",
             Self::Ellipsoid(_) => "Ellipsoid",
             Self::Shape(s) => s.kind().label(),

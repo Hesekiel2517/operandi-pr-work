@@ -506,6 +506,7 @@ uv-cut UvCut
 uv-delete UvDelete
 uv-delete-map UvDeleteMap
 uv-errors UvErrors
+uv-export UvExport
 uv-fit UvFit
 uv-flip-u UvFlipU
 uv-flip-v UvFlipV
@@ -521,6 +522,7 @@ uv-move-sew UvMoveSew
 uv-orient UvOrient
 uv-pack UvPack
 uv-paste UvPaste
+uv-peeler UvPeeler
 uv-pelt UvPelt
 uv-project UvProject
 uv-project-view UvProjectView

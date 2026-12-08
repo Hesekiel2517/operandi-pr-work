@@ -84,12 +84,37 @@ impl Shape {
         let partial = dir.join(format!("partial_{}_x{scale}.{ext}", self.label()));
         match self {
             Shape::OneMesh => write_obj(&partial, |out| one_mesh(out, scale))?,
-            Shape::ManyParts => write_obj(&partial, |out| many_parts(out, scale))?,
+            Shape::ManyParts => write_obj(&partial, |out| many_parts(out, scale, false))?,
             Shape::Instanced => instanced_scene(&partial, scale)?,
         }
         std::fs::rename(&partial, &path)?;
         Ok(path)
     }
+}
+
+/// Material tags scene (b)'s tagged copy gives its parts in turn: about
+/// as many as the surfaces of a real many-part model (a tester's
+/// motorbike had 15 groups in its Shader Tree, 2026-12-06).
+pub(crate) const TAGS: usize = 15;
+
+/// The material tag of part `p` in the tagged copy of (b).
+pub(crate) fn tag(p: usize) -> String {
+    format!("Surface_{:02}", p % TAGS)
+}
+
+/// Scene (b) with a material tag on every part ([`tag`]), for the
+/// material-edit action; a file of its own, so the other actions' scene
+/// stays as their limits were measured on.
+pub(crate) fn write_tagged(dir: &Path, scale: f64) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("huge_b_many_parts_tagged_x{scale}.obj"));
+    if path.exists() {
+        return Ok(path);
+    }
+    let partial = dir.join(format!("partial_b_many_parts_tagged_x{scale}.obj"));
+    write_obj(&partial, |out| many_parts(out, scale, true))?;
+    std::fs::rename(&partial, &path)?;
+    Ok(path)
 }
 
 /// A small, fixed random sequence (SplitMix64): the same numbers on
@@ -213,7 +238,7 @@ fn scaled(count: usize, scale: f64) -> usize {
 
 /// (b) Parts on a jittered square field, each named, sized and lumped at
 /// random.
-fn many_parts(out: &mut dyn Write, scale: f64) -> std::io::Result<()> {
+fn many_parts(out: &mut dyn Write, scale: f64, tagged: bool) -> std::io::Result<()> {
     let parts = scaled(PARTS, scale);
     let polygons = lumpy_polygons(PART_SEGMENTS, PART_RINGS);
     let side = (parts as f64).sqrt().ceil() as usize;
@@ -229,6 +254,9 @@ fn many_parts(out: &mut dyn Write, scale: f64) -> std::io::Result<()> {
         );
         let points = lumpy_points(PART_SEGMENTS, PART_RINGS, bulge);
         writeln!(out, "o Part_{p:04}")?;
+        if tagged {
+            writeln!(out, "usemtl {}", tag(p))?;
+        }
         for v in &points {
             let v = at + *v * size;
             writeln!(out, "v {:.5} {:.5} {:.5}", v.x, v.y, v.z)?;

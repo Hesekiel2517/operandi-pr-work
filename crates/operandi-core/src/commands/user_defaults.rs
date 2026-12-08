@@ -168,10 +168,17 @@ pub fn index_style() -> IndexStyle {
 /// `base` if `taken` says it is free, else `base` numbered from 2 in the
 /// current Item Index Style.
 pub fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    free_name_with_style(base, index_style(), taken)
+}
+
+pub(crate) fn free_name_with_style(
+    base: &str,
+    style: IndexStyle,
+    taken: impl Fn(&str) -> bool,
+) -> String {
     if !taken(base) {
         return base.into();
     }
-    let style = CURRENT.with(|c| c.borrow().index_style);
     (2..)
         .map(|n| style.apply(base, n))
         .find(|name| !taken(name))

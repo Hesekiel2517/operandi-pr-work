@@ -226,7 +226,10 @@ pub(crate) fn judge(
 /// compared on the whole scene in memory (hidden elements too); save and
 /// reopen on the saved bytes.
 pub(crate) fn check(line: &str, setup: Setup) -> std::result::Result<bool, Failure> {
-    let mut a = setup.app();
+    check_with_app(line, setup.app())
+}
+
+fn check_with_app(line: &str, mut a: Operandi) -> std::result::Result<bool, Failure> {
     let before = a.editor.scene.clone();
     let steps = a.editor.history.undo.len();
     let ran = catch_unwind(AssertUnwindSafe(|| {
@@ -311,6 +314,37 @@ pub(crate) fn check(line: &str, setup: Setup) -> std::result::Result<bool, Failu
         ));
     }
     Ok(true)
+}
+
+/// Work Plane actions resolve viewport context, then dispatch an undoable
+/// edit. They are UI-class registry entries, so test them with a live
+/// camera and a pointer over a surface in addition to the sweep below.
+#[test]
+fn work_plane_ui_commands_meet_the_edit_contract() {
+    for line in [
+        "operandi.workPlane.alignToGeometry",
+        "operandi.workPlane.alignToSelection",
+        "operandi.workPlane.alignToView",
+        "operandi.workPlane.offsetToSurface",
+        "operandi.workPlane.walk out",
+        "operandi.workPlane.rotate x 90",
+        "operandi.workPlane.offset y 2.5",
+        "operandi.workPlane.edit 3 4 5 30 40 50",
+        "operandi.workPlane.reset",
+        "Rotate Work Plane X",
+        "Rotate Work Plane Z",
+        "Walk Work Plane Out",
+        "Walk Work Plane In",
+    ] {
+        let mut app = Setup::Polygons.app();
+        app.camera.view = View::Front;
+        app.nav_pointer = Some(app.nav_rect().center());
+        app.execute("operandi.workPlane.edit 1 2 3 0 20 0");
+        assert!(
+            check_with_app(line, app).unwrap_or_else(|error| panic!("{line}: {error}")),
+            "{line} changed nothing"
+        );
+    }
 }
 
 /// Known failures as `"<command> <setup>"`, with what goes wrong. Fix the

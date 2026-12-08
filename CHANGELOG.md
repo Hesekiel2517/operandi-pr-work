@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Properties presets: Presets, One Tab and All Tabs menus at the top of
+  the Properties panel save the settings of the tab on show, or of every
+  (or chosen) tab, for the kind of thing selected (mesh, light, camera,
+  material, shader layer…), and load them onto the selected items as one
+  undo step. They are kept in your data folder and work in every scene.
 - Keys: each key now carries where it works (a panel, selection modes, a
   tool), and where two could apply the more specific one wins. The Input
   Map file now saves only your changes, so keys added in an update

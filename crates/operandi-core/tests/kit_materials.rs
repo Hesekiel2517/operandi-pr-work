@@ -37,6 +37,12 @@ color = [0.8, 0.1, 0.1]
   label = "Clear Coat"
   kind = "check"
   default = true
+
+  [[material.field]]
+  key = "tint"
+  label = "Tint"
+  kind = "color"
+  default = [0.9, 0.8, 0.7]
 "#;
 
 fn kit_on() {
@@ -81,7 +87,10 @@ fn shader_create_adds_a_stand_in_material_with_the_kits_values() {
     };
     assert_eq!(m.diffuse_color, [0.8, 0.1, 0.1]);
     let k = node.extras.kit.as_deref().unwrap();
-    assert_eq!(k.values, json!({"flakes": 0.25, "coat": true}));
+    assert_eq!(
+        k.values,
+        json!({"flakes": 0.25, "coat": true, "tint": [0.9, 0.8, 0.7]})
+    );
     e.dispatch(Command::Undo).unwrap();
     assert!(
         e.scene
@@ -113,8 +122,19 @@ fn item_channel_sets_and_reads_a_kit_material_value() {
             .values
             .clone()
     };
-    assert_eq!(values(&e), json!({"flakes": 0.5, "coat": false}));
+    line(
+        &mut e,
+        &format!("item.channel tint {{0.2 0.4 1}} layer:{id}"),
+    )
+    .unwrap();
+    assert_eq!(
+        values(&e),
+        json!({"flakes": 0.5, "coat": false, "tint": [0.2, 0.4, 1.0]})
+    );
     assert!(line(&mut e, &format!("item.channel coat maybe layer:{id}")).is_err());
+    assert!(line(&mut e, &format!("item.channel tint {{0.2 0.4}} layer:{id}")).is_err());
+    assert!(line(&mut e, &format!("item.channel tint {{-1 0 0}} layer:{id}")).is_err());
+    e.dispatch(Command::Undo).unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(values(&e)["coat"], json!(true));
     let read = line(&mut e, &format!("item.channel flakes ? layer:{id}")).unwrap();
@@ -173,4 +193,226 @@ fn manifests_with_bad_materials_are_refused() {
     assert!(bad("api_version = 3", "api_version = 2"));
     assert!(bad("name = \"paint\"", "name = \"car paint\""));
     assert!(bad("color = [0.8, 0.1, 0.1]", "color = [2.0, 0.1, 0.1]"));
+    assert!(bad("default = [0.9, 0.8, 0.7]", "default = [0.9, 0.8]"));
+}
+
+/// The Shader Tree as `operandi.shader.tree` answers it.
+fn tree_rows(e: &Editor) -> Vec<serde_json::Value> {
+    let text = command_exec::answer(e, "operandi.shader.tree", &Default::default())
+        .unwrap()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["layers"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_kit_finds_and_adds_material_groups_for_its_materials() {
+    kit_on();
+    let mut e = Editor::default();
+    line(&mut e, "operandi.shader.addGroup tag:Wood").unwrap();
+    let rows = tree_rows(&e);
+    let group = rows
+        .iter()
+        .find(|r| r["type"] == "Material Group" && r["tag"] == "Wood")
+        .expect("the new group");
+    assert_eq!(group["tag_type"], "Material");
+    assert_eq!(group["name"], "Wood");
+    let gid = group["layer"].as_u64().unwrap();
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.paint layer:{gid}"),
+    )
+    .unwrap();
+    let rows = tree_rows(&e);
+    let made = rows
+        .iter()
+        .find(|r| r["kit"] == "matkit.paint")
+        .expect("the kit material row");
+    assert_eq!(made["parent"].as_u64(), Some(gid));
+    // a part tag, and refusals
+    line(&mut e, "operandi.shader.addGroup tag:Lid type:Part").unwrap();
+    assert!(
+        tree_rows(&e)
+            .iter()
+            .any(|r| r["tag"] == "Lid" && r["tag_type"] == "Part")
+    );
+    assert!(line(&mut e, "operandi.shader.addGroup tag:X type:Nope").is_err());
+    // one undo step each
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!tree_rows(&e).iter().any(|r| r["tag"] == "Lid"));
+}
+
+#[test]
+fn texture_layers_on_metallic_specular_opacity_and_bump_reach_the_snapshot() {
+    use operandi_core::procedural::ProceduralKind;
+    use operandi_core::shader_tree::{NewLayer, TextureEffect};
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.items[0].mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0)
+        .unwrap()
+        .into();
+    for effect in [
+        TextureEffect::Metallic,
+        TextureEffect::SpecularAmount,
+        TextureEffect::Dissolve,
+        TextureEffect::Bump,
+    ] {
+        let id = e
+            .scene
+            .shader_tree
+            .add(NewLayer::Procedural(ProceduralKind::Noise), None)
+            .unwrap();
+        let i = e
+            .scene
+            .shader_tree
+            .nodes
+            .iter()
+            .position(|n| n.id == id)
+            .unwrap();
+        if let NodeKind::Texture(t) = &mut e.scene.shader_tree.nodes[i].kind {
+            t.effect = effect;
+        }
+    }
+    let text = scene_snapshot::answer(&e, "operandi.scene.snapshot", &Default::default())
+        .unwrap()
+        .unwrap();
+    let s: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // the box's faces have no tag of their own
+    let m = &s["materials"][""];
+    for key in ["metallic_osl", "specular_osl", "opacity_osl", "bump_osl"] {
+        assert!(
+            m[key].as_str().is_some_and(|c| c.contains("shader")),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn manifest_colour_defaults_require_exactly_three_finite_numbers() {
+    let parse = |rgb: &str| KitManifest::parse(&MANIFEST.replace("[0.9, 0.8, 0.7]", rgb));
+    let manifest = parse("[2, 0.5, 1]").unwrap();
+    let kind = KitMaterialKind::new(KIT, &manifest.kit.name, &manifest.materials[0]);
+    assert_eq!(kind.defaults()["tint"][0].as_f64(), Some(2.));
+    for bad in [
+        r#"[0.8, "typo", 0.2, 0.1]"#,
+        "[1, 2]",
+        "[1, 2, 3, 4]",
+        "[nan, 0, 1]",
+        "[0, inf, 0]",
+        "[-1, 0, 1]",
+        "false",
+    ] {
+        let err = parse(bad).unwrap_err();
+        assert!(
+            err.contains("tint") && err.contains("exactly three finite"),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
+fn legacy_tree_query_returns_the_group_used_by_the_first_edit() {
+    kit_on();
+    let mut e = Editor::default();
+    e.scene.materials.insert("Wood".into(), Material::default());
+    let before = e.scene.clone();
+    let rows = tree_rows(&e);
+    let group = rows.iter().find(|r| r["tag"] == "Wood").unwrap()["layer"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(e.scene, before);
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.paint layer:{group}"),
+    )
+    .unwrap();
+    assert_eq!(
+        e.scene.shader_tree.get(paint(&e)).unwrap().parent,
+        Some(group)
+    );
+    assert_eq!(
+        tree_rows(&e).iter().filter(|r| r["tag"] == "Wood").count(),
+        1
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.shader_tree, before.shader_tree);
+    line(&mut e, &format!("mask.setPTag Birch layer:{group}")).unwrap();
+    assert!(
+        tree_rows(&e)
+            .iter()
+            .any(|r| r["layer"] == group && r["tag"] == "Birch")
+    );
+}
+
+#[test]
+fn add_group_replays_with_the_same_name_across_index_styles() {
+    let mut base = Editor::default();
+    // The legacy group and its material collide with built-in names before
+    // addGroup even runs. The derived tree must also be stable across replay.
+    base.scene
+        .materials
+        .insert("Base Material".into(), Material::default());
+    let replay = |mut e: Editor| {
+        for tag in ["Base Material (2)", "Wood", "Wood", "Wood"] {
+            line(&mut e, &format!("operandi.shader.addGroup tag:{{{tag}}}")).unwrap();
+        }
+        assert!(
+            tree_rows(&e)
+                .iter()
+                .any(|r| r["tag"] == "Wood" && r["name"] == "Wood (3)")
+        );
+        e.scene.shader_tree
+    };
+    let expected = replay(base.clone());
+    for style in user_defaults::IndexStyle::ALL {
+        let e = base.clone();
+        let actual = std::thread::spawn(move || {
+            user_defaults::set_current(user_defaults::UserDefaults {
+                index_style: style,
+                ..Default::default()
+            });
+            replay(e)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn dissolve_image_exports_inverted_opacity_shader_without_a_direct_map() {
+    use operandi_core::shader_tree::{NewLayer, TextureEffect, TextureSource};
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.items[0].mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0)
+        .unwrap()
+        .into();
+    let image_id = e.scene.image_for_path("dissolve.png", 4, 4).unwrap();
+    let tree = &mut e.scene.shader_tree;
+    let id = tree.add(NewLayer::ImageMap, None).unwrap();
+    let node = tree.nodes.iter_mut().find(|n| n.id == id).unwrap();
+    let NodeKind::Texture(t) = &mut node.kind else {
+        panic!("image texture")
+    };
+    let TextureSource::ImageMap { image, .. } = &mut t.source else {
+        panic!("image map")
+    };
+    *image = Some(image_id);
+    t.effect = TextureEffect::Dissolve;
+    let text = scene_snapshot::answer(&e, "operandi.scene.snapshot", &Default::default())
+        .unwrap()
+        .unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let material = &snapshot["materials"][""];
+    assert!(material.get("opacity_tex").is_none());
+    let shader = material["opacity_osl"]
+        .as_str()
+        .unwrap()
+        .split_once("shader OperandiTexture")
+        .map(|(_, body)| body)
+        .unwrap();
+    assert!(
+        shader.contains("dissolve.png") && shader.contains("op_mix_subtract("),
+        "{shader}"
+    );
 }

@@ -122,7 +122,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Falloff", Tools, "Sets the spatial falloff.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["none", "linear", "cylinder", "radial", "airbrush", "screen", "element", "noise", "curvature", "vertex map", "selection", "soft selection", "lasso", "path", "image", "coplanar", "random"]), N)])
-        .example("falloff none").ui(),
+        .example("falloff none").tool(),
     script("falloff.vertexMap", Tools, "Adds a Vertex Map falloff (tool.set falloff.vertexMap on).")
         .args(&[
             opt("mode", ArgType::Choice(&["magnitude", "component"]), N, Some("magnitude")),

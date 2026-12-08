@@ -514,38 +514,6 @@ impl Operandi {
             _ => 1.,
         }
     }
-    /// DT-01 (drag-tool parity v0.1, measured; DL-04): a drag off the
-    /// handles that drives two values drives only the one along its first
-    /// clear direction, for the rest of the drag. Returns the drag with the
-    /// other direction taken out, or `None` while the pointer is still
-    /// inside the dead zone (nothing changes yet). Tools that drive one
-    /// value, or a free move in the view, keep the whole drag.
-    fn lock_off_handle_drag(&mut self, tool: Tool, d: Vec2) -> Option<Vec2> {
-        use operandi_core::haul::feel;
-        // Measured on Polygon Bevel; Edge Bevel's up/down drives Mitering
-        // (DT-12), so it locks too. DT-17: Smooth Shift, Thicken and Edge
-        // and Vertex Extrude lock as well; Edge Extend keeps both values.
-        if !locks_off_handle_drag(tool) {
-            return Some(d);
-        }
-        // The press reset `haul_axis`; a Bevel drag off the handles is
-        // never a Ctrl haul, so the field holds the screen direction here.
-        if self.haul_axis.is_none() {
-            if d.x.abs().max(d.y.abs()) < feel::AXIS_LOCK_PX {
-                return None;
-            }
-            self.haul_axis = Some(if d.x.abs() >= d.y.abs() {
-                DVec3::X
-            } else {
-                DVec3::Y
-            });
-        }
-        Some(if self.haul_axis == Some(DVec3::X) {
-            vec2(d.x, 0.)
-        } else {
-            vec2(0., d.y)
-        })
-    }
     /// HM-10/12/71: the axis a Ctrl drag is locked to, picked once the
     /// pointer has travelled `HAUL_AXIS_PICK_PIXELS` from the press and kept
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
@@ -699,10 +667,9 @@ impl Operandi {
         tool: Tool,
         r: Rect,
     ) {
-        let Some(d) = self.lock_off_handle_drag(tool, p - start) else {
-            return;
-        };
-        let d = d * self.off_handle_speed(kind, tool);
+        // DT-Q19: a drag off the handles drives both of a tool's values at
+        // once (no first-direction lock; DT-01 corrected 2026-12-07).
+        let d = (p - start) * self.off_handle_speed(kind, tool);
         let scale = self.camera.distance / (r.height() as f64 * 0.9);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
@@ -714,8 +681,8 @@ impl Operandi {
             Tool::SmoothShift | Tool::Thicken => {
                 params.smooth_shift.offset += horizontal * BEVEL_HAUL_RATE;
             }
-            // DT-17: sideways Inset, up Shift, at the bevel rate (and
-            // locked to the first direction above).
+            // DT-17: sideways Inset, up Shift, at the bevel rate, both
+            // together (DT-Q19).
             Tool::EdgeExtrude | Tool::VertexExtrude => {
                 params.shift += vertical * BEVEL_HAUL_RATE;
                 params.inset = (params.inset + horizontal * BEVEL_HAUL_RATE).max(0.);
@@ -906,21 +873,6 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
 /// Polygon Bevel: up/down is Shift; right insets, left goes outward (DT-02).
 /// Edge Bevel: sideways is Width, up/down Mitering Offset (DT-12); both
 /// stop at 0.
-/// DT-01 / DT-17: the drags off the handles that drive two values (or one
-/// value on one direction) and keep only the first clear direction for
-/// the rest of the drag. Edge Extend's two values both follow the pointer.
-fn locks_off_handle_drag(tool: Tool) -> bool {
-    matches!(
-        tool,
-        Tool::Bevel
-            | Tool::EdgeBevel
-            | Tool::SmoothShift
-            | Tool::Thicken
-            | Tool::EdgeExtrude
-            | Tool::VertexExtrude
-    )
-}
-
 fn bevel_family_haul(tool: Tool, params: &mut Parameters, d: Vec2, scale: f64) {
     let rate = scale * BEVEL_HAUL_RATE;
     let (horizontal, vertical) = (d.x as f64 * rate, -d.y as f64 * rate);
