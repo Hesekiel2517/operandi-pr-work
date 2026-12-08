@@ -28,8 +28,8 @@ const SHATTER_ARGS: &[JsonArg] = &[
     ),
     jopt(
         "impact",
-        "array",
-        "Where the impact pattern crowds its pieces, [x, y, z] in metres (world); default the mesh's middle.",
+        "any",
+        "Where the impact pattern crowds its pieces: [x, y, z] in metres (world), or hit: where the mesh is first hit hard when the scene is simulated (sets pattern impact); default the mesh's middle.",
     ),
     jopt("glue", "boolean", "Bond neighbouring pieces; default true."),
     jopt(

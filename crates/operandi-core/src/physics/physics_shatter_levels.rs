@@ -61,6 +61,7 @@ fn one_level(s: &Shattered, o: &ShatterOptions, level: u32) -> Shattered {
             seed: sub_seed(o.seed, level, k),
             pattern: ShatterPattern::Uniform,
             impact: None,
+            at_hit: false,
             levels: 1,
             ..o.clone()
         };

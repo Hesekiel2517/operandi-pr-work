@@ -75,6 +75,9 @@ pub struct ShatterOptions {
     /// Where the Impact pattern crowds its seeds (world space); the mesh's
     /// middle when `None`.
     pub impact: Option<DVec3>,
+    /// Aim the Impact pattern where the mesh is first hit hard in the
+    /// simulation (physics_shatter_hit.rs); wins over `impact`.
+    pub at_hit: bool,
     /// Bond neighbouring pieces.
     pub glue: bool,
     /// The bonds' Break Force, newtons of impact past the body's weight;
@@ -99,6 +102,7 @@ impl Default for ShatterOptions {
             seed: 1,
             pattern: ShatterPattern::Uniform,
             impact: None,
+            at_hit: false,
             glue: true,
             break_force: Some(500.0),
             min_volume: 0.0001,
@@ -493,13 +497,16 @@ pub(crate) fn piece_mesh(piece: &Piece) -> (Mesh, DVec3) {
 
 impl Editor {
     /// Shatter mesh item `item` as `o` says: one undo step.
-    pub(crate) fn physics_shatter(&mut self, item: u64, o: ShatterOptions) -> Result<()> {
+    pub(crate) fn physics_shatter(&mut self, item: u64, mut o: ShatterOptions) -> Result<()> {
         let source = self.scene.item(item).ok_or("There is no such item")?;
         if !source.is_mesh() || source.is_particles() || source.replicator.is_some() {
             return Err("Select a closed mesh to shatter".into());
         }
         let name = source.name.clone();
         let world = self.scene.world_matrix(item)?;
+        if o.at_hit {
+            o.impact = Some(self.physics_shatter_hit(item)?);
+        }
         let shattered = shatter_mesh(&source.mesh, world, &o)?;
         let before = self.scene.clone();
         let group = add_pieces(&mut self.scene, &name, &shattered, &o)?;
@@ -587,8 +594,15 @@ fn options(a: &Args) -> Result<ShatterOptions> {
     if let Some(Value::String(p)) = a.get("pattern") {
         o.pattern = ShatterPattern::parse(p)?;
     }
-    if a.contains_key("impact") {
-        o.impact = Some(vector_named(a, "impact")?);
+    match a.get("impact") {
+        None => {}
+        Some(Value::String(s)) if s.eq_ignore_ascii_case("hit") => {
+            o.at_hit = true;
+            if !a.contains_key("pattern") {
+                o.pattern = ShatterPattern::Impact;
+            }
+        }
+        Some(_) => o.impact = Some(vector_named(a, "impact")?),
     }
     if a.contains_key("glue") {
         o.glue = boolean_named(a, "glue")?;

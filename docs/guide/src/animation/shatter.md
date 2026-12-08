@@ -10,7 +10,7 @@ Shatter is part of [rigid-body physics](rigid-body-physics.md): the pieces are o
 ## Shatter a mesh
 
 1. Model or pick a **closed** mesh (one that holds a volume, like a box, a sphere or a vase with thickness).
-2. Select it and choose **Animate > Dynamics > Shatter**. For small pieces around one spot choose **Shatter (Impact)** instead, or pick a material from **Shatter Preset**.
+2. Select it and choose **Animate > Dynamics > Shatter**. For small pieces where it gets hit choose **Shatter (Impact)** instead, or pick a material from **Shatter Preset**.
 3. Make the ground a **Collider**, and play or click **Simulate**.
 
 You get a group named after the mesh with one mesh item per piece (each a Dynamic body), and inside it a **Bonds** group with the bonds. Your mesh is hidden, not deleted: Undo, or delete the group and show the mesh again, to start over.
@@ -24,7 +24,7 @@ The menu entries use the defaults. For other settings run the command with argum
 | **pieces** | How many pieces, 2 to 500. A concave mesh can give a few more: a piece that falls apart into separate bits becomes one piece per bit. | 20 |
 | **seed** | Another number gives another set of pieces; the same number always gives the same pieces. | 1 |
 | **pattern** | **uniform**: pieces of about one size. **impact**: small pieces close to the impact point, large ones away from it. | uniform |
-| **impact** | Where the impact pattern crowds its pieces, in world space. | the mesh's middle |
+| **impact** | Where the impact pattern crowds its pieces: a point in world space, or **hit** (below). | the mesh's middle |
 | **preset** | A material to start from (below); any other setting you give wins. | none |
 | **glue** | Bond neighbouring pieces. Off, the pieces fall apart at once. | on |
 | **breakForce** | How hard a hit must be to break a bond, in newtons beyond the object's weight; **none** never breaks. | 500 |
@@ -33,6 +33,12 @@ The menu entries use the defaults. For other settings run the command with argum
 | **subPieces** | How many pieces each piece breaks into on the next level, 2 to 50. | 6 |
 
 After shattering, each bond has its own **Break Force** on its tab, so you can make some parts stronger than others: select the bonds there and change them together.
+
+## Shatter where it gets hit
+
+**Shatter (Impact)** (`impact:hit`) puts the small pieces where the mesh is actually struck. Shatter first simulates a copy of your scene with the mesh as one body, finds the hardest hit on it (a corner landing on the floor, a ball striking a wall) and crowds the pieces there. Your scene and its simulation stay as they were. This needs something to hit the mesh: a Collider ground, or another body moving into it. Without one Shatter says so and you can give a point instead.
+
+The hit is found once, when you shatter. If you change what strikes the mesh later, Undo and Shatter again to move the cracks.
 
 ## Secondary Shatter
 
@@ -66,7 +72,7 @@ The faces a cut makes get the material tag **Shatter Inside**, so you can give t
 - With the **Rapier** solver the bonded pieces are one body until they break, so even hundreds of pieces cost little before the hit. With **AVBD** each bond is a glue joint instead: it also breaks under the object's own weight when that pulls on it harder than its Break Force.
 - Other constraints on a piece hold it to the body the piece belongs to when the simulation starts; once the piece breaks away they don't follow it yet.
 - Each bond is its own constraint item, so very many pieces make a long item list; keep to a few hundred pieces.
-- Pieces only break further along the cuts Shatter made: use **levels** for pieces that break again. Breaking where a hit lands, without cuts made beforehand, isn't there yet.
+- Pieces only break further along the cuts Shatter made: use **levels** for pieces that break again. Breaking where a hit lands while the simulation runs, without pieces made beforehand, isn't there yet.
 
 ## Related
 

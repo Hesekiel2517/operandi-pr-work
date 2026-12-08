@@ -37,6 +37,7 @@ pub mod physics_runtime;
 #[path = "physics_disabled.rs"]
 pub mod physics_runtime;
 pub mod physics_shatter;
+pub mod physics_shatter_hit;
 pub mod physics_shatter_levels;
 pub mod physics_shatter_presets;
 pub mod physics_smoke;
