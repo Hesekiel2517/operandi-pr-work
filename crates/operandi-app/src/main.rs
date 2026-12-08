@@ -489,7 +489,7 @@ struct Operandi {
     tweak_hover_cache: std::cell::RefCell<Option<viewport::tweak_view::HoverCache>>,
     /// Live tool handle frames, computed once per drag (see `BaseMemo`).
     edge_slide_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, f64)>>,
-    vertex_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, DVec3, f64)>>,
+    vertex_frame_memo: viewport::VertexFrameMemo,
     edge_frame_memo: viewport::SymmetryMemo<Option<(DVec3, DVec3, DVec3)>>,
     /// The Bevels' gizmo direction: the selection's average normal, once
     /// per drag (`operandi_core::selection_normal`).

@@ -17,6 +17,14 @@ pub(crate) type SymmetryMemo<T> = BaseMemo<(HandleMemoKey, T)>;
 
 pub(crate) type HandleMemoKey = (operandi_core::Symmetry, operandi_core::HandlePick);
 
+#[derive(Default)]
+pub(crate) struct VertexFrameMemo {
+    pub(super) handle: SymmetryMemo<Option<(DVec3, DVec3, DVec3, f64)>>,
+    pub(super) slide: SymmetryMemo<
+        Option<std::sync::Arc<operandi_core::vertex_commands::VertexSlideHandleFrame>>,
+    >,
+}
+
 pub(super) struct BaseKey {
     mesh: Option<operandi_core::Shared<operandi_core::Mesh>>,
     world: Option<glam::DMat4>,
