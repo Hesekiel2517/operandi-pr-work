@@ -4,7 +4,14 @@
 use super::{UvGeometry, uv_positions_match};
 use glam::DVec2;
 use operandi_core::{Mesh, topology::edge_key};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::Range};
+
+/// Segment ranges whose endpoints changed without changing the edge layout.
+#[derive(Default)]
+pub(super) struct WireChanges {
+    pub wire: Vec<Range<usize>>,
+    pub seams: Vec<Range<usize>>,
+}
 
 /// A large selection is cheaper to rebuild in one pass than to visit edge
 /// neighbourhoods individually. Limit the sparse path to one face in 64.
@@ -26,29 +33,41 @@ impl UvGeometry {
         mesh: &Mesh,
         map: &str,
         face_bounds: &mut [(DVec2, DVec2)],
-    ) -> Option<()> {
+        known_faces: Option<Vec<usize>>,
+    ) -> Option<WireChanges> {
         let rows = mesh.uv_maps.get(map)?;
         // With every polygon mapped, row and geometry indices coincide.
         if self.polygons.len() != mesh.faces.len() || rows.len() != self.polygons.len() {
             return None;
         }
         let limit = (rows.len() / SPARSE_FRACTION).max(1);
-        let mut dirty = Vec::new();
-        for (face, (row, (_, _, uv))) in rows.iter().zip(&self.polygons).enumerate() {
-            if row.len() != uv.len() {
+        let dirty = if let Some(faces) = known_faces {
+            if faces.len() > limit {
                 return None;
             }
-            if row.iter().zip(uv).any(|(p, q)| {
-                p.is_none_or(|p| p.to_array().map(f64::to_bits) != q.to_array().map(f64::to_bits))
-            }) {
-                if dirty.len() == limit {
+            faces
+        } else {
+            let mut dirty = Vec::new();
+            for (face, (row, (_, _, uv))) in rows.iter().zip(&self.polygons).enumerate() {
+                if row.len() != uv.len() {
                     return None;
                 }
-                dirty.push(face);
+                if row.iter().zip(uv).any(|(p, q)| {
+                    p.is_none_or(|p| {
+                        p.to_array().map(f64::to_bits) != q.to_array().map(f64::to_bits)
+                    })
+                }) {
+                    if dirty.len() == limit {
+                        return None;
+                    }
+                    dirty.push(face);
+                }
             }
-        }
+            dirty
+        };
+        let mut changes = WireChanges::default();
         if dirty.is_empty() {
-            return Some(());
+            return Some(changes);
         }
         let mut edges = BTreeSet::new();
         for face in dirty {
@@ -66,12 +85,18 @@ impl UvGeometry {
         // search quadratic. Stop once it would read a full wire's worth.
         let mut remaining = self.wire.len();
         for edge in edges {
-            self.patch_edge(edge, neighbours.of(edge.0), &mut remaining)?;
+            self.patch_edge(edge, neighbours.of(edge.0), &mut remaining, &mut changes)?;
         }
-        Some(())
+        Some(changes)
     }
 
-    fn patch_edge(&mut self, edge: (u32, u32), faces: &[u32], remaining: &mut usize) -> Option<()> {
+    fn patch_edge(
+        &mut self,
+        edge: (u32, u32),
+        faces: &[u32],
+        remaining: &mut usize,
+        changes: &mut WireChanges,
+    ) -> Option<()> {
         // The full builder stably sorts polygon sides. Visit users in the
         // same polygon order, including on non-manifold edges.
         let mut uses = Vec::new();
@@ -102,9 +127,12 @@ impl UvGeometry {
         let start = self.wire_starts[i].1;
         if let Some(i) = seam_index {
             let offset = self.seam_starts[i].1;
+            changes.seams.push(offset..offset + uses.len());
+            changes.wire.push(start..start + uses.len());
             self.seams[offset..offset + uses.len()].copy_from_slice(&uses);
             self.wire[start..start + uses.len()].copy_from_slice(&uses);
         } else {
+            changes.wire.push(start..start + 1);
             self.wire[start] = first;
         }
         Some(())

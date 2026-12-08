@@ -54,3 +54,104 @@ fn small_uv_edits_reuse_geometry_and_match_rebuilt_seams_and_picks() {
     item.mesh.uv_maps.get_mut("Texture").unwrap()[0][2] = None;
     matches_rebuild(item);
 }
+
+/// A previously rendered or saved snapshot must survive a succession of
+/// previews. Also cross a skipped preview, return to the base and Cancel.
+#[test]
+fn sparse_uv_previews_keep_snapshots_and_reuse_retired_rows() {
+    let mut app = Operandi::empty();
+    app.run(Command::NewMesh);
+    let mut mesh = big_uv_grid(51);
+    let f = mesh.faces.len() - 1;
+    let original = mesh.uv_maps["Texture"][f].clone();
+    let second = mesh.uv_maps["Texture"].clone();
+    mesh.uv_maps.insert("Second".into(), second);
+    app.editor.scene.active_mut().unwrap().mesh = mesh.into();
+    app.run(Command::Mode(Mode::Polygon));
+    app.editor.scene.selection.faces = vec![f as u32].into();
+    app.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
+    app.editor
+        .dispatch(Command::UvToolSpace(Some(None)))
+        .unwrap();
+    let base = app.editor.scene.active().unwrap().mesh.clone();
+    let params = app.editor.session.live.as_ref().unwrap().params.clone();
+    // One held drag. Separate property edits each keep an Undo snapshot.
+    app.editor.session.tweak_held = true;
+    let mut preview = |dx| {
+        let mut p = params.clone();
+        p.delta.x = dx;
+        app.editor.dispatch(Command::Preview(p)).unwrap();
+        app.editor.scene.active().unwrap().clone()
+    };
+    let held = preview(0.1);
+    let first = held.mesh.uv_changes().unwrap();
+    assert_eq!(first.base, base.stamp());
+    assert_eq!(&*first.faces, &[f]);
+    matches_rebuild(&held);
+    let mut buffers = std::collections::BTreeSet::new();
+    for k in 2..9 {
+        let item = preview(k as f64 / 10.);
+        buffers.insert(item.mesh.uv_maps["Texture"][0].as_ptr());
+        if k % 2 == 0 {
+            matches_rebuild(&item);
+        }
+        assert_eq!(item.mesh.uv_maps["Texture"][0], base.uv_maps["Texture"][0]);
+        assert_eq!(item.mesh.uv_maps["Second"], base.uv_maps["Second"]);
+    }
+    assert!(
+        buffers.len() <= 2,
+        "a cleared preview should reuse its UV rows"
+    );
+    for (uv, start) in held.mesh.uv_maps["Texture"][f].iter().zip(&original) {
+        assert!((uv.unwrap() - start.unwrap() - DVec2::new(0.1, 0.)).length() < 1e-9);
+    }
+    let reset = preview(0.);
+    assert_eq!(reset.mesh.stamp(), base.stamp());
+    matches_rebuild(&reset);
+    preview(0.3);
+    app.editor.end_tweak();
+    app.editor.dispatch(Command::Cancel).unwrap();
+    assert_eq!(
+        app.editor.scene.active().unwrap().mesh.uv_maps,
+        base.uv_maps
+    );
+}
+
+#[test]
+fn uv_previews_with_different_moved_faces_restore_the_previous_edit() {
+    use operandi_core::{TweakElement, TweakGrab, uv_pipe::UvProxy};
+    let mut app = Operandi::empty();
+    app.run(Command::NewMesh);
+    let editor = &mut app.editor;
+    let item = editor.scene.active_mut().unwrap();
+    item.mesh = big_uv_grid(51).into();
+    let item_id = item.id;
+    let last = item.mesh.faces.len() - 1;
+    let base = item.mesh.clone();
+    editor.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+    let proxy = UvProxy::build(&editor.scene, "Texture", false).unwrap();
+    editor.dispatch(Command::Activate(Tool::Tweak)).unwrap();
+    editor.dispatch(Command::UvToolSpace(Some(None))).unwrap();
+    let params = editor.session.live.as_ref().unwrap().params.clone();
+    editor.session.tweak_held = true;
+    for (f, c, untouched) in [(0, 0, last), (last, 2, 0), (0, 0, last)] {
+        let mut p = params.clone();
+        p.tweak = Some(TweakGrab {
+            item: item_id,
+            element: TweakElement::Vertex(proxy.corners()[f][c]),
+        });
+        p.delta.x = 0.125;
+        editor.dispatch(Command::Preview(p)).unwrap();
+        let item = editor.scene.active().unwrap();
+        assert_eq!(&*item.mesh.uv_changes().unwrap().faces, &[f]);
+        assert_eq!(
+            item.mesh.uv_maps["Texture"][untouched],
+            base.uv_maps["Texture"][untouched]
+        );
+        assert_ne!(
+            item.mesh.uv_maps["Texture"][f][c],
+            base.uv_maps["Texture"][f][c]
+        );
+        matches_rebuild(item);
+    }
+}

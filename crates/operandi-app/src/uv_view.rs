@@ -33,6 +33,8 @@ mod uv_cache;
 mod uv_context_menu;
 mod uv_copy_pick;
 mod uv_gpu;
+#[cfg(test)]
+pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
 mod uv_partners;
 mod uv_patch;

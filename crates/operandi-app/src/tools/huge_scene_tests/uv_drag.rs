@@ -30,11 +30,22 @@ fn record(
     let start = Instant::now();
     let watch = PeakWatch::start();
     let before = a.rebuild_totals();
+    let uv_bytes = crate::uv_view::UPLOAD_BYTES.get();
     let calls = draw_calls(a);
     let frames = action(a);
     let after = a.rebuild_totals();
+    let uv_bytes = crate::uv_view::UPLOAD_BYTES.get() - uv_bytes;
+    // Four moved UVs need only the selected fill and adjacent segments
+    // (312 bytes per step on this grid). Leave room for vertex layout changes.
+    const MAX_UPLOAD_PER_MOVE: u64 = 1024;
+    if name == "move" {
+        assert!(
+            uv_bytes <= MAX_UPLOAD_PER_MOVE * frames.len() as u64,
+            "UV Move uploaded {uv_bytes} bytes"
+        );
+    }
     println!(
-        "UV {name} 3d_mesh_builds={} topology={} picking={}",
+        "UV {name} uv_uploaded_bytes={uv_bytes} 3d_mesh_builds={} topology={} picking={}",
         after.gpu_meshes - before.gpu_meshes,
         after.topology - before.topology,
         after.picking - before.picking

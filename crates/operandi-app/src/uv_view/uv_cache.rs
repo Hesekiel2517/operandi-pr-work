@@ -24,6 +24,7 @@ pub(super) struct UvKey {
 /// One mesh version's UV map, ready to draw and pick.
 pub(super) struct UvData {
     pub key: UvKey,
+    preview: Option<operandi_core::mesh_slot::UvChanges>,
     faces: operandi_core::shared::WeakShared<Vec<operandi_core::Face>>,
     pub geometry: UvGeometry,
     /// Each polygon's UV bounds (low, high), in `geometry.polygons` order.
@@ -38,7 +39,7 @@ pub(super) struct UvData {
 }
 
 impl UvData {
-    fn new(key: UvKey, mesh: &operandi_core::Mesh) -> Self {
+    fn new(key: UvKey, mesh: &operandi_core::MeshSlot) -> Self {
         let geometry = uv_geometry(mesh, &key.map);
         let bounds: Vec<(DVec2, DVec2)> = geometry
             .polygons
@@ -47,6 +48,7 @@ impl UvData {
             .collect();
         Self {
             key,
+            preview: mesh.uv_changes().cloned(),
             faces: mesh.faces.downgrade(),
             geometry,
             bounds,
@@ -59,24 +61,45 @@ impl UvData {
         }
     }
 
-    fn patch(&mut self, key: &UvKey, mesh: &operandi_core::Mesh) -> bool {
-        if self.key.item != key.item
-            || self.key.map != key.map
-            || !self.faces.is(&mesh.faces)
-            || self
-                .geometry
-                .patch_rows(mesh, &key.map, &mut self.bounds)
-                .is_none()
-        {
+    /// Both previews are absolute edits of their own base. Include the
+    /// former edit as well, since a later preview can put a corner back.
+    fn changed_faces(&self, mesh: &operandi_core::MeshSlot) -> Option<Vec<usize>> {
+        let map = &self.key.map;
+        let old = self.preview.as_ref().filter(|p| &p.map == map);
+        let new = mesh.uv_changes().filter(|p| &p.map == map);
+        let base = old.map_or(self.key.stamp, |p| p.base);
+        if new.map_or(mesh.stamp(), |p| p.base) != base {
+            return None;
+        }
+        let mut faces: Vec<_> = old
+            .into_iter()
+            .chain(new)
+            .flat_map(|p| p.faces.iter().copied())
+            .collect();
+        faces.sort_unstable();
+        faces.dedup();
+        Some(faces)
+    }
+
+    fn patch(&mut self, key: &UvKey, mesh: &operandi_core::MeshSlot) -> bool {
+        if self.key.item != key.item || self.key.map != key.map || !self.faces.is(&mesh.faces) {
             return false;
         }
+        let faces = self.changed_faces(mesh);
+        let Some(changes) = self
+            .geometry
+            .patch_rows(mesh, &key.map, &mut self.bounds, faces)
+        else {
+            return false;
+        };
+        self.gpu.patch_wire(&self.geometry, &changes);
+        self.preview = mesh.uv_changes().cloned();
         self.key.stamp = key.stamp;
         self.overlap.take();
         self.distortion.take();
         self.flipped.take();
         self.coverage.take();
         self.point_copies.take();
-        self.gpu = Default::default();
         true
     }
 

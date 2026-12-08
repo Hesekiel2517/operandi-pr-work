@@ -98,8 +98,9 @@ and its seam neighbour, draws both panels offscreen, and waits for the
 GPU. The report times idle, the first pointer movement after pressing
 the handle, and 30 subsequent movements separately. It excludes tool
 activation and display refresh. `--scale 4` uses 160,801 quads and
-81 islands with the same selection. The upload and draw counters cover
-the 3D mesh. Frame times include the UV layers too.
+81 islands with the same selection. The regular upload and draw counters
+cover the 3D mesh. The `UV` log line also reports UV layer buffer uploads
+in bytes over the action. Frame times include both panes.
 
 ## Limits
 

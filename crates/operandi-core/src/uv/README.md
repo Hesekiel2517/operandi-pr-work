@@ -15,6 +15,8 @@ crate; the UV editor UI is in the app's [`uv/`](../../../operandi-app/src/uv/REA
   `uv_charts.rs`: the other ways to make UVs.
 - `uv_edit.rs`, `uv_pipe.rs`, `uv_box.rs`: editing UVs in place and the
   transform pipe in UV space.
+  Small proxy edits reuse retired UV row buffers and record which faces
+  differ from the base. A retained scene keeps its own preview coordinates.
 - `uv_ops.rs`: everyday one-shot commands.
 - `uv_seams.rs`, `uv_symmetry.rs`, `uv_export.rs`.
 - `corner_uv.rs`, `primitive_uv.rs`, `planar_texture.rs`: UVs for new
