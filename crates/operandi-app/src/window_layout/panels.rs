@@ -746,44 +746,63 @@ impl Operandi {
         #[cfg(test)]
         self.layouts.tool_set_rects.clear();
         ui.horizontal(|ui| {
-            let logo = branding::identity(ui);
-            self.layouts.logo_rect = Some(logo.rect);
-            if logo.clicked() {
-                self.execute("operandi.bar.collapse bar:top on:true");
-            }
-            ui.separator();
-            for &set in toolbox::ToolSet::ALL {
-                let line = format!("operandi.toolbox.set {}", set.label());
-                let response = ui.add(Button::selectable(
-                    self.commands
-                        .state(self, &line)
-                        .is_some_and(|state| state.on),
-                    set.label(),
-                ));
-                #[cfg(test)]
-                self.layouts.tool_set_rects.push((set, response.rect));
-                if response.clicked() {
-                    self.execute(&line);
-                }
-            }
-            ui.separator();
-            // Save, Undo and Redo stay on this row; the menus have their
-            // own row above it (`toolbar`).
-            if !self.menus_in_system_bar() {
-                if ui.button("Save").clicked() {
-                    self.save_current();
-                }
-                if self.history_button(ui, false).clicked() {
-                    self.run(Command::Undo);
-                }
-                if self.history_button(ui, true).clicked() {
-                    self.run(Command::Redo);
-                }
-                ui.separator();
-            }
-            // The scene's name and its unsaved mark are in the window title
-            // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
+            // #809: reserve the right edge before tool-set or history labels
+            // can use the row's width.
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                self.zone_toggles(ui);
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    ui.shrink_clip_rect(ui.max_rect());
+                    self.top_bar_controls(ui);
+                });
+            });
         });
+    }
+
+    fn top_bar_controls(&mut self, ui: &mut Ui) {
+        let logo = branding::identity(ui);
+        self.layouts.logo_rect = Some(logo.rect);
+        if logo.clicked() {
+            self.execute("operandi.bar.collapse bar:top on:true");
+        }
+        ui.separator();
+        for &set in toolbox::ToolSet::ALL {
+            let line = format!("operandi.toolbox.set {}", set.label());
+            let response = ui.add(Button::selectable(
+                self.commands
+                    .state(self, &line)
+                    .is_some_and(|state| state.on),
+                set.label(),
+            ));
+            #[cfg(test)]
+            self.layouts.tool_set_rects.push((set, response.rect));
+            if response.clicked() {
+                self.execute(&line);
+            }
+        }
+        ui.separator();
+        // Save, Undo and Redo stay on this row; the menus have their
+        // own row above it (`toolbar`).
+        if !self.menus_in_system_bar() {
+            if ui.button("Save").clicked() {
+                self.save_current();
+            }
+            // UIC-22: leave room for Redo even when the undo label is
+            // long. The label and its shortcut can shorten to fit.
+            let mut undo_rect = ui.available_rect_before_wrap();
+            let gap = ui.spacing().item_spacing.x;
+            undo_rect.set_width((undo_rect.width() - gap).max(0.) * 0.5);
+            let undo = ui.scope_builder(egui::UiBuilder::new().max_rect(undo_rect), |ui| {
+                self.history_button(ui, false)
+            });
+            if undo.inner.clicked() {
+                self.run(Command::Undo);
+            }
+            if self.history_button(ui, true).clicked() {
+                self.run(Command::Redo);
+            }
+        }
+        // The scene's name and its unsaved mark are in the window title
+        // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
     }
     fn history_button(&self, ui: &mut Ui, redo: bool) -> Response {
         let action = if redo { "Redo" } else { "Undo" };
@@ -805,13 +824,15 @@ impl Operandi {
         ui.gated(
             crate::unavailable::unless(available, &disabled_reason),
             if available {
-                Button::new(display)
+                Button::new(display.as_str())
             } else {
-                Button::new(RichText::new(display).color(theme::disabled_text()))
+                Button::new(RichText::new(display.as_str()).color(theme::disabled_text()))
                     .fill(theme::panel())
                     .stroke(Stroke::new(0.5f32, theme::border()))
-            },
+            }
+            .truncate(),
         )
+        .on_hover_text(display)
     }
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
