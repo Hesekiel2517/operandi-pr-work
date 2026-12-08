@@ -1234,7 +1234,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
-  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, group, filter, size or solver.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), group, filter, size or solver.
   - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
@@ -1250,6 +1250,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide.
   - `value` (any, required): The new value: a word, a number, on/off, an item id (bodyB 0 or world: the world) or [x, y, z] for springEnd. SI units (rad or m, rad/s or m/s, N·m or N, N/m); breakForce and breakTorque none or 0 never break, restLength auto keeps the start distance.
   - `item` (integer): The constraint; default the selected ones.
+- **`operandi.physics.constraint.strength`** — Multiply the Break Force and Break Torque of the selected bonds (or of every bond under or joined to the selected pieces or shattered group) by factor, as much as the active falloff weighs each bond's position: weight 1 takes the whole factor, weight 0 keeps the bond as it is. With no falloff every bond gets the whole factor. Reads Linear, Radial, Cylinder and Noise falloffs. One undo step.
+  - `item` (integer): The item; default the selected items.
+  - `factor` (number, required): What the break limits are multiplied by at full weight: below 1 weaker, above 1 stronger (0.001 to 1000).
 - **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
   - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
 - **`operandi.physics.force.add`** — Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.

@@ -1288,6 +1288,7 @@ impl Operandi {
         let shown_locators = self.layer_shown_locators();
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
+        let bond_shades = std::cell::OnceCell::new();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
                 self.draw_texture_locator(painter, &projector, item, &shown_locators);
@@ -1380,6 +1381,15 @@ impl Operandi {
                 continue;
             }
             let selected = scene.selection.item == Some(item.id);
+            // #865: a bond broken at this frame is gone unless selected.
+            if !selected
+                && item.is_physics_constraint()
+                && bond_shades
+                    .get_or_init(|| crate::physics_constraint_ui::BondShades::new(&self.editor))
+                    .is_broken(item.id)
+            {
+                continue;
+            }
             let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
             };
@@ -1412,6 +1422,11 @@ impl Operandi {
                     )
                 {
                     crate::character_rig_ui::guide_color(scene, item.id)
+                } else if !selected && item.is_physics_constraint() {
+                    bond_shades
+                        .get()
+                        .and_then(|b: &crate::physics_constraint_ui::BondShades| b.color(item))
+                        .unwrap_or(color)
                 } else {
                     color
                 };

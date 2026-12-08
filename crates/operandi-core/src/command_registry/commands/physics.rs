@@ -400,6 +400,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.constraint.set attr:breakForce value:5000"),
+    script("operandi.physics.constraint.strength", Items, "Makes the selected bonds stronger or weaker, as much as the active falloff weighs each one.")
+        .on_editor(
+            "Multiply the Break Force and Break Torque of the selected bonds (or of every bond under or joined to the selected pieces or shattered group) by factor, as much as the active falloff weighs each bond's position: weight 1 takes the whole factor, weight 0 keeps the bond as it is. With no falloff every bond gets the whole factor. Reads Linear, Radial, Cylinder and Noise falloffs. One undo step.",
+            &[ITEM, jreq("factor", "number", "What the break limits are multiplied by at full weight: below 1 weaker, above 1 stronger (0.001 to 1000).")],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.constraint.strength factor:0.25"),
     script("operandi.physics.glue", Items, "Glues the selected bodies that touch: a fixed constraint for each touching pair.")
         .on_editor(
             "Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.",

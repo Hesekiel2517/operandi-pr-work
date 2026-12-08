@@ -50,6 +50,8 @@ pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
 pub(crate) mod physics_constraint_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_constraint_ui_tests;
 pub(crate) mod physics_continua_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_continua_ui_tests;

@@ -398,3 +398,66 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
     ];
     edits.into_iter().flatten().next()
 }
+
+/// The bond view (physics stage 8c): bonds with a break limit are drawn
+/// from red (the weakest of their group) to blue (the strongest), on a log
+/// scale; a bond broken at the current frame is hidden (dark grey while
+/// selected, #865). A
+/// group whose bonds are all equally strong keeps the usual colour.
+/// Worked out once per drawing, for every constraint at once.
+pub(crate) struct BondShades {
+    broken: std::collections::HashSet<u64>,
+    /// Per parent item, the log of the weakest and strongest Break Force.
+    range: std::collections::HashMap<Option<u64>, (f64, f64)>,
+}
+
+/// The weakest and strongest bond's colours, and a broken bond's.
+const WEAK_BOND: [u8; 3] = [235, 80, 60];
+const STRONG_BOND: [u8; 3] = [70, 140, 245];
+const BROKEN_BOND: egui::Color32 = egui::Color32::from_rgb(70, 70, 70);
+
+impl BondShades {
+    pub(crate) fn new(editor: &operandi_core::Editor) -> Self {
+        let mut range = std::collections::HashMap::<Option<u64>, (f64, f64)>::new();
+        for item in editor.scene.physics_constraints() {
+            if let Some(f) = item.physics_constraint().and_then(|c| c.break_force)
+                && f > 0.0
+            {
+                let r = range.entry(item.parent).or_insert((f.ln(), f.ln()));
+                *r = (r.0.min(f.ln()), r.1.max(f.ln()));
+            }
+        }
+        Self {
+            broken: editor.physics_broken_constraints().into_iter().collect(),
+            range,
+        }
+    }
+
+    /// Whether constraint `id` is broken at the current frame: then it
+    /// isn't drawn unless selected (#865).
+    pub(crate) fn is_broken(&self, id: u64) -> bool {
+        self.broken.contains(&id)
+    }
+
+    /// Constraint `item`'s colour in the bond view, or `None` for the
+    /// usual one.
+    pub(crate) fn color(&self, item: &operandi_core::Item) -> Option<egui::Color32> {
+        if self.broken.contains(&item.id) {
+            return Some(BROKEN_BOND);
+        }
+        let f = item
+            .physics_constraint()?
+            .break_force
+            .filter(|&f| f > 0.0)?;
+        let &(lo, hi) = self.range.get(&item.parent)?;
+        if hi - lo < 1e-9 {
+            return None;
+        }
+        let t = ((f.ln() - lo) / (hi - lo)).clamp(0.0, 1.0);
+        let mix = |k: usize| {
+            (f64::from(WEAK_BOND[k]) + (f64::from(STRONG_BOND[k]) - f64::from(WEAK_BOND[k])) * t)
+                .round() as u8
+        };
+        Some(egui::Color32::from_rgb(mix(0), mix(1), mix(2)))
+    }
+}

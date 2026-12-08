@@ -242,8 +242,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.cloth.make / remove / set / pin / freeze (stage 6).
     // operandi.physics.continuum.make / remove / set (stages 8 and 10).
     // operandi.physics.smoke.add / source / set / sourceSet / remove /
-    // export (stage 9).
-    assert_eq!(crate::command_exec::specs().count(), 514);
+    // export (stage 9). operandi.physics.constraint.strength (bond
+    // strength by falloff, stage 8c).
+    assert_eq!(crate::command_exec::specs().count(), 515);
 }
 
 #[test]

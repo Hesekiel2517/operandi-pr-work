@@ -40,6 +40,9 @@ pub enum ConstraintCommand {
     /// Joins every pair of `items` (bodies) whose bounding boxes are at
     /// most `distance` apart with a fixed constraint.
     Glue { items: Vec<u64>, distance: f64 },
+    /// Scales the break limits of the bonds among or under `items` by
+    /// `factor`, weighted by the active falloff (physics_bond_strength.rs).
+    Strength { items: Vec<u64>, factor: f64 },
 }
 
 const NOT_A_CONSTRAINT: &str = "Select Dynamics Constraints";
@@ -108,6 +111,9 @@ impl Editor {
                 Ok(())
             }
             ConstraintCommand::Glue { items, distance } => self.physics_glue(&items, distance),
+            ConstraintCommand::Strength { items, factor } => {
+                self.physics_bond_strength(&items, factor)
+            }
         }
     }
 
@@ -351,6 +357,17 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         "operandi.physics.constraint.set" => ConstraintCommand::Edit {
             items: constraints_arg(e, a)?,
             edit: constraint_edit(a)?,
+        },
+        "operandi.physics.constraint.strength" => ConstraintCommand::Strength {
+            items: constraints_arg(e, a)?,
+            factor: {
+                let mut only = Args::new();
+                only.insert(
+                    "value".into(),
+                    a.get("factor").cloned().unwrap_or(Value::Null),
+                );
+                number(&only).map_err(|_| "factor is a number, such as 0.5 or 2")?
+            },
         },
         "operandi.physics.glue" => ConstraintCommand::Glue {
             items: e.scene.picked_items(),

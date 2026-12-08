@@ -55,6 +55,12 @@ With **crumbs** above 0, for example `operandi.physics.shatter levels:2 crumbs:2
 
 The pieces themselves stay pieces: the smallest ones don't turn wholly into grains yet.
 
+## Bond strength
+
+To make one part of a shattered mesh break more easily than the rest, set up a falloff (Linear, Radial, Cylinder or Noise) over that part, select the shattered group, and choose **Animate > Dynamics > Weaken Bonds (Falloff)** or **Strengthen Bonds (Falloff)**. They halve or double the Break Force (and Break Torque) of every bond as much as the falloff weighs it: a bond at full weight gets the whole change, one outside the falloff keeps its strength. With no falloff every bond changes. Run `operandi.physics.constraint.strength factor:0.2` for another factor. Selecting some pieces changes only the bonds that join them.
+
+In the viewport, bonds whose strength differs within their group are drawn from red (the weakest) to blue (the strongest), so you can see where a mesh will crack first. A bond disappears once it breaks (it is drawn dark grey while selected), and an unbroken bond moves along with its pieces. Bonds that are all equally strong keep the usual colour.
+
 ## Presets
 
 **Animate > Dynamics > Shatter Preset** offers starting points for common materials. Each sets the number of pieces, the pattern, the bonds' Break Force and the pieces' density:
