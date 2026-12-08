@@ -592,6 +592,12 @@ pub enum PhysicsData {
     /// A material body's settings: sand, snow, soil or a liquid (a mesh
     /// item, physics_continua.rs). Native version 103.
     Continuum(crate::physics_continua::ContinuumSettings),
+    /// A Smoke Domain's settings (a VDB Volume item, physics_smoke.rs).
+    /// Native version 104.
+    SmokeDomain(crate::physics_smoke::SmokeDomain),
+    /// A smoke source's settings (a mesh item or locator,
+    /// physics_smoke.rs). Native version 104.
+    SmokeSource(crate::physics_smoke::SmokeSource),
 }
 
 impl Item {

@@ -150,6 +150,8 @@ pub(crate) enum Purpose {
     EnvironmentImage(u64),
     /// VDB File > Browse… on VDB Volume item `0`.
     VolumeFile(u64),
+    /// Export VDB Sequence… on Smoke Domain item `0` (physics_smoke_ui.rs).
+    SmokeExport(u64),
     /// Splat File > Browse… on Gaussian Splats item `0`.
     SplatFile(u64),
     /// Bake Cleanup to PLY… on Gaussian Splats item `0`.
@@ -846,6 +848,7 @@ impl crate::Operandi {
             }
             // Not copied into the project: caches are often gigabytes.
             Purpose::VolumeFile(item) => self.volume_file_chosen(item, path),
+            Purpose::SmokeExport(item) => self.smoke_export_chosen(item, path),
             // Not copied either: captures are often gigabytes.
             Purpose::SplatFile(item) => self.splat_file_chosen(item, path),
             Purpose::BakeSplats(item) => self.bake_splats_to(item, path),

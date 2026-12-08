@@ -1314,6 +1314,24 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `glue` (boolean): Bond neighbouring pieces; default true.
   - `breakForce` (any): The bonds' Break Force: newtons of impact past the body's weight, or none to never break; default 500.
   - `minVolume` (number): Leave out pieces smaller than this share of the mesh's volume, 0 to 0.5; default 0.0001.
+- **`operandi.physics.smoke.add`** — Add a Smoke Domain: a VDB Volume item whose box (Size wide and deep around it, Size high above it) the Dynamics Solver fills with smoke, heat and fire from the smoke sources. Every simulated frame is written as a .vdb file the volume shows. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `position` (array): [x, y, z] in metres (world) for the middle of the domain's floor; default under the selected item, else the origin.
+- **`operandi.physics.smoke.export`** — Write every simulated frame of the selected (or given, or every) Smoke Domain as an OpenVDB file sequence with density, temperature, flame and fuel grids: folder/<domain>/<domain>.0042.vdb. The scene doesn't change.
+  - `folder` (string, required): The folder the .vdb files go into, one subfolder per domain.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.smoke.remove`** — Take the smoke settings off the selected (or given) Smoke Domains and sources; a domain stays a VDB Volume. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.smoke.set`** — Set one setting of the selected (or given) Smoke Domains. One undo step.
+  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, ignition, burnRate, flameHeat, flameSmoke or substeps.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.smoke.source`** — Make the selected (or given) meshes or locators smoke sources (type:fire: fuel that burns once hot). A mesh emits from a shell around its surface, a locator from a ball. Adds a Smoke Domain under the first when the scene has none, and a Dynamics Solver. One undo step.
+  - `type` (string): smoke (default) or fire (fuel that burns).
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.smoke.sourceSet`** — Set one setting of the selected (or given) smoke and fire sources. One undo step.
+  - `attr` (string, required): enable, domain, density, temperature, fuel, velocity, radius, thickness, start or end.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m.
+  - `item` (integer): The item; default the selected items.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
 - **`operandi.physics.clearCache`** — Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again. No arguments.

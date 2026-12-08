@@ -562,6 +562,10 @@ pub struct Scene {
     /// item's points (physics_cloth.rs). Never saved and never compared.
     #[serde(skip)]
     pub cloth_points: crate::physics_cloth::ClothPoints,
+    /// The written `.vdb` file of each simulated Smoke Domain at the
+    /// current time (physics_smoke.rs). Never saved and never compared.
+    #[serde(skip)]
+    pub smoke_files: crate::physics_smoke::SmokeFiles,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
@@ -612,6 +616,7 @@ impl Default for Scene {
             physics_poses: Default::default(),
             particle_points: Default::default(),
             cloth_points: Default::default(),
+            smoke_files: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
         }

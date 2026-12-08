@@ -99,6 +99,12 @@ fn shown_from<'a>(
         Purpose::Pick => shown,
         _ => crate::physics_particles::with_particles(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Simulated smoke (physics stage 9): each domain's volume reads its
+    // current frame's file.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics_smoke::with_smoke(shown.as_ref().unwrap_or(scene)).or(shown),
+    };
     // Simulated cloth (physics stage 6) as its meshes' points.
     let shown = match purpose {
         Purpose::Pick => shown,

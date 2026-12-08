@@ -85,6 +85,53 @@ const CONTINUUM_SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+const SMOKE_ADD_ARGS: &[JsonArg] = &[jopt(
+    "position",
+    "array",
+    "[x, y, z] in metres (world) for the middle of the domain's floor; default under the selected item, else the origin.",
+)];
+const SMOKE_SOURCE_ARGS: &[JsonArg] = &[
+    jopt(
+        "type",
+        "string",
+        "smoke (default) or fire (fuel that burns).",
+    ),
+    ITEM,
+];
+const SMOKE_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, ignition, burnRate, flameHeat, flameSmoke or substeps.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin.",
+    ),
+    ITEM,
+];
+const SMOKE_SOURCE_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, domain, density, temperature, fuel, velocity, radius, thickness, start or end.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m.",
+    ),
+    ITEM,
+];
+const SMOKE_EXPORT_ARGS: &[JsonArg] = &[
+    jreq(
+        "folder",
+        "string",
+        "The folder the .vdb files go into, one subfolder per domain.",
+    ),
+    ITEM,
+];
 const CLOTH_PIN_ARGS: &[JsonArg] = &[
     jopt(
         "item",
@@ -500,6 +547,60 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.shatter pieces:30 pattern:impact"),
+    script("operandi.physics.smoke.add", Items, "Adds a Smoke Domain: the box of air the solver fills with smoke and fire, shown as a VDB Volume.")
+        .on_editor(
+            "Add a Smoke Domain: a VDB Volume item whose box (Size wide and deep around it, Size high above it) the Dynamics Solver fills with smoke, heat and fire from the smoke sources. Every simulated frame is written as a .vdb file the volume shows. Adds a Dynamics Solver when the scene has none. One undo step.",
+            SMOKE_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.smoke.add"),
+    script("operandi.physics.smoke.export", Items, "Writes every simulated frame of the selected Smoke Domains as .vdb files.")
+        .on_editor(
+            "Write every simulated frame of the selected (or given, or every) Smoke Domain as an OpenVDB file sequence with density, temperature, flame and fuel grids: folder/<domain>/<domain>.0042.vdb. The scene doesn't change.",
+            SMOKE_EXPORT_ARGS,
+            crate::physics_commands::run,
+        )
+        .side_effect()
+        .operandi()
+        .example("operandi.physics.smoke.export folder:/tmp/smoke"),
+    script("operandi.physics.smoke.remove", Items, "Takes the smoke settings off the selected domains and sources.")
+        .on_editor(
+            "Take the smoke settings off the selected (or given) Smoke Domains and sources; a domain stays a VDB Volume. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.smoke.remove"),
+    script("operandi.physics.smoke.set", Items, "Sets one setting of the selected Smoke Domains.")
+        .on_editor(
+            "Set one setting of the selected (or given) Smoke Domains. One undo step.",
+            SMOKE_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.smoke.set attr:voxelSize value:0.04"),
+    script("operandi.physics.smoke.source", Items, "Makes the selected meshes or locators smoke or fire sources.")
+        .on_editor(
+            "Make the selected (or given) meshes or locators smoke sources (type:fire: fuel that burns once hot). A mesh emits from a shell around its surface, a locator from a ball. Adds a Smoke Domain under the first when the scene has none, and a Dynamics Solver. One undo step.",
+            SMOKE_SOURCE_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.smoke.source type:fire"),
+    script("operandi.physics.smoke.sourceSet", Items, "Sets one setting of the selected smoke sources.")
+        .on_editor(
+            "Set one setting of the selected (or given) smoke and fire sources. One undo step.",
+            SMOKE_SOURCE_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.smoke.sourceSet attr:fuel value:2"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",

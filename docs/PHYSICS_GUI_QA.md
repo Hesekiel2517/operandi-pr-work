@@ -148,3 +148,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the Domain section: Min and Max rows show the box it had. Add a
     Replicator with a small sphere on the cube: a sphere on every grain.
     Save, reopen: the type and settings come back, and so does the cache.
+39. Smoke and fire (stage 9). A 0.3 m box at y = 0.3; Animate > Dynamics >
+    Make Fire Source: a Smoke Domain appears around it and the box gets a
+    Smoke Source tab. Play: flames rise from the box and turn to smoke
+    above them; frame 0 shows an empty domain. Put a collider sphere
+    above the box: the smoke flows around it. Make Smoke Source on a
+    Locator instead: grey smoke from a ball. Voxel Size 0.02 on the
+    domain: the tab refuses it past 256³. Export VDB Sequence… into an
+    empty folder: one .vdb per simulated frame; load one into a new VDB
+    Volume item: the same smoke. Save, reopen: domain and source settings
+    come back.

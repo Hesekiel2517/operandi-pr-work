@@ -61,6 +61,9 @@ pub enum PhysicsCommand {
     /// Makes or edits sand, snow, soil and liquids
     /// (physics_continua_commands.rs).
     Continuum(crate::physics_continua_commands::ContinuumCommand),
+    /// Adds Smoke Domains, makes or edits smoke and fire sources
+    /// (physics_smoke_commands.rs).
+    Smoke(crate::physics_smoke_commands::SmokeCommand),
     /// Breaks a mesh into glued pieces (physics_shatter.rs).
     Shatter {
         item: u64,
@@ -145,6 +148,7 @@ impl Editor {
             PhysicsCommand::FreezeReplicas { items } => self.physics_freeze_replicas(&items),
             PhysicsCommand::Cloth(c) => self.physics_cloth(c),
             PhysicsCommand::Continuum(c) => self.physics_continuum(c),
+            PhysicsCommand::Smoke(c) => self.physics_smoke(c),
             PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
@@ -486,6 +490,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ if name.starts_with("operandi.physics.continuum.") => {
             crate::physics_continua_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.smoke.") => {
+            crate::physics_smoke_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -565,6 +572,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
     let constraints = crate::physics_constraint_commands::query(e);
     let forces = crate::physics_force_commands::query(e);
     let (particles, emitters) = crate::physics_particle_commands::query(e);
+    let (smoke_domains, smoke_sources) = crate::physics_smoke_commands::query(e);
     Some(Ok(json!({
         "solvers": solvers,
         "bodies": bodies,
@@ -574,6 +582,8 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "emitters": emitters,
         "cloths": crate::physics_cloth_commands::query(e),
         "continua": crate::physics_continua_commands::query(e),
+        "smokeDomains": smoke_domains,
+        "smokeSources": smoke_sources,
     })
     .to_string()))
 }

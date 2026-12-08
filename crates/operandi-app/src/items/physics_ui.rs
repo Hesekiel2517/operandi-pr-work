@@ -56,6 +56,8 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Remove Cloth" => Some("operandi.physics.cloth.remove"),
         "Pin Selected Points" | "Unpin Selected Points" => Some("operandi.physics.cloth.pin"),
         "Remove Material" => Some("operandi.physics.continuum.remove"),
+        "Remove Smoke" => Some("operandi.physics.smoke.remove"),
+        "Export VDB Sequence…" => Some("operandi.physics.smoke.export"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
     };
@@ -70,6 +72,12 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         crate::physics_cloth_ui::CLOTH_TAB if label != "Name" => Some("operandi.physics.cloth.set"),
         crate::physics_continua_ui::MATERIAL_TAB if label != "Name" => {
             Some("operandi.physics.continuum.set")
+        }
+        crate::physics_smoke_ui::DOMAIN_TAB if label != "Name" => {
+            Some("operandi.physics.smoke.set")
+        }
+        crate::physics_smoke_ui::SOURCE_TAB if label != "Name" => {
+            Some("operandi.physics.smoke.sourceSet")
         }
         _ => None,
     }
@@ -177,6 +185,24 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.source", |a, _| {
+        state(picked(
+            a,
+            |i| i.can_be_smoke_source() || i.smoke_source().is_some(),
+            "Select a mesh or locator without other physics",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.remove", |a, _| {
+        state(picked(
+            a,
+            |i| i.smoke_domain().is_some() || i.smoke_source().is_some(),
+            "Select a Smoke Domain or a smoke source",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.physics.smoke.add", |_, _| state(built()))
+        .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.physics.shatter", |a, _| {
         state(picked(
             a,

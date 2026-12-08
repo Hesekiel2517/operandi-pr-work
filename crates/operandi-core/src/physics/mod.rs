@@ -38,3 +38,9 @@ pub mod physics_runtime;
 pub mod physics_runtime;
 pub mod physics_shatter;
 pub mod physics_shatter_presets;
+pub mod physics_smoke;
+#[cfg(feature = "physics")]
+pub mod physics_smoke_adapter;
+pub mod physics_smoke_commands;
+#[cfg(feature = "physics")]
+pub mod physics_smoke_output;

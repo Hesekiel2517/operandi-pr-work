@@ -86,6 +86,9 @@ impl Editor {
     pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
         Err(NO_PHYSICS.into())
     }
+    pub fn physics_export_smoke(&mut self, _folder: &Path, _items: &[u64]) -> Result<usize> {
+        Err(NO_PHYSICS.into())
+    }
     pub fn physics_save_cache(&self, _scene_path: &Path) -> Result<Option<String>> {
         Ok(None)
     }

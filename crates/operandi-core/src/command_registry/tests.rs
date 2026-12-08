@@ -241,7 +241,9 @@ fn headless_entries_carry_their_arguments() {
     // (stage 4). operandi.physics.replicas.freeze (stage 5).
     // operandi.physics.cloth.make / remove / set / pin / freeze (stage 6).
     // operandi.physics.continuum.make / remove / set (stages 8 and 10).
-    assert_eq!(crate::command_exec::specs().count(), 508);
+    // operandi.physics.smoke.add / source / set / sourceSet / remove /
+    // export (stage 9).
+    assert_eq!(crate::command_exec::specs().count(), 514);
 }
 
 #[test]

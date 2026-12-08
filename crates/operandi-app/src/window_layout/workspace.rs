@@ -586,6 +586,14 @@ impl Operandi {
         if self.editor.scene.active().is_some_and(|i| i.is_continuum()) {
             tabs.push(crate::physics_continua_ui::MATERIAL_TAB);
         }
+        if let Some(i) = self.editor.scene.active() {
+            if i.smoke_domain().is_some() {
+                tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
+            }
+            if i.smoke_source().is_some() {
+                tabs.push(crate::physics_smoke_ui::SOURCE_TAB);
+            }
+        }
         tabs.extend(shared);
         tabs
     }
@@ -1103,6 +1111,14 @@ impl Operandi {
         }
         if tab == crate::physics_continua_ui::MATERIAL_TAB {
             self.physics_continuum_tab(ui);
+            return;
+        }
+        if tab == crate::physics_smoke_ui::DOMAIN_TAB {
+            self.smoke_domain_tab(ui);
+            return;
+        }
+        if tab == crate::physics_smoke_ui::SOURCE_TAB {
+            self.smoke_source_tab(ui);
             return;
         }
         if tab == crate::physics_ui::SOLVER_TAB {

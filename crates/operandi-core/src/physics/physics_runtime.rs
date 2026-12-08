@@ -60,6 +60,9 @@ struct State {
     seen: Option<Fingerprint>,
     /// The cache file the runs were loaded from, if any.
     loaded_from: Option<PathBuf>,
+    /// The folder each Smoke Domain's frames are written to now
+    /// (physics_smoke_output.rs); an older one is removed when it changes.
+    smoke_dirs: BTreeMap<u64, PathBuf>,
     /// The last events read from the caches: for (impulse floor,
     /// revision), so the timeline doesn't scan every frame each redraw.
     events: Option<(f64, u64, Vec<PhysicsEvent>)>,
@@ -377,6 +380,52 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
     }
 }
 
+/// Every simulated Smoke Domain's file at `frame`, by domain item: the
+/// frame is written as a `.vdb` file the first time it is shown. Nothing
+/// before a solver's first stepped frame.
+fn smoke_at(state: &mut State, scene: &Scene, frame: i64) -> BTreeMap<u64, PathBuf> {
+    let mut out = BTreeMap::new();
+    let mut dirs = Vec::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let shown = frame.min(end) as i32;
+        let Some(view) = run.sim.frame(shown) else {
+            continue;
+        };
+        for smoke in &view.state.smokes {
+            let domain = smoke.smoke.0;
+            let Ok(world) = scene.world_matrix(domain) else {
+                continue;
+            };
+            let folder = crate::physics_smoke_output::runtime_folder(run.sim.setup_hash(), domain);
+            let path = crate::physics_smoke_output::frame_file(&folder, "smoke", shown);
+            let origin = world.transform_point3(DVec3::ZERO);
+            if path.exists()
+                || crate::physics_smoke_output::write_frame(smoke, origin, &path).is_ok()
+            {
+                out.insert(domain, path);
+            }
+            dirs.push((domain, folder));
+        }
+    }
+    for (domain, folder) in dirs {
+        if let Some(old) = state.smoke_dirs.insert(domain, folder.clone())
+            && old != folder
+        {
+            // A setup change made a new run: its old frames are stale.
+            let _ = std::fs::remove_dir_all(old);
+        }
+    }
+    out
+}
+
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     PointData {
@@ -428,6 +477,7 @@ impl Editor {
             && self.scene.physics_poses.is_empty()
             && self.scene.particle_points.is_empty()
             && self.scene.cloth_points.is_empty()
+            && self.scene.smoke_files.is_empty()
         {
             return;
         }
@@ -435,6 +485,7 @@ impl Editor {
         let mut points = points_at(&state, frame);
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
+        let smoke = smoke_at(&mut state, &self.scene, frame);
         drop(state);
         if step {
             runtime.bump();
@@ -448,6 +499,7 @@ impl Editor {
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
+        self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -626,6 +678,53 @@ impl Editor {
         })
     }
 
+    /// `operandi.physics.smoke.export`: every simulated frame of the
+    /// Smoke Domains `items` (all when empty) as `.vdb` files in
+    /// `folder/<domain name>/<domain name>.0042.vdb`. Returns how many
+    /// files it wrote.
+    pub fn physics_export_smoke(&mut self, folder: &Path, items: &[u64]) -> Result<usize> {
+        self.physics_sync();
+        let domains: Vec<(u64, String)> = self
+            .scene
+            .smoke_domains()
+            .filter(|i| items.is_empty() || items.contains(&i.id))
+            .map(|i| (i.id, i.name.clone()))
+            .collect();
+        if domains.is_empty() {
+            return Err("Select a Smoke Domain".into());
+        }
+        let state = self.physics.lock();
+        let mut written = 0;
+        for id in &state.order {
+            let Some(run) = state.runs.get(id) else {
+                continue;
+            };
+            let s = &run.sim.setup().settings;
+            for frame in s.frame_start + 1..=s.frame_end {
+                let Some(view) = run.sim.frame(frame) else {
+                    continue;
+                };
+                for smoke in &view.state.smokes {
+                    let Some((domain, name)) = domains.iter().find(|(d, _)| *d == smoke.smoke.0)
+                    else {
+                        continue;
+                    };
+                    let world = self.scene.world_matrix(*domain)?;
+                    let stem = crate::render_passes::safe_file_part(name);
+                    let path =
+                        crate::physics_smoke_output::frame_file(&folder.join(&stem), &stem, frame);
+                    let origin = world.transform_point3(DVec3::ZERO);
+                    crate::physics_smoke_output::write_frame(smoke, origin, &path)?;
+                    written += 1;
+                }
+            }
+        }
+        if written == 0 {
+            return Err("Simulate the smoke first: no frame is simulated yet".into());
+        }
+        Ok(written)
+    }
+
     /// `operandi.physics.clearCache`: every frame of every solver is
     /// missing again.
     pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
@@ -702,6 +801,7 @@ impl Editor {
         shown.physics_poses = Default::default();
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
+        shown.smoke_files = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
             if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {

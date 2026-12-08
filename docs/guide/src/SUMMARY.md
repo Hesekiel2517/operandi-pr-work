@@ -201,6 +201,7 @@
     - [Particles](animation/particles.md)
     - [Cloth](animation/cloth.md)
     - [Shatter](animation/shatter.md)
+    - [Smoke and fire](animation/smoke-and-fire.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging]()
     - [Auto Rig](rigging/auto-rig.md)
