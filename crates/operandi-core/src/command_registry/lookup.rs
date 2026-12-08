@@ -69,14 +69,7 @@ pub fn parser_spelling(line: &str) -> Option<std::result::Result<String, String>
                 "select.convert: unknown type \"{other}\"; use vertex, edge or polygon"
             )),
         },
-        "select.loop" => match value("direction").to_ascii_lowercase().as_str() {
-            "" => Ok(phrase.into()),
-            "next" => Ok("Next Loop".into()),
-            "prev" | "previous" => Ok("Previous Loop".into()),
-            other => Err(format!(
-                "select.loop: unknown direction \"{other}\"; use next or prev"
-            )),
-        },
+        "select.loop" => loop_spelling(rest).map(str::to_owned),
         "viewport.fit" => match rest.trim() {
             "" => Ok(phrase.into()),
             _ => match crate::command_args::boolean("selected", &value("selected")) {
@@ -91,6 +84,22 @@ pub fn parser_spelling(line: &str) -> Option<std::result::Result<String, String>
             entry.name, entry.name
         )),
     })
+}
+
+/// UIC-162: the directional shortcut phrases also have a script spelling.
+fn loop_spelling(rest: &str) -> crate::Result<&'static str> {
+    let words = crate::command_line::tokens(rest)?;
+    let args = crate::command_args::bind("select.loop", &words, &["direction", "additive"])?;
+    let additive = crate::command_args::boolean("additive", args[1].unwrap_or("false"))?;
+    let direction = args[0].unwrap_or("").to_ascii_lowercase();
+    match (direction.as_str(), additive) {
+        ("", false) => Ok("Loop"),
+        ("next", false) => Ok("Next Loop"),
+        ("prev" | "previous", false) => Ok("Previous Loop"),
+        ("next", true) => Ok("Add Next Loop"),
+        ("prev" | "previous", true) => Ok("Add Previous Loop"),
+        _ => Err("select.loop: use direction:next or direction:prev for a directional loop".into()),
+    }
 }
 
 /// "Deprecated command name: old is now new" when `name` is an old

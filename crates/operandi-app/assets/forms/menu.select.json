@@ -77,6 +77,16 @@
       "shortcut": "Previous Loop"
     },
     {
+      "command": "Add Next Loop",
+      "label": "Add Next Loop",
+      "shortcut": "Add Next Loop"
+    },
+    {
+      "command": "Add Previous Loop",
+      "label": "Add Previous Loop",
+      "shortcut": "Add Previous Loop"
+    },
+    {
       "command": "Select All",
       "label": "Select All",
       "shortcut": "Select All"

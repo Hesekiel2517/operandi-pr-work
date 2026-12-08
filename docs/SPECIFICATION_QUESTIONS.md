@@ -2016,7 +2016,16 @@ they all pass as tests. Provisional readings beyond them:
   that I could find. Refused with a message for now.
 - Poles and non-quads: stepping onto a band with triangles/n-gons refuses
   ("stops at a pole"); a band whose side is open only partway refuses.
-- Shift+Left/Right "add next/previous loop" (KBD-126/128) not built.
+- Shift+Left/Right "add next/previous loop" (KBD-126/128): built as Add
+  Next Loop / Add Previous Loop (GitHub #886, Sylvain's call, 2026-12-08),
+  provisional. Each key adds the first unselected loop stepping outward
+  on its side of the first selected loop, unless the other side has grown:
+  then it takes back that side's outermost loop (a stack per side, read
+  from the selection). Sides step: polygons by the Next /
+  Previous rule above; edges cross the polygon plain Next crosses for Add
+  Next and the other polygon for Add Previous, so the two grow opposite
+  sides. Growth stops at an open border. The Add commands are available
+  in Polygon and Edge mode.
 - Left/Right arrows are bound by default (KBD-125/127), like Up/Down for
   More/Less; remappable.
 
@@ -11196,3 +11205,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** After editing a pivot on a rotated item, save and
   reopen through LXO. The explicit commands use the existing native rig pivot.
   LXO round-trip support for the manual workflow is pending #844.
+
+## Loop band growth and Symmetry in command history (#891, 2026-12-08, provisional)
+
+- **SEL-LOOP-SYM** Add Next / Add Previous Loop (`select.loop next|prev additive:true`) follow the session's Symmetry, like the other loop and grow selections. Command history records no Symmetry argument for selection commands, so replaying one after Symmetry changed can select differently. Shared by every symmetry-aware selection command; to be settled for all of them at once (record Symmetry as an argument, or record the resulting selection).

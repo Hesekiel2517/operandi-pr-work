@@ -964,6 +964,8 @@ mod selection_falloff;
 mod selection_inference;
 #[path = "selection_lists_shared.rs"]
 mod selection_lists_shared;
+#[path = "selection_loop_extend.rs"]
+mod selection_loop_extend;
 #[path = "selection_m15.rs"]
 mod selection_m15;
 #[path = "selection_measured.rs"]

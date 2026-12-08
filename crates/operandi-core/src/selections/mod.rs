@@ -11,6 +11,7 @@ pub mod select_tools;
 pub mod selection;
 pub(crate) mod selection_continuation;
 pub mod selection_inference;
+pub(crate) mod selection_loop_extend;
 pub(crate) mod selection_neighbour_loop;
 pub(crate) mod selection_polygon_loop;
 pub mod selection_sets;
