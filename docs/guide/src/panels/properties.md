@@ -92,7 +92,9 @@ You can use either effect on its own or both together. Press **F9** to render.
   item or shader layer is selected. Pick a saved preset from **One Tab**, **All
   Tabs** or **Presets** (every preset for this kind) to load it onto the
   selected items: each value goes onto the setting of the same name, and
-  one **Undo** takes it back. **(rename)** and **(delete)** tidy the list.
+  one **Undo** takes it back. Pasting values and loading a preset both follow
+  your **Auto Key** setting. With **Animated**, either action updates the
+  keys on channels you already animate. **(rename)** and **(delete)** tidy the list.
   Presets are yours, not the scene's: they stay after a restart and work
   in every scene. They hold the settings that have a status dot; text
   fields and links to other items aren't saved yet.
