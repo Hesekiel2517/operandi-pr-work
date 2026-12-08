@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **Add Next / Add Previous Loop (#886, KBD-126/128, provisional SEL-Q-LOOP-02).** Shift+Right and Shift+Left keep a polygon or edge loop selected and add the next loop outward on their own side of the first selected loop, so a band grows both ways; Select menu entries too. Points refuse. In Item mode the keys still step frames. Guide: selection/loops.md.
+
 - **Viewport diffuse colour drags.** Opaque single-tag fills share a GPU material colour. Editing that colour reuses their vertex and index buffers. Textured surfaces, transparency and polygon material changes keep their existing update paths.
 
 - **Shared UV Tear Off (#752, UVT-310–313).** UV transform properties share Tear Off, UV Symmetry and the editable Shift+D toggle. Tear Off starts off each session. Points and edges carry their polygons provisionally (UVT-Q30), and Bend's UV spine fit and drag are provisional. Stretch is available through Scale U and Scale V while the separate tool name is clarified.

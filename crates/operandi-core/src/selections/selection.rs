@@ -25,6 +25,11 @@ pub enum SelectionOperation {
     /// Step the selected loop to the parallel loop beside it.
     NextLoop,
     PreviousLoop,
+    /// Keep the selection and add the next loop outward on the Next side
+    /// of the first selected loop (GitHub #886).
+    AddNextLoop,
+    /// The same on the Previous side.
+    AddPreviousLoop,
 }
 impl SelectionOperation {
     pub fn label(self) -> &'static str {
@@ -49,6 +54,8 @@ impl SelectionOperation {
             Self::Between => "Select Between",
             Self::NextLoop => "Next Loop",
             Self::PreviousLoop => "Previous Loop",
+            Self::AddNextLoop => "Add Next Loop",
+            Self::AddPreviousLoop => "Add Previous Loop",
         }
     }
 }
@@ -144,6 +151,9 @@ impl Scene {
         if mode == Mode::Item {
             return Err("This selection command requires a component context".into());
         }
+        if let SelectionOperation::AddNextLoop | SelectionOperation::AddPreviousLoop = operation {
+            return self.add_neighbour_loop(operation == SelectionOperation::AddNextLoop);
+        }
         // All and Invert need no neighbours: answered straight from the
         // counts, without the per-component lists the others read.
         if matches!(
@@ -233,7 +243,10 @@ impl Scene {
             SelectionOperation::Loop | SelectionOperation::Ring => {
                 self.loop_or_ring(&p, operation)?
             }
-            SelectionOperation::All | SelectionOperation::Invert => {
+            SelectionOperation::All
+            | SelectionOperation::Invert
+            | SelectionOperation::AddNextLoop
+            | SelectionOperation::AddPreviousLoop => {
                 unreachable!("answered above")
             }
             SelectionOperation::Connected | SelectionOperation::InvertConnected => {

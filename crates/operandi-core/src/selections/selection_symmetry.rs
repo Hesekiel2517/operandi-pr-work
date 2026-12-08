@@ -27,7 +27,15 @@ pub fn reads_seeds(operation: SelectionOperation) -> bool {
     use SelectionOperation::*;
     matches!(
         operation,
-        Loop | Ring | CloseLoop | More | Less | Between | NextLoop | PreviousLoop
+        Loop | Ring
+            | CloseLoop
+            | More
+            | Less
+            | Between
+            | NextLoop
+            | PreviousLoop
+            | AddNextLoop
+            | AddPreviousLoop
     )
 }
 

@@ -1,0 +1,95 @@
+//! #886: Shift+Right / Shift+Left keep a loop selected and add the loop
+//! beside the band on their own side (KBD-126/128, SEL-Q-LOOP-02).
+use crate::tests::draw;
+use crate::*;
+
+const SIZE: Vec2 = vec2(1440., 900.);
+
+/// A default sphere with one band of quads just above its equator
+/// selected, as Loop leaves it.
+fn sphere_band(ctx: &Context) -> (Operandi, Vec<u32>) {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.activate(Tool::Sphere);
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(params));
+    a.run(Command::Apply);
+    a.run(Command::Drop);
+    draw(&mut a, ctx, SIZE, vec![]);
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    let quad = (0..mesh.faces.len())
+        .find(|&f| {
+            let c = mesh.center(f);
+            mesh.faces[f].vertices.len() == 4 && c.y > 0. && c.y < 0.1
+        })
+        .unwrap() as u32;
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a.editor.scene.selection.faces = vec![quad].into();
+    a.execute("Loop");
+    let band = a.editor.scene.selection.faces.to_vec();
+    assert!(band.len() >= 12, "{band:?}");
+    (a, band)
+}
+
+/// A Shift+`k` tap: pressed and let go, so the next tap is a new press.
+fn tap(a: &mut Operandi, ctx: &Context, k: Key) {
+    let event = |pressed| Event::Key {
+        key: k,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    };
+    draw(a, ctx, SIZE, vec![event(true), event(false)]);
+}
+
+#[test]
+fn shift_arrows_add_the_loop_on_their_side() {
+    let ctx = Context::default();
+    let (mut a, band) = sphere_band(&ctx);
+    // What plain Next and Previous Loop step to from the band.
+    let mut probe = a.editor.clone();
+    probe
+        .dispatch(Command::Selection(SelectionOperation::NextLoop))
+        .unwrap();
+    let next = probe.scene.selection.faces.to_vec();
+    let mut probe = a.editor.clone();
+    probe
+        .dispatch(Command::Selection(SelectionOperation::PreviousLoop))
+        .unwrap();
+    let previous = probe.scene.selection.faces.to_vec();
+
+    tap(&mut a, &ctx, Key::ArrowRight);
+    let faces = a.editor.scene.selection.faces.to_vec();
+    assert_eq!(faces[..band.len()], band[..], "{}", a.status);
+    assert_eq!(faces[band.len()..], next[..], "{}", a.status);
+    tap(&mut a, &ctx, Key::ArrowLeft);
+    let faces = a.editor.scene.selection.faces.to_vec();
+    assert_eq!(faces[2 * band.len()..], previous[..], "{}", a.status);
+    // A third band out on the Next side, past the one already added.
+    tap(&mut a, &ctx, Key::ArrowRight);
+    let faces = a.editor.scene.selection.faces.to_vec();
+    assert_eq!(faces.len(), 4 * band.len(), "{}", a.status);
+    let outer = &faces[3 * band.len()..];
+    assert!(
+        outer.iter().all(|f| !band.contains(f) && !next.contains(f)),
+        "{outer:?}"
+    );
+}
+
+#[test]
+fn the_select_menu_runs_add_next_and_previous_loop() {
+    let ctx = Context::default();
+    let (mut a, band) = sphere_band(&ctx);
+    for (line, count) in [("Add Next Loop", 2), ("Add Previous Loop", 3)] {
+        a.execute(line);
+        assert_eq!(
+            a.editor.scene.selection.faces.len(),
+            count * band.len(),
+            "{line}: {}",
+            a.status
+        );
+    }
+    let menu = include_str!("../../assets/forms/menu.select.json");
+    assert!(menu.contains("\"Add Next Loop\"") && menu.contains("\"Add Previous Loop\""));
+}

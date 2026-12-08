@@ -2012,7 +2012,13 @@ they all pass as tests. Provisional readings beyond them:
   that I could find. Refused with a message for now.
 - Poles and non-quads: stepping onto a band with triangles/n-gons refuses
   ("stops at a pole"); a band whose side is open only partway refuses.
-- Shift+Left/Right "add next/previous loop" (KBD-126/128) not built.
+- Shift+Left/Right "add next/previous loop" (KBD-126/128): built as Add
+  Next Loop / Add Previous Loop (GitHub #886, Sylvain's call, 2026-12-08),
+  provisional. They keep the selection and add the first unselected loop
+  stepping outward from the first selected loop: polygons by the Next /
+  Previous rule above; edges cross the polygon plain Next crosses for Add
+  Next and the other polygon for Add Previous, so the two grow opposite
+  sides. Points refuse, as Next/Previous do.
 - Left/Right arrows are bound by default (KBD-125/127), like Up/Down for
   More/Less; remappable.
 

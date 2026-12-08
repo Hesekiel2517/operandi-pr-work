@@ -1869,6 +1869,12 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["previous loop"], |a, _| {
         a.run(Command::Selection(SelectionOperation::PreviousLoop))
     });
+    on(r, &["add next loop"], |a, _| {
+        a.run(Command::Selection(SelectionOperation::AddNextLoop))
+    });
+    on(r, &["add previous loop"], |a, _| {
+        a.run(Command::Selection(SelectionOperation::AddPreviousLoop))
+    });
     on(r, &["select through"], |a, _| {
         a.status =
             "Select Through is unavailable. Middle-drag the lasso to include hidden components."

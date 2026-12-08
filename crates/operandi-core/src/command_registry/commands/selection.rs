@@ -31,6 +31,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("select.loop next").undo(),
     action("Previous Loop", Selection, "Selects the previous loop.")
         .modo("select.loop prev").undo(),
+    action("Add Next Loop", Selection, "Adds the next loop outward on the Next side of the first selected loop.")
+        .operandi().undo(),
+    action("Add Previous Loop", Selection, "Adds the next loop outward on the Previous side of the first selected loop.")
+        .operandi().undo(),
     script("select.shortestPath", Selection, "Adds the shortest path between the first and last selected elements.")
         .spelled("Shortest Path").undo(),
     action("Shortest Path Mode", Selection, "Toggles Shortest Path Mode: Shift+click adds the element and the path to it.")

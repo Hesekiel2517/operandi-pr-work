@@ -674,6 +674,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // KBD-125/127 (SEL-057): Left/Right step to the previous/next loop.
     ("Previous Loop", "ArrowLeft"),
     ("Next Loop", "ArrowRight"),
+    // #886: Shift+Left/Right add the loop beside the band on their side.
+    // In Items mode the same chords step frames (anim_keys.rs).
+    ("Add Previous Loop", "Shift+ArrowLeft"),
+    ("Add Next Loop", "Shift+ArrowRight"),
     // SYM-SEL-01 / SYM-SZ-01: no shipped default binding; remappable.
     ("Select Symmetrical", ""),
     // Section 8 (Q2): one key toggles Symmetry. No default key until the
@@ -1230,6 +1234,8 @@ pub fn keeps_transform(action: &str) -> bool {
             | "Select Between"
             | "Next Loop"
             | "Previous Loop"
+            | "Add Next Loop"
+            | "Add Previous Loop"
     )
 }
 
@@ -1252,6 +1258,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Select Between"
         | "Next Loop"
         | "Previous Loop"
+        | "Add Next Loop"
+        | "Add Previous Loop"
         // UIC-307: with a tool on too (the maintainer, 2026-12-05). The
         // command settles the tool's work and starts it again, as the
         // menus and buttons for these do.
