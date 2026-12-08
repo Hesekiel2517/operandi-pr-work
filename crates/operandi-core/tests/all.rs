@@ -792,6 +792,8 @@ mod physics_core;
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
+#[path = "physics_grinder.rs"]
+mod physics_grinder;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]
