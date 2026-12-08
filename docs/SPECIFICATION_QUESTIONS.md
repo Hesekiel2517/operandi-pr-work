@@ -11187,3 +11187,13 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 - **CP-51 (provisional).** After editing a pivot on a rotated item, save and
   reopen through LXO. The explicit commands use the existing native rig pivot.
   LXO round-trip support for the manual workflow is pending #844.
+
+## Make Polygon from a chain of edges — 2026-12-08 (Sylvain, provisional)
+
+- MK-Q-CHAIN: in Edges mode, P makes one polygon through a chain of two or
+  more connected edges, open or closed, in chain order. This replaces
+  MK-C01's two edges sharing a point (they made a parallelogram quad, or
+  filled a four-sided opening; now a triangle). Two separate edges keep
+  the quad; one edge is refused. Several separate chains make one polygon
+  each, in one undo step. Open: what a branching selection, or a lone edge
+  beside a chain, should make (both are refused for now).

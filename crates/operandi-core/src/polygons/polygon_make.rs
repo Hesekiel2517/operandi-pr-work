@@ -1,5 +1,11 @@
 //! MK-C01..03 Make: build one quad from two selected edges.
 //!
+//! Since 2026-12-08 (Sylvain, provisional: MK-Q-CHAIN) a chain of connected
+//! edges comes first: P makes one polygon through the chain's points
+//! (`edge_chain`), so two edges sharing a point make a triangle and the
+//! shared-point quad below is reached only through `make_target`. Two
+//! separate edges still make the quad.
+//!
 //! Make creates a quadrangle from two selected edges: it
 //! works out where the missing corner of the two edges goes, builds the new
 //! polygon and merges it with the connecting edges.
@@ -378,12 +384,23 @@ impl Editor {
             let points = self.scene.selection.vertices.clone();
             return self.make_polygon_from_vertices_as(points.to_vec(), kind, close);
         }
-        // A closed loop of selected edges is filled with one polygon wound
-        // like its neighbours (rule 7).
-        if self.scene.selection.mode == crate::Mode::Edge
-            && let Some(points) = edge_loop(&self.scene.selection.edges)
-        {
-            return self.make_polygon_from_vertices_as(points, kind, close);
+        // A chain of connected edges, closed (rule 7) or open (Sylvain,
+        // 2026-12-08: [a,b] + [b,c] makes the triangle a, b, c), makes one
+        // polygon through its points, wound like its neighbours.
+        // Several separate chains each make their own polygon, in one step
+        // (Sylvain, 2026-12-08).
+        if self.scene.selection.mode == crate::Mode::Edge {
+            let edges = &self.scene.selection.edges;
+            match edge_chains(edges) {
+                Some(mut chains) if chains.len() == 1 => {
+                    let points = chains.remove(0);
+                    return self.make_polygon_from_vertices_as(points, kind, close);
+                }
+                Some(chains) => return self.make_polygons_from_chains(chains, kind, close),
+                None if edges.len() == 1 => return Err(ONE_EDGE.into()),
+                None if edges.len() > 2 => return Err(NOT_CHAINS.into()),
+                None => {}
+            }
         }
         let plan = self.make_target()?;
         let item = self.scene.active().ok_or("Missing Make target")?;
@@ -424,6 +441,33 @@ impl Editor {
     }
 }
 
+impl Editor {
+    /// One polygon per chain of points, made on the active mesh one after
+    /// another (so each is wound like the polygons already there, the
+    /// earlier chains' included) and published as one Make Polygon step.
+    /// Symmetry needs nothing more: a mirrored chain is a chain of its own.
+    fn make_polygons_from_chains(
+        &mut self,
+        chains: Vec<Vec<u32>>,
+        kind: crate::MakeType,
+        close: bool,
+    ) -> Result<()> {
+        let item = self
+            .scene
+            .active()
+            .filter(|i| self.scene.shows(i))
+            .ok_or("Select a visible mesh for Make Polygon")?;
+        let (id, mut out) = (item.id, Mesh::clone(&item.mesh));
+        let mut made = Vec::with_capacity(chains.len());
+        for chain in &chains {
+            let (next, face) = crate::make_polygon_typed(&out, chain, kind, close)?;
+            out = next;
+            made.push(face);
+        }
+        self.publish_made_polygons(id, out, made)
+    }
+}
+
 /// Whether every edge lies on a surface polygon and all of them are on one
 /// connected piece of surface (pieces joined through shared points).
 fn edges_on_one_surface_piece(mesh: &Mesh, edges: &[(u32, u32)]) -> bool {
@@ -458,10 +502,56 @@ fn edges_on_one_surface_piece(mesh: &Mesh, edges: &[(u32, u32)]) -> bool {
     pieces.len() <= 1
 }
 
-/// The points of `edges` in loop order when they form one closed loop of
-/// three or more edges.
-fn edge_loop(edges: &[(u32, u32)]) -> Option<Vec<u32>> {
-    if edges.len() < 3 {
+/// Make in Edges mode with one edge: two points make no polygon.
+const ONE_EDGE: &str = "Make needs two or more connected edges; one edge has only two points";
+
+/// Make in Edges mode with edges that aren't all chains.
+const NOT_CHAINS: &str = "Make needs each group of selected edges to join end to end, two or more edges per group, without branches";
+
+/// Each group of connected `edges` as its chain's points (`edge_chain`), in
+/// the order the groups were first picked; `None` unless every group is a
+/// chain.
+fn edge_chains(edges: &[(u32, u32)]) -> Option<Vec<Vec<u32>>> {
+    let mut by_point: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (i, &(a, b)) in edges.iter().enumerate() {
+        by_point.entry(a).or_default().push(i);
+        by_point.entry(b).or_default().push(i);
+    }
+    let mut group = vec![usize::MAX; edges.len()];
+    let mut chains = Vec::new();
+    for first in 0..edges.len() {
+        if group[first] != usize::MAX {
+            continue;
+        }
+        // Walk the group from its first-picked edge, then keep its edges
+        // in pick order so `edge_chain` starts from the right end.
+        let (id, mut todo) = (chains.len(), vec![first]);
+        group[first] = id;
+        while let Some(e) = todo.pop() {
+            for p in [edges[e].0, edges[e].1] {
+                for &n in &by_point[&p] {
+                    if group[n] == usize::MAX {
+                        group[n] = id;
+                        todo.push(n);
+                    }
+                }
+            }
+        }
+        let mine: Vec<(u32, u32)> = (0..edges.len())
+            .filter(|&e| group[e] == id)
+            .map(|e| edges[e])
+            .collect();
+        chains.push(edge_chain(&mine)?);
+    }
+    Some(chains)
+}
+
+/// The points of `edges` in order along them when they form one chain of
+/// two or more edges: closed (a loop of three or more) or open. An open
+/// chain starts at its end on the first selected edge, else at its end on
+/// the lower point. `None` for branches, separate pieces or one edge.
+fn edge_chain(edges: &[(u32, u32)]) -> Option<Vec<u32>> {
+    if edges.len() < 2 {
         return None;
     }
     let mut next: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -469,21 +559,41 @@ fn edge_loop(edges: &[(u32, u32)]) -> Option<Vec<u32>> {
         next.entry(a).or_default().push(b);
         next.entry(b).or_default().push(a);
     }
-    if next.len() != edges.len() || next.values().any(|n| n.len() != 2) {
+    if next.values().any(|n| n.is_empty() || n.len() > 2) {
         return None;
     }
-    let start = edges[0].0;
+    let ends: Vec<u32> = next
+        .iter()
+        .filter(|(_, n)| n.len() == 1)
+        .map(|(&v, _)| v)
+        .collect();
+    let start = match ends[..] {
+        [] => edges[0].0,
+        [x, y] => [edges[0].0, edges[0].1]
+            .into_iter()
+            .find(|v| ends.contains(v))
+            .unwrap_or(x.min(y)),
+        _ => return None,
+    };
     let mut out = vec![start];
-    let (mut previous, mut at) = (start, edges[0].1);
+    let (mut previous, mut at) = (start, next[&start][0]);
     while at != start {
         out.push(at);
         let n = &next[&at];
-        let step = if n[0] == previous { n[1] } else { n[0] };
-        previous = at;
-        at = step;
-        if out.len() > edges.len() {
+        let Some(&step) = n.iter().find(|&&v| v != previous) else {
+            break; // the open chain's other end
+        };
+        (previous, at) = (at, step);
+        if out.len() > edges.len() + 1 {
             return None;
         }
     }
-    (out.len() == edges.len()).then_some(out)
+    // Every selected edge walked (else they are separate pieces): a closed
+    // loop visits as many points as it has edges, an open chain one more.
+    let points = if ends.is_empty() {
+        edges.len()
+    } else {
+        edges.len() + 1
+    };
+    (out.len() == points && out.len() >= 3).then_some(out)
 }

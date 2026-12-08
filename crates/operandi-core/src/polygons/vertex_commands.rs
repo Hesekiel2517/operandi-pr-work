@@ -2542,6 +2542,18 @@ impl crate::Editor {
                 (out, vec![face])
             }
         };
+        self.publish_made_polygons(item, out, made)
+    }
+
+    /// Make Polygon's one undo step: `out` replaces mesh `item`, its new
+    /// polygons `made` join the polygon selection, and in Vertex mode the
+    /// point selection is cleared (rule 9).
+    pub(crate) fn publish_made_polygons(
+        &mut self,
+        item: u64,
+        out: crate::Mesh,
+        made: Vec<u32>,
+    ) -> Result<()> {
         let mut faces = self.scene.selection.faces.clone();
         let edges = self.scene.selection.edges.clone();
         let vertex_mode = self.scene.selection.mode == crate::Mode::Vertex;
