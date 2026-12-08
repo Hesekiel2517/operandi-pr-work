@@ -28,6 +28,8 @@
 //! footprint on macOS); the card's memory after it; bytes sent to the
 //! card; and bytes written to disk. Draw calls aren't counted yet: the
 //! renderer has no counter (it belongs with the viewport drawing work).
+mod uv_drag;
+
 use super::huge_scene_shapes::{self, Shape};
 use crate::graphics::process_memory::{self, MB, PeakWatch};
 use crate::*;
@@ -63,6 +65,29 @@ struct Measured {
 }
 
 impl Measured {
+    fn write(&self, scene: &str, name: &str) {
+        let line = format!(
+            "HUGE {} {name} {}",
+            scene,
+            self.metrics()
+                .iter()
+                .map(|(k, v)| format!("{k}={v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        println!("{line}");
+        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }
+
     /// The numbers by name, as the limits file names them.
     fn metrics(&self) -> BTreeMap<&'static str, f64> {
         let mut sorted = self.frames.clone();
@@ -157,26 +182,7 @@ impl Run {
     /// Prints an action's `HUGE` line (and appends it to
     /// `OPERANDI_HUGE_RESULTS`) and keeps its numbers for the limits.
     fn report(&mut self, name: &str, m: Measured) {
-        let line = format!(
-            "HUGE {} {name} {}",
-            self.scene,
-            m.metrics()
-                .iter()
-                .map(|(k, v)| format!("{k}={v:.2}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        println!("{line}");
-        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(file)
-            {
-                let _ = writeln!(f, "{line}");
-            }
-        }
+        m.write(self.scene, name);
         self.results.push((name.to_string(), m));
     }
 
@@ -799,6 +805,10 @@ fn broken(
 #[test]
 #[ignore = "opt-in huge-scene test (OPERANDI_HUGE_SCENE=a|b|c), run nightly by scripts/huge-scene-test.sh"]
 fn huge_scene_actions() {
+    if std::env::var("OPERANDI_HUGE_SCENE").as_deref() == Ok("uv") {
+        uv_drag::run();
+        return;
+    }
     let Some(shape) = std::env::var("OPERANDI_HUGE_SCENE")
         .ok()
         .and_then(|s| Shape::from_label(&s))

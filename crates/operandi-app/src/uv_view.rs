@@ -25,7 +25,7 @@ use operandi_core::uv_tools::target_uv_map;
 #[cfg(test)]
 mod seam_tests;
 #[cfg(test)]
-mod speed_tests;
+pub(crate) mod speed_tests;
 mod tools;
 mod uv_cache;
 mod uv_context_menu;

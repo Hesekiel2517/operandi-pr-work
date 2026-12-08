@@ -88,6 +88,19 @@ scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
 from `.github/workflows/huge-scene-nightly.yml` on the Windows box (3 AM
 Central) and the Mac (5 AM); the report is the run's summary.
 
+### UV Move
+
+`scripts/huge-scene-test.sh --machine mac --scenes uv --repeat 3` runs
+an optional generated map in the shipped UV and 3D layout. The grid
+has 40,401 quads in 25 UV islands. Move drags the four UVs of its
+one-quad corner island on the U handle. Each frame checks the new UV
+and its seam neighbour, draws both panels offscreen, and waits for the
+GPU. The report times idle, the first pointer movement after pressing
+the handle, and 30 subsequent movements separately. It excludes tool
+activation and display refresh. `--scale 4` uses 160,801 quads and
+81 islands with the same selection. The upload and draw counters cover
+the 3D mesh. Frame times include the UV layers too.
+
 ## Limits
 
 `crates/operandi-app/src/tools/huge_scene_limits.txt`, one line per
