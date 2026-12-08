@@ -117,7 +117,7 @@ impl Editor {
         }
     }
 
-    fn constraint_mut(&mut self, id: u64) -> Option<&mut PhysicsConstraint> {
+    pub(super) fn constraint_mut(&mut self, id: u64) -> Option<&mut PhysicsConstraint> {
         let item = self.scene.item_mut(id)?;
         if !item.is_physics_constraint() {
             return None;

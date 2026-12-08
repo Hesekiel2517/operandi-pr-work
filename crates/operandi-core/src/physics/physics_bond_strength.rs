@@ -53,11 +53,7 @@ impl Editor {
                 f.weight_at(at, 0, PointInputs::default()).clamp(0.0, 1.0)
             });
             let scale = 1.0 + (factor - 1.0) * w;
-            if let Some(c) = self
-                .scene
-                .item_mut(id)
-                .and_then(|i| i.physics_constraint_mut())
-            {
+            if let Some(c) = self.constraint_mut(id) {
                 c.break_force = c.break_force.map(|v| v * scale);
                 c.break_torque = c.break_torque.map(|v| v * scale);
             }
