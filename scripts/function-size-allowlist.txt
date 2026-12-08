@@ -202,7 +202,6 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 166 crates/operandi-core/src/scene_items/volume_bricks.rs bake
-168 crates/operandi-core/src/selections/select_conditional.rs matched
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
 159 crates/operandi-core/src/slicing/boolean.rs drive_gather
 157 crates/operandi-core/src/slicing/boolean.rs preflight
@@ -215,7 +214,6 @@
 154 crates/operandi-core/src/subdivision/patches.rs new
 232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts
-171 crates/operandi-core/src/uv/uv_edit.rs plan
 189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh

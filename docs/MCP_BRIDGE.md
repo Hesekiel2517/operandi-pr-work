@@ -1806,6 +1806,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
+- **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchItemRotation`** — Turn the selected items to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchCenterPosition`** — Move the selected items' centers to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchCenterRotation`** — Turn the selected items' centers to the Work Plane axes. No arguments.
+- **`operandi.workPlane.matchPivotPosition`** — Move the selected items' pivots to the Work Plane origin. No arguments.
+- **`operandi.workPlane.matchPivotRotation`** — Turn the selected items' pivots to the Work Plane axes. No arguments.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.

@@ -5,6 +5,43 @@
 use crate::*;
 use operandi_core::workplane_fit::ALIGN_TO_SELECTION;
 
+// MWP-20/50/52, UIC-160/210: exercise the shipped Setup form and the
+// same command lines a user can map or type.
+#[test]
+fn setup_set_matches_a_locator_to_the_selection_work_plane() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = cube_app();
+    a.execute(ALIGN_TO_SELECTION);
+    let plane = a.editor.scene.workplane.clone();
+    a.execute("Add Locator");
+    a.run(Command::Mode(Mode::Item));
+    a.execute("operandi.toolbox.set Setup");
+    let id = a.editor.scene.selection.item.unwrap();
+    assert!(a.editor.scene.item(id).unwrap().locator.is_some());
+
+    let history = a.editor.history.undo.len();
+    for line in [
+        "operandi.workPlane.matchPosition",
+        "operandi.workPlane.matchRotation",
+    ] {
+        crate::tests::draw(&mut a, &ctx, vec2(1440., 1400.), vec![]);
+        crate::toolbox_form_tests::click_line(&mut a, &ctx, line, Modifiers::NONE);
+    }
+    let world = a.editor.scene.world_matrix(id).unwrap();
+    assert!(
+        world.w_axis.truncate().abs_diff_eq(plane.center, 1e-9),
+        "{}",
+        a.status
+    );
+    assert!(
+        glam::DMat3::from_mat4(world).abs_diff_eq(plane.frame(), 1e-9),
+        "{}",
+        a.status
+    );
+    assert_eq!(a.editor.history.undo.len(), history + 2);
+}
+
 /// A 2 m cube around the origin with its +X face selected.
 fn cube_app() -> Operandi {
     let mut a = Operandi::empty();
