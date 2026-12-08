@@ -110,6 +110,10 @@ lists (SYM-Q01..Q11) are not repeated; these are the readings Operandi chose.
 Built from specifications/falloff-2026-11-01; its own open list is
 FAL-Q01..Q09. Operandi's readings:
 
+- **#841, FAL-L-04 (provisional display).** Set a Linear falloff's
+  Symmetric mode to Start or End. The weights specify which endpoint is
+  reflected. Should the reflected endpoint also have a draggable handle?
+  Operandi draws its outline and keeps the two original handles for editing.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
@@ -6975,6 +6979,11 @@ drag, G09 per-axis handles, G10 Cylinder).
   the two cross axes only. Choosing Cylinder with a tool open fits it to
   the selection (FO-04); Linear and Radial keep their last settings
   (FAL-M-03), as before.
+- **#839 (provisional, FAL-M-04/06, FO-05).** With a geometric falloff
+  chosen, pressing Auto Size fits its layer once. In Item mode it fits the
+  visible selected meshes. A successful fit of the primary layer finishes
+  its pending draw so the next viewport drag can use the fit. Do these
+  Item-mode and draw-completion rules match the reference?
 
 ## Falloffs batch 4 — 2026-11-17
 
