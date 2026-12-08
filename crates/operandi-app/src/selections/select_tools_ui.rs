@@ -418,7 +418,7 @@ impl Operandi {
                 Mode::Vertex => s.vertices.len(),
                 Mode::Edge => s.edges.len(),
                 Mode::Polygon => s.faces.len(),
-                Mode::Item => 0,
+                Mode::Item | Mode::Center | Mode::Pivot => 0,
             };
             // By mark (Astra P9-007): a full history or a joined selection
             // group keeps the length the same.
@@ -524,7 +524,7 @@ impl Operandi {
             Mode::Vertex => s.vertices.len(),
             Mode::Edge => s.edges.len(),
             Mode::Polygon => s.faces.len(),
-            Mode::Item => 0,
+            Mode::Item | Mode::Center | Mode::Pivot => 0,
         };
         if count < 2 {
             return;

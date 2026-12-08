@@ -28,7 +28,9 @@
 //! The default Action Center ((none): no centre rule, World axes, no
 //! placed centre) keeps writing the values straight into the channels, as
 //! Item mode always has (IT-07, MAM-Q10; ACR-Q31).
+use crate::Mode;
 use crate::pivot_service::PivotRequest;
+use crate::scene_items::center_pivot::{frame, parent_world, rotation, set_center, set_pivot};
 use crate::{ActionContext, ActionFrame, AxisOrientation, CenterMode, Parameters, Result};
 use crate::{Scene, Tool, Transform};
 use glam::{DMat3, DMat4, DQuat, DVec3};
@@ -58,20 +60,7 @@ pub struct ItemTarget {
     pub edit: ItemEdit,
 }
 
-/// An item's own axes in the world, from its world matrix: X along its X,
-/// Y its Y made square to that, Z = X × Y. (A parent scaled unevenly can
-/// lean them; a mirrored item's Z is flipped so the frame stays
-/// right-handed.) World for a flattened item.
-pub fn own_axes(world: DMat4) -> DMat3 {
-    let m = DMat3::from_mat4(world);
-    let Some(x) = m.x_axis.try_normalize() else {
-        return DMat3::IDENTITY;
-    };
-    let Some(y) = (m.y_axis - x * m.y_axis.dot(x)).try_normalize() else {
-        return DMat3::IDENTITY;
-    };
-    DMat3::from_cols(x, y, x.cross(y))
-}
+pub use crate::scene_items::item_shear::own_axes;
 
 /// The world frame item `id` takes an Item-mode transform's values in
 /// under `context` (the module's table). `placed` is a centre set by a
@@ -83,6 +72,11 @@ pub fn item_frame(
     placed: Option<DVec3>,
 ) -> Result<ActionFrame> {
     let item = scene.item(id).ok_or("Select an item")?;
+    let mode = scene.selection.mode;
+    let edited_frame = mode
+        .edits_item_frame()
+        .then(|| scene.item_frame(id, mode))
+        .transpose()?;
     let center = match (placed, context.center) {
         (Some(at), _) => at,
         (None, CenterMode::Origin) => scene.workplane_origin(),
@@ -91,7 +85,11 @@ pub fn item_frame(
             None => DVec3::ZERO,
         },
         (None, CenterMode::Element(p) | CenterMode::Screen(p)) => p.point(),
-        (None, _) => scene.item_pivot(id)?,
+        (None, CenterMode::Pivot) => scene.item_pivot(id)?,
+        (None, _) => match edited_frame {
+            Some(frame) => frame.w_axis.truncate(),
+            None => scene.item_pivot(id)?,
+        },
     };
     let basis = match context.axis {
         // A-SEL, A-ELEM and A-LOCAL use each item's own axes in Item mode
@@ -100,7 +98,10 @@ pub fn item_frame(
         AxisOrientation::Selection
         | AxisOrientation::Element(_)
         | AxisOrientation::Local
-        | AxisOrientation::Item => own_axes(scene.world_matrix(id)?),
+        | AxisOrientation::Item => match edited_frame {
+            Some(frame) => DMat3::from_mat4(frame),
+            None => own_axes(scene.world_matrix(id)?),
+        },
         AxisOrientation::Parent => match item.parent {
             Some(parent) => own_axes(scene.world_matrix(parent)?),
             None => DMat3::IDENTITY,
@@ -457,4 +458,64 @@ fn nearest_angles(before: &Transform, q: DQuat) -> DVec3 {
     } else {
         angles
     }
+}
+
+pub(crate) fn transform_frames(
+    scene: &mut Scene,
+    base: &Scene,
+    targets: &[ItemTarget],
+    tool: Tool,
+    p: &Parameters,
+) -> Result<()> {
+    let (movement, angles) = match tool {
+        Tool::Move => (p.delta, DVec3::ZERO),
+        Tool::Rotate => (DVec3::ZERO, p.delta),
+        Tool::Transform => (p.delta, p.rotation_delta),
+        _ => return Ok(()), // CP-23/32: Scale is ignored.
+    };
+    if !movement.is_finite() || !angles.is_finite() {
+        return Err("Transform must be finite".into());
+    }
+    if movement == DVec3::ZERO && angles == DVec3::ZERO {
+        return Ok(());
+    }
+    if targets.is_empty() {
+        return Err("Select an unlocked item".into());
+    }
+    let mode = base.selection.mode;
+    for target in targets {
+        let id = target.item;
+        crate::scene_items::center_pivot::validate_targets(scene, &[id])?;
+        let world = if mode == Mode::Center {
+            base.world_matrix(id)?
+        } else {
+            frame(base, id, mode)?
+        };
+        let basis = target.frame.basis;
+        let parent = parent_world(base, id)?;
+        let delta = match target.edit {
+            ItemEdit::About => basis * movement,
+            ItemEdit::Channels => parent.transform_vector3(movement),
+            ItemEdit::ChannelsWorldMove => movement,
+        };
+        let axes = if target.edit == ItemEdit::About {
+            basis
+        } else {
+            own_axes(parent)
+        };
+        let turn =
+            axes * DMat3::from_quat(rotation(angles.map(f64::to_radians))) * axes.transpose();
+        let start = world.w_axis.truncate();
+        let about = target.frame.center;
+        let desired = crate::item_shear::placed(
+            turn * DMat3::from_mat4(world),
+            about + turn * (start - about) + delta,
+        );
+        if mode == Mode::Center {
+            set_center(scene, id, desired)?;
+        } else {
+            set_pivot(scene, id, desired)?;
+        }
+    }
+    Ok(())
 }

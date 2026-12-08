@@ -5,6 +5,7 @@
 mod actions;
 mod anim_import;
 mod cameras_lights;
+pub(crate) mod center_pivot;
 mod channel_set_import;
 mod convert;
 mod decode;
@@ -456,7 +457,7 @@ fn parse_reserved(bytes: &[u8], control: &mut Control<'_>, forms: &[[u8; 4]]) ->
     let chunks = r.chunks(false, control)?;
     // Operandi's own LXO export profile first; anything else gets the Modo
     // profile rules unchanged (LXE-IMP-01).
-    if let Some(candidate) = lxe::read(&chunks, control)? {
+    if let Some(candidate) = center_pivot::read(&chunks, control)? {
         return Ok(candidate);
     }
     // Format 4.x (Modo 8–10) and older go to the legacy reader, which also

@@ -135,7 +135,7 @@ report a problem.
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    The button with the small arrow holds more modes.
+    **Center** and **Pivot** select item frames. See [Centers and Pivots](../modeling/center-pivot.md).
 22. **Modeling aids**: settings that change how every tool behaves: where
     it pivots (**Action Center**), how its effect fades (**Falloff**),
     mirroring (**Symmetry**), sticking to a surface (**Mesh Constraint**),

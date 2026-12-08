@@ -146,6 +146,8 @@ mod camera_properties;
 mod capsule_drawn_height;
 #[path = "cdt_triangulate.rs"]
 mod cdt_triangulate;
+#[path = "center_pivot.rs"]
+mod center_pivot;
 #[path = "chamfer_basic.rs"]
 mod chamfer_basic;
 #[cfg(operandi_specs)]

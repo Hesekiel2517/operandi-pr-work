@@ -1391,6 +1391,8 @@ pub fn unavailable_reason(action: &str, mode: operandi_core::Mode, live: bool) -
         Mode::Edge => "Edges",
         Mode::Polygon => "Polygons",
         Mode::Item => "Items",
+        Mode::Center => "Center",
+        Mode::Pivot => "Pivot",
     };
     let modes = |live: bool| -> Vec<&str> {
         [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item]

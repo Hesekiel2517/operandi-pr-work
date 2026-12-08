@@ -238,7 +238,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.shader.addGroup and operandi.shader.tree (kits converting
     // scenes into their materials).
     // operandi.material.rename (#299).
-    assert_eq!(crate::command_exec::specs().count(), 491);
+    // Center and Pivot modes and the thirteen frame placement commands (#844).
+    assert_eq!(crate::command_exec::specs().count(), 506);
 }
 
 #[test]

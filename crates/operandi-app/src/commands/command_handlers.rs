@@ -291,7 +291,7 @@ fn deform_answers(r: &mut Commands) {
                 Mode::Vertex => s.vertices.len() >= 2,
                 Mode::Edge => !s.edges.is_empty(),
                 Mode::Polygon => !s.faces.is_empty(),
-                Mode::Item => false,
+                Mode::Item | Mode::Center | Mode::Pivot => false,
             };
             CommandState {
                 unavailable: (!live && !usable).then(|| {
@@ -529,6 +529,8 @@ fn mode_is(a: &Operandi, modes: &str) -> bool {
     modes.split_whitespace().any(|w| {
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
+            "center" => Some(Mode::Center),
+            "pivot" => Some(Mode::Pivot),
             "vertex" => Some(Mode::Vertex),
             "edge" => Some(Mode::Edge),
             "polygon" => Some(Mode::Polygon),
@@ -804,6 +806,7 @@ fn build() -> Commands {
     phrases(&mut r);
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
+    super::center_pivot_commands::register(&mut r);
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
@@ -1493,11 +1496,13 @@ fn select_answers(r: &mut Commands) {
     fn mode(a: &Operandi, mode: Mode) -> CommandState {
         CommandState::lit(a.editor.scene.selection.mode == mode && !a.tag_mode_active())
     }
-    let modes: [(&str, StateHandler); 4] = [
+    let modes: [(&str, StateHandler); 6] = [
         ("Vertices", |a, _| mode(a, Mode::Vertex)),
         ("Edges", |a, _| mode(a, Mode::Edge)),
         ("Polygons", |a, _| mode(a, Mode::Polygon)),
         ("Items", |a, _| mode(a, Mode::Item)),
+        ("Center", |a, _| mode(a, Mode::Center)),
+        ("Pivot", |a, _| mode(a, Mode::Pivot)),
     ];
     for (name, state) in modes {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));

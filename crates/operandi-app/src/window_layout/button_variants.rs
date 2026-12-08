@@ -101,6 +101,8 @@ impl ButtonAction {
             Self::Mode(Mode::Edge) => "Edges",
             Self::Mode(Mode::Polygon) => "Polygons",
             Self::Mode(Mode::Item) => "Items",
+            Self::Mode(Mode::Center) => "Center",
+            Self::Mode(Mode::Pivot) => "Pivot",
             Self::Selection(op) => op.label(),
         }
     }

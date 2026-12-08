@@ -1,7 +1,7 @@
 <!-- help-ids: Vertices, Edges, Polygons, Items, select.nextMode, select.drop ; template: concept ; since: 0.1.0 -->
 # Selection modes
 
-Most tools work on what is selected. The selection mode says what a click picks: points, edges, polygons or whole items.
+Most tools work on what is selected. The selection mode says what a click picks: points, edges, polygons, whole items, centers or pivots.
 
 ![One polygon of a sphere selected with a click](../images/select-click.png)
 
@@ -14,6 +14,8 @@ Most tools work on what is selected. The selection mode says what a click picks:
 | **Polygons** | **3** | a polygon |
 | **Materials** | **4** | every polygon with the same tag (material, part, smoothing group or selection set; pick which in the **Select** tab) |
 | **Items** | **5** | a whole item |
+| **Center** | | an item center |
+| **Pivot** | | an item pivot |
 
 The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** steps to the next mode.
 
@@ -68,6 +70,7 @@ Turn on **Select > Lasso Style > Within Selection** (or **Within Selection** in 
 
 ## Related
 
+- [Centers and Pivots](../modeling/center-pivot.md)
 - [Select tab](select-tab.md)
 - [Loops and rings](loops.md)
 - [Interface](../interface/window.md): the **Mode bar**

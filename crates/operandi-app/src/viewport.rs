@@ -10,6 +10,7 @@ mod falloff_drag;
 mod gesture;
 mod handle_drag;
 mod handles;
+mod item_frame_markers;
 mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;

@@ -41,7 +41,7 @@ impl SelectionOperation {
             Self::Convert(Mode::Vertex) => "Convert to Vertices",
             Self::Convert(Mode::Edge) => "Convert to Edges",
             Self::Convert(Mode::Polygon) => "Convert to Polygons",
-            Self::Convert(Mode::Item) => "Convert to Items",
+            Self::Convert(Mode::Item | Mode::Center | Mode::Pivot) => "Convert to Items",
             Self::Boundary => "Boundary",
             Self::BoundaryAdd => "Add Boundary",
             Self::More => "Select More",
@@ -141,7 +141,7 @@ impl Scene {
             return Err("This selection command doesn't work on polylines yet; click components or use Select All or Invert".into());
         }
         let mode = self.selection.mode;
-        if mode == Mode::Item {
+        if mode.is_item_selection() {
             return Err("This selection command requires a component context".into());
         }
         // All and Invert need no neighbours: answered straight from the
@@ -164,7 +164,7 @@ impl Scene {
                     let all = all_or_rest(mesh.faces.len(), &self.selection.faces, invert);
                     self.selection.faces = all.into();
                 }
-                Mode::Item => unreachable!(),
+                Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
             }
             return Ok(());
         }
@@ -183,7 +183,7 @@ impl Scene {
                 .filter_map(|e| edges.binary_search(e).ok())
                 .collect(),
             Mode::Polygon => self.selection.faces.iter().map(|&f| f as usize).collect(),
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         };
         let ordered: Vec<usize> = match mode {
             Mode::Vertex => self
@@ -199,13 +199,13 @@ impl Scene {
                 .filter_map(|e| edges.binary_search(e).ok())
                 .collect(),
             Mode::Polygon => self.selection.faces.iter().map(|&f| f as usize).collect(),
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         };
         let members: Vec<Vec<u32>> = match mode {
             Mode::Vertex => (0..mesh.vertices.len() as u32).map(|v| vec![v]).collect(),
             Mode::Edge => edges.iter().map(|&(a, b)| vec![a, b]).collect(),
             Mode::Polygon => mesh.faces.iter().map(|f| f.vertices.clone()).collect(),
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         };
         let p = Picked {
             mesh,
@@ -260,7 +260,7 @@ impl Scene {
             }
             Mode::Edge => self.selection.edges = result.into_iter().map(|i| edges[i]).collect(),
             Mode::Polygon => self.selection.faces = result.into_iter().map(|f| f as u32).collect(),
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         }
         Ok(())
     }
@@ -418,7 +418,7 @@ impl Scene {
     fn convert(&self, p: &Picked, target: Mode) -> Result<Picks> {
         let (mesh, mode, edges) = (p.mesh, p.mode, &p.edges);
         let (selected, members) = (&p.selected, &p.members);
-        if target == Mode::Item {
+        if target.is_item_selection() {
             return Err("Component-to-item conversion is outside this bounded command".into());
         }
         let vertices: BTreeSet<u32> = selected
@@ -461,7 +461,7 @@ impl Scene {
                     include.then_some(i)
                 })
                 .collect(),
-            Mode::Item => unreachable!(),
+            Mode::Item | Mode::Center | Mode::Pivot => unreachable!(),
         };
         Ok((target, result))
     }
@@ -562,7 +562,7 @@ fn grow_or_shrink(p: &Picked, operation: SelectionOperation) -> Result<Picks> {
                     }
                     Mode::Edge => open(members[i][0], members[i][1]),
                     Mode::Polygon => face_edges(&members[i]).iter().any(|&(a, b)| open(a, b)),
-                    Mode::Item => false,
+                    Mode::Item | Mode::Center | Mode::Pivot => false,
                 };
                 // PF-02: the mesh's open border isn't
                 // "unselected": points and polygons shrink only
@@ -1106,7 +1106,7 @@ fn neighbours(
         Mode::Polygon => {
             found.extend(around);
         }
-        Mode::Item => {}
+        Mode::Item | Mode::Center | Mode::Pivot => {}
     }
     found.remove(&index);
     found

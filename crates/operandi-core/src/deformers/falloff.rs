@@ -371,7 +371,7 @@ pub fn selection_rings(mesh: &Mesh, selection: &Selection) -> Vec<u32> {
     let mut selected_face = crate::fxhash::FxHashMap::default();
     let mut points: Vec<u32> = Vec::new();
     match selection.mode {
-        Mode::Item => return vec![RING_INNER; n],
+        Mode::Item | Mode::Center | Mode::Pivot => return vec![RING_INNER; n],
         Mode::Vertex => points.extend(selection.vertices.iter().copied()),
         Mode::Edge => points.extend(selection.edges.iter().flat_map(|&(a, b)| [a, b])),
         Mode::Polygon => {
@@ -1054,7 +1054,7 @@ fn bounds_of_meshes(scene: &Scene, targets: &[u64], world_space: bool) -> Result
         };
         let selection = &scene.selection;
         let whole_mesh = match selection.mode {
-            Mode::Item => true,
+            Mode::Item | Mode::Center | Mode::Pivot => true,
             Mode::Vertex => selection.vertices_of(id).is_empty(),
             Mode::Edge => selection.edges_of(id).is_empty(),
             Mode::Polygon => selection.faces_of(id).is_empty(),

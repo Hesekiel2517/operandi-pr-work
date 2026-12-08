@@ -848,13 +848,23 @@ impl Editor {
                     "Reorder"
                 }
             }
+            Command::EditCenterPivot(edit) => {
+                edit.apply(&mut self.scene)?;
+                edit.label()
+            }
             Command::DropAction {
                 action,
                 sources,
                 destination,
                 ray,
             } => {
-                self.scene.drop_action(action, &sources, destination, ray)?;
+                crate::scene_items::center_pivot_edit::drop_action(
+                    &mut self.scene,
+                    action,
+                    &sources,
+                    destination,
+                    ray,
+                )?;
                 action.label()
             }
             Command::EditElements { kind, op } => {

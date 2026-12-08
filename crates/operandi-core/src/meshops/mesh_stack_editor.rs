@@ -878,7 +878,9 @@ impl Editor {
             // MSS-107: it leaves a component mode on, so the user can
             // select and model straight away.
             let mode = match self.scene.selection.mode {
-                crate::Mode::Item => crate::Mode::Polygon,
+                crate::Mode::Item | crate::Mode::Center | crate::Mode::Pivot => {
+                    crate::Mode::Polygon
+                }
                 m => m,
             };
             if self.scene.selection.item != Some(item) || mode != self.scene.selection.mode {

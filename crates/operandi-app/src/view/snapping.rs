@@ -268,7 +268,7 @@ impl SnappingPreferences {
     /// SN-05: Global ticks always apply; Component ticks add to them in
     /// Vertex/Edge/Polygon modes, Items ticks in Items mode.
     pub fn active(&self, mode: operandi_core::Mode) -> Targets {
-        self.global.union(if mode == operandi_core::Mode::Item {
+        self.global.union(if mode.is_item_selection() {
             self.items
         } else {
             self.component
@@ -1267,7 +1267,7 @@ impl crate::Operandi {
         };
         if let Some(moved) = moved {
             session.moved = moved;
-        } else if base.selection.mode != operandi_core::Mode::Item
+        } else if !base.selection.mode.is_item_selection()
             && let Ok(moved) = operandi_core::transform_vertices(base)
         {
             session.moved = moved;
@@ -1314,7 +1314,7 @@ impl crate::Operandi {
         let live = self.editor.session.live.as_ref()?;
         let (base, scene) = (&live.base, &self.editor.scene);
         let active = base.selection.item;
-        let item_mode = base.selection.mode == operandi_core::Mode::Item;
+        let item_mode = base.selection.mode.is_item_selection();
         let mut moved_items = std::collections::BTreeSet::new();
         for item in &base.items {
             let same = match (base.world_matrix(item.id), scene.world_matrix(item.id)) {
@@ -1726,7 +1726,7 @@ fn occluding_scene(
     moved: &std::collections::BTreeSet<u32>,
 ) -> operandi_core::Scene {
     let mut occluding = base.clone();
-    if base.selection.mode == operandi_core::Mode::Item {
+    if base.selection.mode.is_item_selection() {
         let mut gone: std::collections::BTreeSet<u64> = base.selected_items().into_iter().collect();
         loop {
             let more: Vec<u64> = occluding

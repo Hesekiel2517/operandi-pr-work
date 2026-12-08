@@ -25,6 +25,16 @@
       "shortcut": "Items"
     },
     {
+      "command": "Center",
+      "label": "Center",
+      "shortcut": "Center"
+    },
+    {
+      "command": "Pivot",
+      "label": "Pivot",
+      "shortcut": "Pivot"
+    },
+    {
       "command": "Materials",
       "label": "Materials",
       "shortcut": "Materials"

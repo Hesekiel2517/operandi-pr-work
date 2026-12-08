@@ -608,7 +608,7 @@ struct Operandi {
     /// The last name Set Part applied this run (original-compatible A6).
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
-    set_position: Option<set_position_dialog::SetPositionDialog>,
+    set_position: Option<set_position_dialog::PositionDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
@@ -3039,7 +3039,9 @@ impl Operandi {
                     // An item with no points (a camera, light or
                     // locator) frames by its position.
                     Mode::Item if i.mesh.vertices.is_empty() => points.push(place(DVec3::ZERO)),
-                    Mode::Item => points.extend(i.mesh.vertices.iter().map(|&v| place(v))),
+                    Mode::Item | Mode::Center | Mode::Pivot => {
+                        points.extend(i.mesh.vertices.iter().map(|&v| place(v)))
+                    }
                 }
             } else {
                 points.extend(i.mesh.vertices.iter().map(|&v| place(v)));

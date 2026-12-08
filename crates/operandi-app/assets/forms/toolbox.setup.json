@@ -268,6 +268,35 @@
       }
     },
     {
+      "divider": "Set",
+      "id": "setup-set"
+    },
+    {
+      "command": "operandi.transform.setPosition",
+      "label": "Position…",
+      "tooltip": "Set position in Local or World space{binding}"
+    },
+    {
+      "command": "operandi.transform.setRotation",
+      "label": "Rotation…",
+      "tooltip": "Set rotation in Local or World space{binding}"
+    },
+    {
+      "command": "operandi.center.toPivot",
+      "label": "Center to Pivot",
+      "tooltip": "Move the item center onto its pivot{binding}"
+    },
+    {
+      "command": "operandi.workPlane.matchPosition",
+      "label": "To Work Plane Position",
+      "tooltip": "Move to the Work Plane origin{binding}"
+    },
+    {
+      "command": "operandi.workPlane.matchRotation",
+      "label": "To Work Plane Rotation",
+      "tooltip": "Turn to the Work Plane axes{binding}"
+    },
+    {
       "divider": "Work Plane",
       "id": "setup-work-plane"
     },

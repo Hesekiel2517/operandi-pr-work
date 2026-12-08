@@ -285,7 +285,7 @@ impl Operandi {
         self.run(Command::Mode(match self.editor.scene.selection.mode {
             Mode::Vertex => Mode::Edge,
             Mode::Edge => Mode::Polygon,
-            Mode::Polygon | Mode::Item => Mode::Vertex,
+            Mode::Polygon | Mode::Item | Mode::Center | Mode::Pivot => Mode::Vertex,
         }));
     }
 }

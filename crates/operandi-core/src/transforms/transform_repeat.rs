@@ -118,7 +118,7 @@ impl Editor {
             .ok_or("Select a visible mesh to copy polygons from")?;
         let mesh = &item.mesh;
         let faces: BTreeSet<usize> = match mode {
-            Mode::Item => {
+            Mode::Item | Mode::Center | Mode::Pivot => {
                 return Err(
                     "Ctrl+Shift-drag copies polygons in Vertex, Edge or Polygon mode".into(),
                 );

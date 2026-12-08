@@ -119,7 +119,7 @@ impl Topology {
                 .iter()
                 .map(|&e| Direction::Along(e))
                 .collect(),
-            Mode::Item => Vec::new(),
+            Mode::Item | Mode::Center | Mode::Pivot => Vec::new(),
         }
     }
 
@@ -485,6 +485,6 @@ fn component_count(mesh: &Mesh, topology: &Topology, mode: Mode) -> usize {
         Mode::Vertex => mesh.vertices.len(),
         Mode::Edge => topology.edges.len(),
         Mode::Polygon => mesh.faces.len(),
-        Mode::Item => 0,
+        Mode::Item | Mode::Center | Mode::Pivot => 0,
     }
 }

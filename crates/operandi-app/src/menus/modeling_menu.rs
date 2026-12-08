@@ -116,7 +116,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Action("Unbevel", "Unbevel"),
             ],
         ),
-        Mode::Item => (
+        Mode::Item | Mode::Center | Mode::Pivot => (
             "Item Operations",
             &[
                 Missing("Find in Item List"),
