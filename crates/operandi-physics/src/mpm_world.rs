@@ -29,7 +29,8 @@
 use parry3d::math::{Matrix, Vector};
 use rapier3d::math::Pose as RPose;
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
-use rapier3d::prelude::SharedShape;
+use rapier3d::parry::query::PointQueryWithLocation;
+use rapier3d::prelude::{SharedShape, TriMeshFlags};
 
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
@@ -39,7 +40,7 @@ use crate::mpm_material::Law;
 use crate::particle_world::blend;
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
-use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
+use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 
 /// Nodes this close to a face of the domain (in cells) are walls.
@@ -52,7 +53,17 @@ struct MpmCollider {
     body: BodyId,
     shape: SharedShape,
     offset: RPose,
+    /// A triangle mesh: a surface, not a solid. Nodes collide with it in a
+    /// band around its triangles (`surface_normal`), so a one-polygon
+    /// ground plane holds the material up while far-off nodes behind an
+    /// open mesh are left alone.
+    thin: bool,
 }
+
+/// How deep behind a surface collider (in cells) a node still counts as
+/// inside it. Material moves less than a cell per substep, so it never
+/// gets further before it is turned back.
+const THIN_DEPTH_CELLS: f32 = 4.0;
 
 /// A collider posed for one substep: its pose, its body's origin, linear
 /// and angular velocity, and its bounding box.
@@ -104,11 +115,20 @@ impl MpmWorld {
             .colliders
             .iter()
             .filter_map(|c| {
-                let shape = shapes.get_or_build(&c.shape, || shared_shape(&c.shape))?;
+                let (shape, thin) = match &c.shape {
+                    ColliderShape::TriMesh { points, triangles } => {
+                        (oriented_trimesh(points, triangles)?, true)
+                    }
+                    _ => (
+                        shapes.get_or_build(&c.shape, || shared_shape(&c.shape))?,
+                        false,
+                    ),
+                };
                 Some(MpmCollider {
                     body: c.body,
                     shape,
                     offset: rapier_pose(c.offset),
+                    thin,
                 })
             })
             .collect();
@@ -484,15 +504,22 @@ impl Grid {
             if !p.aabb.loosened(self.dx).contains_local_point(at) {
                 continue;
             }
-            let proj = colliders[p.collider]
-                .shape
-                .project_point(&p.pose, at, false);
-            let offset = proj.point - at;
-            let distance = offset.length();
-            if distance <= TINY || !proj.is_inside {
-                continue;
-            }
-            v = coulomb(v, p.velocity_at(at), offset / distance, friction);
+            let collider = &colliders[p.collider];
+            let normal = if collider.thin {
+                match surface_normal(collider, &p.pose, at, self.dx) {
+                    Some(n) => n,
+                    None => continue,
+                }
+            } else {
+                let proj = collider.shape.project_point(&p.pose, at, false);
+                let offset = proj.point - at;
+                let distance = offset.length();
+                if distance <= TINY || !proj.is_inside {
+                    continue;
+                }
+                offset / distance
+            };
+            v = coulomb(v, p.velocity_at(at), normal, friction);
         }
         v
     }
@@ -577,6 +604,41 @@ fn coulomb(v: Vector, surface: Vector, n: Vector, friction: f32) -> Vector {
         slide * (1.0 + friction * into / slide_len)
     };
     surface + kept
+}
+
+/// The outward normal of surface collider `c` (posed at `pose`) when node
+/// `at` lies in its contact band: at most half a cell in front of a
+/// triangle or up to `THIN_DEPTH_CELLS` behind it, over the triangle
+/// rather than past the mesh's edge. A node exactly on the surface counts
+/// too, which a solid's inside test can't see.
+fn surface_normal(c: &MpmCollider, pose: &RPose, at: Vector, dx: f32) -> Option<Vector> {
+    let mesh = c.shape.as_trimesh()?;
+    let local = pose.inverse_transform_point(at);
+    let (proj, (triangle, _)) = mesh.project_local_point_and_get_location(local, false);
+    let n = mesh.triangle(triangle).normal()?;
+    let offset = local - proj.point;
+    let signed = offset.dot(n);
+    if signed > 0.5 * dx || signed < -THIN_DEPTH_CELLS * dx {
+        return None;
+    }
+    if (offset - n * signed).length() > 0.5 * dx {
+        return None;
+    }
+    Some(pose.rotation * n)
+}
+
+/// A surface collider for the grid: the triangles with duplicate points
+/// merged and Parry's pseudo-normals (`ORIENTED`); a mesh Parry can't
+/// orient collides as given.
+fn oriented_trimesh(points: &[crate::setup::Vec3], triangles: &[[u32; 3]]) -> Option<SharedShape> {
+    let vertices: Vec<Vector> = points
+        .iter()
+        .map(|p| Vector::new(p[0], p[1], p[2]))
+        .collect();
+    let flags = TriMeshFlags::ORIENTED | TriMeshFlags::MERGE_DUPLICATE_VERTICES;
+    SharedShape::trimesh_with_flags(vertices.clone(), triangles.to_vec(), flags)
+        .or_else(|_| SharedShape::trimesh(vertices, triangles.to_vec()))
+        .ok()
 }
 
 /// The start points of a material body.

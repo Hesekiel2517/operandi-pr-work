@@ -101,6 +101,15 @@ impl SmokeDomain {
         let half = DVec3::new(self.size.x / 2.0, 0.0, self.size.z / 2.0);
         (position - half, position + half + DVec3::Y * self.size.y)
     }
+    /// The domain an item scaled by `scale` simulates: scaling a domain
+    /// makes its box bigger (Size times the scale), it doesn't stretch the
+    /// smoke (PHYS-Q21, provisional).
+    pub fn scaled(&self, scale: DVec3) -> SmokeDomain {
+        SmokeDomain {
+            size: self.size * scale.abs(),
+            ..self.clone()
+        }
+    }
     /// The box in the item's own space.
     pub fn local_box(&self) -> (DVec3, DVec3) {
         self.box_at(DVec3::ZERO)
@@ -484,6 +493,18 @@ pub fn with_smoke(scene: &Scene) -> Option<Scene> {
         let Some(domain) = item.smoke_domain().cloned() else {
             continue;
         };
+        // The smoke was simulated in an unturned box of Size times the
+        // item's scale, written in unscaled metres: it is shown without
+        // the item's turn and scale, so scaling grows the box instead of
+        // stretching the smoke. (Under a parent the parent's still apply.)
+        let mut domain = domain;
+        if item.parent.is_none() {
+            let scale = item.transform.scale;
+            domain = domain.scaled(scale);
+            item.transform.scale = DVec3::ONE;
+            item.transform.rotation = DVec3::ZERO;
+            item.transform.shear = Default::default();
+        }
         if let Some(v) = item.volume.as_deref_mut() {
             v.file = file.to_string_lossy().into_owned();
             v.sequence = false;

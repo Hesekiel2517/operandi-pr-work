@@ -243,3 +243,68 @@ fn smoke_saves_and_reopens() {
         e.scene.item(source).unwrap().smoke_source()
     );
 }
+
+#[test]
+fn the_worker_writes_the_frames_and_play_knows_what_is_ready() {
+    let mut e = Editor::default();
+    let source = add_box(&mut e, dvec3(0., 0.3, 0.), 0.3);
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.source item:{source}"),
+    );
+    let d = domain(&e);
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:voxelSize value:0.1"),
+    );
+    e.physics_sync();
+    assert!(e.physics_ready_at(0), "the start frame needs nothing");
+    assert!(!e.physics_ready_at(4), "not simulated yet: play waits");
+    let job = e.physics_job(Some(4)).unwrap();
+    job.run(&std::sync::atomic::AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert!(e.physics_ready_at(4));
+    assert!(!e.physics_ready_at(5));
+    // Written by the worker, before any frame is shown.
+    assert!(e.scene.smoke_files.get(d).is_none());
+    go_to(&mut e, 4);
+    let file = e.scene.smoke_files.get(d).expect("frame 4").clone();
+    assert!(file.exists());
+}
+
+#[test]
+fn scaling_the_domain_grows_its_box_and_keeps_the_smoke_unstretched() {
+    let mut e = Editor::default();
+    let source = add_box(&mut e, dvec3(0., 0.3, 0.), 0.3);
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.source item:{source}"),
+    );
+    let d = domain(&e);
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:voxelSize value:0.1"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:size value:[1,0.5,1]"),
+    );
+    e.scene.item_mut(d).unwrap().transform.scale = DVec3::new(2., 4., 2.);
+    ok(&mut e, "operandi.physics.simulate frame:12");
+    go_to(&mut e, 12);
+    let file = e.scene.smoke_files.get(d).expect("frame 12").clone();
+    let [_, hi] = volume_bricks::file_bounds(&file, "").unwrap();
+    assert!(hi.y > 0.5 + 1.0e-3, "it rose past the unscaled box: {hi}");
+    assert!(hi.y <= 2.0 + 1.0e-6, "within Size × scale: {hi}");
+    let shown = e.evaluated(Purpose::Final);
+    let item = shown.item(d).unwrap();
+    assert_eq!(
+        item.transform.scale,
+        DVec3::ONE,
+        "the smoke isn't stretched"
+    );
+    assert_eq!(
+        item.volume.as_deref().unwrap().bounds,
+        Some([dvec3(-1., 0., -1.), dvec3(1., 2., 1.)])
+    );
+}

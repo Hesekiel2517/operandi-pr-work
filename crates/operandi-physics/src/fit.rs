@@ -15,6 +15,9 @@ pub const DEFAULT_FIT_TOLERANCE: f32 = 0.02;
 const TINY: f32 = 1.0e-9;
 /// A box or sphere needs at least this many points to be recognised.
 const MIN_POINTS: usize = 4;
+/// How much narrower than its radius a sphere's points may span along an
+/// axis (a coarse UV sphere's poles and rings fall a little short).
+const ROUNDNESS: f32 = 0.2;
 
 /// The best shape for a moving body made of `points` (in the item's
 /// space): a box when every point lies on the faces of the points'
@@ -81,7 +84,11 @@ pub fn fit_primitive(points: &[Vec3], tolerance: f32) -> Option<(ColliderShape, 
     let distances: Vec<f32> = points.iter().map(|p| distance(*p, mean)).collect();
     let radius = distances.iter().sum::<f32>() / n;
     let variance = distances.iter().map(|d| (d - radius).powi(2)).sum::<f32>() / n;
-    if radius > TINY && variance.sqrt() / radius < tolerance {
+    // A sphere is about as wide along every axis: four corners of a flat
+    // square are as far from their centre too, but make a plane, not a
+    // ball.
+    let round = half.iter().all(|&h| h > radius * (1.0 - ROUNDNESS));
+    if radius > TINY && round && variance.sqrt() / radius < tolerance {
         return Some((ColliderShape::Sphere { radius }, Pose::at(mean)));
     }
     None

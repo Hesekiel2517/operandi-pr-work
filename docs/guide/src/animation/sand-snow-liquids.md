@@ -29,7 +29,7 @@ The simulated points carry the same maps as [particles](particles.md), so a **Re
 
 ## The domain
 
-Material moves inside a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default). Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty, so keep it close to where the material goes.
+Material moves inside a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material, so the material falls onto the ground rather than stopping on the box's floor. A flat ground plane made a Collider works. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty, so keep it close to where the material goes.
 
 For Liquid, **Open Top** lets liquid that leaves through the box's top disappear instead of hitting a lid.
 

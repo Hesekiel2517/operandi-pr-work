@@ -19,7 +19,7 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 
 **Domain**
 - **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has; a domain may have at most 256 × 256 × 256.
-- **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Turning or scaling the item doesn't turn the box.
+- **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Scaling the item makes the box bigger too (Size times the scale) without stretching the smoke; turning the item doesn't turn the box.
 - **Substeps**: the fewest steps per frame. The solver takes more on its own when the air moves fast.
 
 **Air**

@@ -87,6 +87,17 @@ pub struct PhysicsRuntime {
     /// Counts every change to any cache, so the app redraws and the
     /// shown poses are refreshed.
     revision: Arc<AtomicU64>,
+    /// What the window last read while no Simulate was stepping: while a
+    /// worker holds the state for a heavy frame, the timeline shows these
+    /// instead of waiting for it (the window never freezes on a step).
+    last_read: Arc<Mutex<LastRead>>,
+}
+
+/// The cache bars and events last read, by `PhysicsRuntime::last_read`.
+#[derive(Default)]
+struct LastRead {
+    bars: Vec<CacheBar>,
+    events: Vec<PhysicsEvent>,
 }
 
 impl PartialEq for PhysicsRuntime {
@@ -119,6 +130,18 @@ pub struct CacheBar {
 impl PhysicsRuntime {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The state, or `None` while a worker is stepping a frame: what the
+    /// window reads every redraw, so a heavy step doesn't freeze it.
+    fn try_lock(&self) -> Option<MutexGuard<'_, State>> {
+        match self.state.try_lock() {
+            Ok(state) => Some(state),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+    fn last_read(&self) -> MutexGuard<'_, LastRead> {
+        self.last_read.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn bump(&self) {
         self.revision.fetch_add(1, Ordering::Relaxed);
@@ -449,7 +472,10 @@ impl Editor {
     pub fn physics_sync(&mut self) {
         let fp = fingerprint(self);
         let runtime = self.physics.clone();
-        let mut state = runtime.lock();
+        // A worker is stepping: the next redraw looks again.
+        let Some(mut state) = runtime.try_lock() else {
+            return;
+        };
         if state.seen == Some(fp) {
             return;
         }
@@ -472,7 +498,11 @@ impl Editor {
         self.physics_sync();
         let frame = self.scene.time.current_frame();
         let runtime = self.physics.clone();
-        let mut state = runtime.lock();
+        // While a worker steps a frame, what is shown stays; the window
+        // asks again once the frame is done (the revision moves).
+        let Some(mut state) = runtime.try_lock() else {
+            return;
+        };
         if state.runs.is_empty()
             && self.scene.physics_poses.is_empty()
             && self.scene.particle_points.is_empty()
@@ -507,7 +537,9 @@ impl Editor {
     /// (only frames already simulated count).
     pub fn physics_broken_constraints(&self) -> Vec<u64> {
         let frame = self.scene.time.current_frame();
-        let state = self.physics.lock();
+        let Some(state) = self.physics.try_lock() else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         for run in state.runs.values() {
             let s = &run.sim.setup().settings;
@@ -530,8 +562,10 @@ impl Editor {
 
     /// Each solver's cache for the timeline (solvers that simulate only).
     pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
-        let state = self.physics.lock();
-        state
+        let Some(state) = self.physics.try_lock() else {
+            return self.physics.last_read().bars.clone();
+        };
+        let bars: Vec<CacheBar> = state
             .runs
             .iter()
             .map(|(&solver, run)| {
@@ -542,14 +576,32 @@ impl Editor {
                     frames: status.frames,
                 }
             })
-            .collect()
+            .collect();
+        self.physics.last_read().bars = bars.clone();
+        bars
+    }
+
+    /// Whether every solver has frame `frame` simulated (or doesn't reach
+    /// it): live play waits for a worker until it is. `false` while the
+    /// worker is stepping.
+    pub fn physics_ready_at(&self, frame: i64) -> bool {
+        let Some(state) = self.physics.try_lock() else {
+            return false;
+        };
+        state.runs.values().all(|run| {
+            let s = &run.sim.setup().settings;
+            let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+            frame <= start || run.sim.cache_status().at(frame.min(end) as i32) == FrameStatus::Valid
+        })
     }
 
     /// Every event in the simulated frames of every solver (impacts of at
     /// least `min_impulse` N·s, broken constraints), by solver and frame.
     pub fn physics_events(&self, min_impulse: f64) -> Vec<PhysicsEvent> {
         let revision = self.physics.revision();
-        let mut state = self.physics.lock();
+        let Some(mut state) = self.physics.try_lock() else {
+            return self.physics.last_read().events.clone();
+        };
         if let Some((min, rev, events)) = &state.events
             && *min == min_impulse
             && *rev == revision
@@ -604,13 +656,16 @@ impl Editor {
             }
         }
         state.events = Some((min_impulse, revision, out.clone()));
+        self.physics.last_read().events = out.clone();
         out
     }
 
     /// What keeps bodies out of a solver (bad shapes, a setup the solver
     /// refused), for its panel.
     pub fn physics_problems(&self, solver: u64) -> Vec<String> {
-        let state = self.physics.lock();
+        let Some(state) = self.physics.try_lock() else {
+            return Vec::new();
+        };
         let mut out: Vec<String> = state.failed.get(&solver).cloned().into_iter().collect();
         if let Some(run) = state.runs.get(&solver) {
             out.extend(run.problems.iter().cloned());
@@ -672,9 +727,18 @@ impl Editor {
                 (id, end)
             })
             .collect();
+        let smoke_origins = self
+            .scene
+            .smoke_domains()
+            .filter_map(|d| {
+                let world = self.scene.world_matrix(d.id).ok()?;
+                Some((d.id, world.transform_point3(DVec3::ZERO)))
+            })
+            .collect();
         Ok(SimulateJob {
             runtime: self.physics.clone(),
             targets,
+            smoke_origins,
         })
     }
 
@@ -862,6 +926,9 @@ pub struct SimulateJob {
     runtime: PhysicsRuntime,
     /// (solver, last frame to reach).
     targets: Vec<(u64, i32)>,
+    /// Each Smoke Domain's origin in the world: the worker writes the
+    /// frames' `.vdb` files as it steps them, so showing a frame needn't.
+    smoke_origins: BTreeMap<u64, DVec3>,
 }
 
 /// How far a job has come.
@@ -917,6 +984,7 @@ impl SimulateJob {
                 return Ok(());
             }
             let mut stepped = 0;
+            let mut smoke = Vec::new();
             {
                 let mut state = self.runtime.lock();
                 for (&(solver, end), start) in self.targets.iter().zip(&starts) {
@@ -935,6 +1003,22 @@ impl SimulateJob {
                         .advance_to(frame, &AtomicBool::new(false), |_| {})
                         .map_err(|e| e.to_string())?;
                     stepped += 1;
+                    if let Some(view) = run.sim.frame(frame) {
+                        let hash = run.sim.setup_hash();
+                        smoke.extend(view.state.smokes.iter().map(|f| (hash, f.clone())));
+                    }
+                }
+            }
+            // Written with the state free, so the window keeps drawing.
+            for (hash, f) in smoke {
+                let domain = f.smoke.0;
+                let Some(&origin) = self.smoke_origins.get(&domain) else {
+                    continue;
+                };
+                let folder = crate::physics_smoke_output::runtime_folder(hash, domain);
+                let path = crate::physics_smoke_output::frame_file(&folder, "smoke", frame);
+                if !path.exists() {
+                    let _ = crate::physics_smoke_output::write_frame(&f, origin, &path);
                 }
             }
             if stepped > 0 {

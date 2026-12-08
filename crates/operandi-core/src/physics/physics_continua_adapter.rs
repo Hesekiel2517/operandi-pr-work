@@ -7,6 +7,7 @@ use operandi_physics as op;
 
 use crate::physics_adapter::SolverSetup;
 use crate::physics_continua::{ContinuumKind, ContinuumSettings};
+use crate::physics_items::BodyRole;
 use crate::{Item, Result, Scene};
 
 /// Adds every enabled material body of solver `solver_id`, from `start`,
@@ -24,10 +25,30 @@ pub(crate) fn add_continua(start: &Scene, solver_id: u64, out: &mut SolverSetup)
                 continue;
             }
         };
+        let (mut lo, hi) = c.domain(shape.lo, shape.hi);
+        if c.domain_min.is_none()
+            && let Some(top) = ground_below(start, solver_id, item.id, shape.lo.y, lo, hi)
+        {
+            let floor = top - FLOOR_BELOW_GROUND_CELLS * c.resolution;
+            if floor < lo.y {
+                let mut deeper = lo;
+                deeper.y = floor;
+                if fits_the_grid(deeper, hi, c.resolution) {
+                    lo = deeper;
+                } else {
+                    out.problems.push(format!(
+                        "{}: the ground is too far below for the automatic domain; \
+                         set the domain box or use larger cells",
+                        item.name
+                    ));
+                }
+            }
+        }
+        let corners = (lo.as_vec3().to_array(), hi.as_vec3().to_array());
         if c.kind.is_flip() {
-            out.setup.flips.push(flip_desc(item.id, c, &shape));
+            out.setup.flips.push(flip_desc(item.id, c, &shape, corners));
         } else {
-            out.setup.mpms.push(mpm_desc(item.id, c, shape));
+            out.setup.mpms.push(mpm_desc(item.id, c, shape, corners));
         }
     }
     Ok(())
@@ -81,9 +102,48 @@ pub(crate) fn world_triangles(scene: &Scene, item: &Item) -> Result<WorldShape> 
     })
 }
 
-fn corners(c: &ContinuumSettings, shape: &WorldShape) -> (op::Vec3, op::Vec3) {
-    let (lo, hi) = c.domain(shape.lo, shape.hi);
-    (lo.as_vec3().to_array(), hi.as_vec3().to_array())
+/// How far below the ground's top the automatic domain's floor goes, in
+/// cells: past the domain's wall cells, so the ground holds the material
+/// and the floor never does.
+const FLOOR_BELOW_GROUND_CELLS: f64 = 4.0;
+
+/// The top of the highest collider or kinematic body of solver `solver_id`
+/// that lies under the material (its top below `bottom`, the material's
+/// lowest point) and overlaps the domain `lo`..`hi` seen from above. The
+/// automatic domain reaches down to it, so the material falls onto the
+/// ground instead of stopping on the domain's floor in the air.
+fn ground_below(
+    start: &Scene,
+    solver_id: u64,
+    material: u64,
+    bottom: f64,
+    lo: DVec3,
+    hi: DVec3,
+) -> Option<f64> {
+    start
+        .items
+        .iter()
+        .filter(|i| i.id != material && start.solver_of(i) == Some(solver_id))
+        .filter(|i| {
+            i.physics_body()
+                .is_some_and(|b| b.role != BodyRole::Dynamic)
+        })
+        .filter_map(|i| world_triangles(start, i).ok())
+        .filter(|g| g.hi.y <= bottom)
+        .filter(|g| g.lo.x <= hi.x && g.hi.x >= lo.x && g.lo.z <= hi.z && g.hi.z >= lo.z)
+        .map(|g| g.hi.y)
+        .reduce(f64::max)
+}
+
+/// Whether a domain `lo`..`hi` with `cell` sized cells stays within the
+/// solvers' grid limits (the smaller of MPM's and FLIP's).
+fn fits_the_grid(lo: DVec3, hi: DVec3, cell: f64) -> bool {
+    if cell <= 0.0 {
+        return false;
+    }
+    let n = ((hi - lo) / cell).ceil() + DVec3::ONE;
+    let nodes = n.x * n.y * n.z;
+    nodes <= (op::MAX_MPM_GRID_NODES as f64).min(op::MAX_FLIP_VOXELS as f64)
 }
 
 fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
@@ -103,8 +163,12 @@ fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
     }
 }
 
-fn mpm_desc(id: u64, c: &ContinuumSettings, shape: WorldShape) -> op::MpmDesc {
-    let (dmin, dmax) = corners(c, &shape);
+fn mpm_desc(
+    id: u64,
+    c: &ContinuumSettings,
+    shape: WorldShape,
+    (dmin, dmax): (op::Vec3, op::Vec3),
+) -> op::MpmDesc {
     let source = op::MpmSource::Mesh {
         points: shape.points,
         triangles: shape.triangles,
@@ -130,8 +194,12 @@ fn mpm_desc(id: u64, c: &ContinuumSettings, shape: WorldShape) -> op::MpmDesc {
     d
 }
 
-fn flip_desc(id: u64, c: &ContinuumSettings, shape: &WorldShape) -> op::FlipDesc {
-    let (dmin, dmax) = corners(c, shape);
+fn flip_desc(
+    id: u64,
+    c: &ContinuumSettings,
+    shape: &WorldShape,
+    (dmin, dmax): (op::Vec3, op::Vec3),
+) -> op::FlipDesc {
     let mut d = op::FlipDesc::new(op::FlipId(id), dmin, dmax, c.resolution as f32);
     let triangles = shape
         .triangles

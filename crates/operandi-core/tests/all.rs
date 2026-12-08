@@ -784,6 +784,8 @@ mod physics_cloth;
 mod physics_constraints;
 #[path = "physics_continua.rs"]
 mod physics_continua;
+#[path = "physics_continua_ground.rs"]
+mod physics_continua_ground;
 #[path = "physics_core.rs"]
 mod physics_core;
 #[path = "physics_forces.rs"]

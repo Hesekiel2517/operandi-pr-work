@@ -489,6 +489,23 @@ impl Operandi {
         }
     }
 
+    /// Live play: whether playback should hold before `frame` because a
+    /// solver hasn't simulated it yet. Simulates on a worker (started here
+    /// when none runs) instead of on the window's thread, so a heavy
+    /// solver slows playback down but never freezes the window. Plays on
+    /// when the worker can't start (it then has nothing to wait for).
+    pub(crate) fn physics_hold_playback(&mut self, ctx: &Context, frame: i64) -> bool {
+        if self.editor.scene.dynamics_solvers().next().is_none()
+            || self.editor.physics_ready_at(frame)
+        {
+            return false;
+        }
+        if running_job(ctx).is_none() {
+            self.start_physics_job(ctx);
+        }
+        running_job(ctx).is_some()
+    }
+
     /// Starts Simulate on a worker thread.
     fn start_physics_job(&mut self, ctx: &Context) {
         let job = match self.editor.physics_job(None) {

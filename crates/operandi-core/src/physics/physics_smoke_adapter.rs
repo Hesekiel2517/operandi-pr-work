@@ -63,7 +63,8 @@ pub(crate) fn add_smokes(
 }
 
 fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeDesc> {
-    let (_, _, position) = frame_parts(scene, item.id)?;
+    let (scale, _, position) = frame_parts(scene, item.id)?;
+    let d = &d.scaled(scale);
     let (lo, hi) = d.box_at(position);
     let mut desc = op::SmokeDesc::new(
         op::SmokeId(item.id),

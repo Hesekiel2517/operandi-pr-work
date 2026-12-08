@@ -65,6 +65,9 @@ impl Editor {
     pub fn physics_cache_bars(&self) -> Vec<CacheBar> {
         Vec::new()
     }
+    pub fn physics_ready_at(&self, _frame: i64) -> bool {
+        true
+    }
     pub fn physics_broken_constraints(&self) -> Vec<u64> {
         Vec::new()
     }

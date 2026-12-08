@@ -249,6 +249,19 @@ fn a_uv_sphere_is_recognised_as_a_sphere() {
 }
 
 #[test]
+fn a_flat_square_is_no_sphere() {
+    // Its four corners are equally far from the centre, but it is a plane
+    // (a ground made a collider once became a ball 4 m high).
+    let square = vec![
+        [-3.0, 0.0, -3.0],
+        [-3.0, 0.0, 3.0],
+        [3.0, 0.0, 3.0],
+        [3.0, 0.0, -3.0],
+    ];
+    assert_eq!(fit_primitive(&square, DEFAULT_FIT_TOLERANCE), None);
+}
+
+#[test]
 fn other_shapes_fall_back_to_a_hull() {
     // A wedge: half a box cut along its diagonal.
     let wedge = vec![

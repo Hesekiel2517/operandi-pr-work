@@ -22,7 +22,7 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 ## Play and simulate
 
-Press play on the timeline: the solver works out each new frame as playback reaches it. Dragging the current time only shows frames that are already worked out.
+Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
 
 To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done; **Cancel** stops and keeps them.
 
