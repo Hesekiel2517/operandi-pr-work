@@ -269,6 +269,35 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
 }
 
 impl Operandi {
+    pub(crate) fn live_view_picture(&mut self, ctx: &egui::Context, rect: Rect) -> Option<StormDraw> {
+        let scale = ctx.pixels_per_point();
+        let pixels = [
+            (rect.width() * scale).round() as u32,
+            (rect.height() * scale).round() as u32,
+        ];
+        self.storm_frame(ctx, self.drawing_view, rect, pixels)
+    }
+
+    pub(crate) fn prepare_live_view_layers(
+        &self,
+        world: Option<&mut crate::gpu::WorldDraw>,
+        picture: Option<StormDraw>,
+        mut triangles: Vec<crate::gpu::Vertex>,
+    ) -> (Option<StormDraw>, Vec<crate::gpu::Vertex>) {
+        // Hydra H4: Storm replaces the raster fills and plain mesh wire.
+        if self.storm_on(self.drawing_view) {
+            triangles.clear();
+            if let Some(world) = world {
+                for look in &mut world.looks {
+                    look.style = crate::view_display::Style::Wireframe;
+                    look.overlay = crate::view_display::Overlay::None;
+                }
+                world.shadows = false;
+            }
+        }
+        (picture, triangles)
+    }
+
     /// Whether `view` shows Storm's picture.
     pub(crate) fn storm_on(&self, view: u32) -> bool {
         self.storm_views.is_on(view)

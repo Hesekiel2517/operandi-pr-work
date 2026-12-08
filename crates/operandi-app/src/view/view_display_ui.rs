@@ -125,47 +125,7 @@ impl Operandi {
         };
         let response = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
             ui.set_min_width(240.);
-            // VP-30..34: only the display styles, no active/inactive split;
-            // a pick sets Active Meshes > Shading Style for this view (the
-            // inactive look is set only in Viewport Properties).
-            let active = self.display.settings.active.style;
-            for style in Style::ALL {
-                let text = format!(
-                    "{} {}",
-                    if style == active && !storm_on { "✔" } else { "   " },
-                    style.label()
-                );
-                if ui
-                    .add(Button::new(text).frame(false))
-                    .on_hover_text("This view's active meshes")
-                    .clicked()
-                {
-                    // A style takes the view back from Storm.
-                    self.set_storm(false);
-                    self.display.set_style(style, false);
-                    self.status = format!("Shading style: {}", style.label());
-                    ui.close();
-                }
-            }
-            // Hydra H4: Storm draws the whole view, so it sits after the
-            // styles, one more choice of the same group (UIC-24: the
-            // ticked entry is the view's look). Left out where the Hydra
-            // kit is off or can't run (UIC-117's exception for what isn't
-            // built for this computer).
-            if let Some(name) = &storm_label {
-                ui.separator();
-                let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
-                if ui
-                    .add(Button::new(text).frame(false))
-                    .on_hover_text(format!(
-                        "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
-                    ))
-                    .clicked()
-                {
-                    self.set_storm(true);
-                    ui.close();
-                }
-            }
+            self.display_shading_choices(ui, storm_label.as_deref(), storm_on);
             let d = &mut self.display.settings.drawing;
             ui.separator();
             ui.checkbox(&mut d.grid, "Show Grid");
@@ -262,6 +222,50 @@ impl Operandi {
             self.menu_owned_input = true;
         }
         rect
+    }
+
+    fn display_shading_choices(&mut self, ui: &mut Ui, storm_label: Option<&str>, storm_on: bool) {
+        // VP-30..34: only the display styles, no active/inactive split;
+        // a pick sets Active Meshes > Shading Style for this view (the
+        // inactive look is set only in Viewport Properties).
+        let active = self.display.settings.active.style;
+        for style in Style::ALL {
+            let text = format!(
+                "{} {}",
+                if style == active && !storm_on { "✔" } else { "   " },
+                style.label()
+            );
+            if ui
+                .add(Button::new(text).frame(false))
+                .on_hover_text("This view's active meshes")
+                .clicked()
+            {
+                // A style takes the view back from Storm.
+                self.set_storm(false);
+                self.display.set_style(style, false);
+                self.status = format!("Shading style: {}", style.label());
+                ui.close();
+            }
+        }
+        // Hydra H4: Storm draws the whole view, so it sits after the
+        // styles, one more choice of the same group (UIC-24: the
+        // ticked entry is the view's look). Left out where the Hydra
+        // kit is off or can't run (UIC-117's exception for what isn't
+        // built for this computer).
+        if let Some(name) = storm_label {
+            ui.separator();
+            let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
+            if ui
+                .add(Button::new(text).frame(false))
+                .on_hover_text(format!(
+                    "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
+                ))
+                .clicked()
+            {
+                self.set_storm(true);
+                ui.close();
+            }
+        }
     }
 
     pub(crate) fn preset_dialog_window(&mut self, ctx: &Context) {
