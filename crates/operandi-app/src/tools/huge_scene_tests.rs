@@ -373,6 +373,25 @@ fn drag_one_point(run: &Run, a: &mut Operandi) -> Vec<f64> {
     frames
 }
 
+/// Entering Polygon mode on the freshly loaded scene, with frames 33 ms
+/// apart until no mesh is still being made ready to edit behind them
+/// (gpu_scene.rs `building_behind`, F's #688): `seconds` is how long that
+/// takes, `stall_ms` the worst frame meanwhile (the hitch a user feels).
+/// The edit that follows (`first_edit`) then finds the mesh ready.
+fn polygon_mode(run: &mut Run, a: &mut Operandi) {
+    run.measure(a, "polygon_mode", |run, a| {
+        a.run(Command::Mode(Mode::Polygon));
+        let t = Instant::now();
+        let mut frames = vec![run.frame(a, vec![])];
+        while a.resident_cache.building_behind() && t.elapsed().as_secs_f64() < ACTION_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            frames.push(run.frame(a, vec![]));
+        }
+        frames.extend(run.settle(a));
+        (frames, 0)
+    });
+}
+
 /// The first point drag on the freshly loaded scene, and its drop: what a
 /// user pays the first time they edit a big mesh (it may have to turn
 /// into its editable form first). Undone afterwards, unmeasured, and
@@ -459,6 +478,7 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         });
         (frames, 0)
     });
+    polygon_mode(run, a);
     run.measure(a, "select_polygon", |run, a| {
         a.run(Command::Mode(Mode::Polygon));
         let mut frames = vec![run.frame(a, vec![])];
@@ -909,8 +929,9 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 23] = [
+    const ACTIONS: [&str; 24] = [
         "import",
+        "polygon_mode",
         "first_edit",
         "first_picture",
         "picture_in_view",
