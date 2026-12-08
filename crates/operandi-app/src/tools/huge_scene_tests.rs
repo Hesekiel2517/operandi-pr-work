@@ -36,6 +36,8 @@ use crate::*;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+mod uv_drag;
+
 /// The view the frames are drawn at: a common laptop screen's viewport.
 const VIEW: Vec2 = vec2(1440., 900.);
 /// Orbit frames for "orbit settled", a full turn.
@@ -65,6 +67,29 @@ struct Measured {
 }
 
 impl Measured {
+    fn write(&self, scene: &str, name: &str) {
+        let line = format!(
+            "HUGE {} {name} {}",
+            scene,
+            self.metrics()
+                .iter()
+                .map(|(k, v)| format!("{k}={v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        println!("{line}");
+        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }
+
     /// The numbers by name, as the limits file names them.
     fn metrics(&self) -> BTreeMap<&'static str, f64> {
         let mut sorted = self.frames.clone();
@@ -159,26 +184,7 @@ impl Run {
     /// Prints an action's `HUGE` line (and appends it to
     /// `OPERANDI_HUGE_RESULTS`) and keeps its numbers for the limits.
     fn report(&mut self, name: &str, m: Measured) {
-        let line = format!(
-            "HUGE {} {name} {}",
-            self.scene,
-            m.metrics()
-                .iter()
-                .map(|(k, v)| format!("{k}={v:.2}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        println!("{line}");
-        if let Some(file) = std::env::var_os("OPERANDI_HUGE_RESULTS") {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(file)
-            {
-                let _ = writeln!(f, "{line}");
-            }
-        }
+        m.write(self.scene, name);
         self.results.push((name.to_string(), m));
     }
 
@@ -805,6 +811,10 @@ fn broken(
 #[test]
 #[ignore = "opt-in huge-scene test (OPERANDI_HUGE_SCENE=a|b|c), run nightly by scripts/huge-scene-test.sh"]
 fn huge_scene_actions() {
+    if std::env::var("OPERANDI_HUGE_SCENE").as_deref() == Ok("uv") {
+        uv_drag::run();
+        return;
+    }
     let Some(shape) = std::env::var("OPERANDI_HUGE_SCENE")
         .ok()
         .and_then(|s| Shape::from_label(&s))
@@ -926,8 +936,13 @@ fn the_limits_file_reads_and_names_real_actions() {
     ];
     let metrics = Measured::default().metrics();
     for l in parse_limits(LIMITS) {
-        assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
-        assert!(ACTIONS.contains(&l.action.as_str()), "{l:?}");
+        let actions: &[&str] = if l.scene == uv_drag::LABEL {
+            &["idle", "first_move", "move"]
+        } else {
+            assert!(Shape::from_label(&l.scene).is_some(), "{l:?}");
+            &ACTIONS
+        };
+        assert!(actions.contains(&l.action.as_str()), "{l:?}");
         assert!(
             metrics.contains_key(l.metric.as_str()) || l.metric == "card_mb" || l.metric == "draws",
             "{l:?}"

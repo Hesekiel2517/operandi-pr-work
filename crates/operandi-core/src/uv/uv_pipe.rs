@@ -25,6 +25,10 @@
 //! Build guesses, each behind one constant below so it is one line to change:
 //! [`RANGE_UNITS`] (UVT-Q11), [`CONNECTIVITY`] (UVT-Q12) and
 //! [`ROTATE_COUNTER_CLOCKWISE`] (rotate direction).
+mod sparse;
+use crate::mesh_slot::UvChanges;
+use sparse::RowBuffers;
+
 use crate::topology::edge_key;
 use crate::{Mesh, Mode, Result, Scene, Selection};
 use glam::{DVec2, DVec3};
@@ -145,6 +149,7 @@ pub struct UvProxy {
     shared_records: Vec<Vec<RecordUse>>,
     spare_records: Vec<u32>,
     edited_attributes: Arc<Mutex<Option<EditedAttributes>>>,
+    row_buffers: Arc<Mutex<RowBuffers>>,
 }
 
 impl UvProxy {
@@ -258,6 +263,11 @@ impl UvProxy {
         scene.items.retain(|i| i.id == item.id);
         let it = scene.items.first_mut().expect("the active item");
         it.mesh = proxy.into();
+        // The ordinary transform preview can prove that only nearby points
+        // changed if its starting mesh has passed validation. Check the UV
+        // proxy once here. An out-of-budget starting UV can still be moved
+        // back into range, so only the resulting preview must pass.
+        let _ = it.mesh.validate();
         it.transform = Default::default();
         it.parent = None;
         it.subdivision = None;
@@ -275,6 +285,7 @@ impl UvProxy {
             shared_records,
             spare_records,
             edited_attributes: Default::default(),
+            row_buffers: Default::default(),
         })
     }
 
@@ -308,32 +319,32 @@ impl UvProxy {
         if moved.vertices.len() != start.vertices.len() {
             return Err("A UV tool can't change the number of UV points".into());
         }
-        let changed: Vec<bool> = start
-            .vertices
-            .iter()
-            .zip(&moved.vertices)
-            .map(|(a, b)| a.x.to_bits() != b.x.to_bits() || a.y.to_bits() != b.y.to_bits())
-            .collect();
-        if !changed.iter().any(|&c| c) {
+        let mut ids = crate::moved_points(&start.vertices, &moved.vertices);
+        ids.retain(|&id| {
+            let (a, b) = (start.vertices[id as usize], moved.vertices[id as usize]);
+            a.x.to_bits() != b.x.to_bits() || a.y.to_bits() != b.y.to_bits()
+        });
+        if ids.is_empty() {
             return Ok(self.source.clone());
         }
         if moved.vertices.iter().any(|p| !p.is_finite()) {
             return Err("UV values must be numbers".into());
         }
+        let mut changed = vec![false; start.vertices.len()];
+        for &id in &ids {
+            changed[id as usize] = true;
+        }
+        let sparse = self.sparse_faces(&ids);
         let mut real = self.source.to_owned_value();
-        let mut rows = real
-            .uv_maps
-            .get(&self.map)
-            .ok_or_else(|| format!("The mesh has no UV map called {}", self.map))?
-            .clone();
-        for (f, ids) in self.corners.iter().enumerate() {
-            for (c, &id) in ids.iter().enumerate() {
-                if changed[id as usize] {
-                    let p = moved.vertices[id as usize];
-                    rows[f][c] = Some(DVec2::new(p.x, p.y));
-                }
+        if let Some(faces) = &sparse {
+            real.uv_maps = self.sparse_maps(faces, &changed, moved);
+        } else {
+            let rows = real.uv_maps.get_mut(&self.map).expect("proxy's source map");
+            for (f, row) in rows.iter_mut().enumerate().take(self.corners.len()) {
+                self.write_row(f, row, &changed, moved);
             }
         }
+        let rows = &real.uv_maps[&self.map];
         // Only owners used by different proxy points (or by corners
         // outside the proxy) can diverge. Those groups were found once
         // when making the proxy. Keep the original ID on unchanged uses.
@@ -367,7 +378,6 @@ impl UvProxy {
                 owners.extend(group.corners.iter().map(|&(f, c)| (f, c, id)));
             }
         }
-        real.uv_maps.insert(self.map.clone(), rows);
         if !owners.is_empty() || real.attributes.point_uvs.contains_key(&self.map) {
             // The same split usually lasts the whole drag. Reuse its
             // records instead of copying the authored map each frame.
@@ -400,6 +410,13 @@ impl UvProxy {
         // one point and UV value, because conflicting uses got fresh IDs.
         let result = crate::MeshSlot::from(real);
         result.shared().record_checked();
+        if let Some(faces) = sparse {
+            result.record_uv_changes(UvChanges {
+                base: self.source.stamp(),
+                map: self.map.clone(),
+                faces,
+            });
+        }
         Ok(result)
     }
 
@@ -712,8 +729,8 @@ impl crate::Editor {
         // worked out once per drag (Element Move's plan).
         let ran = std::mem::replace(&mut live.params, p);
         live.params.tweak_plan = ran.tweak_plan;
-        let moved = std::mem::replace(&mut self.scene, live.base.clone());
-        let mut moved = (*moved.items.first().ok_or("Select a mesh")?.mesh).clone();
+        let mut result_scene = std::mem::replace(&mut self.scene, live.base.clone());
+        let moved = &mut result_scene.items.first_mut().ok_or("Select a mesh")?.mesh;
         // UVT-70: the UV Symmetry layer copies each edit to its partner.
         if self.uv_symmetry.axis.is_some() {
             crate::uv_symmetry::mirror_edit(
@@ -723,7 +740,7 @@ impl crate::Editor {
             );
         }
         let item = self.scene.item_mut(proxy.item).ok_or("Select a mesh")?;
-        item.mesh = proxy.write_back(&moved)?;
+        item.mesh = proxy.write_back(moved)?;
         self.scene.validate()
     }
 

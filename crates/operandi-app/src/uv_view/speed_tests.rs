@@ -11,11 +11,11 @@ use std::time::Instant;
 
 /// Quads per island side: the generated map is cut into islands this many
 /// quads wide, so it has seams like a real unwrap.
-const ISLAND: u32 = 50;
+pub(crate) const ISLAND: u32 = 50;
 
 /// An `n` x `n` quad grid whose UV map is cut into ISLAND-wide islands,
 /// laid out with gaps inside the 0-1 tile.
-pub(super) fn big_uv_grid(n: u32) -> operandi_core::Mesh {
+pub(crate) fn big_uv_grid(n: u32) -> operandi_core::Mesh {
     let mut mesh = operandi_core::Mesh::default();
     for j in 0..=n {
         for i in 0..=n {
