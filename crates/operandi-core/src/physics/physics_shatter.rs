@@ -32,6 +32,10 @@ type Args = Map<String, Value>;
 
 /// The most pieces one Shatter makes.
 pub const MAX_PIECES: u32 = 500;
+/// The most levels of Secondary Shatter.
+pub const MAX_LEVELS: u32 = 3;
+/// The most pieces one piece breaks into on a deeper level.
+pub const MAX_SUB_PIECES: u32 = 50;
 /// The material tag of the faces a cut makes.
 pub const INSIDE_MATERIAL: &str = "Shatter Inside";
 /// The name of a bond between two pieces.
@@ -80,6 +84,12 @@ pub struct ShatterOptions {
     pub min_volume: f64,
     /// The pieces' density, kg/m³; a new body's default when `None`.
     pub density: Option<f64>,
+    /// Secondary Shatter: 1 breaks the mesh once; 2 or 3 break every
+    /// piece again into `sub_pieces` bonded pieces, level by level
+    /// (physics_shatter_levels.rs).
+    pub levels: u32,
+    /// How many pieces each piece breaks into on the next level.
+    pub sub_pieces: u32,
 }
 
 impl Default for ShatterOptions {
@@ -93,6 +103,8 @@ impl Default for ShatterOptions {
             break_force: Some(500.0),
             min_volume: 0.0001,
             density: None,
+            levels: 1,
+            sub_pieces: 6,
         }
     }
 }
@@ -114,6 +126,11 @@ pub struct Piece {
 pub struct Shattered {
     pub pieces: Vec<Piece>,
     pub bonds: Vec<(usize, usize, DVec3)>,
+    /// Per bond, the level whose cut it glues: 0 for the first break, 1
+    /// inside a piece broken again, and so on. Deeper bonds are stronger.
+    pub bond_levels: Vec<u32>,
+    /// Per bond, the cut's plane (`normal · p = offset`).
+    pub(crate) bond_planes: Vec<(DVec3, f64)>,
 }
 
 /// A small, fixed random sequence (SplitMix64), so a seed always gives
@@ -165,8 +182,12 @@ pub fn shatter_mesh(mesh: &Mesh, world: DMat4, o: &ShatterOptions) -> Result<Sha
     if out.pieces.len() < 2 {
         return Err("The mesh didn't break into pieces: try more pieces".into());
     }
-    out.bonds = bonds(&out.pieces, &cells, &seeds);
-    Ok(out)
+    for (a, b, at, cut) in bonds(&out.pieces, &cells, &seeds) {
+        out.bonds.push((a, b, at));
+        out.bond_levels.push(0);
+        out.bond_planes.push(cut);
+    }
+    crate::physics::physics_shatter_levels::break_again(out, o)
 }
 
 /// The mesh's polygons as world-space triangles with their material.
@@ -326,7 +347,7 @@ fn cell_of(
 
 /// The half-way plane between seeds `a` and `b`, facing `a`:
 /// `normal · p = offset`.
-fn plane(a: DVec3, b: DVec3) -> (DVec3, f64) {
+pub(crate) fn plane(a: DVec3, b: DVec3) -> (DVec3, f64) {
     let normal = (a - b).normalize();
     (normal, normal.dot((a + b) * 0.5))
 }
@@ -390,7 +411,11 @@ fn on_a_cut(tri: &[DVec3; 3], seeds: &[DVec3], cell: usize) -> bool {
 
 /// Pairs of pieces from neighbouring cells that share a cut face: each has
 /// a triangle on the cells' half-way plane, and those faces overlap.
-fn bonds(pieces: &[Piece], cells: &[Vec<usize>], seeds: &[DVec3]) -> Vec<(usize, usize, DVec3)> {
+fn bonds(
+    pieces: &[Piece],
+    cells: &[Vec<usize>],
+    seeds: &[DVec3],
+) -> Vec<(usize, usize, DVec3, (DVec3, f64))> {
     let mut out = Vec::new();
     for (i, mine) in cells.iter().enumerate() {
         for (j, theirs) in cells.iter().enumerate().skip(i + 1) {
@@ -405,7 +430,7 @@ fn bonds(pieces: &[Piece], cells: &[Vec<usize>], seeds: &[DVec3]) -> Vec<(usize,
                     };
                     if overlap(&face_a, &face_b) {
                         let at = (face_a.0 + face_a.1 + face_b.0 + face_b.1) * 0.25;
-                        out.push((a, b, at));
+                        out.push((a, b, at, (normal, offset)));
                     }
                 }
             }
@@ -415,7 +440,7 @@ fn bonds(pieces: &[Piece], cells: &[Vec<usize>], seeds: &[DVec3]) -> Vec<(usize,
 }
 
 /// The bounding box of a piece's triangles on a plane, if it has any.
-fn face_on(piece: &Piece, normal: DVec3, offset: f64) -> Option<(DVec3, DVec3)> {
+pub(crate) fn face_on(piece: &Piece, normal: DVec3, offset: f64) -> Option<(DVec3, DVec3)> {
     let tol = ON_PLANE * (1.0 + offset.abs());
     let mut found: Option<(DVec3, DVec3)> = None;
     for (tri, _) in &piece.triangles {
@@ -433,7 +458,7 @@ fn face_on(piece: &Piece, normal: DVec3, offset: f64) -> Option<(DVec3, DVec3)> 
 }
 
 /// Whether two boxes overlap by more than a sliver.
-fn overlap(a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> bool {
+pub(crate) fn overlap(a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> bool {
     let lo = a.0.max(b.0);
     let hi = a.1.min(b.1);
     let d = hi - lo;
@@ -444,7 +469,7 @@ fn overlap(a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> bool {
 }
 
 /// A piece as a mesh centred on its own middle, and that middle.
-fn piece_mesh(piece: &Piece) -> (Mesh, DVec3) {
+pub(crate) fn piece_mesh(piece: &Piece) -> (Mesh, DVec3) {
     let centre = piece.points.iter().copied().sum::<DVec3>() / piece.points.len().max(1) as f64;
     let faces = piece
         .triangles
@@ -515,7 +540,8 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
     if o.glue && !s.bonds.is_empty() {
         let bonds = scene.add_group_locator_named(Some(scene.free_name("Bonds")))?;
         scene.item_mut(bonds).expect("just added").parent = Some(group);
-        for &(a, b, at) in &s.bonds {
+        for (k, &(a, b, at)) in s.bonds.iter().enumerate() {
+            let level = s.bond_levels.get(k).copied().unwrap_or(0);
             let id = scene.add_physics_constraint(
                 ConstraintType::Bond,
                 ids[a],
@@ -526,7 +552,9 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
             let item = scene.item_mut(id).expect("just added");
             item.parent = Some(bonds);
             if let Some(PhysicsData::Constraint(c)) = item.common.physics.as_deref_mut() {
-                c.break_force = o.break_force;
+                c.break_force = o
+                    .break_force
+                    .map(|f| crate::physics::physics_shatter_levels::level_force(f, level));
             }
         }
     }
@@ -575,6 +603,22 @@ fn options(a: &Args) -> Result<ShatterOptions> {
             }
             o.break_force = Some(v);
         }
+    }
+    if a.contains_key("levels") {
+        let v = number_named(a, "levels")?;
+        if v.fract() != 0.0 || !(1.0..=f64::from(MAX_LEVELS)).contains(&v) {
+            return Err(format!("levels is a whole number from 1 to {MAX_LEVELS}"));
+        }
+        o.levels = v as u32;
+    }
+    if a.contains_key("subPieces") {
+        let v = number_named(a, "subPieces")?;
+        if v.fract() != 0.0 || !(2.0..=f64::from(MAX_SUB_PIECES)).contains(&v) {
+            return Err(format!(
+                "subPieces is a whole number from 2 to {MAX_SUB_PIECES}"
+            ));
+        }
+        o.sub_pieces = v as u32;
     }
     if a.contains_key("minVolume") {
         let v = number_named(a, "minVolume")?;

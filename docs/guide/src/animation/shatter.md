@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Shatter (physics stages 8 and 8b, fracture). Provisional names: PHYS-Q18, PHYS-Q19. -->
+<!-- Operandi User Guide: Shatter (physics stages 8, 8b and 8c, fracture). Provisional names: PHYS-Q18, PHYS-Q19. -->
 # Shatter
 
 **Shatter** breaks a closed mesh into pieces that hold together until something hits them hard enough: a vase that bursts on the floor, a wall a ball smashes through, a column that cracks where it is struck.
@@ -29,8 +29,18 @@ The menu entries use the defaults. For other settings run the command with argum
 | **glue** | Bond neighbouring pieces. Off, the pieces fall apart at once. | on |
 | **breakForce** | How hard a hit must be to break a bond, in newtons beyond the object's weight; **none** never breaks. | 500 |
 | **minVolume** | Pieces smaller than this share of the mesh's volume are left out. | 0.0001 |
+| **levels** | Secondary Shatter (below): 1 to 3. | 1 |
+| **subPieces** | How many pieces each piece breaks into on the next level, 2 to 50. | 6 |
 
 After shattering, each bond has its own **Break Force** on its tab, so you can make some parts stronger than others: select the bonds there and change them together.
+
+## Secondary Shatter
+
+With **levels** 2 or 3 every piece is itself broken again into smaller pieces, which are bonded to each other. Choose **Animate > Dynamics > Shatter (Secondary)** for two levels, or run for example `operandi.physics.shatter pieces:10 levels:2 subPieces:6`.
+
+The bonds inside a piece are stronger than the ones between pieces: twice the Break Force for each level deeper. A moderate hit knocks the large pieces apart; a hard hit, or a large piece hitting the ground again, breaks it into its smaller pieces. The bonds of each level keep their own Break Force on their tab, so you can change them afterwards.
+
+The pieces add up quickly: 20 pieces with 2 levels of 6 make about 120, with 3 levels about 720. Shatter refuses more than about 2000 in all. A piece too small or thin to break again stays whole.
 
 ## Presets
 
@@ -56,7 +66,7 @@ The faces a cut makes get the material tag **Shatter Inside**, so you can give t
 - With the **Rapier** solver the bonded pieces are one body until they break, so even hundreds of pieces cost little before the hit. With **AVBD** each bond is a glue joint instead: it also breaks under the object's own weight when that pulls on it harder than its Break Force.
 - Other constraints on a piece hold it to the body the piece belongs to when the simulation starts; once the piece breaks away they don't follow it yet.
 - Each bond is its own constraint item, so very many pieces make a long item list; keep to a few hundred pieces.
-- The pieces don't break further once they are free.
+- Pieces only break further along the cuts Shatter made: use **levels** for pieces that break again. Breaking where a hit lands, without cuts made beforehand, isn't there yet.
 
 ## Related
 

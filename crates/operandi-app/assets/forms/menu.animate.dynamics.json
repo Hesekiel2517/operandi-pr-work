@@ -19,6 +19,7 @@
     { "command": "operandi.physics.glue", "label": "Glue Touching Bodies" },
     { "command": "operandi.physics.shatter", "label": "Shatter" },
     { "command": "operandi.physics.shatter pattern:impact", "label": "Shatter (Impact)" },
+    { "command": "operandi.physics.shatter levels:2", "label": "Shatter (Secondary)" },
     { "form": "menu.animate.dynamics.shatter" },
     { "divider": "" },
     { "command": "operandi.physics.force.add type:directional", "label": "Add Directional Force" },

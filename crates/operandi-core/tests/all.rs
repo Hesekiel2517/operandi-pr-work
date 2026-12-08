@@ -800,6 +800,8 @@ mod physics_replicas;
 mod physics_rope;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
+#[path = "physics_shatter_levels.rs"]
+mod physics_shatter_levels;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
 #[path = "pick_order.rs"]

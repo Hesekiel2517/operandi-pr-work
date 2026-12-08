@@ -42,6 +42,16 @@ const SHATTER_ARGS: &[JsonArg] = &[
         "number",
         "Leave out pieces smaller than this share of the mesh's volume, 0 to 0.5; default 0.0001.",
     ),
+    jopt(
+        "levels",
+        "integer",
+        "Secondary Shatter: 1 to 3; each level past the first breaks every piece again into subPieces bonded pieces, glued twice as strongly; default 1.",
+    ),
+    jopt(
+        "subPieces",
+        "integer",
+        "How many pieces each piece breaks into on a deeper level, 2 to 50; default 6.",
+    ),
 ];
 const CLOTH_MAKE_ARGS: &[JsonArg] = &[
     jopt(
