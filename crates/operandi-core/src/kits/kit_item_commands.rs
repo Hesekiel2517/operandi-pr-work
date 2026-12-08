@@ -25,6 +25,7 @@ impl Editor {
             Command::AddKitMaterial { kind, selected } => {
                 let kind = crate::kits::kit_materials::kind(&kind)
                     .ok_or_else(|| format!("No turned-on kit has material type {kind}"))?;
+                self.scene.map_materials_into_default_tree()?;
                 crate::kits::kit_materials::add(&mut self.scene.shader_tree, &kind, selected)?;
                 "Add Kit Material"
             }

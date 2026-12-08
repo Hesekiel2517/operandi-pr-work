@@ -233,8 +233,10 @@ fn headless_entries_carry_their_arguments() {
     // operandi.shader.create (kit materials). operandi.acs.mergeRigid
     // (ACS3 leftovers batch 3). selop.group / ungroup and
     // meshop.falloffGroup / falloffUngroup (group rows from scripts).
-    // operandi.physics.* (11, physics handoff stages 0 and 1), and
-    // operandi.channel.applyPreset (Properties presets).
+    // operandi.physics.* (11, physics handoff stages 0 and 1),
+    // operandi.channel.applyPreset (Properties presets), and
+    // operandi.shader.addGroup and operandi.shader.tree (kits converting
+    // scenes into their materials).
     // operandi.physics.constraint.add / constraint.set / glue (stage 2).
     // operandi.physics.force.add / force.set / events (stage 3).
     // operandi.physics.particles.add / set / replicate, emitter.add / set
@@ -243,8 +245,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.continuum.make / remove / set (stages 8 and 10).
     // operandi.physics.smoke.add / source / set / sourceSet / remove /
     // export (stage 9). operandi.physics.constraint.strength (bond
-    // strength by falloff, stage 8c).
-    assert_eq!(crate::command_exec::specs().count(), 515);
+    // strength by falloff, stage 8c). operandi.physics.asleep (Start
+    // Asleep).
+    assert_eq!(crate::command_exec::specs().count(), 518);
 }
 
 #[test]

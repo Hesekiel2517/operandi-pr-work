@@ -1182,6 +1182,24 @@ fn built_in_lights_and_images(
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
         }
+        "operandi.shader.addGroup" => {
+            use crate::shader_tree::TagType;
+            let want = opt_str(a, "type")?.unwrap_or("Material");
+            let tag_type = TagType::ALL
+                .iter()
+                .copied()
+                .find(|t| {
+                    t.label()
+                        .replace(' ', "")
+                        .eq_ignore_ascii_case(&want.replace(' ', ""))
+                })
+                .ok_or(format!("Unknown tag type {want}"))?;
+            Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::AddGroup {
+                tag_type,
+                tag: req_str(a, "tag")?.into(),
+                selected: opt_u64(a, "layer")?,
+            })
+        }
         "operandi.shader.create" => Command::AddKitMaterial {
             kind: req_str(a, "type")?.into(),
             selected: opt_u64(a, "layer")?,
@@ -1224,7 +1242,7 @@ fn built_in_textures_and_cleanup(
             let id = opt_u64(a, "layer")?.ok_or("layer is required")?;
             let mut node = e
                 .scene
-                .shader_tree
+                .render_shader_tree()
                 .get(id)
                 .cloned()
                 .ok_or(format!("No layer {id}"))?;
@@ -1937,6 +1955,10 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     }
     // Every item with its tags (item_query.rs), for scripts and kits.
     if let Some(answer) = crate::item_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // The Shader Tree's layers (shader_tree_query.rs), for scripts and kits.
+    if let Some(answer) = crate::materials::shader_tree_query::answer(e, &name, &a) {
         return Some(answer);
     }
     // The evaluated scene for bridges to outside renderers (kit API 2).
