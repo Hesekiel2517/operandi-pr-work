@@ -974,3 +974,51 @@ fn copies_are_kept_until_the_scene_changes() {
     assert_ne!(e.evaluated(display).items.stamp(), stamp);
     assert_eq!(shown_copies(&e, display), after);
 }
+
+#[test]
+fn instancer_display_follows_pivots_and_simulation_at_the_same_time() {
+    use operandi_core::{physics_items::PhysicsPoses, rig::Pivot};
+
+    // Adapted from the solver invalidation regression in #802.
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [2, 1, 1];
+        d.array.offset = DVec3::X;
+    })
+    .unwrap();
+    let cloud = cloud(&e).id;
+    let copy = replicator::copy_id(rep_id(&e), 0);
+    let cloud_item = e.scene.item_mut(cloud).unwrap();
+    cloud_item.transform.scale = DVec3::splat(2.);
+    cloud_item.mesh.vertices[0] = DVec3::ZERO;
+    let position = |editor: &Editor, purpose| {
+        editor
+            .evaluated(purpose)
+            .item(copy)
+            .unwrap()
+            .transform
+            .translation
+    };
+    for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
+        assert_eq!(position(&e, purpose), DVec3::ZERO);
+    }
+    e.scene.animation.rig.pivots.insert(
+        cloud,
+        Pivot {
+            position: DVec3::X,
+            ..Default::default()
+        },
+    );
+
+    for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
+        assert_eq!(position(&e, purpose), DVec3::NEG_X);
+        for x in [2., 3.] {
+            let target = DVec3::X * x;
+            e.scene.physics_poses =
+                PhysicsPoses::new([(cloud, DMat4::from_translation(target))].into());
+            assert_eq!(position(&e, purpose), target);
+        }
+        e.scene.physics_poses = PhysicsPoses::default();
+        assert_eq!(position(&e, purpose), DVec3::NEG_X);
+    }
+}

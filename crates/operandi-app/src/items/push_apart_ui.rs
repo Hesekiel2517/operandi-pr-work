@@ -40,80 +40,106 @@ impl Operandi {
             operandi_core::replicator::MAX_COPIES,
         )
         .map_or(0, |s| s.len());
-        crate::form::rows::section(ui, PUSH_APART_TAB, false, |ui| {
-            ui.gated_ui(None, |ui| {
-                let names: Vec<(u64, &str)> =
-                    inputs.iter().map(|(id, n)| (*id, n.as_str())).collect();
-                crate::option_row::choice(ui, "push-apart-input", "Input", &mut next.input, &names)
+        let section = ui.scope(|ui| {
+            crate::form::rows::section(ui, PUSH_APART_TAB, false, |ui| {
+                ui.gated_ui(None, |ui| {
+                    let names: Vec<(u64, &str)> =
+                        inputs.iter().map(|(id, n)| (*id, n.as_str())).collect();
+                    crate::option_row::choice(
+                        ui,
+                        "push-apart-input",
+                        "Input",
+                        &mut next.input,
+                        &names,
+                    )
                     .response
                     .on_hover_text("The generator or mesh whose points come in");
-                let shapes: Vec<(Shape, &str)> =
-                    Shape::ALL.iter().map(|s| (*s, s.label())).collect();
-                crate::option_row::choice(
-                    ui,
-                    "push-apart-shape",
-                    "Shape",
-                    &mut next.shape,
-                    &shapes,
-                )
-                .response
-                .on_hover_text(
-                    "Sphere: round the prototype's box. Footprint: its width only, so tall \
+                    let shapes: Vec<(Shape, &str)> =
+                        Shape::ALL.iter().map(|s| (*s, s.label())).collect();
+                    crate::option_row::choice(
+                        ui,
+                        "push-apart-shape",
+                        "Shape",
+                        &mut next.shape,
+                        &shapes,
+                    )
+                    .response
+                    .on_hover_text(
+                        "Sphere: round the prototype's box. Footprint: its width only, so tall \
                          copies stand closer. Detailed: up to 27 spheres following its mesh",
-                );
-                let modes: Vec<(Mode, &str)> = Mode::ALL.iter().map(|m| (*m, m.label())).collect();
-                crate::option_row::choice(ui, "push-apart-mode", "Mode", &mut next.mode, &modes)
+                    );
+                    let modes: Vec<(Mode, &str)> =
+                        Mode::ALL.iter().map(|m| (*m, m.label())).collect();
+                    crate::option_row::choice(
+                        ui,
+                        "push-apart-mode",
+                        "Mode",
+                        &mut next.mode,
+                        &modes,
+                    )
                     .response
                     .on_hover_text(
                         "Push Apart moves overlapping points apart; Remove Overlaps drops them",
                     );
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "Padding");
-                    crate::option_row::fill(ui, |ui| {
-                        ui.add(
-                            crate::numeric_tab::DragValue::new(&mut next.padding)
-                                .range(0.0..=1e6)
-                                .speed(0.01)
-                                .suffix(" m"),
-                        )
-                        .on_hover_text("Extra room kept between copies");
-                    });
-                });
-                let only_push = (next.mode != Mode::PushApart)
-                    .then_some("Remove Overlaps moves nothing, so it has no rounds");
-                ui.gated_ui(only_push, |ui| {
                     ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "Iterations");
+                        crate::option_row::label(ui, "Padding");
                         crate::option_row::fill(ui, |ui| {
                             ui.add(
-                                crate::numeric_tab::DragValue::new(&mut next.iterations)
-                                    .range(1..=push_apart::MAX_ITERATIONS)
-                                    .speed(0.2),
+                                crate::numeric_tab::DragValue::new(&mut next.padding)
+                                    .range(0.0..=1e6)
+                                    .speed(0.01)
+                                    .suffix(" m"),
                             )
-                            .on_hover_text("Rounds of pushing; more spreads crowded spots further");
+                            .on_hover_text("Extra room kept between copies");
                         });
                     });
-                    crate::option_row::check(ui, "Remove Leftovers", &mut next.remove_leftovers)
+                    let only_push = (next.mode != Mode::PushApart)
+                        .then_some("Remove Overlaps moves nothing, so it has no rounds");
+                    ui.gated_ui(only_push, |ui| {
+                        ui.horizontal(|ui| {
+                            crate::option_row::label(ui, "Iterations");
+                            crate::option_row::fill(ui, |ui| {
+                                ui.add(
+                                    crate::numeric_tab::DragValue::new(&mut next.iterations)
+                                        .range(1..=push_apart::MAX_ITERATIONS)
+                                        .speed(0.2),
+                                )
+                                .on_hover_text(
+                                    "Rounds of pushing; more spreads crowded spots further",
+                                );
+                            });
+                        });
+                        crate::option_row::check(
+                            ui,
+                            "Remove Leftovers",
+                            &mut next.remove_leftovers,
+                        )
                         .on_hover_text("Drop points still overlapping after the last round");
-                });
-                let group = operandi_core::polygon_subdivide::group_thousands;
-                crate::form::rows::note(
-                    ui,
-                    &format!(
-                        "{} of {} points kept.",
-                        group(after as u64),
-                        group(before as u64)
-                    ),
-                );
-                match &shaper {
-                    Some(name) => ui.weak(format!("Shapes from {name}'s prototypes.")),
-                    None => ui.weak(
-                        "Pick this Push Apart as an Instancer's Point Source; its prototypes \
+                    });
+                    let group = operandi_core::polygon_subdivide::group_thousands;
+                    crate::form::rows::note(
+                        ui,
+                        &format!(
+                            "{} of {} points kept.",
+                            group(after as u64),
+                            group(before as u64)
+                        ),
+                    );
+                    match &shaper {
+                        Some(name) => ui.weak(format!("Shapes from {name}'s prototypes.")),
+                        None => ui.weak(
+                            "Pick this Push Apart as an Instancer's Point Source; its prototypes \
                          give the shapes.",
-                    ),
-                };
+                        ),
+                    };
+                });
             });
         });
+        // UIC-301: the Properties rows open their command’s guide page.
+        self.help_region(
+            section.response.rect.intersect(ui.clip_rect()),
+            "operandi.pushApart.set",
+        );
         // A field drag is one undo step: every change while the button is
         // held folds into the step the press started.
         if ui.input(|i| i.pointer.primary_pressed()) {
@@ -127,10 +153,7 @@ impl Operandi {
             } else {
                 self.editor.history.undo_fold
             };
-            self.run(Command::SetPushApart {
-                item: item.id,
-                settings: Box::new(next),
-            });
+            self.execute_instancer_settings("operandi.pushApart.set", item.id, &next);
             self.editor.history.undo_fold = previous;
         }
     }

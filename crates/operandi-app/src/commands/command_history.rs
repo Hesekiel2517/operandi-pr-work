@@ -250,6 +250,43 @@ impl Operandi {
         }
     }
 
+    /// A held Instancer field updates live. Keep one replay line with the
+    /// gesture's newest settings in History and in its existing undo step.
+    pub(crate) fn execute_instancer_edit(&mut self, prefix: &str, line: &str) {
+        let serial = self.editor.history.history_serial;
+        let earlier = self.editor.history.undo_fold.and_then(|fold| {
+            let step = self.editor.history.undo.last()?;
+            (step.fold == Some(fold) && step.after == self.editor.scene)
+                .then_some(step.records.0.last())
+                .flatten()
+                .filter(|record| record.line.starts_with(prefix))
+                .cloned()
+        });
+        if self
+            .execute_reporting(self.history.ui_source, line)
+            .is_err()
+            || self.editor.history.history_serial == serial
+        {
+            return;
+        }
+        if let Some(earlier) = earlier
+            && let Some(final_record) = self.history.log.records.back().cloned()
+            && let Some(step) = self
+                .editor
+                .history
+                .undo
+                .last_mut()
+                .map(std::sync::Arc::make_mut)
+            && step.fold == self.editor.history.undo_fold
+        {
+            step.records
+                .0
+                .retain(|record| record != &earlier && record != &final_record);
+            step.records.0.push(final_record);
+            self.history.log.records.retain(|record| record != &earlier);
+        }
+    }
+
     /// The step this line made keeps the line's final record (with its
     /// outcome and sub-commands). `moved_to_session`: the line started a
     /// new tool session, so it waits for that session's drop instead.
@@ -290,6 +327,11 @@ impl Operandi {
     pub(crate) fn bridge_record(&self, tool: &str, args: &serde_json::Value) -> CommandRecord {
         let line = match (tool, args.get("command").and_then(|c| c.as_str())) {
             ("command_run", Some(command)) => {
+                if let Some(line) = args.get("arguments").and_then(|args| {
+                    crate::items::replicator_ui::instancer_bridge_line(command, args)
+                }) {
+                    return CommandRecord::of_line(&line, Source::Bridge, self.history.now());
+                }
                 let rest = args
                     .get("arguments")
                     .filter(|a| a.as_object().is_some_and(|m| !m.is_empty()))

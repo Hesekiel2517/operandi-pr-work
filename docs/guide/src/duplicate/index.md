@@ -1,4 +1,4 @@
-<!-- help-ids: ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.generator.set, operandi.pushApart.set, operandi.replicator.detach, operandi.replicator.set ; template: concept ; since: 0.1.0 -->
 # Duplicate tab
 
 The **Duplicate** tool tab makes copies: in a line, a grid, round a circle,
@@ -59,7 +59,7 @@ More on the **Instancer** tab:
   and by Mesh Paint get ids already. One undo step.
 - **Extended options**: turn on **Preferences › Defaults › Mesh Items ›
   Extended Instancer Options** and the Instancer tab shows more.
-  **Use Weighted Variants** It lists the meshes copies pick from, each with a
+  **Use Weighted Variants** lists the items copies pick from, each with a
   **Weight** (2 shows twice as often as 1) and an on/off check; **Pick**
   chooses Random (by weight), Point Map (Mesh Paint's choice per point)
   or Sequential (in turn by id). **Add Variant** and the × button edit
@@ -96,13 +96,16 @@ More on the **Instancer** tab:
   **Copy Variant** change only that copy; **Hide Copies** hides the picked
   copies, **Reset Copies** gives them back what the Instancer gives them,
   and **Clear Overrides** does that for every copy. **Detach Selected**
-  turns the picked copies into ordinary items beside the Instancer and
-  hides them there. Overrides stay on their copy when points elsewhere
-  change if the copies have stable ids (a generator's points, or
+  turns the picked viewport copies into items beside the Instancer, even
+  if **Density** would leave them out of the render. When **Hierarchy** is
+  on, each detached item keeps its copied children. The original copies
+  are hidden in the Instancer. Overrides follow stable ids when other
+  points change (a generator's points, or
   **Assign Instance Ids**).
 - To turn the copies into ordinary instance items, right-click the
   Instancer (or its group) in the Items list and choose **Freeze
-  Instancer**.
+  Instancer**. It keeps the copied children when **Hierarchy** is on and
+  preserves point clouds shared by another Instancer.
 
 **Convert to Instancer** (type it in the command line) goes the other
 way: select the original mesh last and its loose copies before it (moved,

@@ -145,16 +145,23 @@ fn candidates(scene: &Scene) -> Vec<Candidate> {
         {
             continue;
         }
-        out.push((n, rep, batch_id(rep, item.mesh.cache_id())));
+        // Identical mesh storage can belong to two distinct prototypes.
+        // Keep their item-dependent shading in separate batches.
+        out.push((
+            n,
+            rep,
+            batch_id(rep, item.mesh.cache_id(), item.instance_of),
+        ));
     }
     out
 }
 
-/// The batch of Instancer `rep`'s copies of the mesh with cache id `mesh`.
-fn batch_id(rep: u64, mesh: usize) -> u64 {
+/// The batch of Instancer `rep`'s copies with the same geometry and prototype.
+fn batch_id(rep: u64, mesh: usize, prototype: Option<u64>) -> u64 {
     let mut h = FxHasher::default();
     h.write_u64(rep);
     h.write_usize(mesh);
+    std::hash::Hash::hash(&prototype, &mut h);
     BATCH_BASE | (h.finish() >> 1)
 }
 
@@ -245,6 +252,40 @@ mod tests {
         })
         .unwrap();
         (e, rep)
+    }
+
+    #[test]
+    fn distinct_prototypes_can_share_a_mesh_without_sharing_a_batch() {
+        let (mut editor, rep) = scene();
+        let mut settings = editor
+            .scene
+            .item(rep)
+            .unwrap()
+            .replicator
+            .as_deref()
+            .unwrap()
+            .clone();
+        let mesh = editor.scene.item(settings.prototype).unwrap().mesh.clone();
+        editor.dispatch(Command::NewMesh).unwrap();
+        let other = editor.scene.active().unwrap().id;
+        editor.scene.item_mut(other).unwrap().mesh = mesh;
+        settings.variants = [settings.prototype, other]
+            .map(|item| operandi_core::replicator::Variant {
+                item,
+                ..Default::default()
+            })
+            .into();
+        settings.pick = operandi_core::replicator::VariantPick::Sequential;
+        editor
+            .dispatch(Command::SetReplicator {
+                item: rep,
+                settings: Box::new(settings),
+            })
+            .unwrap();
+        let shown = editor.evaluated(Purpose::Display { base_edit: None });
+        let groups = InstanceBatches::default().gather(&shown, |_| true);
+        assert_eq!(groups.batches.len(), 2);
+        assert_eq!(groups.members.len(), 3);
     }
 
     #[test]

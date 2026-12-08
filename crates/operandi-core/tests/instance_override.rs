@@ -157,6 +157,7 @@ fn a_variant_override_shows_the_chosen_member() {
     let group = e.scene.item(ids.a).unwrap().parent.unwrap();
     let mut s = settings(&e, ids.rep);
     s.prototype = group;
+    assert_eq!(replicator::copy_variant_items(&e.scene, &s), [ids.a, ids.b]);
     set(&mut e, ids.rep, s).unwrap();
     let first = placed(&e, ids.rep)[0].0;
     for want in [ids.a, ids.b] {
@@ -175,6 +176,7 @@ fn a_variant_override_shows_the_chosen_member() {
     // A prototype of one mesh can't pick `b`: the override is ignored.
     let mut s = settings(&e, ids.rep);
     s.prototype = ids.a;
+    assert_eq!(replicator::copy_variant_items(&e.scene, &s), [ids.a]);
     set(&mut e, ids.rep, s).unwrap();
     assert_eq!(placed(&e, ids.rep)[0].1, ids.a);
 }
@@ -271,4 +273,177 @@ fn overrides_save_reopen_undo_redo_and_refuse_bad_values() {
     };
     assert!(with_override(&mut e, ids.rep, id, bad).is_err());
     assert_eq!(settings(&e, ids.rep).overrides.get(&id), Some(&o));
+}
+
+#[test]
+fn detach_uses_display_density_and_preserves_the_visible_hierarchy() {
+    let (mut e, ids) = scene();
+    let leaf = new_mesh(&mut e, small_box());
+    for (child, parent, local) in [(ids.b, ids.a, DVec3::Y), (leaf, ids.b, DVec3::Z)] {
+        let child = e.scene.item_mut(child).unwrap();
+        child.parent = Some(parent);
+        child.transform.translation = local;
+    }
+    let mut instancer = settings(&e, ids.rep);
+    instancer.hierarchy = true;
+    instancer.density = 0.;
+    instancer.display_density = 100.;
+    set(&mut e, ids.rep, instancer).unwrap();
+
+    let picked = replicator::copies(&e.scene, ids.rep, true)[1];
+    assert!(replicator::copies(&e.scene, ids.rep, false).is_empty());
+    let before = e.scene.clone();
+    let command = |picked| Command::DetachInstances {
+        item: ids.rep,
+        ids: picked,
+    };
+    assert!(e.dispatch(command(vec![picked.id, u64::MAX])).is_err());
+    assert_eq!(e.scene, before);
+
+    e.dispatch(command(vec![picked.id])).unwrap();
+    let root = e.scene.selection.item.unwrap();
+    assert!(e.scene.selection.also.is_empty());
+    let mut parent = root;
+    let mut expected = picked.world.w_axis.truncate();
+    for (source, local) in [(ids.b, DVec3::Y), (leaf, DVec3::Z)] {
+        let child = e
+            .scene
+            .items
+            .iter()
+            .find(|child| child.parent == Some(parent))
+            .unwrap();
+        assert_eq!(child.instance_of, Some(source));
+        expected += local;
+        assert!(
+            e.scene
+                .world_matrix(child.id)
+                .unwrap()
+                .w_axis
+                .truncate()
+                .abs_diff_eq(expected, 1e-9)
+        );
+        parent = child.id;
+    }
+    assert_eq!(e.scene.items.len(), before.items.len() + 3);
+    assert!(
+        replicator::copies(&e.scene, ids.rep, true)
+            .iter()
+            .all(|copy| copy.id != picked.id)
+    );
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(persistence::encode(&e.scene).unwrap(), bytes);
+}
+
+#[test]
+fn freeze_preserves_the_copy_hierarchy_and_other_instancers_cloud() {
+    let (mut e, ids) = scene();
+    let mut settings = settings(&e, ids.rep);
+    let parent = e.scene.item(ids.a).unwrap().parent;
+    e.scene.item_mut(settings.point_source).unwrap().parent = parent;
+    e.scene.item_mut(ids.rep).unwrap().parent = parent;
+    let other = add(&mut e, AddItemKind::Replicator);
+    set(&mut e, other, settings.clone()).unwrap();
+    let child = e.scene.item_mut(ids.b).unwrap();
+    child.parent = Some(ids.a);
+    child.transform.translation = DVec3::Y;
+    settings.hierarchy = true;
+    set(&mut e, ids.rep, settings.clone()).unwrap();
+    let copies = replicator::copies(&e.scene, ids.rep, false);
+    e.scene.select_item(Some(ids.rep));
+    let before = e.scene.clone();
+
+    e.dispatch(Command::FreezeReplicator).unwrap();
+    assert!(e.scene.item(settings.point_source).is_some());
+    assert_eq!(
+        replicator::copies(&e.scene, other, false).len(),
+        copies.len()
+    );
+    let roots: Vec<_> = e
+        .scene
+        .items
+        .iter()
+        .filter(|item| item.instance_of == Some(ids.a))
+        .collect();
+    assert_eq!(roots.len(), copies.len());
+    for (root, copy) in roots.into_iter().zip(copies) {
+        let child = e
+            .scene
+            .items
+            .iter()
+            .find(|item| item.parent == Some(root.id))
+            .unwrap();
+        assert_eq!(child.instance_of, Some(ids.b));
+        let shown = e.scene.world_matrix(child.id).unwrap().w_axis.truncate();
+        assert!(shown.abs_diff_eq(copy.world.transform_point3(DVec3::Y), 1e-9));
+    }
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(persistence::decode(&bytes).unwrap(), e.scene);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(persistence::encode(&e.scene).unwrap(), bytes);
+}
+
+#[test]
+fn colliding_evaluated_slots_keep_their_own_copy_identity_and_shading() {
+    let (mut e, ids) = scene();
+    let mut settings = settings(&e, ids.rep);
+    let shared_slot_ids = [1, 1 + (1 << 24), 3];
+    e.scene
+        .item_mut(settings.point_source)
+        .unwrap()
+        .mesh
+        .attributes
+        .typed_maps
+        .insert(
+            replicator::ID_MAP.into(),
+            TypedMap {
+                kind: "weight1".into(),
+                dimension: 1,
+                zero_default: false,
+                points: shared_slot_ids
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, id)| (index as u32, vec![id as f64]))
+                    .collect(),
+                corners: Vec::new(),
+            },
+        );
+    let surviving = |e: &Editor| {
+        let scene = e.evaluated(Purpose::Final);
+        let item = scene
+            .items
+            .iter()
+            .find(|item| {
+                replicator::copy_instance(&scene, item.id, false) == Some(shared_slot_ids[1])
+            })
+            .unwrap();
+        (item.id, replicator::shading_random(&scene, item.id))
+    };
+    let before = surviving(&e);
+    settings
+        .overrides
+        .entry(shared_slot_ids[0])
+        .or_default()
+        .hidden = true;
+    set(&mut e, ids.rep, settings.clone()).unwrap();
+    let after = surviving(&e);
+    assert_ne!(
+        before.0, after.0,
+        "the remaining copy inherits the free slot"
+    );
+    assert_ne!(before.1, 0);
+    assert_eq!(before.1, after.1, "the shading follows the instance ID");
+
+    settings.seed ^= 1 << 31;
+    set(&mut e, ids.rep, settings).unwrap();
+    assert_ne!(
+        after.1,
+        surviving(&e).1,
+        "the high seed bits affect shading"
+    );
 }

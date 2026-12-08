@@ -43,6 +43,14 @@ pub const PUSH_APART_NAME: &str = "Push Apart";
 /// Most Iterations.
 pub const MAX_ITERATIONS: u32 = 200;
 
+// Keep flat prototypes and tiny copies from producing zero-size cells.
+const MIN_SHAPE_SPAN: f64 = 1e-9;
+const MIN_GRID_CELL: f64 = 1e-6;
+// Ignore numerical residue after two shells meet.
+const OVERLAP_EPSILON: f64 = 1e-12;
+// Separate coincident points even when their only free direction is up.
+const COINCIDENT_Y_BIAS: f64 = 0.31;
+
 /// The prototype's shape for overlap tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -225,14 +233,14 @@ fn outline(mesh: &Mesh) -> Option<Outline> {
     // Detailed: the cells of a 3 x 3 x 3 grid over the box that the mesh
     // passes through (its points, and samples across its polygons).
     const N: usize = 3;
-    let size = (hi - lo).max(DVec3::splat(1e-9)) / N as f64;
+    let size = (hi - lo).max(DVec3::splat(MIN_SHAPE_SPAN)) / N as f64;
     let mut hit = [false; N * N * N];
     let mut mark = |p: DVec3| {
         let c = ((p - lo) / size).floor();
         let at = |x: f64| (x.max(0.) as usize).min(N - 1);
         hit[at(c.x) + N * (at(c.y) + N * at(c.z))] = true;
     };
-    let step = size.min_element().max(1e-9) / 2.;
+    let step = size.min_element().max(MIN_SHAPE_SPAN) / 2.;
     for f in 0..mesh.faces.len() {
         let Ok(tris) = mesh.surface_triangles(f) else {
             for &v in &mesh.faces[f].vertices {
@@ -339,7 +347,7 @@ fn overlap(a: &Body, pa: DVec3, b: &Body, pb: DVec3, pad: f64) -> Option<(f64, D
         for (ob, rb) in &b.spheres {
             let (sa, sb) = (pa + *oa, pb + *ob);
             let depth = ra + rb + pad - sa.distance(sb);
-            if depth > 1e-12 && best.is_none_or(|(d, _)| depth > d) {
+            if depth > OVERLAP_EPSILON && best.is_none_or(|(d, _)| depth > d) {
                 best = Some((depth, sb - sa));
             }
         }
@@ -351,7 +359,7 @@ fn overlap(a: &Body, pa: DVec3, b: &Body, pb: DVec3, pad: f64) -> Option<(f64, D
 fn tie_break(a: u64, b: u64) -> DVec3 {
     let h = super::surface_generator::mix(0, (a & 0xFFFF_FFFF) as u32, b, 0x9A27);
     let angle = (h >> 11) as f64 / (1u64 << 53) as f64 * std::f64::consts::TAU;
-    DVec3::new(angle.cos(), 0.31, angle.sin())
+    DVec3::new(angle.cos(), COINCIDENT_Y_BIAS, angle.sin())
 }
 
 /// The cell of a uniform grid holding `p`.
@@ -360,47 +368,109 @@ fn cell(p: DVec3, size: f64) -> (i64, i64, i64) {
     (c.x as i64, c.y as i64, c.z as i64)
 }
 
-/// Every pair of bodies close enough to overlap, each once, lower index
-/// first, in a fixed order.
-fn pairs(
-    set: &PointSet,
-    bodies: &[Option<Body>],
-    order: &[usize],
-    pad: f64,
-) -> Vec<(usize, usize)> {
-    let reach = order
-        .iter()
-        .filter_map(|&i| bodies[i].as_ref().map(|b| b.bound.1))
-        .fold(0., f64::max);
-    let size = (2. * reach + pad).max(1e-6);
-    let centre =
-        |i: usize| set.positions[i] + bodies[i].as_ref().map_or(DVec3::ZERO, |b| b.bound.0);
-    let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
-    for &i in order {
-        if bodies[i].is_some() {
-            grid.entry(cell(centre(i), size)).or_default().push(i);
+type Cell = (i64, i64, i64);
+
+/// Uniform grid for the current positions. Each overlapping pair is at
+/// most one cell apart along every axis.
+struct Grid {
+    size: f64,
+    cells: HashMap<Cell, Vec<usize>>,
+}
+
+impl Grid {
+    fn empty(bodies: &[Option<Body>], pad: f64) -> Self {
+        let reach = bodies
+            .iter()
+            .flatten()
+            .map(|b| b.bound.1)
+            .fold(0., f64::max);
+        let size = (2. * reach + pad).max(MIN_GRID_CELL);
+        Self {
+            size,
+            cells: HashMap::new(),
         }
     }
-    let mut out = Vec::new();
-    for &i in order {
-        if bodies[i].is_none() {
-            continue;
-        }
-        let (x, y, z) = cell(centre(i), size);
-        let mut near = Vec::new();
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(list) = grid.get(&(x + dx, y + dy, z + dz)) {
-                        near.extend(list.iter().copied().filter(|&j| j > i));
-                    }
-                }
+
+    fn insert(&mut self, centre: DVec3, index: usize) {
+        self.cells
+            .entry(cell(centre, self.size))
+            .or_default()
+            .push(index);
+    }
+
+    fn new(set: &PointSet, bodies: &[Option<Body>], pad: f64) -> Self {
+        let mut grid = Self::empty(bodies, pad);
+        for (i, body) in bodies.iter().enumerate() {
+            if let Some(body) = body {
+                grid.insert(set.positions[i] + body.bound.0, i);
             }
         }
-        near.sort_unstable();
-        out.extend(near.into_iter().map(|j| (i, j)));
+        grid
     }
-    out
+
+    fn neighbours(&self, centre: DVec3) -> impl Iterator<Item = usize> + '_ {
+        let (x, y, z) = cell(centre, self.size);
+        let near = |v: i64| v.saturating_sub(1)..=v.saturating_add(1);
+        near(x)
+            .flat_map(move |x| near(y).flat_map(move |y| near(z).map(move |z| (x, y, z))))
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .copied()
+    }
+}
+
+fn push_round(set: &mut PointSet, bodies: &[Option<Body>], order: &[usize], pad: f64) -> bool {
+    let grid = Grid::new(set, bodies, pad);
+    let mut moves = vec![DVec3::ZERO; set.len()];
+    let mut any = false;
+    let mut neighbours = Vec::new();
+    for &i in order {
+        let Some(a) = &bodies[i] else { continue };
+        let pa = set.positions[i];
+        neighbours.clear();
+        neighbours.extend(grid.neighbours(pa + a.bound.0).filter(|&j| j > i));
+        // Preserve the accumulation order. Only one row of candidates is needed.
+        neighbours.sort_unstable();
+        for &j in &neighbours {
+            let Some(b) = &bodies[j] else { continue };
+            let Some((depth, mut dir)) = overlap(a, pa, b, set.positions[j], pad) else {
+                continue;
+            };
+            if dir.length_squared() < OVERLAP_EPSILON * OVERLAP_EPSILON {
+                dir = tie_break(set.ids[i], set.ids[j]);
+            }
+            let push = dir.normalize() * (depth / 2.);
+            moves[i] -= push;
+            moves[j] += push;
+            any = true;
+        }
+    }
+    for (i, movement) in moves.into_iter().enumerate() {
+        let movement = constrain(set, i, movement);
+        set.positions[i] += movement;
+    }
+    any
+}
+
+/// Keep points in instance-id order. A point needs to check only earlier
+/// neighbours that survived, so even a dense pile uses linear memory.
+fn remove_overlaps(set: &PointSet, bodies: &[Option<Body>], order: &[usize], pad: f64) -> PointSet {
+    let mut grid = Grid::empty(bodies, pad);
+    let mut drop = vec![false; set.len()];
+    for &i in order {
+        let Some(a) = &bodies[i] else { continue };
+        let pa = set.positions[i];
+        let centre = pa + a.bound.0;
+        drop[i] = grid.neighbours(centre).any(|j| {
+            bodies[j]
+                .as_ref()
+                .is_some_and(|b| overlap(a, pa, b, set.positions[j], pad).is_some())
+        });
+        if !drop[i] {
+            grid.insert(centre, i);
+        }
+    }
+    set.without(&drop)
 }
 
 /// Keeps a moved point on what it slides on: its polygon's plane (normal)
@@ -436,63 +506,13 @@ fn solve(input: &PointSet, bodies: &[Option<Body>], settings: &PushApart) -> Poi
     let pad = settings.padding;
     if settings.mode == Mode::PushApart {
         for _ in 0..settings.iterations {
-            let mut moves = vec![DVec3::ZERO; set.len()];
-            let mut any = false;
-            for (i, j) in pairs(&set, bodies, &order, pad) {
-                let (Some(a), Some(b)) = (&bodies[i], &bodies[j]) else {
-                    continue;
-                };
-                let Some((depth, mut dir)) = overlap(a, set.positions[i], b, set.positions[j], pad)
-                else {
-                    continue;
-                };
-                if dir.length_squared() < 1e-24 {
-                    dir = tie_break(set.ids[i], set.ids[j]);
-                }
-                let push = dir.normalize() * (depth / 2.);
-                moves[i] -= push;
-                moves[j] += push;
-                any = true;
-            }
-            if !any {
+            if !push_round(&mut set, bodies, &order, pad) {
                 break;
-            }
-            for (i, m) in moves.into_iter().enumerate() {
-                let m = constrain(&set, i, m);
-                set.positions[i] += m;
             }
         }
     }
     if settings.mode == Mode::RemoveOverlaps || settings.remove_leftovers {
-        let mut drop = vec![false; set.len()];
-        let mut kept = vec![false; set.len()];
-        // Each pair once, lower index first; walk in id order and drop a
-        // point that overlaps one already kept.
-        let mut rank = vec![0usize; set.len()];
-        for (r, &i) in order.iter().enumerate() {
-            rank[i] = r;
-        }
-        let mut neighbours: HashMap<usize, Vec<usize>> = HashMap::new();
-        for (i, j) in pairs(&set, bodies, &order, pad) {
-            let (Some(a), Some(b)) = (&bodies[i], &bodies[j]) else {
-                continue;
-            };
-            if overlap(a, set.positions[i], b, set.positions[j], pad).is_some() {
-                let (early, late) = if rank[i] < rank[j] { (i, j) } else { (j, i) };
-                neighbours.entry(late).or_default().push(early);
-            }
-        }
-        for &i in &order {
-            if neighbours
-                .get(&i)
-                .is_some_and(|before| before.iter().any(|&e| kept[e]))
-            {
-                drop[i] = true;
-            } else {
-                kept[i] = true;
-            }
-        }
-        set = set.without(&drop);
+        set = remove_overlaps(&set, bodies, &order, pad);
     }
     memo_put(key, Arc::new(set.clone()));
     set
@@ -509,6 +529,14 @@ fn hash_vec(h: &mut impl Hasher, v: DVec3) {
 fn memo_key(input: &PointSet, bodies: &[Option<Body>], s: &PushApart) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     input.ids.hash(&mut h);
+    input.member_rows.hash(&mut h);
+    for orientation in &input.orientations {
+        orientation.to_array().map(f64::to_bits).hash(&mut h);
+    }
+    for value in input.scales.iter().chain(&input.velocities) {
+        hash_vec(&mut h, *value);
+    }
+    input.velocities.len().hash(&mut h);
     for p in &input.positions {
         hash_vec(&mut h, *p);
     }
@@ -588,5 +616,65 @@ impl crate::Editor {
         }
         target.push_apart = Some(Box::new(settings));
         self.commit_replicator_edit(scene, before, "Push Apart Settings")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::DQuat;
+
+    #[test]
+    fn cached_solve_preserves_each_inputs_point_attributes() {
+        let body = Body {
+            spheres: vec![(DVec3::ZERO, 1.)],
+            bound: (DVec3::ZERO, 1.),
+        };
+        let mut input = PointSet::default();
+        input.push(0, DVec3::ZERO, DQuat::IDENTITY, DVec3::ONE);
+        let bodies = [Some(body)];
+        let settings = PushApart::default();
+        assert_eq!(solve(&input, &bodies, &settings), input);
+        input.orientations[0] = DQuat::from_rotation_x(0.5);
+        input.scales[0] = DVec3::splat(2.);
+        input.velocities = vec![DVec3::X];
+        input.member_rows = vec![Some(2)];
+        assert_eq!(solve(&input, &bodies, &settings), input);
+    }
+
+    #[test]
+    fn grid_neighbours_at_the_coordinate_limit_are_visited_once() {
+        let body = Body {
+            spheres: vec![(DVec3::ZERO, 1.)],
+            bound: (DVec3::ZERO, 1.),
+        };
+        let mut input = PointSet::default();
+        let position = DVec3::splat(1e22);
+        input.push(0, position, DQuat::IDENTITY, DVec3::ONE);
+        input.push(1, position, DQuat::IDENTITY, DVec3::ONE);
+        let bodies = [Some(body.clone()), Some(body)];
+        let grid = Grid::new(&input, &bodies, 0.);
+        assert_eq!(grid.neighbours(position).collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn dense_remove_overlaps_keeps_the_lowest_instance_id() {
+        let body = Body {
+            spheres: vec![(DVec3::ZERO, 1.)],
+            bound: (DVec3::ZERO, 1.),
+        };
+        let count = 20_000;
+        let mut input = PointSet::default();
+        for id in (0..count).rev() {
+            input.push(id, DVec3::ZERO, DQuat::IDENTITY, DVec3::ONE);
+        }
+        let settings = PushApart {
+            mode: Mode::RemoveOverlaps,
+            ..Default::default()
+        };
+        assert_eq!(
+            solve(&input, &vec![Some(body); count as usize], &settings).ids,
+            [0]
+        );
     }
 }

@@ -25,6 +25,8 @@ pub struct PointSet {
     /// Metres per second, in the set's space. Empty when the source gives
     /// none (every point at rest); otherwise one per point.
     pub velocities: Vec<DVec3>,
+    /// Optional Replica Member map values, carried through point operators.
+    pub(crate) member_rows: Vec<Option<usize>>,
     /// The surface normal at each point (a Surface Generator's), for
     /// operators that keep points on their surface. Empty when unknown.
     pub normals: Vec<DVec3>,
@@ -70,6 +72,7 @@ impl PointSet {
             orientations: pick(&self.orientations, &keep),
             scales: pick(&self.scales, &keep),
             velocities: pick(&self.velocities, &keep),
+            member_rows: pick(&self.member_rows, &keep),
             normals: pick(&self.normals, &keep),
             tangents: pick(&self.tangents, &keep),
         }
@@ -88,6 +91,10 @@ impl PointSet {
 /// identity): ids from [`crate::replicator::point_ids`], rotation and scale
 /// from the Replica Rotation / Replica Scale maps when the mesh has them.
 pub fn from_cloud(mesh: &Mesh) -> PointSet {
+    cloud_points(mesh, mesh.vertices.len())
+}
+
+fn cloud_points(mesh: &Mesh, limit: usize) -> PointSet {
     let maps = &mesh.attributes.typed_maps;
     let read = |name: &str, v: usize| -> Option<DVec3> {
         let x = maps.get(name)?.points.get(&(v as u32))?;
@@ -97,7 +104,11 @@ pub fn from_cloud(mesh: &Mesh) -> PointSet {
         world: DMat4::IDENTITY,
         ..Default::default()
     };
-    for (v, id) in crate::replicator::point_ids(mesh).into_iter().enumerate() {
+    for (v, id) in crate::replicator::point_ids(mesh)
+        .into_iter()
+        .take(limit)
+        .enumerate()
+    {
         let turn = crate::Transform {
             rotation: read(crate::replicator::ROTATION_MAP, v).unwrap_or(DVec3::ZERO),
             ..Default::default()
@@ -108,6 +119,17 @@ pub fn from_cloud(mesh: &Mesh) -> PointSet {
             turn.rotation_quat(),
             read(crate::replicator::SCALE_MAP, v).unwrap_or(DVec3::ONE),
         );
+    }
+    if let Some(members) = maps.get(crate::replicator::MEMBER_MAP) {
+        set.member_rows = (0..set.len())
+            .map(|v| {
+                members
+                    .points
+                    .get(&(v as u32))?
+                    .first()
+                    .map(|&row| row.max(0.) as usize)
+            })
+            .collect();
     }
     set
 }
@@ -126,7 +148,7 @@ pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
     if !item.is_mesh() {
         return None;
     }
-    let mut set = from_cloud(&item.mesh);
+    let mut set = cloud_points(&item.mesh, limit);
     set.world = scene.world_matrix(source).ok()?;
     Some(set)
 }

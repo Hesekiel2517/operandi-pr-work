@@ -9,6 +9,7 @@ mod edges_vertices;
 mod files;
 mod general;
 mod graph_editor;
+mod instancer;
 mod item_transforms;
 mod items;
 mod kits;
@@ -102,6 +103,7 @@ const SECTIONS: &[&[Entry]] = &[
     edges_vertices::COMMANDS,
     viewport_options::COMMANDS,
     items::COMMANDS,
+    instancer::COMMANDS,
     animation::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,

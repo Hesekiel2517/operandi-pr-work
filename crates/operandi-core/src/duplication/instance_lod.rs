@@ -156,6 +156,9 @@ pub fn viewport_lod(scene: &Scene, eye: DVec3) -> Option<(Scene, BTreeSet<u64>)>
 
 /// A small wire cube at `mesh`'s centre (2% of its size, cached per mesh).
 fn point_lines(mesh: &crate::Shared<crate::Mesh>) -> crate::MeshSlot {
+    // Scale with the prototype, with a visible marker for degenerate bounds.
+    const MARKER_HALF_SIZE_FRACTION: f64 = 0.01;
+    const MIN_MARKER_HALF_SIZE: f64 = 1e-3;
     let slot = mesh.derived(|m| {
         let (lo, hi) = m
             .vertices
@@ -165,7 +168,7 @@ fn point_lines(mesh: &crate::Shared<crate::Mesh>) -> crate::MeshSlot {
             })
             .unwrap_or((DVec3::ZERO, DVec3::ZERO));
         let centre = (lo + hi) / 2.;
-        let half = ((hi - lo).length() * 0.01).max(1e-3);
+        let half = ((hi - lo).length() * MARKER_HALF_SIZE_FRACTION).max(MIN_MARKER_HALF_SIZE);
         let marker = crate::Mesh {
             vertices: vec![centre - DVec3::splat(half), centre + DVec3::splat(half)],
             ..Default::default()

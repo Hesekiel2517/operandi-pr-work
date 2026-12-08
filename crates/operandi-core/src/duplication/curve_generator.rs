@@ -21,6 +21,9 @@ use crate::curves::{self, CurveKind};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use std::sync::Arc;
 
+// Absorb floating-point error at an exact multiple of the spacing.
+const STEP_ROUNDING_EPSILON: f64 = 1e-9;
+
 /// One curve element drawn as a polyline, with its running length.
 struct Path {
     face: u32,
@@ -46,11 +49,11 @@ impl Path {
         if self.closed {
             // Every k with k·Spacing short of the full length, which is the
             // start again (a hair of slack for rounding).
-            ((steps - 1e-9).ceil().min(cap) as u64).max(1)
+            ((steps - STEP_ROUNDING_EPSILON).ceil().min(cap) as u64).max(1)
         } else {
             // A hair of slack so a length of exactly n Spacings ends on
             // the end.
-            (steps + 1e-9).floor().min(cap) as u64 + 1
+            (steps + STEP_ROUNDING_EPSILON).floor().min(cap) as u64 + 1
         }
     }
 

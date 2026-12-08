@@ -36,8 +36,10 @@ impl Operandi {
             })
             .map(|i| i.name.clone())
             .collect();
-        crate::form::rows::section(ui, kind.name(), false, |ui| {
-            ui.gated_ui(None, |ui| {
+        let section =
+            ui.scope(|ui| {
+                crate::form::rows::section(ui, kind.name(), false, |ui| {
+                    ui.gated_ui(None, |ui| {
                 let source: Vec<(u64, &str)> =
                     meshes.iter().map(|(id, n)| (*id, n.as_str())).collect();
                 crate::option_row::choice(
@@ -100,7 +102,13 @@ impl Operandi {
                     ui.weak(format!("Used by {}.", users.join(", ")));
                 }
             });
-        });
+                });
+            });
+        // UIC-301: the Properties rows open their command’s guide page.
+        self.help_region(
+            section.response.rect.intersect(ui.clip_rect()),
+            "operandi.generator.set",
+        );
         // A field drag is one undo step: every change while the button is
         // held folds into the step the press started.
         if ui.input(|i| i.pointer.primary_pressed()) {
@@ -114,10 +122,7 @@ impl Operandi {
             } else {
                 self.editor.history.undo_fold
             };
-            self.run(Command::SetGenerator {
-                item: item.id,
-                settings: Box::new(next),
-            });
+            self.execute_instancer_settings("operandi.generator.set", item.id, &next);
             self.editor.history.undo_fold = previous;
         }
     }

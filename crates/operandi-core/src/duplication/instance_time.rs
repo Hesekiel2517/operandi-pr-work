@@ -138,20 +138,7 @@ impl<'a> Poses<'a> {
     /// Poses `scene` at `times` (one per copy); returns the poses and, per
     /// copy, the time it reads.
     pub(crate) fn new(scene: &'a Scene, times: &[Tick]) -> (Self, Vec<Tick>) {
-        let mut distinct: Vec<Tick> = times.to_vec();
-        distinct.sort();
-        distinct.dedup();
-        let times = if distinct.len() > MAX_POSES {
-            // Group into MAX_POSES even steps across the times used.
-            let (lo, hi) = (distinct[0].0, distinct[distinct.len() - 1].0);
-            let step = ((hi - lo) / (MAX_POSES as i64 - 1)).max(1);
-            times
-                .iter()
-                .map(|t| Tick(lo + ((t.0 - lo) + step / 2) / step * step))
-                .collect()
-        } else {
-            times.to_vec()
-        };
+        let times = bucket_times(times);
         let mut posed = BTreeMap::new();
         for t in &times {
             posed
@@ -164,5 +151,54 @@ impl<'a> Poses<'a> {
     /// The scene at `time` (the document scene for a time not posed).
     pub(crate) fn at(&self, time: Tick) -> &Scene {
         self.posed.get(&time).map_or(self.scene, |s| s.as_ref())
+    }
+}
+
+fn bucket_times(times: &[Tick]) -> Vec<Tick> {
+    let mut distinct = times.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    if distinct.len() <= MAX_POSES {
+        return times.to_vec();
+    }
+    // Widen first so even opposite saturated ticks can share the range.
+    let lo = i128::from(distinct[0].0);
+    let hi = i128::from(distinct[distinct.len() - 1].0);
+    let steps = (MAX_POSES - 1) as i128;
+    let span = hi - lo;
+    times
+        .iter()
+        .map(|t| {
+            let bucket = ((i128::from(t.0) - lo) * steps + span / 2) / span;
+            Tick((lo + bucket * span / steps) as i64)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pose_buckets_cap_samples_at_extreme_tick_values() {
+        let times: Vec<_> = (0..=MAX_POSES * 2)
+            .map(|i| {
+                Tick(
+                    ((i64::MIN as i128)
+                        + (i as i128) * (u64::MAX as i128) / ((MAX_POSES * 2) as i128))
+                        as i64,
+                )
+            })
+            .collect();
+        let buckets = bucket_times(&times);
+        assert_eq!(buckets.first(), times.first());
+        assert_eq!(buckets.last(), times.last());
+        assert_eq!(
+            buckets
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            MAX_POSES
+        );
     }
 }

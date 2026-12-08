@@ -237,7 +237,7 @@ fn headless_entries_carry_their_arguments() {
     // operandi.channel.applyPreset (Properties presets), and
     // operandi.shader.addGroup and operandi.shader.tree (kits converting
     // scenes into their materials).
-    assert_eq!(crate::command_exec::specs().count(), 490);
+    assert_eq!(crate::command_exec::specs().count(), 494);
 }
 
 #[test]

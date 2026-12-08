@@ -246,3 +246,48 @@ fn time_settings_save_reopen_undo_redo_and_refuse_bad_values() {
     }
     assert_eq!(now(&e), t);
 }
+
+#[test]
+fn detached_and_frozen_lights_keep_their_copy_time() {
+    let (mut e, light, rep) = scene(3);
+    set_time(
+        &mut e,
+        rep,
+        InstanceTime {
+            offset: 0.5,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    at_frame(&mut e, 36.);
+    assert!(intensities(&e, rep).iter().all(|value| near(*value, 10.)));
+
+    e.dispatch(Command::DetachInstances {
+        item: rep,
+        ids: vec![0],
+    })
+    .unwrap();
+    let detached = e.scene.active().unwrap().id;
+    assert!(near(
+        e.scene
+            .item(detached)
+            .unwrap()
+            .light
+            .as_ref()
+            .unwrap()
+            .intensity,
+        10.
+    ));
+
+    e.scene.select_item(Some(rep));
+    e.dispatch(Command::FreezeReplicator).unwrap();
+    let copied: Vec<_> = e
+        .scene
+        .items
+        .iter()
+        .filter(|item| item.id != light)
+        .filter_map(|item| item.light.as_ref().map(|light| light.intensity))
+        .collect();
+    assert_eq!(copied.len(), 3);
+    assert!(copied.into_iter().all(|value| near(value, 10.)));
+}

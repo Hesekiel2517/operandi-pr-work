@@ -54,6 +54,227 @@ impl Operandi {
         let left_out = operandi_core::replicator::copies_left_out(scene, item.id);
         let stable_ids = operandi_core::replicator::has_stable_ids(scene, item.id);
         let suggested = operandi_core::replicator::variants_from_prototype(scene, &current);
+        let light_copies = operandi_core::replicator::light_copies(scene, item.id);
+        let ReplicatorChoices {
+            meshes,
+            geometry,
+            prototypes,
+            proxies,
+            cloud_hidden,
+            from_generator,
+        } = ReplicatorChoices::new(scene, item, &current);
+        let geometry_names: Vec<_> = geometry.iter().map(|(id, n)| (*id, n.as_str())).collect();
+        let mut edit_points = false;
+        let mut detach = false;
+        let picked: Vec<u64> = picked_copies(ui.ctx(), self.scenes.active_tab().id)
+            .iter()
+            .filter(|p| p.0 == item.id)
+            .map(|p| p.1)
+            .collect();
+        let section = ui.scope(|ui| {
+            crate::form::rows::section(ui, REPLICATOR_TAB, false, |ui| {
+                ui.gated_ui(None, |ui| {
+                    edit_points = source_rows(
+                        ui,
+                        &mut next,
+                        &meshes,
+                        &prototypes,
+                        from_generator,
+                        cloud_hidden,
+                        left_out,
+                    );
+                    // Weighted variants were parked (Leo, 2026-11-30); the
+                    // Mesh Items preference brings the button back. A scene
+                    // that already has a list can always edit it.
+                    if weighted || !next.variants.is_empty() {
+                        variants_rows(ui, &mut next, &geometry_names, &suggested);
+                    }
+                    if weighted || next.any_item {
+                        crate::option_row::check(ui, "Any Item Type", &mut next.any_item)
+                            .on_hover_text(
+                                "The Prototype, a group's members and variants may be lights, \
+                             cameras and locators too, not only meshes",
+                            );
+                    }
+                    if weighted || !next.time.is_default() {
+                        time_rows(ui, &mut next.time);
+                    }
+                    if weighted || !next.lod.is_default() {
+                        lod_rows(ui, &mut next.lod, &proxies);
+                    }
+                    if weighted || !next.overrides.is_empty() {
+                        let allowed = operandi_core::replicator::copy_variant_items(
+                            &self.editor.scene,
+                            &next,
+                        );
+                        let variants = geometry_names
+                            .iter()
+                            .copied()
+                            .filter(|(id, _)| allowed.contains(id))
+                            .collect::<Vec<_>>();
+                        detach = overrides_rows(ui, &mut next, &picked, &variants);
+                    }
+                    if light_copies > operandi_core::replicator::LIGHT_COPY_WARNING {
+                        crate::form::rows::note(
+                            ui,
+                            &format!(
+                                "{} light and camera copies: each is a real light in renders, \
+                             which slows them down.",
+                                operandi_core::polygon_subdivide::group_thousands(
+                                    light_copies as u64
+                                )
+                            ),
+                        );
+                    }
+                    crate::option_row::check(
+                        ui,
+                        "Use Source Transforms",
+                        &mut next.use_source_transforms,
+                    )
+                    .on_hover_text("Each copy also takes the prototype's own rotation and scale");
+                    crate::option_row::check(ui, "Hierarchy", &mut next.hierarchy)
+                        .on_hover_text("Copies include the prototype's children");
+                    random_rows(ui, &mut next);
+                    ui.horizontal(|ui| {
+                        crate::option_row::label(ui, "Seed");
+                        crate::option_row::fill(ui, |ui| {
+                            ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.))
+                                .on_hover_text("Drives every random choice, so the copies repeat");
+                        });
+                    });
+                    if stable_ids {
+                        ui.weak("Instance ids: stable")
+                            .on_hover_text("Copies keep their random values when points change");
+                    } else if ui
+                        .button("Assign Instance Ids")
+                        .on_hover_text(
+                            "Ids follow point order now: adding, deleting or reordering points \
+                         reshuffles the copies. This gives every point a stable id.",
+                        )
+                        .clicked()
+                    {
+                        self.execute("Assign Instance Ids");
+                    }
+                });
+            });
+        });
+        // UIC-301: the Properties rows open their command’s guide page.
+        self.help_region(
+            section.response.rect.intersect(ui.clip_rect()),
+            "operandi.replicator.set",
+        );
+        // A field drag is one undo step: every change while the button is
+        // held folds into the step the press started.
+        if ui.input(|i| i.pointer.primary_pressed()) {
+            self.fold_serial = self.fold_serial.wrapping_add(1);
+        }
+        if next != current && next.validate().is_ok() {
+            let held = ui.input(|i| i.pointer.primary_down());
+            let gesture = 0x17E6_0000_0000_0000 ^ self.fold_serial;
+            let previous = if held {
+                self.editor.history.undo_fold.replace(gesture)
+            } else {
+                self.editor.history.undo_fold
+            };
+            self.execute_instancer_settings("operandi.replicator.set", item.id, &next);
+            self.editor.history.undo_fold = previous;
+        }
+        if detach {
+            self.detach_picked_copies(ui.ctx(), item.id, &picked);
+        }
+        if edit_points {
+            let cloud = current.point_source;
+            if cloud_hidden {
+                self.run(Command::SetItemsVisible {
+                    items: vec![cloud],
+                    visible: true,
+                    hides_children: false,
+                });
+            }
+            self.run(Command::SelectItem(Some(cloud)));
+        }
+    }
+
+    fn detach_picked_copies(&mut self, ctx: &egui::Context, item: u64, picked: &[u64]) {
+        if !picked.is_empty()
+            && self
+                .execute_reporting(
+                    self.history.ui_source,
+                    &format!(
+                        "operandi.replicator.detach item:{} ids:{{{picked:?}}}",
+                        item
+                    ),
+                )
+                .is_ok()
+        {
+            remember_picked_copy(ctx, self.scenes.active_tab().id, None, false);
+        }
+    }
+
+    /// The Instancer a selected Instancer group holds (its Properties show
+    /// that Instancer's settings).
+    pub(crate) fn group_replicator(&self, group: u64) -> Option<operandi_core::Item> {
+        self.editor
+            .scene
+            .items
+            .iter()
+            .find(|i| i.parent == Some(group) && i.replicator.is_some())
+            .cloned()
+    }
+
+    /// Item mode: a click that hits no document item but one of an
+    /// Instancer's copies selects that Instancer (copies aren't items).
+    /// Returns the Instancer and the copy's instance id (`None` for a
+    /// child copy of the prototype's hierarchy).
+    pub(crate) fn pick_replica_copy(
+        &self,
+        p: egui::Pos2,
+        r: egui::Rect,
+    ) -> Option<(u64, Option<u64>)> {
+        if self.editor.scene.selection.mode != operandi_core::Mode::Item
+            || !self
+                .editor
+                .scene
+                .items
+                .iter()
+                .any(|i| i.replicator.is_some())
+        {
+            return None;
+        }
+        let purpose = operandi_core::evaluate::Purpose::Display { base_edit: None };
+        let shown = self.editor.evaluated(purpose);
+        let surface = self.surface_cache.get(&shown, &self.subdivision_cache);
+        let (id, _, _) = surface.pick(&self.camera, p, r)?;
+        let rep = operandi_core::replicator::copy_replicator(id).filter(|rep| {
+            self.editor
+                .scene
+                .item(*rep)
+                .is_some_and(|i| i.is_viewport_selectable())
+        })?;
+        let instance = operandi_core::replicator::copy_instance(&shown, id, true);
+        Some((rep, instance))
+    }
+}
+
+/// The Instancer copies a click in the view picked (Instancer, instance
+/// id), for single-copy overrides and Detach Selected
+/// (instance_override.rs). Kept in egui's memory, like the orbit throw's
+/// samples.
+struct ReplicatorChoices {
+    meshes: Vec<(u64, String)>,
+    geometry: Vec<(u64, String)>,
+    prototypes: Vec<(u64, String)>,
+    proxies: Vec<(u64, String)>,
+    cloud_hidden: bool,
+    from_generator: bool,
+}
+
+impl ReplicatorChoices {
+    fn new(
+        scene: &operandi_core::Scene,
+        item: &operandi_core::Item,
+        current: &operandi_core::replicator::Replicator,
+    ) -> Self {
         // Point clouds of any Instancer: Point Source candidates, never
         // something to copy.
         let clouds: std::collections::BTreeSet<u64> = scene
@@ -70,7 +291,6 @@ impl Operandi {
         let any_item = |i: &operandi_core::Item| {
             current.any_item && operandi_core::replicator::instanceable(i, true)
         };
-        let light_copies = operandi_core::replicator::light_copies(scene, item.id);
         // Point Source: any mesh item or Surface Generator. Prototype: a
         // mesh item or a group. "(none)" (id 0) first, for an Instancer made
         // empty from Add Item (issue #134).
@@ -115,8 +335,6 @@ impl Operandi {
         let from_generator = scene
             .item(current.point_source)
             .is_some_and(|c| c.makes_points());
-        let geometry_names: Vec<(u64, &str)> =
-            geometry.iter().map(|(id, n)| (*id, n.as_str())).collect();
         // Proxy candidates: plain meshes other than the point cloud.
         let proxies: Vec<(u64, String)> = scene
             .items
@@ -124,231 +342,92 @@ impl Operandi {
             .filter(|i| plain(i) && i.id != current.point_source)
             .map(|i| (i.id, i.name.clone()))
             .collect();
-        let mut edit_points = false;
-        let mut detach = false;
-        let picked: Vec<u64> = picked_copies(ui.ctx())
-            .iter()
-            .filter(|p| p.0 == item.id)
-            .map(|p| p.1)
-            .collect();
-        crate::form::rows::section(ui, REPLICATOR_TAB, false, |ui| {
-            ui.gated_ui(None, |ui| {
-                let source: Vec<(u64, &str)> =
-                    meshes.iter().map(|(id, n)| (*id, n.as_str())).collect();
-                crate::option_row::choice(
-                    ui,
-                    "replicator-point-source",
-                    "Point Source",
-                    &mut next.point_source,
-                    &source,
-                )
-                .response
-                .on_hover_text(
-                    "The mesh whose points place the copies, a Surface or Curve \
-                     Generator, or a Push Apart that keeps copies from overlapping",
-                );
-                if from_generator {
-                    if ui
-                        .button("Select Generator")
-                        .on_hover_text("Select the generator or Push Apart to change its points")
-                        .clicked()
-                    {
-                        edit_points = true;
-                    }
-                } else if ui
-                    .button(if cloud_hidden {
-                        "Show and Edit Points"
-                    } else {
-                        "Edit Points"
-                    })
-                    .on_hover_text(
-                        "Select the Point Source (showing it if hidden) to move, add or \
-                         delete points; each point is one copy",
-                    )
-                    .clicked()
-                {
-                    edit_points = true;
-                }
-                if left_out > 0 {
-                    // Never a silent cut (hidden-limits A4).
-                    crate::form::rows::note(
-                        ui,
-                        &format!(
-                            "Shows the first {} copies; {} points of the Point Source get none.",
-                            operandi_core::polygon_subdivide::group_thousands(
-                                operandi_core::replicator::MAX_COPIES as u64
-                            ),
-                            operandi_core::polygon_subdivide::group_thousands(left_out as u64)
-                        ),
-                    );
-                }
-                let protos: Vec<(u64, &str)> =
-                    prototypes.iter().map(|(id, n)| (*id, n.as_str())).collect();
-                crate::option_row::choice(
-                    ui,
-                    "replicator-prototype",
-                    "Prototype",
-                    &mut next.prototype,
-                    &protos,
-                )
-                .response
-                .on_hover_text(
-                    "The item copied; with a group, each point picks one of its meshes at random",
-                );
-                // Weighted variants were parked (Leo, 2026-11-30); the
-                // Mesh Items preference brings the button back. A scene
-                // that already has a list can always edit it.
-                if weighted || !next.variants.is_empty() {
-                    variants_rows(ui, &mut next, &geometry_names, &suggested);
-                }
-                if weighted || next.any_item {
-                    crate::option_row::check(ui, "Any Item Type", &mut next.any_item)
-                        .on_hover_text(
-                            "The Prototype, a group's members and variants may be lights, \
-                             cameras and locators too, not only meshes",
-                        );
-                }
-                if weighted || !next.time.is_default() {
-                    time_rows(ui, &mut next.time);
-                }
-                if weighted || !next.lod.is_default() {
-                    lod_rows(ui, &mut next.lod, &proxies);
-                }
-                if weighted || !next.overrides.is_empty() {
-                    detach = overrides_rows(ui, &mut next, &picked, &geometry_names);
-                }
-                if light_copies > operandi_core::replicator::LIGHT_COPY_WARNING {
-                    crate::form::rows::note(
-                        ui,
-                        &format!(
-                            "{} light and camera copies: each is a real light in renders, \
-                             which slows them down.",
-                            operandi_core::polygon_subdivide::group_thousands(light_copies as u64)
-                        ),
-                    );
-                }
-                crate::option_row::check(
-                    ui,
-                    "Use Source Transforms",
-                    &mut next.use_source_transforms,
-                )
-                .on_hover_text("Each copy also takes the prototype's own rotation and scale");
-                crate::option_row::check(ui, "Hierarchy", &mut next.hierarchy)
-                    .on_hover_text("Copies include the prototype's children");
-                random_rows(ui, &mut next);
-                ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "Seed");
-                    crate::option_row::fill(ui, |ui| {
-                        ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.))
-                            .on_hover_text("Drives every random choice, so the copies repeat");
-                    });
-                });
-                if stable_ids {
-                    ui.weak("Instance ids: stable")
-                        .on_hover_text("Copies keep their random values when points change");
-                } else if ui
-                    .button("Assign Instance Ids")
-                    .on_hover_text(
-                        "Ids follow point order now: adding, deleting or reordering points \
-                         reshuffles the copies. This gives every point a stable id.",
-                    )
-                    .clicked()
-                {
-                    self.execute("Assign Instance Ids");
-                }
-            });
-        });
-        // A field drag is one undo step: every change while the button is
-        // held folds into the step the press started.
-        if ui.input(|i| i.pointer.primary_pressed()) {
-            self.fold_serial = self.fold_serial.wrapping_add(1);
+        Self {
+            meshes,
+            geometry,
+            prototypes,
+            proxies,
+            cloud_hidden,
+            from_generator,
         }
-        if next != current && next.validate().is_ok() {
-            let held = ui.input(|i| i.pointer.primary_down());
-            let gesture = 0x17E6_0000_0000_0000 ^ self.fold_serial;
-            let previous = if held {
-                self.editor.history.undo_fold.replace(gesture)
-            } else {
-                self.editor.history.undo_fold
-            };
-            self.run(Command::SetReplicator {
-                item: item.id,
-                settings: Box::new(next),
-            });
-            self.editor.history.undo_fold = previous;
-        }
-        if detach && !picked.is_empty() {
-            self.run(Command::DetachInstances {
-                item: item.id,
-                ids: picked,
-            });
-            remember_picked_copy(ui.ctx(), None, false);
-        }
-        if edit_points {
-            let cloud = current.point_source;
-            if cloud_hidden {
-                self.run(Command::SetItemsVisible {
-                    items: vec![cloud],
-                    visible: true,
-                    hides_children: false,
-                });
-            }
-            self.run(Command::SelectItem(Some(cloud)));
-        }
-    }
-
-    /// The Instancer a selected Instancer group holds (its Properties show
-    /// that Instancer's settings).
-    pub(crate) fn group_replicator(&self, group: u64) -> Option<operandi_core::Item> {
-        self.editor
-            .scene
-            .items
-            .iter()
-            .find(|i| i.parent == Some(group) && i.replicator.is_some())
-            .cloned()
-    }
-
-    /// Item mode: a click that hits no document item but one of an
-    /// Instancer's copies selects that Instancer (copies aren't items).
-    /// Returns the Instancer and the copy's instance id (`None` for a
-    /// child copy of the prototype's hierarchy).
-    pub(crate) fn pick_replica_copy(
-        &self,
-        p: egui::Pos2,
-        r: egui::Rect,
-    ) -> Option<(u64, Option<u64>)> {
-        if self.editor.scene.selection.mode != operandi_core::Mode::Item
-            || !self
-                .editor
-                .scene
-                .items
-                .iter()
-                .any(|i| i.replicator.is_some())
-        {
-            return None;
-        }
-        let shown = self
-            .editor
-            .evaluated(operandi_core::evaluate::Purpose::Display { base_edit: None });
-        let surface = self.surface_cache.get(&shown, &self.subdivision_cache);
-        let (id, _, _) = surface.pick(&self.camera, p, r)?;
-        let rep = operandi_core::replicator::copy_replicator(id).filter(|rep| {
-            self.editor
-                .scene
-                .item(*rep)
-                .is_some_and(|i| i.is_viewport_selectable())
-        })?;
-        let instance = operandi_core::replicator::copy_instance(&self.editor.scene, id, true);
-        Some((rep, instance))
     }
 }
 
-/// The Instancer copies a click in the view picked (Instancer, instance
-/// id), for single-copy overrides and Detach Selected
-/// (instance_override.rs). Kept in egui's memory, like the orbit throw's
-/// samples.
-fn picked_copies(ctx: &egui::Context) -> Vec<(u64, u64)> {
-    ctx.data(|d| d.get_temp(picked_copies_id()))
+fn source_rows(
+    ui: &mut Ui,
+    next: &mut operandi_core::replicator::Replicator,
+    meshes: &[(u64, String)],
+    prototypes: &[(u64, String)],
+    from_generator: bool,
+    cloud_hidden: bool,
+    left_out: usize,
+) -> bool {
+    let mut edit_points = false;
+    let source: Vec<(u64, &str)> = meshes.iter().map(|(id, n)| (*id, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        "replicator-point-source",
+        "Point Source",
+        &mut next.point_source,
+        &source,
+    )
+    .response
+    .on_hover_text(
+        "The mesh whose points place the copies, a Surface or Curve \
+         Generator, or a Push Apart that keeps copies from overlapping",
+    );
+    if from_generator {
+        if ui
+            .button("Select Generator")
+            .on_hover_text("Select the generator or Push Apart to change its points")
+            .clicked()
+        {
+            edit_points = true;
+        }
+    } else if ui
+        .button(if cloud_hidden {
+            "Show and Edit Points"
+        } else {
+            "Edit Points"
+        })
+        .on_hover_text(
+            "Select the Point Source (showing it if hidden) to move, add or \
+             delete points; each point is one copy",
+        )
+        .clicked()
+    {
+        edit_points = true;
+    }
+    if left_out > 0 {
+        // Never a silent cut (hidden-limits A4).
+        crate::form::rows::note(
+            ui,
+            &format!(
+                "Shows the first {} copies; {} points of the Point Source get none.",
+                operandi_core::polygon_subdivide::group_thousands(
+                    operandi_core::replicator::MAX_COPIES as u64
+                ),
+                operandi_core::polygon_subdivide::group_thousands(left_out as u64)
+            ),
+        );
+    }
+    let protos: Vec<(u64, &str)> = prototypes.iter().map(|(id, n)| (*id, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        "replicator-prototype",
+        "Prototype",
+        &mut next.prototype,
+        &protos,
+    )
+    .response
+    .on_hover_text("The item copied; with a group, each point picks one of its meshes at random");
+    edit_points
+}
+
+fn picked_copies(ctx: &egui::Context, tab: u64) -> Vec<(u64, u64)> {
+    ctx.data(|d| d.get_temp::<(u64, Vec<(u64, u64)>)>(picked_copies_id()))
+        .filter(|(owner, _)| *owner == tab)
+        .map(|(_, copies)| copies)
         .unwrap_or_default()
 }
 
@@ -359,8 +438,13 @@ fn picked_copies_id() -> egui::Id {
 /// Keeps the copies a click picked (`copy`: Instancer and instance id):
 /// Shift adds to the copies of the same Instancer; any other click
 /// starts over.
-pub(crate) fn remember_picked_copy(ctx: &egui::Context, copy: Option<(u64, u64)>, add: bool) {
-    let mut picked = picked_copies(ctx);
+pub(crate) fn remember_picked_copy(
+    ctx: &egui::Context,
+    tab: u64,
+    copy: Option<(u64, u64)>,
+    add: bool,
+) {
+    let mut picked = picked_copies(ctx, tab);
     match copy {
         Some(c) if add && picked.first().is_some_and(|p| p.0 == c.0) => {
             if let Some(at) = picked.iter().position(|p| *p == c) {
@@ -372,7 +456,7 @@ pub(crate) fn remember_picked_copy(ctx: &egui::Context, copy: Option<(u64, u64)>
         Some(c) => picked = vec![c],
         None => picked.clear(),
     }
-    ctx.data_mut(|d| d.insert_temp(picked_copies_id(), picked));
+    ctx.data_mut(|d| d.insert_temp(picked_copies_id(), (tab, picked)));
 }
 
 /// The random placement rows (Random Position, Rotation and Scale,
@@ -686,23 +770,9 @@ fn overrides_rows(
     if picked.len() == 1 {
         let id = picked[0];
         let mut o = next.overrides.get(&id).cloned().unwrap_or_default();
-        let vector = |ui: &mut Ui, label: &str, v: &mut glam::DVec3, suffix: &str, speed: f64| {
-            ui.horizontal(|ui| {
-                crate::option_row::label(ui, label);
-                crate::option_row::fill(ui, |ui| {
-                    for value in [&mut v.x, &mut v.y, &mut v.z] {
-                        ui.add(
-                            crate::numeric_tab::DragValue::new(value)
-                                .speed(speed)
-                                .suffix(suffix),
-                        );
-                    }
-                });
-            });
-        };
-        vector(ui, "Copy Offset", &mut o.offset, " m", 0.01);
-        vector(ui, "Copy Rotation", &mut o.rotation, "°", 0.5);
-        vector(ui, "Copy Scale", &mut o.scale, "", 0.01);
+        copy_vector_rows(ui, "Copy Offset", &mut o.offset, " m", 0.01);
+        copy_vector_rows(ui, "Copy Rotation", &mut o.rotation, "°", 0.5);
+        copy_vector_rows(ui, "Copy Scale", &mut o.scale, "", 0.01);
         if meshes.len() > 1 {
             let mut options: Vec<(Option<u64>, &str)> = vec![(None, "As Picked")];
             options.extend(meshes.iter().map(|(id, name)| (Some(*id), *name)));
@@ -714,7 +784,7 @@ fn overrides_rows(
                 &options,
             )
             .response
-            .on_hover_text("Show this mesh for the copy instead of its random pick");
+            .on_hover_text("Show this prototype item for the copy instead of its normal pick");
         }
         if o.is_default() {
             next.overrides.remove(&id);
@@ -722,47 +792,128 @@ fn overrides_rows(
             next.overrides.insert(id, o);
         }
     }
-    ui.horizontal_wrapped(|ui| {
-        let some = !picked.is_empty();
-        let reason = (!some).then_some("Pick copies in the viewport first");
-        ui.gated_ui(reason, |ui| {
-            if ui
-                .button("Hide Copies")
-                .on_hover_text("The picked copies aren't shown")
-                .clicked()
-            {
-                for id in picked {
-                    next.overrides.entry(*id).or_default().hidden = true;
-                }
-            }
-            if ui
-                .button("Reset Copies")
-                .on_hover_text("The picked copies lose their overrides")
-                .clicked()
-            {
-                for id in picked {
-                    next.overrides.remove(id);
-                }
-            }
-            if ui
-                .button("Detach Selected")
-                .on_hover_text("The picked copies become real items and leave the Instancer")
-                .clicked()
-            {
-                detach = true;
-            }
-        });
-        let count = next.overrides.len();
-        if count > 0
-            && ui
-                .button(format!("Clear Overrides ({count})"))
-                .on_hover_text("Every copy goes back to what the Instancer gives it")
-                .clicked()
+    // UIC-116/117: stack the actions in the field column and keep their
+    // disabled reasons available before the user picks a copy.
+    let reason = picked
+        .is_empty()
+        .then_some("Pick copies in the viewport first");
+    ui.gated_ui(reason, |ui| {
+        if crate::form::rows::button(ui, "Hide Copies")
+            .on_hover_text("Hide the picked copies")
+            .clicked()
         {
-            next.overrides.clear();
+            for id in picked {
+                next.overrides.entry(*id).or_default().hidden = true;
+            }
         }
+        if crate::form::rows::button(ui, "Reset Copies")
+            .on_hover_text("Remove overrides from the picked copies")
+            .clicked()
+        {
+            for id in picked {
+                next.overrides.remove(id);
+            }
+        }
+        detach = crate::form::rows::button(ui, "Detach Selected")
+            .on_hover_text("Turn the picked copies into real items")
+            .clicked();
     });
+    let count = next.overrides.len();
+    ui.gated_ui(
+        (count == 0).then_some("There are no overrides to clear"),
+        |ui| {
+            if crate::form::rows::button(ui, &format!("Clear Overrides ({count})"))
+                .on_hover_text("Remove overrides from every copy")
+                .clicked()
+            {
+                next.overrides.clear();
+            }
+        },
+    );
     detach
+}
+
+// UIC-114: share the field column and give each component its own row.
+fn copy_vector_rows(ui: &mut Ui, label: &str, value: &mut DVec3, suffix: &str, speed: f64) {
+    let x_label = format!("{label} X");
+    for (label, component) in [
+        (x_label.as_str(), &mut value.x),
+        ("Y", &mut value.y),
+        ("Z", &mut value.z),
+    ] {
+        ui.horizontal(|ui| {
+            crate::option_row::label(ui, label);
+            crate::option_row::fill(ui, |ui| {
+                ui.add(
+                    crate::numeric_tab::DragValue::new(component)
+                        .speed(speed)
+                        .suffix(suffix),
+                );
+            });
+        });
+    }
+}
+
+impl Operandi {
+    /// UIC-224: record the same settings line that scripts can replay.
+    pub(crate) fn execute_instancer_settings(
+        &mut self,
+        command: &str,
+        item: u64,
+        settings: &impl serde::Serialize,
+    ) {
+        let json = match serde_json::to_string(settings) {
+            Ok(json) => json,
+            Err(err) => {
+                self.status = format!("Could not read item settings: {err}");
+                return;
+            }
+        };
+        let prefix = format!("{command} item:{item} settings:");
+        self.execute_instancer_edit(&prefix, &format!("{prefix}{{{json}}}"));
+    }
+}
+
+const EDIT_COMMANDS: &[&str] = &[
+    "operandi.generator.set",
+    "operandi.pushApart.set",
+    "operandi.replicator.detach",
+    "operandi.replicator.set",
+];
+
+pub(crate) fn register(commands: &mut crate::command_handlers::Commands) {
+    use operandi_core::command_line::command_for_line;
+    crate::command_handlers::on_words(commands, EDIT_COMMANDS, |app, call| match command_for_line(
+        &mut app.editor,
+        call.line,
+    ) {
+        Some(Ok(Some(command))) => app.run(command),
+        Some(Err(err)) => {
+            app.last_failure = Some(err.clone());
+            app.status = err;
+        }
+        _ => unreachable!("registered Instancer commands build one editor command"),
+    });
+}
+
+/// A bridge command uses the same named arguments as a Properties edit (UIC-224).
+pub(crate) fn instancer_bridge_line(command: &str, args: &serde_json::Value) -> Option<String> {
+    let command = EDIT_COMMANDS
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(command))?;
+    let args = args.as_object()?;
+    let mut line = command.to_string();
+    for (name, value) in args {
+        let text = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        let grouped = match name.as_str() {
+            "settings" | "ids" => format!("{{{text}}}"),
+            _ => operandi_core::command_record::quote(&text),
+        };
+        line.push_str(&format!(" {name}:{grouped}"));
+    }
+    Some(line)
 }
 
 #[cfg(test)]
@@ -770,6 +921,33 @@ mod tests {
     use super::*;
     use crate::view_display::ReplicatorDisplay;
     use operandi_core::evaluate::Purpose;
+
+    #[test]
+    fn copy_vector_fields_use_three_rows_in_a_narrow_panel() {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(180., 240.))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let start = ui.next_widget_position().y;
+                let mut rotation = DVec3::ZERO;
+                copy_vector_rows(ui, "Copy Rotation", &mut rotation, "°", 0.5);
+                assert!(ui.next_widget_position().y - start >= 3. * ui.spacing().interact_size.y);
+            });
+        });
+    }
+
+    #[test]
+    fn picked_copies_are_scoped_to_the_document_tab() {
+        let ctx = egui::Context::default();
+        remember_picked_copy(&ctx, 1, Some((4, 7)), false);
+        assert!(picked_copies(&ctx, 2).is_empty());
+        remember_picked_copy(&ctx, 2, Some((4, 5)), true);
+        assert_eq!(picked_copies(&ctx, 2), [(4, 5)]);
+        assert!(picked_copies(&ctx, 1).is_empty());
+    }
 
     /// Spec test 6: Replicators None draws boxes; All draws shaded copies.
     #[test]
@@ -980,7 +1158,10 @@ mod tests {
         a.click_at(Some(&ctx), p, r, Modifiers::NONE);
         assert_eq!(a.editor.scene.selection.item, Some(rep));
         // The click also picked that copy, for the Picked Copies rows.
-        assert_eq!(super::picked_copies(&ctx), [(rep, 0)]);
+        assert_eq!(
+            super::picked_copies(&ctx, a.scenes.active_tab().id),
+            [(rep, 0)]
+        );
         // Off the centre: the Instancer's group locator sits at the
         // origin, where the source's centre is, and takes that click.
         let p = at(&a, on_source + glam::DVec3::new(-0.4, 0.4, 0.));

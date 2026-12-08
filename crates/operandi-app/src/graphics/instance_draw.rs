@@ -142,9 +142,17 @@ pub struct InstanceList {
 /// A batch's instance list on the card.
 pub struct Instances {
     pub key: u64,
+    pub buffers: Vec<InstanceBuffer>,
+    pub bounds: Option<([f32; 3], [f32; 3])>,
+}
+
+pub struct InstanceBuffer {
     pub buffer: wgpu::Buffer,
     pub count: u32,
-    pub bounds: Option<([f32; 3], [f32; 3])>,
+}
+
+fn records_per_buffer(max_bytes: u64) -> usize {
+    (max_bytes / INSTANCE_STRIDE) as usize
 }
 
 impl Instances {
@@ -156,28 +164,33 @@ impl Instances {
             return (old, 0);
         }
         use wgpu::util::DeviceExt;
-        let mut bytes = Vec::with_capacity(list.matrices.len() * INSTANCE_STRIDE as usize);
-        for m in list.matrices.iter() {
-            instance_record(*m, &mut bytes);
-        }
-        if bytes.is_empty() {
-            // A buffer may not be empty; nothing draws from it then.
-            bytes.resize(INSTANCE_STRIDE as usize, 0);
-        }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Operandi Instancer copies"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let sent = bytes.len() as u64;
+        let maximum = records_per_buffer(device.limits().max_buffer_size);
+        let buffers = list
+            .matrices
+            .chunks(maximum)
+            .map(|matrices| {
+                let mut bytes = Vec::with_capacity(matrices.len() * INSTANCE_STRIDE as usize);
+                for &matrix in matrices {
+                    instance_record(matrix, &mut bytes);
+                }
+                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Operandi Instancer copies"),
+                    contents: &bytes,
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                InstanceBuffer {
+                    buffer,
+                    count: matrices.len() as u32,
+                }
+            })
+            .collect();
         (
             Self {
                 key: list.key,
-                buffer,
-                count: list.matrices.len() as u32,
+                buffers,
                 bounds: list.bounds,
             },
-            sent,
+            list.matrices.len() as u64 * INSTANCE_STRIDE,
         )
     }
 }
@@ -185,6 +198,15 @@ impl Instances {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_buffers_fit_the_device_limit() {
+        let max = 256 * 1024 * 1024;
+        let per_buffer = records_per_buffer(max);
+        assert!(per_buffer as u64 * INSTANCE_STRIDE <= max);
+        assert!((per_buffer as u64 + 1) * INSTANCE_STRIDE > max);
+        assert!(operandi_core::replicator::MAX_COPIES > per_buffer);
+    }
 
     #[test]
     fn instanced_entries_take_the_instance_first() {

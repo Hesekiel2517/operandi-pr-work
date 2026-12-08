@@ -409,3 +409,50 @@ fn freezing_the_instancer_keeps_the_push_apart_and_generator() {
             .is_some_and(|i| i.generator.is_some())
     );
 }
+
+#[test]
+fn removing_points_preserves_replica_member_map_choices() {
+    let (mut e, ids) = scene();
+    e.dispatch(Command::NewMesh).unwrap();
+    let second = e.scene.active().unwrap().id;
+    let mesh = e.scene.item(ids.proto).unwrap().mesh.clone();
+    e.scene.item_mut(second).unwrap().mesh = mesh;
+    let cloud = &mut e.scene.item_mut(ids.ground).unwrap().mesh;
+    cloud.vertices = vec![DVec3::ZERO, DVec3::ZERO, DVec3::X * 2.];
+    cloud.faces.clear();
+    cloud.attributes.typed_maps.insert(
+        replicator::MEMBER_MAP.into(),
+        TypedMap {
+            kind: "weight1".into(),
+            dimension: 1,
+            zero_default: false,
+            points: [(0, vec![0.]), (1, vec![0.]), (2, vec![1.])].into(),
+            corners: Vec::new(),
+        },
+    );
+    edit_push(&mut e, &ids, |settings| {
+        settings.input = ids.ground;
+        settings.mode = Mode::RemoveOverlaps;
+    });
+    set_rep(
+        &mut e,
+        ids.rep,
+        Replicator {
+            point_source: ids.push,
+            prototype: ids.proto,
+            variants: [ids.proto, second]
+                .map(|item| replicator::Variant {
+                    item,
+                    ..Default::default()
+                })
+                .into(),
+            pick: replicator::VariantPick::PointMap,
+            ..Default::default()
+        },
+    );
+    let copies: Vec<_> = replicator::copies(&e.scene, ids.rep, false)
+        .into_iter()
+        .map(|copy| (copy.id, copy.source))
+        .collect();
+    assert_eq!(copies, [(0, ids.proto), (2, second)]);
+}

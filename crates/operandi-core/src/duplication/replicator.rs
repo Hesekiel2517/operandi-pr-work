@@ -88,6 +88,32 @@ fn prototype_members(scene: &Scene, rep: &Replicator) -> Vec<u64> {
     }
 }
 
+fn enabled_variant(scene: &Scene, rep: &Replicator, variant: &Variant) -> bool {
+    variant.enabled
+        && scene
+            .item(variant.item)
+            .is_some_and(|item| instanceable(item, rep.any_item))
+}
+
+/// The item IDs an override can pick for this Instancer.
+pub fn copy_variant_items(scene: &Scene, rep: &Replicator) -> Vec<u64> {
+    if !rep.variants.is_empty() {
+        rep.variants
+            .iter()
+            .filter(|variant| enabled_variant(scene, rep, variant))
+            .map(|variant| variant.item)
+            .collect()
+    } else if !rep.members.is_empty() {
+        rep.members
+            .iter()
+            .copied()
+            .filter(|id| scene.item(*id).is_some_and(|item| item.is_mesh()))
+            .collect()
+    } else {
+        prototype_members(scene, rep)
+    }
+}
+
 /// The variant list a Replicator's current prototype stands for, each at
 /// weight 1: its mesh, a group's meshes, or the Mesh Paint `members`
 /// (the Use Weights button fills the list with these).
@@ -607,12 +633,7 @@ fn place(
     }
     // Weighted variants, when the Replicator has them: the enabled ones
     // whose item can be copied, with their weights.
-    let in_use = |v: &Variant| {
-        v.enabled
-            && scene
-                .item(v.item)
-                .is_some_and(|i| instanceable(i, rep.any_item))
-    };
+    let in_use = |v: &Variant| enabled_variant(scene, rep, v);
     let weighted: Vec<(u64, f64)> = rep
         .variants
         .iter()
@@ -632,17 +653,10 @@ fn place(
             })
         })
         .collect();
-    // A group prototype: each point picks one of its mesh members.
-    let members: Vec<u64> = if !rep.variants.is_empty() {
-        weighted.iter().map(|(id, _)| *id).collect()
-    } else if !rep.members.is_empty() {
-        rep.members
-            .iter()
-            .copied()
-            .filter(|m| scene.item(*m).is_some_and(|i| i.is_mesh()))
-            .collect()
+    let members = if rep.variants.is_empty() {
+        copy_variant_items(scene, rep)
     } else {
-        prototype_members(scene, rep)
+        weighted.iter().map(|(id, _)| *id).collect()
     };
     if members.is_empty() {
         return None;
@@ -664,10 +678,6 @@ fn place(
         }
     };
     let cloud_world = set.world;
-    let points: Vec<DMat4> = (0..set.len()).map(|i| set.local(i)).collect();
-    let point_ids = &set.ids;
-    // A generator has no Replica Member map; its points pick at random.
-    let picked = cloud.mesh.attributes.typed_maps.get(MEMBER_MAP);
     // Cumulative weights for the Random pick (equal weights without
     // variants, which picks exactly as before).
     let mut cumulative: Vec<f64> = Vec::with_capacity(members.len());
@@ -692,29 +702,24 @@ fn place(
     } else {
         rep.pick
     };
-    let mut out = Vec::with_capacity(points.len().min(MAX_COPIES));
-    for (v, point) in points.into_iter().enumerate() {
+    let mut out = Vec::with_capacity(set.len().min(MAX_COPIES));
+    for (v, &id) in set.ids.iter().enumerate() {
         if out.len() >= MAX_COPIES {
             break;
         }
         // Randoms and Density follow the instance id, not the index.
-        let id = point_ids[v];
         let k = id as usize;
         if share < 1. && random(seed, k, 0) >= share {
             continue;
         }
         let from_map = || {
-            picked
-                .and_then(|m| m.points.get(&(v as u32)))
-                .and_then(|v| v.first())
-                .map(|&i| i.max(0.) as usize)
-                .and_then(|i| {
-                    if rep.variants.is_empty() {
-                        Some(i)
-                    } else {
-                        rows.get(i).copied().flatten()
-                    }
-                })
+            set.member_rows.get(v).copied().flatten().and_then(|i| {
+                if rep.variants.is_empty() {
+                    Some(i)
+                } else {
+                    rows.get(i).copied().flatten()
+                }
+            })
         };
         let pick = match pick_mode {
             VariantPick::Sequential => (id % members.len() as u64) as usize,
@@ -732,46 +737,7 @@ fn place(
             .filter(|m| members.contains(m))
             .unwrap_or(member);
         let tweak = tweak.map_or(DMat4::IDENTITY, |o| o.matrix());
-        let rp = rep.random_position;
-        let offset = DVec3::new(
-            signed(seed, k, 2) * rp.x,
-            signed(seed, k, 3) * rp.y,
-            signed(seed, k, 4) * rp.z,
-        );
-        let rr = rep.random_rotation;
-        let mut angles = DVec3::new(
-            signed(seed, k, 5) * rr.x,
-            signed(seed, k, 6) * rr.y,
-            signed(seed, k, 7) * rr.z,
-        );
-        if rep.snap_rotation {
-            angles = (angles / SNAP_STEP_DEGREES).round() * SNAP_STEP_DEGREES;
-        }
-        let rs = rep.random_scale;
-        let factor = if rep.uniform_scale {
-            let u = signed(seed, k, 8);
-            DVec3::new(u * rs.x, u * rs.x, u * rs.x)
-        } else {
-            DVec3::new(
-                signed(seed, k, 8) * rs.x,
-                signed(seed, k, 9) * rs.y,
-                signed(seed, k, 10) * rs.z,
-            )
-        };
-        let scale = (DVec3::ONE + factor / 100.) * (rep.base_scale / 100.);
-        let random = Transform {
-            translation: offset,
-            rotation: DVec3::new(
-                angles.x.to_radians(),
-                angles.y.to_radians(),
-                angles.z.to_radians(),
-            ),
-            scale,
-            zxy: false,
-            order: None,
-            shear: glam::DVec3::ZERO,
-        }
-        .matrix();
+        let random = random_transform(rep, k);
         let own = if rep.use_source_transforms {
             scene
                 .world_matrix(member)
@@ -784,19 +750,63 @@ fn place(
             Copy {
                 id,
                 source: member,
-                world: point * tweak * random * own,
+                world: set.local(v) * tweak * random * own,
             },
         ));
     }
     Some((cloud_world, out))
 }
 
+fn random_transform(rep: &Replicator, k: usize) -> DMat4 {
+    let seed = rep.seed;
+    let rp = rep.random_position;
+    let offset = DVec3::new(
+        signed(seed, k, 2) * rp.x,
+        signed(seed, k, 3) * rp.y,
+        signed(seed, k, 4) * rp.z,
+    );
+    let rr = rep.random_rotation;
+    let mut angles = DVec3::new(
+        signed(seed, k, 5) * rr.x,
+        signed(seed, k, 6) * rr.y,
+        signed(seed, k, 7) * rr.z,
+    );
+    if rep.snap_rotation {
+        angles = (angles / SNAP_STEP_DEGREES).round() * SNAP_STEP_DEGREES;
+    }
+    let rs = rep.random_scale;
+    let factor = if rep.uniform_scale {
+        let u = signed(seed, k, 8);
+        DVec3::new(u * rs.x, u * rs.x, u * rs.x)
+    } else {
+        DVec3::new(
+            signed(seed, k, 8) * rs.x,
+            signed(seed, k, 9) * rs.y,
+            signed(seed, k, 10) * rs.z,
+        )
+    };
+    let scale = (DVec3::ONE + factor / 100.) * (rep.base_scale / 100.);
+    Transform {
+        translation: offset,
+        rotation: DVec3::new(
+            angles.x.to_radians(),
+            angles.y.to_radians(),
+            angles.z.to_radians(),
+        ),
+        scale,
+        zxy: false,
+        order: None,
+        shear: glam::DVec3::ZERO,
+    }
+    .matrix()
+}
+
 /// `scene` with every Replicator's copies added as Mesh Instance items
 /// (ids from [`copy_id`]); `None` when it has no Replicator.
 ///
 /// The last result for the view and for renders is kept (`ExpandMemo`)
-/// and given again while the items, the time and the animation are as
-/// they were (Leo, 2026-12-07: a still or orbiting view of 20,000 copies
+/// and given again while the items, the time, the animation and the
+/// simulation poses are as they were (Leo, 2026-12-07: a still or orbiting view of 20,000 copies
 /// spent a quarter of every frame making them again). The copies read
 /// nothing else of the scene. The memo's items are shared, not copied, and
 /// keep their stamp, so the view's own caches see an unchanged list too.
@@ -819,6 +829,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
             items: scene.items.clone(),
             time: scene.time,
             animation: scene.animation.clone(),
+            physics: scene.physics_poses.clone(),
             out: out.items.clone(),
         });
     }
@@ -834,6 +845,7 @@ struct ExpandMemo {
     items: crate::scene_items::stamped_items::StampedItems,
     time: crate::scene_time::SceneTime,
     animation: crate::animation::Animation,
+    physics: crate::physics_items::PhysicsPoses,
     out: crate::scene_items::stamped_items::StampedItems,
 }
 
@@ -843,6 +855,7 @@ impl ExpandMemo {
     /// first), the same time and the same animation (per-instance time).
     fn answers(&self, scene: &Scene) -> bool {
         self.time == scene.time
+            && self.physics.same_snapshot(&scene.physics_poses)
             && (self.items.stamp() == scene.items.stamp() || self.items == scene.items)
             && self.animation == scene.animation
     }
@@ -860,6 +873,7 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
         return None;
     }
     let mut out = scene.clone();
+    let mut identities = crate::scene_items::stamped_items::ReplicaIdentities::default();
     for rep in reps {
         // A hidden Replicator (or a hiding parent) shows no copies.
         let Some(item) = scene.item(rep) else {
@@ -868,25 +882,13 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
         if !scene.shows(item) {
             continue;
         }
-        let hierarchy = item.replicator.as_ref().is_some_and(|r| r.hierarchy);
+        let Some(settings) = item.replicator.as_deref() else {
+            continue;
+        };
         let made = copies(scene, rep, display);
         // Per-instance time: each copy reads its prototype from the scene
         // posed at its own time (instance_time.rs).
-        let timing = item
-            .replicator
-            .as_deref()
-            .filter(|r| !r.time.is_default() && !scene.animation.channels.is_empty());
-        let wanted: Vec<crate::time_tick::Tick> = match timing {
-            Some(r) => made
-                .iter()
-                .map(|c| {
-                    r.time
-                        .copy_time(scene, |ch| random(r.seed, c.id as usize, ch))
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        let (poses, times) = super::instance_time::Poses::new(scene, &wanted);
+        let (poses, times) = copy_poses(scene, &made, Some(settings));
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
@@ -903,30 +905,59 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
             else {
                 continue;
             };
-            let id = copy_id(rep, slots.take(Some(copy.id & Slots::MASK)));
+            let Some(slot) = slots.take(Some(copy.id & Slots::MASK)) else {
+                break;
+            };
+            let id = copy_id(rep, slot);
             let mut c = virtual_copy(at, source, id);
             c.transform = transform;
             c.parent = None;
             out.items.push(c);
-            if hierarchy {
-                // The prototype's children (all levels) under each copy.
-                let mut map = vec![(source.id, id)];
-                let mut i = 0;
-                while i < map.len() {
-                    let (old, new) = map[i];
-                    i += 1;
-                    for child in at.items.iter().filter(|c| c.parent == Some(old)) {
-                        let cid = copy_id(rep, slots.take(None));
-                        let mut c = virtual_copy(at, child, cid);
-                        c.parent = Some(new);
-                        out.items.push(c);
-                        map.push((child.id, cid));
-                    }
-                }
+            identities.insert(
+                id,
+                (
+                    Some(copy.id),
+                    copy_shading_random(settings.seed, rep, copy.id, None),
+                ),
+            );
+            if settings.hierarchy
+                && copy_children(at, source.id, id, |mut child, parent| {
+                    let random = copy_shading_random(settings.seed, rep, copy.id, Some(child.id));
+                    child.id = copy_id(rep, slots.take(None).ok_or(())?);
+                    child.parent = Some(parent);
+                    let id = child.id;
+                    out.items.push(child);
+                    identities.insert(id, (None, random));
+                    Ok::<_, ()>(id)
+                })
+                .is_err()
+            {
+                break;
             }
         }
     }
+    out.items.attach_replica_identities(identities);
     Some(out)
+}
+
+pub(crate) fn copy_poses<'a>(
+    scene: &'a Scene,
+    copies: &[Copy],
+    settings: Option<&Replicator>,
+) -> (super::instance_time::Poses<'a>, Vec<crate::time_tick::Tick>) {
+    let timing = settings
+        .filter(|settings| !settings.time.is_default() && !scene.animation.channels.is_empty());
+    let times = timing.map_or_else(Vec::new, |settings| {
+        copies
+            .iter()
+            .map(|copy| {
+                settings.time.copy_time(scene, |channel| {
+                    random(settings.seed, copy.id as usize, channel)
+                })
+            })
+            .collect()
+    });
+    super::instance_time::Poses::new(scene, &times)
 }
 
 /// The shading random id of evaluated item `shown` (RP2-Q12): a copy of
@@ -935,14 +966,18 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
 /// other item 0. Cycles' Object Info Random is this over `u32::MAX`, read
 /// by the Variation Texture's Particle source.
 pub fn shading_random(scene: &Scene, shown: u64) -> u32 {
-    let Some(rep) = copy_replicator(shown) else {
-        return 0;
-    };
-    let seed = scene
-        .item(rep)
-        .and_then(|i| i.replicator.as_deref())
-        .map_or(0, |r| r.seed);
-    let r = crate::vertex_map_texture::random01(shown ^ (u64::from(seed) << 40) ^ 0x5EED_0FC0_91E5);
+    scene
+        .items
+        .replica_identity(shown)
+        .map_or(0, |(_, random)| random)
+}
+
+fn copy_shading_random(seed: u32, rep: u64, instance: u64, child: Option<u64>) -> u32 {
+    // Use the full instance id. The evaluated item slot can change when
+    // another visible point shares the same low bits.
+    let key = instance ^ rep.rotate_left(24) ^ u64::from(seed).rotate_left(40);
+    let key = child.map_or(key, |id| key.rotate_left(13) ^ id);
+    let r = crate::vertex_map_texture::random01(key ^ 0x5EED_0FC0_91E5);
     ((r * f64::from(u32::MAX)) as u32).max(1)
 }
 
@@ -951,6 +986,9 @@ pub fn shading_random(scene: &Scene, shown: u64) -> u32 {
 /// one copy; `None` for a prototype's child copy or no copy. Mirrors how
 /// [`expand`] numbers copies.
 pub fn copy_instance(scene: &Scene, shown: u64, display: bool) -> Option<u64> {
+    if let Some((instance, _)) = scene.items.replica_identity(shown) {
+        return instance;
+    }
     let rep = copy_replicator(shown)?;
     let item = scene.item(rep)?;
     let hierarchy = item.replicator.as_ref().is_some_and(|r| r.hierarchy);
@@ -962,14 +1000,14 @@ pub fn copy_instance(scene: &Scene, shown: u64, display: bool) -> Option<u64> {
         {
             continue;
         }
-        if copy_id(rep, slots.take(Some(copy.id & Slots::MASK))) == shown {
+        if copy_id(rep, slots.take(Some(copy.id & Slots::MASK))?) == shown {
             return Some(copy.id);
         }
         if hierarchy {
             let mut stack = vec![copy.source];
             while let Some(at) = stack.pop() {
                 for child in scene.items.iter().filter(|c| c.parent == Some(at)) {
-                    slots.take(None);
+                    slots.take(None)?;
                     stack.push(child.id);
                 }
             }
@@ -1001,23 +1039,46 @@ impl Slots {
         }
     }
 
-    fn take(&mut self, wanted: Option<u64>) -> usize {
+    fn take(&mut self, wanted: Option<u64>) -> Option<usize> {
         if let Some(id) = wanted.map(|w| w as usize)
             && id < Self::LIMIT
             && self.used.insert(id)
         {
-            return id;
+            return Some(id);
         }
-        // Wraps to the low numbers when the top is full (more than 2^24
-        // copies and children never happen: MAX_COPIES caps the copies).
-        loop {
+        // Hierarchy can exhaust the slots even when the number of roots fits.
+        while self.used.len() < Self::LIMIT {
             let n = self.next % Self::LIMIT;
             self.next += 1;
             if self.used.insert(n) {
-                return n;
+                return Some(n);
             }
         }
+        None
     }
+}
+
+/// Copies the prototype's descendants in scene order under their copied parents.
+pub(crate) fn copy_children<E>(
+    scene: &Scene,
+    source: u64,
+    root: u64,
+    mut insert: impl FnMut(crate::Item, u64) -> std::result::Result<u64, E>,
+) -> std::result::Result<(), E> {
+    let mut parents = vec![(source, root)];
+    let mut index = 0;
+    while let Some(&(source, parent)) = parents.get(index) {
+        index += 1;
+        for child in scene
+            .items
+            .iter()
+            .filter(|child| child.parent == Some(source))
+        {
+            let id = insert(virtual_copy(scene, child, child.id), parent)?;
+            parents.push((child.id, id));
+        }
+    }
+    Ok(())
 }
 
 /// A copy of `item` as the evaluated scene shows it: a Mesh Instance of
@@ -1336,6 +1397,7 @@ pub(crate) fn add_painted(
 /// it sits in the same group). Returns the group's id.
 pub(crate) fn freeze(
     scene: &mut Scene,
+    evaluated: &Scene,
     id: u64,
     ids: &mut crate::duplicate_items::Ids,
 ) -> Result<u64> {
@@ -1345,7 +1407,7 @@ pub(crate) fn freeze(
         .ok_or("Select an Instancer to freeze")?
         .clone();
     let rep = item.replicator.as_deref().cloned().unwrap_or_default();
-    let made = copies(scene, id, false);
+    let made = copies(evaluated, id, false);
     let group = match item.parent {
         Some(g) => g,
         None => {
@@ -1357,30 +1419,61 @@ pub(crate) fn freeze(
             gid
         }
     };
-    let group_world = scene.world_matrix(group)?;
+    let group_world = item
+        .parent
+        .map_or(Ok(DMat4::IDENTITY), |parent| evaluated.world_matrix(parent))?;
     if scene.items.len() + made.len() > crate::MAX_SCENE_ITEMS {
         return Err(format!("Too many copies ({} items)", made.len()));
     }
     let mut new_items = Vec::with_capacity(made.len());
+    let (poses, times) = copy_poses(evaluated, &made, Some(&rep));
     let mut taken: std::collections::BTreeSet<String> =
         scene.items.iter().map(|i| i.name.clone()).collect();
-    for copy in &made {
-        let source = scene.item(copy.source).ok_or("The prototype is gone")?;
-        let mut c = virtual_copy(scene, source, ids.take()?);
+    for (index, copy) in made.iter().enumerate() {
+        if scene.items.len() + new_items.len() >= crate::MAX_SCENE_ITEMS {
+            return Err("Too many items in the copied hierarchy".into());
+        }
+        let posed = times.get(index).map_or(evaluated, |time| poses.at(*time));
+        let source = posed.item(copy.source).ok_or("The prototype is gone")?;
+        let root = ids.take()?;
+        let mut c = virtual_copy(posed, source, root);
         c.parent = Some(group);
         c.transform = crate::duplicate_items::local_transform(group_world, copy.world)?;
         // "proto (2)", "proto (3)", ... after the names already taken.
-        let base = source.name.clone();
-        c.name = (2..)
-            .map(|n| format!("{base} ({n})"))
-            .find(|n| !taken.contains(n))
-            .unwrap_or(base);
-        taken.insert(c.name.clone());
+        c.name = frozen_name(&source.name, &mut taken);
         new_items.push(c);
+        if rep.hierarchy {
+            copy_children(posed, source.id, root, |mut child, parent| {
+                if scene.items.len() + new_items.len() >= crate::MAX_SCENE_ITEMS {
+                    return Err("Too many items in the copied hierarchy".to_owned());
+                }
+                let id = ids.take()?;
+                child.id = id;
+                child.parent = Some(parent);
+                child.name = frozen_name(&child.name, &mut taken);
+                new_items.push(child);
+                Ok(id)
+            })?;
+        }
     }
     let cloud_goes = scene.item(rep.point_source).is_some_and(|c| {
         // A Surface Generator stays: other Instancers may read it.
-        c.parent == item.parent && item.parent.is_some() && !c.makes_points()
+        c.parent == item.parent
+            && item.parent.is_some()
+            && !c.makes_points()
+            && !scene.items.iter().any(|other| {
+                other.id != id
+                    && (other.replicator.as_ref().is_some_and(|r| {
+                        r.point_source == c.id
+                            || r.prototype == c.id
+                            || r.members.contains(&c.id)
+                            || r.variants.iter().any(|v| v.item == c.id)
+                            || r.lod.proxy == c.id
+                    }) || other.generator.as_ref().is_some_and(|g| g.source == c.id)
+                        || other.push_apart.as_ref().is_some_and(|p| p.input == c.id)
+                        || other.parent == Some(c.id)
+                        || other.instance_of == Some(c.id))
+            })
     });
     scene
         .items
@@ -1388,6 +1481,13 @@ pub(crate) fn freeze(
     scene.items.extend(new_items);
     scene.sync_instances(None);
     Ok(group)
+}
+
+fn frozen_name(base: &str, taken: &mut std::collections::BTreeSet<String>) -> String {
+    (2..)
+        .map(|n| format!("{base} ({n})"))
+        .find(|name| taken.insert(name.clone()))
+        .unwrap_or_else(|| base.to_owned())
 }
 
 impl Scene {
@@ -1521,7 +1621,8 @@ impl crate::Editor {
         let before = self.scene.clone();
         let mut scene = self.scene.clone();
         let mut ids = crate::duplicate_items::Ids::starting(scene.next_id.max(self.next_item_id));
-        let group = freeze(&mut scene, id, &mut ids)?;
+        let evaluated = self.before_replicators(crate::evaluate::Purpose::Final);
+        let group = freeze(&mut scene, &evaluated, id, &mut ids)?;
         scene.next_id = ids.next();
         scene.select_item(Some(group));
         self.commit_replicator_edit(scene, before, "Freeze Instancer")

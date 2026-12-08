@@ -230,7 +230,12 @@ impl Operandi {
         });
         if let Some(ctx) = ctx {
             let copy = copy_hit.and_then(|(rep, i)| i.map(|i| (rep, i)));
-            crate::items::replicator_ui::remember_picked_copy(ctx, copy, mods.shift);
+            crate::items::replicator_ui::remember_picked_copy(
+                ctx,
+                self.scenes.active_tab().id,
+                copy,
+                mods.shift,
+            );
         }
         let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.

@@ -479,3 +479,111 @@ fn a_bare_line_that_opens_a_dialog_records_the_dialogs_line_instead() {
         lines(&a)
     );
 }
+
+#[test]
+fn instancer_property_records_replay_with_their_settings_and_picked_ids() {
+    use operandi_core::replicator::Replicator;
+    use operandi_core::{
+        duplication::{generator::Generator, push_apart::PushApart},
+        item_list::AddItemKind,
+    };
+
+    let mut a = box_app();
+    let mesh = a.editor.scene.active().unwrap().id;
+    let mut add = |kind| {
+        a.run(Command::AddItem(kind));
+        a.editor.scene.selection.item.unwrap()
+    };
+    let generator = add(AddItemKind::SurfaceGenerator);
+    let push = add(AddItemKind::PushApart);
+    let instancer = add(AddItemKind::Replicator);
+    let mut replay = a.editor.clone();
+    a.execute_instancer_settings(
+        "operandi.generator.set",
+        generator,
+        &Generator {
+            source: mesh,
+            spacing: 0.25,
+            ..Default::default()
+        },
+    );
+    a.execute_instancer_settings(
+        "operandi.pushApart.set",
+        push,
+        &PushApart {
+            input: generator,
+            padding: 0.25,
+            ..Default::default()
+        },
+    );
+    a.execute_instancer_settings(
+        "operandi.replicator.set",
+        instancer,
+        &Replicator {
+            point_source: mesh,
+            prototype: mesh,
+            ..Default::default()
+        },
+    );
+    a.execute("operandi.replicator.detach");
+    // A malformed line is a reported failure, even though it reached the right handler.
+    assert!(!last(&a).ok);
+    a.execute(&format!(
+        "operandi.replicator.detach item:{instancer} ids:[0,1]"
+    ));
+    let records = &a.history.log.records;
+    for record in records.iter().filter(|record| record.ok) {
+        assert_eq!(record.class, CommandClass::Undoable);
+        let result = operandi_core::command_line::run_line(&mut replay, &record.line);
+        assert_eq!(result, Some(Ok(None)), "{}", record.line);
+    }
+    assert!(last(&a).ok, "{}", last(&a).message);
+    assert_eq!(records.iter().filter(|record| record.ok).count(), 4);
+    assert_eq!(replay.scene, a.editor.scene);
+    assert_eq!(
+        a.editor.history.undo.last().unwrap().records.0[0].line,
+        last(&a).line
+    );
+}
+
+#[test]
+fn instancer_settings_drag_keeps_one_final_replay_line() {
+    use operandi_core::{duplication::generator::Generator, item_list::AddItemKind};
+
+    let mut app = box_app();
+    let source = app.editor.scene.active().unwrap().id;
+    app.run(Command::AddItem(AddItemKind::SurfaceGenerator));
+    let item = app.editor.scene.selection.item.unwrap();
+    let before = app.editor.scene.clone();
+    let steps = app.editor.history.undo.len();
+    let mut replay = app.editor.clone();
+    app.editor.history.settings.max_sub_commands = 1;
+    app.editor.history.undo_fold = Some(9);
+    for spacing in [0.25, 0.5, 0.75] {
+        app.execute_instancer_settings(
+            "operandi.generator.set",
+            item,
+            &Generator {
+                source,
+                spacing,
+                ..Default::default()
+            },
+        );
+    }
+    app.editor.history.undo_fold = None;
+    assert_eq!(app.editor.history.undo.len(), steps + 1);
+    assert_eq!(app.history.log.records.len(), 1);
+    let final_line = &last(&app).line;
+    assert_eq!(
+        app.editor.history.undo.last().unwrap().records.0[0].line,
+        *final_line
+    );
+    assert_eq!(app.editor.history.undo.last().unwrap().records.0.len(), 1);
+    assert_eq!(
+        operandi_core::command_line::run_line(&mut replay, final_line),
+        Some(Ok(None))
+    );
+    assert_eq!(replay.scene, app.editor.scene);
+    app.run(Command::Undo);
+    assert_eq!(app.editor.scene, before);
+}

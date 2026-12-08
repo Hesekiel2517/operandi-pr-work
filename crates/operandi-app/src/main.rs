@@ -213,9 +213,8 @@ use graphics::{
 #[allow(unused_imports)]
 use graphics::{
     drag_patch_tests, draw_depth_tests, drawing_equivalence_tests, gl_count_tests,
-    grid_depth_tests, heavy_mesh_frames_tests, instancer_frames_tests, list_release_tests,
-    material_gpu_tests, session_draw_tests, session_handles_tests, splat_draw_tests,
-    subd_gpu_tests, volume_draw_tests,
+    grid_depth_tests, heavy_mesh_frames_tests, list_release_tests, material_gpu_tests,
+    session_draw_tests, session_handles_tests, splat_draw_tests, subd_gpu_tests, volume_draw_tests,
 };
 mod render;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]

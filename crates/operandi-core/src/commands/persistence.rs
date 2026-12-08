@@ -22,7 +22,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 const CURRENT_VERSION: u32 = GENERATOR_VERSION;
 /// Version 99: Surface and Curve Generator items (`Item::generator`) and
 /// Push Apart items (`Item::push_apart`), and Instancers with Any Item
-/// Type on, per-instance time or copy overrides. An
+/// Type on, per-instance time, copy overrides or viewport detail. An
 /// older build would refuse the unknown field; a scene without one keeps
 /// its older number.
 const GENERATOR_VERSION: u32 = 99;
