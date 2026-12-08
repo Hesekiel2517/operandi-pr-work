@@ -1,10 +1,12 @@
 //! Dialogs of Taz' kits that edit the mesh: Heat Weight... (weight map by
 //! heat-method distance, heat_weight.rs) and Auto Part by Distance...
-//! (Part tags by cluster, auto_part.rs) and Straight Skeleton...
-//! (skeleton_tool.rs). Built with the shared dialog
+//! (Part tags by cluster, auto_part.rs), Straight Skeleton...
+//! (skeleton_tool.rs) and CDT Triangulation... (cdt_triangulate.rs).
+//! Built with the shared dialog
 //! (UIC-80..99); OK runs one command, one undo step (UIC-96); values are
 //! remembered (UIC-95). With `name:value` arguments the command runs at
 //! once without the dialog.
+use super::cdt_dialog::*;
 use crate::*;
 use operandi_core::FalloffShape;
 use operandi_core::auto_part::{AutoPartOptions, AutoPartSpace};
@@ -18,6 +20,7 @@ pub(crate) enum KitDialogKind {
     HeatWeight,
     AutoPart,
     Skeleton,
+    Triangulate,
 }
 
 const SHAPES: [&str; 5] = ["Linear", "Ease-In", "Ease-Out", "Smooth", "Constant"];
@@ -28,6 +31,7 @@ impl KitDialogKind {
             Self::HeatWeight => "Heat Weight",
             Self::AutoPart => "Auto Part by Distance",
             Self::Skeleton => "Straight Skeleton",
+            Self::Triangulate => "CDT Triangulation",
         }
     }
     fn rows(self) -> Vec<form::Row> {
@@ -87,6 +91,7 @@ impl KitDialogKind {
                         .tip("Offset Copy: how many copies, evenly up to Offset"),
                 ]
             }
+            Self::Triangulate => triangulate_rows(),
         }
     }
 }
@@ -95,6 +100,12 @@ impl KitDialogKind {
 pub(crate) struct KitDialog {
     kind: KitDialogKind,
     form: form::Dialog,
+}
+
+impl KitDialog {
+    pub(crate) fn is_cdt(&self) -> bool {
+        self.kind == KitDialogKind::Triangulate
+    }
 }
 
 fn heat_weight_options(v: &form::Values) -> HeatWeightOptions {
@@ -145,6 +156,30 @@ impl Operandi {
     /// The menu entry or command line: with arguments it runs at once,
     /// bare it opens the dialog with the last values.
     pub(crate) fn kit_dialog_line(&mut self, kind: KitDialogKind, rest: &str) {
+        if kind == KitDialogKind::Triangulate {
+            let why = if self.has_modal() {
+                Some("Finish the open dialog before CDT Triangulation".into())
+            } else {
+                self.editor.cdt_target().err()
+            };
+            if let Some(why) = why {
+                self.last_failure = Some(why.clone());
+                self.status = why;
+                return;
+            }
+            if !rest.trim().is_empty() {
+                match cdt_script_values(&kind.rows(), rest) {
+                    Ok(values) => {
+                        self.run_cdt(&values);
+                    }
+                    Err(why) => {
+                        self.last_failure = Some(why.clone());
+                        self.status = why;
+                    }
+                }
+                return;
+            }
+        }
         if self.kit_dialog.is_some() {
             return;
         }
@@ -208,6 +243,7 @@ impl Operandi {
                 }
                 ok
             }
+            KitDialogKind::Triangulate => self.run_cdt(values),
         }
     }
 
@@ -219,17 +255,95 @@ impl Operandi {
         let title = dialog.kind.title();
         match self.show_form(ctx, &mut dialog.form) {
             form::Outcome::Cancel => {
+                if dialog.kind == KitDialogKind::Triangulate {
+                    self.history.dialog_source = None;
+                }
                 self.status = format!("{title} canceled; nothing changed");
             }
             form::Outcome::Ok => {
-                self.remember_form(&dialog.form);
+                if dialog.kind != KitDialogKind::Triangulate {
+                    self.remember_form(&dialog.form);
+                }
                 let values = dialog.form.values.clone();
-                if !self.run_kit(dialog.kind, &values) {
+                let ok = if dialog.kind == KitDialogKind::Triangulate {
+                    self.execute_dialog_line(&triangulate_line(&values)).is_ok()
+                } else {
+                    self.run_kit(dialog.kind, &values)
+                };
+                if ok && dialog.kind == KitDialogKind::Triangulate {
+                    self.remember_form(&dialog.form);
+                }
+                if !ok {
                     dialog.form.error = Some(self.status.clone());
                     self.kit_dialog = Some(dialog);
                 }
             }
             _ => self.kit_dialog = Some(dialog),
         }
+    }
+}
+
+#[cfg(test)]
+mod cdt_tests {
+    use super::*;
+    use crate::tests::{box_app, draw, key};
+    use operandi_core::Source;
+
+    #[test]
+    fn cdt_script_binds_quoted_named_and_positional_arguments() {
+        let rows = triangulate_rows();
+        let values = cdt_script_values(&rows, r#"type:"Constrained Delaunay" split2to4"#).unwrap();
+        assert_eq!(values.choice("quad"), 1);
+        for bad in ["type:", "quad:shortest quad:longest", "other:1"] {
+            assert!(cdt_script_values(&rows, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn cdt_dialog_cancel_and_recorded_ok_replay_the_displayed_values() {
+        let mut a = box_app();
+        a.editor.scene.selection.mode = Mode::Polygon;
+        a.editor.scene.selection.faces = vec![0].into();
+        let ctx = Context::default();
+        let size = vec2(1400., 900.);
+        let before = a.editor.scene.clone();
+        a.execute_from(Source::Menu, "CDT Triangulation...");
+        draw(&mut a, &ctx, size, vec![]);
+        draw(&mut a, &ctx, size, vec![key(Key::Escape)]);
+        assert!(a.kit_dialog.is_none());
+        assert_eq!(a.editor.scene, before);
+        a.execute_from(Source::Menu, "CDT Triangulation...");
+        a.kit_dialog
+            .as_mut()
+            .unwrap()
+            .form
+            .values
+            .set("quad", form::Value::Choice(1));
+        draw(&mut a, &ctx, size, vec![]);
+        draw(&mut a, &ctx, size, vec![key(Key::Enter)]);
+        assert!(a.kit_dialog.is_none(), "{}", a.status);
+        let after = a.editor.scene.clone();
+        let records = &a.editor.history.undo.last().unwrap().records.0;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].source, Source::Menu);
+        let line = records[0].line.clone();
+        assert!(line.contains("quad:split2to4"), "{line}");
+        a.execute("app.undo");
+        a.execute(&line);
+        assert_eq!(a.editor.scene, after);
+        a.execute("app.undo");
+        a.execute("poly.cdt type:constraint");
+        assert_ne!(
+            a.editor.scene.active().unwrap().mesh,
+            after.active().unwrap().mesh
+        );
+        let mark = a.editor.history_mark();
+        a.execute("poly.cdt type:constraint");
+        assert!(a.status.contains("0 polygons made"), "{}", a.status);
+        assert!(!a.editor.recorded_since(mark));
+        assert!(
+            a.execute_reporting(Source::Script, "poly.cdt type:sideways")
+                .is_err()
+        );
     }
 }

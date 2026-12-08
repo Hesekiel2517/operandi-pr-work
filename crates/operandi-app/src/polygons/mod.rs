@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod bevel_panel;
+pub(crate) mod cdt_dialog;
 pub(crate) mod detriangulate_dialog;
 #[cfg(test)]
 pub(crate) mod drop_lag_tests;

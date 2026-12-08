@@ -121,3 +121,84 @@ fn the_display_surface_keeps_the_uv_maps() {
     let (bare, _, _) = operandi_core::subdivision::display_surface_edges(&mesh, &settings).unwrap();
     assert!(bare.uv_maps.is_empty());
 }
+
+#[test]
+fn empty_selection_toggles_visible_meshes_in_one_step() {
+    for (mode, keep_active, which) in [
+        (Mode::Polygon, true, Toggle::Subdivision),
+        (Mode::Item, false, Toggle::CatmullClark),
+    ] {
+        let mut e = cube_editor();
+        let first = e.scene.selection.item.unwrap();
+        let cube = e.scene.active().unwrap().mesh.clone();
+        e.dispatch(Command::NewMesh).unwrap();
+        let hidden = e.scene.active_mut().unwrap();
+        hidden.mesh = cube.clone();
+        hidden.visible = false;
+        let hidden_id = hidden.id;
+        e.dispatch(Command::NewMesh).unwrap(); // An empty visible mesh.
+        e.dispatch(Command::NewMesh).unwrap();
+        let second = e.scene.active_mut().unwrap();
+        second.mesh = cube;
+        let second_id = second.id;
+        e.scene.selection.mode = mode;
+        if !keep_active {
+            e.dispatch(Command::ClearSelection).unwrap();
+            assert_eq!(e.scene.selection.item, None);
+        }
+        let before = e.scene.clone();
+        let undo = e.history.undo.len();
+
+        e.dispatch(Command::ToggleSubdivision(which)).unwrap();
+
+        assert_eq!(e.scene.selection, before.selection);
+        assert_eq!(e.history.undo.len(), undo + 1);
+        assert!(has_smooth(&e.scene.item(first).unwrap().mesh));
+        assert!(has_smooth(&e.scene.item(second_id).unwrap().mesh));
+        assert!(!has_smooth(&e.scene.item(hidden_id).unwrap().mesh));
+        let after = e.scene.clone();
+        assert_eq!(
+            persistence::decode(&persistence::encode(&after).unwrap()).unwrap(),
+            after
+        );
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(e.scene, before);
+        e.dispatch(Command::Redo).unwrap();
+        assert_eq!(e.scene, after);
+        e.dispatch(Command::ToggleSubdivision(which)).unwrap();
+        assert_eq!(e.scene, before);
+    }
+}
+
+#[test]
+fn scene_wide_toggle_without_polygons_is_an_unchanged_scene() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.selection.mode = Mode::Polygon;
+    let before = e.scene.clone();
+    let undo = e.history.undo.len();
+    e.dispatch(Command::ToggleSubdivision(Toggle::Subdivision))
+        .unwrap();
+    assert_eq!(e.scene, before);
+    assert_eq!(e.history.undo.len(), undo);
+}
+
+#[test]
+fn scene_wide_toggle_checks_combined_memory_before_changing_any_mesh() {
+    let mut e = cube_editor();
+    let cube = e.scene.active().unwrap().mesh.clone();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = cube;
+    e.scene.selection.mode = Mode::Polygon;
+    e.free_memory = FreeMemory(Some(|| {
+        let cube = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        let smooth = subdivision::toggle(&cube, &[], Toggle::Subdivision).unwrap();
+        subdivision::display_bytes(&smooth, &SubdivisionSettings::default())
+    }));
+    let before = e.scene.clone();
+    let undo = e.history.undo.len();
+    let result = e.dispatch(Command::ToggleSubdivision(Toggle::Subdivision));
+    assert!(result.unwrap_err().contains("memory"));
+    assert_eq!(e.scene, before);
+    assert_eq!(e.history.undo.len(), undo);
+}

@@ -133,12 +133,14 @@ impl Operandi {
             return;
         }
         let shown = self.category;
-        self.vertical_tool_tabs(ui, crate::toolbar_mode::tabs_of(strip), &categories);
+        let reordering =
+            self.vertical_tool_tabs(ui, crate::toolbar_mode::tabs_of(strip), &categories);
         // A click on a tab shows it (TMB-10); a click or a hover opens its
         // pop-out unless one is kept for a tool (TMB-11, TMB-30).
         let clicked = self.category != shown;
         let pointer = ctx.input(|i| i.pointer.hover_pos());
-        let hovered = pointer.and_then(|p| {
+        // UIC-21: crossing a tab during a reorder is not a request to open it.
+        let hovered = pointer.filter(|_| !reordering).and_then(|p| {
             categories.entries().find(|&c| {
                 self.toolbox_rects
                     .get(&format!("Category {}", self.category_tab_label(c)))

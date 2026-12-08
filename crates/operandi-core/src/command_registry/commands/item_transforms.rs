@@ -125,6 +125,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("layer", "integer", "The Image Map layer's id."),
         ],
         ),
+    super::material_rename::ENTRY,
     script("operandi.shader.addGroup", Shading, "Adds a Material Group masking polygon tag tag: (type: Material, Part or Selection Set; default Material), named after the tag, placed as Add Layer places a Group relative to layer: (default the top). One undo step.")
         .operandi()
         .args(&[

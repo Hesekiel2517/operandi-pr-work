@@ -327,6 +327,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("tab", ArgType::Choice(&["create", "select", "deform", "duplicate", "polygon", "edge", "vertex", "edit", "topology", "curve", "sculpt", "uv", "setup", "constraints", "weighting", "rig", "baking", "animation", "workbench"]), N)])
         .example("operandi.toolbox.tab uv")
         .ui(),
+    super::tool_tab_order::ENTRY,
     // The Help menu (Jason 2026-11-16): Report Bug moved off the layout bar.
     // Report Bug's capture (BUG-19): bare opens the dialog; all four
     // options skip it (UIC-162).

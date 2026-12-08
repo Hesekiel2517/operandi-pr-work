@@ -44,6 +44,7 @@ impl Operandi {
                 imported.scene.use_new_scene_render_settings();
                 crate::import::item_mode_after_import(&mut imported.scene);
                 self.make_room_for_document();
+                self.import_structure.pending = None;
                 self.editor = Editor {
                     bevel_states: self.editor.bevel_states.clone(),
                     bevel_state: self.editor.bevel_state.clone(),

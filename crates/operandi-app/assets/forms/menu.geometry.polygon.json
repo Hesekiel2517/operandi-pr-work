@@ -50,6 +50,11 @@
       "shortcut": "Straight Skeleton..."
     },
     {
+      "command": "CDT Triangulation...",
+      "label": "CDT Triangulation...",
+      "shortcut": "CDT Triangulation..."
+    },
+    {
       "command": "Detriangulate",
       "label": "Detriangulate...",
       "shortcut": "Detriangulate"

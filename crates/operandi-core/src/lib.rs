@@ -198,7 +198,7 @@ pub use geometry::{
     component_modes, fxhash, heat_geodesic, mesh, mesh_attributes, mesh_pack, mesh_slot,
     packed_mesh, polygon_kind, shared, topology, topology_cache,
 };
-mod polygons;
+pub mod polygons;
 #[allow(unused_imports)]
 pub use polygons::{
     auto_part, bevel, correspondence, detriangulate, extrude, fix_black_dots, inset, keyholes,

@@ -666,6 +666,12 @@ pub struct ImporterDecl {
     /// pick parts before importing (kit_structure.rs).
     #[serde(default)]
     pub structure: bool,
+    /// `structure_option = "<key>"`: the Import Structure panel opens only
+    /// when that `check` option is on or that `choice` option isn't at
+    /// its first entry; otherwise File > Import imports straight away.
+    /// Needs `structure = true`. Without it the panel always opens.
+    #[serde(default)]
+    pub structure_option: Option<String>,
 }
 
 /// What an `[[importer.option]]` kind may be: the `[[meshop.field]]`
@@ -1336,6 +1342,30 @@ impl KitManifest {
                     imp.label,
                     crate::kit_structure::INCLUDE_OPTION
                 ));
+            }
+            if let Some(key) = &imp.structure_option {
+                if k.api_version < 2 {
+                    return Err(format!(
+                        "Importer \"{}\": structure_option needs api_version = 2 or later",
+                        imp.label
+                    ));
+                }
+                if !imp.structure {
+                    return Err(format!(
+                        "Importer \"{}\": structure_option needs structure = true",
+                        imp.label
+                    ));
+                }
+                if !imp
+                    .options
+                    .iter()
+                    .any(|o| &o.key == key && matches!(o.kind.as_str(), "check" | "choice"))
+                {
+                    return Err(format!(
+                        "Importer \"{}\": structure_option \"{key}\" must name a check or choice option",
+                        imp.label
+                    ));
+                }
             }
             check_helpers(&imp.helper)?;
         }

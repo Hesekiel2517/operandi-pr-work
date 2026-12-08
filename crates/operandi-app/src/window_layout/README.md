@@ -24,6 +24,7 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   buttons for the Left, Lower and Right Viewport (#809).
 - `form_editor.rs`, `form_editor_pie.rs`, `form_icons.rs`: the Form Editor.
 - `toolbar_mode.rs`, `toolbar_collapsed.rs`: the three-mode tool bar.
+  `tool_tab_order.rs` handles tab drags and the saved order for each tool set.
 
 ## Testing
 

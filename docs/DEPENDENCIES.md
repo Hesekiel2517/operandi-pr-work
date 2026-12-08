@@ -1395,6 +1395,27 @@ Second batch (2026-11-30, branch taz-kits-2):
   Triangles", MSc thesis, University of Utah, 1987. No kit or OpenSubdiv
   code is used, so the file is Operandi's own (GPL-3.0-or-later).
 
+CDT Triangulation (2026-12-07, branch taz-triangulate):
+
+- CDT Triangulation (`polygons/cdt_triangulate.rs`, Mesh Stack op
+  `meshops/meshop_cdt.rs`): only the idea of the triangulate kit at
+  255417c (GPL-3.0): its `poly.cdt` command, the Type, Quad Rule, Maximum
+  Edge Size, Scale, Size and Minimum Angle options with their defaults, the
+  quad rule applied to convex quads in Constrained mode only, and the edge
+  size By Ratio from the square root of the polygon's area. The kit calls
+  CGAL (GPL-3.0); no kit or CGAL code is used. The constrained Delaunay
+  triangulation and its Ruppert/Chew refinement are spade's (already
+  listed above), so the file is Operandi's own (GPL-3.0-or-later).
+- Convex Partitioning (`polygons/convex_partition.rs`): Keil and
+  Snoeyink's optimal partition, ported from **PolyPartition**
+  (<https://github.com/ivanfratric/polypartition>, commit b000a4a,
+  `TPPLPartition::ConvexPartition_OPT`), Copyright (c) 2011-2021 Ivan
+  Fratric and contributors, **MIT** (`LICENSES/MIT-polypartition.txt`;
+  also in `NOTICE`). The file keeps the notice; Operandi's changes (a
+  tolerant visibility test, forbidden diagonals, a checked result with a
+  Hertel-Mehlhorn fallback) are listed in its header. No new crate;
+  Cargo.lock is unchanged.
+
 The MPL-2.0 files carry the MPL header; the licence text is in
 `LICENSES/MPL-2.0.txt`. MPL-2.0 is file-level copyleft and compatible with
 GPL-3.0 (section 3.3). The heat solver adds faer 0.24.4 (MIT, see the

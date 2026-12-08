@@ -639,3 +639,47 @@ fn fresh_extrude_first_left_drag_moves_the_extrusion() {
     assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
     assert_eq!(rig.params().extent, DVec3::ZERO);
 }
+
+#[test]
+fn poly_haul_shift_click_keeps_the_extrusion_and_starts_on_its_caps() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::PolyHaul);
+    let mut params = rig.params();
+    params.poly_haul_mode = operandi_core::PolyHaulMode::Extrude;
+    rig.a.run(Command::Preview(params));
+    let before = rig.a.editor.scene.clone();
+    let click = |rig: &mut Rig| {
+        let corner = rig.corner();
+        rig.frame(vec![Event::PointerMoved(corner)]);
+        rig.frame(vec![pointer(corner, true, Modifiers::SHIFT)]);
+        rig.frame(vec![pointer(corner, false, Modifiers::SHIFT)]);
+    };
+    click(&mut rig);
+    assert!(rig.a.editor.history.undo.is_empty());
+    rig.drag(rig.corner(), vec2(0., -40.));
+    let first = rig.a.editor.scene.clone();
+    let cap = first.selection.faces[0] as usize;
+    let first_cap = first.active().unwrap().mesh.center(cap);
+    assert!(first_cap.z > 0.);
+    assert_eq!(first.active().unwrap().mesh.faces.len(), 13);
+
+    click(&mut rig);
+
+    assert_eq!(rig.a.editor.scene, first);
+    assert_eq!(rig.a.editor.history.undo.len(), 1);
+    let live = rig.a.editor.session.live.as_ref().unwrap();
+    assert_eq!(live.base, first);
+    assert_eq!(live.params.poly_haul_offset, 0.);
+    assert_eq!(
+        live.params.poly_haul_mode,
+        operandi_core::PolyHaulMode::Extrude
+    );
+    rig.drag(rig.corner(), vec2(0., -40.));
+    let second = &rig.a.editor.scene.active().unwrap().mesh;
+    assert_eq!(second.faces.len(), 17);
+    assert!(second.center(cap).z > first_cap.z);
+    rig.a.run(Command::Cancel);
+    assert_eq!(rig.a.editor.scene, first);
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.scene, before);
+}

@@ -887,7 +887,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "poly.bevel.item" => "bevel",
         "poly.smshift.item" => "smooth-shift",
         "subdivide.tool.item" => "subdivide-smooth",
-        "pmodel.triangulate.item" => "triple",
+        "pmodel.triangulate.item" | "poly.cdt.meshop.item" => "triple",
         "mirror.clone.item" => "mirror",
         "array.clone.item" => "array",
         "radial.array.item" => "radial-array",

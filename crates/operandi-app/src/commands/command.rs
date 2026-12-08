@@ -342,7 +342,7 @@ impl Operandi {
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
         if !only_the_tool && let Some(refusal) = self.mcp_refusal("command_run") {
-            self.status = refusal;
+            fail(self, &refusal);
             return true;
         }
         let mut staged = self.editor.clone();

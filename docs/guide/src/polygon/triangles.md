@@ -17,5 +17,6 @@ Commands that split polygons into triangles, or join them back into quads.
 
 ## Related
 
+- [CDT Triangulation](cdt-triangulation.md)
 - [Polygon tab](index.md)
 - [Selection modes](../selection/selection-modes.md)

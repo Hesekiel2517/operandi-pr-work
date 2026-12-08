@@ -131,7 +131,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Relax Mesh", Modeling, "Opens Relax Mesh: evens out the selected points (whole mesh with nothing selected); open borders stay put.")
         .operandi().aliases(&["Relax Mesh..."]).ui(),
-    // Taz' kits (heat_weight.rs, auto_part.rs, skeleton_tool.rs). Bare, each opens its
+    // Taz' kits (heat_weight.rs, auto_part.rs, skeleton_tool.rs, cdt_triangulate.rs). Bare, each opens its
     // dialog; with arguments it runs at once.
     script("operandi.heatWeight", Modeling, "Writes a weight map falling off with the distance across the surface from the selection (heat method); bare, opens the dialog.")
         .aliases(&["Heat Weight..."])
@@ -142,6 +142,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Auto Part by Distance..."])
         .args(&[opt("distance", FLOAT, N, Some("0")), opt("space", ArgType::Choice(&["xz", "xy", "yz", "xyz"]), N, Some("xz")), opt("prefix", TEXT, N, Some("")), opt("random", BOOL, N, Some("true")), opt("seed", INT, N, Some("0"))])
         .example("operandi.autoPart distance:0.1 space:xyz random:false prefix:Part_")
+        .operandi().undo(),
+    script("poly.cdt", Modeling, "CDT Triangulation: splits the selected polygons (all with none selected) into constrained or conforming Delaunay triangles, or into the fewest convex polygons; bare, opens the dialog.")
+        .aliases(&["CDT Triangulation..."])
+        .args(&[opt("type", ArgType::Choice(&["constraint", "conforming", "convexPartitioning"]), N, Some("constraint")), opt("quad", ArgType::Choice(&["split1to3", "split2to4", "shortest", "longest"]), N, Some("split1to3")), opt("edge", ArgType::Choice(&["ratio", "length"]), N, Some("ratio")), opt("edgeScale", FLOAT, N, Some("50")), opt("edgeSize", FLOAT, N, Some("0.5")), opt("angle", FLOAT, N, Some("20.7"))])
+        .example("poly.cdt type:conforming edge:length edgeSize:0.1 angle:25")
         .operandi().undo(),
     script("poly.skeleton", Modeling, "Straight Skeleton: replaces each flat piece of the selected polygons (all with none selected) by its skeleton, a hip roof, a skeleton-based inset, or adds offset copies; bare, opens the dialog.")
         .aliases(&["Straight Skeleton..."])
