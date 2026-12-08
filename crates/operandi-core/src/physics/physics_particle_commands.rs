@@ -342,7 +342,7 @@ fn system_edit(a: &Args) -> Result<SystemEdit> {
     })
 }
 
-const SHAPES: &str = "type is point, sphere, box, disc, surface, impacts, hits or deaths";
+const SHAPES: &str = "type is point, sphere, box, disc, surface, impacts, hits, deaths or breaks";
 
 fn shape_word(v: &str) -> Result<EmitterShape> {
     EmitterShape::from_word(v).ok_or_else(|| SHAPES.to_string())

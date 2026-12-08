@@ -19,7 +19,20 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = SMOKE_VERSION;
+const CURRENT_VERSION: u32 = BREAKS_VERSION;
+/// Version 105: Bond Breaks particle emitters (physics_particles.rs,
+/// stage 8c), a new emitter type a v104 build would refuse; a scene
+/// without one keeps its number.
+const BREAKS_VERSION: u32 = 105;
+fn has_v105_breaks(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Emitter(e))
+                if e.shape == crate::physics_particles::EmitterShape::Breaks
+        )
+    })
+}
 /// Version 104: Smoke Domains and smoke sources (physics_smoke.rs, stage
 /// 9), two more kinds of physics block. A v103 build would refuse the
 /// unknown variants; a scene without them keeps its number.
@@ -1188,7 +1201,8 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The version the newest physics data in `scene` needs (96 and later),
 /// or `None` without physics.
 fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 8] = [
+    let checks: [(VersionCheck, u32); 9] = [
+        (has_v105_breaks, BREAKS_VERSION),
         (has_v104_smoke, SMOKE_VERSION),
         (has_v103_continua, CONTINUUM_VERSION),
         (has_v102_bonds, BOND_VERSION),
@@ -1910,6 +1924,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < BREAKS_VERSION && has_v105_breaks(&doc.scene) {
+        return Err("Bond Breaks particle emitters require native version 105".into());
     }
     if doc.version < SMOKE_VERSION && has_v104_smoke(&doc.scene) {
         return Err("Smoke Domains and smoke sources require native version 104".into());

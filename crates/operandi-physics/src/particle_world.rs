@@ -69,11 +69,15 @@ pub(crate) struct ParticleWorld {
     on_gpu: Vec<bool>,
 }
 
-/// What happened in the rigid step into this frame that emitters use.
+/// What happened in the rigid step into this frame that emitters use:
+/// a new contact, or (`broke`) a constraint breaking.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Impact {
     pub point: Vec3,
     pub impulse: f32,
+    /// A break's piece velocity, m/s (zero for a contact).
+    pub velocity: Vec3,
+    pub broke: bool,
 }
 
 impl ParticleWorld {
@@ -333,31 +337,36 @@ impl ParticleWorld {
             if !(e.start..=e.end).contains(&frame) {
                 continue;
             }
-            let points: Vec<Vec3> = match &e.source {
+            let points: Vec<(Vec3, Vec3)> = match &e.source {
                 EmitterSource::Impacts { min_impulse } => impacts
                     .iter()
-                    .filter(|i| i.impulse >= *min_impulse)
-                    .map(|i| i.point)
+                    .filter(|i| !i.broke && i.impulse >= *min_impulse)
+                    .map(|i| (i.point, [0.0; 3]))
+                    .collect(),
+                EmitterSource::Breaks => impacts
+                    .iter()
+                    .filter(|i| i.broke)
+                    .map(|i| (i.point, scale(i.velocity, e.inherit)))
                     .collect(),
                 EmitterSource::ParticleHits { system } => last
                     .iter()
                     .find(|(s, _, _)| s == system)
-                    .map(|(_, hits, _)| hits.clone())
+                    .map(|(_, hits, _)| still(hits))
                     .unwrap_or_default(),
                 EmitterSource::ParticleDeaths { system } => last
                     .iter()
                     .find(|(s, _, _)| s == system)
-                    .map(|(_, _, deaths)| deaths.clone())
+                    .map(|(_, _, deaths)| still(deaths))
                     .unwrap_or_default(),
                 _ => continue,
             };
             let (pose, _) = self.emitter_at(e, frame, 0.0);
             let per_event = e.rate.round() as u32;
-            for at in points {
+            for (at, moving) in points {
                 for _ in 0..per_event {
                     let r = Rand::new(system.seed, p.next_id);
                     let dir = cone(rotate(pose.rotation, [0.0, 1.0, 0.0]), e.spread, &r);
-                    spawn(system, e, p, at, dir, [0.0; 3], pose.rotation, cap);
+                    spawn(system, e, p, at, dir, moving, pose.rotation, cap);
                 }
             }
         }
@@ -631,6 +640,35 @@ impl Rand {
 }
 
 /// SplitMix64's finaliser.
+/// Constraint `id` breaking in the step into `now`: where its joint is
+/// now (its start point carried along by body A) and A's velocity there.
+pub(crate) fn crack(
+    setup: &SimSetup,
+    id: crate::constraint::ConstraintId,
+    now: &FrameState,
+) -> Option<Impact> {
+    let c = setup.constraints.iter().find(|c| c.id == id)?;
+    let start = setup.bodies.iter().find(|b| b.id == c.body_a)?.start_pose;
+    let body = now.body(c.body_a)?;
+    let start = rapier_pose(start);
+    let then = rapier_pose(body.pose);
+    let point = then * (start.inverse() * vector(c.frame.position));
+    let arm = point - then.translation;
+    let spin = vector(body.velocity.angular).cross(arm);
+    let velocity = vector(body.velocity.linear) + spin;
+    Some(Impact {
+        point: [point.x, point.y, point.z],
+        impulse: 0.0,
+        velocity: [velocity.x, velocity.y, velocity.z],
+        broke: true,
+    })
+}
+
+/// Event points that give their particles no velocity of their own.
+fn still(points: &[Vec3]) -> Vec<(Vec3, Vec3)> {
+    points.iter().map(|&p| (p, [0.0; 3])).collect()
+}
+
 fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);

@@ -31,6 +31,7 @@ The menu entries use the defaults. For other settings run the command with argum
 | **minVolume** | Pieces smaller than this share of the mesh's volume are left out. | 0.0001 |
 | **levels** | Secondary Shatter (below): 1 to 3. | 1 |
 | **subPieces** | How many pieces each piece breaks into on the next level, 2 to 50. | 6 |
+| **crumbs** | Grains thrown off wherever a bond breaks (below), 0 to 1000. | 0 |
 
 After shattering, each bond has its own **Break Force** on its tab, so you can make some parts stronger than others: select the bonds there and change them together.
 
@@ -47,6 +48,12 @@ With **levels** 2 or 3 every piece is itself broken again into smaller pieces, w
 The bonds inside a piece are stronger than the ones between pieces: twice the Break Force for each level deeper. A moderate hit knocks the large pieces apart; a hard hit, or a large piece hitting the ground again, breaks it into its smaller pieces. The bonds of each level keep their own Break Force on their tab, so you can change them afterwards.
 
 The pieces add up quickly: 20 pieces with 2 levels of 6 make about 120, with 3 levels about 720. Shatter refuses more than about 2000 in all. A piece too small or thin to break again stays whole.
+
+## Crumbs
+
+With **crumbs** above 0, for example `operandi.physics.shatter levels:2 crumbs:20`, Shatter also adds a **Crumbs** [Particles](particles.md) item with a **Bond Breaks** emitter. Every bond that breaks throws off that many grains where it cracks, moving with the piece that breaks away, so a hard hit leaves dust and gravel along with the pieces. The grains are sized from the smallest pieces and are as dense as the pieces. Change them like any Particles item: their size, bounce or how long they live.
+
+The pieces themselves stay pieces: the smallest ones don't turn wholly into grains yet.
 
 ## Presets
 

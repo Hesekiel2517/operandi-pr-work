@@ -20,7 +20,7 @@ use crate::flip::FlipFrame;
 use crate::flip_world::FlipWorld;
 use crate::mpm::MpmFrame;
 use crate::mpm_world::MpmWorld;
-use crate::particle_world::{Impact, ParticleWorld};
+use crate::particle_world::{Impact, ParticleWorld, crack};
 use crate::particles::ParticleFrame;
 use crate::results::{CacheStatus, Contact, FrameState, FrameStatus, Outcome, Progress};
 use crate::setup::SimSetup;
@@ -326,8 +326,13 @@ impl Simulation {
         let impacts: Vec<Impact> = events_between(before, now, 0.0)
             .into_iter()
             .filter_map(|e| match e {
-                SimEvent::Impact { point, impulse, .. } => Some(Impact { point, impulse }),
-                _ => None,
+                SimEvent::Impact { point, impulse, .. } => Some(Impact {
+                    point,
+                    impulse,
+                    velocity: [0.0; 3],
+                    broke: false,
+                }),
+                SimEvent::Broke { constraint } => crack(&self.setup, constraint, &solved.state),
             })
             .collect();
         let before_state = before.map_or(&solved.state, |b| b.state);

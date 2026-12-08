@@ -32,6 +32,8 @@ type Args = Map<String, Value>;
 
 /// The most pieces one Shatter makes.
 pub const MAX_PIECES: u32 = 500;
+/// The most grains one breaking bond throws off.
+pub const MAX_CRUMBS: u32 = 1000;
 /// The most levels of Secondary Shatter.
 pub const MAX_LEVELS: u32 = 3;
 /// The most pieces one piece breaks into on a deeper level.
@@ -93,6 +95,9 @@ pub struct ShatterOptions {
     pub levels: u32,
     /// How many pieces each piece breaks into on the next level.
     pub sub_pieces: u32,
+    /// Grains thrown off where a bond breaks (physics_shatter_crumbs.rs);
+    /// 0 adds none.
+    pub crumbs: u32,
 }
 
 impl Default for ShatterOptions {
@@ -109,6 +114,7 @@ impl Default for ShatterOptions {
             density: None,
             levels: 1,
             sub_pieces: 6,
+            crumbs: 0,
         }
     }
 }
@@ -565,6 +571,9 @@ fn add_pieces(scene: &mut Scene, name: &str, s: &Shattered, o: &ShatterOptions) 
             }
         }
     }
+    if o.crumbs > 0 {
+        crate::physics::physics_shatter_crumbs::add_crumbs(scene, group, name, s, o)?;
+    }
     Ok(group)
 }
 
@@ -633,6 +642,13 @@ fn options(a: &Args) -> Result<ShatterOptions> {
             ));
         }
         o.sub_pieces = v as u32;
+    }
+    if a.contains_key("crumbs") {
+        let v = number_named(a, "crumbs")?;
+        if v.fract() != 0.0 || !(0.0..=f64::from(MAX_CRUMBS)).contains(&v) {
+            return Err(format!("crumbs is a whole number from 0 to {MAX_CRUMBS}"));
+        }
+        o.crumbs = v as u32;
     }
     if a.contains_key("minVolume") {
         let v = number_named(a, "minVolume")?;

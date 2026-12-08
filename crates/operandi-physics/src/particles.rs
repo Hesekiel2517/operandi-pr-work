@@ -53,6 +53,10 @@ pub enum EmitterSource {
     ParticleHits { system: ParticleSystemId },
     /// Where particles of a system die; `rate` per death.
     ParticleDeaths { system: ParticleSystemId },
+    /// Where a constraint breaks (a shattered object's bond cracking);
+    /// `rate` per break. Particles start with the broken piece's
+    /// velocity times `inherit`.
+    Breaks,
 }
 
 impl EmitterSource {
@@ -63,6 +67,7 @@ impl EmitterSource {
             EmitterSource::Impacts { .. }
                 | EmitterSource::ParticleHits { .. }
                 | EmitterSource::ParticleDeaths { .. }
+                | EmitterSource::Breaks
         )
     }
 }

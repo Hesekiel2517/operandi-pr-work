@@ -27,6 +27,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 | **Surface** | On the polygons of a mesh (**Surface**), leaving along their normals. Select the mesh before **Add Particles (Surface Emitter)**. |
 | **Body Impacts** | Where two rigid bodies hit each other at least **Min Impulse** hard: dust where a crate lands. |
 | **Particle Hits**, **Particle Deaths** | Where particles of a system (**Event System**, its own by default) hit a body or die: sparks that spray where rain lands. |
+| **Bond Breaks** | Where a Dynamics Constraint breaks, such as a [shattered](shatter.md) object's bonds: crumbs and dust where it cracks. **Rate** is particles per break; they start with the broken piece's motion times **Inherit Motion**. |
 
 ## Emitter settings
 

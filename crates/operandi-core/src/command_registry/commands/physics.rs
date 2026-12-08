@@ -52,6 +52,11 @@ const SHATTER_ARGS: &[JsonArg] = &[
         "integer",
         "How many pieces each piece breaks into on a deeper level, 2 to 50; default 6.",
     ),
+    jopt(
+        "crumbs",
+        "integer",
+        "Grains thrown off where a bond breaks (a Particles item with a Bond Breaks emitter), 0 to 1000; default 0 (none).",
+    ),
 ];
 const CLOTH_MAKE_ARGS: &[JsonArg] = &[
     jopt(
@@ -249,7 +254,7 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
 const SHAPE_ARG: JsonArg = jopt(
     "type",
     "string",
-    "point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles); default point.",
+    "point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break); default point.",
 );
 const PARTICLES_ADD_ARGS: &[JsonArg] = &[
     SHAPE_ARG,
@@ -308,7 +313,7 @@ const EMITTER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "value",
         "any",
-        "The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths), speed m/s, spread degrees, lifetime s, spin rad/s.",
+        "The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths, breaks), speed m/s, spread degrees, lifetime s, spin rad/s.",
     ),
     jopt("item", "integer", "The emitter; default the selected ones."),
 ];
@@ -422,7 +427,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.force.set attr:falloff value:sphere"),
-    script("operandi.physics.particles.add", Items, "Adds a Particles item with an emitter (point, sphere, box, disc, surface, impacts, hits or deaths) and selects it.")
+    script("operandi.physics.particles.add", Items, "Adds a Particles item with an emitter (point, sphere, box, disc, surface, impacts, hits, deaths or breaks) and selects it.")
         .on_editor(
             "Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.",
             PARTICLES_ADD_ARGS,

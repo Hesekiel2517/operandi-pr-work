@@ -800,6 +800,8 @@ mod physics_replicas;
 mod physics_rope;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
+#[path = "physics_shatter_crumbs.rs"]
+mod physics_shatter_crumbs;
 #[path = "physics_shatter_hit.rs"]
 mod physics_shatter_hit;
 #[path = "physics_shatter_levels.rs"]

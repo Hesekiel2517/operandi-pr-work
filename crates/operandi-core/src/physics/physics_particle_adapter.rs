@@ -123,6 +123,7 @@ fn emitter_desc(
         EmitterShape::Impacts => op::EmitterSource::Impacts {
             min_impulse: e.min_impulse as f32,
         },
+        EmitterShape::Breaks => op::EmitterSource::Breaks,
         EmitterShape::Hits | EmitterShape::Deaths => {
             let from = e.events_from.unwrap_or(system);
             if !systems.contains(&from) {

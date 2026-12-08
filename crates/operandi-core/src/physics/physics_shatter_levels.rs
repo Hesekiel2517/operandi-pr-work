@@ -63,6 +63,7 @@ fn one_level(s: &Shattered, o: &ShatterOptions, level: u32) -> Shattered {
             impact: None,
             at_hit: false,
             levels: 1,
+            crumbs: 0,
             ..o.clone()
         };
         let first = out.pieces.len();

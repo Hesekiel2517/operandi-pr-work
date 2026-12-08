@@ -491,7 +491,7 @@ fn emitter_rows(
     .response
     .on_hover_text(
         "Point, Sphere, Box and Disc emit from the emitter; Surface from a mesh; \
-         Body Impacts, Particle Hits and Deaths where those happen",
+         Body Impacts, Particle Hits and Deaths, and Bond Breaks where those happen",
     );
     let sized = matches!(
         next.shape,

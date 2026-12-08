@@ -122,10 +122,14 @@ pub enum EmitterShape {
     Hits,
     /// Where particles of a system (Event System) die.
     Deaths,
+    /// Where a Dynamics Constraint breaks (a shattered object's bonds
+    /// cracking); Rate is particles per break, starting with the broken
+    /// piece's motion times Inherit.
+    Breaks,
 }
 
 impl EmitterShape {
-    pub const ALL: [EmitterShape; 8] = [
+    pub const ALL: [EmitterShape; 9] = [
         EmitterShape::Point,
         EmitterShape::Sphere,
         EmitterShape::Box,
@@ -134,6 +138,7 @@ impl EmitterShape {
         EmitterShape::Impacts,
         EmitterShape::Hits,
         EmitterShape::Deaths,
+        EmitterShape::Breaks,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -145,6 +150,7 @@ impl EmitterShape {
             EmitterShape::Impacts => "impacts",
             EmitterShape::Hits => "hits",
             EmitterShape::Deaths => "deaths",
+            EmitterShape::Breaks => "breaks",
         }
     }
     pub fn label(self) -> &'static str {
@@ -157,6 +163,7 @@ impl EmitterShape {
             EmitterShape::Impacts => "Body Impacts",
             EmitterShape::Hits => "Particle Hits",
             EmitterShape::Deaths => "Particle Deaths",
+            EmitterShape::Breaks => "Bond Breaks",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -169,7 +176,10 @@ impl EmitterShape {
     pub fn is_event(self) -> bool {
         matches!(
             self,
-            EmitterShape::Impacts | EmitterShape::Hits | EmitterShape::Deaths
+            EmitterShape::Impacts
+                | EmitterShape::Hits
+                | EmitterShape::Deaths
+                | EmitterShape::Breaks
         )
     }
 }
@@ -266,6 +276,12 @@ impl ParticleEmitter {
             e.rate = 5.0;
             e.spread = 60.0;
             e.lifetime = 1.0;
+        }
+        if shape == EmitterShape::Breaks {
+            // Crumbs fly off with the piece that breaks away.
+            e.inherit = 1.0;
+            e.spread = 180.0;
+            e.lifetime = 0.0;
         }
         e
     }
