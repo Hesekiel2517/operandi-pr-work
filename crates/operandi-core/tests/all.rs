@@ -222,6 +222,8 @@ mod drop_action;
 mod duplicate_hierarchy;
 #[path = "duplicate_instances.rs"]
 mod duplicate_instances;
+#[path = "duplicate_points.rs"]
+mod duplicate_points;
 #[path = "duplicate_tools.rs"]
 mod duplicate_tools;
 #[path = "duplicate_transform.rs"]

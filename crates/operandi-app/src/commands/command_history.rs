@@ -191,7 +191,14 @@ impl Operandi {
         let serial = self.editor.history.history_serial;
         let modal_before = self.has_modal();
         let status_before = self.status.clone();
-        if record.class == CommandClass::Undoable && !pointer {
+        let mut words = record.line.split_whitespace();
+        let starts_point_copy = words.next() == Some("tool.attr")
+            && words
+                .nth(1)
+                .is_some_and(|word| word.eq_ignore_ascii_case(command::DUPLICATE_SELECTION_ATTR));
+        // UIC-226: the copy opens a tweak. Its before snapshot must
+        // contain only the lines that preceded the copy.
+        if record.class == CommandClass::Undoable && !pointer && !starts_point_copy {
             self.editor.history.pending_records.0.push(record.clone());
         }
         self.last_failure = None;
@@ -222,6 +229,9 @@ impl Operandi {
             // No session open: lines that made no step have nowhere to go.
             self.editor.history.pending_records.0.clear();
         } else if !stepped {
+            if starts_point_copy && record.ok {
+                self.editor.history.pending_records.0.push(record.clone());
+            }
             // A refused line inside a session isn't part of it.
             if !record.ok {
                 let time = record.time;
