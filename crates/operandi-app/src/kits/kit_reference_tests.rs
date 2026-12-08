@@ -18,6 +18,10 @@ fn demo() -> PathBuf {
 
 #[test]
 fn a_reference_style_kit_installs_lists_turns_on_and_checks() {
+    // Kits replace the process-wide kit tables: take turns (render_kit_tests).
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("flow");
     let mut a = Operandi::empty_at(root.join("data"));
 
@@ -98,6 +102,10 @@ fn a_reference_style_kit_installs_lists_turns_on_and_checks() {
 
 #[test]
 fn kits_for_other_platforms_and_broken_ones_are_listed_not_loaded() {
+    // Kits replace the process-wide kit tables: take turns (render_kit_tests).
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("list");
     let data = root.join("data");
     let kits = data.join("Kits");
