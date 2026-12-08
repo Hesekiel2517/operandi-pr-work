@@ -149,9 +149,13 @@ checks. Never without that OK. Never rebase anyone's branch.
    so cloud CI runs, and runs the Mac half (`scripts/merge-check.sh`,
    which skips the Mac half by itself for docs-only trains). One branch
    alone: `OPERANDI_MERGE_CHECK_COMMIT=origin/<branch> OPERANDI_SPECS=~/Developer/Operandi-specs-train scripts/merge-check.sh`.
-4. It must end with zero failures and cloud CI green on the train branch.
-   If it fails, the script prints two halves to try (split and bisect);
-   tell the maintainer which pull request broke it.
+4. It must end with zero failures, and the train branch's gating cloud jobs
+   (USD conformance, sign-off, split when touched) must be green. The
+   cloud macOS, Linux and Windows jobs are advisory: don't wait for them;
+   the Mac half covers macOS (the maintainer, 2026-12-03 and 2026-12-08).
+   If `main` moves while the check runs, say so and rerun once on the new
+   `main`. If it fails, the script prints two halves to try (split and
+   bisect); tell the maintainer which pull request broke it.
 5. Land it:
    ```
    git fetch origin main
@@ -283,7 +287,8 @@ main merged in, and main moves only when both halves pass (2026-11-29):
 - **Cloud CI** (`.github/workflows/ci.yml`, on the pull request): fmt, the
   strict area dependency check, clippy and every test of the default
   build (Python included, with the bundled CPython) on GitHub's Mac and
-  Linux.
+  Linux, and the Windows release build's features on GitHub's Windows.
+  Those three jobs are advisory; see docs/CI.md.
 - **The Mac half**, `scripts/merge-check.sh` on the maintainer's Mac: only
   what the cloud can't run. That's the Cycles and USD extras (they only
   build with `--features cycles` / `usd`, and their libraries are only
