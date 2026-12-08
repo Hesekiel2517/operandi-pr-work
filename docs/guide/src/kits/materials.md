@@ -55,7 +55,9 @@ command = "operandi.shader.create studio.paint"
 | `label` | text | yes | The new layer's name and its Properties heading. |
 | `version` | integer | no | The kind's data version (default 1), saved on each layer. |
 | `color` | three numbers | no | The stand-in Diffuse Color Cycles shows, linear RGB 0 to 1 (default mid grey). |
-| `[[material.field]]` | tables | no | Its values, as [`[[item.field]]`](items.md), plus the kind `color`: three linear RGB numbers 0 or more (`default = [0.8, 0.2, 0.1]`, default 0.8 grey), shown as a colour field and set with `item.channel <key> {0.8 0.2 0.1} layer:<id>`. |
+| `[[material.field]]` | tables | no | Its values, as [`[[item.field]]`](items.md), plus the kind `color`: exactly three finite, non-negative linear RGB numbers (`default = [0.8, 0.2, 0.1]`, default 0.8 grey), shown as a colour field and set with `item.channel <key> {0.8 0.2 0.1} layer:<id>`. |
+
+Colour fields keep HDR values above 1. Right-click a swatch and choose **Reset to Default** to restore the kit’s colour. You can undo the reset or each separate drag.
 
 A node graph or anything else larger can live in a `text` value (JSON,
 say) that the kit's own panel or view edits.
@@ -79,6 +81,16 @@ enabled one whose Material Groups all match.
 As for kit items, `values` has every value the kind declares, with
 defaults for any the layer doesn't have yet.
 
+Material entries can also include `albedo_tex`, `roughness_tex`, `metallic_tex`,
+`specular_tex`, `bump_tex` and `normal_tex`, each giving an image path.
+For a layered input, the path identifies the first image it uses. The
+corresponding `*_osl` shader gives the evaluated input for albedo,
+roughness, metallic, specular or bump when available.
+
+`opacity` runs from transparent (0) to opaque (1). A plain opacity image
+can supply `opacity_tex`. For a Dissolve image, use `opacity_osl` to
+evaluate one minus Dissolve, including any cutouts or masks.
+
 ## Finding and adding Material Groups
 
 A kit that turns a scene's materials into its own (say, from a file
@@ -87,11 +99,13 @@ another renderer wrote) needs the Material Groups they belong in:
 - `operandi.shader.tree` answers every layer as JSON, top row first:
   `layer` (its id), `parent`, `depth`, `name`, `type`, `enable` and
   `library`; a Material Group also its `tag_type` and `tag`, and a kit
-  material its `kit` kind.
+  material its `kit` kind. This includes groups derived from an older scene’s
+  material tags. Their IDs work on the first edit.
 - `operandi.shader.addGroup tag:<name>` adds a Material Group masking that
   polygon tag (`type:` Material, Part or Selection Set; default
   Material), named after the tag and placed as Add Layer places a Group
-  relative to `layer:`. One undo step.
+  relative to `layer:`. If the name is taken, the command adds the first free
+  suffix starting at ` (2)`. One undo step.
 
 Then `operandi.shader.create <kit>.<name> layer:<group id>` puts the kit
 material inside the group, and `item.channel <key> <value> layer:<id>`

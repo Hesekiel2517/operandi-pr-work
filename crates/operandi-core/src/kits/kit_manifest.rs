@@ -1499,9 +1499,9 @@ fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<(
         if field.kind == "choice" && field.choices.is_empty() {
             return Err(format!("{owner}: choice {} lists no choices", field.key));
         }
-        if crate::kit_fields::default_value(field).is_err() {
+        if let Err(reason) = crate::kit_fields::default_value(field) {
             return Err(format!(
-                "{owner}: the default of {} doesn't fit a {}",
+                "{owner}: the default of {} doesn't fit a {} ({reason})",
                 field.key, field.kind
             ));
         }

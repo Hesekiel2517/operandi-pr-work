@@ -279,10 +279,140 @@ fn texture_layers_on_metallic_specular_opacity_and_bump_reach_the_snapshot() {
     let s: serde_json::Value = serde_json::from_str(&text).unwrap();
     // the box's faces have no tag of their own
     let m = &s["materials"][""];
-    for key in ["metallic_osl", "specular_osl", "bump_osl"] {
+    for key in ["metallic_osl", "specular_osl", "opacity_osl", "bump_osl"] {
         assert!(
             m[key].as_str().is_some_and(|c| c.contains("shader")),
             "{key}"
         );
     }
+}
+
+#[test]
+fn manifest_colour_defaults_require_exactly_three_finite_numbers() {
+    let parse = |rgb: &str| KitManifest::parse(&MANIFEST.replace("[0.9, 0.8, 0.7]", rgb));
+    let manifest = parse("[2, 0.5, 1]").unwrap();
+    let kind = KitMaterialKind::new(KIT, &manifest.kit.name, &manifest.materials[0]);
+    assert_eq!(kind.defaults()["tint"][0].as_f64(), Some(2.));
+    for bad in [
+        r#"[0.8, "typo", 0.2, 0.1]"#,
+        "[1, 2]",
+        "[1, 2, 3, 4]",
+        "[nan, 0, 1]",
+        "[0, inf, 0]",
+        "[-1, 0, 1]",
+        "false",
+    ] {
+        let err = parse(bad).unwrap_err();
+        assert!(
+            err.contains("tint") && err.contains("exactly three finite"),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
+fn legacy_tree_query_returns_the_group_used_by_the_first_edit() {
+    kit_on();
+    let mut e = Editor::default();
+    e.scene.materials.insert("Wood".into(), Material::default());
+    let before = e.scene.clone();
+    let rows = tree_rows(&e);
+    let group = rows.iter().find(|r| r["tag"] == "Wood").unwrap()["layer"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(e.scene, before);
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.paint layer:{group}"),
+    )
+    .unwrap();
+    assert_eq!(
+        e.scene.shader_tree.get(paint(&e)).unwrap().parent,
+        Some(group)
+    );
+    assert_eq!(
+        tree_rows(&e).iter().filter(|r| r["tag"] == "Wood").count(),
+        1
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.shader_tree, before.shader_tree);
+    line(&mut e, &format!("mask.setPTag Birch layer:{group}")).unwrap();
+    assert!(
+        tree_rows(&e)
+            .iter()
+            .any(|r| r["layer"] == group && r["tag"] == "Birch")
+    );
+}
+
+#[test]
+fn add_group_replays_with_the_same_name_across_index_styles() {
+    let mut base = Editor::default();
+    // The legacy group and its material collide with built-in names before
+    // addGroup even runs. The derived tree must also be stable across replay.
+    base.scene
+        .materials
+        .insert("Base Material".into(), Material::default());
+    let replay = |mut e: Editor| {
+        for tag in ["Base Material (2)", "Wood", "Wood", "Wood"] {
+            line(&mut e, &format!("operandi.shader.addGroup tag:{{{tag}}}")).unwrap();
+        }
+        assert!(
+            tree_rows(&e)
+                .iter()
+                .any(|r| r["tag"] == "Wood" && r["name"] == "Wood (3)")
+        );
+        e.scene.shader_tree
+    };
+    let expected = replay(base.clone());
+    for style in user_defaults::IndexStyle::ALL {
+        let e = base.clone();
+        let actual = std::thread::spawn(move || {
+            user_defaults::set_current(user_defaults::UserDefaults {
+                index_style: style,
+                ..Default::default()
+            });
+            replay(e)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn dissolve_image_exports_inverted_opacity_shader_without_a_direct_map() {
+    use operandi_core::shader_tree::{NewLayer, TextureEffect, TextureSource};
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.items[0].mesh = Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0)
+        .unwrap()
+        .into();
+    let image_id = e.scene.image_for_path("dissolve.png", 4, 4).unwrap();
+    let tree = &mut e.scene.shader_tree;
+    let id = tree.add(NewLayer::ImageMap, None).unwrap();
+    let node = tree.nodes.iter_mut().find(|n| n.id == id).unwrap();
+    let NodeKind::Texture(t) = &mut node.kind else {
+        panic!("image texture")
+    };
+    let TextureSource::ImageMap { image, .. } = &mut t.source else {
+        panic!("image map")
+    };
+    *image = Some(image_id);
+    t.effect = TextureEffect::Dissolve;
+    let text = scene_snapshot::answer(&e, "operandi.scene.snapshot", &Default::default())
+        .unwrap()
+        .unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let material = &snapshot["materials"][""];
+    assert!(material.get("opacity_tex").is_none());
+    let shader = material["opacity_osl"]
+        .as_str()
+        .unwrap()
+        .split_once("shader OperandiTexture")
+        .map(|(_, body)| body)
+        .unwrap();
+    assert!(
+        shader.contains("dissolve.png") && shader.contains("op_mix_subtract("),
+        "{shader}"
+    );
 }

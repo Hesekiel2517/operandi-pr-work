@@ -322,9 +322,10 @@ fn add_group(
         return Err("A Material Group needs a tag name".into());
     }
     let tree = &mut candidate.shader_tree;
-    let id = tree.add(NewLayer::Group, selected)?;
+    // Scripted group names replay with the same suffix on every thread.
+    let name = tree.unique_name_with_style(&tag, Default::default());
+    let id = tree.add_named(NewLayer::Group, selected, name)?;
     let mut node = tree.get(id).expect("just added").clone();
-    node.name = tree.unique_name(&tag);
     if let NodeKind::Group(g) = &mut node.kind {
         g.tag_type = tag_type;
         g.tag = TagMask::Name(tag);

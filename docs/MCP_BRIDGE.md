@@ -29,6 +29,15 @@ modeling implementation. Every edit goes through `Editor::dispatch(Command)`,
 so selection rules, symmetry, falloff, history labels and refusals are the
 app's own.
 
+Renderer kits can query `operandi.shader.tree` before editing an older scene.
+The returned IDs include groups derived from its material tags. A new
+`operandi.shader.addGroup` uses the first free numbered suffix starting at
+` (2)` when the tag name is taken.
+
+In `operandi.scene.snapshot`, `opacity_tex` is an optional direct opacity
+image path (white is opaque). A Dissolve image, mask or cutout needs the
+folded `opacity_osl` shader. A Dissolve image contributes one minus its value.
+
 ### Transport
 
 The MCP **stdio** transport: the client launches `operandi-mcp`, writes one

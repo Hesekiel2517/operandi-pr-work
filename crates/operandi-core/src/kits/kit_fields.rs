@@ -12,11 +12,7 @@ pub fn default_value(f: &MeshOpField) -> Result<Value> {
         toml::Value::Integer(i) => json!(i),
         toml::Value::Float(x) => json!(x),
         toml::Value::Boolean(b) => json!(b),
-        toml::Value::Array(a) if f.kind == "color" => json!(
-            a.iter()
-                .filter_map(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
-                .collect::<Vec<_>>()
-        ),
+        toml::Value::Array(a) if f.kind == "color" => json!(a),
         toml::Value::Array(a) => json!(
             a.iter()
                 .filter_map(toml::Value::as_integer)
@@ -82,7 +78,7 @@ pub(crate) fn check_value(f: &MeshOpField, v: &Value) -> Result<()> {
                 Ok(())
             }
             _ => Err(format!(
-                "{} must be a colour: three numbers 0 or more (0.8 0.2 0.1)",
+                "{} must be a colour with exactly three finite numbers 0 or more (0.8 0.2 0.1)",
                 f.key
             )),
         },

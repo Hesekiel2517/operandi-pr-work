@@ -28,7 +28,7 @@ pub fn answer(
         return None;
     }
     Some(Ok(
-        json!({ "layers": layers(&e.scene.shader_tree) }).to_string()
+        json!({ "layers": layers(&e.scene.render_shader_tree()) }).to_string(),
     ))
 }
 

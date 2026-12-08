@@ -143,22 +143,16 @@ pub(crate) fn field_row(
             r
         }
         "color" => {
-            let read = |v: &Value| -> [f64; 3] {
-                let a = v.as_array();
-                std::array::from_fn(|i| {
-                    a.and_then(|a| a.get(i))
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.8)
-                })
-            };
-            let mut rgb = read(&value);
-            let row = crate::option_row::field_row(ui, label, |ui| {
-                crate::colour_field::show(ui, &mut rgb, crate::colour_field::Options::ui())
-            });
-            let field = row.inner;
-            if field.reset {
-                out = Some(json!(read(&default)));
-            } else if field.changed {
+            let default = serde_json::from_value::<[f64; 3]>(default).unwrap_or([0.8; 3]);
+            let mut rgb = serde_json::from_value(value).unwrap_or(default);
+            // UIC-58/59: kit materials use the same linear HDR swatch as scene materials.
+            let options =
+                crate::colour_field::Options::scene().with_default(default, rgb != default);
+            let field = crate::option_row::field_row(ui, label, |ui| {
+                crate::colour_field::show(ui, &mut rgb, options)
+            })
+            .inner;
+            if field.changed {
                 out = Some(json!(rgb));
             }
             field.response.on_hover_text(tip.clone())

@@ -499,7 +499,10 @@ fn material(scene: &crate::Scene, p: &Principled) -> Value {
         if let Some(v) = scalar(e) {
             m.insert(key.into(), json!(v));
         }
-        if let Some(path) = image_of(scene, e) {
+        // A Dissolve image, cutout or mask must be evaluated to get opacity.
+        if (which != Input::Alpha || !crate::shader_osl::worth_a_shader(e))
+            && let Some(path) = image_of(scene, e)
+        {
             m.insert(format!("{key}_tex"), json!(path));
         }
         if let Some(code) = osl_of(scene, e) {

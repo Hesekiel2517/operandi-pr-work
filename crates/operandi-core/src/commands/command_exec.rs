@@ -1242,7 +1242,7 @@ fn built_in_textures_and_cleanup(
             let id = opt_u64(a, "layer")?.ok_or("layer is required")?;
             let mut node = e
                 .scene
-                .shader_tree
+                .render_shader_tree()
                 .get(id)
                 .cloned()
                 .ok_or(format!("No layer {id}"))?;
