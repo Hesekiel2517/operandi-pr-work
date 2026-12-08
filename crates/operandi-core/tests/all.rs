@@ -22,6 +22,8 @@
 mod a31_combined;
 #[path = "a37_combined.rs"]
 mod a37_combined;
+#[path = "abc_normals.rs"]
+mod abc_normals;
 #[cfg(operandi_specs)]
 #[path = "absolute_scaling_spec.rs"]
 mod absolute_scaling_spec;
@@ -142,6 +144,8 @@ mod camera_light;
 mod camera_properties;
 #[path = "capsule_drawn_height.rs"]
 mod capsule_drawn_height;
+#[path = "cdt_triangulate.rs"]
+mod cdt_triangulate;
 #[path = "chamfer_basic.rs"]
 mod chamfer_basic;
 #[cfg(operandi_specs)]
@@ -531,6 +535,8 @@ mod make_split_clean_spec;
 mod material_distance_fields;
 #[path = "material_graphs_saved.rs"]
 mod material_graphs_saved;
+#[path = "material_rename.rs"]
+mod material_rename;
 #[path = "merge_align.rs"]
 mod merge_align;
 #[path = "merge_holes.rs"]

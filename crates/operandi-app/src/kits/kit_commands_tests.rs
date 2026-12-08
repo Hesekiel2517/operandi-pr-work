@@ -26,6 +26,11 @@ fn write_kit(dir: &Path) {
 
 #[test]
 fn a_kit_installs_off_turns_on_imports_and_turns_off() {
+    // Reading kits replaces the process-wide kit tables (renderers,
+    // item and material kinds) other tests set and read: take turns.
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let root = temp("flow");
     let data = root.join("data");
     std::fs::create_dir_all(&data).unwrap();
@@ -88,6 +93,11 @@ fn a_kit_installs_off_turns_on_imports_and_turns_off() {
 
 #[test]
 fn a_python_kit_starts_when_on_and_its_commands_queue_jobs() {
+    // Reading kits replaces the process-wide kit tables (renderers,
+    // item and material kinds) other tests set and read: take turns.
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     use operandi_python::kit_jobs;
     let root = temp("python");
     let data = root.join("data");

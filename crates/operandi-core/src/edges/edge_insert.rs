@@ -286,9 +286,11 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
     let mut inserted: BTreeMap<usize, Vec<(u32, usize)>> = BTreeMap::new();
     for (fi, face) in mesh.faces.iter().enumerate() {
         let n = face.vertices.len();
-        if !(0..n).any(|i| {
-            new_point.contains_key(&edge_key(face.vertices[i], face.vertices[(i + 1) % n]))
-        }) {
+        let span_count = mesh.element_spans(fi).count();
+        if !mesh
+            .element_spans(fi)
+            .any(|(a, b)| new_point.contains_key(&edge_key(a, b)))
+        {
             continue;
         }
         // Source corner of every output corner, with interpolation weight.
@@ -296,7 +298,9 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
         for i in 0..n {
             let (x, y) = (face.vertices[i], face.vertices[(i + 1) % n]);
             corners.push((i, None, x));
-            if let Some(chain) = new_point.get(&edge_key(x, y)) {
+            if i < span_count
+                && let Some(chain) = new_point.get(&edge_key(x, y))
+            {
                 // Walk from x to y; weight toward corner i+1, measured from x.
                 let forward = chain[0].1.a == x;
                 let mut push = |&(np, cut): &(u32, Cut)| {

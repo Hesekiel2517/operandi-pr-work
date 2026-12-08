@@ -14,6 +14,7 @@ mod item_transforms;
 mod items;
 mod kits;
 mod libraries;
+mod material_rename;
 mod nodes;
 mod phrases;
 mod physics;
@@ -29,6 +30,7 @@ mod selection;
 mod selection_sets;
 mod statistics;
 mod tool_starters;
+mod tool_tab_order;
 mod view;
 mod viewport_options;
 

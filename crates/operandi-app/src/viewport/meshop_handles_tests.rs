@@ -379,3 +379,45 @@ fn moving_the_text_op_sets_its_position() {
     let dy = after["posY"].as_f64().unwrap() - before["posY"].as_f64().unwrap();
     assert!(dy > 1e-6, "Position Y went up: {dy}");
 }
+
+#[test]
+fn mesh_stack_falloff_axis_press_wins_over_geometry() {
+    use super::pointer_press::Press;
+
+    let mut a = crate::tests::box_app();
+    a.run(Command::Mode(Mode::Item));
+    a.run(Command::MeshOpCreate("xfrm.jitter.item".into()));
+    a.run_command_line("meshop.falloffAdd type:linear");
+    let (op, _) = a.selected_primitive_op().unwrap();
+    let falloff = a.op_falloff(op).unwrap().item;
+    set_layers(
+        &mut a,
+        falloff,
+        serde_json::json!({"first": {"Linear": {"start": [0., 0., 0.], "end": [0., 0., -0.75]}}}),
+    );
+    let r = rect();
+    let axis = FalloffHandle::Axis(0, 0);
+    let base = handle_at(&a, OpHandle::Falloff(FalloffHandle::Point(0)));
+    let tip = handle_at(&a, OpHandle::Falloff(axis));
+    let pos = base.lerp(tip, 0.5);
+    assert!(a.pick_face(pos, r).is_some(), "mesh under the axis");
+
+    let press = |pos| Press {
+        pos,
+        r,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+        press_time: 0.,
+        double_click_delay: 0.3,
+    };
+    let kind = a.primary_press_gesture(press(pos), false, false);
+    let input::GestureKind::MeshOpHandle(grab) = kind else {
+        panic!("the visible falloff axis should claim the press");
+    };
+    assert_eq!(grab.handle, OpHandle::Falloff(axis));
+    let before = layers(&a, falloff);
+    a.drag_meshop_handle(&grab, pos, pos + vec2(20., 0.), r);
+    assert_ne!(layers(&a, falloff), before);
+    a.run(Command::Undo);
+    assert_eq!(layers(&a, falloff), before);
+}

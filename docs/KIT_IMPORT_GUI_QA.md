@@ -10,8 +10,10 @@ repeated parts.
    opens with Content, Tolerance, Angle, SubD, Instances and Repeat
    Tolerance; hover each one for its tooltip. Esc cancels: status "…
    canceled; nothing changed".
-2. Again, then OK (Return). A progress window "Reading the parts of …"
-   shows a bar and a stage for a second or two.
+2. With a kit that uses Content to control part picking, choose Geometry
+   and press Return. The file imports directly as one undo step. Undo,
+   open the file for import again, choose the structure option and press
+   Return. The progress window shows "Reading the parts of …".
 3. The **Import Structure** panel comes to the front in the right column:
    the file name and the chosen options in the top row, "N of N parts"
    at its right; Import on the left of the second row, then Cancel, None,

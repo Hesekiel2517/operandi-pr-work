@@ -224,7 +224,8 @@ impl Operandi {
 
     /// The options are chosen: an importer with `structure = true` reads
     /// the file's tree first (then the Import Structure panel picks the
-    /// parts, kit_structure_ui.rs); any other imports now.
+    /// parts, kit_structure_ui.rs), unless its `structure_option` is off;
+    /// any other imports now.
     fn after_kit_options(
         &mut self,
         path: &Path,
@@ -232,10 +233,17 @@ impl Operandi {
         options: OptionValues,
         to: Destination,
     ) {
-        if importer.structure {
-            self.start_kit_job(path, to, Some((importer, options)), |imp, p, _, w| {
-                JobOutcome::Structure(operandi_core::kit_import::read_structure(imp, p, w))
-            });
+        if importer.picks_parts(&options) {
+            self.start_kit_job(
+                path,
+                to,
+                Some((importer, options)),
+                |imp, path, options, watch| {
+                    JobOutcome::Structure(operandi_core::kit_import::read_structure_with_options(
+                        imp, path, options, watch,
+                    ))
+                },
+            );
         } else {
             self.start_kit_import(path, importer, options, to);
         }
@@ -419,7 +427,9 @@ impl Operandi {
         match (job.to, outcome) {
             (Destination::NewScene, result) => self.open_imported(job.path, result),
             (Destination::Current { kinds, rest_at }, Ok(imported)) => {
-                self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at);
+                if self.add_imported_scene(&name, imported.scene, imported.notes, kinds, rest_at) {
+                    self.import_structure.pending = None;
+                }
             }
             (Destination::Current { .. }, Err(e)) => {
                 // In a window, as File > Open's failures are: the status
@@ -445,6 +455,103 @@ mod tests {
         );
         let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
         m.importers[0].options.clone()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn structure_and_direct_import_use_the_confirmed_options() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        let mut app = crate::tests::box_app();
+        let dir = app.environment.paths().data_root().to_path_buf();
+        let path = dir.join("part.opt");
+        let geometry = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n";
+        std::fs::write(&path, geometry).unwrap();
+        let helper = dir.join("helper");
+        std::fs::write(
+            &helper,
+            r#"#!/bin/sh
+set -e
+cp "$OPERANDI_KIT_OPTIONS" "$1-options.json"
+case "$1" in
+  structure) echo '{"version":1,"nodes":[{"id":"p","name":"Part","kind":"part"}]}' > "$3" ;;
+  import) cp "$2" "$3" ;;
+  *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let importer = KitImporter {
+            kit_dir: dir.clone(),
+            kit_id: "pick".into(),
+            kit_name: "Pick".into(),
+            label: "Pick parts".into(),
+            extensions: vec!["opt".into()],
+            output: "ply".into(),
+            helper,
+            timeout: Duration::from_secs(5),
+            structure: true,
+            structure_option: Some("pick".into()),
+            options: options(
+                "[[importer.option]]\nkey = \"pick\"\nkind = \"check\"\nlabel = \"Pick parts\"\n",
+            ),
+        };
+        let finish = |app: &mut Operandi| {
+            let start = Instant::now();
+            while app.kit_import_job.is_some() {
+                assert!(start.elapsed() < Duration::from_secs(10), "{}", app.status);
+                app.poll_kit_import();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let to = Destination::Current {
+            kinds: ImportKinds::default(),
+            rest_at: None,
+        };
+        let read_options = |verb| -> Json {
+            serde_json::from_slice(
+                &std::fs::read(dir.join(format!("{verb}-options.json"))).unwrap(),
+            )
+            .unwrap()
+        };
+        let before = app.editor.scene.clone();
+        let undo = app.editor.history.undo.len();
+        let choose = OptionValues::from_iter([("pick".into(), json!(true))]);
+        app.after_kit_options(&path, importer.clone(), choose, to);
+        finish(&mut app);
+        assert_eq!(read_options("structure"), json!({"pick": true}));
+        assert!(app.import_structure.pending.is_some(), "{}", app.status);
+        assert!(app.editor.scene == before);
+        assert!(!dir.join("import-options.json").exists());
+
+        // Canceling the next import leaves the previous file available.
+        app.after_kit_options(&path, importer.clone(), importer.default_options(), to);
+        app.kit_import_job.as_ref().unwrap().watch.cancel();
+        finish(&mut app);
+        assert!(app.import_structure.pending.is_some());
+        assert!(app.editor.scene == before);
+        assert_eq!(app.editor.history.undo.len(), undo);
+
+        app.after_kit_options(&path, importer.clone(), importer.default_options(), to);
+        finish(&mut app);
+        assert!(
+            app.import_structure.pending.is_none(),
+            "previous parts are stale"
+        );
+        assert_eq!(read_options("import"), json!({"pick": false}));
+        assert_eq!(app.editor.scene.selection, before.selection);
+        assert_eq!(app.editor.scene.items.len(), before.items.len() + 1);
+        assert_eq!(app.editor.history.undo.len(), undo + 1);
+        let imported = app.editor.scene.clone();
+        app.run(Command::Undo);
+        assert_eq!(app.editor.scene.items, before.items);
+        app.run(Command::Redo);
+        assert!(app.editor.scene == imported);
+        let saved = dir.join("imported.opscene");
+        persistence::save(&saved, &imported).unwrap();
+        assert!(persistence::load(&saved).unwrap() == imported);
     }
 
     /// The form shows degrees, percentages and the choice's index; the
@@ -496,6 +603,7 @@ mod tests {
             timeout: std::time::Duration::from_secs(1),
             options: Vec::new(),
             structure: false,
+            structure_option: None,
         };
         assert_eq!(memory_key(&importer), "kit:step_import:STEP files");
         assert_eq!(title(&importer), "Import STEP files");
@@ -529,5 +637,136 @@ mod tests {
                 .bool("subd")
         );
         assert!(memory.values("Subdivide", &rows).bool("subd"));
+    }
+}
+
+/// The options dialog driven with pointer events, as a person clicks it
+/// (#237: in a test build its fields seemed locked while OK worked).
+#[cfg(test)]
+mod click_tests {
+    use super::*;
+    use crate::tests::{draw, pointer};
+    use egui::accesskit::{self, Role, Toggled};
+
+    const SIZE: Vec2 = vec2(1440., 1000.);
+
+    fn frame(a: &mut Operandi, ctx: &Context, events: Vec<Event>) -> Vec<accesskit::Node> {
+        let out = draw(a, ctx, SIZE, events);
+        out.platform_output
+            .accesskit_update
+            .expect("AccessKit enabled")
+            .nodes
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect()
+    }
+
+    fn rect(n: &accesskit::Node) -> Rect {
+        let b = n.bounds().expect("bounds");
+        Rect::from_min_max(
+            pos2(b.x0 as f32, b.y0 as f32),
+            pos2(b.x1 as f32, b.y1 as f32),
+        )
+    }
+
+    fn find(nodes: &[accesskit::Node], role: Role, label: &str) -> accesskit::Node {
+        nodes
+            .iter()
+            .find(|n| n.role() == role && n.label().or(n.value()) == Some(label))
+            .unwrap_or_else(|| panic!("no {role:?} {label}"))
+            .clone()
+    }
+
+    /// Hover, press and release over three frames.
+    fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
+        frame(a, ctx, vec![Event::PointerMoved(at)]);
+        frame(a, ctx, vec![pointer(at, true, Modifiers::NONE)]);
+        frame(a, ctx, vec![pointer(at, false, Modifiers::NONE)]);
+    }
+
+    /// An importer shaped like the STEP kit's: a choice, a distance and a
+    /// check.
+    fn ask(a: &mut Operandi) {
+        let text = "[kit]\nid = \"clk\"\nname = \"Clk\"\nversion = \"1\"\napi_version = 2\n\
+                    licence = \"MIT\"\n[[importer]]\nlabel = \"Clk files\"\n\
+                    extensions = [\"clk\"]\noutput = \"usda\"\n[importer.helper]\nany = \"h\"\n\
+                    [[importer.option]]\nkey = \"polys\"\nlabel = \"Polygons\"\nkind = \"choice\"\n\
+                    choices = [\"Triangles\", \"Quads\", \"N-Gons\"]\ndefault = 0\n\
+                    [[importer.option]]\nkey = \"tolerance\"\nlabel = \"Tolerance\"\n\
+                    kind = \"distance\"\ndefault = 0.00005\n\
+                    [[importer.option]]\nkey = \"dedup\"\nlabel = \"Instances\"\n\
+                    kind = \"check\"\ndefault = true\n";
+        let m = operandi_core::kit_manifest::KitManifest::parse(text).unwrap();
+        let importer = KitImporter {
+            kit_id: "clk".into(),
+            kit_name: "Clk".into(),
+            kit_dir: PathBuf::new(),
+            label: "Clk files".into(),
+            extensions: vec!["clk".into()],
+            output: "usda".into(),
+            helper: PathBuf::new(),
+            timeout: std::time::Duration::from_secs(1),
+            options: m.importers[0].options.clone(),
+            structure: false,
+            structure_option: None,
+        };
+        let rows = rows(&importer.options);
+        let mut form = form::Dialog::with_defaults(&title(&importer), rows);
+        form.title = memory_key(&importer);
+        a.kit_import_ask = Some(KitImportAsk {
+            path: "/nowhere/a.clk".into(),
+            importer,
+            to: Destination::NewScene,
+            form,
+        });
+    }
+
+    #[test]
+    fn kit_import_options_take_clicks() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        ctx.enable_accesskit();
+        let mut a = Operandi::empty();
+        ask(&mut a);
+        frame(&mut a, &ctx, vec![]);
+        let nodes = frame(&mut a, &ctx, vec![]);
+        // A check box toggles.
+        let check = find(&nodes, Role::CheckBox, "Instances");
+        assert_eq!(check.toggled(), Some(Toggled::True));
+        click(&mut a, &ctx, rect(&check).center());
+        let nodes = frame(&mut a, &ctx, vec![]);
+        assert_eq!(
+            find(&nodes, Role::CheckBox, "Instances").toggled(),
+            Some(Toggled::False)
+        );
+        // A choice opens its list, even when a slow frame gets the press
+        // and the release together, and takes the pick.
+        let at = rect(&find(&nodes, Role::ComboBox, "Triangles")).center();
+        frame(
+            &mut a,
+            &ctx,
+            vec![
+                Event::PointerMoved(at),
+                pointer(at, true, Modifiers::NONE),
+                pointer(at, false, Modifiers::NONE),
+            ],
+        );
+        let nodes = frame(&mut a, &ctx, vec![]);
+        let quads = nodes
+            .iter()
+            .find(|n| n.role() != Role::ComboBox && n.label().or(n.value()) == Some("Quads"))
+            .expect("the list opened")
+            .clone();
+        click(&mut a, &ctx, rect(&quads).center());
+        let nodes = frame(&mut a, &ctx, vec![]);
+        find(&nodes, Role::ComboBox, "Quads");
+        let ask = a.kit_import_ask.as_ref().expect("still open");
+        let values = option_values(&ask.importer.options, &ask.form.values);
+        assert_eq!(values["polys"], json!(1));
+        assert_eq!(values["dedup"], json!(false));
+        // Cancel closes it.
+        let cancel = find(&nodes, Role::Button, "Cancel");
+        click(&mut a, &ctx, rect(&cancel).center());
+        assert!(a.kit_import_ask.is_none(), "Cancel closes it");
     }
 }

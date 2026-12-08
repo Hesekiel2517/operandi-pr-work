@@ -196,6 +196,10 @@ impl Operandi {
                 self.status = "Sketch Extrude cannot initialize its camera-facing plane".into();
                 input::GestureKind::Blocked
             }
+        } else if l.tool == Tool::PolyHaul && modifiers.shift_only() {
+            // As with Extrude, keep this stage. The next haul starts at
+            // zero on its result, with its own press and drag.
+            self.continue_on_press()
         } else if l.tool == Tool::PolyHaul && modifiers.is_none() {
             // Selection modes: a drag anywhere (Jason,
             // 2026-11-04; DRAG-Q01). Element modes: the
@@ -511,13 +515,16 @@ impl Operandi {
             && !modifiers.command
             && !modifiers.mac_cmd
         {
-            self.run(Command::Continue);
-            // No unreviewed off-handle displacement law is invented.
-            // Capture the press so release cannot select/repeat again.
-            input::GestureKind::Blocked
+            self.continue_on_press()
         } else {
             self.live_transform_press(l, press, continues, screen_rule)
         }
+    }
+
+    /// Keep the current stage without applying displacement on this press.
+    fn continue_on_press(&mut self) -> input::GestureKind {
+        self.run(Command::Continue);
+        input::GestureKind::Blocked
     }
 
     /// A press off the handles with a transform tool live.

@@ -24,6 +24,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **Set Part...** · `Set Part`
   - **Auto Part by Distance...** · `Auto Part by Distance...`
   - **Straight Skeleton...** · `Straight Skeleton...`
+  - **CDT Triangulation...** · `CDT Triangulation...`
   - **Detriangulate...** · `Detriangulate`
   - **Boolean...** · `Boolean`
   - **Solid Drill...** · `Solid Drill`

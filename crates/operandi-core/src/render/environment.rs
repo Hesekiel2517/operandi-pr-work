@@ -1093,8 +1093,12 @@ impl Scene {
     /// draws it: the top enabled Environment Color Image Map layer (with a
     /// picture file) of the environment visible to them.
     pub fn environment_sky(&self, kind: RayKind) -> Option<EnvironmentSky> {
+        self.environment_sky_for_item(self.environment_for(kind)?)
+    }
+
+    /// The top enabled image layer of the environment chosen by the caller.
+    pub(crate) fn environment_sky_for_item(&self, item: &Item) -> Option<EnvironmentSky> {
         use crate::shader_tree::{NodeKind, TextureEffect, TextureSource};
-        let item = self.environment_for(kind)?;
         let env = item.environment.as_ref()?;
         env.layers.iter().find_map(|node| {
             let NodeKind::Texture(t) = &node.kind else {

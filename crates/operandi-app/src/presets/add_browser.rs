@@ -382,54 +382,67 @@ pub(crate) fn show(
 
 fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
     if !c.plain {
-        // AB-11.1 navigation bar.
-        ui.horizontal(|ui| {
-            if ui
-                .gated(
-                    (!s.can_back()).then_some("No earlier folder"),
-                    egui::Button::new("◀"),
-                )
-                .on_hover_text("Back")
-                .clicked()
-            {
-                s.back();
-            }
-            if ui
-                .gated(
-                    (!s.can_forward()).then_some("No later folder"),
-                    egui::Button::new("▶"),
-                )
-                .on_hover_text("Forward")
-                .clicked()
-            {
-                s.forward();
-            }
-            let up = s.current(c).len() > 1;
-            if ui
-                .gated(
-                    (!up).then_some("Already at the top"),
-                    egui::Button::new("⏶"),
-                )
-                .on_hover_text("Up to the parent folder")
-                .clicked()
-            {
-                s.up(c);
-            }
-            ui.gated(
-                Some("Adding a folder path waits for folders on disk: these lists are built in"),
-                egui::Button::new("+"),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let f = ui
-                    .selectable_label(s.filter, "⏷")
-                    .on_hover_text("Show the search row");
-                if f.clicked() {
-                    s.filter ^= true;
-                    s.focus_search = s.filter;
-                }
-            });
-        });
+        navigation_bar(ui, c, s);
     }
+    search_row(ui, c, s);
+    ui.separator();
+    browser_panes(ui, c, s, out);
+    ui.separator();
+    bottom_bar(ui, c, s);
+    enter_adds(ui, s, out);
+}
+
+fn navigation_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
+    // AB-11.1 navigation bar.
+    ui.horizontal(|ui| {
+        if ui
+            .gated(
+                (!s.can_back()).then_some("No earlier folder"),
+                egui::Button::new("◀"),
+            )
+            .on_hover_text("Back")
+            .clicked()
+        {
+            s.back();
+        }
+        if ui
+            .gated(
+                (!s.can_forward()).then_some("No later folder"),
+                egui::Button::new("▶"),
+            )
+            .on_hover_text("Forward")
+            .clicked()
+        {
+            s.forward();
+        }
+        let up = s.current(c).len() > 1;
+        if ui
+            .gated(
+                (!up).then_some("Already at the top"),
+                egui::Button::new("⏶"),
+            )
+            .on_hover_text("Up to the parent folder")
+            .clicked()
+        {
+            s.up(c);
+        }
+        ui.gated(
+            Some("Adding a folder path waits for folders on disk: these lists are built in"),
+            egui::Button::new("+"),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let f = ui
+                .selectable_label(s.filter, "⏷")
+                .on_hover_text("Show the search row");
+            if f.clicked() {
+                s.filter ^= true;
+                s.focus_search = s.filter;
+            }
+        });
+    });
+}
+
+fn search_row(ui: &mut Ui, c: &Catalog, s: &mut State) {
     // AB-11.2 search row.
     if s.filter || c.plain {
         ui.horizontal(|ui| {
@@ -447,29 +460,57 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
                     s.search_all ^= true;
                 }
             }
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut s.search)
-                    .hint_text("Search")
-                    .desired_width(ui.available_width() - 28.),
-            );
-            if !s.recent.is_empty() {
-                ui.menu_button("⏷", |ui| {
-                    for r in s.recent.clone() {
-                        if ui.button(&r).clicked() {
-                            s.search = r;
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if std::mem::take(&mut s.focus_search) {
-                field.request_focus();
-            }
-            record("search", field.rect);
-            crate::numeric_tab::register(ui, &field, Some(&s.search));
+            search_field(ui, s);
         });
     }
-    ui.separator();
+}
+
+fn search_field(ui: &mut Ui, s: &mut State) {
+    // UIC-324: reserve room inside the field for the clear button.
+    const CLEAR_WIDTH: i8 = 20;
+    let mut margin = egui::Margin::symmetric(4, 2);
+    margin.right += CLEAR_WIDTH;
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut s.search)
+            .hint_text("Search")
+            .margin(margin)
+            .desired_width(ui.available_width() - 28. - f32::from(CLEAR_WIDTH)),
+    );
+    if !s.recent.is_empty() {
+        ui.menu_button("⏷", |ui| {
+            for r in s.recent.clone() {
+                if ui.button(&r).clicked() {
+                    s.search = r;
+                    ui.close();
+                }
+            }
+        });
+    }
+    if std::mem::take(&mut s.focus_search) {
+        field.request_focus();
+    }
+    record("search", field.rect);
+    crate::numeric_tab::register(ui, &field, Some(&s.search));
+
+    if !s.search.is_empty() {
+        let mut rect = field.rect;
+        rect.min.x = rect.max.x - f32::from(CLEAR_WIDTH);
+        let clear = ui
+            .place(
+                rect,
+                egui::Button::new("×").small().frame_when_inactive(false),
+            )
+            .on_hover_text("Clear Search"); // UIC-04
+        record("clear-search", clear.rect);
+        if clear.clicked() {
+            s.search.clear();
+            field.request_focus();
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+fn browser_panes(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
     // AB-11.3 body.
     // The bottom bar and its separator.
     let bottom = ui.spacing().interact_size.y + ui.spacing().item_spacing.y * 3. + 6.;
@@ -537,8 +578,10 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
             },
         );
     });
+}
+
+fn bottom_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
     // AB-11.4 bottom bar.
-    ui.separator();
     ui.horizontal(|ui| {
         if !c.plain
             && ui
@@ -562,7 +605,6 @@ fn body(ui: &mut Ui, c: &Catalog, s: &mut State, out: &mut Outcome) {
             }
         });
     });
-    enter_adds(ui, s, out);
 }
 
 /// Enter on a selected row adds it (AB-22), while the browser has the
@@ -982,6 +1024,34 @@ mod tests {
         assert!(s.search.is_empty() && s.recent == ["cube"]);
     }
 
+    fn search_frame(ctx: &egui::Context, c: &Catalog, s: &mut State, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
+            events,
+            ..Default::default()
+        };
+        RECTS.with(|rects| rects.borrow_mut().clear());
+        let _ = ctx.run(input, |ctx| {
+            show(
+                ctx,
+                "test",
+                "Add",
+                Rect::from_min_size(Pos2::ZERO, vec2(10., 10.)),
+                c,
+                s,
+            );
+        });
+    }
+
+    fn recorded_rect(name: &str) -> Option<Rect> {
+        RECTS.with(|rects| {
+            rects
+                .borrow()
+                .iter()
+                .find_map(|(label, rect)| (label == name).then_some(*rect))
+        })
+    }
+
     #[test]
     fn ab_11_2_opening_shows_the_search_row_with_the_keyboard_in_it() {
         let c = catalog();
@@ -990,23 +1060,7 @@ mod tests {
             filter: false,
             ..Default::default()
         };
-        let frame = |s: &mut State, events: Vec<egui::Event>| {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
-                events,
-                ..Default::default()
-            };
-            let _ = ctx.run(input, |ctx| {
-                show(
-                    ctx,
-                    "test",
-                    "Add",
-                    Rect::from_min_size(Pos2::ZERO, vec2(10., 10.)),
-                    &c,
-                    s,
-                );
-            });
-        };
+        let frame = |s: &mut State, events| search_frame(&ctx, &c, s, events);
         s.open = true;
         frame(&mut s, vec![]);
         assert!(s.filter, "the search row shows");
@@ -1025,5 +1079,71 @@ mod tests {
         frame(&mut s, vec![egui::Event::Text("b".into())]);
         assert!(s.filter);
         assert_eq!(s.search, "b");
+    }
+
+    #[test]
+    fn uic_324_clear_search_is_visible_only_with_text() {
+        for plain in [false, true] {
+            let c = Catalog { plain, ..catalog() };
+            let ctx = egui::Context::default();
+            let mut s = State {
+                open: true,
+                ..Default::default()
+            };
+            search_frame(&ctx, &c, &mut s, vec![]);
+            assert!(recorded_rect("clear-search").is_none());
+
+            search_frame(&ctx, &c, &mut s, vec![egui::Event::Text(" ".into())]);
+            let clear = recorded_rect("clear-search").expect("any search text shows Clear Search");
+            let field = recorded_rect("search").unwrap();
+            assert!(field.contains_rect(clear));
+            assert_eq!(clear.right(), field.right());
+        }
+    }
+
+    #[test]
+    fn uic_324_clicking_clear_search_keeps_folder_and_scope_and_returns_focus() {
+        for search_all in [false, true] {
+            let c = catalog();
+            let ctx = egui::Context::default();
+            let folder = vec!["Mesh Operations".into(), "Create".into()];
+            let mut s = State {
+                open: true,
+                search: "sphere".into(),
+                search_all,
+                recent: vec!["bevel".into()],
+                ..Default::default()
+            };
+            s.go(&c, folder.clone());
+            search_frame(&ctx, &c, &mut s, vec![]);
+            search_frame(&ctx, &c, &mut s, vec![]);
+            let pos = recorded_rect("clear-search").unwrap().center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            search_frame(
+                &ctx,
+                &c,
+                &mut s,
+                vec![egui::Event::PointerMoved(pos), button(true)],
+            );
+            search_frame(&ctx, &c, &mut s, vec![button(false)]);
+            assert!(s.search.is_empty());
+            assert_eq!(s.current(&c), folder);
+            assert_eq!(s.search_all, search_all);
+            assert!(s.can_back());
+            assert!(recorded_rect("entry:Cube").is_some());
+
+            search_frame(&ctx, &c, &mut s, vec![]);
+            assert!(recorded_rect("clear-search").is_none());
+            search_frame(&ctx, &c, &mut s, vec![egui::Event::Text("cube".into())]);
+            assert_eq!(
+                s.search, "cube",
+                "typing resumes without clicking the field"
+            );
+        }
     }
 }
