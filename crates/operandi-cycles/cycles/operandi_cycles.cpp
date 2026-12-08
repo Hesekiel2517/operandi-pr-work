@@ -47,6 +47,10 @@
 
 using namespace ccl;
 
+#if defined(__APPLE__)
+uint64_t operandi_metal_registry_id(int device_index);
+#endif
+
 namespace {
 
 void set_error(char *error, size_t error_len, const std::string &message)
@@ -3563,6 +3567,36 @@ struct OcSession {
 
 namespace {
 
+/* A working-set estimate from the actual render snapshot. Count resident
+ * triangle data and BVH build scratch, plus float film and denoising passes.
+ * Image maps and backend-specific allocations are covered by live readings. */
+uint64_t estimated_card_peak(const OcMesh *meshes, uint32_t count, const OcSettings &s,
+                             uint32_t width, uint32_t height)
+{
+  constexpr uint64_t rgba = 4 * sizeof(float);
+  constexpr uint64_t bvh_and_scratch = 2 * (6 * sizeof(float) + 2 * sizeof(uint32_t));
+  constexpr uint64_t denoise_passes = 3;  /* albedo, normal, output */
+  uint64_t passes = 1ull + s.pass_count + s.value_count + s.light_group_count;
+  uint64_t bytes = uint64_t(width) * height * rgba * (passes + (s.denoise ? denoise_passes : 0));
+  set<std::pair<uint64_t, uint64_t>> seen;
+  for (uint32_t i = 0; i < count; ++i) {
+    const OcMesh &mesh = meshes[i];
+    // Displaced placements each get their own mesh in sync_meshes.
+    const bool displaced = mesh.surface && mesh.surface->displacement >= 0;
+    if (!displaced && mesh.geometry_key && !seen.insert({mesh.geometry_key, mesh.surface_key}).second) {
+      continue;
+    }
+    const uint64_t corners = 3ull * mesh.triangle_count;
+    bytes += uint64_t(mesh.vertex_count) * rgba + mesh.triangle_count * bvh_and_scratch;
+    bytes += corners * (sizeof(uint32_t) + (mesh.uvs ? 2 * sizeof(float) : 0) +
+                        (mesh.normals ? 3 * sizeof(float) : 0));
+    if (mesh.attribute_values && mesh.surface) {
+      bytes += corners * rgba * mesh.surface->attribute_count;
+    }
+  }
+  return bytes;
+}
+
 int render(OcSession &state,
            const OcMesh *meshes,
            uint32_t mesh_count,
@@ -3592,6 +3626,17 @@ int render(OcSession &state,
     return 1;
   }
   const bool on_gpu = device.type != DEVICE_CPU;
+  if (control && control->on_device) {
+    uint64_t registry_id = 0;
+#if defined(__APPLE__)
+    if (device.type == DEVICE_METAL) {
+      registry_id = operandi_metal_registry_id(device.num);
+    }
+#endif
+    control->on_device(control->user, on_gpu ? device.description.c_str() : nullptr, device.id.c_str(),
+                       registry_id,
+                       on_gpu ? estimated_card_peak(meshes, mesh_count, s, rw, rh) : 0);
+  }
   const DeviceInfo denoiser = pick_denoise_device(device);
   const bool denoise = s.denoise && denoiser.denoisers != 0;
 

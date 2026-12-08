@@ -4,6 +4,8 @@
 //! sampling submission. wgpu retains submitted resources until GPU completion.
 #[cfg(test)]
 mod budget_probe;
+mod render_device;
+mod render_stills;
 
 use crate::gpu_arena::{Arena, Runs, Store};
 use crate::gpu_chunks::VertexChunks;
@@ -1237,6 +1239,7 @@ pub struct ViewportGpu {
     budget_depth: super::budget_depth::Sampler,
     /// One render target per view (views.rs), by view key.
     targets: std::collections::BTreeMap<u32, Target>,
+    stills: std::collections::BTreeMap<u32, (TextureId, wgpu::Texture)>,
     /// Bytes of cached mesh geometry sent to the graphics card so far
     /// (Window > Frame Time).
     uploaded: u64,
@@ -1402,24 +1405,18 @@ impl ViewportGpu {
         let matcaps = MatcapGpu::new(device, &state.queue);
         let env_light = EnvLightGpu::new(device, &state.queue);
         let behind = BehindGpu::new(device, [1, 1]);
-        let patch_scene_group = scene_group(
-            device,
-            &patch_scene_layout,
-            &shadow,
-            &shadow_sampler,
-            &materials,
-            &matcaps,
-            (&env_light, &behind),
-        );
-        let scene_group = scene_group(
-            device,
-            &shadow_sample_layout,
-            &shadow,
-            &shadow_sampler,
-            &materials,
-            &matcaps,
-            (&env_light, &behind),
-        );
+        let [patch_scene_group, scene_group] =
+            [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
+                scene_group(
+                    device,
+                    layout,
+                    &shadow,
+                    &shadow_sampler,
+                    &materials,
+                    &matcaps,
+                    (&env_light, &behind),
+                )
+            });
         let patch_pipelines = crate::subd_gpu::supported(&device.limits()).then(|| {
             crate::subd_gpu::PatchPipelines::new(
                 device,
@@ -1490,6 +1487,7 @@ impl ViewportGpu {
             resident: Default::default(),
             samples,
             targets: Default::default(),
+            stills: Default::default(),
             budget_depth: Default::default(),
             uploaded: 0,
             changes: 0,
@@ -1559,8 +1557,13 @@ impl ViewportGpu {
     pub fn read_views(&self) -> Vec<(u32, [u32; 2], Vec<u8>)> {
         let device = &self.state.device;
         let mut out = Vec::new();
-        for (&view, target) in &self.targets {
-            let [w, h] = target.size;
+        for (&view, color) in self
+            .targets
+            .iter()
+            .map(|(key, t)| (key, &t.color))
+            .chain(self.stills.iter().map(|(key, (_, t))| (key, t)))
+        {
+            let [w, h] = [color.width(), color.height()];
             let padded = (w * 4).div_ceil(256) * 256;
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Operandi view readback"),
@@ -1570,7 +1573,7 @@ impl ViewportGpu {
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             encoder.copy_texture_to_buffer(
-                target.color.as_image_copy(),
+                color.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buffer,
                     layout: wgpu::TexelCopyBufferLayout {
@@ -2321,6 +2324,9 @@ impl ViewportGpu {
     }
     /// Free a closed view's render target.
     pub fn forget(&mut self, view: u32) {
+        if let Some((id, _)) = self.stills.remove(&view) {
+            self.state.renderer.write().free_texture(&id);
+        }
         if let Some(old) = self.targets.remove(&view) {
             self.state.renderer.write().free_texture(&old.id);
         }

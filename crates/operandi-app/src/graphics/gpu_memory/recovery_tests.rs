@@ -536,3 +536,90 @@ fn an_underpriced_measured_return_backs_off_and_waits_for_room() {
     read(&mut w, 31, 500, 400, 1200);
     assert!(w.stand_ins.is_empty());
 }
+
+/// Replay the measured return planner on a generated scene. Uploaded bytes
+/// reach the driver's counters two samples late. No real VRAM is allocated.
+#[test]
+fn freeze_return_on_eight_and_twelve_gib_cards_settles_without_reboxing() {
+    const PARTS: u64 = 1850;
+    const TRIANGLES: u64 = 25_400;
+    const MESH: u64 = 96 * TRIANGLES;
+    const DRIVER: u64 = 100 * TRIANGLES;
+    for budget in [8 * GB, 12 * GB] {
+        let mut watch = MemoryWatch {
+            returning_after_render: true,
+            own: Some(0),
+            ..Default::default()
+        };
+        watch.with_the_apps_waits();
+        let start = Instant::now();
+        let mut items = (0..PARTS)
+            .map(|id| (id, TRIANGLES, false))
+            .collect::<Vec<_>>();
+        let visible = PARTS / 3;
+        for &(id, _, _) in &items {
+            watch.stand_ins.insert(id);
+            watch.prices.insert(id, (id as usize, MESH));
+            watch.visibility.observe(
+                id,
+                if id < visible {
+                    Class::Visible
+                } else {
+                    Class::Outside
+                },
+            );
+        }
+        watch.render_owns_memory(
+            true,
+            Sample {
+                budget,
+                used: budget * 9 / 10,
+            },
+            start,
+        );
+        let mut delayed = [0; 2];
+        let mut first_visible = None;
+        let mut complete = None;
+        let mut peak = 0;
+        for tick in 1..=100 {
+            let built = items.iter().filter(|i| i.2).count() as u64;
+            watch.own = Some(built * MESH);
+            let reading = Sample {
+                budget,
+                used: GB / 4 + delayed[0] * DRIVER,
+            };
+            delayed = [delayed[1], built];
+            let before = watch.stand_ins.clone();
+            watch.plan_at(reading, &items, &Default::default(), start + EVERY * tick);
+            assert!(
+                watch.stand_ins.is_subset(&before),
+                "reboxed after freeze at tick {tick}"
+            );
+            for item in &mut items {
+                item.2 = !watch.stand_ins.contains(&item.0);
+            }
+            let visible_drawn = items.iter().take(visible as usize).all(|i| i.2);
+            if visible_drawn {
+                first_visible.get_or_insert(tick);
+            }
+            if items[visible as usize..].iter().any(|i| i.2) {
+                assert!(visible_drawn);
+            }
+            if watch.stand_ins.is_empty() {
+                complete.get_or_insert(tick);
+            }
+            peak = peak.max(GB / 4 + items.iter().filter(|i| i.2).count() as u64 * DRIVER);
+        }
+        assert!((peak as f64) < HIGH * budget as f64);
+        assert!(first_visible.unwrap() < complete.unwrap());
+        println!(
+            "freeze replay: {} GiB, {} triangles, {} held mesh bytes -> 0 -> {}, visible at {:?}, complete at {:?}, peak driver bytes {peak}, zero reboxings",
+            budget / GB,
+            PARTS * TRIANGLES,
+            PARTS * MESH,
+            watch.own.unwrap(),
+            EVERY * first_visible.unwrap(),
+            EVERY * complete.unwrap()
+        );
+    }
+}

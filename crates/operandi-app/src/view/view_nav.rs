@@ -112,7 +112,8 @@ impl Operandi {
     /// zoom moves toward. `None` with the option off, in other views,
     /// or over empty space. One pick on the cached surface per zoom step.
     pub(crate) fn zoom_surface_point(&self, p: Pos2, r: Rect) -> Option<DVec3> {
-        if !self.input_preferences.options.zoom_to_surface
+        if self.gpu_memory.frozen
+            || !self.input_preferences.options.zoom_to_surface
             || self.camera.view != View::Perspective
             || !r.contains(p)
         {
@@ -127,6 +128,9 @@ impl Operandi {
     /// NAV-12: the surface point under the pointer becomes the orbit
     /// centre; the zoom stays (the eye moves with the target).
     pub(crate) fn recentre(&mut self) {
+        if self.gpu_memory.frozen {
+            return;
+        }
         let r = self.nav_rect();
         let Some(p) = self.nav_pointer.filter(|p| r.contains(*p)) else {
             self.status = "Re-centre: point at the view".into();

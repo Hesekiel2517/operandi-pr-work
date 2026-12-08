@@ -78,6 +78,18 @@ impl Arena {
             ..Self::new(label, stride)
         }
     }
+    /// Every allocation has retired. Release whole pools in one pass,
+    /// including index buffers, without rebuilding the per-block free list.
+    pub(super) fn clear(&mut self) {
+        self.chunks.clear();
+        self.free.clear();
+        self.used.clear();
+        self.live.clear();
+        if let Some(numbers) = &mut self.numbers {
+            numbers.clear();
+        }
+    }
+
     /// Vertices a shared buffer holds: whole triangles and strokes.
     fn capacity(&self, device: &wgpu::Device) -> u32 {
         crate::gpu_chunks::vertices_per_chunk(

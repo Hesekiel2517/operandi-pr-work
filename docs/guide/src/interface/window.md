@@ -290,10 +290,20 @@ Operandi gives up off-screen meshes first, followed by meshes hidden behind
 surfaces in every view, then small meshes on screen. Within each group the
 heaviest go first. The mesh you are editing stays available. Turning the view
 gives newly visible parts priority. When memory becomes available, the view
-brings meshes back automatically, even with the pointer still. During a final render that may use the same card,
-visible meshes stay on screen. Off-screen and fully occluded meshes can still
-give up their memory. After the render releases its memory, meshes return in
-batches with room left for uploads.
+brings meshes back automatically, even with the pointer still.
+
+When a final Cycles render uses the viewport’s card, Operandi compares its
+estimated peak plus the viewport mesh buffers with 85% of the card budget.
+If that estimate or a live reading crosses the mark, each 3D view holds its
+last picture and releases its mesh buffers. A note appears in the view.
+Orbit, pan and zoom set the camera you’ll see when drawing resumes. Picking
+and dragging tools in the view wait. You can still edit values in panels and
+undo those edits. The render uses the scene and camera it started with.
+
+When the render finishes, fails or is cancelled, the mesh you’re editing and
+the parts visible from the current views have priority. The rest fill in as
+memory becomes available. Preview, CPU renders and renders on another card
+keep the viewport live.
 
 To try a smaller card, set **Limit Card Memory** in the same preferences to a
 size in GB, for example **12 GB**. The cap applies as you work. **0 GB** turns

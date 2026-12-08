@@ -4,8 +4,8 @@ use super::pointer_press::Press;
 use super::*;
 
 impl Operandi {
-    pub(super) fn viewport_input(&mut self, ui: &Ui, response: &Response, r: Rect) {
-        if self.show_plane
+    fn viewport_pointer_blocked(&self, ui: &Ui) -> bool {
+        self.show_plane
             || self.show_diagnostics
             || self.show_about
             || self.modal_owned_input
@@ -22,12 +22,11 @@ impl Operandi {
             // UI build mode: the views only move as panels (Jason,
             // 2026-11-20), they don't select, navigate or run tools.
             || self.dots.build_mode
-        {
-            self.end_gesture();
-            self.drop_drag = None;
-            return;
-        }
-        if !ui.input(|i| i.focused) {
+            || !ui.input(|i| i.focused)
+    }
+
+    pub(super) fn viewport_input(&mut self, ui: &Ui, response: &Response, r: Rect) {
+        if self.viewport_pointer_blocked(ui) {
             self.end_gesture();
             self.drop_drag = None;
             return;
@@ -79,6 +78,14 @@ impl Operandi {
         let pointer_down = ui.input(|i| i.pointer.any_down());
         for (index, event) in events.into_iter().enumerate() {
             match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    modifiers,
+                } if self.gpu_memory.frozen && r.contains(pos) => {
+                    self.frozen_press(button, modifiers, pos)
+                }
                 Event::PointerMoved(_)
                     if superseded[index]
                         && self

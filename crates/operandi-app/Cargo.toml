@@ -65,7 +65,7 @@ mimalloc = { version = "0.1", default-features = false }
 # Reading the graphics card's memory through DXGI when drawing with
 # DirectX 12 (gpu_memory.rs `dx12_sample`). Already in the build through
 # wgpu, at this version.
-windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi"] }
+windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi", "Wdk_Graphics_Direct3D"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # This process's footprint and its peak (graphics/process_memory.rs).

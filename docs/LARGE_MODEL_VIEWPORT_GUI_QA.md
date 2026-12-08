@@ -94,3 +94,15 @@ Branch `faster-indexed-fill`. A heavy mesh (25,000 polygons or more).
 4. **See-through.** Give it a transparent material or a Transparency
    Override: draws as before.
 
+## Final render sharing the viewport card (2026-12-08)
+
+1. Generate enough distinct meshes to approach an 8 or 12 GB card limit.
+   Split the 3D view and point the cameras in different directions.
+2. Start a final Cycles render on the viewport card. When the combined
+   estimate or a reading crosses 85%, both views keep their own pictures
+   and show the pause note.
+3. Orbit one view and try dragging a mesh handle in the other. The stills
+   hold. Edit a value in Properties, undo it, then redo it.
+4. Cancel the render. Check the new camera angle and the edited mesh as
+   drawing resumes. Repeat with a render that finishes. Run Preview and a
+   CPU final render to check that the 3D views stay interactive.

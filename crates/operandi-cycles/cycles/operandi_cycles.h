@@ -52,7 +52,8 @@ extern "C" {
  * when it splits a big picture into tiles. NULL = not told, as in v29. */
 /* v31 (render device): OcSettings.use_gpu takes OC_DEVICE_CPU / AUTO / GPU,
  * and Auto picks the best graphics card instead of the first one found. */
-#define OC_ABI_VERSION 31
+/* v32: notify the viewport before allocating on the chosen render device. */
+#define OC_ABI_VERSION 32
 
 /* OcSettings.use_gpu: which device renders. */
 enum {
@@ -766,6 +767,9 @@ typedef struct OcControl {
    * big picture): x, y, width, height in pixels from the whole picture's
    * top-left. width 0: no tile (it finished, or the picture is one tile). */
   void (*on_tile)(void *user, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+  /* Before each attempt, including a retry on CPU (NULL name). */
+  void (*on_device)(void *user, const char *gpu_name, const char *device_id,
+                    uint64_t metal_registry_id, uint64_t estimated_peak);
 } OcControl;
 
 /* Renders and fills rgba_out (width * height * 4 linear floats,

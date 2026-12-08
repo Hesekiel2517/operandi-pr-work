@@ -1584,6 +1584,14 @@ fn net_key(net: &Arc<PatchNet>) -> usize {
     Arc::as_ptr(net) as usize
 }
 impl PatchPipelines {
+    pub(super) fn release_mesh_lists(&mut self) {
+        *self.indices.get_mut().unwrap_or_else(|e| e.into_inner()) = IndexLists::default();
+        self.nets
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
     fn made(
         &self,
         nets: &mut Nets,

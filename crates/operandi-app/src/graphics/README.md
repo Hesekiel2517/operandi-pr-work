@@ -23,10 +23,13 @@ watching.
   `budget_depth.rs` reads one coarse level of each viewport's depth
   asynchronously. `budget_visibility.rs` combines views for eviction and
   readmission. The driver reports process usage. The viewport counts its
-  resident meshes separately to estimate what boxing can release. Final GPU
-  renders protect on-screen meshes while their allocations settle. The edited
-  meshes stay resident. A return is complete when
-  the view has drawn it, which can be a frame after the planner admits it.
+  resident meshes separately to estimate what boxing can release. A final
+  Cycles render announces its actual adapter before allocating. If it shares
+  the viewport card and needs the memory, each 3D view keeps a color
+  texture while its geometry retires (`gpu/render_stills.rs`). On resume
+  the current edit bypasses the queue. Visible parts and other meshes edited
+  during the pause have priority. A return is complete when the view has
+  drawn the mesh, which can be a frame after the planner admits it.
 - `draw_calls.rs`: counts mesh draw calls for speed probes (test builds
   only; `ViewportGpu::draw_calls`).
 - `display_shading` lives in [`materials/`](../materials/README.md); the

@@ -1311,7 +1311,7 @@ impl Operandi {
                 } else {
                     // An untouched transform tool goes back to 3D here.
                     self.sync_uv_tool_space(false);
-                    self.view_ui(ui);
+                    self.model_view_ui(ui);
                     self.view_properties_popover(ui, view);
                     // The one-time Trackball Rotation offer, in the view
                     // just orbited (trackball_offer.rs).
@@ -1336,7 +1336,7 @@ impl Operandi {
                 if self.is_uv_view(view) {
                     self.uv_view_ui(ui, view, false);
                 } else {
-                    self.view_ui(ui);
+                    self.model_view_ui(ui);
                     self.view_properties_popover(ui, view);
                 }
             });

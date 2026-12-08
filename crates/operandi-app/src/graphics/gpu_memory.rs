@@ -9,12 +9,21 @@
 //! on Windows and Linux what the Vulkan driver reports for the card's own
 //! memory (`VK_EXT_memory_budget`). DirectX 12 reads DXGI on Windows.
 //! OpenGL has no budget reading.
+mod render_freeze;
+
 use super::budget_visibility::{Class, Visibility};
 use crate::Operandi;
-use crate::viewport_preferences::ItemsOverMemory;
 use operandi_core::fxhash::FxHashMap;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
+
+/// UIC-325, saved with the viewport's display preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ItemsOverMemory {
+    #[default]
+    ShowAsBoxes,
+    DontShow,
+}
 
 /// Over this share of the budget, low-visibility items become stand-ins...
 const HIGH: f64 = 0.85;
@@ -289,6 +298,11 @@ struct Admission {
 
 /// Which items are stand-ins, and the last reading.
 pub struct MemoryWatch {
+    pub(crate) frozen: bool,
+    returning_after_render: bool,
+    // Content stamps only: retaining meshes here would pin old scene data.
+    before_render: FxHashMap<u64, u64>,
+    edited_during_render: BTreeSet<u64>,
     pub stand_ins: BTreeSet<u64>,
     pub last: Option<Sample>,
     /// Bytes of the items' lists on the card by the app's own count
@@ -370,6 +384,10 @@ struct Logged {
 impl Default for MemoryWatch {
     fn default() -> Self {
         Self {
+            frozen: false,
+            returning_after_render: false,
+            before_render: Default::default(),
+            edited_during_render: Default::default(),
             stand_ins: BTreeSet::new(),
             last: None,
             own: None,
@@ -755,6 +773,14 @@ impl MemoryWatch {
         }
     }
 
+    fn return_class(&self, id: u64) -> Class {
+        if self.edited_during_render.contains(&id) {
+            Class::Visible
+        } else {
+            self.visibility.class(id)
+        }
+    }
+
     fn bring_back(
         &mut self,
         items: &[(u64, u64, bool)],
@@ -770,14 +796,14 @@ impl MemoryWatch {
             .copied()
             .filter(|(id, _, _)| self.stand_ins.contains(id))
             .collect();
-        waiting.sort_unstable_by_key(|&(id, t, _)| (Reverse(self.visibility.class(id)), t, id));
+        waiting.sort_unstable_by_key(|&(id, t, _)| (Reverse(self.return_class(id)), t, id));
         // Reserve room for the highest priority class before filling spare
         // bytes with less visible parts. Recheck the driver after releasing.
         if let Some(first) = waiting.first() {
-            let class = self.visibility.class(first.0);
+            let class = self.return_class(first.0);
             let cheapest = waiting
                 .iter()
-                .take_while(|i| self.visibility.class(i.0) == class)
+                .take_while(|i| self.return_class(i.0) == class)
                 .map(|i| self.return_bytes(i.0, i.1, prices.returning))
                 .fold(f64::INFINITY, f64::min);
             if cheapest > room
@@ -790,7 +816,16 @@ impl MemoryWatch {
         let batch_room = room / (2. * self.calm.div_duration_f64(CALM).max(1.));
         let mut added = 0.;
         let mut returned = 0;
+        let mut admitted_class = None;
         for (id, triangles, _) in waiting {
+            let class = self.return_class(id);
+            // Fill walks scene order. Start a lower visibility class on a
+            // later reading, after the higher class has actually uploaded.
+            if self.returning_after_render
+                && admitted_class.is_some_and(|previous| previous != class)
+            {
+                break;
+            }
             let bytes = self.return_bytes(id, triangles, prices.returning);
             if added + bytes > if returned == 0 { room } else { batch_room } {
                 continue;
@@ -798,6 +833,7 @@ impl MemoryWatch {
             if returned == 0 {
                 self.back.clear();
             }
+            admitted_class = Some(class);
             self.back.insert(id);
             self.stand_ins.remove(&id);
             self.restoring.insert(id);
@@ -844,13 +880,13 @@ impl MemoryWatch {
                     && t > 0
                     && !keep.contains(&id)
                     && !self.stand_ins.contains(&id)
-                    && self.visibility.class(id) < class
+                    && self.return_class(id) < class
                     && (!protect_visible || self.visibility.hidden_in_all_views(id))
             })
             .collect();
         donors.sort_unstable_by_key(|&(id, t, _)| {
             (
-                self.visibility.class(id),
+                self.return_class(id),
                 std::cmp::Reverse(self.bytes_for(id, t, price) as u64),
                 std::cmp::Reverse(t),
                 id,
@@ -1181,6 +1217,9 @@ impl Operandi {
     /// Once a frame: read the card (every `EVERY`) and update the
     /// stand-ins from the items the views draw.
     pub(crate) fn watch_gpu_memory(&mut self) {
+        if self.gpu_memory.frozen {
+            return;
+        }
         if !self.gpu_memory.stand_ins.is_empty() {
             for id in self.edited_for_memory() {
                 if self.gpu_memory.stand_ins.remove(&id) {
@@ -1211,6 +1250,10 @@ impl Operandi {
         );
         let limited_wire = self.resident_cache.budget_limits_wire();
         self.resident_cache.set_card_budget(sample.budget);
+        if self.gpu_memory.stand_ins.is_empty() {
+            self.gpu_memory.returning_after_render = false;
+            self.gpu_memory.edited_during_render.clear();
+        }
         self.gpu_memory.wire_pending = limited_wire || self.resident_cache.budget_limits_wire();
         let held = gpu.held_bytes();
         self.gpu_memory.own = Some(held);
@@ -1258,6 +1301,11 @@ impl Operandi {
                 }
             }
             let views = gpu.budget_views();
+            if watch.returning_after_render && views.is_empty() {
+                // Wait for the first resumed draw: its cameras may have moved
+                // during the still. Edited items already bypass the queue.
+                return;
+            }
             if watch
                 .visibility
                 .sample(scene, &items, &keep, &views, &watch.stand_ins)

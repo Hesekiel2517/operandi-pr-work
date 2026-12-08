@@ -66,6 +66,7 @@ target_link_libraries(operandi_cycles PRIVATE ${_cycles_libs})
 # Cycles' Metal device is Objective-C++ and calls these system frameworks;
 # its static libraries don't carry them in their link interfaces.
 if(APPLE)
+  target_sources(operandi_cycles PRIVATE render_device_metal.mm)
   target_link_libraries(operandi_cycles PRIVATE
     "-framework Foundation" "-framework Metal" "-framework IOKit"
     "-framework CoreFoundation" "-framework QuartzCore")

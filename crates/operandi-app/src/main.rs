@@ -4111,6 +4111,7 @@ impl eframe::App for Operandi {
         self.flush_copy_notes();
         self.serve_mcp(ctx);
         self.poll_render(ctx);
+        self.sync_render_card();
         self.poll_preview(ctx);
         self.notice_changed_references();
         // VDB Volumes read in the background: draw them once ready.

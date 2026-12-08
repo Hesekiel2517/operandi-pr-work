@@ -1,17 +1,10 @@
 //! Application display preferences, separate from scene data and modeling history.
+pub use crate::graphics::gpu_memory::ItemsOverMemory;
 use crate::prefs_file::PrefsFile;
 use serde::{Deserialize, Serialize};
 
 pub const FLATNESS_RANGE: std::ops::RangeInclusive<u8> = 0..=100;
 pub const MAX_GL_RANGE: std::ops::RangeInclusive<u64> = 0..=1_000_000_000;
-
-/// UIC-325, saved with the viewport's display preferences.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ItemsOverMemory {
-    #[default]
-    ShowAsBoxes,
-    DontShow,
-}
 
 /// Bounding Box Threshold: which items draw as boxes while the view is
 /// navigated once the graphics card nears its memory budget

@@ -142,8 +142,10 @@ pub(crate) struct RenderState {
     pub(crate) drag_from: Option<[u32; 2]>,
     pub(crate) texture: Option<TextureHandle>,
     pub(crate) texture_stale: bool,
-    // Captured at launch. The worker reports its actual adapter only on completion.
-    may_use_card: bool,
+    // The launch preference is replaced by the actual device when Cycles selects it.
+    pub(crate) may_use_card: bool,
+    pub(crate) card_requests: Option<mpsc::Receiver<operandi_cycles::render_card::DeviceRequest>>,
+    pub(crate) shared_card_peak: Option<u64>,
     renderer: Renderer,
     /// Where pictures are saved; ~/Pictures/Operandi Renders when `None`.
     folder: Option<PathBuf>,
@@ -185,7 +187,9 @@ impl Default for RenderState {
             texture: None,
             texture_stale: false,
             may_use_card: false,
-            renderer: operandi_cycles::render_live,
+            card_requests: None,
+            shared_card_peak: None,
+            renderer: operandi_cycles::render_card::render_final,
             folder: None,
             // The app points this at Recent Frames when it starts.
             history: History::empty(
@@ -474,6 +478,12 @@ impl Operandi {
         self.hold_preview_for_final();
         match self.prepare_render(pixels_per_point, region) {
             Ok(note) => {
+                let (tx, rx) = mpsc::channel();
+                self.render.shared_card_peak = None;
+                self.render.card_requests = Some(rx);
+                if let Some(control) = self.render.control() {
+                    control.set_card_watch(self.viewport_gpu.is_some().then_some(tx));
+                }
                 let id = &self.editor.scene.render.renderer;
                 self.render.may_use_card = !operandi_core::kit_render::is_built_in(id)
                     || self.render_preferences.render_device
@@ -1130,6 +1140,113 @@ mod tests {
             a.poll_render(ctx);
         }
         panic!("render never finished");
+    }
+
+    #[test]
+    fn freeze_lasts_until_the_final_job_finishes_cancels_or_fails() {
+        use crate::gpu_memory::Sample;
+        const GIB: u64 = 1 << 30;
+        fn starting_camera() -> Camera {
+            Camera {
+                view: View::Perspective,
+                yaw: 0.37,
+                ..Default::default()
+            }
+        }
+        for outcome in ["finished", "cancelled", "failed"] {
+            let (mut app, ctx, folder) = app(&format!("render-freeze-{outcome}"));
+            app.camera = starting_camera();
+            app.render.set_renderer(
+                |meshes, settings, base, control| {
+                    // Hold a real final-render job open. Its starting geometry and
+                    // camera must survive subsequent edits on the UI thread.
+                    let image = fake(
+                        meshes,
+                        &Settings {
+                            samples: 100,
+                            ..settings.clone()
+                        },
+                        base,
+                        control,
+                    )?;
+                    assert_eq!(meshes.iter().map(|m| m.triangles.len()).sum::<usize>(), 12);
+                    assert_eq!(settings.view, render_view(&starting_camera()).unwrap());
+                    if settings.samples == 3 {
+                        Err("generated render failure".into())
+                    } else {
+                        Ok(image)
+                    }
+                },
+                folder.clone(),
+            );
+            app.render.overrides = Some(RenderOverrides {
+                size: Some([16, 16]),
+                samples: Some(if outcome == "failed" { 3 } else { 1 }),
+                path: Some(folder.join("generated.png")),
+                ..Default::default()
+            });
+            app.start_render(&ctx);
+            assert!(app.render.busy());
+            // Replay a 12 GiB card reading at the physical-device boundary.
+            app.gpu_memory.last = Some(Sample {
+                budget: 12 * GIB,
+                used: 2 * GIB,
+            });
+            app.gpu_memory.own = Some(2 * GIB);
+            app.render.shared_card_peak = Some(4 * GIB);
+            app.sync_render_card();
+            assert!(!app.gpu_memory.frozen, "room for both");
+            app.render.shared_card_peak = None;
+            app.gpu_memory.last.as_mut().unwrap().used = 11 * GIB;
+            app.sync_render_card();
+            assert!(!app.gpu_memory.frozen, "CPU or another adapter");
+            app.gpu_memory.last.as_mut().unwrap().used = 2 * GIB;
+            if outcome == "finished" {
+                app.render.shared_card_peak = Some(9 * GIB);
+                app.sync_render_card();
+                assert!(app.gpu_memory.frozen, "estimated peak plus held bytes");
+            } else {
+                app.render.shared_card_peak = Some(4 * GIB);
+                app.sync_render_card();
+                assert!(!app.gpu_memory.frozen);
+                app.gpu_memory.last.as_mut().unwrap().used = 11 * GIB;
+                app.sync_render_card();
+                assert!(app.gpu_memory.frozen, "pressure arriving during the render");
+            }
+            app.gpu_memory.last.as_mut().unwrap().used = GIB;
+            app.sync_render_card();
+            assert!(
+                app.gpu_memory.frozen,
+                "releasing meshes must not reverse the pause"
+            );
+            app.camera.yaw += 1.;
+            app.run(crate::Command::DeleteItem);
+            assert!(
+                app.editor
+                    .scene
+                    .items
+                    .iter()
+                    .all(|i| i.mesh.polygon_count() == 0)
+            );
+            if outcome == "cancelled" {
+                app.close_render_window();
+                app.sync_render_card();
+                assert!(app.gpu_memory.frozen, "the worker has not returned yet");
+            } else {
+                app.render.control().unwrap().finish();
+            }
+            wait(&mut app, &ctx);
+            app.sync_render_card();
+            assert!(!app.gpu_memory.frozen);
+            assert_eq!(
+                app.render.last.as_ref().unwrap().is_ok(),
+                outcome == "finished"
+            );
+            if outcome == "failed" {
+                assert!(app.status.contains("generated render failure"));
+            }
+            let _ = std::fs::remove_dir_all(folder);
+        }
     }
 
     #[test]
