@@ -364,7 +364,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Selects keys in the track row (TL-41).",
             &[
-            jopt("keys", "string", "Keys as item:name@frame,...."),
+            jopt("keys", "string", "Comma-separated keys as item:name@frame or item:name@123t for exact ticks."),
             jopt("mode", "string", "replace, add, remove, all or clear (default replace)."),
         ],
             crate::anim_commands::run,
