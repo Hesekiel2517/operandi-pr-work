@@ -778,6 +778,8 @@ mod pen_walls;
 mod perf_snapshot;
 #[path = "performance_invariants.rs"]
 mod performance_invariants;
+#[path = "physics_activation.rs"]
+mod physics_activation;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
 #[path = "physics_constraints.rs"]

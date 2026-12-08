@@ -19,7 +19,18 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
 // Version numbers: renumber here (and in the tests that name them) when
 // branches merge in another order.
-const CURRENT_VERSION: u32 = BREAKS_VERSION;
+const CURRENT_VERSION: u32 = ACTIVATION_VERSION;
+/// Version 106: bodies that start asleep until hit (`start_asleep`,
+/// physics_items.rs); a v105 build would drop the setting.
+const ACTIVATION_VERSION: u32 = 106;
+fn has_v106_activation(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        matches!(
+            i.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Body(b)) if b.start_asleep
+        )
+    })
+}
 /// Version 105: Bond Breaks particle emitters (physics_particles.rs,
 /// stage 8c), a new emitter type a v104 build would refuse; a scene
 /// without one keeps its number.
@@ -1201,7 +1212,8 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The version the newest physics data in `scene` needs (96 and later),
 /// or `None` without physics.
 fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 9] = [
+    let checks: [(VersionCheck, u32); 10] = [
+        (has_v106_activation, ACTIVATION_VERSION),
         (has_v105_breaks, BREAKS_VERSION),
         (has_v104_smoke, SMOKE_VERSION),
         (has_v103_continua, CONTINUUM_VERSION),
@@ -1924,6 +1936,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
     }
     if doc.version < RENDER_OUTPUTS_D_VERSION && has_v55_outputs(&doc.scene) {
         return Err("These Render Outputs require native version 55".into());
+    }
+    if doc.version < ACTIVATION_VERSION && has_v106_activation(&doc.scene) {
+        return Err("Bodies that start asleep require native version 106".into());
     }
     if doc.version < BREAKS_VERSION && has_v105_breaks(&doc.scene) {
         return Err("Bond Breaks particle emitters require native version 105".into());

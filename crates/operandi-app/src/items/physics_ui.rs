@@ -643,6 +643,8 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
         );
         crate::option_row::check(ui, "Allow Sleep", &mut next.may_sleep)
             .on_hover_text("A body at rest stops being simulated until something touches it");
+        crate::option_row::check(ui, "Start Asleep", &mut next.start_asleep)
+            .on_hover_text("It stays where it is, even in the air, until something hits it");
     });
     ui.gated_ui((!locator).then_some(LOCATOR_ONLY), |ui| {
         crate::option_row::field_row(ui, "Collider Size", |ui| {
@@ -778,6 +780,7 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.velocity != new.velocity).then_some(BodyEdit::Velocity(new.velocity)),
         (old.spin != new.spin).then_some(BodyEdit::Spin(new.spin)),
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
+        (old.start_asleep != new.start_asleep).then_some(BodyEdit::StartAsleep(new.start_asleep)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
         (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),

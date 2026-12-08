@@ -41,6 +41,7 @@ The item's own position and rotation are where it starts. Physics never changes 
 | **Bounce** | 0 stops dead; 1 bounces back fully. |
 | **Start Velocity**, **Start Spin** | How fast it moves and turns at the first frame. |
 | **Allow Sleep** | A body at rest stops being worked out until something touches it, which saves time. |
+| **Start Asleep** | The body stays exactly where it is, even in the air, until something hits it; then it moves like any body. Use it for a wall or a stack that should stand until struck, or for [shattered](shatter.md) pieces that should wait for the hit. Script: `operandi.physics.set attr:asleep value:on`. |
 | **Collider Size** | A locator body's size. A mesh's shape comes from its points. |
 | **Solver** | Which Dynamics Solver moves it, when the scene has more than one. |
 

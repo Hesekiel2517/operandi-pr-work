@@ -81,6 +81,7 @@ pub fn body(id: u64, kind: BodyKind, position: Vec3) -> BodyDesc {
         start_pose: Pose::at(position),
         start_velocity: Velocity::default(),
         may_sleep: true,
+        start_asleep: false,
     }
 }
 

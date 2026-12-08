@@ -275,6 +275,7 @@ pub(crate) fn push_body(
             angular: body.spin.as_vec3().to_array(),
         },
         may_sleep: body.may_sleep,
+        start_asleep: body.start_asleep,
     });
     out.setup.colliders.push(op::ColliderDesc {
         body: id,

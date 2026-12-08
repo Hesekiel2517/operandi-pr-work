@@ -197,6 +197,10 @@ pub struct BodyDesc {
     pub start_velocity: Velocity,
     /// Whether the solver may put the body to sleep when it comes to rest.
     pub may_sleep: bool,
+    /// Activation: a dynamic body that starts asleep stays where it is
+    /// (gravity doesn't move it) until something hits it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_asleep: bool,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.

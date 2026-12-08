@@ -832,7 +832,7 @@ fn build_body(
             Vector::ZERO
         },
         v_prev: if dynamic { v } else { Vector::ZERO },
-        asleep: false,
+        asleep: dynamic && desc.start_asleep,
         still: 0.0,
     };
     let body = BodyConst {

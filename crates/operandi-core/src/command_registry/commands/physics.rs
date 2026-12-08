@@ -164,7 +164,7 @@ const SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, group, filter, size or solver.",
+        "type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), group, filter, size or solver.",
     ),
     jreq(
         "value",

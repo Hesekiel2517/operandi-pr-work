@@ -187,6 +187,11 @@ pub struct PhysicsBody {
     pub spin: DVec3,
     /// May the solver put it to sleep once it rests.
     pub may_sleep: bool,
+    /// Activation: it starts asleep and stays where it is until something
+    /// hits it (a wall that stands until a ball strikes it). Native
+    /// version 106.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub start_asleep: bool,
     /// The collision groups it is in (bits) and those it hits.
     pub group: u32,
     pub filter: u32,
@@ -248,6 +253,7 @@ impl Default for PhysicsBody {
             velocity: DVec3::ZERO,
             spin: DVec3::ZERO,
             may_sleep: true,
+            start_asleep: false,
             group: u32::MAX,
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
@@ -389,6 +395,7 @@ pub enum BodyEdit {
     Velocity(DVec3),
     Spin(DVec3),
     MaySleep(bool),
+    StartAsleep(bool),
     Group(u32),
     Filter(u32),
     Size(f64),
@@ -414,6 +421,7 @@ impl BodyEdit {
             BodyEdit::Velocity(_) => "Start Velocity",
             BodyEdit::Spin(_) => "Start Spin",
             BodyEdit::MaySleep(_) => "Allow Sleep",
+            BodyEdit::StartAsleep(_) => "Start Asleep",
             BodyEdit::Group(_) => "Collision Group",
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
@@ -475,6 +483,7 @@ impl BodyEdit {
             BodyEdit::Velocity(v) => body.velocity = v,
             BodyEdit::Spin(v) => body.spin = v,
             BodyEdit::MaySleep(v) => body.may_sleep = v,
+            BodyEdit::StartAsleep(v) => body.start_asleep = v,
             BodyEdit::Group(v) => body.group = v,
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,
