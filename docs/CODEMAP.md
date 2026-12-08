@@ -85,6 +85,7 @@ at the top of `src/`.
 | `kits/` | The `operandi.kit.*` commands, loading kits at start-up, running kit commands, the install dialog and Kit Manager, the Kits menu and kit panels. |
 | `materials/` | Shading panel, materials and display shading. |
 | `menus/` | Menus: app, native, help, modeling and pie menus. |
+| `node_canvas/` | The shared box-and-wire canvas: model, pan and zoom, hit tests (One Schematic). |
 | `nodes/` | Node editor, graph editor and MaterialX UI. |
 | `painting_ui/` | 3D painting UI. |
 | `polygons/` | Polygon tools UI: bevel, extrude, smooth shift, reduction, cleanup, subdivide. |
