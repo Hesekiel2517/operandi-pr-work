@@ -8,6 +8,7 @@
 //! frames per case, default 15).
 use crate::perf_drags_tests::{Bench, report};
 use crate::*;
+use operandi_core::duplication::instance_lod::{InstanceLod, LodStyle};
 use operandi_core::evaluate::Purpose;
 use std::time::Instant;
 
@@ -144,8 +145,8 @@ fn instancer_frames() {
         .as_deref()
         .unwrap()
         .clone();
-    s.lod = operandi_core::instance_lod::InstanceLod {
-        style: operandi_core::instance_lod::LodStyle::BoundingBox,
+    s.lod = InstanceLod {
+        style: LodStyle::BoundingBox,
         distance: 10.,
         proxy: 0,
     };
