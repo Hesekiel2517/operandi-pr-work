@@ -743,7 +743,26 @@ pub(super) fn scene_kind(kind: &str) -> bool {
 /// the point source links into the replicator with a `particle` link of
 /// its own (a Modo scene with a replicator, 7.12.); ids are the imported
 /// items'. Its random spread isn't read yet (Operandi's own defaults).
+/// None for other items, and for a replicator without a point source or a
+/// prototype (reported as omitted).
 fn replicator(
+    id: u32,
+    item: &RawItem,
+    items: &BTreeMap<u32, RawItem>,
+    report: &mut Report,
+) -> Option<Box<crate::replicator::Replicator>> {
+    if item.kind != "replicator" {
+        return None;
+    }
+    let found = replicator_links(id, item, items);
+    if found.is_none() {
+        report.omit("replicators without a point source or prototype");
+    }
+    found
+}
+
+/// The imported ids of a replicator's prototype and point source.
+fn replicator_links(
     id: u32,
     item: &RawItem,
     items: &BTreeMap<u32, RawItem>,
@@ -767,6 +786,19 @@ fn replicator(
         prototype,
         ..Default::default()
     }))
+}
+
+/// The imported id of the mesh a Mesh Instance shows (its `source` link).
+fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64> {
+    if item.kind != "meshInst" {
+        return None;
+    }
+    item.links
+        .iter()
+        .find(|(graph, target, _)| {
+            graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
+        })
+        .map(|(_, target, _)| u64::from(*target) + 1)
 }
 
 /// An item's transform from its stack of transform items. Each of
@@ -968,24 +1000,8 @@ fn scene(
                 graph == "parent" && items.get(target).is_some_and(|i| scene_kind(&i.kind))
             })
             .map(|(_, target, _)| u64::from(*target) + 1);
-        // A Mesh Instance shows the mesh its `source` link names.
-        let instance_of = (item.kind == "meshInst")
-            .then(|| {
-                item.links
-                    .iter()
-                    .find(|(graph, target, _)| {
-                        graph == "source" && items.get(target).is_some_and(|i| i.kind == "mesh")
-                    })
-                    .map(|(_, target, _)| u64::from(*target) + 1)
-            })
-            .flatten();
-        // A Replicator: copies of its prototype on its point source's points.
-        let replicator = (item.kind == "replicator")
-            .then(|| replicator(id, item, &items))
-            .flatten();
-        if item.kind == "replicator" && replicator.is_none() {
-            report.omit("replicators without a point source or prototype");
-        }
+        let instance_of = instance_source(item, &items);
+        let replicator = replicator(id, item, &items, &mut report);
         let locator = matches!(item.kind.as_str(), "locator" | "groupLocator").then(|| {
             if rig_plan.joints.contains(&id) {
                 crate::locator::LocatorKind::Joint
