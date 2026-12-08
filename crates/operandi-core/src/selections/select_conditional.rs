@@ -220,161 +220,194 @@ pub(crate) fn matched(scene: &Scene, request: &ConditionalSelect) -> Result<Matc
             .filter(|_| s.mode == Mode::Edge)
             .ok_or_else(|| format!("{}: select an edge to compare with", request.label()))
     };
-    Ok(match request.rule {
-        ConditionalRule::EdgeLength(c) => {
-            if !c.finite() {
-                return Err("Edges by Length needs finite lengths".into());
-            }
-            Matched::Edges(
-                mesh.edges()
-                    .into_iter()
-                    .filter(|&(a, b)| {
-                        c.holds(world.points[a as usize].distance(world.points[b as usize]))
-                    })
-                    .collect(),
-            )
-        }
+    match request.rule {
+        ConditionalRule::EdgeLength(c) => edge_length_matches(mesh, &world, c),
         ConditionalRule::EdgeNormal {
             tolerance,
             open_edges,
-        } => {
-            let reference = last_edge()?;
-            let faces = mesh.edge_faces();
-            let normal_of = |e: (u32, u32)| {
-                let k = key(e.0, e.1);
-                let f = faces.get(&k).map(Vec::as_slice).unwrap_or(&[]);
-                edge_normal(mesh, &world, f, k, open_edges)
-            };
-            let r = normal_of(reference);
-            if r == DVec3::ZERO {
-                return Err("Edges by Normal: the selected edge has no polygon".into());
-            }
-            Matched::Edges(
-                mesh.edges()
-                    .into_iter()
-                    .filter(|&e| {
-                        let n = normal_of(e);
-                        n != DVec3::ZERO && angle_deg(n, r) <= tolerance + 1e-9
-                    })
-                    .collect(),
-            )
-        }
-        ConditionalRule::EdgeDirection { tolerance } => {
-            let reference = last_edge()?;
-            let dir = |(a, b): (u32, u32)| {
-                (world.points[b as usize] - world.points[a as usize]).normalize_or_zero()
-            };
-            let r = dir(reference);
-            Matched::Edges(
-                mesh.edges()
-                    .into_iter()
-                    .filter(|&e| {
-                        let d = dir(e);
-                        // Either way along the edge: |cos| of the angle.
-                        d != DVec3::ZERO
-                            && d.dot(r).abs().clamp(0.0, 1.0).acos().to_degrees()
-                                <= tolerance + 1e-9
-                    })
-                    .collect(),
-            )
-        }
-        ConditionalRule::PolygonArea(c) => {
-            if !c.finite() {
-                return Err("Polygons by Area needs finite areas".into());
-            }
-            Matched::Faces(
-                (0..mesh.faces.len())
-                    .filter(|&f| !mesh.is_polyline(f))
-                    .filter(|&f| c.holds(world.area_vector(mesh, f).length()))
-                    .map(|f| f as u32)
-                    .collect(),
-            )
-        }
+        } => edge_normal_matches(mesh, &world, last_edge()?, tolerance, open_edges),
+        ConditionalRule::EdgeDirection { tolerance } => Ok(edge_direction_matches(
+            mesh,
+            &world,
+            last_edge()?,
+            tolerance,
+        )),
+        ConditionalRule::PolygonArea(c) => polygon_area_matches(mesh, &world, c),
         ConditionalRule::Random { seed, percentage } => {
-            let share = (percentage / 100.0).clamp(0.0, 1.0);
-            let pick = |i: u64| {
-                crate::vertex_map_texture::random01(((seed as u64) << 32) ^ i.wrapping_mul(0x9E37))
-                    < share
-            };
-            match s.mode {
-                Mode::Vertex => Matched::Vertices(
-                    (0..mesh.vertices.len() as u32)
-                        .filter(|&v| pick(v as u64))
-                        .collect(),
-                ),
-                Mode::Edge => Matched::Edges(
-                    mesh.edges()
-                        .into_iter()
-                        .filter(|&(a, b)| pick(((a as u64) << 32) | b as u64))
-                        .collect(),
-                ),
-                Mode::Polygon => Matched::Faces(
-                    (0..mesh.faces.len() as u32)
-                        .filter(|&f| pick(f as u64))
-                        .collect(),
-                ),
-                Mode::Item => {
-                    return Err("Random Selection works on points, edges or polygons".into());
-                }
-            }
+            random_matches(mesh, s.mode, seed, percentage)
         }
         ConditionalRule::EdgePolygonAngle {
             compare,
             convex,
             concave,
-        } => {
-            if !compare.finite() {
-                return Err("Edges by Polygon Angle needs finite angles".into());
-            }
-            if !convex && !concave {
-                return Err("Edges by Polygon Angle: turn on Convex, Concave or both".into());
-            }
-            let faces = mesh.edge_faces();
-            Matched::Edges(
-                faces
-                    .iter()
-                    .filter_map(|(&e, f)| {
-                        let [f0, f1] = f.as_slice() else {
-                            return None;
-                        };
-                        let (n0, n1) = (world.normal(mesh, *f0), world.normal(mesh, *f1));
-                        if n0 == DVec3::ZERO || n1 == DVec3::ZERO {
-                            return None;
-                        }
-                        let angle = angle_deg(n0, n1);
-                        // A ridge when the other polygon falls away below
-                        // this one's plane.
-                        let drop = n0.dot(world.center(mesh, *f1) - world.center(mesh, *f0));
-                        let is_convex = drop < 0.0;
-                        let shape_ok =
-                            angle < 1e-9 || (is_convex && convex) || (!is_convex && concave);
-                        (shape_ok && compare.holds(angle)).then_some(e)
-                    })
-                    .collect(),
-            )
-        }
-        ConditionalRule::ColinearAngle { angle } => {
-            let mut next: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-            for (a, b) in mesh.edges() {
-                next.entry(a).or_default().insert(b);
-                next.entry(b).or_default().insert(a);
-            }
-            Matched::Vertices(
-                next.iter()
-                    .filter_map(|(&v, around)| {
-                        let [a, b] = around.iter().copied().collect::<Vec<_>>()[..] else {
-                            return None;
-                        };
-                        let p = world.points[v as usize];
-                        let u = (p - world.points[a as usize]).normalize_or_zero();
-                        let w = (world.points[b as usize] - p).normalize_or_zero();
-                        (u != DVec3::ZERO && w != DVec3::ZERO && angle_deg(u, w) <= angle + 1e-9)
-                            .then_some(v)
-                    })
-                    .collect(),
-            )
+        } => edge_polygon_angle_matches(mesh, &world, compare, convex, concave),
+        ConditionalRule::ColinearAngle { angle } => Ok(colinear_matches(mesh, &world, angle)),
+    }
+}
+
+fn edge_length_matches(mesh: &Mesh, world: &World, compare: Compare) -> Result<Matched> {
+    if !compare.finite() {
+        return Err("Edges by Length needs finite lengths".into());
+    }
+    Ok(Matched::Edges(
+        mesh.edges()
+            .into_iter()
+            .filter(|&(a, b)| {
+                compare.holds(world.points[a as usize].distance(world.points[b as usize]))
+            })
+            .collect(),
+    ))
+}
+
+fn edge_normal_matches(
+    mesh: &Mesh,
+    world: &World,
+    reference: (u32, u32),
+    tolerance: f64,
+    open_edges: OpenEdges,
+) -> Result<Matched> {
+    let faces = mesh.edge_faces();
+    let normal_of = |e: (u32, u32)| {
+        let k = key(e.0, e.1);
+        let f = faces.get(&k).map(Vec::as_slice).unwrap_or(&[]);
+        edge_normal(mesh, world, f, k, open_edges)
+    };
+    let r = normal_of(reference);
+    if r == DVec3::ZERO {
+        return Err("Edges by Normal: the selected edge has no polygon".into());
+    }
+    Ok(Matched::Edges(
+        mesh.edges()
+            .into_iter()
+            .filter(|&e| {
+                let n = normal_of(e);
+                n != DVec3::ZERO && angle_deg(n, r) <= tolerance + 1e-9
+            })
+            .collect(),
+    ))
+}
+
+fn edge_direction_matches(
+    mesh: &Mesh,
+    world: &World,
+    reference: (u32, u32),
+    tolerance: f64,
+) -> Matched {
+    let dir = |(a, b): (u32, u32)| {
+        (world.points[b as usize] - world.points[a as usize]).normalize_or_zero()
+    };
+    let r = dir(reference);
+    Matched::Edges(
+        mesh.edges()
+            .into_iter()
+            .filter(|&e| {
+                let d = dir(e);
+                // Either way along the edge: |cos| of the angle.
+                d != DVec3::ZERO
+                    && d.dot(r).abs().clamp(0.0, 1.0).acos().to_degrees() <= tolerance + 1e-9
+            })
+            .collect(),
+    )
+}
+
+fn polygon_area_matches(mesh: &Mesh, world: &World, compare: Compare) -> Result<Matched> {
+    if !compare.finite() {
+        return Err("Polygons by Area needs finite areas".into());
+    }
+    Ok(Matched::Faces(
+        (0..mesh.faces.len())
+            .filter(|&f| !mesh.is_polyline(f))
+            .filter(|&f| compare.holds(world.area_vector(mesh, f).length()))
+            .map(|f| f as u32)
+            .collect(),
+    ))
+}
+
+fn random_matches(mesh: &Mesh, mode: Mode, seed: u32, percentage: f64) -> Result<Matched> {
+    let share = (percentage / 100.0).clamp(0.0, 1.0);
+    let pick = |i: u64| {
+        crate::vertex_map_texture::random01(((seed as u64) << 32) ^ i.wrapping_mul(0x9E37)) < share
+    };
+    Ok(match mode {
+        Mode::Vertex => Matched::Vertices(
+            (0..mesh.vertices.len() as u32)
+                .filter(|&v| pick(v as u64))
+                .collect(),
+        ),
+        Mode::Edge => Matched::Edges(
+            mesh.edges()
+                .into_iter()
+                .filter(|&(a, b)| pick(((a as u64) << 32) | b as u64))
+                .collect(),
+        ),
+        Mode::Polygon => Matched::Faces(
+            (0..mesh.faces.len() as u32)
+                .filter(|&f| pick(f as u64))
+                .collect(),
+        ),
+        Mode::Item => {
+            return Err("Random Selection works on points, edges or polygons".into());
         }
     })
+}
+
+fn edge_polygon_angle_matches(
+    mesh: &Mesh,
+    world: &World,
+    compare: Compare,
+    convex: bool,
+    concave: bool,
+) -> Result<Matched> {
+    if !compare.finite() {
+        return Err("Edges by Polygon Angle needs finite angles".into());
+    }
+    if !convex && !concave {
+        return Err("Edges by Polygon Angle: turn on Convex, Concave or both".into());
+    }
+    let faces = mesh.edge_faces();
+    Ok(Matched::Edges(
+        faces
+            .iter()
+            .filter_map(|(&e, f)| {
+                let [f0, f1] = f.as_slice() else {
+                    return None;
+                };
+                let (n0, n1) = (world.normal(mesh, *f0), world.normal(mesh, *f1));
+                if n0 == DVec3::ZERO || n1 == DVec3::ZERO {
+                    return None;
+                }
+                let angle = angle_deg(n0, n1);
+                // A ridge when the other polygon falls away below
+                // this one's plane.
+                let drop = n0.dot(world.center(mesh, *f1) - world.center(mesh, *f0));
+                let is_convex = drop < 0.0;
+                let shape_ok = angle < 1e-9 || (is_convex && convex) || (!is_convex && concave);
+                (shape_ok && compare.holds(angle)).then_some(e)
+            })
+            .collect(),
+    ))
+}
+
+fn colinear_matches(mesh: &Mesh, world: &World, angle: f64) -> Matched {
+    let mut next: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for (a, b) in mesh.edges() {
+        next.entry(a).or_default().insert(b);
+        next.entry(b).or_default().insert(a);
+    }
+    Matched::Vertices(
+        next.iter()
+            .filter_map(|(&v, around)| {
+                let [a, b] = around.iter().copied().collect::<Vec<_>>()[..] else {
+                    return None;
+                };
+                let p = world.points[v as usize];
+                let u = (p - world.points[a as usize]).normalize_or_zero();
+                let w = (world.points[b as usize] - p).normalize_or_zero();
+                (u != DVec3::ZERO && w != DVec3::ZERO && angle_deg(u, w) <= angle + 1e-9)
+                    .then_some(v)
+            })
+            .collect(),
+    )
 }
 
 /// The selection after `request`: matches added (or taken out) in the
