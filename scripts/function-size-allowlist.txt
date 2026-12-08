@@ -33,13 +33,11 @@
 183 crates/operandi-app/src/items/vertex_normal_ui.rs smoothing_tab
 410 crates/operandi-app/src/items/volume_ui.rs volume_properties
 175 crates/operandi-app/src/kits/kit_commands.rs kit_command_result
-224 crates/operandi-app/src/kits/kit_view.rs kit_view_body
 178 crates/operandi-app/src/layouts.rs apply_layout_doc
 157 crates/operandi-app/src/main.rs execute_line
 273 crates/operandi-app/src/main.rs keyboard
 298 crates/operandi-app/src/main.rs run_ok_inner
 384 crates/operandi-app/src/main.rs with_environment
-211 crates/operandi-app/src/materials/shading_panel/events.rs shading_event
 447 crates/operandi-app/src/materials/shading_panel/layer_rows.rs shading_layer_rows
 332 crates/operandi-app/src/materials/shading_panel/layer_rows.rs texture_locator_properties
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
@@ -56,7 +54,6 @@
 207 crates/operandi-app/src/painting_ui/painting_brush.rs tool_rows
 256 crates/operandi-app/src/painting_ui/painting_inks.rs ink_rows
 296 crates/operandi-app/src/polygons/edit_panel.rs loop_slice_form
-176 crates/operandi-app/src/presets/add_browser.rs body
 257 crates/operandi-app/src/presets/preset_browser.rs browser_load
 196 crates/operandi-app/src/presets/preset_browser.rs preset_browser_canonical
 191 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_questions

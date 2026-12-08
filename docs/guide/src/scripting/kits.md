@@ -225,10 +225,13 @@ replaces its `settings.toml`, but not the dialog's values.
 
 ### Pick the parts to import
 
-After you click **OK** in the dialog, the kit reads the assembly (a
-second or two, even for large files) and the **Import Structure** panel
-shows it: one row per assembly and per placed part, with how often each
-part is placed (**×**) and its number of faces.
+If your kit uses **Content** to control part picking, choose **Geometry**
+and click **OK** to import the whole file immediately. Choose the structure
+option to pick parts first. Kits that always offer part picking open
+**Import Structure** after **OK** for either choice.
+
+The panel shows one row per assembly and placed part, with the number of
+placements (**×**) and faces.
 
 - Uncheck a part to leave it out. An assembly's check box turns
   everything in it on or off; it shows a dash when only some of its parts

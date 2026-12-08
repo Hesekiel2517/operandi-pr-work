@@ -143,6 +143,8 @@ FAL-Q01..Q09. Operandi's readings:
   that drag's base. Drop keeps the session as one step, as for transform
   tweaks. Tool falloffs are session settings.
 
+- **FAL-L-03, provisional drawing.** With a Linear falloff visible, change Shape to Ease-In, Ease-Out, Smooth or Custom. The profile's width now follows the specified weight function along its axis, including mirrored ramps. The spec defines the weight. It leaves open the exact viewport profile drawing.
+
 ## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
 
 Extrude, Smooth Shift, Thicken, Inset, Shift, Extend, Edge Extrude, Edge
@@ -638,6 +640,8 @@ Not built:
   multi-quad island smoothing, Linear UVs and UV Boundary Rule are open.
   Freeze drops weights on frozen edges; Face polygons' edges keep theirs
   (EW-10).
+
+- **SDV-02, provisional scene scope.** In a scene with two visible meshes, a hidden mesh and no selection in the current mode, Tab and Shift+Tab use all visible meshes. SDV-02 does not give a multi-item example. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped, and the whole toggle is one undo step. Does the same scope apply to both shortcuts in every component mode?
 
 ## Edge weights (edge-weights-2026-11-05), provisional
 
@@ -10489,6 +10493,9 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
 - MOP-H-Q01 A primitive op's falloff is its own: its Falloff Type (None, Linear, Radial, Cylinder, Noise) and that type's values are op rows, and changes evaluate at once. A new one starts fitted to the shape (Linear from top to base along its Axis; Radial and Cylinder at its centre and size). Combining several falloffs in the panel is parked (Jason, 2026-11-25).
 - MOP-H-Q03 (2026-11-26, Jason) The selected primitive op also shows the tools' Move handles: an arrow per axis (72 px, Handle Scale) and a plane square per axis pair, in the op's item axes; a square on an arrow's shaft wins the press.
 - MOP-H-Q02 With a primitive op's row selected and no tool on, the view shows its centre (moves in the view plane), one size square per axis and its falloff's points (Linear Start/End, Radial/Cylinder Center). Drags move by the view-plane delta like the falloff handles (falloff_view.rs); the size square takes the delta along its own axis. Other op types' handles come later, a family at a time.
+
+- **MSF-Q838** Select a stack step with a Linear falloff and look at its endpoint handles. The falloff specs define the ramp but give no arrow shape for those handles. Open question: which handles, if any, should use arrows? The existing shape stays.
+
 ## Tool tab cycling (2026-11-25, tool-tab-cycling v1.1, branch claude/project-thread-rjq1h8, provisional)
 
 - TTC-Q01 (spec Q1) Ctrl+Tab in a multi-line text field pages the tool tabs; the field types no tab. Spec default.
@@ -10968,6 +10975,8 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
 - **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
 
+- **CP-D04, provisional appearance.** The earlier item-display rule gives mesh items no glyph. The maintainer now requests an item marker even on empty meshes. With Show Locators on, visible meshes use a small three-axis cross at the item origin, as do empty meshes. Item mode picks it and Move edits the item. Is there a distinct mesh marker or a separate visibility rule?
+
 ## OBJ import options (spec obj-import-options-2026-12-04 OI-01..13, branch obj-import-options)
 
 - **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
@@ -11028,6 +11037,8 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q15** DT-11 is built for Move in Edge mode only; Vertex mode waits for DT-Q3. Rotate, Scale and Transform keep the plain copy.
 - **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
+
+- **Q-PH-836, provisional.** After a changed haul, Shift+click keeps that edit and readies the same mode at its default drag amounts. The next drag supplies a fresh target in element modes. The Poly Haul specs mention Shift as a temporary mode modifier in Offset but give no rule for a Shift-click after a haul. How should the two gestures be distinguished if that modifier is wired?
 
 ## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
 
@@ -11159,3 +11170,8 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
 Mirror. Does each entry act immediately or offer axes or other choices?
 The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
+
+## Rename Material (GitHub #299, Jason's review 2026-12-01, branch material-rename-stats)
+
+- **RMAT-Q1** Where users reach Rename Material isn't researched. Built *provisionally* as **Rename Material…** at the top of a Material Group's right-click menu in the Shader Tree (a group masking a material tag other than Default), above the label-only **Rename…**; it asks for the new name and runs `operandi.material.rename old:<tag> new:<tag>`. Where does the reference put it (menu, Polygon Tags/Statistics, a dialog), and does it ask for the name the same way?
+- **RMAT-Q2** Mesh-op and procedural fields that name a material (so procedural items keep theirs after a rename) are not renamed yet. Follow-up.

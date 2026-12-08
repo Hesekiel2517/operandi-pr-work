@@ -555,6 +555,84 @@ fn a_view_area_slot_shows_a_kit_view() {
     operandi_core::kit_panel::forget_kit_views("kv_toy");
 }
 
+/// A tool row wider than its view wraps onto more lines instead of being
+/// cut off at the right edge.
+#[test]
+fn a_kit_views_tool_row_wraps_in_a_narrow_view() {
+    let mut buttons = String::new();
+    for i in 0..12 {
+        buttons += &format!(
+            "\n[[view.button]]\nlabel = \"Button number {i}\"\ncommand = \"operandi.kit.manager\"\n"
+        );
+    }
+    let text = manifest("kv_wrap", "1.0.0").replace(
+        "network = [\"localhost:9100\"]",
+        "network = [\"localhost:9100\"]\nfolders = [\"{temp}/kvw\"]",
+    ) + "\n[[view]]\nid = \"pic\"\nlabel = \"Picture\"\nimage = \"{temp}/kvw/a.png\"\n"
+        + &buttons;
+    let m = operandi_core::kit_manifest::KitManifest::parse(&text).unwrap();
+    operandi_core::kit_panel::set_kit_views("kv_wrap", "KV Wrap", &m.views);
+    let root = temp("kit-view-wrap");
+    let (mut a, _) = app(&root);
+    let ctx = egui::Context::default();
+    let key = 777u32;
+    let mut draw = |size: egui::Vec2, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            events,
+            ..Default::default()
+        };
+        let mut body_top = 0.;
+        let mut picture = egui::Rect::NOTHING;
+        let output = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                body_top = ui.max_rect().top() + crate::viewport_buttons::HEADER_CLEARANCE;
+                a.kit_view_pane(ui, key, "kv_wrap.pic");
+                picture = ctx
+                    .read_response(egui::Id::new(("kit-view", key)))
+                    .expect("picture interaction")
+                    .rect;
+            });
+        });
+        let last_visible = output.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "To Render Window"
+                && s.clip_rect.contains_rect(t.visual_bounding_rect()))
+        });
+        (picture.top() - body_top, picture, last_visible)
+    };
+    let (wide, _, _) = draw(egui::vec2(3000., 400.), vec![]);
+    let (narrow, _, _) = draw(egui::vec2(300., 400.), vec![]);
+    assert!(
+        wide > 0. && wide < 40.,
+        "one line when there's room: {wide}"
+    );
+    assert!(
+        narrow > wide * 2.,
+        "wraps onto more lines: {narrow} vs {wide}"
+    );
+
+    // The same controls must remain reachable when the pane is also short.
+    let short = egui::vec2(300., 120.);
+    let (_, picture, last_visible) = draw(short, vec![]);
+    assert!(picture.is_positive() && picture.bottom() <= short.y);
+    assert!(!last_visible, "last control starts below the fold");
+    let pointer = egui::pos2(picture.center().x, picture.top() - 10.);
+    draw(short, vec![egui::Event::PointerMoved(pointer)]);
+    draw(
+        short,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., -600.),
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(
+        (0..60).any(|_| draw(short, vec![]).2),
+        "scroll to the last control"
+    );
+    operandi_core::kit_panel::forget_kit_views("kv_wrap");
+}
+
 /// The example kit's panel button runs its own `[[command]]` with the
 /// panel's values as arguments: two meshes named from the fields.
 #[test]

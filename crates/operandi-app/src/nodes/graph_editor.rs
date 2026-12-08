@@ -18,6 +18,7 @@ use crate::icons::Icon;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::anim_curve::{Behavior, Curve};
+use operandi_core::anim_graph;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::time_tick::Tick;
 
@@ -136,6 +137,9 @@ pub(crate) struct GraphEditor {
     /// GE-11 Lock: the list keeps these items.
     locked: Option<Vec<u64>>,
     drag: Option<Drag>,
+    /// #716: the curves as the key or handle drag under way would leave
+    /// them, worked out each frame before the curves draw.
+    pub(crate) preview: Vec<DragPreview>,
     /// The toolbar's Frame and Value fields while typed in.
     frame_text: Option<String>,
     value_text: Option<String>,
@@ -143,6 +147,17 @@ pub(crate) struct GraphEditor {
     pub(crate) graph_rect: Option<Rect>,
     /// A fit asked for by `operandi.graph.view`, done when next drawn.
     fit: Option<String>,
+}
+
+/// #716: one curve as a key or handle drag leaves it when let go: the
+/// same edit the drop's command makes, on a copy.
+#[derive(Clone, Debug)]
+pub(crate) struct DragPreview {
+    pub(crate) channel: ChannelKey,
+    pub(crate) curve: Curve,
+    /// A key drag's moved keys at their new times: the keys selected
+    /// once it drops. `None` keeps the selection as it is.
+    pub(crate) selected: Option<std::collections::BTreeSet<Tick>>,
 }
 
 /// A shown curve: its channel and the curve (or the flat value).
@@ -552,16 +567,7 @@ impl Operandi {
         }
     }
 
-    fn graph_area(&mut self, ui: &mut Ui, map: Map, shown: &[Shown]) {
-        self.graph.graph_rect = Some(map.rect);
-        let rate = self.editor.scene.time.rate;
-        let painter = ui.painter_at(map.rect);
-        painter.rect_filled(map.rect, CornerRadius::ZERO, theme::field());
-        self.graph_grid(&painter, &map);
-        let selected = self.editor.live_selected_keys();
-        let hover = ui
-            .input(|i| i.pointer.hover_pos())
-            .filter(|p| map.rect.contains(*p));
+    fn graph_curve_map(&self, map: Map, count: usize) -> impl Fn(usize, &Shown) -> Map + use<> {
         // GE-82: per-curve value maps for Normalised and Stacked.
         // GE-82: up to `rows` rows in view (Ctrl+wheel), from `row_offset`
         // (Shift+wheel).
@@ -570,10 +576,10 @@ impl Operandi {
         } else {
             self.graph.rows
         };
-        let rows = shown.len().clamp(1, row_count) as f32;
-        let offset = self.graph.row_offset.min(shown.len().saturating_sub(1));
+        let rows = count.clamp(1, row_count) as f32;
+        let offset = self.graph.row_offset.min(count.saturating_sub(1));
         let (stacked, normalised) = (self.graph.stacked, self.graph.normalised);
-        let curve_map = move |i: usize, s: &Shown| -> Map {
+        move |i: usize, s: &Shown| -> Map {
             let (lo, hi) = match &s.curve {
                 Some(c) => c.keys.iter().fold((f64::MAX, f64::MIN), |(a, b), k| {
                     (a.min(k.value), b.max(k.value))
@@ -612,24 +618,30 @@ impl Operandi {
             } else {
                 map
             }
-        };
-        // GE-X6: isolate the hovered (else first selected) curve.
-        let isolated: Option<ChannelKey> = self
-            .graph
-            .isolate
-            .then(|| {
-                selected
-                    .first()
-                    .map(|(k, _)| k.clone())
-                    .or_else(|| shown.first().map(|s| s.key.clone()))
-            })
-            .flatten();
-        for (i, s) in shown.iter().enumerate() {
-            if isolated.as_ref().is_some_and(|k| *k != s.key) {
-                continue;
-            }
-            self.graph_curve(&painter, &curve_map(i, s), s, &selected, shown.len());
         }
+    }
+
+    fn graph_area(&mut self, ui: &mut Ui, map: Map, shown: &[Shown]) {
+        self.graph.graph_rect = Some(map.rect);
+        let rate = self.editor.scene.time.rate;
+        let painter = ui.painter_at(map.rect);
+        painter.rect_filled(map.rect, CornerRadius::ZERO, theme::field());
+        self.graph_grid(&painter, &map);
+        let hover = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|p| map.rect.contains(*p));
+        let curve_map = self.graph_curve_map(map, shown.len());
+        let releasing_edit = matches!(
+            self.graph.drag,
+            Some(Drag::Keys { .. } | Drag::Handle { .. })
+        ) && ui.input(|i| i.pointer.any_released());
+        self.graph_input(ui, map, shown, &curve_map, hover);
+        // The drop may have changed or replaced keys in this frame's snapshot.
+        let committed = releasing_edit.then(|| self.graph_shown());
+        let shown = committed.as_deref().unwrap_or(shown);
+        let selected = self.editor.live_selected_keys();
+        self.graph.preview = self.graph_preview(map, shown, &curve_map);
+        self.graph_curves(&painter, shown, &curve_map, &selected);
         // GE-81 Speed: distance per frame of the shown positions.
         if self.graph.speed {
             self.draw_speed(&painter, &map, shown);
@@ -705,7 +717,35 @@ impl Operandi {
                 egui::StrokeKind::Middle,
             );
         }
-        self.graph_input(ui, map, shown, &curve_map, hover);
+    }
+
+    /// Every shown curve (GE-X6: only the isolated one, the hovered else
+    /// the first selected), each in its own value map.
+    fn graph_curves(
+        &self,
+        painter: &egui::Painter,
+        shown: &[Shown],
+        curve_map: &dyn Fn(usize, &Shown) -> Map,
+        selected: &[(ChannelKey, Tick)],
+    ) {
+        // GE-X6: isolate the hovered (else first selected) curve.
+        let isolated: Option<ChannelKey> = self
+            .graph
+            .isolate
+            .then(|| {
+                selected
+                    .first()
+                    .map(|(k, _)| k.clone())
+                    .or_else(|| shown.first().map(|s| s.key.clone()))
+            })
+            .flatten();
+        for (i, s) in shown.iter().enumerate() {
+            if isolated.as_ref().is_some_and(|k| *k != s.key) {
+                continue;
+            }
+            let preview = self.graph.preview.iter().find(|p| p.channel == s.key);
+            self.graph_curve(painter, &curve_map(i, s), s, selected, preview, shown.len());
+        }
     }
 
     /// The graph's grid: frame lines across, value lines up (none in
@@ -769,6 +809,7 @@ impl Operandi {
         m: &Map,
         s: &Shown,
         selected: &[(ChannelKey, Tick)],
+        preview: Option<&DragPreview>,
         count: usize,
     ) {
         let rate = self.editor.scene.time.rate;
@@ -791,6 +832,13 @@ impl Operandi {
         {
             draw_curve(painter, m, sh, rate, s.colour.gamma_multiply(0.3), 1.0);
         }
+        // #716: during a key or handle drag, the curve as the drop will
+        // leave it, keys and handles included.
+        let curve = preview.map_or(curve, |p| &p.curve);
+        let is_selected = |t: Tick| match preview.and_then(|p| p.selected.as_ref()) {
+            Some(moved) => moved.contains(&t),
+            None => selected.contains(&(s.key.clone(), t)),
+        };
         draw_curve(painter, m, curve, rate, s.colour, 1.6);
         // GE-81 Velocity: the rate of change, per frame.
         if self.graph.velocity && count == 1 {
@@ -819,21 +867,12 @@ impl Operandi {
             if f < m.f0 - 1. || f > m.f1 + 1. {
                 continue;
             }
-            let is_sel = selected.contains(&(s.key.clone(), k.time));
+            let is_sel = is_selected(k.time);
             if dense && !is_sel {
                 continue;
             }
             let shown_v = keys.keys[j].value;
-            let (mut x, mut y) = (m.x(f), m.y(shown_v));
-            if is_sel && let Some(Drag::Keys { from, to, axes }) = &self.graph.drag {
-                if axes.0 {
-                    let df = ((to.x - from.x) as f64 / m.per_frame()).round();
-                    x = m.x(f + df);
-                }
-                if axes.1 {
-                    y += to.y - from.y;
-                }
-            }
+            let (x, y) = (m.x(f), m.y(shown_v));
             // GE-62: the last key's own value as a ghost, joined.
             if curve.cycle && j == n - 1 && (k.value - shown_v).abs() > 1e-9 {
                 let gy = m.y(k.value);
@@ -849,7 +888,7 @@ impl Operandi {
                 );
             }
             if is_sel {
-                self.graph_handles(painter, m, curve, j, pos2(x, y), &s.key);
+                self.graph_handles(painter, m, curve, j, pos2(x, y));
             }
             let fill = if is_sel {
                 theme::orange()
@@ -871,27 +910,12 @@ impl Operandi {
     }
 
     /// GE-50: a selected key's handles.
-    fn graph_handles(
-        &self,
-        painter: &egui::Painter,
-        m: &Map,
-        curve: &Curve,
-        j: usize,
-        at: Pos2,
-        key: &ChannelKey,
-    ) {
+    fn graph_handles(&self, painter: &egui::Painter, m: &Map, curve: &Curve, j: usize, at: Pos2) {
         for incoming in [true, false] {
+            // A dragged handle's end comes from the previewed curve
+            // (#716), so it shows where the drop will leave it.
             let Some(end) = handle_end(m, curve, j, incoming, self.editor.scene.time.rate) else {
                 continue;
-            };
-            let end = match &self.graph.drag {
-                Some(Drag::Handle {
-                    channel,
-                    time,
-                    incoming: side,
-                    to,
-                }) if channel == key && *time == curve.keys[j].time && *side == incoming => *to,
-                _ => end,
             };
             painter.line_segment([at, end], Stroke::new(1.0f32, theme::text()));
             painter.circle_filled(end, 3., theme::text());
@@ -933,7 +957,16 @@ impl Operandi {
         {
             self.graph.drag = Some(self.graph_drag_start(&response, p, map, mods, mode, &hits));
         }
-        if response.dragged()
+        let editing = matches!(
+            self.graph.drag,
+            Some(Drag::Keys { .. } | Drag::Handle { .. })
+        );
+        if editing && ui.input(|i| !i.focused || i.key_pressed(egui::Key::Escape)) {
+            self.graph.drag = None;
+            return;
+        }
+        // UIC-161/224: a release can carry the last motion in the same event.
+        if (response.dragged() || (editing && response.drag_stopped()))
             && let Some(p) = pointer
         {
             self.graph_drag_move(p, map);
@@ -1308,6 +1341,25 @@ impl Operandi {
 
     /// GE-40/45: the selected keys moved by the drag, one command.
     fn graph_drop_keys(&mut self, map: Map, from: Pos2, to: Pos2, axes: (bool, bool)) {
+        if let Some((df, dv)) = self.key_drag_offset(map, from, to, axes) {
+            let link = if self.graph.link { " link:true" } else { "" };
+            self.execute(&format!(
+                "operandi.key.offset frames:{} value:{dv}{link}",
+                fmt(df)
+            ));
+        }
+    }
+
+    /// GE-40/45: a key drag from `from` to `to` as (frames, value) to
+    /// move by: whole frames across, value up (none in Normalised or
+    /// Stacked, where the graph's heights aren't values).
+    fn key_drag_offset(
+        &self,
+        map: Map,
+        from: Pos2,
+        to: Pos2,
+        axes: (bool, bool),
+    ) -> Option<(f64, f64)> {
         let df = if axes.0 {
             ((to.x - from.x) as f64 / map.per_frame()).round()
         } else {
@@ -1318,12 +1370,67 @@ impl Operandi {
         } else {
             0.
         };
-        if df != 0. || dv.abs() > 1e-12 {
-            let link = if self.graph.link { " link:true" } else { "" };
-            self.execute(&format!(
-                "operandi.key.offset frames:{} value:{dv}{link}",
-                fmt(df)
-            ));
+        (df != 0. || dv.abs() > VALUE_DRAG_EPSILON).then_some((df, dv))
+    }
+
+    /// #716: the curves as the key or handle drag under way leaves them
+    /// when let go: the drop's own numbers (`key_drag_offset`,
+    /// `handle_drag_values`) through the edit its command makes (core
+    /// `offset_preview`, `handle_preview`). Empty for any other drag.
+    fn graph_preview(
+        &self,
+        map: Map,
+        shown: &[Shown],
+        curve_map: &dyn Fn(usize, &Shown) -> Map,
+    ) -> Vec<DragPreview> {
+        let rate = self.editor.scene.time.rate;
+        match &self.graph.drag {
+            Some(Drag::Keys { from, to, axes }) => {
+                let Some((df, dv)) = self.key_drag_offset(map, *from, *to, *axes) else {
+                    return Vec::new();
+                };
+                let snap = self.editor.scene.animation.settings.snap;
+                let mut previews = Vec::new();
+                for (channel, keys) in self.editor.offset_targets(self.graph.link) {
+                    let curve = &self.editor.scene.animation.channels[&channel].curve;
+                    let Ok((curve, moved)) =
+                        anim_graph::offset_preview(curve, &keys, df, dv, snap, rate)
+                    else {
+                        // One invalid channel rejects the entire command, including hidden channels.
+                        return Vec::new();
+                    };
+                    previews.push(DragPreview {
+                        channel,
+                        curve,
+                        selected: Some(moved.into_iter().collect()),
+                    });
+                }
+                previews
+            }
+            Some(Drag::Handle {
+                channel,
+                time,
+                incoming,
+                to,
+            }) => {
+                let Some(i) = shown.iter().position(|s| s.key == *channel) else {
+                    return Vec::new();
+                };
+                let Some(c) = &shown[i].curve else {
+                    return Vec::new();
+                };
+                let Some(j) = c.key_at(*time) else {
+                    return Vec::new();
+                };
+                let m = curve_map(i, &shown[i]);
+                let (slope, weight) = handle_drag_values(&m, c, j, *incoming, *to, rate);
+                vec![DragPreview {
+                    channel: channel.clone(),
+                    curve: anim_graph::handle_preview(c, *time, *incoming, slope, weight, rate),
+                    selected: None,
+                }]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -1364,40 +1471,19 @@ impl Operandi {
         let Some(c) = &shown[i].curve else { return };
         let Some(j) = c.key_at(time) else { return };
         let m = (hits.curve_map)(i, &shown[i]);
-        let at = pos2(m.x(animation::frames(rate, time)), m.y(c.keys[j].value));
-        let (dx, dy) = (to.x - at.x, at.y - to.y);
-        let df = dx as f64 / m.per_frame();
-        let dvv = dy as f64 / m.per_value();
-        let df = if incoming {
-            df.min(-1e-3)
-        } else {
-            df.max(1e-3)
-        };
-        let slope = dvv / df;
-        // Weight: the handle's time length against a third
-        // of the segment on that side.
-        let seg = if incoming {
-            j.checked_sub(1)
-                .map(|p| animation::frames(rate, time) - animation::frames(rate, c.keys[p].time))
-        } else {
-            c.keys
-                .get(j + 1)
-                .map(|n| animation::frames(rate, n.time) - animation::frames(rate, time))
-        };
-        let weight = seg.map(|s| (df.abs() / (s / 3.)).clamp(0.01, 3.));
+        let (slope, weight) = handle_drag_values(&m, c, j, incoming, to, rate);
         self.execute(&format!(
-            "operandi.key.select keys:{}@{}",
-            channel.text(),
-            fmt(animation::frames(rate, time))
+            "operandi.key.select keys:{}",
+            hits.key_line(i, time)
         ));
         let mut line = format!(
             "operandi.key.handle side:{} slope:{slope}",
             if incoming { "in" } else { "out" }
         );
-        if let Some(w) = weight
-            && (w - c.keys[j].weight_out.max(c.keys[j].weight_in)).abs() > 0.05
-        {
-            line.push_str(&format!(" weight:{w:.3}"));
+        if let Some(w) = weight {
+            // In full: `handle_drag_values` already rounded it, and the
+            // preview drew this exact weight.
+            line.push_str(&format!(" weight:{w}"));
         }
         self.execute(&line);
     }
@@ -1945,6 +2031,68 @@ impl Operandi {
     }
 }
 
+/// A dragged handle's weight is kept to this step (a thousandth, as the
+/// drop's command line has always written it).
+const WEIGHT_STEP: f64 = 0.001;
+/// Preserve the graph's dead band for changes to the dragged side's weight.
+const WEIGHT_DEAD_BAND: f64 = 0.05;
+/// Minimum horizontal distance in frames for the slope of a near-vertical handle.
+const MIN_HANDLE_FRAMES: f64 = 0.001;
+/// A key drag below the existing value tolerance is a no-op.
+const VALUE_DRAG_EPSILON: f64 = 1e-12;
+/// GE-50 expresses handle length in thirds of the adjacent segment.
+const HANDLE_SEGMENT_FRACTION: f64 = 1. / 3.;
+
+/// GE-50: key `j`'s `incoming` (else out) handle dragged to `to`, as
+/// the `operandi.key.handle` numbers: its slope (value per frame) and,
+/// when it changed by more than 0.05, its weight (the handle's time
+/// length against a third of the segment on that side), rounded to
+/// `WEIGHT_STEP`. The preview and the drop both take these exact
+/// numbers, so the curve doesn't move when the handle is let go.
+fn handle_drag_values(
+    m: &Map,
+    c: &Curve,
+    j: usize,
+    incoming: bool,
+    to: Pos2,
+    rate: operandi_core::time_tick::FrameRate,
+) -> (f64, Option<f64>) {
+    let time = c.keys[j].time;
+    let at = pos2(m.x(animation::frames(rate, time)), m.y(c.keys[j].value));
+    let (dx, dy) = (to.x - at.x, at.y - to.y);
+    let df = dx as f64 / m.per_frame();
+    let dvv = dy as f64 / m.per_value();
+    let df = if incoming {
+        df.min(-MIN_HANDLE_FRAMES)
+    } else {
+        df.max(MIN_HANDLE_FRAMES)
+    };
+    let slope = dvv / df;
+    let seg = if incoming {
+        j.checked_sub(1)
+            .map(|p| animation::frames(rate, time) - animation::frames(rate, c.keys[p].time))
+    } else {
+        c.keys
+            .get(j + 1)
+            .map(|n| animation::frames(rate, n.time) - animation::frames(rate, time))
+    };
+    let old_weight = if incoming {
+        c.keys[j].weight_in
+    } else {
+        c.keys[j].weight_out
+    };
+    let weight = seg
+        .map(|s| {
+            ((df.abs() / (s * HANDLE_SEGMENT_FRACTION))
+                .clamp(anim_graph::MIN_HANDLE_WEIGHT, anim_graph::MAX_HANDLE_WEIGHT)
+                / WEIGHT_STEP)
+                .round()
+                * WEIGHT_STEP
+        })
+        .filter(|w| (w - old_weight).abs() > WEIGHT_DEAD_BAND);
+    (slope, weight)
+}
+
 /// A key's handle end on screen (GE-50): along its slope, `weight` × a
 /// third of the segment on that side long in time.
 fn handle_end(
@@ -1963,7 +2111,7 @@ fn handle_end(
     let fk = animation::frames(rate, k.time);
     let seg = (animation::frames(rate, neighbour.time) - fk).abs();
     let w = if incoming { k.weight_in } else { k.weight_out };
-    let len = seg / 3. * w;
+    let len = seg * HANDLE_SEGMENT_FRACTION * w;
     let slope = curve.slope(j, incoming) / rate.as_f64();
     let dir = if incoming { -1. } else { 1. };
     let (f, v) = (fk + dir * len, k.value + dir * len * slope);
@@ -2066,11 +2214,14 @@ impl<'a> GraphHits<'a> {
 
     /// `channel@frame`, as the key commands take it.
     fn key_line(&self, i: usize, t: Tick) -> String {
-        format!(
-            "{}@{}",
-            self.shown[i].key.text(),
-            fmt(animation::frames(self.rate, t))
-        )
+        let frame = animation::frames(self.rate, t);
+        let channel = &self.shown[i].key;
+        if animation::at_frames(self.rate, frame) == t {
+            format!("{}@{frame}", channel.text())
+        } else {
+            // At long times a double cannot distinguish adjacent ticks.
+            format!("{}@{}t", channel.text(), t.0)
+        }
     }
 }
 
@@ -2352,16 +2503,32 @@ impl Operandi {
             .map(|s| s.key.item)
             .collect();
         items.dedup();
-        let anim = &self.editor.scene.animation;
         for id in items {
-            let at = |f: f64| -> [f64; 3] {
-                ["X", "Y", "Z"].map(|a| {
-                    let k = ChannelKey::new(id, &format!("pos.{a}"));
-                    match anim.channels.get(&k).filter(|c| !c.curve.is_empty()) {
-                        Some(c) => c.curve.value_at(animation::at_frames(rate, f)),
-                        None => animation::read(&self.editor.scene, &k).unwrap_or(0.),
-                    }
-                })
+            let axes = ["X", "Y", "Z"].map(|axis| {
+                let key = ChannelKey::new(id, &format!("pos.{axis}"));
+                let curve = self
+                    .graph
+                    .preview
+                    .iter()
+                    .find(|p| p.channel == key)
+                    .map(|p| &p.curve)
+                    .or_else(|| {
+                        self.editor
+                            .scene
+                            .animation
+                            .channels
+                            .get(&key)
+                            .map(|c| &c.curve)
+                    })
+                    .filter(|c| !c.is_empty());
+                (
+                    curve,
+                    animation::read(&self.editor.scene, &key).unwrap_or(0.),
+                )
+            });
+            let at = |f| {
+                let time = animation::at_frames(rate, f);
+                axes.map(|(curve, rest)| curve.map_or(rest, |c| c.value_at(time)))
             };
             let pts: Vec<Pos2> = (0..=(m.rect.width() / 2.) as i32)
                 .map(|px| {
@@ -2379,22 +2546,9 @@ impl Operandi {
 
 #[cfg(test)]
 impl Operandi {
-    /// Tests: where `channel`'s key at `frame` drew on the graph (plain
-    /// view, not Normalised or Stacked).
+    /// Where the channel's key drew in the current graph view (tests).
     pub(crate) fn graph_key_screen_pos(&self, channel: &ChannelKey, frame: f64) -> Option<Pos2> {
-        let rect = self.graph.graph_rect?;
-        let shown = self.graph_shown();
-        let [f0, f1, v0, v1] = self
-            .graph
-            .view
-            .unwrap_or_else(|| self.graph_fit(&shown, false));
-        let m = Map {
-            rect,
-            f0,
-            f1: f1.max(f0 + 1e-3),
-            v0,
-            v1: v1.max(v0 + 1e-6),
-        };
+        let m = self.graph_test_map(channel)?;
         let rate = self.editor.scene.time.rate;
         let c = &self.editor.scene.animation.channels.get(channel)?.curve;
         let k = c
@@ -2402,5 +2556,39 @@ impl Operandi {
             .iter()
             .find(|k| (animation::frames(rate, k.time) - frame).abs() < 1e-6)?;
         Some(pos2(m.x(frame), m.y(k.value)))
+    }
+
+    /// Where the `incoming` (else out) handle of the key at `frame` ends
+    /// on screen, when that key is selected (tests).
+    pub(crate) fn graph_handle_screen_pos(
+        &self,
+        channel: &ChannelKey,
+        frame: f64,
+        incoming: bool,
+    ) -> Option<Pos2> {
+        let m = self.graph_test_map(channel)?;
+        let rate = self.editor.scene.time.rate;
+        let c = &self.editor.scene.animation.channels.get(channel)?.curve;
+        let j = c.key_at(animation::at_frames(rate, frame))?;
+        handle_end(&m, c, j, incoming, rate)
+    }
+
+    /// Use the same per-channel scale as the painter and pointer hit tests.
+    fn graph_test_map(&self, channel: &ChannelKey) -> Option<Map> {
+        let rect = self.graph.graph_rect?;
+        let shown = self.graph_shown();
+        let [f0, f1, v0, v1] = self
+            .graph
+            .view
+            .unwrap_or_else(|| self.graph_fit(&shown, false));
+        let map = Map {
+            rect,
+            f0,
+            f1: f1.max(f0 + 1e-3),
+            v0,
+            v1: v1.max(v0 + 1e-6),
+        };
+        let i = shown.iter().position(|s| &s.key == channel)?;
+        Some(self.graph_curve_map(map, shown.len())(i, &shown[i]))
     }
 }

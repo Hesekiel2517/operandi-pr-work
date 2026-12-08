@@ -644,6 +644,12 @@ impl Editor {
             .live
             .as_ref()
             .ok_or("Activate Bevel or Extrude first")?;
+        // UIC-78: Poly Haul stages continue after an edit. A fresh haul
+        // still needs a drag (and, in element modes, a new target).
+        let haul = live.tool == Tool::PolyHaul;
+        if haul && (!live.applied || live.base == self.scene) {
+            return Err("Make a Poly Haul edit before starting another".into());
+        }
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
         // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
@@ -651,6 +657,7 @@ impl Editor {
         if !live.tool.card().continues
             && !live.tool.repeats_on_middle()
             && live.tool != Tool::VertexSlide
+            && !haul
         {
             return Err(format!(
                 "{} can't continue on its result",
@@ -686,6 +693,11 @@ impl Editor {
         if next.tool.is_smooth_shift() {
             next.params.smooth_shift.offset = 0.;
             next.params.smooth_shift.scale = 1.;
+        }
+        if haul {
+            next.params.poly_haul_offset = 0.;
+            next.params.poly_haul_amount = Default::default();
+            next.params.poly_haul_target = crate::HaulTarget::None;
         }
         next.params.shift = 0.;
         next.params.inset = 0.;

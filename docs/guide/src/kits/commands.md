@@ -145,3 +145,16 @@ or from a script. None of them is undoable.
 - Values with spaces go in braces: `path:{/Users/me/My Kits/tri_import}`.
 - Over the MCP bridge, `operandi.kit.check` also runs headless through
   `command_run` (it's a query that needs no window).
+
+## Read the environment from a scene snapshot
+
+Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.
+The `environment` field describes the top visible environment. An image
+environment gives you its image path and intensity. A material environment
+gives you the gradient colours, `sky_exponent` and `ground_exponent`.
+
+For daylight, `sun_light` is the scene item ID of the assigned sun, or
+`null` if you have not assigned one. Read `sun` for the direction toward
+the sun. The material also supplies `haze`, `disc_size` (1 means 100%),
+`disc_color`, `disc_in_scatter`, `sky_gamma`, `clamp_sky_brightness`
+and `ground_albedo`. With all environments hidden, `environment` is `null`.

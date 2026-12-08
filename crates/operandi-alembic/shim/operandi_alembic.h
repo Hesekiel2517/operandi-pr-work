@@ -10,7 +10,9 @@ extern "C" {
 #endif
 
 /* One polygon mesh, world space, Operandi winding (counter-clockwise seen
- * from the front). uvs is NULL or holds two floats per corner. */
+ * from the front). uvs is NULL or holds two floats per corner; normals is
+ * NULL or holds three floats per corner, world space; written as the N
+ * parameter, one per corner, when given. */
 typedef struct OaMesh {
     const char *name;
     const double *points; /* xyz per point */
@@ -20,6 +22,7 @@ typedef struct OaMesh {
     const int32_t *indices;
     size_t index_count;
     const float *uvs;
+    const float *normals;
 } OaMesh;
 
 /* Called once per mesh read; the data is valid only during the call. */
