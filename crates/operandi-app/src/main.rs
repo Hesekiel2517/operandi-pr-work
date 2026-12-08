@@ -145,6 +145,14 @@ use painting_ui::{
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
 };
+// Nothing calls the shared node canvas until the editors move onto it
+// (docs/ONE_SCHEMATIC_HANDOFF.md, steps 2-4). `expect` fails the build once
+// nothing in it is unused, so this line cannot outlive its reason.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from One Schematic step 2")
+)]
+mod node_canvas;
 mod nodes;
 #[allow(unused_imports)]
 use nodes::{graph_editor, materialx_ui, node_edit_ui, node_material_ui, node_view_open};
@@ -1138,9 +1146,7 @@ struct Operandi {
     layer_seen: Option<u64>,
     /// The axis this press's drag locked to, once the pointer has travelled
     /// far enough to pick it; reset per press. A Ctrl haul with
-    /// Move/Transform: the work-plane axis (HM-12). Polygon Bevel's drag
-    /// off the handles (DT-01, never with Ctrl): the screen direction,
-    /// `DVec3::X` sideways or `DVec3::Y` up/down (`lock_off_handle_drag`).
+    /// Move/Transform: the work-plane axis (HM-12).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
@@ -1276,7 +1282,11 @@ impl Operandi {
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
                              unsaved changes may be lost if Operandi quits unexpectedly. \
-                             Save the scene to keep your work.\n\n{e}\n\n\
+                             Save the scene to keep your work.\n\n\
+                             Operandi keeps trying in the background. If this comes back, \
+                             another program may be holding the file: often antivirus or a \
+                             sync tool (OneDrive, Dropbox), or a second Operandi window.\n\n\
+                             {e}\n\n\
                              This won't be shown again until a copy is written."
                         ),
                     );

@@ -657,7 +657,7 @@ impl crate::Editor {
             world
         } else {
             match self.scene.active().map(|i| self.scene.world_to_local(i.id)) {
-                Some(Ok(m)) => m.transform_point3(world),
+                Some(Ok(m)) => crate::falloff::world_to_own(m).transform_point3(world),
                 None => world,
                 Some(Err(_)) => return,
             }

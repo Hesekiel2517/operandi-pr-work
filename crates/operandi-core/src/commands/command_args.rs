@@ -11,6 +11,12 @@ pub fn bind<'a>(command: &str, args: &'a [String], names: &[&str]) -> Result<Vec
     let mut bound: Vec<Option<&str>> = vec![None; names.len()];
     let mut positional = Vec::new();
     for arg in args {
+        // A Windows path ("C:\\scenes\\a.lxo", "D:/x") is a value, not a
+        // NAME:VALUE pair named after its drive letter.
+        if is_drive_path(arg) {
+            positional.push(arg.as_str());
+            continue;
+        }
         let named = arg.split_once(':').and_then(|(key, value)| {
             names
                 .iter()
@@ -53,6 +59,13 @@ pub fn bind<'a>(command: &str, args: &'a [String], names: &[&str]) -> Result<Vec
         bound[i] = Some(value);
     }
     Ok(bound)
+}
+
+/// Whether `arg` starts with a Windows drive: one letter, a colon and a
+/// slash or backslash.
+fn is_drive_path(arg: &str) -> bool {
+    let b = arg.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 
 /// A choice by name (case-insensitive) or by index. Unknown values are

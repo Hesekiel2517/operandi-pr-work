@@ -110,6 +110,10 @@ lists (SYM-Q01..Q11) are not repeated; these are the readings Operandi chose.
 Built from specifications/falloff-2026-11-01; its own open list is
 FAL-Q01..Q09. Operandi's readings:
 
+- **#841, FAL-L-04 (provisional display).** Set a Linear falloff's
+  Symmetric mode to Start or End. The weights specify which endpoint is
+  reflected. Should the reflected endpoint also have a draggable handle?
+  Operandi draws its outline and keeps the two original handles for editing.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
@@ -6975,6 +6979,11 @@ drag, G09 per-axis handles, G10 Cylinder).
   the two cross axes only. Choosing Cylinder with a tool open fits it to
   the selection (FO-04); Linear and Radial keep their last settings
   (FAL-M-03), as before.
+- **#839 (provisional, FAL-M-04/06, FO-05).** With a geometric falloff
+  chosen, pressing Auto Size fits its layer once. In Item mode it fits the
+  visible selected meshes. A successful fit of the primary layer finishes
+  its pending draw so the next viewport drag can use the fit. Do these
+  Item-mode and draw-completion rules match the reference?
 
 ## Falloffs batch 4 — 2026-11-17
 
@@ -11016,6 +11025,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 
 - Built: DT-20 (Edge-mode Ctrl+Shift with Rotate, Scale and Transform extrudes the edges, the tool comes back; answers DT-Q9's copy part, Polygon-mode copy confirmed, middle click stays MR-06) and DT-23 (Vertex-mode Ctrl+Shift Move slides the points along an edge, nothing copied; answers DT-Q15).
 - **DT-Q18** DT-20: Rotate's and Scale's plain free drags now run at the measured 30° and 132 % per 100 px (were 0.5°/px and 1 %/px; built 2026-12-05, one case each, also used by the centre handles). Turning a single edge about its own middle makes a self-crossing quad, which Edge Extend refuses (the reference keeps it); kept refused, since the shared mesh check every command relies on (normals, triangulation, save) rejects zero-normal faces. DT-23: with several points selected, all move along the last-selected point's chosen edge; when no visible edge is within 60° of the drag the end-on edge, else the first, is taken (DT-Q3). Vertex-mode Rotate/Scale keep the whole-polygon copy. *Provisional.*
+- **DT-Q19** (Jason, 2026-12-07: correction) DT-01's first-direction lock, and DT-17's extension of it, were a wrong measurement: a drag off the handles drives both of a tool's values at once. Built that way for Polygon Bevel, Edge Bevel, Smooth Shift/Thicken (still Shift sideways only, DT-17) and Edge/Vertex Extrude. DT-01 and DT-17's lock wording need re-checking on the spec side; the tests that encoded the lock (`drag_anywhere_tests.rs` dt01_*, `drag_parity_tests.rs` dt17_*) now check both values.
 
 ## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
 

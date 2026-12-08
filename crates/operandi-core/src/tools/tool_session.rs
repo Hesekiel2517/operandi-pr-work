@@ -34,9 +34,9 @@ pub struct ToolSession {
     pub tweak_held: bool,
     /// The tool Undo just closed, which Redo opens again.
     pub tool_reopen: Option<crate::ToolReopen>,
-    /// The transform drag committed last, for Shift-continue (HM-02) and
-    /// middle-drag repeat (HM-04). Not document state.
-    pub last_transform_step: Option<Box<crate::transform_repeat::TransformStep>>,
+    /// The latest transform drag for falloff edits, Shift-continue (HM-02)
+    /// and middle-drag repeat (HM-04). Shared with in-tool Undo snapshots.
+    pub last_transform_step: Option<std::sync::Arc<crate::transform_repeat::TransformStep>>,
     /// Mirror partners added during the open selection gesture (lasso,
     /// rectangle, paint), moved after the swept elements when it ends
     /// (spec v3.1 section 11: swept elements first, then partners).

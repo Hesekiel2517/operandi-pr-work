@@ -1,6 +1,7 @@
 //! The live tool session between activate and drop: primitives, transform
 //! steps, retargeting, idle checks and unit insertion.
 use super::*;
+use std::sync::Arc;
 
 impl Editor {
     /// A live Cube, Sphere or Cylinder: like the transform tools it keeps
@@ -138,7 +139,7 @@ impl Editor {
             return Ok(());
         }
         self.scene.validate()?;
-        self.session.last_transform_step = Some(Box::new(crate::transform_repeat::TransformStep {
+        self.session.last_transform_step = Some(Arc::new(crate::transform_repeat::TransformStep {
             tool: live.tool,
             base: live.base.clone(),
             params: live.params.clone(),

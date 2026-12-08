@@ -38,6 +38,15 @@ field, lined up with Y and Z.
 Anything cut short with "…" (a label, a checkbox's text, a tool
 button's name) shows in full in its tooltip.
 
+## Camera Effects
+
+Select the render camera and open **Camera Effects**. Each section has its own **Enable** checkbox.
+
+- Under **Depth of Field**, turn on **Enable** to blur objects away from the **Focus Distance** in a Cycles render. A lower **F-Stop** gives a shallower depth of field.
+- Under **Clipping Plane**, turn on **Enable** to show only geometry between **Clipping Distance** and **Far Clip**.
+
+You can use either effect on its own or both together. Press **F9** to render.
+
 ## Common tasks
 
 - **Type an exact value**: click a field, type, and press **Return**.
