@@ -123,6 +123,8 @@ pub enum Command {
     AutoPart(crate::auto_part::AutoPartOptions),
     /// Straight Skeleton (`poly.skeleton`, skeleton_tool.rs): one step.
     Skeleton(crate::SkeletonOptions),
+    /// Triangulate (`poly.cdt`, cdt_triangulate.rs): one step.
+    Triangulate(crate::polygons::cdt_triangulate::TriangulateOptions),
     /// Select tab tools (select_tools.rs, SL-xx): one undo step that
     /// changes only the selection.
     SelectTool(crate::select_tools::SelectRequest),

@@ -336,7 +336,12 @@ fn remap_record_rows(
     faces: &[OutFace],
     what: &str,
 ) -> Result<Vec<Vec<Option<u32>>>> {
-    let mut next = rows.iter().flatten().flatten().max().map_or(0, |m| m + 1);
+    let mut next = rows
+        .iter()
+        .flatten()
+        .flatten()
+        .max()
+        .map_or(0, |m| u64::from(*m) + 1);
     let assigned = rows.iter().flatten().any(Option::is_some);
     let mut out = Vec::with_capacity(faces.len());
     for (fi, f) in faces.iter().enumerate() {
@@ -346,10 +351,14 @@ fn remap_record_rows(
                 (Some((sf, sc)), _) => {
                     row.push(rows.get(*sf).and_then(|r| r.get(*sc)).cloned().flatten())
                 }
-                (None, Some(_)) => row.push(uvs[fi][c].map(|_| {
+                (None, Some(_)) => row.push(if uvs[fi][c].is_some() {
+                    let id = u32::try_from(next)
+                        .map_err(|_| format!("{what} exhausted UV record ids"))?;
                     next += 1;
-                    next - 1
-                })),
+                    Some(id)
+                } else {
+                    None
+                }),
                 (None, None) if assigned => {
                     return Err(format!(
                         "{what} cannot yet interpolate UVs or corner maps for new points; nothing changed"
@@ -418,6 +427,18 @@ pub(crate) fn rebuild(
             "{what} cannot yet remap legacy per-polygon UVs; nothing changed"
         ));
     }
+    rebuild_with_face_uv(source, vertices, faces, copies, what, |_| None)
+}
+
+/// As `rebuild`, with the caller supplying legacy UVs for each output face.
+pub(crate) fn rebuild_with_face_uv(
+    source: &Mesh,
+    vertices: Vec<DVec3>,
+    faces: Vec<OutFace>,
+    copies: &[(u32, u32)],
+    what: &str,
+    legacy_uv: impl Fn(&OutFace) -> Option<Vec<DVec2>>,
+) -> Result<Mesh> {
     let mut out = source.clone();
     out.vertices = vertices;
     let at = &source.attributes;
@@ -515,6 +536,7 @@ pub(crate) fn rebuild(
     out.faces = faces
         .into_iter()
         .map(|f| Face {
+            uv: legacy_uv(&f),
             vertices: f.vertices,
             ..source.faces[f.template].clone()
         })
