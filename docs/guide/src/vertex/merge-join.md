@@ -27,6 +27,13 @@ Four ways to turn several points into one.
 
 **Join...** has **Keep 1-Vertex Polygons** and **Join Discontinuous UVs**.
 
+## Points on the same polygon
+
+You can join two points that are corners of the same polygon, even when no
+edge runs between them. The polygon pinches at the joined point: a triangle
+or a quad joined across its corners disappears, and a larger polygon splits
+into smaller ones. The polygons around it then meet at the joined point.
+
 ## Related
 
 - [Vertex tab](index.md)

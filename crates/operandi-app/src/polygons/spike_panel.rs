@@ -1,10 +1,10 @@
 //! SA-012: Spikey numeric configuration and discrete, cumulative Apply.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, Button, ToolFields, ToolForm};
+use crate::*;
 
 /// Spike's Tool Properties: one number, Spike Strength (SA-012).
-pub(super) struct SpikeFields;
+pub(crate) struct SpikeFields;
 
 impl ToolFields for SpikeFields {
     type P = f64;

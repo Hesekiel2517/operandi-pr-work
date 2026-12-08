@@ -23,8 +23,8 @@
 // and dome lights never cast them in Storm.
 //
 // Not on the Mac: Storm's shadow maps don't draw with its Metal graphics
-// in OpenUSD 26.08, so storm.cpp turns this on only for OpenGL and Vulkan
-// (Windows and Linux). Provisional: that path hasn't been run yet.
+// in OpenUSD 26.08, so storm.cpp turns this on only for OpenGL and Vulkan.
+// OpenGL on Linux draws them (Hydra H5, 2026-11-30).
 // Recheck Metal at the next OpenUSD update.
 #include "helper.h"
 

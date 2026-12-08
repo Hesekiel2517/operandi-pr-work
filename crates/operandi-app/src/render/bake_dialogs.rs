@@ -5,11 +5,11 @@
 //! (UIC-116's panel) and then runs `operandi.bake.*` with the file, so a
 //! typed line does exactly what the dialog does (UIC-160/162). Values are
 //! remembered per dialog (UIC-95).
-use super::*;
+use crate::*;
 use operandi_core::bake::{BakeMap, BakeOptions};
 use operandi_core::uv_atlas::AtlasOptions;
 
-pub(super) enum BakeDialog {
+pub(crate) enum BakeDialog {
     Atlas(form::Dialog),
     Bake(form::Dialog, BakeMap),
     Pad(form::Dialog),
@@ -147,7 +147,7 @@ impl Operandi {
     }
 
     /// `operandi.uv.atlas` with no arguments: the dialog.
-    pub(super) fn open_atlas_unwrap(&mut self) {
+    pub(crate) fn open_atlas_unwrap(&mut self) {
         if !self.bake_dialog_free("Atlas Unwrap") {
             return;
         }
@@ -161,7 +161,7 @@ impl Operandi {
     }
 
     /// `operandi.bake.curvature` / `.thickness` with no arguments.
-    pub(super) fn open_bake(&mut self, map: BakeMap) {
+    pub(crate) fn open_bake(&mut self, map: BakeMap) {
         let title = format!("Bake {}", map.label());
         if !self.bake_dialog_free(&title) {
             return;
@@ -171,7 +171,7 @@ impl Operandi {
     }
 
     /// `operandi.bake.padImage` with no arguments.
-    pub(super) fn open_pad_texture(&mut self) {
+    pub(crate) fn open_pad_texture(&mut self) {
         if !self.bake_dialog_free("Pad Texture to UVs") {
             return;
         }
@@ -183,7 +183,7 @@ impl Operandi {
 
     /// Where bakes are saved and textures looked for: the project's
     /// images folder, else the scene's folder, else home.
-    pub(super) fn texture_folder(&self) -> std::path::PathBuf {
+    pub(crate) fn texture_folder(&self) -> std::path::PathBuf {
         if let Some(f) = self.project_folder(crate::project_files::SOURCE_IMAGES) {
             return f;
         }
@@ -194,7 +194,7 @@ impl Operandi {
             .unwrap_or_default()
     }
 
-    pub(super) fn bake_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn bake_dialogs(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.bake_dialog.take() else {
             return;
         };
@@ -293,7 +293,7 @@ impl Operandi {
     }
 
     /// The save panel's answer for a bake: run its line with the file.
-    pub(super) fn bake_to(&mut self, path: &std::path::Path) {
+    pub(crate) fn bake_to(&mut self, path: &std::path::Path) {
         let Some(line) = self.bake_pending.take() else {
             return;
         };
@@ -310,7 +310,7 @@ impl Operandi {
 
     /// The open panel's answer for Pad Texture to UVs: pads a copy beside
     /// the picture (`<name>_padded.png`), never the original.
-    pub(super) fn pad_texture(&mut self, path: &std::path::Path) {
+    pub(crate) fn pad_texture(&mut self, path: &std::path::Path) {
         let Some(line) = self.bake_pending.take() else {
             return;
         };

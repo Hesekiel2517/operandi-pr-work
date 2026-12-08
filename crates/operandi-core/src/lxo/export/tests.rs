@@ -196,6 +196,7 @@ fn lxe_o_05_transforms_reopen_with_oracle_world_points() {
         scale: DVec3::new(1., 2., 0.5),
         zxy: true,
         order: None,
+        shear: glam::DVec3::ZERO,
     };
     assert_round_trip(&scene);
     let back = reopen(&write_ok(&scene));
@@ -218,6 +219,42 @@ fn lxe_o_05_transforms_reopen_with_oracle_world_points() {
     assert!(actn[0].starts_with(b"setup\0setup\0"));
 }
 
+/// The file has no channels for a lean yet (SHEAR-Q01): it goes into the
+/// points, with a note, and the mesh reopens where it was.
+#[test]
+fn a_leaning_item_is_written_with_its_lean_in_the_points() {
+    let mut scene = scene_of(vec![("Lean", triangle())]);
+    scene.items[0].transform = Transform {
+        translation: DVec3::new(3., -2., 5.),
+        rotation: DVec3::new(30f64, 45., 60.).map(f64::to_radians),
+        scale: DVec3::new(1., 2., 0.5),
+        zxy: true,
+        order: None,
+        shear: DVec3::new(0.5, -0.25, 0.75),
+    };
+    let mut notes = Vec::new();
+    let bytes = write(&scene, &mut notes).unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.starts_with("Shear baked into the points") && n.ends_with("Lean")),
+        "{notes:?}"
+    );
+    let back = reopen(&bytes);
+    let item = &back.items[0];
+    assert_eq!(item.transform.shear, DVec3::ZERO);
+    let was = &scene.items[0];
+    for (p, q) in was.mesh.vertices.iter().zip(&item.mesh.vertices) {
+        let (a, b) = (scene.world_point(was.id, *p), back.world_point(item.id, *q));
+        assert!((a - b).abs().max_element() < 1e-5, "{a} vs {b}");
+    }
+    // Nothing leans: no note.
+    scene.items[0].transform.shear = DVec3::ZERO;
+    let mut notes = Vec::new();
+    write(&scene, &mut notes).unwrap();
+    assert!(notes.iter().all(|n| !n.contains("Shear")), "{notes:?}");
+}
+
 #[test]
 fn xyz_rotations_are_written_as_the_same_zxy_rotation() {
     let t = Transform {
@@ -226,6 +263,7 @@ fn xyz_rotations_are_written_as_the_same_zxy_rotation() {
         scale: DVec3::ONE,
         zxy: false,
         order: None,
+        shear: glam::DVec3::ZERO,
     };
     let zxy = Transform {
         rotation: zxy_angles(&t),
@@ -557,6 +595,7 @@ fn combined_scene_round_trips_byte_identically() {
             scale: s,
             zxy,
             order: None,
+            shear: glam::DVec3::ZERO,
         };
     }
     scene.items[0].common.editor_color = Some(crate::EditorColor::Purple);

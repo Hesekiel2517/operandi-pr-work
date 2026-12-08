@@ -4,8 +4,8 @@
 //! frame, so a frame should cost what drawing costs, not a rebuild of
 //! every mesh. Synthetic: no imported file is read.
 //! `cargo test --release -p operandi-app animated_scene_frames -- --ignored --nocapture`
-use super::perf_drags_tests::{Bench, report};
-use super::*;
+use crate::perf_drags_tests::{Bench, report};
+use crate::*;
 use operandi_core::item_list::AddItemKind;
 
 /// A `side` × `side` quad grid in XZ, `size` wide, centred on `at`.
@@ -48,8 +48,8 @@ fn grid(side: u32, size: f64, at: DVec3) -> operandi_core::Mesh {
 /// The shot: a group locator keyed to travel and turn over 100 frames,
 /// `meshes` meshes of `side`² polygons parented under it, and a keyed
 /// camera. Returns the app with the viewport drawn once.
-pub(super) fn shot(meshes: usize, side: u32) -> (Bench, Operandi) {
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+pub(crate) fn shot(meshes: usize, side: u32) -> (Bench, Operandi) {
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
     let b = Bench {
@@ -125,7 +125,7 @@ fn animated_scene_frames() {
         .map(|f| {
             let t = std::time::Instant::now();
             a.execute(&format!("operandi.time.set frame:{}", f * 2));
-            pose.push(super::perf_drags_tests::ms(t));
+            pose.push(crate::perf_drags_tests::ms(t));
             b.frame(&mut a, vec![])
         })
         .collect();
@@ -150,7 +150,7 @@ fn animated_scene_frames() {
     while a.resident_cache.deferred() && settle.len() < 200 {
         settle.push(b.frame(&mut a, vec![]));
     }
-    super::perf_drags_tests::one("shot191/settle_frames", settle.len() as f64);
+    crate::perf_drags_tests::one("shot191/settle_frames", settle.len() as f64);
     println!("PERF   settle totals {:?}", a.rebuild_totals());
     println!("PERF   settle times {settle:?}");
     report("shot191/settling", &mut settle);
@@ -173,12 +173,14 @@ fn animated_scene_frames() {
 /// full build at its place gives.
 #[test]
 fn moving_items_reuse_their_geometry_then_settle_at_their_places() {
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         return;
     };
     drop(state);
-    // 6 × 52,900 polygons: more than one frame's settle budget.
-    let (b, mut a) = shot(6, 230);
+    // 12 × 22,500 polygons: more than one frame's settle budget, each
+    // under the size from which a mesh is built in its own space and
+    // never settles (gpu_scene.rs `OWN_SPACE_POLYGONS`).
+    let (b, mut a) = shot(12, 150);
     let builds = a.rebuild_totals().gpu_meshes;
     a.execute("operandi.time.settings realTime:false");
     a.execute("operandi.time.play");
@@ -230,12 +232,29 @@ fn moving_items_reuse_their_geometry_then_settle_at_their_places() {
             );
             continue;
         }
+        // The view stores a fill nobody is editing each corner once
+        // (gpu_scene.rs `indexes_fills`); `fresh` is plain triangles. What
+        // they draw is the same.
         assert!(
-            cached.fill == fresh.fill,
+            cached.drawn_fill() == fresh.drawn_fill(),
             "item {} settled at its place",
             item.id
         );
-        assert!(cached.edges == fresh.edges);
+        // Nobody is editing them either, so the view keeps their wire one
+        // record per stroke (gpu_scene.rs `LIGHT_WIRE_POLYGONS`) where
+        // `fresh`, built ready to edit, has six corners: the same strokes.
+        if cached.strokes.is_empty() {
+            assert!(cached.edges == fresh.edges);
+        } else {
+            let corners = crate::gpu_scene::STROKE_CORNERS;
+            assert!(cached.edges.is_empty());
+            assert!(
+                cached
+                    .strokes
+                    .iter()
+                    .eq(fresh.edges.iter().step_by(corners))
+            );
+        }
     }
 }
 
@@ -253,7 +272,7 @@ fn real_shot_frames() {
         println!("OPERANDI_SHOT_FILE not set");
         return;
     };
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
     let b = Bench {
@@ -282,7 +301,7 @@ fn real_shot_frames() {
     let polygons: usize = s.items.iter().map(|i| i.mesh.faces.len()).sum();
     println!(
         "PERF shot/opened ms={:.0} items={} meshes={meshes} polygons={polygons} channels_keyed={} rig_pieces={} status={:?}",
-        super::perf_drags_tests::ms(t),
+        crate::perf_drags_tests::ms(t),
         s.items.len(),
         s.animation.channels.len(),
         s.animation.rig.pieces.len(),
@@ -321,7 +340,7 @@ fn real_shot_frames() {
                 "operandi.time.set frame:{}",
                 f0 + (f1 - f0) * k / 20
             ));
-            pose.push(super::perf_drags_tests::ms(t));
+            pose.push(crate::perf_drags_tests::ms(t));
             b.frame(&mut a, vec![])
         })
         .collect();

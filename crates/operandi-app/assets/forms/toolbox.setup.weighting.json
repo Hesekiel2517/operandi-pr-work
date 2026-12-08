@@ -59,6 +59,7 @@
     },
     {
       "command": "Heat Weight...",
+      "compactIcon": "heat-weight",
       "label": "Heat Weight...",
       "tooltip": "Heat Weight... · a weight map falling off with the distance across the surface from the selection (Taz' heat_weight kit) · operandi.heatWeight"
     },

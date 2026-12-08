@@ -1,8 +1,8 @@
 //! MN-07: drag and drop gaps. A picture dropped on a mesh becomes a
 //! texture of that surface's material, several files drop at once, and
 //! items dragged from a 3D view join a group in the Groups list.
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 use operandi_core::shader_tree::{NodeKind, TextureSource};
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -167,4 +167,31 @@ fn items_dragged_from_the_view_join_a_group() {
     );
     assert_eq!(a.editor.scene.group_members(group), [mesh], "{}", a.status);
     assert_eq!(a.editor.history.undo.len(), undo + 1);
+}
+
+/// An .lwo is a FORM container like an .lxo, but File > Open, Import and
+/// drops read it with the LWO reader, not the LXO one (Jason, 2026-11-30:
+/// "Expected LXOB, not LWO/preset").
+#[test]
+fn lwo_files_open_with_the_lwo_reader() {
+    let dir = std::env::temp_dir().join(format!("operandi-open-lwo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("crate.lwo");
+    let mut scene = operandi_core::Scene::default();
+    scene.new_mesh_named(Some("Crate".into())).unwrap();
+    scene.items[0].mesh = operandi_core::Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 1)
+        .unwrap()
+        .into();
+    interchange::export(&path, &scene, interchange::ExportFormat::Lwo).unwrap();
+    let mut a = Operandi::empty();
+    a.open(path);
+    assert_eq!(a.import_message, None, "{}", a.status);
+    let item = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .find(|i| i.name == "Crate")
+        .expect("the layer came in");
+    assert_eq!(item.mesh.faces.len(), 6);
 }

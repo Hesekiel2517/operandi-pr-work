@@ -6,6 +6,9 @@
   "controls": [
     { "command": "layout.window hash:formEditor", "label": "Form Editor" },
     { "command": "operandi.python.console", "label": "Script Console" },
-    { "command": "operandi.python.runScript", "label": "Run Script…" }
+    { "command": "operandi.python.runScript", "label": "Run Script…" },
+    { "divider": "" },
+    { "command": "operandi.kit.manager", "label": "Kits…" },
+    { "command": "operandi.kit.install", "label": "Install Kit…" }
   ]
 }

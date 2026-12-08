@@ -13,10 +13,10 @@
 //! Region, Antialiasing Filter, the Geometry and Displacement rows, and
 //! the frame size's value presets and link (UIC-55/56, which the form
 //! doesn't have yet).
-use super::*;
 use crate::form::Unit;
 use crate::form::rows::{check_d, choice_d, number_d};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::render_settings::{
     Caustics, MAX_DEPTH, MAX_FRAME, MAX_LOCAL_PHOTONS, MAX_TOTAL_PHOTONS, PANEL_MAX_SAMPLES,
     RenderSettings,
@@ -45,8 +45,7 @@ impl Operandi {
     }
 
     /// The rows of the Render item's `tab`.
-    pub(super) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let idle = self.editor.session.live.is_none();
+    pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
         let before = self.editor.scene.render.clone();
         let mut s = before.clone();
         let defaults = RenderSettings::new_scene();
@@ -69,27 +68,24 @@ impl Operandi {
                 crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
             },
         );
-        ui.gated_ui(
-            crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-            |ui| {
-                // Renderer kits: with a kit's renderer the Cycles-only rows
-                // stay where they are, kept, greyed (UIC-92).
-                let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
-                if tab == SETTINGS_TAB {
-                    renderer_row(ui, &mut s, &mut note);
-                    renderer_settings_rows(ui, &mut s, &mut note);
-                    settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
-                } else if tab == GI_TAB {
-                    ui.gated_ui(cycles_only, |ui| {
-                        global_illumination_tab(ui, &mut s, &defaults, &mut note)
-                    });
-                } else if tab == PREVIEW_TAB {
-                    preview_tab(ui, &mut s, &defaults, &mut note);
-                } else {
-                    camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
-                }
-            },
-        );
+        ui.scope(|ui| {
+            // Renderer kits: with a kit's renderer the Cycles-only rows
+            // stay where they are, kept, greyed (UIC-92).
+            let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
+            if tab == SETTINGS_TAB {
+                renderer_row(ui, &mut s, &mut note);
+                renderer_settings_rows(ui, &mut s, &mut note);
+                settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
+            } else if tab == GI_TAB {
+                ui.gated_ui(cycles_only, |ui| {
+                    global_illumination_tab(ui, &mut s, &defaults, &mut note)
+                });
+            } else if tab == PREVIEW_TAB {
+                preview_tab(ui, &mut s, &defaults, &mut note);
+            } else {
+                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
+            }
+        });
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }

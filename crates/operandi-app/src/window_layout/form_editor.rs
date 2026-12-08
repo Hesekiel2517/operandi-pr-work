@@ -19,12 +19,12 @@
 //! Every edit is an `operandi.form.*` registry command (class "ui") and
 //! writes the user's copy over the shipped form (`FormStore::save`), the
 //! same layering and undo as workbench edits (workbench.rs).
-use super::*;
 use crate::form::command_form::{
     self as cf, Control, End, Form, FormRef, IconMode, IconSize, Slot, Style,
 };
 use crate::unavailable::Gate;
 use crate::workbench::{bound, control_name, index_arg, on_arg, set_attr, word};
+use crate::*;
 use operandi_core::command_runtime::CommandState;
 use serde::{Deserialize, Serialize};
 
@@ -33,14 +33,14 @@ use serde::{Deserialize, Serialize};
 mod pie_editor;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
-pub(super) const PALETTE: &str = "formEditor";
+pub(crate) const PALETTE: &str = "formEditor";
 
 /// The groups file's name inside the data folder's Layouts folder.
 const GROUPS_FILE: &str = "form-groups.json";
 
 /// One group of forms (LAY-83: for tidiness only).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct Group {
+pub(crate) struct Group {
     pub name: String,
     #[serde(default)]
     pub forms: Vec<String>,
@@ -55,7 +55,7 @@ struct GroupsFile {
 
 /// The Form Editor's state for this session.
 #[derive(Default)]
-pub(super) struct State {
+pub(crate) struct State {
     /// The search field's text.
     pub search: String,
     /// The selected form, and control by index (`None`: the form itself).
@@ -89,7 +89,7 @@ pub(super) struct State {
 }
 
 /// The group a form's id puts it in when no user group holds it.
-pub(super) fn default_group(id: &str) -> &'static str {
+pub(crate) fn default_group(id: &str) -> &'static str {
     match id.split('.').next().unwrap_or_default() {
         "toolbox" => "Toolbox",
         "toolbar" => "Toolbars",
@@ -227,7 +227,7 @@ impl Operandi {
     }
 
     /// The user's groups, read once (at launch, or by the first command).
-    pub(super) fn load_form_groups(&mut self) {
+    pub(crate) fn load_form_groups(&mut self) {
         if std::mem::replace(&mut self.form_editor.groups_loaded, true) {
             return;
         }
@@ -252,7 +252,7 @@ impl Operandi {
     }
 
     /// The group form `id` shows under.
-    pub(super) fn form_group(&self, id: &str) -> String {
+    pub(crate) fn form_group(&self, id: &str) -> String {
         self.form_editor
             .groups
             .iter()
@@ -268,7 +268,7 @@ impl Operandi {
     }
 
     /// The tree: each group and its form ids, filtered by the search.
-    pub(super) fn form_tree(&self) -> Vec<(String, Vec<String>)> {
+    pub(crate) fn form_tree(&self) -> Vec<(String, Vec<String>)> {
         let needle = self.form_editor.search.trim().to_lowercase();
         let matches = |id: &str| {
             if needle.is_empty() {
@@ -315,7 +315,7 @@ impl Operandi {
     }
 
     /// `operandi.form.*` (layouts stage 7): one handler reads the command.
-    pub(super) fn form_command(&mut self, name: &str, rest: &str) {
+    pub(crate) fn form_command(&mut self, name: &str, rest: &str) {
         let result = self.form_run(name, rest);
         match result {
             Ok(status) => self.status = status,
@@ -633,7 +633,7 @@ impl Operandi {
     }
 
     /// The registry's answers for the form commands (UIC-223).
-    pub(super) fn form_state(&self, name: &str, _rest: &str) -> CommandState {
+    pub(crate) fn form_state(&self, name: &str, _rest: &str) -> CommandState {
         match name {
             "operandi.form.find" => CommandState::lit(self.form_editor.finding),
             "operandi.form.preview" => {
@@ -649,7 +649,7 @@ impl Operandi {
 
     /// Find Form (LAY-83): a clicked button's line selects the form it is
     /// in instead of running. True when it was taken.
-    pub(super) fn form_editor_take_find(&mut self, line: &str) -> bool {
+    pub(crate) fn form_editor_take_find(&mut self, line: &str) -> bool {
         if !self.form_editor.finding || !self.workbench_clicked_now() {
             return false;
         }
@@ -676,7 +676,7 @@ impl Operandi {
     }
 
     /// Esc ends Find Form.
-    pub(super) fn form_editor_frame_begin(&mut self, ctx: &Context) {
+    pub(crate) fn form_editor_frame_begin(&mut self, ctx: &Context) {
         if self.form_editor.finding
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
@@ -688,7 +688,7 @@ impl Operandi {
     // ------------------------------------------------------ drawing
 
     /// The Form Editor's window contents.
-    pub(super) fn form_editor_ui(&mut self, ui: &mut Ui) {
+    pub(crate) fn form_editor_ui(&mut self, ui: &mut Ui) {
         self.load_form_groups();
         self.form_editor.rects.clear();
         let full = ui.available_rect_before_wrap();
@@ -961,6 +961,7 @@ impl Operandi {
     fn form_editor_properties(&mut self, ui: &mut Ui) {
         let Some((id, index)) = self.form_editor.selected.clone() else {
             ui.weak("Select a form or one of its controls.");
+            self.tool_bar_looks(ui);
             return;
         };
         let Some(form) = self.forms.get(&id).cloned() else {
@@ -1104,6 +1105,52 @@ impl Operandi {
         }
     }
 
+    /// The tool bar's button looks in this layout (the maintainer,
+    /// 2026-11-30; TMB-03, TMB-11): Compact's and Collapsed's, each Icons
+    /// only, Icons + Text or Text only. They belong to the layout, not to
+    /// a form, so every tab's form shows the same pair; picking one runs
+    /// `operandi.toolbox.buttons` (UIC-225: a UI command) like a key or a
+    /// script would.
+    fn tool_bar_looks(&mut self, ui: &mut Ui) {
+        use crate::toolbar_mode::{BarButtons, ToolbarMode};
+        ui.add_space(6.);
+        ui.label(RichText::new("Tool Bar Buttons").strong())
+            .on_hover_text("How the tool bar's buttons look in Compact and in Collapsed, saved with this layout");
+        for mode in [ToolbarMode::Compact, ToolbarMode::Collapsed] {
+            let Some(now) = self.bar_buttons(mode) else {
+                continue;
+            };
+            ui.horizontal(|ui| {
+                ui.add_sized([96., 18.], egui::Label::new(mode.label()));
+                let mut picked = None;
+                egui::ComboBox::from_id_salt(("form-editor-bar-buttons", mode.label()))
+                    .selected_text(now.label())
+                    .show_ui(ui, |ui| {
+                        for look in BarButtons::ALL {
+                            if ui.selectable_label(look == now, look.label()).clicked() {
+                                picked = Some(look);
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(format!(
+                        "The {} tool bar's buttons in this layout: the icon, the icon and the name, or the name",
+                        mode.label()
+                    ));
+                if let Some(look) = picked
+                    && look != now
+                {
+                    self.execute(&format!(
+                        "operandi.toolbox.buttons {} {}",
+                        mode.label().to_lowercase(),
+                        look.word()
+                    ));
+                }
+            });
+        }
+        ui.add_space(6.);
+    }
+
     fn form_properties(&mut self, ui: &mut Ui, form: &Form) {
         let id = form.id.clone();
         let shipped = self.forms.shipped(&id).is_some();
@@ -1187,6 +1234,11 @@ impl Operandi {
                 );
             }
         });
+        // The tool bar's own look, with its tab forms (the maintainer,
+        // 2026-11-30).
+        if id.starts_with("toolbox.") {
+            self.tool_bar_looks(ui);
+        }
         self.form_text_field(
             ui,
             "Show Only When",

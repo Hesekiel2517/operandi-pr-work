@@ -264,6 +264,14 @@ pub struct WindowLayout {
     /// open in Open (TMB-22).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolbar_mode: Option<String>,
+    /// How the tool bar's buttons look in Compact and in Collapsed (the
+    /// maintainer, 2026-11-30): "icons", "both" (icons and text) or
+    /// "text". Files without them keep the defaults: icons in Compact,
+    /// icons and text in Collapsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_buttons: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed_buttons: Option<String>,
 }
 
 /// Tool set and category names as shown by the app.
@@ -885,6 +893,8 @@ mod tests {
             toolbox: None,
             mode_bar_bottom: false,
             toolbar_mode: None,
+            compact_buttons: None,
+            collapsed_buttons: None,
         };
         let text = file.to_json();
         assert_eq!(WindowLayout::from_json(&text).unwrap(), file);
@@ -999,6 +1009,8 @@ mod tests {
         let mk = |f: f32| WindowLayout {
             mode_bar_bottom: false,
             toolbar_mode: None,
+            compact_buttons: None,
+            collapsed_buttons: None,
             version: 1,
             name: "A".into(),
             order: 0,

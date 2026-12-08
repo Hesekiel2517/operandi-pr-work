@@ -115,6 +115,7 @@
         "controls": [
           {
             "command": "Center X",
+            "compactIcon": "center-x",
             "label": "X",
             "look": "centered",
             "tooltip": "X{binding} · move the selection so its bounding-box centre sits at 0 on these world axes (the whole mesh when nothing is selected) · vert.center\n{variants}",
@@ -128,6 +129,7 @@
           },
           {
             "command": "Center Y",
+            "compactIcon": "center-y",
             "label": "Y",
             "look": "centered",
             "tooltip": "Y{binding} · move the selection so its bounding-box centre sits at 0 on these world axes (the whole mesh when nothing is selected) · vert.center\n{variants}",
@@ -141,6 +143,7 @@
           },
           {
             "command": "Center Z",
+            "compactIcon": "center-z",
             "label": "Z",
             "look": "centered",
             "tooltip": "Z{binding} · move the selection so its bounding-box centre sits at 0 on these world axes (the whole mesh when nothing is selected) · vert.center\n{variants}",
@@ -154,6 +157,7 @@
           },
           {
             "command": "Center All",
+            "compactIcon": "center-all",
             "label": "All",
             "look": "centered",
             "tooltip": "All{binding} · move the selection so its bounding-box centre sits at 0 on these world axes (the whole mesh when nothing is selected) · vert.center\n{variants}"

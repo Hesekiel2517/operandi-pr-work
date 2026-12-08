@@ -140,8 +140,9 @@ bool delegate_named(const std::string& name, Delegate* out) {
 
 int list_delegates() {
     JsArray renderers;
-    HgiUniquePtr hgi = Hgi::CreatePlatformDefaultHgi();
-    const bool gpu = hgi && hgi->IsBackendSupported();
+    std::string gpu_error;
+    HgiUniquePtr hgi = make_hgi(&gpu_error);
+    const bool gpu = bool(hgi);
     for (const Delegate& d : installed_delegates()) {
         JsObject entry;
         entry["name"] = JsValue(d.name);

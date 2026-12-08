@@ -2,9 +2,9 @@
 //! the camera), the Physical Sun section (LP-SUN), the photometric light's
 //! file rows (LP-PH) and the mesh light's Prototype rows (LP-MS), plus the
 //! viewport shapes of the cylinder, mesh and photometric lights.
-use super::camera_light_ui::{Mark, ring};
-use super::*;
+use crate::camera_light_ui::{Mark, ring};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::camera_light::{LightEdit, LightKind, LightSettings};
 use operandi_core::item_common::ItemCommonEdit;
 use operandi_core::photometry::Photometry;
@@ -21,7 +21,7 @@ thread_local! {
 }
 
 /// The parsed file at `path`, read once.
-pub(super) fn photometry(path: &str) -> Option<Rc<Photometry>> {
+pub(crate) fn photometry(path: &str) -> Option<Rc<Photometry>> {
     if path.is_empty() {
         return None;
     }
@@ -39,13 +39,13 @@ pub(super) fn photometry(path: &str) -> Option<Rc<Photometry>> {
 }
 
 /// Forget a cached file (after Browse... loads it again).
-pub(super) fn forget_photometry(path: &str) {
+pub(crate) fn forget_photometry(path: &str) {
     PHOTOMETRY.with(|cache| cache.borrow_mut().remove(path));
 }
 
 /// Cylinder light (LP-CY): its tube along local X — an end circle at each
 /// end and four lines along it.
-pub(super) fn cylinder_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
+pub(crate) fn cylinder_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
     let (r, h) = (light.radius.max(1e-4), light.length / 2.0);
     let p = |x: f64, y: f64, z: f64| world.transform_point3(DVec3::new(x, y, z));
     // `ring` draws in local XY; turn it to the YZ plane at each end.
@@ -66,7 +66,7 @@ pub(super) fn cylinder_marks(world: glam::DMat4, light: &LightSettings) -> Vec<M
 /// pushed out by its brightness (peak = Display Size metres), in the four
 /// vertical planes 0°, 45°, 90° and 135° and the horizontal ring at 90°.
 /// Without a file, a small star.
-pub(super) fn photometric_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
+pub(crate) fn photometric_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
     let size = light.stored.display_size.max(0.05);
     let Some(file) = photometry(&light.photometry_file).filter(|f| f.peak_candela() > 0.0) else {
         return star(world, 0.25 * size);
@@ -101,7 +101,7 @@ pub(super) fn photometric_marks(world: glam::DMat4, light: &LightSettings) -> Ve
 
 /// Mesh light (LP-MS): a small star at the light; the glow itself is the
 /// prototype mesh.
-pub(super) fn mesh_light_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
+pub(crate) fn mesh_light_marks(world: glam::DMat4, light: &LightSettings) -> Vec<Mark> {
     star(world, 0.15 * light.stored.display_size.max(0.05))
 }
 
@@ -122,7 +122,7 @@ impl Operandi {
     /// and cameras): Set Target (a list of items), Remove Target, Enable,
     /// Roll. Time Offset is parked (no animation); Set Focus Distance is
     /// not shown on lights. One undo step each.
-    pub(super) fn targeting_rows(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+    pub(crate) fn targeting_rows(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
         let id = item.id;
         let scene = &self.editor.scene;
         let target = item.common.target.clone();
@@ -200,7 +200,7 @@ impl Operandi {
     /// LP-SUN-01..12 (no Gamma or Store Location, Tier 3) on a directional
     /// light. Rows below the checkbox grey while Physical Sun is off
     /// (LPQ-03) and keep their values.
-    pub(super) fn physical_sun_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn physical_sun_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let sun = l.sun.clone();
         let edit = |e: SunEdit| Command::EditLight {
             item: id,
@@ -399,7 +399,7 @@ impl Operandi {
 
     /// LP-MS-01/02: Prototype (mesh items, or none) and Use Prototype
     /// Transform.
-    pub(super) fn mesh_light_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn mesh_light_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let meshes: Vec<(u64, String)> = self
             .editor
             .scene
@@ -455,7 +455,7 @@ impl Operandi {
     }
 
     /// LP-PH-01: the Photometry File and Browse... (IES files).
-    pub(super) fn photometry_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn photometry_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let shown = if l.photometry_file.is_empty() {
             "(none)".to_string()
         } else {
@@ -498,7 +498,7 @@ impl Operandi {
     }
 
     /// A photometry file chosen for light `item`.
-    pub(super) fn photometry_chosen(&mut self, item: u64, path: std::path::PathBuf) {
+    pub(crate) fn photometry_chosen(&mut self, item: u64, path: std::path::PathBuf) {
         let key = path.to_string_lossy().into_owned();
         forget_photometry(&key);
         if self.run_ok(Command::LoadPhotometry { item, path: key }) {
@@ -508,6 +508,6 @@ impl Operandi {
 }
 
 /// Which light kinds show the cone rows (Cone Angle, Soft Edge).
-pub(super) fn has_cone(kind: LightKind) -> bool {
+pub(crate) fn has_cone(kind: LightKind) -> bool {
     matches!(kind, LightKind::Spot | LightKind::Photometric)
 }

@@ -8,12 +8,18 @@
 //! Index counts the mesh's own curves (any kind); the curve's own points
 //! don't move; past the curve's ends the mesh carries on straight. With
 //! no curves the step passes the mesh through.
+//!
+//! Curve Item (deformer sources step 5): any other mesh item's curves
+//! instead of the mesh's own, followed live where that item is and as
+//! its own stack shapes it ([`followed`]). 0 (none) keeps the old
+//! behaviour, and scenes saved before it load as 0.
 use crate::mesh_stack_builtin::{choice, count, distance};
-use crate::meshop_curve_deform_common::{CurvePath, curve_points, curves_of, pick, square_to};
+use crate::meshop_curve_deform_common::{CurvePath, followed, square_to};
 use crate::meshop_deformer_common::{FOLDER, axis_of, deform_points, strength};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
 use crate::{CurveKind, Mesh, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub const SPLINE_DEFORMER_ID: &str = "deform.spline.item";
@@ -21,7 +27,11 @@ pub const SPLINE_DEFORMER_ID: &str = "deform.spline.item";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SplineDeformerOp {
-    /// Which of the mesh's curves, counting from 0.
+    /// The mesh item whose curves it follows; 0 = the mesh's own.
+    /// Scenes saved before it read as 0.
+    #[serde(default)]
+    pub curve_item: u64,
+    /// Which of the mesh's curves (or the Curve Item's), counting from 0.
     pub index: u32,
     /// 0 X, 1 Y, 2 Z: the mesh's length runs along it.
     pub axis: u32,
@@ -33,6 +43,7 @@ pub struct SplineDeformerOp {
 impl Default for SplineDeformerOp {
     fn default() -> Self {
         Self {
+            curve_item: 0,
             index: 0,
             axis: 1,
             start: 0.,
@@ -42,10 +53,13 @@ impl Default for SplineDeformerOp {
     }
 }
 
-/// Bends `ctx`'s points along `path` (the shared engine).
+/// Bends `ctx`'s points along `path` (the shared engine), leaving the
+/// points in `fixed` where they are.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn along(
     ctx: &OpContext,
     path: &CurvePath,
+    fixed: &BTreeSet<u32>,
     axis: u32,
     start: f64,
     scale: f64,
@@ -56,7 +70,6 @@ pub(crate) fn along(
     crate::mesh_stack_builtin::finite(&[start, scale], what)?;
     let u = square_to(a);
     let v = a.cross(u);
-    let fixed = curve_points(ctx.input);
     deform_points(ctx, strength, |i, p| {
         if fixed.contains(&(i as u32)) {
             return p;
@@ -68,16 +81,15 @@ pub(crate) fn along(
 
 impl TypedOp for SplineDeformerOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let curves = curves_of(ctx.input, |_: CurveKind| true);
-        let Some(f) = pick(&curves, self.index, "Spline Deformer")? else {
-            return Ok(ctx.input.clone());
-        };
-        let Some(path) = CurvePath::of(ctx.input, f) else {
+        let what = "Spline Deformer";
+        let keep = |_: CurveKind| true;
+        let Some(f) = followed(ctx, self.curve_item, self.index, keep, what)? else {
             return Ok(ctx.input.clone());
         };
         along(
             ctx,
-            &path,
+            &f.path,
+            &f.fixed,
             self.axis,
             self.start,
             self.scale,
@@ -89,6 +101,7 @@ impl TypedOp for SplineDeformerOp {
 
 pub(crate) fn fields() -> Vec<Field> {
     vec![
+        Field::new("curveItem", "Curve Item", FieldKind::Item),
         count("index", "Curve Index", 0, 100_000),
         choice("axis", "Axis", &["X", "Y", "Z"]),
         distance("start", "Start"),

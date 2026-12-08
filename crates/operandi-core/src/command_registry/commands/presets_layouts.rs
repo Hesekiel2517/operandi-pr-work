@@ -298,13 +298,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.panel.show kind:{Shader Tree}")
         .ui(),
     // The three-mode tool bar (TMB-13d, TMB-27): bindable, no default keys.
+    // The maintainer, 2026-11-30: each layout's button look in Compact and Collapsed.
+    script("operandi.toolbox.buttons", Tools, "Sets how the tool bar's buttons look in mode: compact or collapsed, for this layout: style: icons (the icon alone, the name in the tooltip), both (icon and name) or text (the name alone). Compact shows icons and Collapsed both until changed; Open keeps each form's own look. The Form Editor shows the same choice.")
+        .operandi()
+        .args(&[arg("mode", ArgType::Choice(&["compact", "collapsed"]), N), arg("style", ArgType::Choice(&["icons", "both", "text"]), N)])
+        .example("operandi.toolbox.buttons compact both")
+        .ui(),
     script("operandi.toolbox.mode", Tools, "Shows the tool bar in mode: open (icon and name per button, group labels, the Transform row; Tool Properties below), compact (one column of icons; Tool Properties as a popover while a tool is active) or collapsed (only the tab strip; a tab opens its tools beside it); bare steps to the next mode, from collapsed back to open. The active tool and the shown tab stay; each layout remembers its mode.")
         .operandi()
         .args(&[opt("mode", ArgType::Choice(&["open", "compact", "collapsed"]), N, None)])
         .example("operandi.toolbox.mode compact")
         .ui(),
-    // Jason's pin dot on the tool tab strip (2026-11-28).
-    script("operandi.toolbox.pinTabs", Tools, "Pins the tool tabs on:true so they stay showing beside the tool bar, or lets them hide again a moment after the pointer leaves it (on:false); bare toggles. Preferences > Defaults > UI > Auto-Hide Tool Tabs is the same switch.")
+    // Jason's pin dot on the tool tab strip (2026-11-28). The tabs always
+    // show inside the tool bar since 2026-12-02; kept for old scripts.
+    script("operandi.toolbox.pinTabs", Tools, "Kept so older scripts still run: the tool tabs always show inside the tool bar now, so this changes nothing whatever on: says.")
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .example("operandi.toolbox.pinTabs on:true")
@@ -389,6 +396,49 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.inputMap", Preferences, "Opens the Input Map: every action and its key.")
         .operandi()
         .ui(),
+    // Scoped input map part D (IM-38, UIC-160): keys from scripts and the
+    // test bridge. They change the global map and save it, like the
+    // Input Map's Save.
+    script("operandi.key.bind", Preferences, "Adds key: (e.g. Ctrl+Alt+K) as an extra key that runs command: (any command line or Input Map action). panel: anywhere, view or itemsList; modes: a comma list of vertex, edge, polygon, item (default every mode the command works in); tool: any, idle or live; activeTool: a tool's name (e.g. Bevel) makes it work only while that tool is active, and win there (IM-04). A clash with another key warns and keeps both (IM-35). Saves the input map.")
+        .operandi()
+        .args(&[
+            arg("key", TEXT, N),
+            arg("command", TEXT, N),
+            opt("panel", ArgType::Choice(&["anywhere", "view", "itemsList"]), N, Some("anywhere")),
+            opt("modes", TEXT, N, None),
+            opt("tool", ArgType::Choice(&["any", "idle", "live"]), N, Some("any")),
+            opt("activeTool", TEXT, N, None),
+        ])
+        .example("operandi.key.bind key:Ctrl+Alt+K command:{Add Locator} panel:itemsList")
+        .ui().side_effect(),
+    script("operandi.key.unbind", Preferences, "Takes key: away: from command: only when given, otherwise from everything it runs (extra keys and Input Map rows). Saves the input map.")
+        .operandi()
+        .args(&[arg("key", TEXT, N), opt("command", TEXT, N, None)])
+        .example("operandi.key.unbind key:Ctrl+Alt+K")
+        .ui().side_effect(),
+    script("operandi.key.query", Preferences, "Reports what key: runs and where (every Input Map row and extra key with that key).")
+        .operandi()
+        .args(&[arg("key", TEXT, N)])
+        .example("operandi.key.query key:L")
+        .ui().quiet(),
+    // G12 / IM-10: one key, a command by mode and selection count
+    // (conditional_commands.rs).
+    script("operandi.key.conditional", Preferences, "Runs the conditional command name:: the first of its cases whose selection modes and selected count match runs its command line. Conditional commands are made in the Input Map (Conditional Commands); bind a key to this line.")
+        .operandi()
+        .args(&[arg("name", TEXT, N)])
+        .example("operandi.key.conditional name:{Flip or Frame}")
+        .ui(),
+    // G9 / IM-42: key map files (input_map_files.rs).
+    script("operandi.key.exportMap", Preferences, "Writes the keys you changed from the factory map to filename: (a key map file to share or keep). With the Input Map open, writes what it is editing. Without filename:, asks where.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.exportMap {~/My Keys.json}")
+        .ui().side_effect(),
+    script("operandi.key.importMap", Preferences, "Lays the key map file filename: over your keys: its keys win where they clash with yours. With the Input Map open, changes what it is editing (Save Input Map keeps it); otherwise saves at once. Without filename:, asks for the file.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .example("operandi.key.importMap {~/My Keys.json}")
+        .ui().side_effect(),
     script("operandi.select.polygonTagType", Selection, "Sets the polygon tag type Materials mode selects by: material, part, smoothingGroup or selectionSet.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["material", "part", "smoothingGroup", "selectionSet"]), N)])

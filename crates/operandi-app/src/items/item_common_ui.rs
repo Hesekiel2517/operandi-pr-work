@@ -5,25 +5,25 @@
 //! Each control edits every selected item at once (IC-2) as one undo step
 //! named after the property (IC-1). Where the selected items disagree the
 //! control shows "(mixed)" (UIC-118) until edited.
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::item_common::{
     Choice, DisplayVisible, ItemCommon, ItemCommonEdit, MAX_LABEL_OFFSET,
 };
 
 /// Properties tab names shared by every item kind.
-pub(super) const DISPLAY_TAB: &str = "Display";
-pub(super) const ASSEMBLY_TAB: &str = "Assembly";
+pub(crate) const DISPLAY_TAB: &str = "Display";
+pub(crate) const ASSEMBLY_TAB: &str = "Assembly";
 
 impl Operandi {
     /// The selected items, primary first.
-    pub(super) fn common_targets(&self) -> Vec<u64> {
+    pub(crate) fn common_targets(&self) -> Vec<u64> {
         let s = &self.editor.scene.selection;
         s.item.into_iter().chain(s.also.iter().copied()).collect()
     }
 
     /// The selected items' shared settings, primary first.
-    pub(super) fn common_values(&self) -> Vec<ItemCommon> {
+    pub(crate) fn common_values(&self) -> Vec<ItemCommon> {
         let ids = self.common_targets();
         ids.iter()
             .filter_map(|id| self.editor.scene.item(*id))
@@ -31,7 +31,7 @@ impl Operandi {
             .collect()
     }
 
-    pub(super) fn run_common(&mut self, edit: ItemCommonEdit) {
+    pub(crate) fn run_common(&mut self, edit: ItemCommonEdit) {
         let items = self.common_targets();
         self.run_common_on(items, edit);
     }
@@ -40,7 +40,7 @@ impl Operandi {
     /// (UIC-164), so the panel and scripts share the operation. Several
     /// items stay one direct edit (one undo step; item.channel sets one
     /// item, CMD-Q).
-    pub(super) fn run_common_on(&mut self, items: Vec<u64>, edit: ItemCommonEdit) {
+    pub(crate) fn run_common_on(&mut self, items: Vec<u64>, edit: ItemCommonEdit) {
         if let [item] = items[..]
             && let Some(line) = operandi_core::item_common_channels::common_line(item, &edit)
         {
@@ -54,7 +54,7 @@ impl Operandi {
 
     /// A Default/Yes/No-style dropdown over every selected item; blank
     /// when they differ.
-    pub(super) fn common_choice<T: Copy + PartialEq>(
+    pub(crate) fn common_choice<T: Copy + PartialEq>(
         &mut self,
         ui: &mut Ui,
         id: &str,
@@ -100,17 +100,13 @@ impl Operandi {
     }
 
     /// Display tab (CP-D01, CP-D06).
-    pub(super) fn display_properties(&mut self, ui: &mut Ui) {
+    pub(crate) fn display_properties(&mut self, ui: &mut Ui) {
         let values = self.common_values();
         let Some(first) = values.first().cloned() else {
             ui.weak("Select an item");
             return;
         };
-        let locked = self
-            .editor
-            .scene
-            .active()
-            .is_some_and(operandi_core::Item::is_locked);
+        let locked = self.editor.scene.active().is_some_and(|i| i.is_locked());
         ui.gated_ui(None, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             let visible: Vec<_> = values.iter().map(|c| c.display.visible).collect();
@@ -247,7 +243,7 @@ impl Operandi {
     }
 
     /// Assembly tab (CP-A01, CP-A02).
-    pub(super) fn assembly_properties(&mut self, ui: &mut Ui) {
+    pub(crate) fn assembly_properties(&mut self, ui: &mut Ui) {
         let values = self.common_values();
         if values.is_empty() {
             ui.weak("Select an item");
@@ -283,7 +279,7 @@ impl Operandi {
 
     /// CP-D06: every drawn item's Label next to its centre, offset by Label
     /// Offset (points, Y up). Selected items use the selection colour.
-    pub(super) fn draw_item_labels(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_item_labels(&self, painter: &egui::Painter, r: Rect) {
         let scene = &self.editor.scene;
         if scene.items.iter().all(|i| i.shown_label().is_none()) {
             return;

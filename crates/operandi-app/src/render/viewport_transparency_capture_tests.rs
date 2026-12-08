@@ -3,7 +3,7 @@
 //!
 //! `OPERANDI_VT_DIR=<folder> cargo test --release -p operandi-app
 //! viewport_transparency_capture -- --ignored --nocapture`
-use super::*;
+use crate::*;
 
 /// Two cubes: a red one behind (at `behind`), and at the origin one whose
 /// material is Diffuse Amount 0, Transparent Amount `amount` and
@@ -64,7 +64,7 @@ fn viewport_transparency_capture() {
         ("half", [1., 1., 1.], 0.5, true),
         ("opaque", [1., 1., 1.], 0., true),
     ] {
-        let state = super::performance_tests::headless_gpu().expect("graphics device");
+        let state = crate::performance_tests::headless_gpu().expect("graphics device");
         let mut a = Operandi::empty();
         a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
         a.viewport_preferences.material_transparency = on;
@@ -88,7 +88,7 @@ fn viewport_transparency_capture() {
         a.editor.scene.select_item(None);
         a.frame(false);
         for _ in 0..3 {
-            super::tests::draw(&mut a, &ctx, vec2(1200., 800.), vec![]);
+            crate::tests::draw(&mut a, &ctx, vec2(1200., 800.), vec![]);
         }
         let (_, [w, h], rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
         // Over the viewport's grey, as the window shows it.
@@ -120,7 +120,7 @@ fn viewport_transparency_capture() {
 fn wall_shadow(amount: f64, transparency_on: bool) -> Option<f64> {
     use crate::view_display::{Overlay, Style};
     use operandi_core::shader_tree::NodeKind;
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.viewport_preferences.material_transparency = transparency_on;
@@ -130,6 +130,11 @@ fn wall_shadow(amount: f64, transparency_on: bool) -> Option<f64> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str| {
         a.editor.scene.new_mesh().unwrap();
@@ -166,7 +171,7 @@ fn wall_shadow(amount: f64, transparency_on: bool) -> Option<f64> {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(800., 800.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(800., 800.), vec![]);
     }
     let (_, _, rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
     // Wall pixels: red with little green (the grey cube and the glass over
@@ -211,7 +216,7 @@ fn see_through_materials_cast_lighter_shadows() {
 fn refracted_wall(ior: f64) -> Option<Vec<u8>> {
     use crate::view_display::{Overlay, Style};
     use operandi_core::shader_tree::NodeKind;
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.viewport_preferences.material_transparency = true;
@@ -221,6 +226,11 @@ fn refracted_wall(ior: f64) -> Option<Vec<u8>> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     let add = |a: &mut Operandi, at: DVec3, size: DVec3, tag: &str, turn: f64| {
         a.editor.scene.new_mesh().unwrap();
@@ -280,7 +290,7 @@ fn refracted_wall(ior: f64) -> Option<Vec<u8>> {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(600., 600.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(600., 600.), vec![]);
     }
     let (_, _, rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
     Some(rgba)
@@ -312,15 +322,28 @@ fn glass_refracts_what_is_behind() {
     );
 }
 
+/// How a test cube's surface is drawn.
+#[derive(Clone, Copy, Debug)]
+enum Drawn {
+    /// The cage itself (no subdivision).
+    Cage,
+    /// A Subdivision surface refined on the CPU (the app's way for small
+    /// surfaces).
+    Stored,
+    /// A Subdivision surface drawn as patches on the graphics card.
+    Patches,
+}
+
 /// How many pixels a smooth cube covers in the Front view, Advanced, with
 /// a Displacement layer of `value` on its material (Displacement Distance
-/// 0.3 m). `None` without a graphics device.
-fn displaced_cube_pixels(value: f64) -> Option<usize> {
+/// 0.3 m), drawn `drawn`. `None` without a graphics device. With
+/// `OPERANDI_CAPTURE_DIR` set, the view is also saved there as a PNG.
+fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
     use crate::view_display::{Overlay, Style};
     use operandi_core::shader_tree::{
         Layer, Node, NodeKind, TextureEffect, TextureLayer, TextureSource,
     };
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     for group in [
@@ -329,6 +352,11 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
     ] {
         group.style = Style::Advanced;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     a.editor.scene.new_mesh().unwrap();
     let mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
@@ -371,6 +399,16 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
         },
     );
     tree.validate().unwrap();
+    if !matches!(drawn, Drawn::Cage) {
+        crate::subd_gpu::set_min_pieces(if matches!(drawn, Drawn::Patches) {
+            0
+        } else {
+            operandi_core::subdivision::PATCH_MIN_PIECES
+        });
+        a.run(Command::ToggleSubdivision(
+            operandi_core::subdivision::Toggle::Subdivision,
+        ));
+    }
     a.run(Command::Mode(Mode::Item));
     a.editor.scene.select_item(None);
     a.camera.view = crate::camera::View::Front;
@@ -379,10 +417,35 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(600., 600.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(600., 600.), vec![]);
     }
-    let (_, _, rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
+    let gpu = a.viewport_gpu.as_ref().unwrap();
+    assert_eq!(
+        gpu.patched_items(),
+        usize::from(matches!(drawn, Drawn::Patches)),
+        "{drawn:?}"
+    );
+    let (_, [w, h], rgba) = gpu.read_views().remove(0);
+    if let Ok(dir) = std::env::var("OPERANDI_CAPTURE_DIR") {
+        let _ = image::save_buffer(
+            std::path::Path::new(&dir).join(format!("displaced-cube-{drawn:?}-{value}.png")),
+            &rgba,
+            w,
+            h,
+            image::ColorType::Rgba8,
+        );
+    }
     Some(rgba.chunks(4).filter(|p| p[3] > 200).count())
+}
+
+/// Whether pushing the cube out (`displaced_cube_pixels`) changes what it
+/// covers by more than a tenth. `None` without a graphics device.
+fn displacement_moves(drawn: Drawn) -> Option<(usize, usize, bool)> {
+    let flat = displaced_cube_pixels(0., drawn)?;
+    let pushed = displaced_cube_pixels(1., drawn).expect("graphics device");
+    let moved = (pushed as f64 - flat as f64).abs() > flat as f64 * 0.1;
+    Some((flat, pushed, moved))
 }
 
 /// VM-Q11: displacement moves the surface in the Advanced viewport. The
@@ -390,20 +453,31 @@ fn displaced_cube_pixels(value: f64) -> Option<usize> {
 /// faces part (gaps between them): what it covers changes a lot.
 #[test]
 fn displacement_moves_the_surface_in_advanced() {
-    let Some(flat) = displaced_cube_pixels(0.) else {
+    let Some((flat, pushed, moved)) = displacement_moves(Drawn::Cage) else {
         println!("no graphics device; skipped");
         return;
     };
-    let pushed = displaced_cube_pixels(1.).expect("graphics device");
-    assert!(
-        (pushed as f64 - flat as f64).abs() > flat as f64 * 0.1,
-        "displaced {pushed} vs flat {flat}"
-    );
+    assert!(moved, "displaced {pushed} vs flat {flat}");
+}
+
+/// VM-Q11 on a Subdivision surface: the subdivided surface moves too,
+/// whether it is refined on the CPU or drawn as patches on the card
+/// (where displacement used to be ignored). Smooth all round, the cube
+/// swells by 0.3 m on every side.
+#[test]
+fn displacement_moves_a_subdivided_surface_in_advanced() {
+    for drawn in [Drawn::Stored, Drawn::Patches] {
+        let Some((flat, pushed, moved)) = displacement_moves(drawn) else {
+            println!("no graphics device; skipped");
+            return;
+        };
+        assert!(moved, "{drawn:?}: displaced {pushed} vs flat {flat}");
+    }
 }
 
 /// The empty perspective view's pixels with Draw Faded Grid on or off.
 fn grid_pixels(fade: bool) -> Option<Vec<u8>> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.display.settings.drawing.faded_grid = fade;
@@ -411,7 +485,7 @@ fn grid_pixels(fade: bool) -> Option<Vec<u8>> {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(800., 600.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(800., 600.), vec![]);
     }
     Some(a.viewport_gpu.as_ref().unwrap().read_views().remove(0).2)
 }
@@ -458,7 +532,7 @@ fn checker_cube(subdivided: bool) {
     use crate::view_display::{Overlay, Style};
     use operandi_core::procedural::{Pattern, ProceduralKind};
     use operandi_core::shader_tree::{NewLayer, NodeKind, ShaderTreeEdit, TextureSource};
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         return;
     };
     let mut a = Operandi::empty();
@@ -512,6 +586,11 @@ fn checker_cube(subdivided: bool) {
     ] {
         group.style = Style::Texture;
         group.overlay = Overlay::None;
+        // Item mode still draws the plain wire (Show Wireframe in Item
+        // Mode), now at the group's opacity: keep it solid black, as
+        // these measurements were tuned with, so it never passes for
+        // darkened wall (PR #501).
+        group.opacity = 100;
     }
     if subdivided {
         crate::subd_gpu::set_min_pieces(0);
@@ -526,7 +605,7 @@ fn checker_cube(subdivided: bool) {
     let ctx = Context::default();
     theme::install(&ctx);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(1200., 800.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(1200., 800.), vec![]);
     }
     let (_, [w, h], rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
     if let Ok(dir) = std::env::var("OPERANDI_CAPTURE_DIR") {
@@ -568,7 +647,7 @@ fn checker_cube(subdivided: bool) {
 fn a_new_textures_shader_compiles_without_holding_up_frames() {
     use operandi_core::procedural::ProceduralKind;
     use operandi_core::shader_tree::{NewLayer, ShaderTreeEdit};
-    let Some(state) = super::performance_tests::headless_gpu() else {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
         return;
     };
     let mut a = Operandi::empty();
@@ -589,13 +668,13 @@ fn a_new_textures_shader_compiles_without_holding_up_frames() {
     theme::install(&ctx);
     let size = vec2(1200., 800.);
     for _ in 0..2 {
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
     a.run(Command::ShaderTree(ShaderTreeEdit::Add {
         layer: NewLayer::Procedural(ProceduralKind::Noise),
         selected: None,
     }));
-    super::tests::draw(&mut a, &ctx, size, vec![]);
+    crate::tests::draw(&mut a, &ctx, size, vec![]);
     let gpu = a.viewport_gpu.as_ref().unwrap();
     assert!(gpu.compiling(), "the module compiles in the background");
     // It arrives within a while, and the views stop waiting.
@@ -603,6 +682,6 @@ fn a_new_textures_shader_compiles_without_holding_up_frames() {
     while a.viewport_gpu.as_ref().unwrap().compiling() {
         assert!(start.elapsed().as_secs() < 30, "the compile never arrived");
         std::thread::sleep(std::time::Duration::from_millis(20));
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
 }

@@ -11,12 +11,29 @@ use operandi_core::kit_render::{self, KitRenderer};
 use operandi_core::render_snapshot::{self, Snapshot as OrsSnapshot};
 use operandi_core::{Command, Editor, Mesh, Transform};
 use std::path::PathBuf;
+/// The helper in a built Hydra kit folder, for this platform
+/// (`bin/<os>-<arch>/operandi-hydra`, `.exe` on Windows).
+fn hydra_helper(kits: &std::path::Path) -> PathBuf {
+    kits.join(format!(
+        "hydra/bin/{}/operandi-hydra{}",
+        operandi_core::kit_manifest::this_platform(),
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+
+/// Where the Hydra helper builds (scripts/build-hydra-helper.sh): Apple
+/// silicon Macs, x86_64 Linux and x64 Windows.
+const HYDRA_PLATFORM: bool = cfg!(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+));
 
 /// The kit folder the build script lays out, when it's there.
 fn built_kit() -> Option<PathBuf> {
     let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
-    let helper = kits.join("hydra/bin/macos-aarch64/operandi-hydra");
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && helper.is_file() {
+    let helper = hydra_helper(&kits);
+    if HYDRA_PLATFORM && helper.is_file() {
         Some(kits)
     } else {
         eprintln!("skipped: the Hydra helper isn't built (scripts/build-hydra-helper.sh)");
@@ -100,7 +117,7 @@ fn the_hydra_kit_renders_a_lit_cube_with_storm() {
         .count();
     assert!(lit > 200, "only {lit} pixels have any light");
     // Storm's shadow maps don't draw with Metal: the Mac says so instead
-    // (Windows and Linux turn them on; provisional, not yet run there).
+    // (OpenGL draws them: the_hydra_kit_draws_storm_shadows_off_the_mac).
     #[cfg(target_os = "macos")]
     assert!(
         control
@@ -110,6 +127,74 @@ fn the_hydra_kit_renders_a_lit_cube_with_storm() {
         "{:?}",
         control.notes()
     );
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// Storm draws a directional light's shadow on OpenGL (Linux; Hydra H5):
+/// a cube on a ground slab rendered with the light's shadows on and off;
+/// with them on, part of the ground beside the cube is much darker. The
+/// Mac (Metal) has no Storm shadows yet and says so instead (above).
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn the_hydra_kit_draws_storm_shadows_off_the_mac() {
+    use operandi_core::camera_light::ShadowType;
+    let Some(kits) = built_kit() else { return };
+    let out = temp("shadows");
+    let renderer = storm(&kits, &out.join("caches"));
+    let render = |shadow: ShadowType| {
+        let mut e = Editor::default();
+        e.dispatch(Command::NewMesh).unwrap();
+        e.scene.active_mut().unwrap().mesh =
+            Mesh::box_mesh(DVec3::new(0., -0.55, 0.), DVec3::new(6., 0.1, 6.), 0)
+                .unwrap()
+                .into();
+        e.dispatch(Command::NewMesh).unwrap();
+        e.scene.active_mut().unwrap().mesh =
+            Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
+        let mut light = LightSettings::new(LightKind::Directional);
+        light.shadow = shadow;
+        e.scene
+            .add_light(
+                light,
+                Transform {
+                    rotation: DVec3::new(-25f64, 70., 0.).map(f64::to_radians),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        // A low light from the side throws a long shadow across the
+        // ground. The camera looks down at the origin from in front.
+        let forward = DVec3::new(0., -3., -4.).normalize();
+        let up = DVec3::X.cross(forward).normalize();
+        let camera = View::perspective(DVec3::new(0., 3., 4.), DVec3::X, up, forward, 0.6);
+        let meshes = scene_meshes(&e.scene).unwrap();
+        let settings = final_settings(&e.scene, 96, 72, camera, &[]);
+        let names = vec!["combined".to_owned()];
+        let prepared = snapshot::prepare(&e.scene, &meshes, &settings, &names);
+        let control = RenderControl::default();
+        let image =
+            kit_renderer::render(&renderer, prepared, &meshes, &settings, None, &control).unwrap();
+        (image, control.notes())
+    };
+    let (lit, lit_notes) = render(ShadowType::None);
+    let (shadowed, notes) = render(ShadowType::RayTraced);
+    assert!(
+        !notes.iter().any(|n| n.contains("shadow")),
+        "Storm draws these shadows: {notes:?}"
+    );
+    assert!(
+        !lit_notes.iter().any(|n| n.contains("shadow")),
+        "{lit_notes:?}"
+    );
+    let luma = |p: &[f32]| p[0] + p[1] + p[2];
+    let darker = lit
+        .rgba
+        .chunks(4)
+        .zip(shadowed.rgba.chunks(4))
+        .filter(|(a, b)| luma(a) > 0.05 && luma(b) < luma(a) * 0.6)
+        .count();
+    // The shadow covers a few hundred of the 6912 pixels.
+    assert!(darker > 150, "only {darker} pixels are in shadow");
     let _ = std::fs::remove_dir_all(&out);
 }
 
@@ -129,7 +214,7 @@ fn the_hydra_helper_builds_a_usd_stage_from_a_snapshot() {
     let out_dir = dir.join("output");
     std::fs::create_dir_all(&out_dir).unwrap();
     render_snapshot::write(&snap, &snap_dir).unwrap();
-    let helper = kits.join("hydra/bin/macos-aarch64/operandi-hydra");
+    let helper = hydra_helper(&kits);
     let run = std::process::Command::new(&helper)
         .arg("render")
         .arg(&snap_dir)
@@ -177,7 +262,7 @@ fn the_hydra_helper_reports_a_broken_snapshot_on_its_last_line() {
     let Some(kits) = built_kit() else { return };
     let dir = temp("broken");
     std::fs::write(dir.join("scene.json"), b"{\"format\": \"something else\"}").unwrap();
-    let run = std::process::Command::new(kits.join("hydra/bin/macos-aarch64/operandi-hydra"))
+    let run = std::process::Command::new(hydra_helper(&kits))
         .arg("render")
         .arg(&dir)
         .arg(dir.join("out"))
@@ -206,7 +291,7 @@ fn render_with_dump(
     let out_dir = dir.join("output");
     std::fs::create_dir_all(&out_dir).unwrap();
     render_snapshot::write(snap, &snap_dir).unwrap();
-    let run = std::process::Command::new(kits.join("hydra/bin/macos-aarch64/operandi-hydra"))
+    let run = std::process::Command::new(hydra_helper(kits))
         .arg("render")
         .arg(&snap_dir)
         .arg(&out_dir)

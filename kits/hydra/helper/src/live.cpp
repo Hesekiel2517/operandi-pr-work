@@ -15,7 +15,9 @@
 // into memory on both sides): two slots, each a sequence number, the
 // picture's size and the colour and depth pixels, written in turn. A slot
 // being written has an odd sequence number. After each frame the helper
-// prints `frame: <slot> <sequence>`.
+// prints `frame: <slot> <sequence>`. On Windows the file is mapped with
+// CreateFileMapping and opened so Operandi can read it and the helper can
+// delete it while Operandi still has it open.
 #include "helper.h"
 #include "stage.h"
 
@@ -38,12 +40,27 @@
 #include <pxr/usd/usdLux/lightAPI.h>
 #include <pxr/usdImaging/usdImagingGL/engine.h>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+// windows.h's old 16-bit pointer words; the view has fields of these names.
+#undef near
+#undef far
+#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cerrno>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -53,6 +70,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <chrono>
 #include <thread>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -77,6 +95,111 @@ constexpr int SLOTS = 2;
 // Colour (4 bytes) and depth (a 4-byte float) per pixel.
 constexpr size_t BYTES_PER_PIXEL = 8;
 
+// An atomic store into the shared file (another process reads it).
+template <typename T>
+void store(T* at, T value, bool release) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    // MSVC has no __atomic builtins. An aligned store of up to 8 bytes is
+    // atomic on x64, and the fence orders the writes before it.
+    if (release) std::atomic_thread_fence(std::memory_order_release);
+    *static_cast<volatile T*>(at) = value;
+#else
+    if (release) {
+        __atomic_store_n(at, value, __ATOMIC_RELEASE);
+    } else {
+        __atomic_store_n(at, value, __ATOMIC_RELAXED);
+    }
+#endif
+}
+
+// The frames file mapped into memory; null with `error` set if it can't be.
+struct Mapping {
+#if defined(_WIN32)
+    HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE section = nullptr;
+#else
+    int fd = -1;
+#endif
+    uint8_t* base = nullptr;
+    size_t size = 0;
+};
+
+std::string system_error() {
+#if defined(_WIN32)
+    return "error " + std::to_string(unsigned(GetLastError()));
+#else
+    return std::strerror(errno);
+#endif
+}
+
+bool map_new_file(const fs::path& path, size_t size, Mapping* out, std::string* error) {
+#if defined(_WIN32)
+    // Shared for reading and writing, and for deleting: the helper deletes
+    // an outgrown file while Operandi may still hold it open.
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        *error = "can't make " + path.string() + ": " + system_error();
+        return false;
+    }
+    // The mapping makes the file `size` bytes long.
+    HANDLE section = CreateFileMappingW(file, nullptr, PAGE_READWRITE, DWORD(uint64_t(size) >> 32),
+                                        DWORD(size & 0xFFFFFFFFu), nullptr);
+    if (!section) {
+        *error = "can't size " + path.string() + ": " + system_error();
+        CloseHandle(file);
+        return false;
+    }
+    void* map = MapViewOfFile(section, FILE_MAP_ALL_ACCESS, 0, 0, size);
+    if (!map) {
+        *error = "can't map " + path.string() + ": " + system_error();
+        CloseHandle(section);
+        CloseHandle(file);
+        return false;
+    }
+    out->file = file;
+    out->section = section;
+#else
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        *error = "can't make " + path.string() + ": " + system_error();
+        return false;
+    }
+    if (::ftruncate(fd, off_t(size)) != 0) {
+        *error = "can't size " + path.string() + ": " + system_error();
+        ::close(fd);
+        return false;
+    }
+    void* map = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) {
+        *error = "can't map " + path.string() + ": " + system_error();
+        ::close(fd);
+        return false;
+    }
+    out->fd = fd;
+#endif
+    out->base = static_cast<uint8_t*>(map);
+    out->size = size;
+    return true;
+}
+
+void unmap(Mapping* m) {
+#if defined(_WIN32)
+    if (m->base) UnmapViewOfFile(m->base);
+    if (m->section) CloseHandle(m->section);
+    if (m->file != INVALID_HANDLE_VALUE) CloseHandle(m->file);
+    m->section = nullptr;
+    m->file = INVALID_HANDLE_VALUE;
+#else
+    if (m->base) ::munmap(m->base, m->size);
+    if (m->fd >= 0) ::close(m->fd);
+    m->fd = -1;
+#endif
+    m->base = nullptr;
+    m->size = 0;
+}
+
 class FramesFile {
 public:
     explicit FramesFile(fs::path folder) : folder_(std::move(folder)) {}
@@ -91,28 +214,13 @@ public:
         // a new file on every frame.
         const size_t capacity = std::max(need + need / 4, size_t(1) << 20);
         const fs::path path = folder_ / ("frames-" + std::to_string(++generation_) + ".bin");
-        const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
-        if (fd < 0) {
-            *error = "can't make " + path.string() + ": " + std::strerror(errno);
-            return false;
-        }
         const size_t size = HEADER_BYTES + capacity * SLOTS;
-        if (::ftruncate(fd, off_t(size)) != 0) {
-            *error = "can't size " + path.string() + ": " + std::strerror(errno);
-            ::close(fd);
-            return false;
-        }
-        void* map = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (map == MAP_FAILED) {
-            *error = "can't map " + path.string() + ": " + std::strerror(errno);
-            ::close(fd);
-            return false;
-        }
+        Mapping mapping;
+        if (!map_new_file(path, size, &mapping, error)) return false;
         const fs::path old = path_;
         close();
-        fd_ = fd;
-        base_ = static_cast<uint8_t*>(map);
-        size_ = size;
+        map_ = mapping;
+        base_ = mapping.base;
         capacity_ = capacity;
         path_ = path;
         std::memset(base_, 0, HEADER_BYTES);
@@ -126,7 +234,8 @@ public:
         say("frames", path_.string());
         // Operandi opens the new file when it reads that line; the old one
         // stays readable to it until it lets go (it keeps it open).
-        if (!old.empty()) fs::remove(old);
+        std::error_code ignored;
+        if (!old.empty()) fs::remove(old, ignored);
         return true;
     }
 
@@ -140,7 +249,9 @@ public:
     // Seqlock: odd while the slot's pixels are being written.
     void begin(int slot) {
         const uint64_t seq = ++sequence_;
-        __atomic_store_n(word(slot_at(slot)), seq * 2 - 1, __ATOMIC_RELEASE);
+        store(word(slot_at(slot)), seq * 2 - 1, true);
+        // The odd number lands before any of the slot's pixels change.
+        std::atomic_thread_fence(std::memory_order_seq_cst);
     }
     void end(int slot, int width, int height, uint64_t view_seq, uint64_t scene_seq,
              bool converged) {
@@ -149,7 +260,7 @@ public:
         put64(slot_at(slot) + 16, view_seq);
         put64(slot_at(slot) + 24, scene_seq);
         put32(slot_at(slot) + 40, converged ? 1 : 0);
-        __atomic_store_n(word(slot_at(slot)), sequence_ * 2, __ATOMIC_RELEASE);
+        store(word(slot_at(slot)), sequence_ * 2, true);
         last_slot_ = slot;
         std::cout << "frame: " << slot << " " << sequence_ * 2 << std::endl;
     }
@@ -158,21 +269,18 @@ private:
     static size_t slot_at(int k) { return SLOT_HEADER + SLOT_HEADER_BYTES * size_t(k); }
     uint64_t* word(size_t at) { return reinterpret_cast<uint64_t*>(base_ + at); }
     void put32(size_t at, uint32_t v) {
-        __atomic_store_n(reinterpret_cast<uint32_t*>(base_ + at), v, __ATOMIC_RELAXED);
+        store(reinterpret_cast<uint32_t*>(base_ + at), v, false);
     }
-    void put64(size_t at, uint64_t v) { __atomic_store_n(word(at), v, __ATOMIC_RELAXED); }
+    void put64(size_t at, uint64_t v) { store(word(at), v, false); }
     void close() {
-        if (base_) ::munmap(base_, size_);
-        if (fd_ >= 0) ::close(fd_);
+        unmap(&map_);
         base_ = nullptr;
-        fd_ = -1;
     }
 
     fs::path folder_;
     fs::path path_;
-    int fd_ = -1;
+    Mapping map_;
     uint8_t* base_ = nullptr;
-    size_t size_ = 0;
     size_t capacity_ = 0;
     int generation_ = 0;
     int last_slot_ = SLOTS - 1;
@@ -189,6 +297,8 @@ struct Inbox {
     std::condition_variable wake;
     std::deque<JsObject> edits;
     std::optional<JsObject> view;
+    // `pause` / `resume`: the newest one counts.
+    std::optional<bool> paused;
     bool closed = false;
 };
 
@@ -214,6 +324,10 @@ void read_commands(Inbox* inbox) {
             inbox->edits.push_back(std::move(command));
         } else if (cmd == "update") {
             inbox->edits.push_back(std::move(command));
+        } else if (cmd == "pause" || cmd == "resume") {
+            // The Preview window's Pause: hold the picture (and a path
+            // tracer's samples) until `resume`.
+            inbox->paused = cmd == "pause";
         } else {
             say("error", "unknown command " + cmd);
             continue;
@@ -342,21 +456,28 @@ public:
     Session(fs::path folder, Delegate delegate)
         : folder_(std::move(folder)), delegate_(std::move(delegate)), frames_(folder_) {
         if (const char* cache = std::getenv("OPERANDI_KIT_CACHE")) options_.cache_dir = cache;
+        options_.preview_surface_for_textures = delegate_.name == "storm";
     }
 
     int run() {
         Inbox inbox;
         std::thread reader(read_commands, &inbox);
         reader.detach();
-        hgi_ = Hgi::CreatePlatformDefaultHgi();
-        if (!hgi_ || !hgi_->IsBackendSupported()) {
-            std::cerr << "This computer's graphics card can't run Hydra (no supported Hgi "
-                         "backend)\n";
+        std::string gpu_error;
+        hgi_ = make_hgi(&gpu_error);
+        if (!hgi_) {
+            std::cerr << gpu_error << "\n";
             return 1;
         }
         say("status", "Starting " + delegate_.label);
         bool converged = true;
         bool drawn = false;
+        const bool storm = delegate_.plugin == TfToken("HdStormRendererPlugin");
+        // How long a path tracer keeps being drawn after a change, and the
+        // pause between its pictures (about 30 a second at most).
+        constexpr auto kSettle = std::chrono::milliseconds(750);
+        constexpr auto kPathTracerPause = std::chrono::milliseconds(30);
+        auto settle_until = std::chrono::steady_clock::now();
         for (;;) {
             std::deque<JsObject> edits;
             std::optional<JsObject> view;
@@ -366,11 +487,13 @@ public:
                 // wasn't finished (textures still loading).
                 inbox.wake.wait(lock, [&] {
                     return inbox.closed || !inbox.edits.empty() || inbox.view ||
-                           (!converged && stage_ready_ && view_ready_);
+                           inbox.paused || (!converged && !paused_ && stage_ready_ && view_ready_);
                 });
                 if (inbox.closed) return 0;
                 edits.swap(inbox.edits);
                 view.swap(inbox.view);
+                if (inbox.paused) set_paused(*inbox.paused);
+                inbox.paused.reset();
             }
             std::string error;
             for (const JsObject& edit : edits) {
@@ -388,10 +511,20 @@ public:
                     say("error", error);
                 }
             }
-            if (!stage_ready_ || !view_ready_) continue;
+            if (!stage_ready_ || !view_ready_ || paused_) continue;
+            // Path tracers (Arnold...) restart in the background after a
+            // change and can say "converged" before their first pass of
+            // the new scene or view lands: keep drawing for a moment after
+            // each change, and don't spin while they work.
+            const auto now = std::chrono::steady_clock::now();
+            if (!edits.empty() || view) settle_until = now + kSettle;
             if (!draw(&converged, &error)) {
                 std::cerr << delegate_.label << ": " << error << "\n";
                 return 1;
+            }
+            if (!storm) {
+                if (now < settle_until) converged = false;
+                if (!converged) std::this_thread::sleep_for(kPathTracerPause);
             }
             if (!drawn) {
                 drawn = true;
@@ -401,6 +534,20 @@ public:
     }
 
 private:
+    // Pause or resume drawing. A renderer that can pause itself (Arnold
+    // and other path tracers) keeps its samples; Storm just stops drawing.
+    void set_paused(bool paused) {
+        if (paused == paused_) return;
+        paused_ = paused;
+        if (engine_ && engine_->IsPauseRendererSupported()) {
+            if (paused) {
+                engine_->PauseRenderer();
+            } else {
+                engine_->ResumeRenderer();
+            }
+        }
+    }
+
     bool apply(const JsObject& edit, std::string* error) {
         const std::string cmd = string_at(edit, "cmd");
         const uint64_t seq = uint64_t(number_at(edit, "seq", 0));
@@ -686,6 +833,7 @@ private:
     BuildOptions options_;
     HgiUniquePtr hgi_;
     std::unique_ptr<UsdImagingGLEngine> engine_;
+    bool paused_ = false;
     BuiltScene scene_;
     bool stage_ready_ = false;
     bool view_ready_ = false;

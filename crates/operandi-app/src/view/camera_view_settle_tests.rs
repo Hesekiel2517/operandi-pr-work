@@ -2,8 +2,8 @@
 //! the camera item moves once the view holds still, as one undo step, and
 //! moving a camera keeps the picking surface. Writing the camera every
 //! frame made Camera view navigation crawl on heavy scenes.
-use super::*;
 use crate::camera_light_ui::SETTLE;
+use crate::*;
 use operandi_core::camera_light::item_frame;
 
 fn rect() -> Rect {

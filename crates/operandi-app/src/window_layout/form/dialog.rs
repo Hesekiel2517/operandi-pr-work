@@ -64,6 +64,9 @@ pub(crate) struct Dialog {
 struct Private {
     /// Extra buttons under Cancel (UIC-84).
     extras: Vec<String>,
+    /// OK's label when the action has a clearer name ("Install and
+    /// Turn On"); it is still the Return button.
+    ok: Option<String>,
     /// Buttons shown: OK and Cancel, or OK alone for a notice.
     cancel: bool,
     /// Yes / No / Cancel instead (`Dialog::question`).
@@ -139,6 +142,12 @@ impl Dialog {
         self
     }
 
+    /// Names OK after what it does (it stays first, on Return).
+    pub(crate) fn ok_label(mut self, label: &str) -> Self {
+        self.p.ok = Some(label.to_owned());
+        self
+    }
+
     /// Puts the keyboard in `key`'s field when the dialog opens.
     pub(crate) fn focus(mut self, key: &str) -> Self {
         self.p.fields.focus = Some(key.into());
@@ -166,7 +175,7 @@ impl Dialog {
                 ("Cancel", Some("Shift+Esc")),
             ];
         }
-        let mut buttons = vec![("OK", Some("Ret"))];
+        let mut buttons = vec![(self.p.ok.as_deref().unwrap_or("OK"), Some("Ret"))];
         if self.p.cancel {
             buttons.push(("Cancel", Some("Esc")));
         }
@@ -632,6 +641,34 @@ mod tests {
         frame(&ctx, &mut d, vec![Event::Text("x".into())]);
         assert_eq!(frame(&ctx, &mut d, vec![key(Key::Enter)]).0, Outcome::Open);
         assert_eq!(frame(&ctx, &mut d, vec![key(Key::Enter)]).0, Outcome::Ok);
+    }
+
+    /// UIC-53: a click on a form number field's right arrow steps it up,
+    /// on the left arrow down; whole numbers by one, Shift ten times that.
+    #[test]
+    fn clicking_a_number_fields_arrows_steps_it() {
+        let ctx = context();
+        let rows = vec![
+            Row::number("size", "Size", Unit::Scalar, 1.),
+            Row::number("count", "Count", Unit::Count, 3.),
+        ];
+        let mut d = Dialog::with_defaults("Test", rows);
+        frame(&ctx, &mut d, vec![]);
+        let (_, nodes) = frame(&ctx, &mut d, vec![]);
+        let size = rect(find(&nodes, Role::Slider, "Size arrows"));
+        let count = rect(find(&nodes, Role::Slider, "Count arrows"));
+        let right = |r: Rect| Pos2::new(r.right() - 1., r.center().y);
+        let left = |r: Rect| Pos2::new(r.left() + 1., r.center().y);
+        click(&ctx, &mut d, right(size));
+        assert!((d.values.number("size") - 1.1).abs() < 1e-9);
+        click(&ctx, &mut d, left(size));
+        click(&ctx, &mut d, left(size));
+        assert!((d.values.number("size") - 0.9).abs() < 1e-9);
+        click(&ctx, &mut d, right(count));
+        assert_eq!(d.values.number("count"), 4.);
+        click(&ctx, &mut d, left(count));
+        click(&ctx, &mut d, left(count));
+        assert_eq!(d.values.number("count"), 2.);
     }
 
     #[test]

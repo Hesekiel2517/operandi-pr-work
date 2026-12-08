@@ -29,8 +29,10 @@ const MASK_ALL_BUTTONS: u32 = 0xFFFF_FFFF;
 /// The message carrying a device state.
 const MSG_DEVICE_STATE: u32 = u32::from_be_bytes(*b"3dSR");
 /// Axis values the driver sends at full deflection with its speed at the
-/// middle (provisional, SM-Q05: to be checked on a live puck).
-const DRIVER_FULL_SCALE: f32 = 1024.;
+/// middle (SM-Q05). Measured on a SpaceNavigator through 3DxWare: the
+/// Preferences readout topped out at ±51 % with 1024 here, so the driver
+/// sends about ±520 and every Mac motion ran at half speed.
+const DRIVER_FULL_SCALE: f32 = 512.;
 
 /// The device state the driver hands the message handler. Our own layout
 /// declaration: 2-byte packed, 48 bytes.
@@ -320,7 +322,7 @@ mod tests {
     fn driver_values_are_read_on_the_raw_hid_scale() {
         let mut bytes = [0u8; 48];
         bytes[2..4].copy_from_slice(&7u16.to_le_bytes());
-        for (i, v) in [1024i16, -512, 0, 0, 0, -1024].iter().enumerate() {
+        for (i, v) in [512i16, -256, 0, 0, 0, -512].iter().enumerate() {
             bytes[30 + 2 * i..32 + 2 * i].copy_from_slice(&v.to_le_bytes());
         }
         bytes[44..48].copy_from_slice(&3u32.to_le_bytes());

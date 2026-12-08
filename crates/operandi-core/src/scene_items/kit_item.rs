@@ -9,9 +9,11 @@
 //! draws as its bounding box, and saves back exactly as it came, like an
 //! unknown MeshOp (`OpKind::Placeholder`).
 //!
-//! No kit loader exists yet (K1), so every kit item is missing for now.
-//! Its values are never changed by this build: scripts can read them
-//! (`item.channel name:<value> value:?`), not set them.
+//! While the kit is on, its kind is in the kit item table
+//! (`kits::kit_items`): the item is installed, Properties edits its
+//! values and `item.channel` sets them. While it isn't, its values are
+//! never changed: scripts can read them (`item.channel name:<value>
+//! value:?`), not set them.
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -40,11 +42,6 @@ pub struct KitItem {
 }
 
 impl KitItem {
-    /// Whether the kit that draws and edits this item is installed. Always
-    /// false until the kit loader exists (kits plan K1).
-    pub fn installed(&self) -> bool {
-        installed(&self.kit)
-    }
     /// "Needs kit splat (splat.cloud)": the Items list's tooltip and the
     /// answer scripts get when they try to change the item.
     pub fn needs_text(&self) -> String {
@@ -92,11 +89,6 @@ impl KitItem {
     }
 }
 
-/// Whether kit `id` is installed. No kit loader yet (K1): none is.
-pub fn installed(_id: &str) -> bool {
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn no_kit_is_installed_yet() {
+    fn missing_without_its_kit() {
         assert!(!splat().installed());
         assert!(splat().needs_text().contains("splat.cloud"));
     }

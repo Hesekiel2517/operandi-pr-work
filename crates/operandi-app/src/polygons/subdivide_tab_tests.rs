@@ -1,6 +1,6 @@
 //! Edit tab wave 1 (docs/specs/edit-wave1/SUBDIVIDE.md): the Slide button,
 //! Center row, Subdivide group and Freeze..., driven through real frames.
-use super::*;
+use crate::*;
 use operandi_core::{SubdivideMethod, SubdivideOptions};
 
 fn frame(a: &mut Operandi, ctx: &Context, mods: Modifiers, events: Vec<Event>) {
@@ -220,7 +220,7 @@ fn sub_03_d_and_options() {
     // D in Edge mode stays Edge Subdivide.
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     let before = faces(&a);
     press(&mut a, &ctx, Key::D, Modifiers::NONE);
     assert_eq!(faces(&a), before);
@@ -234,7 +234,7 @@ fn sub_03_d_and_options() {
 fn sub_09_vertex_mode_reports_no_polygons() {
     let (mut a, ctx) = cube_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     let r = rect(&a, "SDS Subdivide").center();
     click(&mut a, &ctx, r, Modifiers::NONE);
@@ -358,7 +358,7 @@ fn slide_button_follows_the_mode_and_freeze_dialog() {
     assert!(a.editor.session.live.is_none());
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     click(&mut a, &ctx, r, Modifiers::NONE);
     assert_eq!(
@@ -468,7 +468,7 @@ fn sub_03_item_mode_d_subdivides_selected_meshes_and_shift_d_is_instance() {
     let second = a.editor.scene.active().unwrap().id;
     a.run(Command::Mode(Mode::Item));
     a.editor.scene.selection.item = Some(first);
-    a.editor.scene.selection.also = vec![second];
+    a.editor.scene.selection.also = vec![second].into();
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     let steps = a.editor.history.undo.len();
     press(&mut a, &ctx, Key::D, Modifiers::NONE);
@@ -740,9 +740,12 @@ fn frz_curves_freeze_from_the_dialog_and_the_command() {
 
 /// A 10 x 10 grid of quads, the active mesh, in Polygon mode.
 fn grid_app() -> Operandi {
-    let mut a = Operandi::empty();
+    grid_app_of(Operandi::empty(), 10)
+}
+
+/// An `n` x `n` grid of quads in `a`, the active mesh, in Polygon mode.
+fn grid_app_of(mut a: Operandi, n: u32) -> Operandi {
     a.run(Command::NewMesh);
-    let n = 10u32;
     let mut mesh = operandi_core::Mesh::default();
     for y in 0..=n {
         for x in 0..=n {
@@ -773,8 +776,8 @@ fn grid_app() -> Operandi {
 fn a_subdivide_needing_over_half_the_free_memory_asks_first() {
     let ctx = Context::default();
     let mut a = grid_app();
-    // 400 polygons after one pass, 2 MB at 5 KB each; 3 MB "free".
-    a.subdivide_ui.free_memory = Some(|| 3_000_000);
+    // 400 polygons after one pass, 1.2 MB at 3 KB each; 2 MB "free".
+    a.subdivide_ui.free_memory = Some(|| 2_000_000);
     a.subdivide_with(SubdivideMethod::Faceted, 1);
     let large = a.subdivide_ui.large.as_ref().expect("asks");
     assert_eq!(large.estimate.polygons, 400);
@@ -800,22 +803,94 @@ fn a_subdivide_needing_over_half_the_free_memory_asks_first() {
     assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 1600);
 }
 
-/// More than all of it: no question, the editor refuses with the numbers.
+/// More than the free memory but less than the computer has: it still asks
+/// (the system makes room), saying so; Return subdivides. A user's
+/// 3.2M-polygon Subdivide was refused with 8.2 GB "free", 2026-12-01.
 #[test]
-fn a_subdivide_needing_more_than_the_free_memory_is_refused() {
+fn a_subdivide_needing_more_than_the_free_memory_still_asks() {
+    let ctx = Context::default();
+    let mut a = grid_app();
+    // 400 polygons after one pass, 1.2 MB at 3 KB each; 1 MB free, 1 GB in all.
+    a.subdivide_ui.free_memory = Some(|| 1_000_000);
+    a.subdivide_ui.total_memory = Some(|| 1 << 30);
+    a.subdivide_with(SubdivideMethod::Faceted, 1);
+    assert!(a.subdivide_ui.large.is_some(), "asks");
+    let message = a.large_subdivide_message().expect("a question");
+    assert!(message.contains("more than the"), "{message}");
+    frame(&mut a, &ctx, Modifiers::NONE, vec![]);
+    press(&mut a, &ctx, Key::Enter, Modifiers::NONE);
+    assert!(a.subdivide_ui.large.is_none());
+    assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 400);
+}
+
+/// More than all of the computer's memory: no question, the editor refuses
+/// with the numbers.
+#[test]
+fn a_subdivide_needing_more_than_the_computer_has_is_refused() {
     let mut a = grid_app();
     a.subdivide_ui.free_memory = Some(|| 1_000);
+    a.subdivide_ui.total_memory = Some(|| 1_000);
     let before = a.editor.history.undo.len();
     a.subdivide_with(SubdivideMethod::Faceted, 1);
     assert!(
         a.subdivide_ui.large.is_none(),
-        "no question above free memory"
+        "no question above the computer's memory"
     );
     assert!(
-        a.status.contains("400 polygons") && a.status.contains("nothing changed"),
+        a.status.contains("400 polygons")
+            && a.status.contains("this computer has")
+            && a.status.contains("nothing changed"),
         "{}",
         a.status
     );
     assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 100);
     assert_eq!(a.editor.history.undo.len(), before);
+}
+
+/// Probe: what a polygon costs the app once Subdivide has made it (the
+/// mesh, its undo step and the viewport's geometry; on a graphics card
+/// when one is found), against `BYTES_PER_POLYGON`. The process's resident
+/// memory before and after, divided by the polygons added.
+/// `cargo test --release -p operandi-app subdivide_memory_per_polygon -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn subdivide_memory_per_polygon() {
+    use operandi_core::polygon_subdivide::BYTES_PER_POLYGON;
+    let resident = || {
+        let pid = sysinfo::get_current_pid().expect("own pid");
+        let Ok(mut system) = sysinfo::System::new() else {
+            return 0;
+        };
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        system.process(pid).map_or(0, |p| p.memory())
+    };
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = Operandi::empty();
+    let gpu = crate::performance_tests::headless_gpu();
+    let on_card = gpu.is_some();
+    match gpu {
+        Some(state) => a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state)),
+        None => a.force_resident = true,
+    }
+    let mut a = grid_app_of(a, 100);
+    a.subdivide_ui.free_memory = Some(|| 1 << 50);
+    for _ in 0..3 {
+        frame(&mut a, &ctx, Modifiers::NONE, vec![]);
+    }
+    let before_faces = a.editor.scene.active().unwrap().mesh.faces.len();
+    let before = resident();
+    a.subdivide_with(SubdivideMethod::Faceted, 3);
+    for _ in 0..3 {
+        frame(&mut a, &ctx, Modifiers::NONE, vec![]);
+    }
+    let after = resident();
+    let faces = a.editor.scene.active().unwrap().mesh.faces.len();
+    let added = (faces - before_faces) as u64;
+    eprintln!(
+        "subdivide: {before_faces} -> {faces} polygons, graphics card {on_card}; resident {:.2} -> {:.2} GB: {} bytes a polygon (estimate {BYTES_PER_POLYGON})",
+        before as f64 / 1e9,
+        after as f64 / 1e9,
+        after.saturating_sub(before) / added.max(1)
+    );
 }

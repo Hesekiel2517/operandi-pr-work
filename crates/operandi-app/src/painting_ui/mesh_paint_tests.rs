@@ -1,9 +1,9 @@
 //! Mesh Paint's placer in the app (missing-tools-g6 MP-03..08, MP-15,
 //! MP-18): each paint mode driven through the viewport gesture, from the
 //! Duplicate and Create tab buttons' commands.
-use super::create_utility::Utility;
-use super::tests::draw;
-use super::*;
+use crate::create_utility::Utility;
+use crate::tests::draw;
+use crate::*;
 use operandi_core::mesh_paint::{MeshPaintSettings, PaintMode};
 
 /// A unit cube (the background) and a 10 m plane facing up (the target,
@@ -270,4 +270,174 @@ fn both_instance_switches_have_tooltips() {
     assert!(!instances.is_empty(), "Create Instances has a tooltip");
     assert!(!instancer.is_empty(), "Create Instancer has a tooltip");
     assert_ne!(instances, instancer, "the two tips differ");
+}
+
+/// Press with Mesh Paint on in `mode` at `from` and drag `k` tenths of
+/// the way to `to` without letting go.
+fn press_and_drag(
+    a: &mut Operandi,
+    mode: PaintMode,
+    from: Vec2,
+    to: Vec2,
+    tenths: usize,
+) -> crate::create_utility::UtilityDrag {
+    if let Some(Utility::MeshPaint(s)) = &mut a.utility {
+        s.mode = mode;
+    }
+    let r = a.viewport_rect;
+    let (p, q) = (r.center() + from, r.center() + to);
+    let Some(input::GestureKind::Utility(drag)) = a.utility_press(p, r, Modifiers::NONE, false)
+    else {
+        panic!("Mesh Paint takes the press: {}", a.status);
+    };
+    for k in 1..=tenths {
+        a.utility_drag(&drag, p, p + (q - p) * (k as f32 / 10.), r);
+    }
+    drag
+}
+
+/// #265: Slide shows its copy from the press and moves it with the drag;
+/// nothing is recorded until the release, which places that same copy.
+#[test]
+fn slide_shows_its_copy_while_the_press_is_held() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("Mesh Paint");
+    let (before, steps) = (faces(&a), a.editor.history.undo.len());
+    let (from, to) = (vec2(-100., 0.), vec2(100., 0.));
+    let drag = press_and_drag(&mut a, PaintMode::Slide, from, to, 0);
+    assert_eq!(faces(&a), before + 6, "the copy shows at the press");
+    let at_press = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let r = a.viewport_rect;
+    let p = r.center() + from;
+    for k in 1..=5 {
+        a.utility_drag(&drag, p, p + (to - from) * (k as f32 / 10.), r);
+    }
+    // A frame drawn mid-drag shows the preview without trouble.
+    draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
+    assert_eq!(faces(&a), before + 6, "still one copy, slid");
+    let mid = a.editor.scene.active().unwrap().mesh.clone();
+    assert_ne!(mid.vertices, at_press, "the copy follows the drag");
+    assert_eq!(a.editor.history.undo.len(), steps, "nothing recorded yet");
+    a.utility_release(&drag, p + (to - from) * 0.5, r);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one step (MP-16)");
+    assert_eq!(
+        *a.editor.scene.active().unwrap().mesh,
+        *mid,
+        "the release places the copy the preview showed"
+    );
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), before, "Undo takes the copy back");
+}
+
+/// #265: Strokes builds up copy by copy while dragging, and the release
+/// keeps exactly what was shown.
+#[test]
+fn strokes_build_up_while_dragging() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("Mesh Paint");
+    let (before, steps) = (faces(&a), a.editor.history.undo.len());
+    let (from, to) = (vec2(-200., 0.), vec2(200., 0.));
+    let drag = press_and_drag(&mut a, PaintMode::Strokes, from, to, 3);
+    let early = faces(&a);
+    assert!(early > before, "copies show mid-stroke: {}", a.status);
+    let r = a.viewport_rect;
+    let p = r.center() + from;
+    for k in 4..=10 {
+        a.utility_drag(&drag, p, p + (to - from) * (k as f32 / 10.), r);
+    }
+    assert!(faces(&a) > early, "more copies as the stroke goes on");
+    assert_eq!(a.editor.history.undo.len(), steps, "nothing recorded yet");
+    let shown = a.editor.scene.active().unwrap().mesh.clone();
+    a.utility_release(&drag, r.center() + to, r);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one step (MP-16)");
+    assert_eq!(*a.editor.scene.active().unwrap().mesh, *shown);
+}
+
+/// #265: Mesh Paint Instance shows its instance items while dragging.
+#[test]
+fn instances_show_while_dragging() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[0].id;
+    a.execute("Mesh Paint Instance");
+    let copies = |a: &Operandi| {
+        a.editor
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.instance_of == Some(cube))
+            .count()
+    };
+    let drag = press_and_drag(
+        &mut a,
+        PaintMode::Linear,
+        vec2(-100., 0.),
+        vec2(100., 0.),
+        10,
+    );
+    assert_eq!(copies(&a), 2, "{}", a.status);
+    let r = a.viewport_rect;
+    a.utility_release(&drag, r.center() + vec2(100., 0.), r);
+    assert_eq!(copies(&a), 2);
+    a.run(Command::Undo);
+    assert_eq!(copies(&a), 0);
+}
+
+/// #265: a command run mid-stroke (Undo here) never sees the shown copies:
+/// it runs on the scene from before the press, and the stroke then goes on
+/// from what that command left.
+#[test]
+fn a_command_mid_stroke_runs_without_the_preview() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("Mesh Paint");
+    let before = faces(&a);
+    paint(
+        &mut a,
+        PaintMode::Drop,
+        vec2(-100., 0.),
+        vec2(-100., 0.),
+        Modifiers::NONE,
+    );
+    assert_eq!(faces(&a), before + 6);
+    let drag = press_and_drag(&mut a, PaintMode::Slide, vec2(100., 0.), vec2(150., 0.), 5);
+    assert_eq!(faces(&a), before + 12, "the dropped copy and the shown one");
+    a.run(Command::Undo);
+    assert_eq!(
+        faces(&a),
+        before,
+        "Undo took back the Drop, not the preview"
+    );
+    let r = a.viewport_rect;
+    let at = r.center() + vec2(150., 0.);
+    a.utility_drag(&drag, r.center() + vec2(100., 0.), at, r);
+    assert_eq!(faces(&a), before + 6, "the stroke shows again");
+    a.utility_release(&drag, at, r);
+    assert_eq!(faces(&a), before + 6);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), before, "the slide was one step of its own");
+}
+
+/// #265: a press that ends without a release (focus lost, a dialog) keeps
+/// what it painted as one step, like a sculpt or paint stroke.
+#[test]
+fn a_stroke_that_loses_the_pointer_keeps_its_copies() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("Mesh Paint");
+    let (before, steps) = (faces(&a), a.editor.history.undo.len());
+    let drag = press_and_drag(&mut a, PaintMode::Slide, vec2(0., 0.), vec2(50., 0.), 5);
+    a.navigation = Some(input::Navigation {
+        kind: input::GestureKind::Utility(drag),
+        start: Pos2::ZERO,
+        last: Pos2::ZERO,
+        modifiers: Modifiers::NONE,
+        button: egui::PointerButton::Primary,
+    });
+    a.end_gesture();
+    assert_eq!(faces(&a), before + 6);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    assert!(a.mesh_paint.base.is_none() && a.mesh_paint.seed == 0);
 }

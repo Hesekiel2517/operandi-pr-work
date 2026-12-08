@@ -1,0 +1,16 @@
+//! The `materials` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub(crate) mod display_shading;
+pub(crate) mod editor_color_ui;
+pub(crate) mod gradient_ui;
+#[cfg(test)]
+pub(crate) mod material_editing_tests;
+pub(crate) mod material_layout;
+pub(crate) mod polygon_material_dialog;
+#[cfg(test)]
+pub(crate) mod polygon_material_tests;
+pub(crate) mod shading_panel;
+#[cfg(test)]
+pub(crate) mod shading_panel_tests;

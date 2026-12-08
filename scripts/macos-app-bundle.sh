@@ -76,6 +76,12 @@ PLIST
     done
     iconutil -c icns "$dociconset" -o "$app/Contents/Resources/OperandiScene.icns"
     /usr/libexec/PlistBuddy -c "Merge assets/macos/opscene-document-type.plist" "$plist"
+    # .opkit kit packages too (assets/macos/opkit-document-type.plist): its
+    # two arrays are appended to the ones just merged.
+    for key in CFBundleDocumentTypes UTExportedTypeDeclarations; do
+        plutil -extract "$key" xml1 -o "$scratch/opkit-$key.plist" assets/macos/opkit-document-type.plist
+        /usr/libexec/PlistBuddy -c "Merge $scratch/opkit-$key.plist :$key" "$plist"
+    done
 
     # macOS 26+ shows the Liquid Glass icon (the Icon Composer bundle compiled
     # into Assets.car, named by CFBundleIconName); older systems keep the .icns

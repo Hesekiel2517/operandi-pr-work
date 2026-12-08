@@ -163,7 +163,12 @@ impl Operandi {
         let projector = self.camera.projector(r);
         let display_hidden = self.editor.scene.display_hidden();
         let only = self.pick_only();
-        for item in self.editor.scene.items.iter().filter(|i| {
+        // As picking sees them: a mesh with a Mesh Stack at the selected
+        // row (MSS-31).
+        let pick = self
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Pick);
+        for item in pick.items.iter().filter(|i| {
             i.visible
                 && !display_hidden.contains(&i.id)
                 && (only.is_empty() || only.contains(&i.id))

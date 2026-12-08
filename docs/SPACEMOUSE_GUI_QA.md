@@ -36,3 +36,10 @@ To log what the driver sends (for SM-Q05), start the app from Terminal:
 11. With 3DxWare: its own Operandi settings (speed, invert) change the feel
     too; quitting 3DxWare and restarting Operandi falls back to raw USB.
 12. Note any direction that feels backwards (SM-Q01).
+13. Preferences > Input > 3D Mouse with the puck connected: Cap Pushes
+    and Cap Turns follow the cap (each motion reaches about ±100 at full
+    push, back to 0 at rest). On Windows, push/pull should change the
+    Push/Pull number (SM-Q08).
+14. Zoom With > Lift/Press: in Perspective, lifting zooms in, pressing
+    zooms out, push away / pull back pans up and down; Top still behaves
+    as before. Back to Push/Pull restores the usual layout.

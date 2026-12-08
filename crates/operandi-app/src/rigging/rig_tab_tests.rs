@@ -1,6 +1,6 @@
 //! The Rig tab (UIC-190..201): every button names a command, the tab shows
 //! in the Setup and Game tool sets, and it draws.
-use super::*;
+use crate::*;
 
 fn lines(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {

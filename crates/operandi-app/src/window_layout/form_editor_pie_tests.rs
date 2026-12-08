@@ -2,9 +2,9 @@
 //! listed together, the ring drawn with every slot, click to select a
 //! slot, drag one onto another to swap them, all through operandi.form.*
 //! lines and the user's copy (Revert brings the shipped pie back).
-use super::*;
 use crate::layouts_tests::{data_root, frames, launch};
 use crate::pie_menu;
+use crate::*;
 
 fn app() -> (Operandi, Context) {
     let ctx = Context::default();

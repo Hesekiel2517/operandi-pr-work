@@ -6,7 +6,7 @@
 //!
 //! `OPERANDI_PERF_DIR=<folder> OPERANDI_PERF_SCENES=sub10m,edit1m cargo test
 //! --release -p operandi-app perf_snapshot -- --ignored --nocapture`
-use super::*;
+use crate::*;
 use std::time::Instant;
 
 struct Bench {
@@ -19,7 +19,7 @@ impl Bench {
     /// One frame, GPU finished; ms.
     fn frame(&self, a: &mut Operandi, events: Vec<Event>) -> f64 {
         let t = Instant::now();
-        std::hint::black_box(super::tests::draw(a, &self.ctx, self.size, events));
+        std::hint::black_box(crate::tests::draw(a, &self.ctx, self.size, events));
         let _ = self
             .device
             .poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
@@ -69,7 +69,7 @@ fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64) {
         a,
         vec![
             Event::PointerMoved(start),
-            super::tests::pointer(start, true, Modifiers::NONE),
+            crate::tests::pointer(start, true, Modifiers::NONE),
         ],
     );
     let mut times = Vec::with_capacity(frames);
@@ -92,7 +92,7 @@ fn drag(b: &Bench, a: &mut Operandi, frames: usize) -> (Vec<f64>, f64) {
         a.navigation.is_some(),
         a.rebuild_totals()
     );
-    let release = b.frame(a, vec![super::tests::pointer(end, false, Modifiers::NONE)]);
+    let release = b.frame(a, vec![crate::tests::pointer(end, false, Modifiers::NONE)]);
     (times, release)
 }
 
@@ -130,7 +130,7 @@ fn orbit(b: &Bench, a: &mut Operandi, name: &str, frames: usize) {
 fn snapshot_scene(b: &Bench, path: &std::path::Path, name: &str) {
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(
-        super::performance_tests::headless_gpu().expect("graphics device"),
+        crate::performance_tests::headless_gpu().expect("graphics device"),
     ));
     a.camera.view = crate::camera::View::Perspective;
     b.frame(&mut a, vec![]);
@@ -187,11 +187,11 @@ fn snapshot_scene(b: &Bench, path: &std::path::Path, name: &str) {
         let t = Instant::now();
         b.frame(
             &mut a,
-            vec![super::tests::pointer(c, true, Modifiers::NONE)],
+            vec![crate::tests::pointer(c, true, Modifiers::NONE)],
         );
         b.frame(
             &mut a,
-            vec![super::tests::pointer(c, false, Modifiers::NONE)],
+            vec![crate::tests::pointer(c, false, Modifiers::NONE)],
         );
         one(&format!("{name}/polygon_click_select"), ms(t));
         println!(
@@ -242,12 +242,12 @@ fn snapshot_scene(b: &Bench, path: &std::path::Path, name: &str) {
             &mut a,
             vec![
                 Event::PointerMoved(c),
-                super::tests::pointer(c, true, Modifiers::NONE),
+                crate::tests::pointer(c, true, Modifiers::NONE),
             ],
         );
         b.frame(
             &mut a,
-            vec![super::tests::pointer(c, false, Modifiers::NONE)],
+            vec![crate::tests::pointer(c, false, Modifiers::NONE)],
         );
         one(&format!("{name}/item_click_select"), ms(t));
         let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
@@ -263,7 +263,7 @@ fn snapshot_scene(b: &Bench, path: &std::path::Path, name: &str) {
         a.run(Command::Drop);
         let t = Instant::now();
         a.editor.scene.selection.item = Some(ids[0]);
-        a.editor.scene.selection.also = ids[1..].to_vec();
+        a.editor.scene.selection.also = ids[1..].to_vec().into();
         b.frame(&mut a, vec![]);
         one(&format!("{name}/item_select_all"), ms(t));
         a.activate(Tool::Move);
@@ -291,7 +291,7 @@ fn perf_snapshot() {
     };
     let scenes = std::env::var("OPERANDI_PERF_SCENES")
         .unwrap_or_else(|_| "edit1m,objects10k,sub10m,flat10m,sub50m".into());
-    let state = super::performance_tests::headless_gpu().expect("graphics device");
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
     ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));

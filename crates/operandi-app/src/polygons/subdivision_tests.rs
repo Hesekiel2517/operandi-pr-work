@@ -1,7 +1,7 @@
 //! Subdivision in the app: Tab / Shift+Tab over the viewport, the command
 //! line and menu, and drawing a smooth mesh.
-use super::tests::{draw, key};
-use super::*;
+use crate::tests::{draw, key};
+use crate::*;
 use operandi_core::PolygonRepresentation;
 
 fn app() -> Operandi {
@@ -673,8 +673,13 @@ fn show_meshes_off_hides_meshes_drawn_from_the_graphics_card() {
     assert!(a.resident_cache.cached(id).is_some(), "drawn from the card");
     a.display.settings.drawing.meshes = false;
     draw(&mut a, &ctx, size, vec![]);
-    assert!(a.resident_cache.cached(id).is_none(), "no longer drawn");
+    // Not drawn: kept built for when the view shows meshes again
+    // (`Resident::park`), which then builds nothing.
+    assert!(a.resident_cache.parked(id), "no longer drawn");
+    let builds = a.resident_cache.builds();
     a.display.settings.drawing.meshes = true;
     draw(&mut a, &ctx, size, vec![]);
     assert!(a.resident_cache.cached(id).is_some(), "back again");
+    assert!(!a.resident_cache.parked(id));
+    assert_eq!(a.resident_cache.builds(), builds, "nothing built again");
 }

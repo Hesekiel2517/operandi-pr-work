@@ -14,7 +14,7 @@
 //!   Properties the left one; Maximise fills the column with one of them.
 //! - Provisional: per session, not saved with the layout (views' Maximise
 //!   is).
-use super::Operandi;
+use crate::Operandi;
 use eframe::egui::Pos2;
 use egui_tiles::{Container, Tile, TileId, Tree};
 use operandi_layout::Pane;

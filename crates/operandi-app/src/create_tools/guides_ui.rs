@@ -9,22 +9,22 @@
 //! it starts to where it ends, on the work plane or snapped to a point,
 //! and turns Enable and Show on; a locked guide refuses the drag. Each
 //! change is one undo step.
-use super::*;
 use crate::create_utility::{Utility, UtilityDrag};
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::guides::{COUNT, Guide, GuideMode, GuidePlane};
 
 /// The Guides tool's state: which guide it edits and that guide's values.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct GuideEdit {
+pub(crate) struct GuideEdit {
     pub current: usize,
     pub guide: Guide,
 }
 
 impl Operandi {
     /// The Guides tool on the scene's current guide.
-    pub(super) fn guides_utility(&self) -> Utility {
+    pub(crate) fn guides_utility(&self) -> Utility {
         let g = &self.editor.scene.guides;
         Utility::Guides(GuideEdit {
             current: g.current,
@@ -34,7 +34,7 @@ impl Operandi {
 
     /// Tool Properties changed the edit: the scene takes it (one undo step),
     /// or a new Current Guide loads that guide.
-    pub(super) fn publish_guide(&mut self, edit: GuideEdit) {
+    pub(crate) fn publish_guide(&mut self, edit: GuideEdit) {
         let mut guides = self.editor.scene.guides.clone();
         let edit = if edit.current != guides.current {
             guides.current = edit.current.min(COUNT - 1);
@@ -53,7 +53,7 @@ impl Operandi {
     }
 
     /// A press with the Guides tool: draw the current guide from here.
-    pub(super) fn guide_press(
+    pub(crate) fn guide_press(
         &mut self,
         edit: GuideEdit,
         pos: Pos2,
@@ -80,7 +80,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn guide_drag(&mut self, start: DVec3, pos: Pos2, r: Rect) {
+    pub(crate) fn guide_drag(&mut self, start: DVec3, pos: Pos2, r: Rect) {
         let Some(Utility::Guides(mut edit)) = self.utility else {
             return;
         };
@@ -105,7 +105,7 @@ impl Operandi {
         );
     }
 
-    pub(super) fn guide_release(&mut self) {
+    pub(crate) fn guide_release(&mut self) {
         if let Some(Utility::Guides(edit)) = self.utility {
             self.publish_guide(edit);
         }
@@ -113,7 +113,7 @@ impl Operandi {
 
     /// GD-1: every guide with Enable and Show on, a thin line in the guide
     /// colour; the one being drawn or edited follows the tool.
-    pub(super) fn draw_guides(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_guides(&self, painter: &egui::Painter, r: Rect) {
         let mut lines = self.editor.scene.guides.drawn();
         if let Some(Utility::Guides(edit)) = self.utility
             && edit.guide.drawn()
@@ -143,7 +143,7 @@ impl Operandi {
 }
 
 /// The Guides tool's Tool Properties (GD-1).
-pub(super) fn guides_form(f: &mut ToolForm<Utility>, current: &GuideEdit) {
+pub(crate) fn guides_form(f: &mut ToolForm<Utility>, current: &GuideEdit) {
     let read = |u: &Utility| match u {
         Utility::Guides(e) => *e,
         _ => GuideEdit {

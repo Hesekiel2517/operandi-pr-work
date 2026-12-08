@@ -13,7 +13,7 @@ glam.workspace = true
 serde_json.workspace = true
 # Reading kit renderers' pictures (kit_renderer.rs); the same pinned
 # versions the app and core already use.
-exr = { version = "=1.74.2", default-features = false }
+exr = { version = "=1.74.3", default-features = false }
 png = "0.18"
 
 [dev-dependencies]

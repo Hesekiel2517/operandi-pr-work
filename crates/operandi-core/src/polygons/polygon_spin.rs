@@ -7,13 +7,13 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 type Donors = [(usize, Vec<(usize, usize)>); 2];
-fn remap_rows<T: Clone>(rows: &mut [Vec<T>], donors: &Donors) {
+fn remap_rows<R: crate::CornerRow>(rows: &mut [R], donors: &Donors) {
     let source = rows.to_vec();
     for (face, corners) in donors {
         rows[*face] = corners.iter().map(|&(f, c)| source[f][c].clone()).collect();
     }
 }
-fn remap_maps<T: Clone>(maps: &mut BTreeMap<String, Vec<Vec<T>>>, donors: &Donors) {
+fn remap_maps<R: crate::CornerRow>(maps: &mut BTreeMap<String, Vec<R>>, donors: &Donors) {
     for rows in maps.values_mut() {
         remap_rows(rows, donors);
     }

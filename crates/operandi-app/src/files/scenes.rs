@@ -22,8 +22,10 @@
 //! current, what is per scene, keeping a tool live in its scene,
 //! Open filling an untouched new scene, switching to an already-open file,
 //! one save prompt per unsaved scene on quit, per-scene backups.
-use super::*;
+use crate::files::background_drop;
+use crate::files::recovery_owner;
 use crate::unavailable::Gate;
+use crate::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -53,6 +55,16 @@ pub(crate) struct OpenScenes {
     pub drop_rects: Vec<(Rect, u64, Option<u64>)>,
     /// A drop between scenes, carried out after the list is drawn.
     pub pending: Option<SceneRowAction>,
+    /// Which running copy of the app this is, for the journal names
+    /// (`recovery_owner.rs`); claimed when the journals are read at launch.
+    pub owner: crate::files::recovery_owner::RecoveryOwner,
+    /// Lets quit call off the app's running recovery journal write
+    /// (`journal_job`) while it is still encoding (journal_gate.rs).
+    pub journal_gate: crate::files::journal_gate::JournalGate,
+    /// Big recovery journals found at launch and not read yet, the read
+    /// after Recover Scene's OK, and how long journal writes take
+    /// (recovery_read.rs).
+    pub recovery: crate::files::recovery_read::Unread,
 }
 
 /// Dragging an item to another scene moves it; Option (Alt) copies it
@@ -65,8 +77,9 @@ pub(crate) struct Tab {
     /// `next_untitled`); shown while it has never been saved
     /// (1 shows as plain "Untitled").
     pub untitled: u32,
-    /// Recovery journal slot: 1 is `recovery.opscene`, N is
-    /// `recovery-N.opscene`.
+    /// Recovery journal slot: in copy 1 of the app, 1 is
+    /// `recovery.opscene` and N is `recovery-N.opscene`
+    /// (`recovery_owner::journal_name` names other copies' files).
     pub slot: u32,
     pub parked: Option<Box<SceneState>>,
 }
@@ -89,6 +102,9 @@ impl Default for OpenScenes {
             confirm_last_mesh: None,
             drop_rects: Vec::new(),
             pending: None,
+            owner: Default::default(),
+            journal_gate: Default::default(),
+            recovery: Default::default(),
         }
     }
 }
@@ -124,14 +140,14 @@ impl OpenScenes {
 /// the per-scene fields of `editor` are used (see `exchange`).
 #[derive(Default)]
 pub(crate) struct SceneState {
-    pub(super) editor: Editor,
+    pub(crate) editor: Editor,
     saved: Scene,
     path: Option<PathBuf>,
     name: String,
     camera: Camera,
     cameras: BTreeMap<u32, Camera>,
-    pub(super) collapsed_items: BTreeSet<u64>,
-    pub(super) scene_collapsed: bool,
+    pub(crate) collapsed_items: BTreeSet<u64>,
+    pub(crate) scene_collapsed: bool,
     journaled: Option<Scene>,
     autosave: undo_autosave::Autosave,
     fields: BTreeMap<String, String>,
@@ -145,8 +161,8 @@ pub(crate) struct SceneState {
 }
 
 impl SceneState {
-    pub(super) fn dirty(&self) -> bool {
-        super::needs_saving(&self.editor, &self.saved, super::same_document)
+    pub(crate) fn dirty(&self) -> bool {
+        crate::needs_saving(&self.editor, &self.saved, crate::same_document)
     }
 }
 
@@ -156,6 +172,27 @@ fn label(path: Option<&Path>, untitled: u32) -> String {
         Some(name) => name.to_string_lossy().into_owned(),
         None if untitled <= 1 => "Untitled".into(),
         None => format!("Untitled ({untitled})"),
+    }
+}
+
+/// Take a closed scene and its undo history out of `editor` and free them
+/// on a thread of their own. A scene of tens of millions of polygons is
+/// as many small blocks of memory, and giving them back one by one held
+/// the window for minutes on Windows (tester report, 2026-12-04). If the
+/// thread can't start, they are freed here as before.
+fn free_in_background(editor: &mut Editor) {
+    let closed = (
+        std::mem::take(&mut editor.scene),
+        std::mem::take(&mut editor.history),
+    );
+    let closed = std::sync::Mutex::new(Some(closed));
+    let closed = std::sync::Arc::new(closed);
+    let theirs = closed.clone();
+    let started = std::thread::Builder::new()
+        .name("free a closed scene".into())
+        .spawn(move || drop(theirs.lock().ok().and_then(|mut c| c.take())));
+    if started.is_err() {
+        drop(closed.lock().ok().and_then(|mut c| c.take()));
     }
 }
 
@@ -185,7 +222,7 @@ impl Operandi {
     }
 
     /// True while a tool, Pen draft or selection gesture holds the scene.
-    pub(super) fn scene_busy(&self) -> bool {
+    pub(crate) fn scene_busy(&self) -> bool {
         let e = &self.editor;
         e.session.live.is_some()
             || e.session.pen_draft.is_some()
@@ -218,7 +255,7 @@ impl Operandi {
     }
 
     /// The tab label of the scene being edited.
-    pub(super) fn scene_label(&self) -> String {
+    pub(crate) fn scene_label(&self) -> String {
         label(self.path.as_deref(), self.scenes.active_tab().untitled)
     }
     fn tab_label(&self, i: usize) -> String {
@@ -228,15 +265,19 @@ impl Operandi {
             None => self.scene_label(),
         }
     }
-    pub(super) fn tab_dirty(&self, i: usize) -> bool {
+    pub(crate) fn tab_dirty(&self, i: usize) -> bool {
         match &self.scenes.tabs[i].parked {
             Some(s) => s.dirty(),
             None => self.dirty(),
         }
     }
     /// Where the scene being edited keeps its recovery journal.
-    pub(super) fn journal_path(&self) -> PathBuf {
-        slot_path(&self.environment, self.scenes.active_tab().slot)
+    pub(crate) fn journal_path(&self) -> PathBuf {
+        slot_path(
+            &self.environment,
+            self.scenes.owner.copy(),
+            self.scenes.active_tab().slot,
+        )
     }
 
     /// A never-saved, unchanged scene with no history: Open fills it
@@ -252,7 +293,7 @@ impl Operandi {
     /// Before a file replaces the scene being edited: keep the current
     /// scene in its tab and edit a new, empty one, unless the current one
     /// is untouched.
-    pub(super) fn make_room_for_document(&mut self) {
+    pub(crate) fn make_room_for_document(&mut self) {
         if !self.untouched() {
             let at = self.scenes.active + 1;
             let untitled = self.next_untitled();
@@ -262,7 +303,7 @@ impl Operandi {
     }
 
     /// File > New: a new tab with a new scene.
-    pub(super) fn new_scene_tab(&mut self) {
+    pub(crate) fn new_scene_tab(&mut self) {
         // CA-CON-003/015: the new scene takes Cone's settings from an
         // active Cone session, which itself stays with its scene.
         let cone = self.editor.session.cone.clone();
@@ -276,7 +317,7 @@ impl Operandi {
 
     /// Switch to the open scene at `index`. Its tool, if any, stays live in
     /// the scene being left. Not mid-gesture.
-    pub(super) fn switch_scene(&mut self, index: usize) -> bool {
+    pub(crate) fn switch_scene(&mut self, index: usize) -> bool {
         if index == self.scenes.active || index >= self.scenes.tabs.len() {
             return index == self.scenes.active;
         }
@@ -289,7 +330,7 @@ impl Operandi {
     }
 
     /// The swap itself (no tool checks).
-    pub(super) fn switch_scene_now(&mut self, index: usize) {
+    pub(crate) fn switch_scene_now(&mut self, index: usize) {
         self.flush_scene();
         self.cameras.insert(self.active_view, self.camera.clone());
         let mut incoming = self.scenes.tabs[index]
@@ -319,20 +360,38 @@ impl Operandi {
         }
     }
 
+    /// Empty the view caches and memos, freeing what they held off the UI
+    /// thread (background_drop.rs). They hold the meshes they were built
+    /// from (shared, so a closed scene's polygons are freed by whichever
+    /// holder lets go last) as well as millions of blocks of their own:
+    /// the picking surface, subdivided meshes, the GPU scene's keys and
+    /// built lists (its card buffers are freed by the graphics driver
+    /// from any thread), edges and drag memos.
+    fn free_scene_caches(&mut self) {
+        use std::mem::take;
+        background_drop::drop_in_background((
+            (
+                take(&mut self.surface_cache),
+                take(&mut self.subdivision_cache),
+                take(&mut self.resident_cache),
+                take(&mut self.edge_cache),
+                take(&mut self.tweak_hover_cache),
+            ),
+            (
+                take(&mut self.edge_slide_frame_memo),
+                take(&mut self.vertex_frame_memo),
+                take(&mut self.edge_frame_memo),
+                take(&mut self.selection_normal_memo),
+                take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.whole_mesh_basis_memo),
+            ),
+        ));
+    }
+
     /// Housekeeping after a different scene became the edited one.
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
-        self.surface_cache = Default::default();
-        self.subdivision_cache = Default::default();
-        self.resident_cache = Default::default();
-        self.edge_cache = Default::default();
-        self.tweak_hover_cache = Default::default();
-        self.edge_slide_frame_memo = Default::default();
-        self.vertex_frame_memo = Default::default();
-        self.edge_frame_memo = Default::default();
-        self.selection_normal_memo = Default::default();
-        self.twist_bevel_frame_memo = Default::default();
-        self.whole_mesh_basis_memo = Default::default();
+        self.free_scene_caches();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
@@ -359,19 +418,49 @@ impl Operandi {
         self.scene_rows.clear();
     }
 
-    /// Close the scene being edited without asking (the prompt, if any,
-    /// came first). The last scene is replaced by an empty one.
-    pub(super) fn close_active_scene(&mut self) {
-        if let Some(job) = self.journal_job.take() {
-            let _ = job.join();
-        }
+    /// The closed scene's recovery journal goes. A write of it still
+    /// running is not waited for here: writing a scene of tens of millions
+    /// of polygons takes minutes, and Close Scene held the window for all
+    /// of them (five minutes, tester report 2026-12-04). The write finishes
+    /// in the background and its file is deleted then; until it has, no
+    /// other journal write starts (`journal_when_due`), so the file deleted
+    /// is never a newer scene's.
+    fn drop_journal_of_closed_scene(&mut self) {
         // A blocked session keeps the earlier session's journals on disk
         // (Recover Scene, Cancel); closing must not delete them (P7-001).
-        if !self.journal_blocked {
-            let _ = std::fs::remove_file(self.journal_path());
+        let path = (!self.journal_blocked).then(|| self.journal_path());
+        let remove = move || {
+            if let Some(path) = &path {
+                operandi_core::journal_parts::remove(path);
+            }
+        };
+        match self.journal_job.take() {
+            Some(job) if !job.is_finished() => {
+                self.journal_job = Some(std::thread::spawn(move || {
+                    let _ = job.join();
+                    remove();
+                    Ok(None)
+                }));
+            }
+            Some(job) => {
+                let _ = job.join();
+                remove();
+            }
+            None => remove(),
         }
-        self.journaled = None;
+    }
+
+    /// Close the scene being edited without asking (the prompt, if any,
+    /// came first). The last scene is replaced by an empty one.
+    pub(crate) fn close_active_scene(&mut self) {
+        self.drop_journal_of_closed_scene();
+        background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
+            free_in_background(&mut self.editor);
+            // The caches still hold the closed scene's meshes; left to the
+            // next frame's eviction, the last of them would be freed on
+            // the UI thread (a minute for 47M polygons on Windows).
+            self.free_scene_caches();
             self.initialize_new_document();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
@@ -390,16 +479,32 @@ impl Operandi {
             .take()
             .expect("an inactive tab holds its scene");
         self.exchange(&mut incoming);
-        drop(incoming);
+        free_in_background(&mut incoming.editor);
+        // The rest (saved copy, recovery copy, tool state) too.
+        background_drop::drop_in_background(incoming);
         self.scenes.tabs.remove(closing);
         self.scenes.active = if next > closing { next - 1 } else { next };
         self.after_scene_change();
         self.status = format!("Scene closed; now {}", self.scene_label());
     }
 
+    /// On quit, after everything is saved: leave every open scene, its
+    /// history and saved copies to the operating system instead of freeing
+    /// them (background_drop.rs). App-level helpers (render kits, the
+    /// bridge) are untouched and still shut down normally.
+    pub(crate) fn forget_scenes_on_quit(&mut self) {
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.scene));
+        background_drop::forget_on_quit(std::mem::take(&mut self.editor.history));
+        background_drop::forget_on_quit(std::mem::take(&mut self.saved));
+        background_drop::forget_on_quit(self.journaled.take());
+        for tab in &mut self.scenes.tabs {
+            background_drop::forget_on_quit(tab.parked.take());
+        }
+    }
+
     /// Quit, one scene at a time: after the edited scene was saved or
     /// discarded, ask about the next unsaved one; quit when none is left.
-    pub(super) fn continue_quit(&mut self) {
+    pub(crate) fn continue_quit(&mut self) {
         if self.dirty() {
             let id = self.scenes.active_tab().id;
             self.scenes.quit_discarded.insert(id);
@@ -416,14 +521,23 @@ impl Operandi {
             return;
         }
         // Nothing left unsaved: no journal should offer recovery next time.
-        if let Some(job) = self.journal_job.take() {
+        // A write still encoding is called off, not waited for (minutes for
+        // a huge scene); only one already writing its file is finished, so
+        // the file can be deleted below (journal_gate.rs).
+        if let Some(job) = self.journal_job.take()
+            && self.scenes.journal_gate.abandon()
+        {
             let _ = job.join();
         }
         // Unless the journals on disk belong to an earlier session the
         // user chose to keep (Recover Scene, Cancel; Astra P7-001).
         if !self.journal_blocked {
             for tab in &self.scenes.tabs {
-                let _ = std::fs::remove_file(slot_path(&self.environment, tab.slot));
+                operandi_core::journal_parts::remove(&slot_path(
+                    &self.environment,
+                    self.scenes.owner.copy(),
+                    tab.slot,
+                ));
             }
         }
         self.journaled = None;
@@ -435,7 +549,7 @@ impl Operandi {
     /// whether to delete them too (Jason, 2026-11-08, GL-Q4); then, if the
     /// scene's only mesh item would go, whether to delete it
     /// (`delete_items_checked`).
-    pub(super) fn request_delete(&mut self) {
+    pub(crate) fn request_delete(&mut self) {
         // #162: with a mesh operation picked in the Items list, Delete
         // removes that operation, not its mesh.
         if let Some(op) = self.picked_mesh_op_row() {
@@ -455,7 +569,7 @@ impl Operandi {
     /// command's name). Yes (Return) deletes the children too, No (Escape)
     /// moves them to the root in place, Cancel (Shift+Escape) changes
     /// nothing (UIC-96).
-    pub(super) fn delete_children_confirmation(&mut self, ctx: &Context) {
+    pub(crate) fn delete_children_confirmation(&mut self, ctx: &Context) {
         use operandi_core::item_delete::{self, ChildrenOnDelete};
         let ids = self.editor.scene.selected_items();
         let Some(message) = item_delete::children_question(&self.editor.scene, &ids) else {
@@ -478,7 +592,7 @@ impl Operandi {
     /// children), asking first when that would take the scene's only mesh
     /// item or all of its mesh items (Jason, 2026-11-21). The question's "In the Future" choice,
     /// once not Always Ask, answers it without showing it.
-    pub(super) fn delete_items_checked(
+    pub(crate) fn delete_items_checked(
         &mut self,
         children: Option<operandi_core::item_delete::ChildrenOnDelete>,
     ) {
@@ -508,7 +622,7 @@ impl Operandi {
     /// Cancel (Shift+Escape) changes nothing (UIC-96). Its In the Future
     /// row (a dropdown, UIC-88) makes Yes or No the answer from now on;
     /// Cancel never saves it.
-    pub(super) fn last_mesh_confirmation(&mut self, ctx: &Context) {
+    pub(crate) fn last_mesh_confirmation(&mut self, ctx: &Context) {
         use crate::defaults_preferences::InTheFuture;
         let Some((mut dialog, children)) = self.scenes.confirm_last_mesh.take() else {
             return;
@@ -555,7 +669,7 @@ impl Operandi {
         }
         let scene = &mut self.editor.scene;
         scene.select_item(Some(rest[0]));
-        scene.selection.also = rest[1..].to_vec();
+        scene.selection.also = rest[1..].to_vec().into();
         self.delete_items_now(children.or(Some(Default::default())));
         self.status = "Kept the mesh items; deleted the other selected items".into();
     }
@@ -571,12 +685,12 @@ impl Operandi {
         }
     }
     /// File > Close All: confirm first (MS-Q5).
-    pub(super) fn request_close_all(&mut self) {
+    pub(crate) fn request_close_all(&mut self) {
         if self.pending.is_none() && self.file_dialog.is_none() {
             self.scenes.confirm_close_all = true;
         }
     }
-    pub(super) fn close_all_confirmation(&mut self, ctx: &Context) {
+    pub(crate) fn close_all_confirmation(&mut self, ctx: &Context) {
         // UIC-97: a confirmation in the shared dialog frame.
         match self.show_confirm(
             ctx,
@@ -595,7 +709,7 @@ impl Operandi {
     }
     /// Close scenes from the current one on; stop at an unsaved scene to
     /// ask (its Save/Discard continues here). Ends with one new scene.
-    pub(super) fn close_all_step(&mut self) {
+    pub(crate) fn close_all_step(&mut self) {
         loop {
             if self.dirty() || self.scene_busy() {
                 self.pending = Some(FileAction::CloseScene);
@@ -613,7 +727,7 @@ impl Operandi {
     }
 
     /// Open scene `path` if it's already open: switch to it.
-    pub(super) fn switch_to_open_file(&mut self, path: &Path) -> bool {
+    pub(crate) fn switch_to_open_file(&mut self, path: &Path) -> bool {
         let same = |p: &Path| {
             p == path
                 || std::fs::canonicalize(p)
@@ -642,7 +756,7 @@ impl Operandi {
     /// unsaved changes (the MCP bridge's `scene_load`).
     // Unused on Windows, where the bridge has no transport yet (mcp.rs).
     #[cfg_attr(not(unix), allow(dead_code))]
-    pub(super) fn parked_tab_with(&self, same: impl Fn(&Path) -> bool) -> Option<(usize, bool)> {
+    pub(crate) fn parked_tab_with(&self, same: impl Fn(&Path) -> bool) -> Option<(usize, bool)> {
         self.scenes.tabs.iter().enumerate().find_map(|(i, t)| {
             let s = t.parked.as_ref()?;
             s.path.as_deref().is_some_and(&same).then(|| (i, s.dirty()))
@@ -650,7 +764,7 @@ impl Operandi {
     }
 
     /// File > Current entries: one per open scene, the edited one checked.
-    pub(super) fn scene_menu_entries(&self) -> Vec<(usize, String, bool)> {
+    pub(crate) fn scene_menu_entries(&self) -> Vec<(usize, String, bool)> {
         (0..self.scenes.tabs.len())
             .map(|i| {
                 let dot = if self.tab_dirty(i) { " •" } else { "" };
@@ -665,7 +779,7 @@ impl Operandi {
 
     /// After recovering journals: put each extra recovered scene in its own
     /// tab and journal it under that tab's slot.
-    pub(super) fn recover_extra_scenes(&mut self, extra: Vec<Scene>) {
+    pub(crate) fn recover_extra_scenes(&mut self, extra: Vec<Scene>) {
         for scene in extra {
             let at = self.scenes.tabs.len();
             let untitled = self.next_untitled();
@@ -685,40 +799,65 @@ impl Operandi {
     }
 }
 
-/// Journal file for `slot`.
-pub(super) fn slot_path(environment: &app_environment::AppEnvironment, slot: u32) -> PathBuf {
-    let first = environment.paths().recovery();
-    if slot <= 1 {
-        first
-    } else {
-        first.with_file_name(format!("recovery-{slot}.opscene"))
-    }
+/// Journal file for scene `slot` of running copy `copy`.
+pub(crate) fn slot_path(
+    environment: &app_environment::AppEnvironment,
+    copy: u32,
+    slot: u32,
+) -> PathBuf {
+    environment
+        .paths()
+        .recovery()
+        .with_file_name(recovery_owner::journal_name(copy, slot))
 }
 
-/// Every journal left in the data folder, first slot first.
-pub(super) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
-    let first = environment.paths().recovery();
-    let mut found: Vec<(u32, PathBuf)> = Vec::new();
-    if first.exists() {
-        found.push((1, first.clone()));
-    }
-    if let Some(dir) = first.parent()
-        && let Ok(entries) = std::fs::read_dir(dir)
-    {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(n) = name
-                .strip_prefix("recovery-")
-                .and_then(|r| r.strip_suffix(".opscene"))
-                .and_then(|n| n.parse::<u32>().ok())
-                && n > 1
-            {
-                found.push((n, entry.path()));
-            }
-        }
-    }
+/// Every journal left in the data folder, by any copy of the app, as
+/// (copy, slot, path) sorted by copy then slot.
+fn all_journals(environment: &app_environment::AppEnvironment) -> Vec<(u32, u32, PathBuf)> {
+    let Some(dir) = environment
+        .paths()
+        .recovery()
+        .parent()
+        .map(Path::to_path_buf)
+    else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let (copy, slot) = recovery_owner::parse_journal_name(&name)?;
+            Some((copy, slot, entry.path()))
+        })
+        .collect();
     found.sort();
-    found.into_iter().map(|(_, p)| p).collect()
+    found
+}
+
+/// Every journal left in the data folder, first copy and slot first.
+#[cfg(test)]
+pub(crate) fn journal_files(environment: &app_environment::AppEnvironment) -> Vec<PathBuf> {
+    all_journals(environment)
+        .into_iter()
+        .map(|(_, _, p)| p)
+        .collect()
+}
+
+/// The journals this copy may offer to recover: its own and those of
+/// copies that aren't running any more. Another running copy's journals
+/// are its live safety net and are left alone (2026-12-04).
+pub(crate) fn orphan_journals(
+    environment: &app_environment::AppEnvironment,
+    owner: &mut recovery_owner::RecoveryOwner,
+) -> Vec<PathBuf> {
+    let root = environment.paths().data_root();
+    all_journals(environment)
+        .into_iter()
+        .filter(|(copy, _, _)| owner.may_recover(root, *copy))
+        .map(|(_, _, p)| p)
+        .collect()
 }
 
 /// What a scene row in the Items list asks for; applied after the list is
@@ -768,7 +907,7 @@ pub(crate) enum ItemMenu {
 impl Operandi {
     /// A scene's name in the Items list: its file name without extension,
     /// or "Untitled (N)".
-    pub(super) fn scene_row_name(&self, i: usize) -> String {
+    pub(crate) fn scene_row_name(&self, i: usize) -> String {
         let tab = &self.scenes.tabs[i];
         let path = match &tab.parked {
             Some(s) => s.path.as_deref(),
@@ -780,8 +919,54 @@ impl Operandi {
         }
     }
 
+    /// Rename the current scene (the tester, 2026-11-30: double-click or
+    /// right-click its row). A scene's name is its file name, so a saved
+    /// scene's file is renamed in its folder; a never-saved one keeps the
+    /// name for Save As, which opens to save it under that name.
+    pub(crate) fn rename_scene(&mut self, name: &str) {
+        let name = name.trim();
+        let bad = name.is_empty()
+            || name == "."
+            || name == ".."
+            || name
+                .chars()
+                .any(|c| c.is_control() || "\\/:*?\"<>|".contains(c));
+        if bad {
+            self.status = "A scene name can't be empty or use \\ / : * ? \" < > |".into();
+            return;
+        }
+        let Some(path) = self.path.clone() else {
+            // Save As reads its suggested name when it opens.
+            self.scene_save_name = Some(name.to_owned());
+            self.request_file(FileAction::SaveAs);
+            self.scene_save_name = None;
+            return;
+        };
+        let extension = path
+            .extension()
+            .map_or_else(|| "opscene".into(), |e| e.to_string_lossy().into_owned());
+        let renamed = path.with_file_name(format!("{name}.{extension}"));
+        if renamed == path {
+            return;
+        }
+        // Another file of that name, unless only the letters' case differs.
+        let same_file =
+            renamed.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+        if renamed.exists() && !same_file {
+            self.status = format!("{} already exists in that folder", renamed.display());
+            return;
+        }
+        match std::fs::rename(&path, &renamed) {
+            Ok(()) => {
+                self.path = Some(renamed);
+                self.status = format!("Scene renamed to {name}");
+            }
+            Err(e) => self.status = format!("Couldn't rename the scene's file: {e}"),
+        }
+    }
+
     /// Right-click menu of a scene row (MS-Q9).
-    pub(super) fn scene_row_menu_ui(&mut self, ui: &mut Ui, i: usize) -> Option<SceneRowAction> {
+    pub(crate) fn scene_row_menu_ui(&mut self, ui: &mut Ui, i: usize) -> Option<SceneRowAction> {
         let mut chosen = None;
         {
             self.menu_owned_input = true;
@@ -812,7 +997,7 @@ impl Operandi {
 
     /// Carry out a scene row's request; one about another scene makes that
     /// scene current first.
-    pub(super) fn scene_row_action(&mut self, action: SceneRowAction) {
+    pub(crate) fn scene_row_action(&mut self, action: SceneRowAction) {
         if let SceneRowAction::Transfer {
             from,
             item,
@@ -879,7 +1064,7 @@ impl Operandi {
 }
 
 /// The item right-click menu for an item of another scene.
-pub(super) fn other_item_menu(
+pub(crate) fn other_item_menu(
     ui: &mut Ui,
     item: u64,
     parent: Option<u64>,
@@ -954,7 +1139,7 @@ impl Operandi {
     /// leaves a "Move Items Out" step in the scene it left. Provisional
     /// (MS-Q10): copy versus move, where the result lands, which scene
     /// ends up current.
-    pub(super) fn transfer_items(
+    pub(crate) fn transfer_items(
         &mut self,
         from: u64,
         item: u64,
@@ -1042,7 +1227,7 @@ pub(crate) fn last_mesh_dialog(question: &str) -> form::Dialog {
 
 #[cfg(test)]
 #[test]
-fn hierarchy_delete_status_describes_only_the_committed_reparenting() {
+fn hierarchy_delete_keeps_every_child_in_place_with_no_note() {
     use operandi_core::item_delete::ChildrenOnDelete;
 
     let mut a = crate::tests::box_app();
@@ -1067,18 +1252,28 @@ fn hierarchy_delete_status_describes_only_the_committed_reparenting() {
     a.editor.scene.select_item(Some(parent));
     a.editor.scene.selection.mode = Mode::Item;
     let before = a.editor.scene.clone();
-    let rotated_local = before.item(rotated).unwrap().transform.clone();
+    let rotated_world = before.world_matrix(rotated).unwrap();
     let ordinary_world = before.world_matrix(ordinary).unwrap();
     a.activate(Tool::Move);
     assert!(a.editor_tool_active(), "{}", a.status);
     // UIC-307: Move settles; the delete runs with the tool on.
     a.delete_items_checked(Some(ChildrenOnDelete::MoveToRoot));
-    assert!(a.status.starts_with("Rotated kept its own transform"));
-    assert!(!a.status.contains("Ordinary"));
+    // Turned inside an unevenly scaled parent, Rotated leans at the root:
+    // that goes into its shear (item_shear.rs), so it stays in place and
+    // no note says it kept its own transform (it did before items could
+    // hold a lean).
+    assert!(!a.status.contains("kept its own transform"), "{}", a.status);
     assert!(a.editor.scene.item(parent).is_none());
-    assert_eq!(
-        a.editor.scene.item(rotated).unwrap().transform,
-        rotated_local
+    assert!(
+        a.editor
+            .scene
+            .world_matrix(rotated)
+            .unwrap()
+            .abs_diff_eq(rotated_world, 1e-9)
+    );
+    assert_ne!(
+        a.editor.scene.item(rotated).unwrap().transform.shear,
+        glam::DVec3::ZERO
     );
     for child in [rotated, ordinary] {
         assert_eq!(a.editor.scene.item(child).unwrap().parent, None);

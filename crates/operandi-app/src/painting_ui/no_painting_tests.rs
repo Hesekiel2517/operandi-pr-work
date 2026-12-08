@@ -1,7 +1,7 @@
 //! A build without the `painting` feature (`--no-default-features`;
 //! painting is on by default since 2026-11-19) carries no painting: no
 //! painting commands in the registry and no painting menu entries.
-use super::*;
+use crate::*;
 
 #[test]
 fn default_build_has_no_painting_commands_or_menus() {

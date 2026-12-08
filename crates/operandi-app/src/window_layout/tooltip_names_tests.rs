@@ -1,7 +1,7 @@
 //! No tooltip shows a raw command line ("poly.bevel", "operandi.paint.tip
 //! kind:text"): a button without a label or tooltip of its own names its
 //! command in words.
-use super::*;
+use crate::*;
 
 /// A word like `poly.bevel` or `operandi.paint.tip`: lower-case words
 /// joined by dots, the way command lines are written.

@@ -189,8 +189,8 @@ impl Symmetry {
         for map in a.corner_normals.values_mut() {
             for corners in map.iter_mut() {
                 flip(corners);
-                for n in corners.iter_mut().flatten() {
-                    *n = self.mirror_vector(*n);
+                for n in corners.iter_mut() {
+                    *n = n.map(|n| self.mirror_vector(n));
                 }
             }
         }
@@ -462,14 +462,22 @@ impl Symmetry {
         primary: Side,
         tolerance: f64,
     ) {
-        let Some(n) = self.normal() else {
+        self.mirror_offsets(vertices, moved, |_| v, primary, tolerance);
+    }
+
+    /// [`Self::mirror_offset`] where each moved point `p` moved by its own
+    /// `offset(p)` (a falloff weighs the offset per point).
+    pub fn mirror_offsets(
+        self,
+        vertices: &mut [DVec3],
+        moved: &[u32],
+        offset: impl Fn(u32) -> DVec3,
+        primary: Side,
+        tolerance: f64,
+    ) {
+        if self.normal().is_none() {
             return;
-        };
-        let other = match primary {
-            Side::Positive => Side::Negative,
-            _ => Side::Positive,
-        };
-        let fix = self.mirror_vector(v) - v;
+        }
         let mut done = std::collections::BTreeSet::new();
         for &p in moved {
             if !done.insert(p) {
@@ -478,11 +486,26 @@ impl Symmetry {
             let Some(q) = vertices.get_mut(p as usize) else {
                 continue;
             };
-            match self.side(*q - v, tolerance) {
-                Some(Side::Plane) => *q -= n * n.dot(v),
-                Some(side) if side == other => *q += fix,
-                _ => {}
-            }
+            let v = offset(p);
+            *q += self.offset_at(*q - v, v, primary, tolerance) - v;
+        }
+    }
+
+    /// The offset `v` as a point at `at` takes it (SYM3-12): mirrored on
+    /// the side that isn't `primary`, flattened onto the plane for a point
+    /// on it, as is on the primary side.
+    pub fn offset_at(self, at: DVec3, v: DVec3, primary: Side, tolerance: f64) -> DVec3 {
+        let Some(n) = self.normal() else {
+            return v;
+        };
+        let other = match primary {
+            Side::Positive => Side::Negative,
+            _ => Side::Positive,
+        };
+        match self.side(at, tolerance) {
+            Some(Side::Plane) => v - n * n.dot(v),
+            Some(side) if side == other => self.mirror_vector(v),
+            _ => v,
         }
     }
 }

@@ -1,13 +1,13 @@
 //! scene.* File menu commands (UIC-164/165): New, Save, Save As, Export,
 //! Close, Close All and Import run these lines, so a script does what the
 //! menu does. scene.open with a path stays in `execute` (its older phrase "open <path>").
-use super::*;
+use crate::*;
 use operandi_core::command_args;
 use operandi_core::interchange::ExportFormat;
 
 /// scene.saveAs `format:` values, in `command_registry::EXPORT_FORMATS`
 /// order (core's table, shared with the headless runner).
-pub(super) const EXPORT_FORMATS: [ExportFormat; 19] =
+pub(crate) const EXPORT_FORMATS: [ExportFormat; 21] =
     operandi_core::interchange::SCRIPT_EXPORT_FORMATS;
 
 /// The export format a file name's extension names (.stl and .ply mean
@@ -18,7 +18,7 @@ fn format_of_path(path: &str) -> Option<ExportFormat> {
 
 /// The scene.saveAs line the Export menu entry runs.
 #[cfg(test)] // File > Export's lines are in its form (menu.file.export)
-pub(super) fn export_line(format: ExportFormat) -> String {
+pub(crate) fn export_line(format: ExportFormat) -> String {
     let index = EXPORT_FORMATS
         .iter()
         .position(|f| *f == format)
@@ -32,7 +32,7 @@ pub(super) fn export_line(format: ExportFormat) -> String {
 }
 
 impl Operandi {
-    pub(super) fn file_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn file_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };

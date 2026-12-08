@@ -2,12 +2,12 @@
 //! key, each zone's place and size, the views exactly their old size when
 //! a zone closes, what a zone shows kept per layout, the content strips,
 //! and the Preview and Render drawn in a zone.
-use super::*;
 use crate::layouts_tests::{SIZE, data_root, frames, launch};
 use crate::panel_dot::Dot;
 use crate::panel_registry::PanelKind;
 use crate::tests::draw_held;
 use crate::window_pie::{CONTENTS, Content, PIE, PIE_LINE, STRIP, ZONE, Zone};
+use crate::*;
 use operandi_layout::Pane;
 use std::path::Path;
 

@@ -1,0 +1,67 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [@./layout.usda@]
+    doc = "Operandi regression fixture (written by hand): one prim through each composition arc an item's USD origin records (USD_DIRECTION.md, step 3)."
+)
+
+def Xform "World" (
+    kind = "assembly"
+)
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-2, 0, -2), (2, 0, -2), (2, 0, 2), (-2, 0, 2)]
+    }
+
+    def Xform "Chair_01" (
+        prepend references = @./chair.usda@</Chair>
+    )
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Lamp" (
+        prepend payload = @./lamp.usda@
+    )
+    {
+    }
+
+    def Xform "Table" (
+        variants = {
+            string size = "round"
+        }
+        prepend variantSets = "size"
+    )
+    {
+        variantSet "size" = {
+            "round" {
+                def Xform "Top"
+                {
+                    def Mesh "TopMesh"
+                    {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 1, 0), (1, 1, 0), (0, 1, 1)]
+                    }
+                }
+            }
+            "square" {
+                def Xform "Top"
+                {
+                    def Mesh "TopMesh"
+                    {
+                        int[] faceVertexCounts = [4]
+                        int[] faceVertexIndices = [0, 1, 2, 3]
+                        point3f[] points = [(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)]
+                    }
+                }
+            }
+        }
+    }
+}

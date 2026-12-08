@@ -113,21 +113,29 @@ impl Editor {
                 "Apply is unavailable during a live polygon preview; Drop or Continue this stage"
                     .into(),
             );
+        } else if self.primitive_not_started() {
+            self.apply_unstarted_primitive()?;
+        } else if self.duplicate_not_placed() {
+            self.apply_unplaced_duplicate()?;
+        } else if self.polygon_slice_not_started() {
+            self.apply_unstarted_polygon_slice()?;
         } else if let Some(live) = self.session.live.as_ref() {
             // Legacy internal callers remain idempotent. The GUI disables
             // Apply while interactive, as the approved presentation policy.
             let p = live.params.clone();
             self.preview(p, true)?;
         } else {
-            let mut staged = self.clone();
-            staged.dispatch(Command::Activate(Tool::Box))?;
-            staged.dispatch(Command::Preview(
-                self.presets.get::<crate::CubePreset>().clone(),
-            ))?;
-            staged.dispatch(Command::Drop)?;
-            *self = staged;
+            // TPN-01: with no tool there is nothing to apply. (Until
+            // 2026-12-05 this made a Cube from its last values, GitHub #545.)
+            return Err("Pick a tool before Apply".into());
         }
         Ok(AfterCommand::BumpRevision)
+    }
+
+    /// TPN-07: `tool` finished with these values; its next pick starts
+    /// from their size and position.
+    pub(crate) fn remember_primitive_place(&mut self, tool: Tool, params: &Parameters) {
+        self.primitive_place[primitive_slot(tool)] = Some(PrimitivePlace::of(params));
     }
 
     pub(super) fn unit_resolution(&self, t: Tool) -> Option<[u32; 2]> {
@@ -152,14 +160,32 @@ impl Editor {
         params.cylinder_caps = Parameters::default().cylinder_caps;
         params.radial_axis = Parameters::default().radial_axis;
         params.sphere_level = None;
+        params.sphere_quad_ball = false;
+        params.cube_rounding = Parameters::default().cube_rounding;
         if let (Some(radial), Some(initial)) = (params.radial.as_mut(), tool.initial_radial()) {
             radial.sides = initial.sides;
             radial.segments = initial.segments;
         }
+        // TPN-07: Reset also forgets where the last one was; one that
+        // isn't drawn yet goes back to the starting size at the origin.
+        if self.scene == live.base {
+            let start = Parameters::default();
+            params.position = start.position;
+            params.size = start.size;
+            if let (Some(radial), Some(initial)) = (params.radial.as_mut(), tool.initial_radial()) {
+                radial.radius = initial.radius;
+            }
+        }
         let mut staged = self.clone();
+        staged.primitive_place[primitive_slot(tool)] = None;
         staged.primitive_uvs_off[primitive_slot(tool)] = false;
         match tool {
-            Tool::Box => staged.presets.get_mut::<crate::CubePreset>().segments = params.segments,
+            Tool::Box => {
+                let preset = staged.presets.get_mut::<crate::CubePreset>();
+                preset.segments = params.segments;
+                preset.cube_rounding = params.cube_rounding;
+                preset.radial_axis = params.radial_axis;
+            }
             Tool::Sphere => {
                 staged.sphere_unit_resolution = None;
                 staged.sphere_shape = None;
@@ -195,7 +221,7 @@ impl Editor {
     /// selected; each appended moving cap's source is its kept bottom cap.
     pub(crate) fn select_extrude_caps(&mut self, l: &Live) {
         if let Some(faces) = extrude_caps_on_drop(l, &self.scene.selection.faces) {
-            self.scene.selection.faces = faces;
+            self.scene.selection.faces = faces.into();
         }
     }
 
@@ -239,7 +265,19 @@ impl Editor {
             ));
         }
         let session_base = self.tweak_session_base();
+        // A preset's own falloff is a temporary slot. Dropping the preset
+        // gives the user's falloff back, so only its geometry is recorded.
+        let falloff = self
+            .session
+            .preset
+            .as_ref()
+            .is_none_or(|preset| preset.previous_falloff.is_none())
+            .then(|| self.session_falloff_change())
+            .flatten();
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.remember_relax_constraints(&l);
+            }
             // RPT-08: dropping the tool forgets the amount a middle-click
             // repeats.
             self.session.last_transform_step = None;
@@ -271,7 +309,7 @@ impl Editor {
             if l.tool == Tool::VertexMerge {
                 *self.presets.get_mut::<crate::VertexMergePreset>() = Some(l.params.shift);
             }
-            if l.tool == Tool::Bend {
+            if l.tool == Tool::Bend && l.params.uv.is_none() {
                 *self.presets.get_mut::<crate::bend::BendPreset>() = Some(l.params.bend);
             }
             if l.tool.is_slice() {
@@ -299,7 +337,11 @@ impl Editor {
                 match l.tool {
                     Tool::Sphere => {
                         self.sphere_unit_resolution = Some([p.sides, p.segments]);
-                        self.sphere_shape = Some((l.params.radial_axis, l.params.sphere_level));
+                        self.sphere_shape = Some((
+                            l.params.radial_axis,
+                            l.params.sphere_level,
+                            l.params.sphere_quad_ball,
+                        ));
                     }
                     Tool::Cylinder => {
                         self.cylinder_unit_resolution = Some([p.sides, p.segments]);
@@ -310,6 +352,10 @@ impl Editor {
             }
             if l.tool.is_primitive() {
                 self.primitive_uvs_off[primitive_slot(l.tool)] = !l.params.make_uvs;
+                // TPN-07: one that was drawn is where the next pick starts.
+                if l.base != self.scene {
+                    self.remember_primitive_place(l.tool, &l.params);
+                }
             }
             if l.tool == Tool::Box {
                 *self.presets.get_mut::<crate::CubePreset>() = l.params;
@@ -321,7 +367,7 @@ impl Editor {
             };
             if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend) {
                 self.record_bevel_session(l.tool, base, identity_base);
-            } else if base != self.scene {
+            } else if base != self.scene || falloff.is_some() {
                 self.identities.record_before = identity_base;
                 // A tool preset's session is named after the preset.
                 let label = self
@@ -330,7 +376,7 @@ impl Editor {
                     .as_ref()
                     .filter(|p| p.tool == l.tool)
                     .map_or(l.tool.label(), crate::PresetSession::label);
-                self.record(label.to_string(), base);
+                self.record_step(label.to_string(), base, falloff);
             }
         }
         Ok(AfterCommand::BumpRevision)
@@ -355,7 +401,13 @@ impl Editor {
         self.session.shape = None;
         self.session.cone = None;
         let session_base = self.tweak_session_base();
+        if let Some(change) = self.session_falloff_change() {
+            change.before.restore(self);
+        }
         if let Some(l) = self.session.live.take() {
+            if l.tool == Tool::UvRelax {
+                self.session.relax_preview = None;
+            }
             self.session.last_transform_step = None;
             if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend) {
                 // Cancel restores this stage and keeps the bevels finished

@@ -268,6 +268,8 @@ pub(crate) struct Row {
     /// Dialogs reopen with the last OK'd value (UIC-95), unless a spec
     /// says the field starts fresh each time.
     pub(crate) remember: bool,
+    /// A button's built-in icon, drawn before its text (UIC-314).
+    pub(crate) icon: Option<crate::icons::Icon>,
 }
 
 impl Row {
@@ -282,6 +284,7 @@ impl Row {
             channel: true,
             proficiency: Proficiency::Basic,
             remember: true,
+            icon: None,
         }
     }
     pub(crate) fn number(key: &str, label: &str, unit: Unit, default: f64) -> Self {
@@ -341,6 +344,11 @@ impl Row {
         row.remember = false;
         row
     }
+    /// A button with a built-in icon before its text (UIC-314).
+    pub(crate) fn icon(mut self, icon: Option<crate::icons::Icon>) -> Self {
+        self.icon = icon;
+        self
+    }
     pub(crate) fn tip(mut self, tooltip: impl Into<String>) -> Self {
         self.tooltip = tooltip.into();
         self
@@ -389,8 +397,10 @@ impl Row {
         self.proficiency = Proficiency::Advanced;
         self
     }
+    /// Checkboxes carry their text right of the box (UIC-115), buttons on
+    /// themselves (UIC-116): neither repeats it in the label column.
     fn label_in_column(&self) -> bool {
-        !matches!(self.kind, Kind::Check | Kind::Message)
+        !matches!(self.kind, Kind::Check | Kind::Message | Kind::Button)
     }
 }
 
@@ -604,6 +614,14 @@ mod tests {
                 When::Checked("linear"),
             ])),
         ]
+    }
+
+    #[test]
+    fn buttons_and_checkboxes_keep_their_text_out_of_the_label_column() {
+        // UIC-115, UIC-116: no "Connect | Connect" rows.
+        assert!(!Row::button("go", "Connect").label_in_column());
+        assert!(!Row::check("x", "X", false).label_in_column());
+        assert!(Row::text("server", "Server", "").label_in_column());
     }
 
     #[test]

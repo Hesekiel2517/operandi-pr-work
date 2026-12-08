@@ -19,7 +19,7 @@ fn scratch(name: &str) -> PathBuf {
 /// A source box and `n` Mesh Instances of it under one Group Locator,
 /// each moved, turned (in several rotation orders) and scaled; every
 /// 97th one hidden.
-fn scatter(n: usize) -> Scene {
+pub(crate) fn scatter(n: usize) -> Scene {
     use operandi_core::scene::RotationOrder;
     let mut scene = box_scene("Rock");
     let source = scene.items[0].id;

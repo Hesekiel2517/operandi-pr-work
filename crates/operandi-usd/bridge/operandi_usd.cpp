@@ -422,6 +422,26 @@ int ou_define_skel(OuStage *stage, const char *json, char *error, size_t error_l
 
 /* Animation time samples (TL-81/82); see operandi_usd.h. Operandi's own
  * code (not adapted from Blender). */
+int ou_add_reference(OuStage *stage, const char *path, const char *asset, char *error, size_t error_len)
+{
+  return guarded(error, error_len, "Couldn't write a reference", [&](std::string &message) {
+    if (stage == nullptr || path == nullptr || asset == nullptr) {
+      message = "no stage, path or asset";
+      return false;
+    }
+    pxr::UsdPrim prim = stage->stage->GetPrimAtPath(pxr::SdfPath(path));
+    if (!prim) {
+      message = std::string("no prim at ") + path;
+      return false;
+    }
+    if (!prim.GetReferences().AddReference(std::string(asset))) {
+      return false;
+    }
+    prim.SetCustomDataByKey(pxr::TfToken("operandi:reference"), pxr::VtValue(true));
+    return true;
+  });
+}
+
 int ou_set_samples(OuStage *stage, const char *path, const char *json, char *error, size_t error_len)
 {
   return guarded(error, error_len, "Couldn't write time samples", [&](std::string &message) {
@@ -1209,6 +1229,19 @@ int ou_define_mesh_extras(OuStage *stage,
       UsdSkelBindingAPI binding = UsdSkelBindingAPI::Apply(target.GetPrim());
       binding.CreateBlendShapesAttr(VtValue(names));
       binding.CreateBlendShapeTargetsRel().SetTargets(targets);
+      /* UsdSkelBindingAPI only counts below a SkelRoot (the
+       * SkelBindingApiValidator rule, issue #226): without a skeleton's
+       * root above it, the top prim (/root) becomes one, as ou_define_skel
+       * does for skins. */
+      bool rooted = false;
+      UsdPrim top = target.GetPrim();
+      for (UsdPrim p = top; p && !p.IsPseudoRoot(); p = p.GetParent()) {
+        rooted = rooted || p.IsA<UsdSkelRoot>();
+        top = p;
+      }
+      if (!rooted && top.GetTypeName() == TfToken("Xform")) {
+        top.SetTypeName(TfToken("SkelRoot"));
+      }
     }
 
     set_custom(target.GetPrim(), root);
@@ -1327,14 +1360,18 @@ int ou_define_curves(OuStage *stage,
     }
     curves.CreateCurveVertexCountsAttr().Set(counts);
     curves.CreatePointsAttr().Set(points);
-    VtVec3fArray extent;
-    if (UsdGeomPointBased::ComputeExtent(points, &extent)) {
-      curves.CreateExtentAttr().Set(extent);
-    }
     std::vector<float> widths;
+    VtFloatArray written_widths;
     if (get("widths", widths) && widths.size() == points.size()) {
-      curves.CreateWidthsAttr().Set(VtFloatArray(widths.begin(), widths.end()));
+      written_widths = VtFloatArray(widths.begin(), widths.end());
+      curves.CreateWidthsAttr().Set(written_widths);
       curves.SetWidthsInterpolation(UsdGeomTokens->vertex);
+    }
+    /* The extent covers the curves' widths too, as OpenUSD computes it
+     * (issue #226). */
+    VtVec3fArray extent;
+    if (UsdGeomCurves::ComputeExtent(points, written_widths, &extent)) {
+      curves.CreateExtentAttr().Set(extent);
     }
     auto visible = root.find("visible");
     if (visible != root.end() && visible->second.IsBool() && !visible->second.GetBool()) {

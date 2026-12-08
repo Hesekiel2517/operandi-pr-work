@@ -137,7 +137,7 @@ fn grab(e: &Editor, f: usize, c: usize, p: &mut Parameters) {
 #[test]
 fn move_u_on_one_cube_polygon_leaves_its_seam_neighbours_and_3d() {
     let mut e = editor_with(cube(), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let (before, points) = (uvs(&e), mesh(&e).vertices.clone());
     let m = mesh(&e).clone();
     uv_preview(&mut e, Command::Activate(Tool::Move), |_, p| {
@@ -254,7 +254,7 @@ fn element_move_rigid_moves_the_whole_island() {
 #[test]
 fn rotate_90_about_the_selection_centre_turns_counter_clockwise() {
     let mut e = editor_with(strip(true), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Selection,
         axis: AxisOrientation::World,
@@ -287,7 +287,7 @@ fn rotate_90_about_the_selection_centre_turns_counter_clockwise() {
 #[test]
 fn soft_move_falloff_is_fitted_and_measured_in_uv() {
     let mut e = editor_with(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1, 2, 3];
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
     let (before, points) = (uvs(&e), mesh(&e).vertices.clone());
     uv_preview(
         &mut e,
@@ -324,7 +324,7 @@ fn smooth_relaxes_uvs_and_leaves_3d() {
     rows[1][0] = Some(DVec2::new(0.5, -0.2));
     m.uv_maps.insert("Texture".into(), rows);
     let mut e = editor_with(m, Mode::Vertex);
-    e.scene.selection.vertices = vec![1];
+    e.scene.selection.vertices = vec![1].into();
     let points = mesh(&e).vertices.clone();
     uv_preview(&mut e, Command::Activate(Tool::Smooth), |_, p| {
         p.smooth.strength = 1.;
@@ -380,7 +380,7 @@ fn symmetry_is_off_in_uv_space() {
 #[test]
 fn the_same_tools_in_3d_still_move_points() {
     let mut e = editor_with(strip(true), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     let before = uvs(&e);
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
@@ -408,7 +408,7 @@ fn uvt133_origin_and_element_centres_are_uv_points() {
             .center
     };
     let mut e = editor_with(strip(true), Mode::Polygon);
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.dispatch(Command::Activate(Tool::Scale)).unwrap();
     e.dispatch(Command::UvToolSpace(Some(None))).unwrap();
     // Selection: the UV selection's centre (the right island).
@@ -438,7 +438,7 @@ fn uvt133_origin_and_element_centres_are_uv_points() {
 #[test]
 fn uvt137_slide_in_a_uv_view_slides_uvs_along_uv_edges() {
     let mut e = editor_with(strip(false), Mode::Edge);
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     let (before, points) = (uvs(&e), mesh(&e).vertices.clone());
     uv_preview(&mut e, Command::Activate(Tool::EdgeSlide), |_, p| {
         p.shift = 0.5
@@ -457,7 +457,7 @@ fn uvt137_slide_in_a_uv_view_slides_uvs_along_uv_edges() {
 #[test]
 fn jitter_on_uvs_moves_u_and_v_only_and_keeps_3d() {
     let mut e = editor_with(grid(), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 1, 2, 3];
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
     let (before, points) = (uvs(&e), mesh(&e).vertices.clone());
     uv_preview(&mut e, Command::Activate(Tool::Jitter), |_, p| {
         p.jitter.range = DVec3::new(0.05, 0.05, 5.);
@@ -508,7 +508,7 @@ fn quantize_on_uvs_snaps_u_and_v_to_the_step() {
     rows[0][0] = Some(DVec2::new(0.07, 0.03));
     m.uv_maps.insert("Texture".into(), rows);
     let mut e = editor_with(m, Mode::Vertex);
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     uv_preview(&mut e, Command::Activate(Tool::Quantize), |_, p| {
         p.quantize.step = DVec3::new(0.1, 0.1, 0.1);
     });
@@ -556,7 +556,7 @@ fn uvt137_slides_uv_map_field_names_the_map_and_pins_the_space() {
     // Slide's UV Map field (UVT-Q16): naming a map puts the tool on that
     // map's UVs from any view, and says so (pinned) so the app keeps it.
     let mut e = editor_with(strip(false), Mode::Edge);
-    e.scene.selection.edges = vec![(1, 4)];
+    e.scene.selection.edges = vec![(1, 4)].into();
     let points = mesh(&e).vertices.clone();
     let before = uvs(&e);
     e.dispatch(Command::Activate(Tool::EdgeSlide)).unwrap();
@@ -597,7 +597,7 @@ fn tear_off_splits_shared_authored_uv_owners_through_drop_and_reopen() {
         ],
     );
     let mut e = editor_with(m.clone(), Mode::Polygon);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     uv_preview(&mut e, Command::Activate(Tool::Move), |_, p| {
         p.uv.as_mut().unwrap().tear_off = true;
         p.delta = DVec3::new(0.25, 0., 0.);
@@ -621,4 +621,26 @@ fn tear_off_splits_shared_authored_uv_owners_through_drop_and_reopen() {
     check(&e.scene.active().unwrap().mesh);
     let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     check(&reopened.active().unwrap().mesh);
+}
+
+#[test]
+fn an_out_of_range_uv_can_be_moved_back_inside_the_proxy_coordinate_limit() {
+    let mut mesh = strip(false);
+    let offset = 1.1e9;
+    for uv in mesh
+        .uv_maps
+        .get_mut("Texture")
+        .unwrap()
+        .iter_mut()
+        .flatten()
+        .flatten()
+    {
+        uv.x += offset;
+    }
+    let mut e = editor_with(mesh, Mode::Polygon);
+    uv_preview(&mut e, Command::Activate(Tool::Move), |_, p| {
+        p.delta = DVec3::new(-offset, 0., 0.);
+    });
+    e.dispatch(Command::Drop).unwrap();
+    assert!(uvs(&e).iter().flatten().all(|uv| uv.x.abs() < 2.));
 }

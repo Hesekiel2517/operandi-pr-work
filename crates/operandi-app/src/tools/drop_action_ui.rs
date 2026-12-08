@@ -43,10 +43,10 @@ pub struct DropDrag {
 /// Pointer travel, in points, below which a press and release is a click.
 const CLICK_SLOP: f32 = 3.;
 
-impl super::Operandi {
+impl crate::Operandi {
     /// DA-1/2: "Drop Action: <current>" with a plain list, the current
     /// entry checked. Changing it touches neither scene nor history (DA-3).
-    pub(super) fn drop_action_menu(&mut self, ui: &mut Ui) {
+    pub(crate) fn drop_action_menu(&mut self, ui: &mut Ui) {
         let current = self.drop_action.action;
         let button = Button::new(format!("Drop Action: {} ⏷", current.label()));
         egui::containers::menu::MenuButton::from_button(button)
@@ -70,7 +70,7 @@ impl super::Operandi {
                 "In Item mode with no tool active, drag an item onto another item to apply this",
             );
     }
-    pub(super) fn set_drop_action(&mut self, action: DropAction) {
+    pub(crate) fn set_drop_action(&mut self, action: DropAction) {
         if self.drop_action.action == action {
             return;
         }
@@ -84,7 +84,7 @@ impl super::Operandi {
     }
     /// DA-4/5: whether a primary press here starts a drop drag. Only in Item
     /// mode, with no tool or task, an action chosen and no modifier keys.
-    pub(super) fn drop_press(&mut self, pos: Pos2, r: Rect, modifiers: Modifiers) -> bool {
+    pub(crate) fn drop_press(&mut self, pos: Pos2, r: Rect, modifiers: Modifiers) -> bool {
         // CP-A09: per-item Source / Destination actions also start a drop.
         let overrides = self.editor.scene.items.iter().any(|i| {
             let d = &i.common.extras.drop_actions;
@@ -101,6 +101,8 @@ impl super::Operandi {
             || self.utility.is_some()
             || self.edge_click.is_some()
             || self.preset_center_click
+            // MeshBlend Pick Strips (#114) takes viewport presses while on.
+            || (self.strip_pick.picking && self.strip_pick.item().is_some())
             || self.falloff_hit(pos, r).is_some()
             || self.item_handle_hit(pos, r).is_some()
         {
@@ -124,7 +126,7 @@ impl super::Operandi {
     }
     /// The group whose row in the Groups list is under `pos`, while the
     /// list shows (MN-07.3).
-    pub(super) fn group_row_at(&self, pos: Pos2) -> Option<u64> {
+    pub(crate) fn group_row_at(&self, pos: Pos2) -> Option<u64> {
         if !self.front_panel(crate::panel_registry::PanelKind::Groups) {
             return None;
         }
@@ -144,7 +146,7 @@ impl super::Operandi {
     /// The sources for a drop of `pressed` (DA-7, DA-Q4): the selection in
     /// order when the pressed item is in it, else the pressed item; the
     /// Insert family only the pressed item.
-    pub(super) fn drop_sources(&self, action: DropAction, pressed: u64) -> Vec<u64> {
+    pub(crate) fn drop_sources(&self, action: DropAction, pressed: u64) -> Vec<u64> {
         let selection = self.drop_selection();
         if action.single_source() || !selection.contains(&pressed) {
             vec![pressed]
@@ -154,7 +156,7 @@ impl super::Operandi {
     }
     /// The item a drop at `pos` would land on: an item under the pointer
     /// other than the source (DA-6).
-    pub(super) fn drop_action_target(&self, pos: Pos2, r: Rect) -> Option<u64> {
+    pub(crate) fn drop_action_target(&self, pos: Pos2, r: Rect) -> Option<u64> {
         let drag = self.drop_drag?;
         match self.pick_component(pos, r) {
             Some((id, Component::Item)) if id != drag.source => Some(id),
@@ -163,7 +165,7 @@ impl super::Operandi {
     }
     /// The release: a click selects as usual; a release on another item
     /// applies the action; empty space or the source does nothing (DA-6).
-    pub(super) fn drop_release(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn drop_release(&mut self, pos: Pos2, r: Rect) {
         let Some(drag) = self.drop_drag else {
             return;
         };
@@ -239,7 +241,7 @@ impl super::Operandi {
         }
     }
     /// Esc, a lost pointer or focus: the drag ends without a change.
-    pub(super) fn cancel_drop(&mut self) -> bool {
+    pub(crate) fn cancel_drop(&mut self) -> bool {
         if self.drop_drag.take().is_some() {
             self.release_pointer();
             self.status = "Drop cancelled".into();

@@ -578,6 +578,36 @@ fn radial_sweep_bottle_is_hundreds_not_thousands() {
 // ---- 5: Clone, Array, Radial Array ----
 
 #[test]
+fn clone_between_spreads_the_offset_to_the_last_copy() {
+    let mut e = editor(cube_at(DVec3::ZERO), Mode::Polygon);
+    run(&mut e, Tool::Clone, |d| {
+        d.clone.count = 4;
+        d.clone.offset = DVec3::new(8., 0., 0.);
+        d.clone.scale = DVec3::splat(16.);
+        d.clone.between = true;
+    });
+    let m = mesh(&e);
+    let c = centres(m, 6);
+    assert_eq!(c.len(), 5);
+    for (i, centre) in c.iter().enumerate() {
+        assert!(
+            centre.abs_diff_eq(DVec3::new(2. * i as f64, 0., 0.), 1e-9),
+            "{i}: {centre}"
+        );
+    }
+    // Scale 16 % is reached by the last copy; the others share it out.
+    let width = |k: usize| {
+        let xs: Vec<f64> = (0..8).map(|v| m.vertices[8 * k + v].x).collect();
+        xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    assert!(
+        (width(4) / width(0) - 0.16).abs() < 1e-9,
+        "{}",
+        width(4) / width(0)
+    );
+}
+
+#[test]
 fn clone_places_a_row() {
     // CL-30.
     let mut e = editor(cube_at(DVec3::ZERO), Mode::Polygon);

@@ -1,7 +1,7 @@
 //! The Mesh Stack tab through the real panel (Mesh Stack v1, MO-10..28).
-use super::tests::{draw, key, pointer};
-use super::*;
 use crate::mesh_stack_ui::OpKey;
+use crate::tests::{draw, key, pointer};
+use crate::*;
 use operandi_core::mesh_stack_editor::OpRow;
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -546,6 +546,8 @@ fn select_by_plane_position_and_normal_fields_are_separate() {
         op: operandi_core::mesh_stack_editor::OpRef { item: id, op },
         edit: operandi_core::mesh_stack_editor::SelOpEdit::Add(SelOp::new(plane)),
     });
+    // MSS-03: the row's values are on its own tab.
+    a.pick_op_selection(operandi_core::mesh_stack_editor::OpRef { item: id, op }, 0);
     let values = |a: &Operandi| {
         let stack = a.editor.scene.items[0].mesh_stack.as_ref().unwrap();
         let o = stack.ops.iter().find(|o| o.id == op).unwrap();
@@ -720,4 +722,63 @@ fn cube_tool_frames_on_a_big_stack() {
     draw(&mut a, &ctx, SIZE, vec![]);
     let live = time(&mut a);
     eprintln!("frame: no tool {idle:?}, Cube tool live {live:?}");
+}
+
+/// MSS-30: a click on the stack's result selects there, and the readouts
+/// count it (Jason's GUI check, 2026-11-30: "All Polygons" stayed).
+#[test]
+fn a_click_on_the_result_selects_and_is_counted() {
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Polygon));
+    let r = Rect::from_min_size(Pos2::ZERO, vec2(800., 600.));
+    let at = a.camera.project(glam::DVec3::ZERO, r).unwrap().0;
+    let _ = a.pick_component(at, r);
+    a.editor.mesh_stack.wait();
+    assert!(a.select_at(at, r, Modifiers::NONE));
+    let on_stack = a.editor.scene.selection.on_stack.as_deref().unwrap();
+    assert_eq!((on_stack.item, on_stack.faces.len()), (id, 1));
+    assert_eq!(a.selection_summary(), "1 Polygon");
+    assert!(a.status.starts_with("1 selected"), "{}", a.status);
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(shown.selection.faces, on_stack.faces);
+}
+
+/// MSS-107: clicking the Base Mesh row is Edit Base Mesh; clicking an op
+/// row leaves it.
+#[test]
+fn the_base_mesh_row_edits_the_base_mesh() {
+    let (mut a, ctx, id) = stacked();
+    let base = a.mesh_stack_tree.rects.last().unwrap().1.center();
+    click(&mut a, &ctx, base);
+    assert_eq!(a.editor.base_edit, Some(id));
+    let top = a.mesh_stack_tree.rects[0].1.center();
+    click(&mut a, &ctx, top);
+    assert_eq!(a.editor.base_edit, None);
+}
+
+/// MSS-102..104: the ghost shows while a lower op is picked, in the
+/// Ghosted Mesh colour at the preference's opacity; Hide (the default)
+/// draws nothing, and the header's Hide button is the Drawing Style.
+#[test]
+fn a_lower_op_ghosts_the_result() {
+    use crate::viewport_preferences::{GHOST_OPACITY, GhostStyle};
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Polygon));
+    assert_eq!(a.viewport_preferences.ghost_style, GhostStyle::Hide);
+    assert!(a.stack_ghost_mesh().is_none(), "nothing picked");
+    let cube = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: id,
+        op: Some(cube),
+    })));
+    let (item, result) = a.stack_ghost_mesh().expect("the cube op is below the top");
+    assert_eq!((item, result.faces.len()), (id, 12), "the full result");
+    assert_eq!(
+        crate::mesh_stack_ui::ghost_color(GHOST_OPACITY).a(),
+        (0.14f32 * 255.).round() as u8
+    );
+    a.apply_ghost_toggles(id, (None, Some(false)));
+    assert_eq!(a.viewport_preferences.ghost_style, GhostStyle::Shade);
+    a.apply_ghost_toggles(id, (Some(false), None));
+    assert!(a.stack_ghost_mesh().is_none(), "Ghosted view off");
 }

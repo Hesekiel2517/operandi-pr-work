@@ -1,12 +1,12 @@
 //! EA-012 numeric subset in the admitted row order, using shared field ownership.
-use super::*;
+use crate::*;
 
 use crate::form::Unit;
 use crate::primitive_panel::{plain, plain_vector, polygon_type, uv_map, whole};
 use crate::tool_form::{self as tf, Button, ToolFields, ToolForm};
 
 /// Ellipsoid's Tool Properties (EA-012 numeric subset, admitted row order).
-pub(super) struct EllipsoidFields;
+pub(crate) struct EllipsoidFields;
 
 impl ToolFields for EllipsoidFields {
     type P = EllipsoidParameters;
@@ -68,27 +68,9 @@ impl ToolFields for EllipsoidFields {
                 |p, v| p.bulge_side = v,
             ))
             .separator()
-            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a))
-            .field(tf::check(
-                "ell-uvs",
-                "Make UVs",
-                |p: &P| p.make_uvs,
-                |p, b| p.make_uvs = b,
-            ))
-            .field(tf::check(
-                "ell-compensation",
-                "Distortion Compensation",
-                |p: &P| p.compensation,
-                |p, b| p.compensation = b,
-            ))
-            .field(plain(
-                "ell_gaps",
-                "Gaps %",
-                Unit::Scalar,
-                |p: &P| p.gaps,
-                |p, v| p.gaps = v,
-            ))
-            .separator()
+            .field(tf::axis(|p: &P| p.axis, |p, a| p.axis = a));
+        uv_rows(&mut f);
+        f.separator()
             // Handle Mode and Show Corner (EA-Q01) are left out until built
             // (UIC-117).
             .separator()
@@ -197,6 +179,51 @@ impl ToolFields for EllipsoidFields {
     fn option_error_key(_: &Operandi, _: &str) -> Option<String> {
         Some("ell_gaps".into())
     }
+}
+
+/// Ellipsoid's UV rows (Make UVs, Distortion Compensation, Gaps), then
+/// Flip Plane and Hole Size.
+fn uv_rows(f: &mut ToolForm<EllipsoidParameters>) {
+    type P = EllipsoidParameters;
+    f.field(tf::check(
+        "ell-uvs",
+        "Make UVs",
+        |p: &P| p.make_uvs,
+        |p, b| p.make_uvs = b,
+    ))
+    .field(tf::check(
+        "ell-compensation",
+        "Distortion Compensation",
+        |p: &P| p.compensation,
+        |p, b| p.compensation = b,
+    ))
+    .field(plain(
+        "ell_gaps",
+        "Gaps %",
+        Unit::Scalar,
+        |p: &P| p.gaps,
+        |p, v| p.gaps = v,
+    ))
+    // LO-02/LO-03: stored, with no effect on typed values.
+    .field(
+        tf::check(
+            "ell-flip-plane",
+            "Flip Plane",
+            |p: &P| p.flip_plane,
+            |p, b| p.flip_plane = b,
+        )
+        .tip("Which side of the work plane a drawn shape grows to; typed values aren't affected"),
+    )
+    .field(
+        plain(
+            "ell_hole_size",
+            "Hole Size",
+            Unit::Scalar,
+            |p: &P| p.hole_size,
+            |p, v| p.hole_size = v,
+        )
+        .tip("Stored for scripts; it doesn't change the ellipsoid"),
+    );
 }
 
 #[cfg(test)]

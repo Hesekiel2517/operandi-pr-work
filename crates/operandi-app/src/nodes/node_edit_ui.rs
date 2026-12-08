@@ -4,8 +4,8 @@
 //! Tree, undo and redo show here at once (NE-17, UIC-244). Every gesture
 //! ends as a named command (UIC-160): `operandi.nodes.*` for the node
 //! view's own changes, and the Properties edit for a layer's values (NE-01).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::node_view::{self, NodeEdit, Target};
 use operandi_core::node_view_board::{Board, NodeBox, Role, Value};
 use operandi_core::node_view_commands::target_text;
@@ -121,13 +121,37 @@ pub(crate) fn board_canvas(
     board: &Board,
     tree: &operandi_core::shader_tree::ShaderTree,
     group: NodeId,
-    w: &mut super::node_material_ui::GraphWindow,
+    w: &mut crate::node_material_ui::GraphWindow,
     out: &mut Vec<BoardAction>,
 ) {
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0., theme::workspace::list());
     let places = places(board);
+    update_board_view(ui, board, w, rect, &response, &places);
+    let geometry = BoardGeometry::new(board, &places, w.zoom, w.pan);
+    let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
+    let mut frame = BoardFrame {
+        geometry: &geometry,
+        response: &response,
+        painter: &painter,
+        pointer,
+        out,
+    };
+    frame.drag(tree, group, &places, w);
+    frame.draw_wires();
+    frame.draw_boxes(ui, tree, rect, &w.board);
+    frame.keys_and_menu(ui, &mut w.board);
+}
+
+fn update_board_view(
+    ui: &Ui,
+    board: &Board,
+    w: &mut crate::node_material_ui::GraphWindow,
+    rect: Rect,
+    response: &egui::Response,
+    places: &[Pos2],
+) {
     if w.zoom <= 0. {
         let (lo, hi) = places.iter().zip(&board.boxes).fold(
             (pos2(f32::MAX, f32::MAX), pos2(f32::MIN, f32::MIN)),
@@ -157,435 +181,566 @@ pub(crate) fn board_canvas(
             w.zoom = z;
         }
     }
-    let (zoom, pan) = (w.zoom, w.pan);
-    let to_screen = |p: Pos2| pos2(p.x * zoom + pan.x, p.y * zoom + pan.y);
-    let to_canvas = |p: Pos2| pos2((p.x - pan.x) / zoom, (p.y - pan.y) / zoom);
-    let rects: Vec<Rect> = places
-        .iter()
-        .zip(&board.boxes)
-        .map(|(p, b)| Rect::from_min_size(to_screen(*p), vec2(NODE_W, box_height(b)) * zoom))
-        .collect();
-    let row_y = |r: Rect, k: usize| r.top() + (HEAD + ROW * k as f32 + ROW * 0.5) * zoom;
-    let input_at = |i: usize, name: &str| -> Option<Pos2> {
-        let k = board.boxes[i].inputs.iter().position(|s| s.name == name)?;
-        Some(pos2(rects[i].left(), row_y(rects[i], k)))
-    };
-    let output_at = |i: usize, name: &str| -> Option<Pos2> {
-        let k = board.boxes[i].outputs.iter().position(|s| s == name)?;
-        Some(pos2(rects[i].right(), row_y(rects[i], k)))
-    };
-    let index = |name: &str| board.boxes.iter().position(|b| b.name == name);
-    let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
-    let near = |p: Pos2, q: Option<Pos2>| q.is_some_and(|q| p.distance(q) < 8. * zoom.max(0.6));
+}
+
+struct BoardGeometry<'a> {
+    board: &'a Board,
+    rects: Vec<Rect>,
+    zoom: f32,
+    pan: Vec2,
+}
+
+impl<'a> BoardGeometry<'a> {
+    fn new(board: &'a Board, places: &[Pos2], zoom: f32, pan: Vec2) -> Self {
+        let to_screen = |p: Pos2| pos2(p.x * zoom + pan.x, p.y * zoom + pan.y);
+        let rects = places
+            .iter()
+            .zip(&board.boxes)
+            .map(|(p, b)| Rect::from_min_size(to_screen(*p), vec2(NODE_W, box_height(b)) * zoom))
+            .collect();
+        Self {
+            board,
+            rects,
+            zoom,
+            pan,
+        }
+    }
+
+    fn to_canvas(&self, p: Pos2) -> Pos2 {
+        pos2(
+            (p.x - self.pan.x) / self.zoom,
+            (p.y - self.pan.y) / self.zoom,
+        )
+    }
+
+    fn row_y(&self, r: Rect, k: usize) -> f32 {
+        r.top() + (HEAD + ROW * k as f32 + ROW * 0.5) * self.zoom
+    }
+    fn input_at(&self, i: usize, name: &str) -> Option<Pos2> {
+        let k = self.board.boxes[i]
+            .inputs
+            .iter()
+            .position(|s| s.name == name)?;
+        Some(pos2(self.rects[i].left(), self.row_y(self.rects[i], k)))
+    }
+
+    fn output_at(&self, i: usize, name: &str) -> Option<Pos2> {
+        let k = self.board.boxes[i].outputs.iter().position(|s| s == name)?;
+        Some(pos2(self.rects[i].right(), self.row_y(self.rects[i], k)))
+    }
+
+    fn index(&self, name: &str) -> Option<usize> {
+        self.board.boxes.iter().position(|b| b.name == name)
+    }
     // What's under a point: an input or output row, or a box.
-    let hit_input = |p: Pos2| -> Option<(usize, usize)> {
-        board.boxes.iter().enumerate().find_map(|(i, b)| {
+    fn hit_input(&self, p: Pos2) -> Option<(usize, usize)> {
+        self.board.boxes.iter().enumerate().find_map(|(i, b)| {
             if b.hidden {
                 return None;
             }
             (0..b.inputs.len())
                 .find(|&k| {
-                    p.distance(pos2(rects[i].left(), row_y(rects[i], k))) < 9. * zoom.max(0.6)
+                    p.distance(pos2(self.rects[i].left(), self.row_y(self.rects[i], k)))
+                        < 9. * self.zoom.max(0.6)
                 })
                 .map(|k| (i, k))
         })
-    };
-    let hit_output = |p: Pos2| -> Option<usize> {
-        board.boxes.iter().enumerate().find_map(|(i, b)| {
-            (!b.hidden && !b.outputs.is_empty() && near(p, output_at(i, "out"))).then_some(i)
-        })
-    };
-    let hit_box = |p: Pos2| -> Option<usize> {
-        (0..board.boxes.len())
-            .rev()
-            .find(|&i| !board.boxes[i].hidden && rects[i].contains(p))
-    };
+    }
 
-    // -- Gestures ---------------------------------------------------
-    if response.drag_started()
-        && let Some(p) = response.interact_pointer_pos()
-    {
-        w.board.drag = Some(if let Some(i) = hit_output(p) {
-            let b = &board.boxes[i];
-            if b.role == Role::Free {
-                Drag::Wire {
-                    from: b.name.clone(),
-                    ty: output_type(tree, group, &b.name).unwrap_or_default(),
-                    lifted: None,
-                }
-            } else {
-                out.push(BoardAction::Refused(
+    fn hit_output(&self, p: Pos2) -> Option<usize> {
+        self.board.boxes.iter().enumerate().find_map(|(i, b)| {
+            (!b.hidden
+                && !b.outputs.is_empty()
+                && self
+                    .output_at(i, "out")
+                    .is_some_and(|q| p.distance(q) < 8. * self.zoom.max(0.6)))
+            .then_some(i)
+        })
+    }
+
+    fn hit_box(&self, p: Pos2) -> Option<usize> {
+        (0..self.board.boxes.len())
+            .rev()
+            .find(|&i| !self.board.boxes[i].hidden && self.rects[i].contains(p))
+    }
+}
+
+struct BoardFrame<'a> {
+    geometry: &'a BoardGeometry<'a>,
+    response: &'a egui::Response,
+    painter: &'a egui::Painter,
+    pointer: Option<Pos2>,
+    out: &'a mut Vec<BoardAction>,
+}
+
+impl BoardFrame<'_> {
+    fn drag(
+        &mut self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        group: NodeId,
+        places: &[Pos2],
+        w: &mut crate::node_material_ui::GraphWindow,
+    ) {
+        let Self {
+            geometry,
+            response,
+            pointer,
+            out,
+            ..
+        } = self;
+        let board = geometry.board;
+        let pointer = *pointer;
+        // -- Gestures ---------------------------------------------------
+        if response.drag_started()
+            && let Some(p) = response.interact_pointer_pos()
+        {
+            w.board.drag = Some(if let Some(i) = geometry.hit_output(p) {
+                let b = &board.boxes[i];
+                if b.role == Role::Free {
+                    Drag::Wire {
+                        from: b.name.clone(),
+                        ty: output_type(tree, group, &b.name).unwrap_or_default(),
+                        lifted: None,
+                    }
+                } else {
+                    out.push(BoardAction::Refused(
                     "Only free nodes' outputs take new wires; the layers stack in the Shader Tree"
                         .into(),
                 ));
-                Drag::Pan
-            }
-        } else if let Some((i, k)) = hit_input(p) {
-            let b = &board.boxes[i];
-            let link = board
-                .links
-                .iter()
-                .find(|l| l.to == b.name && l.input == b.inputs[k].name);
-            match (link, &b.inputs[k].target) {
-                (Some(l), Some(t)) if !l.locked => Drag::Wire {
-                    from: l.from.clone(),
-                    ty: output_type(tree, group, &l.from).unwrap_or_default(),
-                    lifted: Some(t.clone()),
-                },
-                (Some(_), _) | (None, None) => {
-                    // NE-05: the stack's wires don't move.
-                    out.push(BoardAction::Refused(
-                        "Mixing nodes are locked: reorder layers in the Shader Tree".into(),
-                    ));
                     Drag::Pan
                 }
-                (None, Some(_)) => Drag::Pan,
-            }
-        } else if let Some(i) = hit_box(p) {
-            w.board.selected = Some(board.boxes[i].name.clone());
-            Drag::Box {
-                name: board.boxes[i].name.clone(),
-                grab: to_canvas(p) - places[i],
-                started: false,
-            }
-        } else {
-            Drag::Pan
-        });
-    }
-    if response.dragged() {
-        match &mut w.board.drag {
-            Some(Drag::Pan) | None => w.pan += response.drag_delta(),
-            Some(Drag::Box {
-                name,
-                grab,
-                started,
-            }) => {
-                if let Some(p) = pointer {
-                    let at = to_canvas(p) - *grab;
-                    out.push(BoardAction::Edit(NodeEdit::Move {
-                        places: vec![(name.clone(), [f64::from(at.x), f64::from(at.y)])],
-                        continuing: *started,
-                    }));
-                    *started = true;
+            } else if let Some((i, k)) = geometry.hit_input(p) {
+                let b = &board.boxes[i];
+                let link = board
+                    .links
+                    .iter()
+                    .find(|l| l.to == b.name && l.input == b.inputs[k].name);
+                match (link, &b.inputs[k].target) {
+                    (Some(l), Some(t)) if !l.locked => Drag::Wire {
+                        from: l.from.clone(),
+                        ty: output_type(tree, group, &l.from).unwrap_or_default(),
+                        lifted: Some(t.clone()),
+                    },
+                    (Some(_), _) | (None, None) => {
+                        // NE-05: the stack's wires don't move.
+                        out.push(BoardAction::Refused(
+                            "Mixing nodes are locked: reorder layers in the Shader Tree".into(),
+                        ));
+                        Drag::Pan
+                    }
+                    (None, Some(_)) => Drag::Pan,
                 }
-            }
-            Some(Drag::Wire { .. }) => {}
-        }
-    }
-    // The wire being dragged: red over an input it can't drive (NE-08).
-    let mut wire_drop: Option<(Target, bool)> = None;
-    if let Some(Drag::Wire { from, ty, .. }) = &w.board.drag
-        && let (Some(p), Some(i)) = (pointer, index(from))
-        && let Some(start) = output_at(i, "out")
-    {
-        let target = hit_input(p).and_then(|(bi, k)| board.boxes[bi].inputs[k].target.clone());
-        let ok = target.as_ref().is_some_and(|t| {
-            let want = match t {
-                Target::Free { node, input } => tree
-                    .group_nodes(group)
-                    .and_then(|g| g.node(node))
-                    .and_then(|n| n.input_type(input)),
-                Target::Layer { channel, .. } => {
-                    node_view::channel(channel).map(|c| node_view::channel_type(c).to_string())
+            } else if let Some(i) = geometry.hit_box(p) {
+                w.board.selected = Some(board.boxes[i].name.clone());
+                Drag::Box {
+                    name: board.boxes[i].name.clone(),
+                    grab: geometry.to_canvas(p) - places[i],
+                    started: false,
                 }
-            };
-            want.is_some_and(|want| node_view::compatible(ty, &want))
-                && !matches!(t, Target::Free { node, .. } if node == from)
-        });
-        let colour = if target.is_some() && !ok {
-            theme::error()
-        } else {
-            theme::orange()
-        };
-        let dx = ((p.x - start.x).abs() * 0.5).max(30. * zoom);
-        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-            [start, start + vec2(dx, 0.), p - vec2(dx, 0.), p],
-            false,
-            Color32::TRANSPARENT,
-            Stroke::new(2_f32, colour),
-        ));
-        if let Some(t) = target {
-            wire_drop = Some((t, ok));
-        }
-    }
-    if response.drag_stopped() {
-        if let Some(Drag::Wire { from, lifted, .. }) = w.board.drag.take() {
-            match (wire_drop, lifted) {
-                (Some((to, true)), lifted) if lifted.as_ref() != Some(&to) => {
-                    out.push(BoardAction::Edit(NodeEdit::Connect {
-                        from,
-                        output: "out".into(),
-                        to,
-                    }))
-                }
-                (Some((_, false)), _) => out.push(BoardAction::Refused(
-                    "Those types don't fit: nothing was wired".into(),
-                )),
-                (None, Some(lifted)) => out.push(BoardAction::Edit(NodeEdit::Disconnect(lifted))),
-                _ => {}
-            }
-        }
-        w.board.drag = None;
-    }
-    if response.clicked()
-        && let Some(p) = response.interact_pointer_pos()
-    {
-        w.board.selected = hit_box(p).map(|i| board.boxes[i].name.clone());
-    }
-
-    // -- Wires and stubs --------------------------------------------
-    let mut stubs: Vec<(Pos2, String)> = Vec::new();
-    for l in &board.links {
-        let (Some(a), Some(b)) = (index(&l.from), index(&l.to)) else {
-            continue;
-        };
-        let (Some(p), Some(q)) = (output_at(a, &l.output), input_at(b, &l.input)) else {
-            continue;
-        };
-        let (ha, hb) = (board.boxes[a].hidden, board.boxes[b].hidden);
-        if ha && hb {
-            continue;
-        }
-        let colour = if l.locked {
-            theme::text().gamma_multiply(0.35)
-        } else {
-            theme::orange().gamma_multiply(0.85)
-        };
-        // NE-07: a wire to a hidden box ends in a marked stub at the
-        // visible end; double-click it to show the box.
-        if ha || hb {
-            let (at, dir, hidden) = if ha {
-                (q, -1., l.from.clone())
             } else {
-                (p, 1., l.to.clone())
-            };
-            let end = at + vec2(dir * 24. * zoom, 0.);
-            painter.line_segment([at, end], Stroke::new(1.5_f32, colour));
-            painter.circle_stroke(end, 4. * zoom, Stroke::new(1.5_f32, colour));
-            painter.circle_filled(end, 1.5 * zoom, colour);
-            stubs.push((end, hidden));
-            continue;
+                Drag::Pan
+            });
         }
-        let dx = ((q.x - p.x).abs() * 0.5).max(30. * zoom);
-        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-            [p, p + vec2(dx, 0.), q - vec2(dx, 0.), q],
-            false,
-            Color32::TRANSPARENT,
-            Stroke::new(1.5_f32, colour),
-        ));
-    }
-    if response.double_clicked()
-        && let Some(p) = response.interact_pointer_pos()
-        && let Some((_, name)) = stubs
-            .iter()
-            .find(|(at, _)| at.distance(p) < 8. * zoom.max(0.6))
-    {
-        out.push(BoardAction::Edit(NodeEdit::Show(vec![name.clone()])));
+        if response.dragged() {
+            match &mut w.board.drag {
+                Some(Drag::Pan) | None => w.pan += response.drag_delta(),
+                Some(Drag::Box {
+                    name,
+                    grab,
+                    started,
+                }) => {
+                    if let Some(p) = pointer {
+                        let at = geometry.to_canvas(p) - *grab;
+                        out.push(BoardAction::Edit(NodeEdit::Move {
+                            places: vec![(name.clone(), [f64::from(at.x), f64::from(at.y)])],
+                            continuing: *started,
+                        }));
+                        *started = true;
+                    }
+                }
+                Some(Drag::Wire { .. }) => {}
+            }
+        }
+        let wire_drop = self.draw_dragged_wire(tree, group, &w.board);
+        let out = &mut self.out;
+        let response = self.response;
+        let geometry = self.geometry;
+        if response.drag_stopped() {
+            if let Some(Drag::Wire { from, lifted, .. }) = w.board.drag.take() {
+                match (wire_drop, lifted) {
+                    (Some((to, true)), lifted) if lifted.as_ref() != Some(&to) => {
+                        out.push(BoardAction::Edit(NodeEdit::Connect {
+                            from,
+                            output: "out".into(),
+                            to,
+                        }))
+                    }
+                    (Some((_, false)), _) => out.push(BoardAction::Refused(
+                        "Those types don't fit: nothing was wired".into(),
+                    )),
+                    (None, Some(lifted)) => {
+                        out.push(BoardAction::Edit(NodeEdit::Disconnect(lifted)))
+                    }
+                    _ => {}
+                }
+            }
+            w.board.drag = None;
+        }
+        if response.clicked()
+            && let Some(p) = response.interact_pointer_pos()
+        {
+            w.board.selected = geometry.hit_box(p).map(|i| board.boxes[i].name.clone());
+        }
     }
 
-    // -- Boxes --------------------------------------------------------
-    let font = FontId::proportional((11. * zoom).clamp(6., 16.));
-    let small = FontId::proportional((10. * zoom).clamp(5., 14.));
-    for (b, r) in board.boxes.iter().zip(&rects) {
-        if b.hidden {
-            continue;
-        }
-        let fade: f32 = if b.dimmed { 0.45 } else { 1. };
-        let selected = w.board.selected.as_deref() == Some(b.name.as_str());
-        painter.rect_filled(*r, 4. * zoom, theme::panel().gamma_multiply(fade.max(0.8)));
-        let header = Rect::from_min_size(r.min, vec2(r.width(), 22. * zoom));
-        let head_colour = match b.role {
-            Role::Free => theme::orange().gamma_multiply(0.45 * fade),
-            Role::Mix(_) => theme::text().gamma_multiply(0.18),
-            _ => theme::text().gamma_multiply(0.28 * fade),
-        };
-        painter.rect_filled(header, 4. * zoom, head_colour);
-        painter.rect_stroke(
-            *r,
-            4. * zoom,
-            Stroke::new(
-                if selected { 2_f32 } else { 1_f32 },
-                if selected {
-                    theme::orange()
-                } else {
-                    theme::text().gamma_multiply(0.3)
-                },
-            ),
-            egui::StrokeKind::Inside,
-        );
-        painter.text(
-            header.left_center() + vec2(6. * zoom, 0.),
-            Align2::LEFT_CENTER,
-            &b.title,
-            font.clone(),
-            theme::text().gamma_multiply(fade),
-        );
-        if b.locked {
-            // NE-05: a padlock on the header's right.
-            let c = header.right_center() - vec2(10. * zoom, -zoom);
-            let body = Rect::from_center_size(c + vec2(0., 2. * zoom), vec2(8., 6.) * zoom);
-            painter.circle_stroke(
-                c - vec2(0., 2. * zoom),
-                2.5 * zoom,
-                Stroke::new(1.2_f32, theme::text().gamma_multiply(0.7)),
-            );
-            painter.rect_filled(body, 1., theme::text().gamma_multiply(0.7));
-        }
-        for (k, s) in b.inputs.iter().enumerate() {
-            let y = row_y(*r, k);
-            let colour = if s.driven {
+    fn draw_dragged_wire(
+        &self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        group: NodeId,
+        state: &BoardState,
+    ) -> Option<(Target, bool)> {
+        let Self {
+            geometry,
+            painter,
+            pointer,
+            ..
+        } = self;
+        let board = geometry.board;
+        let zoom = geometry.zoom;
+        let pointer = *pointer;
+        // The wire being dragged: red over an input it can't drive (NE-08).
+        let mut wire_drop: Option<(Target, bool)> = None;
+        if let Some(Drag::Wire { from, ty, .. }) = &state.drag
+            && let (Some(p), Some(i)) = (pointer, geometry.index(from))
+            && let Some(start) = geometry.output_at(i, "out")
+        {
+            let target = geometry
+                .hit_input(p)
+                .and_then(|(bi, k)| board.boxes[bi].inputs[k].target.clone());
+            let ok = target.as_ref().is_some_and(|t| {
+                let want = match t {
+                    Target::Free { node, input } => tree
+                        .group_nodes(group)
+                        .and_then(|g| g.node(node))
+                        .and_then(|n| n.input_type(input)),
+                    Target::Layer { channel, .. } => {
+                        node_view::channel(channel).map(|c| node_view::channel_type(c).to_string())
+                    }
+                };
+                want.is_some_and(|want| node_view::compatible(ty, &want))
+                    && !matches!(t, Target::Free { node, .. } if node == from)
+            });
+            let colour = if target.is_some() && !ok {
+                theme::error()
+            } else {
                 theme::orange()
-            } else if s.target.is_some() {
-                theme::text()
-            } else {
-                theme::text().gamma_multiply(0.4)
             };
-            painter.circle_filled(pos2(r.left(), y), 3. * zoom, colour);
-            painter.text(
-                pos2(r.left() + 7. * zoom, y),
-                Align2::LEFT_CENTER,
-                &s.label,
-                small.clone(),
-                theme::text().gamma_multiply(0.85 * fade),
-            );
-            // NE-01: values edit on the box itself (a drag folds into one
-            // undo step on release, UIC-224/226). Mixing nodes edit only
-            // their opacity and blend (NE-05). Zoomed far out, the values
-            // only show.
-            let cell = Rect::from_min_max(
-                pos2(r.left() + r.width() * 0.48, y - ROW * zoom * 0.45),
-                pos2(r.right() - 6. * zoom, y + ROW * zoom * 0.45),
-            );
-            let editable = !s.driven
-                && (s.target.is_some() || matches!(b.role, Role::Mix(_)))
-                && !matches!(s.value, Value::None);
-            if editable && zoom >= 0.6 && rect.contains_rect(cell) {
-                if let Some(a) = box_value(ui, cell, b, s, tree) {
-                    out.push(a);
-                }
+            let dx = ((p.x - start.x).abs() * 0.5).max(30. * zoom);
+            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                [start, start + vec2(dx, 0.), p - vec2(dx, 0.), p],
+                false,
+                Color32::TRANSPARENT,
+                Stroke::new(2_f32, colour),
+            ));
+            if let Some(t) = target {
+                wire_drop = Some((t, ok));
+            }
+        }
+        wire_drop
+    }
+
+    fn draw_wires(&mut self) {
+        let Self {
+            geometry,
+            response,
+            painter,
+            out,
+            ..
+        } = self;
+        let board = geometry.board;
+        let zoom = geometry.zoom;
+        // -- Wires and stubs --------------------------------------------
+        let mut stubs: Vec<(Pos2, String)> = Vec::new();
+        for l in &board.links {
+            let (Some(a), Some(b)) = (geometry.index(&l.from), geometry.index(&l.to)) else {
+                continue;
+            };
+            let (Some(p), Some(q)) = (
+                geometry.output_at(a, &l.output),
+                geometry.input_at(b, &l.input),
+            ) else {
+                continue;
+            };
+            let (ha, hb) = (board.boxes[a].hidden, board.boxes[b].hidden);
+            if ha && hb {
                 continue;
             }
-            // UIC-92: a driven value stays in place, greyed.
-            let shown = if s.driven {
-                format!("{} (driven)", value_text(&s.value))
+            let colour = if l.locked {
+                theme::text().gamma_multiply(0.35)
             } else {
-                value_text(&s.value)
+                theme::orange().gamma_multiply(0.85)
             };
-            if !shown.is_empty() {
-                painter.text(
-                    pos2(r.right() - 7. * zoom, y),
-                    Align2::RIGHT_CENTER,
-                    shown,
-                    small.clone(),
-                    theme::text().gamma_multiply(if s.driven { 0.4 } else { 0.6 } * fade),
-                );
+            // NE-07: a wire to a hidden box ends in a marked stub at the
+            // visible end; double-click it to show the box.
+            if ha || hb {
+                let (at, dir, hidden) = if ha {
+                    (q, -1., l.from.clone())
+                } else {
+                    (p, 1., l.to.clone())
+                };
+                let end = at + vec2(dir * 24. * zoom, 0.);
+                painter.line_segment([at, end], Stroke::new(1.5_f32, colour));
+                painter.circle_stroke(end, 4. * zoom, Stroke::new(1.5_f32, colour));
+                painter.circle_filled(end, 1.5 * zoom, colour);
+                stubs.push((end, hidden));
+                continue;
             }
+            let dx = ((q.x - p.x).abs() * 0.5).max(30. * zoom);
+            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                [p, p + vec2(dx, 0.), q - vec2(dx, 0.), q],
+                false,
+                Color32::TRANSPARENT,
+                Stroke::new(1.5_f32, colour),
+            ));
         }
-        for (k, s) in b.outputs.iter().enumerate() {
-            let y = row_y(*r, k);
-            painter.circle_filled(pos2(r.right(), y), 3.5 * zoom, theme::text());
-            if b.inputs.is_empty() {
-                painter.text(
-                    pos2(r.right() - 7. * zoom, y),
-                    Align2::RIGHT_CENTER,
-                    s,
-                    small.clone(),
-                    theme::text().gamma_multiply(0.6 * fade),
+        if response.double_clicked()
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some((_, name)) = stubs
+                .iter()
+                .find(|(at, _)| at.distance(p) < 8. * zoom.max(0.6))
+        {
+            out.push(BoardAction::Edit(NodeEdit::Show(vec![name.clone()])));
+        }
+    }
+
+    fn draw_boxes(
+        &mut self,
+        ui: &mut Ui,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        rect: Rect,
+        state: &BoardState,
+    ) {
+        let Self {
+            geometry,
+            painter,
+            out,
+            ..
+        } = self;
+        let board = geometry.board;
+        let zoom = geometry.zoom;
+        // -- Boxes --------------------------------------------------------
+        let font = FontId::proportional((11. * zoom).clamp(6., 16.));
+        let small = FontId::proportional((10. * zoom).clamp(5., 14.));
+        for (b, r) in board.boxes.iter().zip(&geometry.rects) {
+            if b.hidden {
+                continue;
+            }
+            let fade: f32 = if b.dimmed { 0.45 } else { 1. };
+            let selected = state.selected.as_deref() == Some(b.name.as_str());
+            painter.rect_filled(*r, 4. * zoom, theme::panel().gamma_multiply(fade.max(0.8)));
+            let header = Rect::from_min_size(r.min, vec2(r.width(), 22. * zoom));
+            let head_colour = match b.role {
+                Role::Free => theme::orange().gamma_multiply(0.45 * fade),
+                Role::Mix(_) => theme::text().gamma_multiply(0.18),
+                _ => theme::text().gamma_multiply(0.28 * fade),
+            };
+            painter.rect_filled(header, 4. * zoom, head_colour);
+            painter.rect_stroke(
+                *r,
+                4. * zoom,
+                Stroke::new(
+                    if selected { 2_f32 } else { 1_f32 },
+                    if selected {
+                        theme::orange()
+                    } else {
+                        theme::text().gamma_multiply(0.3)
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                header.left_center() + vec2(6. * zoom, 0.),
+                Align2::LEFT_CENTER,
+                &b.title,
+                font.clone(),
+                theme::text().gamma_multiply(fade),
+            );
+            if b.locked {
+                // NE-05: a padlock on the header's right.
+                let c = header.right_center() - vec2(10. * zoom, -zoom);
+                let body = Rect::from_center_size(c + vec2(0., 2. * zoom), vec2(8., 6.) * zoom);
+                painter.circle_stroke(
+                    c - vec2(0., 2. * zoom),
+                    2.5 * zoom,
+                    Stroke::new(1.2_f32, theme::text().gamma_multiply(0.7)),
                 );
+                painter.rect_filled(body, 1., theme::text().gamma_multiply(0.7));
+            }
+            for (k, s) in b.inputs.iter().enumerate() {
+                let y = geometry.row_y(*r, k);
+                let colour = if s.driven {
+                    theme::orange()
+                } else if s.target.is_some() {
+                    theme::text()
+                } else {
+                    theme::text().gamma_multiply(0.4)
+                };
+                painter.circle_filled(pos2(r.left(), y), 3. * zoom, colour);
+                painter.text(
+                    pos2(r.left() + 7. * zoom, y),
+                    Align2::LEFT_CENTER,
+                    &s.label,
+                    small.clone(),
+                    theme::text().gamma_multiply(0.85 * fade),
+                );
+                // NE-01: values edit on the box itself (a drag folds into one
+                // undo step on release, UIC-224/226). Mixing nodes edit only
+                // their opacity and blend (NE-05). Zoomed far out, the values
+                // only show.
+                let cell = Rect::from_min_max(
+                    pos2(r.left() + r.width() * 0.48, y - ROW * zoom * 0.45),
+                    pos2(r.right() - 6. * zoom, y + ROW * zoom * 0.45),
+                );
+                let editable = !s.driven
+                    && (s.target.is_some() || matches!(b.role, Role::Mix(_)))
+                    && !matches!(s.value, Value::None);
+                if editable && zoom >= 0.6 && rect.contains_rect(cell) {
+                    if let Some(a) = box_value(ui, cell, b, s, tree) {
+                        out.push(a);
+                    }
+                    continue;
+                }
+                // UIC-92: a driven value stays in place, greyed.
+                let shown = if s.driven {
+                    format!("{} (driven)", value_text(&s.value))
+                } else {
+                    value_text(&s.value)
+                };
+                if !shown.is_empty() {
+                    painter.text(
+                        pos2(r.right() - 7. * zoom, y),
+                        Align2::RIGHT_CENTER,
+                        shown,
+                        small.clone(),
+                        theme::text().gamma_multiply(if s.driven { 0.4 } else { 0.6 } * fade),
+                    );
+                }
+            }
+            for (k, s) in b.outputs.iter().enumerate() {
+                let y = geometry.row_y(*r, k);
+                painter.circle_filled(pos2(r.right(), y), 3.5 * zoom, theme::text());
+                if b.inputs.is_empty() {
+                    painter.text(
+                        pos2(r.right() - 7. * zoom, y),
+                        Align2::RIGHT_CENTER,
+                        s,
+                        small.clone(),
+                        theme::text().gamma_multiply(0.6 * fade),
+                    );
+                }
             }
         }
     }
 
-    // -- Keys and menus -----------------------------------------------
-    // The pointer picks who gets Delete / Backspace (MN-08.2): with the
-    // pointer over a 3D view they delete its selection, even while the
-    // node view keeps keyboard focus (bug 2026-11-21).
-    if response.hovered() || (response.has_focus() && !ui.ctx().is_pointer_over_area()) {
-        let (delete, hide) = ui.input_mut(|i| {
-            (
-                i.consume_key(egui::Modifiers::NONE, egui::Key::Delete),
-                i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace),
-            )
-        });
-        if let Some(name) = w.board.selected.clone() {
-            if delete {
-                out.push(BoardAction::Edit(NodeEdit::Delete(vec![name])));
-            } else if hide {
-                out.push(BoardAction::Edit(NodeEdit::Hide(vec![name])));
-            }
-        }
-    }
-    if response.secondary_clicked()
-        && let Some(p) = response.interact_pointer_pos()
-    {
-        let on = hit_box(p).map(|i| board.boxes[i].name.clone());
-        if let Some(n) = &on {
-            w.board.selected = Some(n.clone());
-        }
-        w.board.menu = Some((on, to_canvas(p)));
-    }
-    let menu = w.board.menu.clone();
-    response.context_menu(|ui| {
-        let Some((on, at)) = &menu else {
-            return;
-        };
-        match on {
-            Some(name) => {
-                let locked = board.get(name).is_some_and(|b| b.locked);
-                let output = name == node_view::OUTPUT;
-                let why = if locked {
-                    Some("Mixing nodes are locked: delete the layer in the Shader Tree")
-                } else if output {
-                    Some("The Material Output can't be deleted")
-                } else {
-                    None
-                };
-                if ui.gated(why, egui::Button::new("Delete Node")).clicked() {
-                    out.push(BoardAction::Edit(NodeEdit::Delete(vec![name.clone()])));
-                    ui.close();
-                }
-                if ui.button("Hide Node").clicked() {
-                    out.push(BoardAction::Edit(NodeEdit::Hide(vec![name.clone()])));
-                    ui.close();
+    fn keys_and_menu(&mut self, ui: &mut Ui, state: &mut BoardState) {
+        let Self {
+            geometry,
+            response,
+            out,
+            ..
+        } = self;
+        let board = geometry.board;
+        // -- Keys and menus -----------------------------------------------
+        // The pointer picks who gets Delete / Backspace (MN-08.2): with the
+        // pointer over a 3D view they delete its selection, even while the
+        // node view keeps keyboard focus (bug 2026-11-21).
+        if response.hovered() || (response.has_focus() && !ui.ctx().is_pointer_over_area()) {
+            let (delete, hide) = ui.input_mut(|i| {
+                (
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Delete),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace),
+                )
+            });
+            if let Some(name) = state.selected.clone() {
+                if delete {
+                    out.push(BoardAction::Edit(NodeEdit::Delete(vec![name])));
+                } else if hide {
+                    out.push(BoardAction::Edit(NodeEdit::Hide(vec![name])));
                 }
             }
-            None => {
-                ui.menu_button("Add", |ui| {
-                    let mut groups: Vec<&str> = Vec::new();
-                    for k in node_view::CATALOG {
-                        if !groups.contains(&k.menu) {
-                            groups.push(k.menu);
-                        }
+        }
+        if response.secondary_clicked()
+            && let Some(p) = response.interact_pointer_pos()
+        {
+            let on = geometry.hit_box(p).map(|i| board.boxes[i].name.clone());
+            if let Some(n) = &on {
+                state.selected = Some(n.clone());
+            }
+            state.menu = Some((on, geometry.to_canvas(p)));
+        }
+        let menu = state.menu.clone();
+        response.context_menu(|ui| {
+            let Some((on, at)) = &menu else {
+                return;
+            };
+            match on {
+                Some(name) => {
+                    let locked = board.get(name).is_some_and(|b| b.locked);
+                    let output = name == node_view::OUTPUT;
+                    let why = if locked {
+                        Some("Mixing nodes are locked: delete the layer in the Shader Tree")
+                    } else if output {
+                        Some("The Material Output can't be deleted")
+                    } else {
+                        None
+                    };
+                    if ui.gated(why, egui::Button::new("Delete Node")).clicked() {
+                        out.push(BoardAction::Edit(NodeEdit::Delete(vec![name.clone()])));
+                        ui.close();
                     }
-                    for g in groups {
-                        ui.menu_button(g, |ui| {
-                            for k in node_view::CATALOG.iter().filter(|k| k.menu == g) {
-                                if ui.button(k.label).clicked() {
-                                    out.push(BoardAction::Edit(NodeEdit::Add {
-                                        category: k.category.into(),
-                                        ty: k.ty.into(),
-                                        at: [f64::from(at.x), f64::from(at.y)],
-                                    }));
-                                    ui.close();
-                                }
+                    if ui.button("Hide Node").clicked() {
+                        out.push(BoardAction::Edit(NodeEdit::Hide(vec![name.clone()])));
+                        ui.close();
+                    }
+                }
+                None => {
+                    ui.menu_button("Add", |ui| {
+                        let mut groups: Vec<&str> = Vec::new();
+                        for k in node_view::CATALOG {
+                            if !groups.contains(&k.menu) {
+                                groups.push(k.menu);
                             }
-                        });
+                        }
+                        for g in groups {
+                            ui.menu_button(g, |ui| {
+                                for k in node_view::CATALOG.iter().filter(|k| k.menu == g) {
+                                    if ui.button(k.label).clicked() {
+                                        out.push(BoardAction::Edit(NodeEdit::Add {
+                                            category: k.category.into(),
+                                            ty: k.ty.into(),
+                                            at: [f64::from(at.x), f64::from(at.y)],
+                                        }));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    let any_hidden = board.boxes.iter().any(|b| b.hidden);
+                    if ui
+                        .gated(
+                            (!any_hidden).then_some("No hidden nodes"),
+                            egui::Button::new("Show All"),
+                        )
+                        .clicked()
+                    {
+                        out.push(BoardAction::Edit(NodeEdit::ShowAll));
+                        ui.close();
                     }
-                });
-                let any_hidden = board.boxes.iter().any(|b| b.hidden);
-                if ui
-                    .gated(
-                        (!any_hidden).then_some("No hidden nodes"),
-                        egui::Button::new("Show All"),
-                    )
-                    .clicked()
-                {
-                    out.push(BoardAction::Edit(NodeEdit::ShowAll));
-                    ui.close();
                 }
             }
-        }
-    });
+        });
+    }
 }
 
 /// One editable value on a box (NE-01, NE-05): numbers as drag fields,
@@ -678,7 +833,7 @@ pub(crate) fn board_values(
     ui: &mut Ui,
     board: &Board,
     tree: &operandi_core::shader_tree::ShaderTree,
-    w: &mut super::node_material_ui::GraphWindow,
+    w: &mut crate::node_material_ui::GraphWindow,
     out: &mut Vec<BoardAction>,
 ) {
     let Some(b) = w.board.selected.as_deref().and_then(|n| board.get(n)) else {

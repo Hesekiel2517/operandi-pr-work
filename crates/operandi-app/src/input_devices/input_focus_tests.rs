@@ -1,6 +1,6 @@
 //! Keyboard shortcuts, text-field focus, modal ownership and tool switching.
-use super::tests::{box_app, draw, key, pointer};
-use super::*;
+use crate::tests::{box_app, draw, key, pointer};
+use crate::*;
 
 #[test]
 fn tool_switch_routes_confirm_fields_and_commit_once() {
@@ -9,7 +9,7 @@ fn tool_switch_routes_confirm_fields_and_commit_once() {
         theme::install(&ctx);
         ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), scale));
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.activate(Tool::Bevel);
         // Start an interactive stage; armed numeric configuration alone is deferred (BV-R23).
         a.run(Command::Preview(
@@ -55,7 +55,7 @@ fn tool_switch_routes_confirm_fields_and_commit_once() {
 fn invalid_text_blocks_switch_until_corrected() {
     let ctx = Context::default();
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     // Start an interactive stage; armed numeric configuration alone is deferred (BV-R23).
     a.run(Command::Preview(
@@ -76,7 +76,7 @@ fn invalid_text_blocks_switch_until_corrected() {
 #[test]
 fn t11_002_save_failure_keeps_task_history_buffers_and_association() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(Parameters {
         inset: 0.25,
@@ -124,7 +124,7 @@ fn t11_005_captured_navigation_never_becomes_edit_even_coalesced() {
             },
         ] {
             let mut a = box_app();
-            a.editor.scene.selection.faces = vec![5];
+            a.editor.scene.selection.faces = vec![5].into();
             if let Some(t) = tool {
                 a.activate(t);
             }
@@ -164,7 +164,7 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(Parameters {
         inset: 0.25,
@@ -323,14 +323,14 @@ fn t11_006_native_file_key_modifiers_are_read_at_press_even_after_release() {
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: super::tests::PLATFORM_CMD,
+            modifiers: crate::tests::PLATFORM_CMD,
         },
         Event::Key {
             key: Key::S,
             physical_key: None,
             pressed: false,
             repeat: false,
-            modifiers: super::tests::PLATFORM_CMD,
+            modifiers: crate::tests::PLATFORM_CMD,
         },
     ];
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), events);
@@ -341,7 +341,7 @@ fn t11_006_native_file_key_modifiers_are_read_at_press_even_after_release() {
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: super::tests::PLATFORM_CMD
+            modifiers: crate::tests::PLATFORM_CMD
         }]),
         Some(input::FileShortcut::Close)
     );
@@ -353,7 +353,9 @@ fn t11_006_025_dismissing_one_modal_never_replays_keys_into_another_owner() {
     a.activate(Tool::Move);
     a.bindings.insert("Move".into(), "g".into());
     a.show_bindings = true;
-    a.bindings_draft.insert("Move".into(), "x".into());
+    a.input_map_ui
+        .bindings_draft
+        .insert("Move".into(), "x".into());
     a.file_dialog = Some(FileDialog {
         action: FileAction::SaveAs,
         path: "/tmp/unused.opscene".into(),
@@ -371,7 +373,7 @@ fn t11_006_025_dismissing_one_modal_never_replays_keys_into_another_owner() {
         a.show_bindings,
         "the resumed Input Map must not see the same Escape"
     );
-    assert_eq!(a.bindings_draft["Move"], "x");
+    assert_eq!(a.input_map_ui.bindings_draft["Move"], "x");
     assert_eq!(a.editor.scene, scene);
     assert!(a.editor.session.live.is_some());
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
@@ -562,7 +564,7 @@ fn mode_keys_drop_an_open_transform_tool_first() {
     ] {
         let mut a = box_app();
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![0];
+        a.editor.scene.selection.faces = vec![0].into();
         let ctx = Context::default();
         draw(&mut a, &ctx, vec2(1440., 900.), vec![key(tool_key)]);
         assert_eq!(a.editor.session.live.as_ref().map(|l| l.tool), Some(tool));
@@ -640,7 +642,7 @@ fn modified_file_key_runs_the_layout_binding_except_in_focused_text() {
         });
         a.keyboard(&ctx);
     };
-    let cmd = super::tests::PLATFORM_CMD;
+    let cmd = crate::tests::PLATFORM_CMD;
     press(&mut a, cmd | Modifiers::ALT);
     assert_eq!(a.editor.session.live.as_ref().unwrap().tool, Tool::Scale);
     assert!(a.file_dialog.is_none());

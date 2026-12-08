@@ -10,7 +10,7 @@
 //! and snapping stay on after the tool drops (the Settings section's
 //! Constrain to Background button turns it off), and Grow Quads and
 //! Subdivide don't project their results onto the background yet (TB-12).
-use super::*;
+use crate::*;
 
 /// The tools a Topology button may start, by the line the button runs,
 /// and whether it turns snapping on.
@@ -31,7 +31,7 @@ impl Operandi {
     /// `operandi.topology.tool <line>`: background constraint on (when
     /// there is a background mesh to constrain to), snapping on for the
     /// drawing tools, then the tool itself.
-    pub(super) fn topology_tool_line(&mut self, rest: &str) {
+    pub(crate) fn topology_tool_line(&mut self, rest: &str) {
         let line = rest.trim().trim_matches('"');
         let Some(&(tool, snap)) = TOOLS.iter().find(|(t, _)| t.eq_ignore_ascii_case(line)) else {
             self.status = format!(

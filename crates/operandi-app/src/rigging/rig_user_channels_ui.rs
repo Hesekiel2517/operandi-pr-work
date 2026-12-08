@@ -4,13 +4,13 @@
 //! The field is the channel panel's (channel_row.rs): a drag is live with
 //! the pointer locked (UIC-51), the release or a typed value on Enter is
 //! one undo step that Auto Key keys like any channel edit.
-use super::*;
+use crate::*;
 use operandi_core::animation::ChannelKey;
 use operandi_core::rig::UserType;
 
 impl Operandi {
     /// Draws the rows; returns whether there were any.
-    pub(super) fn rig_user_channel_rows(&mut self, ui: &mut Ui) -> bool {
+    pub(crate) fn rig_user_channel_rows(&mut self, ui: &mut Ui) -> bool {
         let Some(item) = self.editor.scene.active().map(|i| i.id) else {
             return false;
         };

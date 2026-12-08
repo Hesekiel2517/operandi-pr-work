@@ -1,14 +1,14 @@
 //! BRI-R18 numeric S1 panel. Deferred families stay visible with scope reasons.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
+use crate::*;
 use operandi_core::{BridgeMode, BridgeParameters};
 #[derive(Default)]
-pub(super) struct BridgeUi {
+pub(crate) struct BridgeUi {
     eligibility: Option<(u64, BridgeParameters, Result<()>)>,
 }
 impl Operandi {
-    pub(super) fn execute_bridge_parameter(&mut self, text: &str) -> bool {
+    pub(crate) fn execute_bridge_parameter(&mut self, text: &str) -> bool {
         let lower = text.trim().to_ascii_lowercase();
         let Some(rest) = lower.strip_prefix("bridge ") else {
             return false;
@@ -35,14 +35,27 @@ impl Operandi {
     }
 
     /// Shared Bridge property transport for legacy and canonical commands.
-    pub(super) fn bridge_property(&mut self, name: &str, value: &str, legacy: bool) {
+    pub(crate) fn bridge_property(&mut self, name: &str, value: &str, legacy: bool) {
         let Some(session) = self.editor.session.bridge.as_ref() else {
             self.status = "Activate Bridge first".into();
             return;
         };
         let current = session.requested;
+        if let Some(why) = refused_option(name) {
+            self.status = why.into();
+            return;
+        }
         if ![
-            "segments", "twist", "mode", "remove", "flip", "orient", "tension",
+            "segments",
+            "twist",
+            "mode",
+            "remove",
+            "flip",
+            "orient",
+            "tension",
+            "continuous",
+            "closeloop",
+            "connect",
         ]
         .contains(&name)
         {
@@ -57,6 +70,9 @@ impl Operandi {
                 "remove" => (current.remove as u8).to_string(),
                 "flip" => (current.flip as u8).to_string(),
                 "orient" => (current.reverse as u8).to_string(),
+                "continuous" => (current.continuous as u8).to_string(),
+                "closeloop" => (current.close as u8).to_string(),
+                "connect" => (current.connect as u8).to_string(),
                 _ => current.tension.to_string(),
             };
             return;
@@ -100,6 +116,9 @@ impl Operandi {
                     match name {
                         "remove" => p.remove = v,
                         "flip" => p.flip = v,
+                        "continuous" => p.continuous = v,
+                        "closeloop" => p.close = v,
+                        "connect" => p.connect = v,
                         _ => p.reverse = v,
                     }
                 }
@@ -126,6 +145,9 @@ impl Operandi {
             "remove" => accepted.remove = p.remove,
             "flip" => accepted.flip = p.flip,
             "orient" => accepted.reverse = p.reverse,
+            "continuous" => accepted.continuous = p.continuous,
+            "closeloop" => accepted.close = p.close,
+            "connect" => accepted.connect = p.connect,
             _ => accepted.tension = p.tension,
         }
         match self.editor.dispatch(Command::ConfigureBridge(accepted)) {
@@ -198,12 +220,44 @@ impl Operandi {
     }
 }
 
+/// Why Close Bridges greys out with Continuous Bridges off.
+const CLOSE_NEEDS_CONTINUOUS: &str = "Close Bridges joins the last section back to the first of a continuous chain; turn Continuous Bridges on";
+/// Why the profile options grey out (BR2-01).
+const NEEDS_PROFILE: &str = "Only with a profile chosen";
+const NO_PROFILES: &str = "Bridge profiles aren't available yet";
+/// Why Automatic and Steps grey out (BR2-01, provisional).
+const NEEDS_GUIDE: &str = "Only with a guide curve";
+
+/// Continuous Bridges as the panel shows it.
+fn p_continuous(app: &Operandi) -> bool {
+    app.editor
+        .session
+        .bridge
+        .as_ref()
+        .is_none_or(|s| s.requested.continuous)
+}
+
+/// Bridge options the reference refuses without a profile or guide curve
+/// (BR2-01): `tool.attr` says why and changes nothing.
+fn refused_option(name: &str) -> Option<&'static str> {
+    match name {
+        "inset" | "reversex" | "reversey" | "aspect" | "array" => {
+            Some("Bridge: that option needs a profile, and profiles aren't available yet")
+        }
+        "autostep" | "steps" | "guidecurve" => {
+            Some("Bridge: that option needs a guide curve, and guide curves aren't available yet")
+        }
+        "uvs" => Some("Bridge: Make UVs isn't available yet"),
+        _ => None,
+    }
+}
+
 /// Why Flip Polygons and Reverse Direction grey out in Edge mode.
 const EDGE_FACING: &str =
     "An edge bridge always faces like the polygons it joins, so this doesn't apply to edges";
 
 /// Bridge's Tool Properties (BRI-R18).
-pub(super) struct BridgeFields;
+pub(crate) struct BridgeFields;
 
 impl ToolFields for BridgeFields {
     type P = BridgeParameters;
@@ -280,29 +334,35 @@ impl ToolFields for BridgeFields {
                 )
                 .enabled_if(!edges, EDGE_FACING),
             )
-            // Spec: BRI-Q03
-            .push(later(
+            // BR2-01: no difference was measured, so it changes nothing
+            // (provisional).
+            .field(tf::check(
+                "bri_connect",
                 "Auto Connection",
-                "off",
-                "Always off for now: automatic edge matching isn't available yet.",
+                |p: &BridgeParameters| p.connect,
+                |p, on| p.connect = on,
             ))
-            // Spec: BRI-Q01/03
-            .push(later(
+            // BR2-02: with three or more sections.
+            .field(tf::check(
+                "bri_continuous",
                 "Continuous Bridges",
-                "on",
-                "On for a single two-section bridge; multi-section chains aren't available yet.",
+                |p: &BridgeParameters| p.continuous,
+                |p, on| p.continuous = on,
             ))
-            // Spec: BRI-Q03
             .push(later(
                 "Use Guide Curve",
                 "off",
                 "Guide curves aren't available yet.",
             ))
-            .push(later(
-                "Close Bridges",
-                "off",
-                "Closed chains aren't available yet.",
-            ))
+            .field(
+                tf::check(
+                    "bri_close",
+                    "Close Bridges",
+                    |p: &BridgeParameters| p.close,
+                    |p, on| p.close = on,
+                )
+                .enabled_if(p_continuous(app), CLOSE_NEEDS_CONTINUOUS),
+            )
             .field(tf::percent(
                 "bri_tension",
                 "Tension",
@@ -313,9 +373,23 @@ impl ToolFields for BridgeFields {
                     Ok(())
                 },
             ))
+            .separator()
+            // BR2-01: profile options are refused without a profile, and
+            // Automatic/Steps only act with a guide curve (UIC-117 greys
+            // them with the reason).
+            .push(later("Profile", "(none)", NO_PROFILES))
+            .push(later("Inset", "0 m", NEEDS_PROFILE))
+            .push(later("Reverse Inset", "off", NEEDS_PROFILE))
+            .push(later("Reverse Profile", "off", NEEDS_PROFILE))
+            .push(later("Keep Aspect", "on", NEEDS_PROFILE))
+            .push(later("Automatic", "off", NEEDS_GUIDE))
+            .push(later("Steps", "10", NEEDS_GUIDE))
+            .push(later(
+                "Make UVs",
+                "None",
+                "Bridge's UVs aren't available yet.",
+            ))
             .separator();
-        // Make UVs (BRI-Q04), Curve and Profiles (BRI-Q03/06) are left out
-        // until built (UIC-117).
         // UIC-78: after Apply (or a click in the view) the bridge stays live
         // and the values reshape it. The cheap check: the newest step is
         // this session's Apply (the scene comparison runs on edits only).
@@ -345,7 +419,7 @@ impl ToolFields for BridgeFields {
             tf::Button::command("Reset Attributes", Command::ResetBridge),
         ])
         // Spec: BRI-Q05/06
-        .note("Apply bridges two selected polygons or groups, or two selected border edges, edge runs or loops; both sides need the same number of edges. A click in the view applies too (UIC-78); dragging left/right sets Segments. Presets aren't available yet.");
+        .note("Apply bridges the selected polygons or groups, or border edge runs or loops, in the order you selected them; sides of different sizes fan out at the smaller one. A click in the view applies too (UIC-78); dragging left/right sets Segments. Presets aren't available yet.");
         f
     }
     fn prepare(app: &mut Operandi) {
@@ -392,7 +466,7 @@ mod tests {
         }
         a.editor.dispatch(Command::Mode(Mode::Edge)).unwrap();
         // Each side's facing edges: 2-3 / 4-5 and 10-11 / 12-13.
-        a.editor.scene.selection.edges = vec![(2, 3), (10, 11), (4, 5), (12, 13)];
+        a.editor.scene.selection.edges = vec![(2, 3), (10, 11), (4, 5), (12, 13)].into();
         a.editor.dispatch(Command::ArmBridge).unwrap();
         assert!(
             a.bridge_eligibility_cached().is_err(),
@@ -428,7 +502,7 @@ mod tests {
             });
         }
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![0, 1];
+        a.editor.scene.selection.faces = vec![0, 1].into();
         a.editor.history.undo.clear();
         a.execute("Bridge");
         a
@@ -705,6 +779,40 @@ mod tests {
         }
     }
 
+    /// BR2-01/02: the chain options are real settings, Close greys without
+    /// Continuous, and options that need a profile or guide curve are
+    /// refused with a reason and change nothing.
+    #[test]
+    fn chain_options_and_refused_options() {
+        let mut a = app();
+        for property in ["continuous", "closeloop", "connect"] {
+            for (input, expected) in [("off", "0"), ("on", "1")] {
+                a.execute(&format!("tool.attr edge.bridge {property} {input}"));
+                a.execute(&format!("tool.attr edge.bridge {property} ?"));
+                assert_eq!(a.status, expected, "{property} {input}");
+            }
+        }
+        let p = a.editor.session.bridge.as_ref().unwrap().requested;
+        assert!(p.continuous && p.close && p.connect);
+        for attr in ["inset 0.1", "aspect 0", "reversex 1", "steps 5", "uvs 1"] {
+            a.execute(&format!("tool.attr edge.bridge {attr}"));
+            assert!(a.status.contains("available yet"), "{attr}: {}", a.status);
+            assert_eq!(a.editor.session.bridge.as_ref().unwrap().requested, p);
+        }
+        let greyed = |a: &Operandi| -> Vec<String> {
+            let p = a.editor.session.bridge.as_ref().unwrap().requested;
+            BridgeFields::form(a, &p)
+                .fields()
+                .iter()
+                .filter(|f| f.disabled_tip.is_some())
+                .map(|f| f.row.label.clone())
+                .collect()
+        };
+        assert!(!greyed(&a).contains(&"Close Bridges".to_string()));
+        a.execute("tool.attr edge.bridge continuous off");
+        assert!(greyed(&a).contains(&"Close Bridges".to_string()));
+    }
+
     #[test]
     fn bc_bridge_menu_history_and_failed_switch_preserve_state() {
         fn item(a: &Operandi, ctx: &Context, action: app_menu::Action) -> app_menu::Item {
@@ -809,8 +917,9 @@ mod tests {
         }
         a.editor.synchronize_identities().unwrap();
         a.editor.scene.selection.mode = Mode::Edge;
-        a.editor.scene.selection.edges = vec![(2, 3), (4, 5)];
+        a.editor.scene.selection.edges = vec![(2, 3), (4, 5)].into();
         a.editor.scene.workplane = operandi_core::scene::Workplane {
+            rotation: None,
             fixed: true,
             plane: 1,
             center: DVec3::ZERO,

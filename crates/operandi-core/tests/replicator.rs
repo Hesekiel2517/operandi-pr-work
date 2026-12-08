@@ -360,6 +360,38 @@ fn copies_left_out_past_the_real_limit() {
     assert_eq!(replicator::copies_left_out(&e.scene, rep), 3);
 }
 
+/// Bridges (operandi.scene.snapshot) get a Replicator's copies as one
+/// scatter per source mesh, not as one mesh each.
+#[test]
+fn the_scene_snapshot_gives_a_replicator_as_a_scatter() {
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [3, 1, 2];
+        d.array.offset = DVec3::new(2., 1., 1.);
+    })
+    .unwrap();
+    let text = query_editor_line(&e, "operandi.scene.snapshot");
+    let s: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let scatters = s["scatters"].as_array().unwrap();
+    assert_eq!(scatters.len(), 1);
+    let proto = e.scene.items[0].id;
+    assert_eq!(scatters[0]["source"], serde_json::json!(proto));
+    assert_eq!(scatters[0]["matrices"].as_array().unwrap().len(), 5);
+    let meshes = s["meshes"].as_array().unwrap();
+    assert!(
+        meshes
+            .iter()
+            .all(|m| replicator::copy_replicator(m["id"].as_u64().unwrap()).is_none()),
+        "no copy is listed as a mesh"
+    );
+}
+
+fn query_editor_line(e: &Editor, name: &str) -> String {
+    operandi_core::scene_snapshot::answer(e, name, &serde_json::Map::new())
+        .expect("a query")
+        .expect("answered")
+}
+
 /// Issue #134: Add Item > Instancer makes an empty Replicator, alone
 /// selected, one undo step; it shows nothing until Point Source and
 /// Prototype are picked, and save/reopen keeps it.
@@ -423,4 +455,474 @@ fn add_item_makes_an_empty_instancer() {
         back.items.iter().filter(|i| i.replicator.is_some()).count(),
         2
     );
+}
+
+// ------------------------------------------------ stable instance ids
+
+/// A Replicator of 3 x 1 x 3 with random rotation and scale.
+fn random_replicator(e: &mut Editor) -> u64 {
+    run(e, Tool::Array, |d| d.array.count = [3, 1, 3]).unwrap();
+    let id = rep_id(e);
+    let mut s = (**e.scene.item(id).unwrap().replicator.as_ref().unwrap()).clone();
+    s.random_rotation = DVec3::new(30., 180., 10.);
+    s.random_scale = DVec3::splat(40.);
+    s.random_position = DVec3::splat(0.25);
+    e.dispatch(Command::SetReplicator {
+        item: id,
+        settings: Box::new(s),
+    })
+    .unwrap();
+    id
+}
+
+/// Each copy's world matrix by instance id.
+fn by_id(e: &Editor, rep: u64) -> std::collections::BTreeMap<u64, DMat4> {
+    replicator::copies(&e.scene, rep, false)
+        .into_iter()
+        .map(|c| (c.id, c.world))
+        .collect()
+}
+
+/// `mesh` without point `gone`, its typed maps following the points.
+fn without_point(mesh: &Mesh, gone: u32) -> Mesh {
+    let mut out = mesh.clone();
+    out.vertices.remove(gone as usize);
+    for map in out.attributes.typed_maps.values_mut() {
+        map.points = std::mem::take(&mut map.points)
+            .into_iter()
+            .filter(|(v, _)| *v != gone)
+            .map(|(v, x)| (if v > gone { v - 1 } else { v }, x))
+            .collect();
+    }
+    out
+}
+
+fn set_cloud(e: &mut Editor, mesh: Mesh) {
+    let c = cloud(e).id;
+    e.scene.item_mut(c).unwrap().mesh = mesh.into();
+}
+
+#[test]
+fn a_new_cloud_numbers_its_points() {
+    let mut e = editor();
+    let rep = random_replicator(&mut e);
+    let mesh: &Mesh = &cloud(&e).mesh;
+    assert!(mesh.attributes.typed_maps.contains_key(replicator::ID_MAP));
+    assert_eq!(replicator::point_ids(mesh), (0..8).collect::<Vec<u64>>());
+    assert!(replicator::has_stable_ids(&e.scene, rep));
+}
+
+#[test]
+fn deleting_a_point_leaves_the_other_copies_as_they_were() {
+    let mut e = editor();
+    let rep = random_replicator(&mut e);
+    let before = by_id(&e, rep);
+    let mesh: Mesh = (*cloud(&e).mesh).clone();
+    set_cloud(&mut e, without_point(&mesh, 2));
+    let after = by_id(&e, rep);
+    assert_eq!(after.len(), before.len() - 1);
+    assert!(!after.contains_key(&2));
+    for (id, w) in &after {
+        assert!(w.abs_diff_eq(before[id], 1e-12), "copy {id} moved");
+    }
+    // The evaluated scene keeps each copy's id with its instance.
+    let s = e.evaluated(Purpose::Final);
+    assert!(s.item(replicator::copy_id(rep, 7)).is_some());
+    assert!(s.item(replicator::copy_id(rep, 2)).is_none());
+}
+
+#[test]
+fn without_ids_a_deleted_point_reshuffles_the_rest() {
+    // The behaviour stable ids fix, kept as a check that the index
+    // fallback still works as before.
+    let mut e = editor();
+    let rep = random_replicator(&mut e);
+    let mut mesh: Mesh = (*cloud(&e).mesh).clone();
+    mesh.attributes.typed_maps.remove(replicator::ID_MAP);
+    set_cloud(&mut e, mesh.clone());
+    assert!(!replicator::has_stable_ids(&e.scene, rep));
+    let before = by_id(&e, rep);
+    set_cloud(&mut e, without_point(&mesh, 2));
+    let after = by_id(&e, rep);
+    // Point 3 is now index 2 and takes index 2's random values.
+    assert!(!after[&2].abs_diff_eq(before[&3], 1e-9));
+}
+
+#[test]
+fn an_old_cloud_evaluates_as_before() {
+    let mut e = editor();
+    let rep = random_replicator(&mut e);
+    let with = by_id(&e, rep);
+    let mut mesh: Mesh = (*cloud(&e).mesh).clone();
+    mesh.attributes.typed_maps.remove(replicator::ID_MAP);
+    set_cloud(&mut e, mesh);
+    let without = by_id(&e, rep);
+    assert_eq!(with.len(), without.len());
+    for (id, w) in &with {
+        assert!(w.abs_diff_eq(without[id], 1e-12));
+    }
+}
+
+#[test]
+fn density_keeps_each_copy_where_it_was() {
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| d.array.count = [10, 1, 10]).unwrap();
+    let rep = rep_id(&e);
+    let mut s = (**e.scene.item(rep).unwrap().replicator.as_ref().unwrap()).clone();
+    s.random_rotation = DVec3::splat(90.);
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(s.clone()),
+    })
+    .unwrap();
+    let all = by_id(&e, rep);
+    s.density = 40.;
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(s),
+    })
+    .unwrap();
+    let some = by_id(&e, rep);
+    assert!(some.len() < all.len());
+    for (id, w) in &some {
+        assert!(w.abs_diff_eq(all[id], 1e-12));
+    }
+    // Evaluated ids follow instance ids, not the running count.
+    let shown = e.evaluated(Purpose::Final);
+    for id in some.keys() {
+        assert!(shown.item(replicator::copy_id(rep, *id as usize)).is_some());
+    }
+}
+
+#[test]
+fn duplicated_and_missing_ids_get_fresh_ones() {
+    let mut mesh = replicator::cloud(&vec![Transform::default(); 4]);
+    let map = mesh
+        .attributes
+        .typed_maps
+        .get_mut(replicator::ID_MAP)
+        .unwrap();
+    map.points = [(0, vec![0.]), (1, vec![0.]), (2, vec![5.])]
+        .into_iter()
+        .collect();
+    assert_eq!(replicator::point_ids(&mesh), vec![0, 6, 5, 7]);
+    let fixed = replicator::with_ids(&mesh).unwrap();
+    assert_eq!(replicator::point_ids(&fixed), vec![0, 6, 5, 7]);
+    assert!(replicator::with_ids(&fixed).is_none());
+}
+
+#[test]
+fn assign_instance_ids_writes_the_map_in_one_undo_step() {
+    let mut e = editor();
+    let rep = random_replicator(&mut e);
+    let mut mesh: Mesh = (*cloud(&e).mesh).clone();
+    mesh.attributes.typed_maps.remove(replicator::ID_MAP);
+    set_cloud(&mut e, mesh);
+    e.scene.select_item(Some(rep));
+    e.history.undo.clear();
+    e.dispatch(Command::AssignReplicaIds).unwrap();
+    assert!(replicator::has_stable_ids(&e.scene, rep));
+    assert_eq!(e.history.undo.len(), 1);
+    // Again: nothing to do, no undo step.
+    e.dispatch(Command::AssignReplicaIds).unwrap();
+    assert_eq!(e.history.undo.len(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!replicator::has_stable_ids(&e.scene, rep));
+}
+
+// ------------------------------------------------ convert to instancer
+
+fn add_mesh(e: &mut Editor, name: &str, mesh: Mesh, transform: Transform) -> u64 {
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    item.name = name.into();
+    item.mesh = mesh.into();
+    item.transform = transform;
+    item.id
+}
+
+fn world_points(e: &Editor, id: u64) -> Vec<DVec3> {
+    let w = e.scene.world_matrix(id).unwrap();
+    e.scene
+        .item(id)
+        .unwrap()
+        .mesh
+        .vertices
+        .iter()
+        .map(|p| w.transform_point3(*p))
+        .collect()
+}
+
+#[test]
+fn convert_to_instancer_keeps_every_copy_in_place() {
+    let mut e = editor();
+    let proto = e.scene.items[0].id;
+    let base: Mesh = (*e.scene.item(proto).unwrap().mesh).clone();
+    // Baked: turned and moved in the vertices, the item at the origin.
+    let baked_m = DMat4::from_translation(DVec3::new(3., 1., 0.)) * DMat4::from_rotation_y(0.8);
+    let mut baked = base.clone();
+    for v in &mut baked.vertices {
+        *v = baked_m.transform_point3(*v);
+    }
+    let a = add_mesh(&mut e, "baked", baked, Transform::default());
+    // Placed by the item, scaled 2x.
+    let b = add_mesh(
+        &mut e,
+        "placed",
+        base.clone(),
+        Transform {
+            translation: DVec3::new(-2., 0., 4.),
+            rotation: DVec3::new(0.3, 0., 1.0),
+            scale: DVec3::splat(2.),
+            zxy: false,
+            order: None,
+            shear: DVec3::ZERO,
+        },
+    );
+    // Mirrored, and a different shape: both stay.
+    let mut mirrored = base.clone();
+    for v in &mut mirrored.vertices {
+        v.x = -v.x - 5.;
+    }
+    let m = add_mesh(&mut e, "mirrored", mirrored, Transform::default());
+    let other = add_mesh(
+        &mut e,
+        "other",
+        Mesh::box_mesh(DVec3::ZERO, DVec3::new(0.5, 1., 0.5), 0).unwrap(),
+        Transform::default(),
+    );
+    let expect_a = world_points(&e, a);
+    let expect_b = world_points(&e, b);
+    e.scene.select_item(Some(proto));
+    e.scene.selection.also = vec![a, b, m, other].into();
+    e.history.undo.clear();
+    e.dispatch(Command::ConvertToReplicator).unwrap();
+    assert!(e.scene.item(a).is_none() && e.scene.item(b).is_none());
+    assert!(e.scene.item(m).is_some() && e.scene.item(other).is_some());
+    let rep = rep_id(&e);
+    assert_eq!(e.scene.selection.item, Some(rep));
+    assert_eq!(e.history.undo.len(), 1);
+    let copies = replicator::copies(&e.scene, rep, false);
+    assert_eq!(copies.len(), 2);
+    let local = &e.scene.item(proto).unwrap().mesh.vertices.clone();
+    for (copy, expect) in copies.iter().zip([&expect_a, &expect_b]) {
+        for (p, q) in local.iter().zip(expect) {
+            assert!(copy.world.transform_point3(*p).abs_diff_eq(*q, 1e-9));
+        }
+    }
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(a).is_some() && e.scene.items.iter().all(|i| i.replicator.is_none()));
+}
+
+#[test]
+fn convert_to_instancer_with_no_copies_is_refused() {
+    let mut e = editor();
+    let proto = e.scene.items[0].id;
+    let other = add_mesh(
+        &mut e,
+        "other",
+        Mesh::box_mesh(DVec3::ZERO, DVec3::new(0.5, 1., 0.5), 0).unwrap(),
+        Transform::default(),
+    );
+    e.scene.select_item(Some(proto));
+    e.scene.selection.also = vec![other].into();
+    let err = e.dispatch(Command::ConvertToReplicator).unwrap_err();
+    assert!(err.contains("other: a different shape"), "{err}");
+}
+
+// ------------------------------------------------ weighted variants
+
+/// A 40 x 1 x 25 Replicator (999 copies) and two more meshes.
+fn variant_scene() -> (Editor, u64, [u64; 3]) {
+    let mut e = editor();
+    let proto = e.scene.items[0].id;
+    run(&mut e, Tool::Array, |d| d.array.count = [40, 1, 25]).unwrap();
+    let rep = rep_id(&e);
+    let small = Mesh::box_mesh(DVec3::ZERO, DVec3::splat(0.25), 0).unwrap();
+    let b = add_mesh(&mut e, "b", small.clone(), Transform::default());
+    let c = add_mesh(&mut e, "c", small, Transform::default());
+    (e, rep, [proto, b, c])
+}
+
+fn settings(e: &Editor, rep: u64) -> Replicator {
+    (**e.scene.item(rep).unwrap().replicator.as_ref().unwrap()).clone()
+}
+
+fn set(e: &mut Editor, rep: u64, s: Replicator) {
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(s),
+    })
+    .unwrap();
+}
+
+fn variant(item: u64, weight: f64) -> replicator::Variant {
+    replicator::Variant {
+        item,
+        weight,
+        enabled: true,
+    }
+}
+
+fn count(e: &Editor, rep: u64, item: u64) -> usize {
+    replicator::copies(&e.scene, rep, false)
+        .iter()
+        .filter(|c| c.source == item)
+        .count()
+}
+
+#[test]
+fn weights_set_each_variants_share() {
+    let (mut e, rep, [a, b, c]) = variant_scene();
+    let mut s = settings(&e, rep);
+    s.variants = vec![variant(a, 3.), variant(b, 1.), variant(c, 0.)];
+    set(&mut e, rep, s);
+    let (na, nb) = (count(&e, rep, a), count(&e, rep, b));
+    assert_eq!(na + nb, 999);
+    assert_eq!(count(&e, rep, c), 0, "weight 0 never shows");
+    assert!((700..800).contains(&na), "{na} of 999 for weight 3 of 4");
+}
+
+#[test]
+fn a_disabled_variant_shows_nowhere() {
+    let (mut e, rep, [a, b, c]) = variant_scene();
+    let mut s = settings(&e, rep);
+    s.variants = vec![variant(a, 1.), variant(b, 1.), variant(c, 1.)];
+    s.variants[1].enabled = false;
+    set(&mut e, rep, s);
+    assert_eq!(count(&e, rep, b), 0);
+    assert!(count(&e, rep, a) > 400 && count(&e, rep, c) > 400);
+}
+
+#[test]
+fn equal_weights_pick_as_the_group_did() {
+    let (mut e, rep, [a, b, c]) = variant_scene();
+    let mut s = settings(&e, rep);
+    s.members = vec![a, b, c];
+    set(&mut e, rep, s.clone());
+    let before: Vec<u64> = replicator::copies(&e.scene, rep, false)
+        .iter()
+        .map(|c| c.source)
+        .collect();
+    s.variants = replicator::variants_from_prototype(&e.scene, &s);
+    assert_eq!(s.variants.len(), 3);
+    set(&mut e, rep, s);
+    let after: Vec<u64> = replicator::copies(&e.scene, rep, false)
+        .iter()
+        .map(|c| c.source)
+        .collect();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn sequential_takes_turns_by_instance_id() {
+    let (mut e, rep, [a, b, c]) = variant_scene();
+    let mut s = settings(&e, rep);
+    s.variants = vec![variant(a, 1.), variant(b, 5.), variant(c, 1.)];
+    s.pick = replicator::VariantPick::Sequential;
+    set(&mut e, rep, s);
+    for copy in replicator::copies(&e.scene, rep, false) {
+        assert_eq!(copy.source, [a, b, c][(copy.id % 3) as usize]);
+    }
+}
+
+#[test]
+fn point_map_names_a_variant_row() {
+    let (mut e, rep, [a, b, c]) = variant_scene();
+    let mut mesh: Mesh = (*cloud(&e).mesh).clone();
+    mesh.attributes.typed_maps.insert(
+        replicator::MEMBER_MAP.into(),
+        TypedMap {
+            kind: "weight1".into(),
+            dimension: 1,
+            zero_default: false,
+            points: (0..999u32)
+                .map(|v| (v, vec![(v % 2) as f64 * 2.]))
+                .collect(),
+            corners: Vec::new(),
+        },
+    );
+    set_cloud(&mut e, mesh);
+    let mut s = settings(&e, rep);
+    s.variants = vec![variant(a, 1.), variant(b, 1.), variant(c, 1.)];
+    s.pick = replicator::VariantPick::PointMap;
+    set(&mut e, rep, s.clone());
+    assert_eq!(count(&e, rep, a), 500);
+    assert_eq!(count(&e, rep, c), 499);
+    // Row 2 off: those points pick among the rows still on.
+    s.variants[2].enabled = false;
+    set(&mut e, rep, s);
+    assert_eq!(count(&e, rep, c), 0);
+    assert!(count(&e, rep, a) > 500 && count(&e, rep, b) > 0);
+}
+
+#[test]
+fn variants_save_and_reopen_and_validate() {
+    let (mut e, rep, [a, b, _]) = variant_scene();
+    let plain = persistence::encode(&e.scene).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("variants"));
+    let mut s = settings(&e, rep);
+    s.variants = vec![variant(a, 2.), variant(b, 1.)];
+    s.pick = replicator::VariantPick::Sequential;
+    set(&mut e, rep, s.clone());
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(back, e.scene);
+    s.variants[0].weight = -1.;
+    assert!(
+        e.dispatch(Command::SetReplicator {
+            item: rep,
+            settings: Box::new(s),
+        })
+        .is_err()
+    );
+}
+
+/// UIC-307: the Items list's Freeze Instancer row (select the Instancer,
+/// then freeze it) runs with Move on and dragged. The drag is kept as its
+/// own step, Move is still on afterwards, and undoing every step gives
+/// back the scene as it was before the tool.
+#[test]
+fn freeze_instancer_settles_a_dragged_item_tool() {
+    let mut e = editor();
+    run(&mut e, Tool::Array, |d| {
+        d.array.count = [3, 1, 2];
+        d.array.offset = DVec3::new(2., 1., 1.);
+    })
+    .unwrap();
+    let proto = e.scene.items[0].id;
+    e.dispatch(Command::SelectItem(Some(proto))).unwrap();
+    e.history.undo.clear();
+    let start = e.scene.clone();
+    let rest = e.scene.world_matrix(proto).unwrap();
+
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::X;
+    e.dispatch(Command::Preview(p)).unwrap();
+    let dragged = e.scene.world_matrix(proto).unwrap();
+    assert!(!dragged.abs_diff_eq(rest, 1e-9), "the drag moved nothing");
+
+    let instancer = rep_id(&e);
+    e.dispatch(Command::SelectItem(Some(instancer))).unwrap();
+    e.dispatch(Command::FreezeReplicator).unwrap();
+    assert!(e.scene.items.iter().all(|i| i.replicator.is_none()));
+    let live = e.session.live.as_ref().map(|l| l.tool);
+    assert_eq!(live, Some(Tool::Move), "Move starts again");
+    assert!(
+        e.scene
+            .world_matrix(proto)
+            .unwrap()
+            .abs_diff_eq(dragged, 1e-9),
+        "the drag is kept"
+    );
+
+    e.dispatch(Command::Drop).unwrap();
+    let steps = e.history.undo.len();
+    assert!(steps >= 2, "the drag and the freeze are separate steps");
+    for _ in 0..steps {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert_eq!(e.scene.items, start.items, "undo left a mark");
+    assert_eq!(e.scene.selection.item, start.selection.item);
 }

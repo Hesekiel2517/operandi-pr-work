@@ -37,7 +37,7 @@ pub fn version_line() -> String {
 }
 
 impl Operandi {
-    pub(super) fn about_window(&mut self, ctx: &Context) {
+    pub(crate) fn about_window(&mut self, ctx: &Context) {
         if !self.show_about {
             return;
         }

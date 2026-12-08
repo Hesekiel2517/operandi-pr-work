@@ -3,15 +3,15 @@
 //! `Command::Detriangulate` once (one undo step, UIC-96); the values are
 //! remembered for next time, across restarts (UIC-95), with the Subdivide
 //! settings.
-use super::*;
+use crate::*;
 use operandi_core::DetriangulateOptions;
 
 /// The open Detriangulate dialog.
-pub(super) struct DetriangulateDialog {
-    pub(super) form: form::Dialog,
+pub(crate) struct DetriangulateDialog {
+    pub(crate) form: form::Dialog,
     /// The edges OK would remove now, (low, high) point of the active
     /// mesh, drawn in the viewport while the dialog is open.
-    pub(super) preview: Vec<(u32, u32)>,
+    pub(crate) preview: Vec<(u32, u32)>,
     /// What `preview` was worked out for: scene revision, active item and
     /// the dialog's options. It is redone only when one of them changes.
     preview_key: Option<(u64, Option<u64>, DetriangulateOptions)>,
@@ -56,7 +56,7 @@ impl DetriangulateDialog {
         .collect()
     }
 
-    pub(super) fn options(&self) -> DetriangulateOptions {
+    pub(crate) fn options(&self) -> DetriangulateOptions {
         let v = &self.form.values;
         DetriangulateOptions {
             flatness: v.number("flatness"),
@@ -73,7 +73,7 @@ impl DetriangulateDialog {
 impl Operandi {
     /// Detriangulate... opens its dialog (the toolbox row, the menu entry,
     /// the shortcut and the command line).
-    pub(super) fn open_detriangulate(&mut self) {
+    pub(crate) fn open_detriangulate(&mut self) {
         if self.detriangulate.is_some() {
             return;
         }
@@ -96,7 +96,7 @@ impl Operandi {
     }
 
     /// Detriangulate with the remembered options.
-    pub(super) fn run_detriangulate(&mut self) {
+    pub(crate) fn run_detriangulate(&mut self) {
         let options = self
             .editor
             .presets
@@ -110,7 +110,7 @@ impl Operandi {
     }
 
     /// The dialog, once per frame.
-    pub(super) fn detriangulate_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn detriangulate_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.detriangulate.take() else {
             return;
         };
@@ -169,7 +169,7 @@ impl Operandi {
 
     /// While the dialog is open, the edges it is about to remove, over the
     /// active mesh in the view.
-    pub(super) fn draw_detriangulate_preview(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_detriangulate_preview(&self, painter: &egui::Painter, r: Rect) {
         let Some(dialog) = &self.detriangulate else {
             return;
         };

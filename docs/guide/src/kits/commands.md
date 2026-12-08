@@ -129,9 +129,12 @@ or from a script. None of them is undoable.
 | Command | Arguments | Does |
 |---|---|---|
 | `operandi.kit.list` | none | Each kit in the Kits folder: id, version, on or off, the file types and commands it adds (and any another kit has), or why it can't load. |
-| `operandi.kit.install` | `path:` a `.zip` or kit folder; `replace:true` to install over the same kit | Copies the kit into the Kits folder, **left off**. Without `replace:true`, an installed kit with the same id is refused. |
+| `operandi.kit.install` | `path:` a `.opkit` package, `.zip` or kit folder; `replace:true` to install over the same kit | Copies the kit into the Kits folder, **left off**. Without `replace:true`, an installed kit with the same id is refused. With no path it is **System > Install Kit…**: choose a package, then the install dialog. |
 | `operandi.kit.enable` | `id:` | Turns a kit on (the user's "I trust this kit" step). Its file types join File > Import and its commands are registered at once. |
 | `operandi.kit.disable` | `id:` | Turns it off. Its file types and commands go at once; scenes that used it still open. |
+| `operandi.kit.remove` | `id:` | Turns the kit off, deletes its folder from the Kits folder and forgets it in `kits.toml`. |
+| `operandi.kit.manager` | none | Shows or hides the Kit Manager (**System > Kits…**). |
+| `operandi.kit.panelSet`, `operandi.kit.panelGet` | `panel:` `key:` `value:` | Set and read a kit panel's values ([Kit menus and panels](ui.md)). |
 | `operandi.kit.reload` | none | Reads the Kits folder again, after you change an installed kit by hand. |
 | `operandi.kit.openFolder` | none | Shows the Kits folder in the file browser, making it if needed. |
 | `operandi.kit.check` | `path:` a folder or `.zip`; `format:json` | The port report of a kit written for the reference app, read without running anything. See [porting](porting.md). |

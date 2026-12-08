@@ -74,6 +74,7 @@ pub fn duplicate_for_drag(
         copy.id = next;
         copy.name = copy_name(&source.name, &mut taken);
         copy.source_id = None;
+        copy.usd_origin = None;
         copy.source_display_name = None;
         if mode == TransformDuplicate::Instance && source.is_mesh() {
             copy.instance_of = Some(shown_mesh_source(scene, id));

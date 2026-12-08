@@ -256,17 +256,28 @@ pub fn canonical_line(line: &str) -> String {
         if let Some(spec) = crate::command_exec::spec(name) {
             let names: Vec<&str> = spec.args.iter().map(|a| a.name).collect();
             if let Ok(bound) = crate::command_args::bind(name, &words, &names) {
-                return written_out(name, &names, &bound, |_| false);
+                return written_out(
+                    name,
+                    &names,
+                    &bound,
+                    |_| false,
+                    |i| spec.args[i].kind == "object",
+                );
             }
         }
         return format!("{name} {}", quote_all(&words));
     }
     match crate::command_args::bind(name, &words, &names) {
-        Ok(bound) => written_out(name, &names, &bound, |i| {
-            // `tool.set`, `tool.attr`: the reference writes these by
-            // position (`tool.set poly.bevel on`), as its history shows.
-            matches!(name, "tool.set" | "tool.attr") || entry.args[i].ty == ArgType::Json
-        }),
+        Ok(bound) => written_out(
+            name,
+            &names,
+            &bound,
+            |i| {
+                // The reference writes tool.set and tool.attr by position.
+                matches!(name, "tool.set" | "tool.attr") || entry.args[i].ty == ArgType::Json
+            },
+            |_| false,
+        ),
         Err(_) => format!("{name} {}", quote_all(&words)),
     }
 }
@@ -276,6 +287,7 @@ fn written_out(
     names: &[&str],
     bound: &[Option<&str>],
     positional: impl Fn(usize) -> bool,
+    object: impl Fn(usize) -> bool,
 ) -> String {
     let mut out = name.to_owned();
     for (i, value) in bound.iter().enumerate() {
@@ -285,7 +297,14 @@ fn written_out(
             out.push_str(names[i]);
             out.push(':');
         }
-        out.push_str(&quote(value));
+        if object(i) && value.starts_with('{') && value.ends_with('}') {
+            // Keep the JSON's own braces inside the command's grouping braces.
+            out.push('{');
+            out.push_str(value);
+            out.push('}');
+        } else {
+            out.push_str(&quote(value));
+        }
     }
     out
 }

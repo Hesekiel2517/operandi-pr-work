@@ -138,7 +138,6 @@ class:
 | `operandi.inputMap` | preferences | Edit > Input Map |
 | `operandi.select.polygonTagType` (`type:`) | selection | Select > Polygon Tag Type |
 | `operandi.lasso.style` (`style:`) / `operandi.lasso.partial` (`on:`) | selection | Select > Lasso Style |
-| `operandi.view.hydra` (`on:`) | viewport options | Display > Storm (Hydra H4: the view drawn live by Storm) |
 | `operandi.view.showLocked` / `.showFalloffs` (`on:`) | viewport options | View > Show Locked Mesh Items / Show Falloffs |
 | `operandi.viewport.close` | view | View > Close View |
 | `operandi.help.navigation` | help | View > Navigation Help |
@@ -147,7 +146,8 @@ class:
 | `operandi.window.size` (`size:`) | view | Window > Compact / Standard |
 
 Two came from the name map: `viewport.split` (View > Split View) and
-`viewport.detach` (View > Tear Off View). `operandi.layout.delete` and
+`viewport.detach` (View > Tear Off View). `operandi.view.hydra` (Display >
+Storm) is approved as is (Jason, 2026-11-30); see COMMAND_NAMES.md. `operandi.layout.delete` and
 `.revert` gained `ask:true` (the menu's confirmation).
 
 TextureCraft pieces (2026-11-17): Operandi-only, nothing in the name
@@ -175,3 +175,13 @@ name map yet, so placeholders. Wire targets are `<node>.<input>` or
 | `operandi.nodes.setValue` | A free node's input value |
 | `operandi.nodes.move` | Place a box |
 | `operandi.nodes.hide` / `.show` / `.showAll` | Hide boxes in the view, show them again |
+
+Scoped input map part D (2026-12-04, IM-38): the reference binds keys
+through its own input-mapping commands; until the registry thread maps
+them, placeholders (class "ui", side effect: they save the input map):
+
+| Placeholder | What it does |
+|---|---|
+| `operandi.key.bind` (`key:`, `command:`, `panel:`, `modes:`, `tool:`) | Add an extra key for any command line |
+| `operandi.key.unbind` (`key:`, `command:`) | Take a key away (extra keys and Input Map rows) |
+| `operandi.key.query` (`key:`) | Report what a key runs and where |

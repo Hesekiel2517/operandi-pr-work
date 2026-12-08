@@ -11,6 +11,8 @@
 2. Click **Capsule** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the capsule's base flat on the
    **Work Plane**, centred on where you press.
+   While you drag, a shaded yellow circle on the plane shows the radius
+   you are drawing.
 4. Press on the dot in the middle of the flat base and drag up to give it its height.
 5. Fine-tune it: drag its handles, or type values in **Tool Properties**.
 6. Press **Q** (or **Esc**), or click **Capsule** again, to drop the tool
@@ -50,6 +52,10 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 | **Bulge** | Swells the body. | 0 |
 | **Axis** | The axis from end to end. | Y |
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
+| **Distortion Compensation** | Gives U and V the same scale, so the texture keeps the shape's real proportions instead of each piece filling its own patch. The layout is then fitted to the UV square by its longer side. Grey while **Make UVs** is off. | Off |
+| **Gaps** | Shrinks the whole UV layout toward the middle so it keeps clear of the square's edges: 10% leaves a 0.1 margin on every side. Grey while **Make UVs** is off. | 0% |
+| **Flip Plane** | Which side of the work plane a shape you draw grows to. Typed values aren't affected. | Off |
+| **Min**, **Max** | The lowest and highest corner of **Position** ± **Radius**. Type one to place that side exactly; the other stays where it is, and **Position** and **Radius** follow. | from Position and Radius |
 
 - **Apply** adds the capsule to the mesh and keeps the tool, so you can
   make another.

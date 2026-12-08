@@ -130,8 +130,61 @@ fn tidy(text: &str) -> String {
     trimmed.to_owned()
 }
 
+/// UIC-319: a widget that drew its text cut off with "…" notes the full
+/// text against its response (`None` clears it), and whoever sets the
+/// tooltip adds it with [`with_cut_text`]. Kept in the context's memory
+/// by widget id, so it never leaks onto another widget's tooltip.
+pub(crate) fn note_cut(response: &eframe::egui::Response, full: Option<&str>) {
+    let key = response.id.with("uic-319-cut");
+    response.ctx.data_mut(|d| match full {
+        Some(full) => d.insert_temp(key, full.to_owned()),
+        None => d.remove::<String>(key),
+    });
+}
+
+/// `tip` with the full text of `response`'s cut-off label first (UIC-319),
+/// unless the tip already starts with it; `tip` unchanged when nothing was
+/// cut.
+pub(crate) fn with_cut_text(response: &eframe::egui::Response, tip: &str) -> String {
+    let key = response.id.with("uic-319-cut");
+    match response.ctx.data(|d| d.get_temp::<String>(key)) {
+        Some(full) if tip.trim().is_empty() => full,
+        // "Automatic Retopology..." is already named by a tip starting
+        // "Automatic Retopology · ...".
+        Some(full) if !tip.starts_with(full.trim_end_matches(['.', '…']).trim_end()) => {
+            format!("{full}\n{tip}")
+        }
+        _ => tip.to_owned(),
+    }
+}
+
 /// Hover text as users see it: no spec codes and no command lines.
+///
+/// Widgets pass their tip every frame whether or not it shows, and the
+/// clean-up is many passes over the text, so a cleaned tip is kept and
+/// looked up next time (the tips are mostly the same few hundred).
 pub(crate) fn hover_text(text: &str) -> String {
+    /// Tips kept before the store starts over.
+    const KEEP: usize = 4096;
+    thread_local! {
+        static CLEANED: std::cell::RefCell<std::collections::HashMap<String, String>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    CLEANED.with(|c| {
+        if let Some(done) = c.borrow().get(text) {
+            return done.clone();
+        }
+        let done = clean_hover_text(text);
+        let mut c = c.borrow_mut();
+        if c.len() >= KEEP {
+            c.clear();
+        }
+        c.insert(text.to_owned(), done.clone());
+        done
+    })
+}
+
+fn clean_hover_text(text: &str) -> String {
     without_command_names(&without_spec_codes(text))
 }
 
@@ -258,6 +311,19 @@ pub(crate) fn has_spec_code(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_tip_reads_like_a_fresh_clean_up() {
+        for tip in [
+            "Parent (RG-11/12): the last picked item becomes the parent",
+            "Runs vert.split on the selection (UIC-221)",
+            "",
+        ] {
+            let first = hover_text(tip);
+            assert_eq!(first, clean_hover_text(tip));
+            assert_eq!(hover_text(tip), first, "the kept one");
+        }
+    }
 
     #[test]
     fn codes_go_and_the_rest_stays() {

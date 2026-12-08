@@ -6,8 +6,8 @@
 //! straight into the channel (the rig and views follow), and the release
 //! puts the old value back and runs the channel's own command once: the
 //! whole drag is one undo step and one Auto Key (CP-60, UIC-182).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::channels::{ChannelType, Target};
 use operandi_core::rig::UserType;

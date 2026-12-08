@@ -1,9 +1,9 @@
 //! RESET-DOCK (Jason, 2026-11-27): Reset Layout docks floated Toolbox,
 //! Items and Properties windows back into their columns. Switching layouts
 //! still carries floating windows along (LAY-52).
-use super::tests::draw;
-use super::*;
 use crate::floating::Panel;
+use crate::tests::draw;
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 

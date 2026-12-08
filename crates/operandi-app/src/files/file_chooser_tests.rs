@@ -1,6 +1,6 @@
 //! Native file panels, with a stand-in chooser (no window in tests).
-use super::file_chooser::Choose;
-use super::*;
+use crate::file_chooser::Choose;
+use crate::*;
 use operandi_core::Project;
 use std::cell::RefCell;
 

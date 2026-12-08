@@ -5,12 +5,12 @@
 //! times. Frame intervals include waiting for the display's refresh (vsync),
 //! so they can't go below one refresh period; "work" is the time spent
 //! building each frame on the CPU.
-use super::*;
+use crate::*;
 use std::time::Instant;
 
 /// Rolling timings of the last frames.
 #[derive(Default)]
-pub(super) struct FrameStats {
+pub(crate) struct FrameStats {
     last_start: Option<Instant>,
     current_start: Option<Instant>,
     /// (interval since the previous frame, CPU work in this frame), ms.
@@ -25,7 +25,7 @@ pub(super) struct FrameStats {
 /// the caches, or one frame's share of them. A drag on the fast path shows
 /// zeros here after its first frames; a slow path shows which work repeats.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Rebuilds {
+pub(crate) struct Rebuilds {
     /// Whole-mesh GPU geometry builds.
     pub gpu_meshes: u64,
     /// Cage polygons rewritten in place (a drag's patches).
@@ -148,7 +148,7 @@ impl FrameStats {
 }
 
 /// A running orbit benchmark.
-pub(super) struct OrbitBench {
+pub(crate) struct OrbitBench {
     frames: usize,
     done: usize,
     start_yaw: f64,
@@ -172,7 +172,7 @@ fn stats(values: &mut [f64]) -> serde_json::Value {
 
 impl Operandi {
     /// Start orbiting the camera a full turn over `frames` frames.
-    pub(super) fn start_orbit_bench(&mut self, frames: usize, output: Option<PathBuf>, quit: bool) {
+    pub(crate) fn start_orbit_bench(&mut self, frames: usize, output: Option<PathBuf>, quit: bool) {
         let frames = frames.clamp(10, 100_000);
         self.orbit_bench = Some(OrbitBench {
             frames,
@@ -187,7 +187,7 @@ impl Operandi {
 
     /// Called at the end of every frame.
     /// The caches' running rebuild totals (Window > Frame Time).
-    pub(super) fn rebuild_totals(&self) -> Rebuilds {
+    pub(crate) fn rebuild_totals(&self) -> Rebuilds {
         Rebuilds {
             gpu_meshes: self.resident_cache.builds(),
             patched_polygons: self.resident_cache.patched_polygons(),
@@ -199,7 +199,8 @@ impl Operandi {
         }
     }
 
-    pub(super) fn end_frame(&mut self, ctx: &Context) {
+    pub(crate) fn end_frame(&mut self, ctx: &Context) {
+        log_repaint_causes(ctx);
         let timing = self.frame_stats.end();
         let totals = self.rebuild_totals();
         self.frame_stats.record_rebuilds(totals);
@@ -251,7 +252,7 @@ impl Operandi {
             "frames": bench.samples.len(),
             "polygons": polygons,
             "subdivided_items": self.editor.scene.items.iter()
-                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::has_smooth(&i.mesh)).count(),
+                .filter(|i| self.editor.scene.shows(i) && operandi_core::subdivision::slot_has_smooth(&i.mesh)).count(),
             "viewport": [self.viewport_rect.width(), self.viewport_rect.height()],
             "interval": stats(&mut intervals),
             "work": stats(&mut work),
@@ -285,7 +286,7 @@ impl Operandi {
     /// OPERANDI_BENCH_ORBIT="scene path|frames|report path" at launch: open
     /// the scene (any format Open reads), frame it, orbit, write the report
     /// and quit.
-    pub(super) fn launch_orbit_bench(&mut self) {
+    pub(crate) fn launch_orbit_bench(&mut self) {
         let Ok(spec) = std::env::var("OPERANDI_BENCH_ORBIT") else {
             return;
         };
@@ -297,7 +298,7 @@ impl Operandi {
             .unwrap_or(360);
         let output = parts.next().map(PathBuf::from);
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_orbit_bench(frames, output, true);
     }
@@ -307,7 +308,7 @@ impl Operandi {
 /// with Move by scripted pointer events (press on the Move handle, or off
 /// the handles with `anywhere`), through the app's real input path. The
 /// drag is undone at the end, so the scene is left as it was.
-pub(super) struct DragBench {
+pub(crate) struct DragBench {
     frames: usize,
     done: usize,
     anywhere: bool,
@@ -318,11 +319,11 @@ pub(super) struct DragBench {
     output: Option<PathBuf>,
     quit: bool,
     /// Pointer events for the next frame (raw_input_hook takes them).
-    pub(super) events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
 }
 
 impl Operandi {
-    pub(super) fn start_drag_bench(
+    pub(crate) fn start_drag_bench(
         &mut self,
         frames: usize,
         anywhere: bool,
@@ -347,7 +348,7 @@ impl Operandi {
     /// OPERANDI_BENCH_DRAG="scene path|frames|report path|anywhere" at
     /// launch: open the scene, drag its largest mesh, write the report and
     /// quit.
-    pub(super) fn launch_drag_bench(&mut self) {
+    pub(crate) fn launch_drag_bench(&mut self) {
         let Ok(spec) = std::env::var("OPERANDI_BENCH_DRAG") else {
             return;
         };
@@ -360,7 +361,7 @@ impl Operandi {
         let output = parts.next().filter(|p| !p.is_empty()).map(PathBuf::from);
         let anywhere = parts.next() == Some("anywhere");
         if let Some(scene) = scene.filter(|p| !p.as_os_str().is_empty()) {
-            self.open(scene);
+            self.open_without_asking(scene);
         }
         self.start_drag_bench(frames, anywhere, output, true);
     }
@@ -530,6 +531,43 @@ impl Operandi {
     }
 }
 
+/// `OPERANDI_REPAINT_LOG=1`: every two seconds, prints to stderr which calls
+/// asked for the frames drawn (file:line and how often), to find what keeps
+/// an idle app repainting.
+fn log_repaint_causes(ctx: &Context) {
+    use std::collections::BTreeMap;
+    use std::time::{Duration, Instant};
+    /// Since when, frames drawn, and each cause's count.
+    type Window = (Instant, u32, BTreeMap<String, u32>);
+    thread_local! {
+        static LOG: std::cell::RefCell<Option<Window>> = const { std::cell::RefCell::new(None) };
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("OPERANDI_REPAINT_LOG").is_some_and(|v| v != "0")) {
+        return;
+    }
+    LOG.with_borrow_mut(|log| {
+        let (since, frames, causes) =
+            log.get_or_insert_with(|| (Instant::now(), 0, BTreeMap::new()));
+        *frames += 1;
+        for c in ctx.repaint_causes() {
+            *causes.entry(format!("{c:?}")).or_default() += 1;
+        }
+        if since.elapsed() >= Duration::from_secs(2) {
+            let mut list: Vec<_> = causes.iter().collect();
+            list.sort_by(|a, b| b.1.cmp(a.1));
+            eprintln!(
+                "REPAINT {frames} frames in {:.1} s",
+                since.elapsed().as_secs_f64()
+            );
+            for (cause, n) in list.iter().take(12) {
+                eprintln!("REPAINT   {n:>5}  {cause}");
+            }
+            *log = None;
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,6 +591,9 @@ mod tests {
             (titles, root.repaint_delay)
         };
         assert_eq!(frame(&mut a).0, 1, "the first frame sets the title");
+        // The build shows in the title on every platform.
+        let named = crate::bug_report::titled(a.environment.title());
+        assert!(a.window_title.starts_with(&named), "{}", a.window_title);
         // Let egui's own first-frame repaints settle.
         frame(&mut a);
         frame(&mut a);
@@ -579,7 +620,7 @@ mod tests {
         let yaw = a.camera.yaw;
         for _ in 0..12 {
             a.frame_stats.begin();
-            super::super::tests::draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
+            crate::tests::draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
             a.end_frame(&ctx);
         }
         assert!(a.orbit_bench.is_none());
@@ -622,7 +663,7 @@ mod tests {
                     .map(|b| std::mem::take(&mut b.events))
                     .unwrap_or_default();
                 a.frame_stats.begin();
-                super::super::tests::draw(&mut a, &ctx, vec2(1440., 900.), events);
+                crate::tests::draw(&mut a, &ctx, vec2(1440., 900.), events);
                 moved |= a.editor.scene.active().unwrap().transform != placement;
                 a.end_frame(&ctx);
             }
@@ -678,7 +719,7 @@ mod tests {
         theme::install(&ctx);
         let frame = |a: &mut Operandi| {
             a.frame_stats.begin();
-            super::super::tests::draw(a, &ctx, vec2(800., 600.), vec![]);
+            crate::tests::draw(a, &ctx, vec2(800., 600.), vec![]);
             a.end_frame(&ctx);
         };
         frame(&mut a);

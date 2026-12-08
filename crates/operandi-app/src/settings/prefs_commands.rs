@@ -10,16 +10,16 @@
 //!
 //! Keys are Operandi's own for now (provisional, to be matched to Modo's
 //! preference names later). Percents are 0–1 at the command boundary.
-use super::*;
 use crate::navigation_preferences::{InputDevice, ZoomDragAxis};
 use crate::preferences::Page;
 use crate::prefs_file::PrefsFile;
+use crate::*;
 use operandi_core::channels::{ChannelType, ChannelValue, parse, text};
 
 type SetResult = std::result::Result<(), String>;
 
 /// A page's preference values before its rows draw.
-pub(super) struct PrefSnapshot {
+pub(crate) struct PrefSnapshot {
     entries: Vec<(usize, ChannelValue)>,
     groups: Vec<(&'static Group, serde_json::Value)>,
     colors: Option<crate::color_theme::Overrides>,
@@ -213,6 +213,7 @@ pub(crate) static PREFS: &[Pref] = &[
         dialogs_under_mouse
     ),
     remap_bool!("input.freeOrbit", "Free Orbit", unrestricted_rotation),
+    remap_bool!("input.orbitMomentum", "Orbit Momentum", orbit_momentum),
     remap_bool!("input.freeCursor", "Free Cursor", unrestricted_cursor),
     remap_bool!("input.trackball", "Trackball Rotation", trackball),
     remap_bool!(
@@ -360,11 +361,7 @@ pub(crate) static GROUPS: &[Group] = &[
         [Application, AutoSave],
         undo_autosave,
         undo_autosave::UndoAutosavePreferences,
-        |a, _| {
-            // The Experimental switch takes effect at once, as on the page.
-            crate::python_switch::set_preference(a.undo_autosave.python_preview);
-            a.save_undo_autosave()
-        }
+        |a, _| a.save_undo_autosave()
     ),
     // The Application page's Updates section (update_check.rs).
     group!(
@@ -540,6 +537,7 @@ pub(crate) const UNITS: &[(&str, Stored)] = &[
     ("display.workplane_opacity", Stored::Percent100),
     ("display.flatness", Stored::Percent100),
     ("display.topology_opacity", Stored::Percent100),
+    ("display.ghost_opacity", Stored::Percent100),
     ("handles.handle_xray", Stored::Percent100),
     ("handles.rotation_snap", Stored::Degrees),
     ("ui.popup_transparency", Stored::Percent100),
@@ -613,6 +611,7 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("display", "workplane_opacity", 0..=100),
         r!("display", "flatness", v::FLATNESS_RANGE),
         r!("display", "topology_opacity", 0..=100),
+        r!("display", "ghost_opacity", 0..=100),
         r!(
             "display",
             "item_draw_size",
@@ -750,7 +749,7 @@ pub(crate) fn pref_for_label(page: Page, label: &str) -> Option<&'static str> {
 
 impl Operandi {
     /// `pref.value <name> <value|?>`. False when `text` isn't one.
-    pub(super) fn pref_value_command(&mut self, line: &str) -> bool {
+    pub(crate) fn pref_value_command(&mut self, line: &str) -> bool {
         let Ok(args) = command::tokens(line) else {
             return false;
         };
@@ -900,7 +899,7 @@ impl Operandi {
     }
 
     /// The current values of `page`'s preferences, before its rows draw.
-    pub(super) fn pref_snapshot(&self, page: Page) -> PrefSnapshot {
+    pub(crate) fn pref_snapshot(&self, page: Page) -> PrefSnapshot {
         let entries: Vec<(usize, ChannelValue)> = all_prefs()
             .iter()
             .enumerate()
@@ -927,7 +926,7 @@ impl Operandi {
     /// After `page`'s rows drew: each preference a row changed is put back
     /// and set again through `pref.value` (UIC-164), so the row edit and
     /// the command are the same path.
-    pub(super) fn pref_rows_through_commands(&mut self, before: PrefSnapshot) {
+    pub(crate) fn pref_rows_through_commands(&mut self, before: PrefSnapshot) {
         for (group, old) in before.groups {
             let new = (group.get)(self);
             if new != old {

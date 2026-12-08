@@ -3,10 +3,10 @@
 //! icons by name, custom files copied into the data folder (PNG and SVG),
 //! missing files drawn as a placeholder, and icons travelling inside
 //! exported pies.
-use super::*;
 use crate::form::command_form::Style;
 use crate::pie_menu::{self, SlotIcon};
 use crate::tests::draw;
+use crate::*;
 use std::path::Path;
 
 const SIZE: Vec2 = vec2(1200., 800.);

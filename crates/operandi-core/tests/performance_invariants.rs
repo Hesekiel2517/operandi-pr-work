@@ -52,8 +52,8 @@ fn ordered_remembered_edges_validate_in_every_mode_without_mutation() {
         .into_iter()
         .rev()
         .collect();
-    scene.selection.vertices = vec![9, 3, 1];
-    scene.selection.faces = vec![11, 4, 2];
+    scene.selection.vertices = vec![9, 3, 1].into();
+    scene.selection.faces = vec![11, 4, 2].into();
     for mode in [Mode::Edge, Mode::Vertex, Mode::Polygon, Mode::Item] {
         scene.selection.mode = mode;
         let before = scene.clone();
@@ -73,7 +73,8 @@ fn ordered_remembered_edges_validate_in_every_mode_without_mutation() {
         assert_eq!(bad, before);
     }
     let mut duplicate = scene.clone();
-    duplicate.selection.edges.push(duplicate.selection.edges[0]);
+    let first = duplicate.selection.edges[0];
+    duplicate.selection.edges.push(first);
     assert_eq!(
         duplicate.validate().unwrap_err(),
         "Duplicate component selection"
@@ -120,7 +121,7 @@ fn edge_enumeration_keeps_canonical_sorted_topological_identity() {
 fn dense_edge_preview_cancel_history_and_roundtrip_preserve_attributes() {
     let mut scene = attributed_scene();
     scene.selection.mode = Mode::Edge;
-    scene.selection.edges = scene.active().unwrap().mesh.edges();
+    scene.selection.edges = scene.active().unwrap().mesh.edges().into();
     let original = scene.clone();
     let mut editor = Editor {
         scene,
@@ -144,17 +145,18 @@ fn dense_edge_preview_cancel_history_and_roundtrip_preserve_attributes() {
             assert_eq!(a, b * factor);
         }
     }
-    let before = editor.clone();
-    assert!(
-        editor
-            // A negative component scale is refused (0 is allowed, #24).
-            .dispatch(Command::Preview(Parameters {
-                delta: DVec3::splat(-1.),
-                ..Default::default()
-            }))
-            .is_err()
+    // A negative component scale clamps to 0 % without Negative Scale
+    // (TX-04; 0 is allowed, #24).
+    editor
+        .dispatch(Command::Preview(Parameters {
+            delta: DVec3::splat(-1.),
+            ..Default::default()
+        }))
+        .unwrap();
+    assert_eq!(
+        editor.session.live.as_ref().unwrap().params.delta,
+        DVec3::ZERO
     );
-    assert_eq!(editor.scene, before.scene);
     editor.dispatch(Command::Cancel).unwrap();
     assert_eq!(editor.scene, original);
     assert!(editor.history.undo.is_empty());

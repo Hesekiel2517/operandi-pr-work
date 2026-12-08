@@ -14,8 +14,8 @@
 //!   at Radius 0 a single cross at the centre that grows it.
 //!
 //! Each drag is one tweak of the active tool (one undo step inside it).
-use super::*;
 use crate::camera_light_ui::{Mark, ring};
+use crate::*;
 use operandi_core::camera_light::{
     CameraEdit, Frame, ItemChannelEdit, LightEdit, LightKind, item_frame, tool_shows_item_channels,
 };
@@ -41,7 +41,7 @@ impl Grab {
 
 /// The selected item's handles in world space.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Handles {
+pub(crate) struct Handles {
     pub item: u64,
     pub grabs: Vec<(Grab, DVec3)>,
     /// Circles and radius lines, in the handle-circle colour.
@@ -61,7 +61,7 @@ fn frame_at(f: &Frame, at: DVec3) -> glam::DMat4 {
 /// Where item `id`'s handles are. `spot_distance` is how far down its axis
 /// a spot's circles sit (metres; the caller keeps it a fixed screen
 /// distance). `None` for a directional light or a non-light item.
-pub(super) fn handles_for(scene: &Scene, id: u64, spot_distance: f64) -> Option<Handles> {
+pub(crate) fn handles_for(scene: &Scene, id: u64, spot_distance: f64) -> Option<Handles> {
     let item = scene.item(id)?;
     let f = item_frame(scene, id)?;
     let mut grabs = Vec::new();
@@ -141,7 +141,7 @@ fn plane_hit(o: DVec3, d: DVec3, p: DVec3, n: DVec3) -> Option<DVec3> {
 /// The channel edit for dragging `grab` of item `id` to where the pointer
 /// ray (`o`, `d`) points. `view_forward` is the view's direction (the point
 /// light's radius is measured in the plane facing the view).
-pub(super) fn drag_edit(
+pub(crate) fn drag_edit(
     scene: &Scene,
     id: u64,
     grab: Grab,
@@ -209,7 +209,7 @@ pub(super) fn drag_edit(
 impl Operandi {
     /// The selected camera or light's handles, when Move, Rotate or
     /// Transform is active on it in Item mode.
-    pub(super) fn item_handles(&self, r: Rect) -> Option<Handles> {
+    pub(crate) fn item_handles(&self, r: Rect) -> Option<Handles> {
         let live = self.editor.session.live.as_ref()?;
         let scene = &self.editor.scene;
         if !tool_shows_item_channels(live.tool) || scene.selection.mode != Mode::Item {
@@ -237,7 +237,7 @@ impl Operandi {
     }
 
     /// Draw the selected camera or light's handles over the view.
-    pub(super) fn draw_item_handles(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_item_handles(&self, painter: &egui::Painter, r: Rect) {
         let Some(h) = self.item_handles(r) else {
             return;
         };
@@ -278,7 +278,7 @@ impl Operandi {
     }
 
     /// The grab under `pos`, if any.
-    pub(super) fn item_handle_hit(&self, pos: Pos2, r: Rect) -> Option<Grab> {
+    pub(crate) fn item_handle_hit(&self, pos: Pos2, r: Rect) -> Option<Grab> {
         let h = self.item_handles(r)?;
         let projector = self.camera.projector(r);
         h.grabs
@@ -290,7 +290,7 @@ impl Operandi {
     }
 
     /// One frame of a handle drag: edit the channel the grab drives.
-    pub(super) fn drag_item_handle(&mut self, grab: Grab, pos: Pos2, r: Rect) {
+    pub(crate) fn drag_item_handle(&mut self, grab: Grab, pos: Pos2, r: Rect) {
         let Some(id) = self.editor.scene.selection.item else {
             return;
         };

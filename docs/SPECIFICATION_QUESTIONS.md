@@ -110,6 +110,10 @@ lists (SYM-Q01..Q11) are not repeated; these are the readings Operandi chose.
 Built from specifications/falloff-2026-11-01; its own open list is
 FAL-Q01..Q09. Operandi's readings:
 
+- **#841, FAL-L-04 (provisional display).** Set a Linear falloff's
+  Symmetric mode to Start or End. The weights specify which endpoint is
+  reflected. Should the reflected endpoint also have a draggable handle?
+  Operandi draws its outline and keeps the two original handles for editing.
 - FAL-M-02 for Rotate/Scale: only Move was measured. Rotate scales its
   angles by the weight; Scale moves its factor toward 1 by the weight.
 - With Symmetry on, a point's weight is taken at its own position before
@@ -119,10 +123,54 @@ FAL-Q01..Q09. Operandi's readings:
 - Extrude (FAL-T-04, FAL-Q04) and Smooth Shift/Thicken (FAL-Q06) refuse an
   active falloff until the topology rule is known. Every other tool except
   Move/Rotate/Scale/Transform, Bevel, Edge Bevel/Chamfer and Vertex Bevel
-  refuses it too (unmeasured).
+  refuses it too (unmeasured). *Superseded 2026-12-02 by
+  falloff-more-tools-2026-12-02, below.*
 - FAL-O-09 and FAL-O-10 bevel border points/edges, which Operandi's Edge
   Bevel and Vertex Bevel don't support yet (edge-bevel-chamfer topic). The
   weight rule is tested on a closed box edge and an interior point instead.
+- **#741, falloff-2026-11-01 (provisional, maintainer's call).** After
+  dragging an open component transform, edit the falloff in the viewport
+  or Tool Properties. Reapply the current transform with the new weights
+  from the same starting mesh. For successive drags, reapply the latest
+  drag from its own starting mesh. The spec does not cover edits after
+  releasing the transform handle.
+
+- **#742, falloff-2026-11-01 (provisional, maintainer's call).** With an
+  active tool falloff, drag a viewport handle, commit a field or scrub, or
+  change the stack. Each finished edit is one Undo step. The spec is silent
+  on how these edits enter history. With a component transform open, Undo
+  and Redo restore the falloff together with the mesh preview computed from
+  that drag's base. Drop keeps the session as one step, as for transform
+  tweaks. Tool falloffs are session settings.
+
+## Falloff on more tools — 2026-12-02 (falloff-more-tools-2026-12-02)
+
+Extrude, Smooth Shift, Thicken, Inset, Shift, Extend, Edge Extrude, Edge
+Relax and Vertex Slide now take the falloff (FOM-01..09, FAL-B3-01).
+Readings and open points:
+
+- FOM-Q01. *Answered (research, spec v1.1 FOM-10).* Extend's Shift moves
+  the new edges outward in the source polygon's plane and Inset moves them
+  against its normal. Operandi had the two the other way round (from the
+  guide-based EXT-RS reading); fixed, including the Local handles' arrows.
+  Haul Local still maps a horizontal drag to Inset, vertical to Shift.
+- FOM-Q02. *Answered (FOM-10).* Vertex Slide keeps merging under a
+  falloff: a point merges when its weighted slide lands on its neighbour.
+- FOM-Q03. *Answered (spec v1.2).* The d1-off cases were really Merge on
+  (Radial mode refuses Merge off) and are gone. The d2 cases (Distance 2,
+  Loop Slide on, Stop off) overshoot to -1 and fold the end polygon in
+  the reference (ES-05: no clamp with Stop off). Operandi's Loop Slide
+  refuses a Distance longer than the edge instead. That's a Slide
+  deviation with or without a falloff, so it's left for its own fix; the
+  d2 cases stay out of this branch's tests.
+- Edge Extrude, an edge with one zero-weight end: unmeasured inside the
+  mesh; its new points at that end sit on the original, as Extend's do
+  (provisional). The reference leaves unused points where left-out edges
+  were; Operandi makes none.
+- Edge Relax: only bevel strips are relaxed (as before), so the zig-zag
+  cases can't run; Offset's weighted share is tested on a bevel strip.
+- Merge's weighted distance rule isn't derived (FOM-08), so Merge still
+  refuses a falloff, with Smart Inset, Chamfer Edit, Poly Haul and Tear.
 
 ## Selection — 2026-11-02 (provisional readings)
 
@@ -184,10 +232,15 @@ Departures, for Jason:
 - Index order: the reference lists walls first and caps last; Operandi keeps
   the source polygons in their slots (live identity tracking relies on it).
   Same geometry.
-- PE-O-02 not built: a shift in the polygon's own plane should merge the
-  points that land on existing ones (two walls become triangles). Operandi
-  keeps separate coincident points. Doing it needs the extrude
-  correspondence to allow merged points.
+- PE-O-02 built (BF-Q1, Jason 2026-12-03: "yes, merge", then "match
+  modo"): new points that land on the selection's own points merge into
+  them (`extrude_weld.rs`, after the kernel). Every polygon stays, as in the
+  reference: a wall through a point twice loses the repeated corner (a flat
+  triangle, recorded degenerate), a wall on another polygon stays on it.
+  PE-O-E1-nonplanar-shiftX matches; PE-O-E5-moved-item differs only in the
+  winding of its two flat triangles (no rule found that gives both cases).
+  Mesh Stack Extrude and Poly Haul call the kernel and don't merge yet
+  (provisional).
 - PE-N-01/02: Operandi refuses meshes with an edge shared by three
   polygons, so these cases can't be loaded.
 - PE-O-03: with nothing selected the reference extrudes every polygon; the
@@ -422,10 +475,9 @@ Built:
   Loop case except Split give the reference's points and polygons.
 
 Not built, or departing on purpose:
-- ES-Q01: positive slide goes to the chain's left side, which follows
-  winding and point order. The reference keeps its side under reversed
-  winding and renumbering and flips it under a reflection, so five ES2
-  cases slide the other way. The rule isn't pinned down yet.
+- ES-Q01: fixed 2026-12-02 (see "Slide fixes" below): positive slide
+  now goes to the side nearer the mesh's origin, and all 16 ES2 cases
+  pass. The general rule is still provisional.
 - AL-Q02: how a click or drag becomes Add Loop's percent. The measured
   values round to 0.5% or 1% inconsistently; Operandi uses the exact
   fraction. Split (AL-04) isn't built.
@@ -622,9 +674,10 @@ other option in OPTIONS-TOOLS.md is shown greyed at its recorded default
 - VTO-T02 Use Material on Vertex Bevel is guide-only (G); built the same way
   as Polygon Bevel's measured rule (BV-R16): the new cap gets the name as
   typed, empty included. Confirm with the VTO-Q01 settings dump.
-- VTO-T07 Distance: the range wasn't recorded. Operandi refuses a Distance
-  that would carry a point past its neighbour (same limit as ±100 %).
-  Edge Slide lets points pass (ES-05); is Vertex Slide the same?
+- VTO-T07 Distance: **answered 2026-12-02 (FOM-Q03).** Same as Edge Slide
+  (ES-05): with Stop off a Distance longer than the edge carries the point
+  past its neighbour (it may fold the end polygon) and nothing merges;
+  Stop on halts it at the neighbour, where Merge welds it.
 - VTO-T07 Merge Vertices: a point at exactly ±100 % (or the full edge
   length) merges with the neighbour it reached, as Edge Slide does (ES-04).
   Two selected neighbours sliding onto each other don't merge. Unmeasured
@@ -1268,9 +1321,9 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   every tool. **Decided (Jason, 2026-11-04): no, keep refusing them for
   now; revisit if it breaks compatibility with LXO files.** The oracle
   replay keeps these cases pinned as known departures.
-- ORQ-02 PE-O-02 sideways Extrude still keeps separate coincident points
-  (PE-O-E1-nonplanar-shiftX, PE-O-E5-moved-item); needs the extrude
-  correspondence and the live drag fast path to allow merged points.
+- ORQ-02 answered (BF-Q1, Jason 2026-12-03): sideways Extrude merges the
+  points it lands on and keeps the folded walls; PE-O-E1-nonplanar-shiftX
+  matches, PE-O-E5-moved-item differs only in its flat triangles' winding.
 - ORQ-03 Order only: Select Between with three picks and Symmetry picks
   (mirrored elements after the picked ones) give the right elements in a
   different list order.
@@ -1291,6 +1344,10 @@ From the spec-side replay of 2026-11-03 (behaviour note), rerun in
   Extrude, so the tool did nothing. *Provisional*: Width starts at a tenth
   of the shortest edge touching the selection (`START_WIDTH_SHARE`). Is the
   reference's start a fixed value, the last-used Width, or something else?
+  **Answered (leftovers-parity LO-05, 2026-12-03):** 0 after a reset. The
+  start Width is gone and both tools start at 0. LO-Q1 (open, Jason): the
+  start Width was Jason's fix of 2026-11-04, so this is its own branch
+  (extrude-width-zero) to keep or drop.
 - EXW-Q02 Edge Extend (ME-T03) on interior edges. Jason: it works with more
   than one neighbouring polygon. *Provisional*: the new strip is a fin wound
   like the first neighbour, and the edge ends up shared by three polygons.
@@ -1396,6 +1453,9 @@ step; an existing material of that name is updated.
   items, and LXE-00 says not to improvise items Modo hasn't been checked to
   read. Research needed: the material item/mask layout and channels Modo
   17.1 writes for a basic material, for both export and import.
+  Update (#764): LSS-05/LSS-07 now cover static material import in newer
+  scenes. LXO export still writes tags only. The importer supplies native
+  defaults for missing base layers and outputs in a partial Render tree.
 - MAT-Q07 *Provisional*: OBJ keeps tag names (usemtl) only; no .mtl file is
   written or read yet. glTF saves the colour (× Diffuse) and Specular (as
   KHR_materials_ior), with Operandi's exact settings in `extras` for a
@@ -1995,8 +2055,8 @@ open question.
   arguments are refused, never ignored.
 - **Q-NM-01** (new-mesh): the item list's New adds the mesh at the end of
   the list, with the selected item's parent.
-- **VTO-Q03** (vertex-tool-options): Vertex Extrude still starts with a
-  Width (EXW-Q01) though the recorded default is 0.
+- **VTO-Q03** (vertex-tool-options): Vertex Extrude starts at the recorded
+  Width 0 since LO-05 (2026-12-03, LO-Q1 open).
 
 ## Render button and Preview window (render-preview, 2026-11-05)
 
@@ -2055,6 +2115,15 @@ the spec side. Starting state for each: a scene with a mesh, Cycles build.
   Right-click material pick is not built. The Preview's small controls
   (padlock, pan/orbit/zoom, maximise, cog, triangle) are drawn shapes, not
   icon artwork, until icons are made and approved.
+- **RP-Q13** (provisional, 2026-12-01) Renderer: the Preview draws with the
+  Render item's renderer when it's a kit's that runs live sessions (`live
+  = true`: Storm and the other Hydra renderers), through one live session
+  kept while the window is open; otherwise Cycles. No Preview-only
+  renderer choice. Pause sends `pause` (a renderer that can pause keeps
+  its samples); Status on Finished starts a new session. Cycles-only
+  options and settings grey out ("Used by Cycles"). Unlit scenes get the
+  Storm view's camera light. Film offset, panoramas and depth of field
+  aren't sent to the live view yet; pictures are 8-bit sRGB.
 
 ## Inset and Shift tools (inset-shift, 2026-11-06), provisional
 
@@ -2263,15 +2332,56 @@ only; these readings are Operandi's own until measured.
   Tension; no such neighbour → the straight edge. Straight, even runs give
   the plain cut. Unclear: the reference's curve type and what Tension
   0 % / 200 % do. The same curve is used by Slide.
-- **TA1-Q04 Stop Negative Slide.** Built: negative amounts do nothing and
-  each point stops at its rail's end (and merges there). Unclear whether
-  it also stops at 100 %.
+- **AL-Q01 Add Loop Keep Quads** (2026-12-02). Answered by spec v1.2
+  (hands-on): a loop's stops are the same with Keep Quads on or off (a
+  triangle becomes a quad, a pentagon a hexagon). Add Loop's ring never
+  turns a corner, so Keep Quads changes nothing on Add Loop; built that
+  way. Pole stops not measured.
+- **AL-Q02 Add Loop Split / Cap Sections / Gap** (2026-12-02). Built:
+  exactly Loop Slice's options (LS-33): Split leaves two separate loops,
+  Gap opens that width centred on the loop, Cap Sections closes each side
+  of a loop that runs all the way round; Cap Sections and Gap do nothing
+  without Split (greyed). Both Sides and Absolute Distance place the loops
+  as usual; with Split, two absolute distances that cross on a short edge
+  are refused instead of hugging (TA1-Q02). Matches spec v1 AL2-02
+  (measured on Loop Slice: Split doubles points, caps only on a ring that
+  goes all the way round, Gap half each way). Both Sides confirmed by
+  hands-on (v1.2); Offset from End still unmeasured (ALQ-2).
+
+- **ER-Q01 Edge Relax on plain edges** (2026-12-02, spec add-loop-options
+  v1.1 AL2-04). Built: a selection with no bevel strip relaxes each open
+  chain p0..pn-1 (3+ edges): p0, p1, pn-2, pn-1 stay; p2..pn-3 go onto a
+  cubic Hermite from p1 to pn-2 with unit end directions × chord length,
+  each at its projection fraction along p1→pn-2; Offset slides p1/pn-2
+  out along the end edges. Matches the spec's straight-end cases exactly
+  and its symmetric zig-zag closely; the asymmetric cases (ERX2-A, B2)
+  differ slightly: known differences until the rule is pinned down. Not built
+  yet: Tension, Depth, Propagate, Add Point. Closed loops: see ER-Q02.
+- **ER-Q02 Edge Relax on closed loops — approved deviation** (Jason,
+  2026-12-02: "design a proper close loop tool"). The reference treats a
+  loop as a chain with an arbitrary start and throws points across it;
+  Operandi doesn't copy that. Built: every point is recomputed once,
+  most-out-of-line first, from the two points on each side (leaving itself
+  out): a Hermite between its neighbours whose ends follow the circles
+  through the neighbouring points, sized to trace a circular arc, at its
+  chord place. A point pushed off a round loop goes back exactly onto
+  the circle; a clean round loop doesn't move; a square loop rounds off.
+  Offset does nothing on a loop. Loops of three edges are refused.
+- **TA1-Q04 Stop Negative Slide.** Answered for edges by ESS-01..04
+  (2026-12-03): both signs slide; Percent is limited to ±100 %, Distance
+  to the shortest rail across the selection. Vertex Slide (unmeasured)
+  keeps the old reading: negative amounts do nothing, each point stops at
+  its rail's end.
+- **ESS-Q1 / ESS-Q2 Stop with falloff, Stop in Linear.** Not measured.
+  Built (*provisional*): the limit applies to the typed amount, then the
+  falloff weight; Linear takes the same limits.
 - **TA1-Q05 Loop Slide.** ES-05 measured a Percent 1.5 edge slide passing
   the next loop with Loop Slide on (the default), so "on keeps the slide
   inside the rails" can't be right for edges. Built: Edge Slide's Loop
-  Slide is shown fixed on (greyed); on Vertex Slide, on keeps ±100 % (as
-  before) and off lets a point carry on past its edge's end along the
-  edge's line. Unclear: what Loop Slide off does to an edge slide.
+  Slide is shown fixed on (greyed); on Vertex Slide, on keeps Percent
+  within ±100 % and off lets a point carry on past its edge's end along the
+  edge's line. A Distance is never clamped by Loop Slide (FOM-Q03,
+  2026-12-02). Unclear: what Loop Slide off does to an edge slide.
 - **TA1-Q06 Slip UVs.** Built: slid points get UVs interpolated along the
   rail (polygons holding the rail) or extrapolated along the opposite edge
   (polygons on the other side), on every UV map, since Operandi has no
@@ -3258,9 +3368,11 @@ Built with GQ-5 (weights clamped) and GQ-7 (plain mask reading). Ours:
 - **VM-Q01 Missing point values.** A point the map doesn't list reads
   weight 0 (colour black, opaque) but still counts as covered; only a mesh
   without the map at all leaves the layer out.
-- **VM-Q02 Subdivided surfaces.** Smooth pieces of a subdivision surface
-  get no vertex map value (the layer does nothing there); variation
-  numbers still work, taken from the cage polygon.
+- **VM-Q02 Subdivided surfaces.** v2 (2026-12-03, #446): smooth pieces of
+  a subdivision surface get the cage polygon's corner values, linearly
+  subdivided as UVs are (SDV-15), not the smooth limit of the map; before
+  that they got none and the layer vanished. Variation numbers come from
+  the cage polygon.
 - **VM-Q03 Colour maps on scalar effects** use the colour's brightness.
 - **VM-Q04 Islands** are polygons sharing a point; each item's islands and
   each item get a stable random number from its id (SplitMix64), so
@@ -4155,6 +4267,8 @@ per-tool drawing and confirm code is gone. Changes where it differed:
   but `/` and `Shift+/` are already Turn and Turn Upright (NAV-10..18).
   Built: three input-map actions (Wireframe Overlay None / Uniform /
   Colored) acting on the view under the pointer, unbound. Which keys win?
+  **Answered 2026-12-02 (research FK-4):** the keypad's `/` (None,
+  Shift Uniform, Ctrl Colored); the main row's `/` stays Turn.
 - **VP-Q02 Esc on a pinned panel** (provisional). Esc closes an unpinned
   panel; a pinned one closes only from its circle. Should Esc close a
   pinned panel too?
@@ -4265,11 +4379,16 @@ picks the spec leaves open, all provisional:
   the back. Built: a Move setting **Move Back Faces** (off by default) that
   also grabs points facing away inside the tip. Open: does the reference
   Move grab back faces, and should the default be on? Needs a hands-on check.
+  *Answered by spec sculpt-move-back-faces-2026-12-05 (SMB-01..04):* Move
+  always grabs every point in the tip, weighted by 3-D distance; the
+  reference has no switch, so the checkbox is gone. Other brushes unchanged
+  (SMB-Q1 open).
 - **SCQ-12 Push, Smooth and Move forms** (2026-11-27). *Answered by spec
   BEHAVIOR-SCULPT-PUSH-SMOOTH-MOVE (SPM-01..30), built as written:* Push =
   Inflate's rows with Normal Mode (Average) and no Paint Mode; Smooth =
   Sculpt Mode, Offset Amount, greyed Soft Filter; Move = Sculpt Mode, Move
-  Mode, Move Back Faces, Offset Amount, Smooth Amount, greyed Rigid UVs.
+  Mode, Offset Amount, Smooth Amount, greyed Rigid UVs (Move Back Faces
+  dropped 2026-12-05, SMB-04).
   The four list Sculpt Mode's three choices and Curve Constraint as None,
   Background 3D, Background 2D. Lock Borders / Lock Corners sit side by
   side on one row (SPM-01), a UIC-115 departure Jason approved 2026-11-28.
@@ -4681,9 +4800,11 @@ whose Texture Locator is Planar, Item mode.
   the hovered main-window view, else the active view. Floating view
   windows and the Preview aren't targets yet.
 - **SM-Q05 3DxWare value range.** Through the driver, full deflection is
-  taken as ±1024 and rescaled to the raw-HID ±350, so both feel alike.
-  Not yet measured on a live puck (`OPERANDI_SPACEMOUSE_LOG=<file>` logs
-  the first states).
+  taken as ±512 and rescaled to the raw-HID ±350, so both feel alike.
+  Measured 2026-12-02: with ±1024 assumed, a SpaceNavigator through
+  3DxWare topped out at ±51 % in the
+  Preferences readout, while a SpaceMouse Enterprise on Windows (raw HID)
+  reached ±100 %. `OPERANDI_SPACEMOUSE_LOG=<file>` logs the first states.
 - **SM-Q06 How the driver's settings combine with ours.** 3DxWare applies
   its per-app speed, axis flips and disabled axes first; Operandi's Speed
   multiplies that and its Invert flips it again. The driver knows Operandi
@@ -4693,6 +4814,13 @@ whose Texture Locator is Planar, Item mode.
   every button (button mask all), so 3DxWare should hand presses to
   Operandi instead of running its own assignment. To confirm on the live
   puck that a button with a 3DxWare action does only Operandi's shortcut.
+- **SM-Q08 Push/pull zoom missing on Windows.** A tester with a SpaceMouse
+  Enterprise on Windows (raw HID, 2026-12-01) can pan and orbit but never
+  zoom. Not reproduced (no Windows puck here); the zoom code is covered by
+  tests, so the push/pull axis probably never arrives. Built: live Cap
+  Pushes / Cap Turns readouts on the 3D Mouse page to show what arrives,
+  and Zoom With (Push/Pull default, Lift/Press) as a workaround.
+  Provisional until the tester's readout says which it is.
 
 ## Slider min/max labels (ui.slider_min_max_labels, approved change to UIC-90)
 
@@ -5995,6 +6123,10 @@ Spec: preset-browser-gaps-2026-11-12/GAPS.md. *Provisional* readings:
   alone in the default grey material; files over 256 MB keep the 3D glyph.
 - **PG-Q07 (PG-08)** A mesh dropped on a mesh is always a new item; nothing
   merges (as before).
+- **PG-Q08 (PG-07)** (decided, Jason 2026-12-04) Imported items arrive
+  shown but not selected, and the selection stays as it was. PG-07 had
+  them selected; a model of thousands of parts then arrived with every
+  part selected. Loading an Assembly preset still selects what it adds.
 
 ## Modo content folder — 2026-11-12 (branch claude/project-thread-ssvwc2)
 
@@ -6528,8 +6660,8 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
   of the two does the reference keep?
 - **VXE-Q1 Vertex Extrude starting Width (open, Jason).** Spec v1.3 VX-E
   says Width starts at 0; Operandi starts it at a tenth of the shortest
-  edge (EXW-Q01) so dragging the Extrude arrow alone does something. Left
-  as is until Jason decides.
+  edge (EXW-Q01) so dragging the Extrude arrow alone does something.
+  Now 0, as measured (LO-05); LO-Q1 asks Jason to confirm.
 - **LXO-LEG-Q05** (2026-11-14, branch lxoxide-borrow) Format 4.x records
   Operandi meets but doesn't use are skipped with a named note instead of
   refusing the file: sub-scene/reference records (IASS, AANI, REFS, SUBS,
@@ -6847,6 +6979,11 @@ drag, G09 per-axis handles, G10 Cylinder).
   the two cross axes only. Choosing Cylinder with a tool open fits it to
   the selection (FO-04); Linear and Radial keep their last settings
   (FAL-M-03), as before.
+- **#839 (provisional, FAL-M-04/06, FO-05).** With a geometric falloff
+  chosen, pressing Auto Size fits its layer once. In Item mode it fits the
+  visible selected meshes. A successful fit of the primary layer finishes
+  its pending draw so the next viewport drag can use the fit. Do these
+  Item-mode and draw-completion rules match the reference?
 
 ## Falloffs batch 4 — 2026-11-17
 
@@ -8292,6 +8429,54 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   (1,1)/√2; Operandi's Curve (the "natural end" rule, see the Draw tools
   note above) ends at about 38.7° on the same points. CX-10 says use
   Operandi's curve, so the section follows Operandi's tangent.
+- **CX-Q-FOLLOW / EC-xx Existing curves as paths (2026-12-04, spec
+  extrude-along-curve EC-01..31)** — built: EC-01 (a curve selected with
+  the polygons loads as Curve Extrude's path on activation, first
+  selected curve, world space, its own kind; a plain polyline becomes a
+  Pen path) and EC-02/EC-30 (the Curve Extrude, Curve Clone and Pen Clone
+  ops take **Path Item** + **Curve Index** and re-run when that curve
+  changes; Pen Clone stays one copy per point). Operandi's own addition
+  (provisional): a **Follow Curve** dropdown in the path tools' panel
+  listing every visible curve in the base scene, so a curve in another
+  mesh (EC-Q1) or the Clone tools' background-curve case works from the
+  tool too; the copy is an ordinary path and bakes on Drop. Not built:
+  the op's observed
+  starting values (EC table: Start at Source off, Cap Start on, Invert
+  off; the ops keep the extrude buttons' values until CX-Q5's Invert
+  reading is settled), EC-Q1..Q5.
+- **EC-xx spec v1.1 (2026-12-05), built:** EC-21 Start / End / Slide
+  on the Curve Extrude, Curve Clone and Pen Clone ops (`start`, `end`,
+  `slide`): by length; Start/End held to 0..1, swapped when crossed;
+  piece = Start+Slide .. End+Slide, cut at an open path's ends (Slide
+  100 % puts every section on the end), wrapping round a closed one
+  (a piece may cross the seam; the whole loop slid stays a loop). EC-20
+  Start at Source off moves the polygons onto the piece start (a group
+  joined to other polygons stays put and its walls start from its hole,
+  provisional); the live ops' clones then all sit on the piece and the
+  original stays (the buttons keep CC-Q3). EC-24 Align to Normal
+  (`alignNormal`, new ops on, older scenes off): the source is turned by
+  the smallest turn onto the path's start direction (backwards when more
+  than 90° off), then carried as with it off. EC-27 the whole closed path
+  sweeps a ring with no caps (the buttons' Closed too). EC-26 every curve
+  of the Path Item by default; **Curves** picks them ("1", "0,2", "0-1";
+  none or unreadable = pass through with a note); Curve Index kept,
+  hidden, no effect; each further curve sweeps its own copy of the
+  source. The live ops always space by length. EC-Q1 and EC-Q8 answered
+  in v1.2, below.
+- **EC-xx spec v1.2 (2026-12-05), built:** EC-28 (EC-Q8) the frame is
+  carried step by step (rotation-minimising) with Align to Normal on and
+  off; the code already did this, now tested on a bent curve and a helix.
+  EC-29 new live ops start with Start at Source off, Cap Start on,
+  Invert off (older scenes keep their stored values). EC-30b the live
+  Curve Extrude op's Invert ignores the source's facing (off = inside-out
+  tube, on = out); the buttons keep CX-Q5. EC-31b Align to Normal in the
+  direct Curve/Bezier/B-Spline Extrude and Clone panels (off), after Align
+  to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
+  takes a curve selected with the polygons, else a curve in a visible,
+  unselected mesh other than the edited one; the click adds no point and
+  activation loads nothing. Provisional: with several background curves,
+  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  (keep CX-Q5's rule).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -8912,9 +9097,11 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   selection ops) has islands touching only at a corner, a whole closed
   part, or a pinched outline used to fail and pass its input through.
   It now bevels each edge-connected region as a group, and a region it
-  still can't group polygon by polygon [provisional]. Unmeasured: what
-  the reference does with corner-touching islands (one shared new point,
-  as Extrude's PE-N-03, or one each).
+  still can't group polygon by polygon [provisional]. Corner-touching
+  islands are answered (PB-CT-01..06, 2026-12-05): never grouped, never
+  refused; each bevels on its own, the shared corner point stays and
+  each cap gets its own corner. The Polygon Bevel tool now does the same
+  (it used to refuse them with Group Polygons on).
 - **MOQ-32 Bridge op with no Selection, provisional.** TYPE-IDS "Bridge".
   A Bridge op whose Selection picks nothing in particular bridges the
   mesh's border edges, so two loose open pieces join. Unclear: what the
@@ -10096,7 +10283,46 @@ BEHAVIOR-ACS-FEATURES v1 (ACS-xx there; ACSF here so they don't clash with the a
 - ACSF-Q04 ACS-22 module options (vertebrae, neck joints, twist joints) are one set for the rig, shared by both sides of a mirrored pair. Lowering a count that would delete bound joints is refused ("unbind it…"). Provisional.
 - ACSF-Q05 ACS-23/25 serial pieces: vertebrae and twist joints sit evenly in line along the line between two guides, as joints of the chain (so they take weights), not yet twist-spreading drivers; that waits for controllers. Provisional.
 - ACSF-Q06 ACS-34 Fit Guides to Mesh: the rig root goes to the mesh's floor at its bounds centre, Reference Size becomes its height, guides go to the Biped template, then each is centred inside the mesh by rays: spine and head front to back, arm joints up-down and front to back, leg joints across (from their own side) and front to back, the head top, fingertip and toe tip to the mesh's surface. Assumes a T pose facing +Z with the character's left on +X. Provisional.
-- ACSF-Q08 ACS3 port phase 2 step 1 (`acs3_controllers.rs`): FK controllers follow ACS3's Biped preset for which joints have one, their names, chains and shape kinds; their sizes are ours. ACS3 drives its spine with Upper and Lower controllers through a spline and its shoulders by an aim target; here both are plain FK (Hips, Vertebra Tweaks, Upper; Shoulder Base) until the spline and IK steps. Joints follow by a Transform constraint holding the rest offset. A controller drag turns it about the view direction. Provisional.
+- ACSF-Q08 ACS3 port phase 2 step 1 (`acs3_controllers.rs`): FK controllers follow ACS3's Biped preset for which joints have one, their names, chains and shape kinds; their sizes are ours. ACS3 drives its spine with Upper and Lower controllers through a spline and its shoulders by an aim target; here both are plain FK (Hips, Vertebra Tweaks, Upper; Shoulder Base) until the spline and IK steps (the spine since step 2, ACSF-Q09). Joints follow by a Transform constraint holding the rest offset. A controller drag turns it about the view direction. Provisional.
+- ACSF-Q09 ACS3 port phase 2 step 2 (`acs3_spline_spine.rs`, from the Biped preset's Spine rig): Lower at Vertebra 1 (turned like the hips bone, the Hips under it) and Upper at the chest; vertebra points blended between them by two smooth falloffs over the Vertebra 1 to chest distance, each output aimed at the next point with a deformed up point, the chest output turned with Upper, lengths kept. Ours: "smooth" read as smoothstep (3t²−2t³); the two influences blended linearly by a Position Constraint on two pins, where ACS3's normalizing folder blends by dual quaternions (differs only when Lower and Upper turn far apart); controller box sizes halved from the preset (reference size 2). Stretch, Isolate Orientation and the Spine panel wait for the stretch-and-panels step. Provisional.
+- ACSF-Q10 ACS3 port phase 2 step 3 (`acs3_ik.rs`, from the Biped preset's Leg and Arm rigs): IK legs on and arms off by default; the reverse foot RevHeel > RevFootTip > RevFootBall > ankle goal, RevFootToes under RevFootTip; knee pole in front of the knee, elbow pole behind; Hand_IK at the wrist. Built as the two-bone IK solver on each limb's FK controller chain plus Rotation constraints (foot or hand to its goal, toes to RevFootToes). Ours: pole distances (0.36 and 0.3 of the reference size), shape sizes; bank pivots, foot twist, knee orientation and IK stretch wait for the stretch-and-panels step. Provisional.
+- ACSF-Q11 ACS3 port phase 2 step 4 (`acs3_ikfk.rs`, from `rs/ikfk.py`): a limb's switch is its IK amount (the two-bone IK's Blend and the end and toes controllers' Rotation Influence); matching on by default (to FK: FK controllers take the posed IK worlds; to IK: the hand IK controller, or the reverse foot moved by its heel, puts the goal on the FK end, and the pole goes to the middle's bend side at its old distance). In Animate a limb shows only its mode's controllers. Ours: the switch sets values, not keys (ACS3 keys both modes at the switch frame); toggle picks IK below 0.5. Provisional.
+- ACSF-Q12 ACS3 port phase 2 step 5 stretch (`acs3_stretch.rs`, from the Biped preset's `*Stretch (Ctrl)` items): a Leg or Arm Stretch's Z scale lengthens both of the limb's bones (it moves the middle and end controllers out along their rest offsets; ACS3's leg wiring lengthens the thigh) and its X/Y scale squashes the two limb joints (their Transform constraints' scale offset, so twist joints squash too and controllers keep their size); Neck Stretch lengthens the neck segments and moves the head out; Head, Spine Hips and Spine Chest Stretch scale their joint; Root Stretch scales the Root controller (it follows the Root by Position and Rotation constraints instead of hanging from it). Stretch controllers hang from the controller of their part, at the middle of its first bone. Shoulder, hand, finger, jaw and eye stretch aren't made. Cylinder sizes are the preset's halved (reference size 2). Provisional.
+- ACSF-Q13 ACS3 port phase 2 step 5 panels (`acs3_panels.rs`): Leg, Arm, Spine, Neck and finger panels with ACS3's channel names and defaults, except SoftIK, which defaults to 0 (ACS3: 0.01; Operandi's two-bone Soft eases the last share of the reach, so 0.01 moved the rest pose); the arms' IKFKBlend starts at 0 (FK) as before. IKFKBlend links to the two-bone Blend and the hand/foot/toes Rotation Influence; a rig built before panels keeps its pieces' Blend and Stretch as the panel's values. IndControllersVisible off hides that neck's or finger's segment controllers in Animate. Spine StretchAmount is the Influence of Position constraints pulling each spine output after the first (and the chest's) onto the point it aims at. Panel places and sizes are ours. Not made: Base (its only channel is CycleMode), Head, Shoulder and Eyes panels, IsolateOrientation, AutoSteppedBlending, the head's targeting channels. Provisional.
+- ACSF-Q14 ACS3 port phase 2 step 5 twist (`acs3_twist.rs`): a Twist Constraint on each limb joint and twist joint turns it about its own bone by Amount times the twist of a source controller in a reference frame (swing-twist split about the rest bone). Upper sections (thigh, upper arm): source its own controller, reference the controller above; the joint takes Auto x (Minimum - 1), so at Minimum 0 it doesn't twist. Lower sections (shin, forearm): source the foot or hand controller, reference the section's controller; the joint takes Auto x Minimum. Twist joint i of n adds Auto x (Maximum - Minimum) x i/n on top of its section joint, so the last one has the Maximum. Manual Twist isn't wired. Provisional.
+- ACSF-Q15 ACS3 port phase 2 step 5 reverse foot (`acs3_ik.rs`): RevHeel > RevFootTip > BankInner > BankOuter > BallDriven > RevFootTwist (Ctrl) > ankle goal, with RevFootBall (Ctrl) and RevFootToes (Ctrl) under the tip. RevFootBall's local rot.X, when positive, turns BallDriven (heel lift); its rot.Z splits by max/min onto the bank pivots, the side lifting the outer edge rolling on the inner pivot on both feet (ACS3 assigns min to inner, max to outer; the sign mapping is ours). The ball's negative rot.X (ACS3 sends it to the toes) does nothing yet. KneeOrientation (Ctrl) is a ring at the knee round the hip-to-ankle line; its turn from rest (rot.Z) is the two-bone Orient. Provisional.
+- ACSF-Q16 ACS3 port phase 2 step 6 space switching (`acs3_spaces.rs`, from `rs/controller_dyna_space_op.py`, `servers/rs_cmd_controller_dynaSpaceUtil.py` and the Biped preset's `rsacAnimationSpace`): a Dynamic controller gets a Dynamic Parent piece (World = 0, Default = its own parent = 1, added parents after); switches are compensated. Build Skeleton makes the IK hands, RevHeel (our ikHeel) and the arm and leg poles Dynamic, and puts every switcher back on Default with the offset that keeps the built place; it keeps added spaces and a controller made Fixed. DECIDED (Jason 2026-12-02): unlike ACS3 (only an Animated space switches), an unanimated space switches too (one choice for the whole shot) and an Animated one keys every switch, stepped, with its offsets. Removing a space that isn't animated goes back to Default in place. Base_Main and the head aim target are Dynamic in the preset but not ported yet. The rest is provisional.
+- ACSF-Q30 ACS3 port bind tools (`acs3_bind.rs`, from `rs/bind.py`, `rs/bind_meshes_op.py`, `servers/rs_cmd_bind_*.py`): the rig keeps a list of bind meshes (native 86); Assign doesn't freeze the mesh's transform as ACS3 does (Operandi's skin works in the mesh's own space) and doesn't ask: a script passes autoUnbind to unassign a bound mesh. Bind with nothing selected binds the assigned meshes not yet bound; Bind, Bind from Maps, Copy and Transfer add what they bind to the list. Provisional.
+- ACSF-Q31 Unbind keeps the weight maps by default (ACS3's backupWeights); ACS3 copies weight-container maps back to joint-named maps, which Operandi doesn't need (its maps are already named after the joints). Bind from Maps matches a joint to a map given as role=map, else named like the joint, else like its role, ignoring case; ACS3 reads a bind map stored on the mesh and edited in a popup per joint, which isn't built (the `operandi.acs.bindMap` query shows the matches). Provisional.
+- ACSF-Q32 Transfer Bind samples in world space (ACS3 transfers in local space, after Assign froze the meshes) with Transfer Vertex Map's Distance or Raycast; Copy and Transfer leave out joints whose map is missing or empty on the target (ACS3's skipUnusedDeformers, always on). Provisional.
+- ACSF-Q33 Mirror Weights mirrors across the rig root's YZ plane (ACS3 turns on its host's X symmetry and uses a compiled mirror command, whose rules aren't readable): points pair within 0.1 mm; every map on the away side is rebuilt from its twin's map on the from side, both left and right joints' maps, and centre maps are made symmetrical; points on the plane keep centre weights and copy side maps from their twin. Topology symmetry (ACS3 symType 1) isn't built. From the right by default, as ACS3. Provisional.
+- ACSF-Q34 Optimize takes joints with a missing or empty map out of the skin and keeps the maps; if every map is empty it refuses. Select Deforming Joints selects the skin's joints with any weight (ACS3 selects every connected effector). Provisional.
+- ACSF-Q35 ACS3 port rigid meshes (`acs3_attach.rs`, from `rs/attach_*.py`): Attach Rigid Meshes uses a Transform constraint with the rest offset (ACS3 parents the item into the rig's attachment set and merges it into the bind mesh when asked); the merge-into-bind-mesh option isn't built. The joint is the last picked joint, or given by id or role. Provisional.
+- ACSF-Q36 Bind Proxies gives each polygon to the joint with the most summed weight on its points (ACS3 partitions by weights the same way, but can also keep proxies as one mesh with rigid parts); proxies are new mesh items in world space attached as rigid meshes. Box Proxies are boxes from each joint to its first child joint, 0.3 of the bone's length across, square to the joint's X axis; end joints get none. Provisional.
+- ACSF-Q37 Resolutions (ACS-13, from `rs/resolutions.py`): a rig keeps named mesh sets and a current one; showing one hides meshes that are in other sets only (meshes in no set always show); no current one shows all. The first proxies make "Default" from the bind meshes. Hiding is by the rig, not the items' own visibility, so an item's eye is untouched. The Rig tab only switches Default/Proxy/All; adding and renaming sets is command-only for now. Provisional.
+- ACSF-Q40 ACS3 port phase 3 retarget solve (`acs3_retarget.rs`): ACS3 hands the solve to Modo's Full Body IK retargeting; ours gives each linked controller its source joint's world turn since the rest pose (`R = S(t)·S0⁻¹·C0`), solved parent first, and keys rotation on every linked controller and position on the Root only. Finger seg2/seg3 keep only their local X turn (ACS3's hinge joints). Provisional.
+- ACSF-Q41 Retarget root: the source root drives the Root controller so the hips land where the source's hips do, scaled by the ratio of the two hip heights (ACS3's `CRoot` → `Root_Main`). Provisional.
+- ACSF-Q42 Retarget spine: the spline spine takes the source's chest on Spine_Upper and leaves the vertebra Tweaks alone (ACS3's Retarget Biped has an FK spine, `CVertebra_1/2` unlinked). Provisional.
+- ACSF-Q43 Retarget Bake switches the arms and legs to FK first (the bake keys FK controllers); ACS3 does the same through its FBIK setup. Range defaults to the current range; at most 100 000 frames. Provisional.
+- ACSF-Q44 Retarget source names: the key drops underscores as well as spaces (ACS3's comment says so, its code drops only spaces). Retarget map files are Operandi JSON (`{"operandiRetargetMap":1,"links":{role:name}}`); loading matches the exact name, then the key. Not ported: the retarget skeleton items and their visibility/lock commands, the 3-joint spine option, live preview, world offset for character-space controllers. Provisional.
+- ACSF-Q45 ACS3 port phase 3 presets (`acs3_presets.rs`): the file is Operandi's own JSON (`.rigpreset`), not a Modo assembly; values keyed `role:channel`. Thumbnails not ported. Provisional.
+- ACSF-Q46 Pose preset mirroring is geometric: each controller's turn and move since rest is mirrored across the rig's X = 0 plane onto its twin (ACS3 flips channel values, which needs zeroed controllers; ours keep rest turns in their channels). A one-sided pose loaded with the other side's controller selected lands mirrored (`mirror:auto`). Provisional.
+- ACSF-Q47 Action preset loading replaces the curves of the channels it holds (ACS3 makes a new action; Operandi has no actions yet). A Guide preset doesn't carry rig options, so guides a rig lacks are skipped. Provisional.
+- ACSF-Q48 ACS3 leftovers batch 1 Isolate Orientation (`acs3_isolate.rs`): the Spine (on Lower and Upper), Neck, Head, Leg, Arm and finger panels' IsolateOrientation turns the space of the module's first controller towards the rig root's turn (ACS3: the Base's), about that controller's rest place, keeping the rest turn between them. The rig root stands in for Base_Main, which isn't ported. Provisional.
+- ACSF-Q49 ACS3 leftovers batch 1 Manual Twist: `<Section>ManualTwist` (an angle) is added to the section's twist and spread like the auto twist (Minimum on the section joint, Minimum to Maximum along its twist joints), with Auto Twist on or off; ACS3's exact wiring sits inside its leg and arm assemblies. AutoSteppedBlending (default 1, ACS3's) makes the IK blend `b·(1−s) + floor(b)·s`, so with it on a limb is FK until IKFKBlend is 100%. Arms get SoftIK too (ACS3 has it on both limbs; default 0 as in ACSF-Q13). The Base panel carries CycleMode, which nothing in the Biped reads (ACS3 the same). Provisional.
+- ACSF-Q50 ACS3 leftovers batch 1 stretch controllers: Shoulder_Stretch and each finger's Stretch lengthen their chain by Z and squash it by X/Y (like the neck's); Arm_HandStretch, Jaw_Stretch and Eyeball_Stretch scale their joint (like the head's). Their sizes are ours. The Eyes controller's stretch waits for the Eyes controller (head and eye targeting, batch 2). Provisional.
+- ACSF-Q51 ACS3 leftovers batch 2 (`acs3_aim.rs`), shoulder targeting: ACS3's Shoulder is an Aim At Joint that always aims at Shoulder_Target. Ours has a Shoulder panel **Targeting** channel defaulting to 0 (plain FK), so retargeting and presets that key the shoulder's FK controller keep working; set it to 1 for ACS3's behaviour. Pin To Target and Auto Stretch Amount follow ACS3. Provisional.
+- ACSF-Q52 ACS3 leftovers batch 2, head targeting: Targeting turns the head from its FK turn to look from the head's base to Head_TargetMain (no separate TargetBase item), up from Head_AimUpVector, rolled by Head_TargetBank's Z; Stepped Blending is `t*(1-s)+floor(t)*s` like the limbs'. Pin To Target slides the head so its tip lands on the target; Stretch Amount scales its length. The targets' rest distances (3 head lengths in front, up vector 1.5 above) and the shapes' sizes are ours. The shoulders' targets hang from the chest and the eyes' from the head; the head's follows the Base (batch 2b, ACSF-Q54). Provisional.
+- ACSF-Q53 ACS3 leftovers batch 2, Eyes controller: EyesController_FKMain turns both eyeballs (each eyeball's space takes the controller's turn, keeping its rest offset); its target sits 2 head lengths in front (ACS3's TargetRestDistanceFactor). Targeting, Stepped Blending and Isolate Orientation work as on the head; Pin To Target and Stretch Amount have no joint to act on, as in ACS3's Biped, and do nothing. The Eyes controller's stretch (deferred in ACSF-Q50) is still not built. Provisional.
+- ACSF-Q54 ACS3 leftovers batch 2b (`acs3_base.rs`), Base_Main: the top controller, on the floor at the rig's place; the Root hangs from it, the Base panel rides on it, and Isolate Orientation and the head's target follow it (ACS3's rig space). It and Head_TargetMain start Dynamic, as in ACS3's Biped. Drawn as a ring (ACS3's is an arrow plus a ring; the size is ours). A rig built before it gets it on its next Build Skeleton. Provisional.
+- ACSF-Q55 ACS3 leftovers batch 2b, Space drop-down: ACS3's Space Switching Tools popover holds `rs.ctrl.setDynaParent ?` (and a Draw toggle, not ported). Ours is a drop-down row on the Rig tab under the space flyout (an `acs.spaceField` widget until forms get a Choice control), greyed with a reason when the selection has no Dynamic controller (UIC-117). Provisional.
+- ACSF-Q56 ACS3 leftovers batch 3, topology mirror: Mirror Weights `symmetry:topology` (ACS3 `rs.bind.mirrorWeights symType:topology`) pairs points by Operandi's own topology symmetry walk (`symmetry::topology_counterparts`) across the rig's YZ plane, the mesh's points taken into rig space; points it can't pair are left alone. On the Rig tab it is Mirror Weights' Alt+click (ours). Provisional.
+- ACSF-Q57 ACS3 leftovers batch 3, Merge Rigid Meshes (`acs3_merge.rs`, ACS3 `mergeRigidOrProxyMesh`): ACS3 only merges while baking; ours is its own command (`operandi.acs.mergeRigid`, Rig tab Attach flyout). It merges into the shown resolution's first bound bind mesh (ACS3 makes an empty 'Rigid Meshes' bind mesh when there is none; ours refuses), adds the joint to the skin when missing (map named after the joint), and deletes the merged rigid meshes. Provisional.
+- ACSF-Q58 ACS3 leftovers batch 3, Resolution drop-down (ACS3 `rs.bind.resolutionPopup`): the Rig tab's Resolution field (`acs.resolutionField`, after the Attach flyout) lists the selected (else newest) rig's resolutions plus All; a pick runs `operandi.acs.resolutionSet`. Greyed when the rig has no resolutions. Provisional.
+- ACSF-Q59 ACS3 leftovers batch 3, Bind Map dialog (ACS3 `rs.bind.mapBindLocator`): ACS3 keeps a per-mesh joint-to-map table edited by one popup per bind locator; ours keeps no table (no file format change) and edits the picks in one scrolling dialog (Shift+click Bind from Maps, `operandi.acs.bindMapDialog`), each joint starting at the name match. OK runs one `operandi.acs.bindFromMap` naming only the changed joints; `role=` (empty) is ACS3's (none). The dialog draws the shared dialog's parts itself because form dialogs can't scroll (UIC-81..85 kept). Map names with commas or `=` can't be given. Provisional.
+- ACSF-Q60 ACS3 leftovers batch 4, full-body retarget solve (`acs3_retarget_reach.rs`): ACS3 bakes through Modo's Full Body IK; ours adds, after the turn solve (ACSF-Q40), a two-bone reach on each fully linked FK arm and leg: the ankle moves from its rest place as the source's ankle moves from its own, scaled by the hip heights (ACSF-Q41's scale), and the wrist sits from the shoulder in the source's direction at the same share of the arm's length. The bend stays in the limb's current plane (else the source's), out of reach goes straight, and the hand and foot keep the source's world turn. Default `solve:fullBody`; `solve:rotations` is the old turns-only bake. No balance, spine or floor-contact solving. Provisional.
+- BVH-Q01 BVH import units: BVH has no unit; a rest skeleton taller than 10 file units is read as centimetres (status says so), otherwise metres. Provisional.
+- BVH-Q02 BVH import timing: the scene takes the file's frame rate (rounded to a common rate) and its range; joints get the rotation order of their channel list and keys in radians on every frame. Provisional.
 - ACSF-Q07 ACS3 port phase 1 (`acs3_biped.rs`, from ACS3's own source): ACSF-Q03 for the ACS3 Biped follows ACS3 (right guides drive their left twins, the whole matrix mirrored) when both sides or only centre guides moved; the moved side still leads when only one did. ACSF-Q05 follows ACS3: twist joints are leaves of their limb joint at i/(n+1), turned like it. Still ours: extra Neck Joints spread from Neck Seg 1 to the Head Base (ACS3's Biped neck has none), and Fit to Mesh's per-guide rays (ACS3 fits by hand; thigh guides, being the hip joints inside the pelvis, are only centred front to back); face, eye, finger and foot-pivot guides keep their template places relative to their parent. Provisional.
 
 - RG-Q90 Items list rig rows (rig-items-list): a piece row selects its item and stays marked; renaming stores the piece's own name (`operandi.rig.rename`, empty = the kind's label); the eye column is the piece's Enable; IK pieces delete with Remove IK. A skin row (SK-36) opens to its joint influences; its menu has Enable, Bake Weights, Duplicate and Freeze, Delete (Unbind, Setup only); Rename, Duplicate and plain Freeze (which must ask first) aren't there yet. Provisional.
@@ -10168,6 +10394,21 @@ changed as noted.
   of its way (along their edge, or across the polygon beyond), so it keeps
   its full width. On: nothing moves; the strip slides along the edges beside
   it and narrows. `tool.attr edge.bevel loopSlide`.
+  **Removed 2026-12-03 (Jason):** the reference has no such option, and a
+  tester's pleated wall twisted with it on. EB-FOLD-01..05 (measured
+  2026-12-02): rows are mitred on each fold's bisector, convex and concave;
+  the floor rail moves Inset × max(1, 2·sin(t/2)) along it. Old scripts'
+  `loopSlide` and saved Mesh Stack ops' `loopSlide` are accepted and
+  ignored.
+- **EBC-Q-CB1 (provisional, 2026-12-03).** EB-CB-01..03 (measured on a
+  tester's Y-shaped chain): where the chain bends onto an edge the surface
+  is flat across (an inset's diagonal), the rows lie in the face's plane,
+  the rails move the full Inset along the bend's two unselected edges, and
+  the rows are equal angle steps on a quarter circle about bend + Inset
+  along both. Built. Open: an unselected edge shorter than the Inset
+  between two strips would slide off its end; Operandi then puts its point
+  where the two strips' sides meet (as before), so wide bevels still work.
+  Unmeasured: what the reference does there.
 - **EBC-Q-CP1 (new option).** Mitering Style, Edge Bevel only, for corners
   where rounded strips meet: Default (the default), Neutral, Uniform, Pinch.
   Patch and Radial are built but hidden until finished.
@@ -10207,11 +10448,15 @@ Spec schematic-2026-11-24 (BEHAVIOR-SCHEMATIC, LXO-SCHEMATIC-FORMAT). Readings w
 - MB-Q07 New MeshBlends use the Closed, clean output (SB-50 lists Closed as the default); Closed keeps the cut faces as triangles.
 - MB-Q08 Relative Strip Width is a share of the average cage edge length of all enabled sources (SB-31b says the two sources at that join).
 - MB-Q09 A strip's own Width is always a distance, whatever Width Units says; Rows stay shared so corner patches always fit. Overrides apply only while Strip Width is above 0.
+- MB-Q10 Strip picking (#114) reads a result polygon's strip from the MeshBlend op's last run, so it works while the MeshBlend op is what shapes the drawn result. When ops above it change the polygon count it picks nothing (provisional); a map through later ops would fix that.
+- MB-Q11 Strip selection (#114): in the viewport Shift adds (the issue's A-3) while in the list Shift selects a range (UIC-31). Override Defaults, like Width and Profile, applies to every selected strip when ticked on a selected one; on a strip that isn't selected it changes that strip alone.
+- MB-Q12 Corner patches (#114, Sylvain 2026-11-30): a corner patch shows in the selection colour while every strip it joins is selected, so a full selection has no gaps. It still never shows the hover and a click on it is empty space (A-10).
+- MB-Q13 Tapered strips (#115), provisional: a strip's Start is the end nearer, along the join, to its lowest point (Y, then X, then Z, the order strip ids use; a tie goes to the lower end), marked while selected. Swap Widths swaps Start and End Width instead of moving Start. The narrowing for "width that fits" scales both ends together, so the taper keeps its shape. Turning Taper on in a script fills Start and End Width from the strip's Width override, else Strip Width (the distance field, even with Percent units).
 
 ## Primitive MeshOps with the tools' options (2026-11-25, GitHub #14, branch claude/project-thread-8fccr9, provisional)
 
 - PRIM-OP-Q01 The eight primitive ops (Cube, Sphere, Ellipsoid, Cone, Torus, Cylinder, Capsule, Teapot) run their tools' generators (primitive_ops.rs). Value names the map doesn't give are Operandi's own: `makeUVs`, `axis`, `method` (Sphere Mode), `level`, `capTop`/`capBottom`, `polType`, `edgeWeight`, `compensation`, `gaps`, `uvMap`, `endSegments`, `endSize`, `ends`, `bulge`, `bulgeTop`/`bulgeSide`, `ringRadius`, `crossSection`, `height`, `size`. Rename when the map has the reference's.
-- PRIM-OP-Q02 Not op values: the tools' handle rows (Handle Mode, Min/Max, Show Corner), Torus Hole Size (derived) and Ellipsoid Numeric Symmetry (a Symmetrize op does it). Sphere Mode offers Globe and Tessellated only (Quad Ball isn't built). The op form can't grey a row yet, so Subdivision Level shows in Globe mode too and is ignored there.
+- PRIM-OP-Q02 Not op values: the tools' handle rows (Handle Mode, Min/Max, Show Corner), Torus Hole Size (derived) and Ellipsoid Numeric Symmetry (a Symmetrize op does it). Sphere Mode offers Globe, Tessellated and Quad Ball (Quad Ball since 2026-12-02). The op form can't grey a row yet, so Subdivision Level shows in Globe mode too and is ignored there.
 - PRIM-OP-Q03 An op's primitive keeps the "Texture" UV map name and no material; the tools rename to the Default Texture Map and add the Default Material (user preferences, which would make a saved stack evaluate differently per machine).
 
 ## Falloffs on primitives (2026-11-25, GitHub #15, branch claude/project-thread-8fccr9, provisional)
@@ -10281,7 +10526,7 @@ for both, Element in force when chosen. Where the sheet left room:
 - ACR-Q07 Polygon Bevel and Twist Bevel read the old "normal on Y" frame. Bevel's Shift arrow now follows the selection's average normal under Selection axes too, and its Inset arrow the frame's X laid square to it. Twist Bevel's Rotation Axis = Action Axis reads the frame's Z under Selection axes (the flat-patch normal), Y under every other axis rule.
 - ACR-Q08 Smooth Shift and Thicken's Scale about Selection Border uses the same C-BORDER (box middle of the shifted border points; it was their average, over edges used by one selected polygon).
 - ACR-Q09 **Sheet against a recorded case.** Rulebook case ACS-H-select-x-pair-rotate (Selection, Symmetry X, a tilted pair, Rotate Y 30° typed) was recorded turning about world Y. The sheet puts every tool's typed values in the one A-SEL frame, whose Y there is world Z. Built as the sheet says; the case is listed as a known gap in `ac_symmetry_rulebook.rs`. The nine Selection and Selection Border Scale cases of the same rulebook now pass with that frame (they were known gaps before).
-- ACR-Q10 A-SEL under Symmetry with a selected polygon lying across the plane (rulebook cases ACS-H-select-x-PC-scale and -pairstraddle-scale, still known gaps): the sheet doesn't say whether such a polygon's + side points and its normal count. Built: its points strictly on the + side count, and its normal too.
+- ACR-Q10 A-SEL under Symmetry with a selected polygon lying across the plane (rulebook cases ACS-H-select-x-PC-scale and -pairstraddle-scale, still known gaps): the sheet doesn't say whether such a polygon's + side points and its normal count. Built: its points strictly on the + side count, and its normal too. *Step 6 (2026-12-01): such a polygon now counts whole, all its corners; both cases pass. See ACR-Q45.*
 
 ## Action Center rule sheet v6, step 2: presses (2026-11-27, branch ac-rewrite-2, GitHub #32 and #39, provisional)
 
@@ -10297,6 +10542,7 @@ Built: what a press off the handle does under each Action Center (`ActionContext
 - ACR-Q18 Gone with VAC-Q02: a press on the selected element no longer puts a moved centre back (under None and Automatic every press places; under the others nothing moves).
 - ACR-Q19 Item mode is unchanged; its presses come with the Item-mode step. *Done in step 4: Item mode follows the same press rule.*
 - ACR-Q20 In a UV view with a UV tool on, Element picks the UV point or edge under every click (UVT-133 was one click).
+- ACR-Q37 Automatic, a drag off the handle (#145, Leo 2026-11-29): the sheet has the same press drag the tool. Built for Automatic only: the press places the centre and dragging on moves only the centre, snapped live, with nothing in the scene moving; the handle then works the tool. None and Screen keep the sheet's press. **Answered (Jason, 2026-11-30): keep it; AC rule sheet v7 now says this.**
 
 ## Solid Sketch handles (#45, 2026-11-27)
 
@@ -10309,8 +10555,8 @@ Built: the pivot service resolves a drag's base once into groups (`pivot_service
 - ACR-Q21 Local axes with one centre under Symmetry: the frame is the last-selected element's cluster's; when that cluster is on the other side of the plane from the primary centre, its mirror image is used (the frame its twin has), so the primary side still takes the values as entered.
 - ACR-Q22 Local axes with one centre and nothing selected: no cluster holds a last-selected element, so the tool's own axes (World).
 - ACR-Q23 The primary frame is the service's when the tool starts, when the Action Center, Symmetry or a placed centre changes, and on Reset; between drags Move and Transform still carry it along with what they moved (the handle follows the selection even under Origin, as before). The groups are resolved about that carried frame.
-- ACR-Q24 S-09 is unchanged in this step: a Local cluster on the other side is edited in `LocalPiece::mirrored`, which keeps X pointing along +X; the review's inward-facing case (the twin's frame should be the exact mirror image) is still open.
-- ACR-Q25 Under Local the handle shows the last-selected cluster's own frame also when that cluster is on the non-primary side under Symmetry (as before); its values are then the mirror image of what the arrows suggest.
+- ACR-Q24 S-09 is unchanged in this step: a Local cluster on the other side is edited in `LocalPiece::mirrored`, which keeps X pointing along +X; the review's inward-facing case (the twin's frame should be the exact mirror image) is still open. *Done in step 6, ACR-Q44.*
+- ACR-Q25 Under Local the handle shows the last-selected cluster's own frame also when that cluster is on the non-primary side under Symmetry (as before); its values are then the mirror image of what the arrows suggest. *Changed in step 6: the handle there is the mirror image of the twin's frame, ACR-Q44.*
 - ACR-Q26 A falloff that reaches past the selection (Soft Selection, Coplanar, Element) adds its points to the groups, as before; in Vertex mode they can join Local clusters, and the handle now follows the same clusters the edit uses.
 - ACR-Q27 The Default Action Center preferences list no Local centre or Local axis yet (menu table, step 5); the bridge takes `axis: "local"`.
 - ACR-Q28 **Local handle on touching faces (Jason's hands-on check, 2026-11-27).** A wedge, its two sloped faces selected left then right, Local, Rotate. The faces share the ridge, so C-LOCAL makes them one cluster: the handle sits at the cluster's box middle with axes fitted to all its points (the longer left face dominates), and pick order plays no part. Jason expected the handle on the last-selected face with that face's own frame. The sheet says cluster centre and cluster frame; which to build is his call. Also open under the sheet's own wording: A-LOCAL's Z should be the cluster's normal vote itself, where the code takes the fitted direction nearest it (the review's A-LOCAL row). Steps 2 and 3 behave the same here. Tests: `ac_local_touching_faces.rs` (his expectation is the ignored one).
@@ -10319,7 +10565,9 @@ Built: the pivot service resolves a drag's base once into groups (`pivot_service
 
 ## VDB Volumes (2026-11-28, branch vdb-volume, provisional)
 
-- **VDB-Q1** No spec yet; built from Leo's own VDBKit (MIT) and the general "volume item" idea. Start: Add Item > Volumes > VDB Volume, pick a `.vdb` (the Volumes category returns under IL-Q4). Provisional: the item type key `volume.vdb`, the channel names (VDBKit's `vdb...` names), defaults, the panel and that the scene keeps the file's path rather than a copy. Open for Research: the reference item's type and channel names (for script porting), whether it renders, plays sequences (`name.####.vdb`) and deforms. None of those are built; Cycles rendering, sequences and cage deformation come later.
+- **VDB-Q1** No spec yet; built from Leo's own VDBKit (MIT) and the general "volume item" idea. Start: Add Item > Volumes > VDB Volume, pick a `.vdb` (the Volumes category returns under IL-Q4). Provisional: the item type key `volume.vdb`, the channel names (VDBKit's `vdb...` names), defaults, the panel and that the scene keeps the file's path rather than a copy. Open for Research: the reference item's type and channel names (for script porting), whether it renders, plays sequences (`name.####.vdb`) and deforms. None of those are built; Cycles rendering and sequences come later (deformers: VDB-Q2).
+
+- **VDB-Q2** No spec (Leo asked for it on 2026-11-29, GitHub #135: deform VDB Volumes like Gaussian Splats; whether the reference app deforms VDB items is open, VDB-Q1). Built: the volume's own Mesh Stack takes Deformers-folder steps only, run through the splat carrier (`SplatDrive`) on a lattice over the volume's texel box (32 cells along the longest side, one cell of margin all round); the moved lattice is inverted (Newton's method per moved cell, first cell wins where cells fold) into a field over its box (64 cells along the longest side) holding each point's rest texel; the viewport ray marches the field's box and reads the bricks through it (trilinear). Density is resampled, not mass-preserving: a stretched part looks as dense per metre as before. Make Proxy spreads up to 20,000 points through the non-empty bricks. Provisional: the lattice and field sizes, resampled density, the empty-brick jump shortened by the field's least squeeze, the proxy first, then the item's steps; no Bake for deformed volumes (there is no VDB writer).
 
 ## Gaussian Splats (2026-11-28, branch gaussian-splats, provisional)
 
@@ -10331,11 +10579,34 @@ Built: the pivot service resolves a drag's base once into groups (`pivot_service
 Built: Item transforms go through the pivot service (`item_pivots.rs`): one frame per item, the items' pivots as the "points". Origin, Parent, Element, Screen and a placed centre turn items round that centre; every other centre is the item's own pivot. Axes: World / Work Plane / Screen as chosen, Parent the parent's, Selection / Element / Local / Pivot the item's own. Symmetry never applies. Presses follow `ActionContext::press` in Item mode too (answers ACR-Q19). VAC-Q04's refusal is gone.
 
 - ACR-Q31 **(none) in Item mode still writes the channels.** The sheet makes (none) C-AUTO + World axes, the same as Automatic. Built: with the default Action Center the values go straight into Position, Rotation and Scale as before (IT-07: one child item moves in its parent's space; Rotate adds to the three angles; Scale multiplies the item's own scale; MAM-Q10: several items move in the world). Automatic and every other Action Center use their centre and axes exactly. Kept because a World-axis uneven Scale of a turned item can't be stored (ACR-Q32), so the default Scale would stop working on any turned item. Should (none) follow the sheet anyway?
-- ACR-Q32 **An edit that would skew an item is refused.** Position, Rotation and Scale hold no skew. An uneven scale along axes turned from the item's own (Origin, Item World, Parent axes on a turned item), or a turn under an unevenly scaled parent, would need it. Built: the preview is refused with "<item> would be skewed: ..." and nothing moves; an even scale, and a scale along axes that line up with the item's own in any order, work. Alternatives: move the item and drop the skew (closest fit), or move its pivot only and leave its scale alone. Which? *Answered (Jason's card, 2026-11-28, relayed by the coordinator): step 4 merges with the refusal as built; skew support for items is a separate job afterwards.*
+- ACR-Q32 **An edit that would skew an item is refused.** Position, Rotation and Scale hold no skew. An uneven scale along axes turned from the item's own (Origin, Item World, Parent axes on a turned item), or a turn under an unevenly scaled parent, would need it. Built: the preview is refused with "<item> would be skewed: ..." and nothing moves; an even scale, and a scale along axes that line up with the item's own in any order, work. Alternatives: move the item and drop the skew (closest fit), or move its pivot only and leave its scale alone. Which? *Answered (Jason's card, 2026-11-28, relayed by the coordinator): step 4 merges with the refusal as built; skew support for items is a separate job afterwards.* *Done 2026-11-29 (item shear step 2): the edit is applied and the lean goes into the item's shear; nothing is refused.*
 - ACR-Q33 **Pivot's axes with several items.** A-PIVOT reads "the active item's own axes". Built: each item's own axes in Item mode (so Pivot and Item Local agree there); with the active item's axes for all, an uneven Scale would skew every item turned differently. Confirm.
 - ACR-Q34 **Screen before a press in Item mode** ("each item's own pivot until pressed"): `CenterMode::Screen` holds one point (ACR-Q11), so choosing Screen in Item mode puts it on the primary item's pivot; several items go round that point until a press places it.
 - ACR-Q35 **Several items with (none) or Automatic now turn and scale each about its own pivot** (the sheet's C-AUTO in Item mode). This replaces MAM-Q08's shared middle; the handle sits on the primary item. A press beside the items places one centre for all of them, which gives the old behaviour. That press now counts for one item too: with Rotate or Scale on, a press beside an item under (none) or Automatic puts the centre there and the item goes round it (before, the handle jumped to the press but the item turned in place).
 - ACR-Q36 **Details the sheet leaves open, provisional.** (a) A placed centre (C-AUTO's press, a typed centre) is one centre for every item, and stays where it was put after a Move step (in component modes the frame rides along, ACR-Q23); between drags the Item-mode frame is the Action Center's own answer, so Origin stays the origin. (b) A-ELEM uses each item's own axes, so in Item mode an Element pick only moves the centre. (c) An item's own axes under an unevenly scaled parent: X as it is, Y made square to it, Z = X × Y. (d) An item's pivot is its position, or its rig pivot (RG-14); with rig pieces the handle shows the rigged place and the edit is written to the item's own channels. (e) After a turn about another frame the three rotation angles are the set nearest the old values. (f) A Texture Locator's projection drag (PD-Q06) works under (none) only. (g) Tool presets in Item mode are unchanged (Axis Rotate keeps the user's centre).
+
+## Action Center rule sheet v6, step 5: the menu table (2026-11-30, branch ac-rewrite-5, provisional)
+
+Built: one table of the fifteen named modes and the Center and Axis lists (`action_center_modes.rs`). The toolbar menu, its ticks and label, the `action center` command and the pies, workbench presets, tool presets and the Default Action Center preferences all read it; their own lists are gone. Answers ACR-Q27 (the preferences list Local).
+
+- ACR-Q37 **Automatic's axes: the parts still open.** The sheet's A-AUTO also has an Action Axis X / Y / Z choice and an axis handle that turns the frame; A-NONE is the same without them. Not built (outside Bend's own Action Axis row). A-ORIGIN is a state of its own (`AxisOrientation::Origin`), so the Axis list's Automatic and Origin are two entries with two ticks.
+- ACR-Q38 **Automatic follows the work plane. *Decided (Jason's card, 2026-11-30): "Automatic follows the work plane".*** Built: Automatic's axes, and (none)'s (A-NONE is "as A-AUTO"), are the work plane's when it has been set off the world's ground plane, otherwise the World's (`Scene::workplane_axes`, `AxisOrientation::basis_in`); Origin's are the World's always (*reversed by ACR-Q49, 2026-12-07: Origin's follow a fixed work plane*). The explicit Work Plane XZ / YZ / XY entries stay out of the menu. Provisional details: (a) Operandi's work plane is one of three planes through a centre, with no free tilt, so "set off world" is **fixed to YZ or XY** (Work Plane > Plane); the automatic work plane, which follows the view, and one fixed to XZ give the World axes, so typed values never depend on the view. (b) The frame is that plane's as `Workplane(p)` always had it: the plane's normal on Y (YZ: X = −world Y, Y = world X, Z = world Z; XY: X = world X, Y = world Z, Z = −world Y). (c) In Item mode (none) writes straight into the channels (ACR-Q31) only while its axes are the World's; with the work plane set off world the items take the values about their own pivots in the plane's frame. (d) Every tool that reads the Action Center's frame under (none) or Automatic follows too (Bend's Action Axis Auto among them). (e) An older preferences file whose Default Action Axis names a Work Plane frame keeps that explicit frame (it does not become Automatic, which would give World axes unless the work plane is set), and stays listed in Preferences while it is the value; the test bridge still takes `axis: "xz" | "yz" | "xy"`. A tilted work plane (fitted to a polygon, say) would need the work plane itself to hold a rotation first.
+- ACR-Q39 **Item World, Item Local, Item Parent.** Built as the sheet has them: three named modes below the lists (Pivot's centre with the Origin, Local and Parent axes). Item Parent is the same pair as Pivot Center Parent Axis, so both are ticked together and the toolbar reads "Pivot · Parent Axis" for either. Jason saw these in the reference as a separate, always-ticked item-transform setting with Item World the default; that is not in the sheet and not decided.
+- ACR-Q40 **Details the sheet leaves open, provisional.** (a) The toolbar reads "Action Center" (unlit) for (none) and "Action Center: <centre>" otherwise (N31), with " · <Axis> Axis" when the axis isn't the one the mode of the centre's name has; so Selection Center Auto Axis reads "Selection · Automatic Axis" and Item World "Pivot · Origin Axis". (b) From (none), picking from the Axis list turns the centre into Automatic's (the same rule): only the default state has (none)'s axis. (c) Part (beyond the sheet) sits at the foot of the Center list; it changes the centre only. (d) The command takes each mode by name ("action center selection border"), `center <rule>` and `axis <rule>` for the lists, and the older "selection auto axis". (e) Element chosen again keeps its pick; Screen chosen again starts over from the view. (f) A tool preset's `axis = "world"` is the Origin axis rule; `auto` is Automatic's. (g) Last Selected brings Element back unpicked and Screen at the world origin with World axes.
+
+## Action Center rule sheet v6, step 6: falloff and Symmetry (2026-12-01, branch ac-rewrite-6)
+
+Built: sections 5 and 6 on the pivot service. The side a falloff is read on is one function (`MirrorMap::falloff_side`); a Vertex Map falloff takes a mirror partner's value (`Target::partner`); a mirrored Local cluster's twin frame is exactly its twin's and its handle the mirror image (S-09); a selected polygon across the plane counts whole for A-SEL (S-02). Where the sheet left room:
+
+- ACR-Q41 **Which side a falloff is read on when the − side is primary. *Decided (Jason, 2026-12-01, relayed by the coordinator): always the + side, as measured.*** Section 6 says "a point on the non-primary side takes its weight at its mirror position", which read literally has a − primary side read the falloff where its points are. FAL-B2-04 (case negative-only: the − point of a pair selected alone, Symmetry X, Linear 0 to +2, Move Y 1) recorded 0.5, the weight at its + mirror, not its own 1. Built: the + side always; the sheet's sentence holds whenever + is primary, as in ACS-13's hand check. Switching is one line (`falloff_side` returning the primary side). Still worth a hand check: ACS-13 again with the handle placed on the − side, and with Symmetry Y, Z and an offset (FAL-B2-04 leaves those open).
+- ACR-Q42 **Falloffs that read point ids, provisional.** (a) A Vertex Map falloff (weight, colour and morph maps): a point read across the plane takes its mirror partner's value; the partner is the point at its mirror position (SYM3-04, or by connectivity with Topology on). (b) No point at the mirror position: its own value (the cautious choice: it keeps what the map's author painted there; 0 would freeze it). (c) The layers worked out from the selection (Selection, Soft Selection, Coplanar, Element) keep each point's own value: Symmetry doesn't mirror the selection (S-06), so with only one side selected an unselected partner would give a selected point no weight and nothing would move. Element mirrors its own pick already (FO-45). (d) The layers drawn or computed per point (Screen, Lasso, Airbrush, Image, Path, Curvature, Random) also keep each point's own value, as before; whether the spatial ones among them should read the mirror position is open.
+- ACR-Q43 **Rotate presets that turn by weight × Angle (Twist, Swirl, Vortex, Soft Selection Rotate).** Section 6 blends positions, p + w·(T(p) − p). These presets turn each point by its weight's share of the angle instead (`angle_by_weight`), which is the answered TW-Q1 and DP-30..32: a blend would pull points toward the axis. Kept as it is; the plain Rotate tool with a falloff blends positions as the sheet says. Is the sheet's blend meant for the plain transform tools only?
+- ACR-Q44 **S-09, provisional details.** (a) The twin frame comes from the cluster's own fit, mirrored and signed the way its mirror image would be fitted (so the same on an exactly symmetric mesh); on a mesh that isn't quite symmetric it is not the neighbouring cluster's own fit. Fixed on the way: a cluster with no normal vote (a band round a limb along the mirror axis) used to get a twin frame with Z reversed, so two such bands moved the same way along Z instead of apart. (b) The handle on a cluster across the plane is the mirror image of its twin's frame, a left-handed frame: each arrow points the way its value moves that cluster, and ring drags are measured that way round (`handle_handedness`). Typed values still apply to the + side as entered (S-03). (c) A cluster lying across the plane keeps one frame fitted to all of it; its points on the other side are edited in that frame's mirror image.
+- ACR-Q45 **S-02, which elements vote, provisional.** A selected polygon with a corner strictly on the voting side counts with all its corners (so do its corners on the plane), and its normal votes; a polygon with none there doesn't count. This is the frame ACS-H-select-x-PC-scale and ACS-H-select-x-pairstraddle-scale were recorded with (principal axes of all eight points, to four places). By analogy, not recorded: a selected edge with an end on that side counts with both ends; selected points count one by one; with nothing selected the points on that side count one by one, as before. The centre still comes from the + side's points only (S-01).
+- ACR-Q46 **RBQ-2, what the handle's "main axis" is (step 7, 2026-12-05, provisional).** Rule: in a Perspective view with Automatic, a placement press makes the handle's main axis the work-plane axis that points most along the view. The sheet uses "main axis" once, in A-AUTO: the Action Axis X / Y / Z buttons "choose the main axis" of a frame that stays the World's or the work plane's. Two readings: (a) the press sets that X / Y / Z choice and the frame stays as it is; (b) the press turns the frame so its Y (the axis the work-plane frames carry their normal on) lies along that axis. *Picked (a)*, the one that fits the sheet: (b) would change what typed X / Y / Z values mean after every click, which A-AUTO's frame rule doesn't allow. Built: `Command::SetActionMainAxis`, stored with the placed centre (`Live::main_axis`, read by `Editor::main_axis`), set by the left and the right press for Automatic with Automatic axes only (None is A-NONE: no choice); the candidates are the handle frame's three axes, the greatest |axis · view direction| wins, a tie goes to the earlier of X, Y, Z; the work plane's Preferred Plane bias plays no part. It goes when the placed centre goes (Action Center changed, centre put back, tool dropped). The status line reads "Center placed; main axis Z". Open: nothing else reads the main axis yet, because the Action Axis buttons and the axis handle are still unbuilt (ACR-Q37, "Automatic's axes: the parts still open"); what the main axis does to Move, Rotate and Scale is not in the sheet. A press in a view without perspective leaves it as it is (the rule names Perspective views only).
+- ACR-Q47 **RBQ-3, the 5 mm step and snapping (step 7, 2026-12-05, provisional).** Rule: Automatic stores placed centres on a 5 mm step; Screen stays exact. Built (`PLACED_CENTRE_STEP`, `ActionContext::stored_press`): with Snapping on and a target found (a point, edge, polygon or grid snap), the snap wins and is stored exactly as found, with no 5 mm rounding; with Snapping off, or on with nothing in reach, each world coordinate goes to its nearest multiple of 5 mm, the kept depth included. Also provisional: (a) "Automatic" is read as the centre rule C-AUTO, so (none) steps too (one row of the sheet); (b) the centre dragged under Automatic (#145) moves on the step as well; (c) a centre typed or set by a script (`SetActionCenter`) is not stepped; (d) with a Linear falloff the right press's End is the exact press point while Automatic's centre is on the step, so the two can differ by up to 2.5 mm per axis (RB-08 has the centre "go there too").
+- ACR-Q48 **RBQ-1, details (step 7, 2026-12-05, provisional).** Rule: in orthographic views the placement depth is the selection centre's depth along the view direction, not the current centre's. Built (`PressView::depth_from`, `Editor::selection_centre`): the "selection centre" is where C-AUTO puts the centre before any press (the box middle of what the tool moves as it is now, the + half under Symmetry, the primary item's pivot in Item mode), for Automatic, None and Screen, left and right press, the centre drag, and the right press's Linear falloff ends. In Top, Front, Right and their opposites the coordinate square to the work plane is the depth along the view, so the rule is exact. In the free Orthographic view the work plane is not square to the view: the press still lands on the work plane and takes the coordinate square to it from the selection's centre (the sheet's hit rule with the new reference), rather than landing on the view plane through the selection's centre. Perspective views are unchanged.
+- ACR-Q49 **Origin follows a fixed work plane. *Decided (Jason, 2026-12-07): centre and axes follow the work plane; this reverses ACR-Q38's "Origin's axes are the World's always" (in his earlier tests the ground plane was the work plane).*** Report: with the work plane aligned to a small part (a hair tuft on a head), the Origin handle sat at the world origin inside the body instead of at the base of the part. Built (`Scene::workplane_origin`, `Scene::workplane_origin_axes`): once the work plane is fixed (Work Plane > Plane, or aligned to a selection), Origin's centre is the plane's centre and its axes the plane's frame, tilt included (normal on Y), in components and Items mode; the automatic work plane leaves the world origin and World axes. Every user of the A-ORIGIN axis rule follows: Origin, Axis > Origin, Item World, tool presets' `axis = "world"`. Open: Automatic's axes still follow only a plane fixed to YZ or XY (ACR-Q38 (a)), not a tilted, aligned one.
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
 
@@ -10438,6 +10709,13 @@ Built: the skin step takes any item with a place as an influence; `operandi.skin
 - MU-Q44 **Second demo scene (MU-83).** Built by a test from an ACS3 Biped with capsules standing in for a body (no character mesh is available to the build side), the full muscle set with Jiggle, and a one-second flex of both elbows and knees. A walk needs the rig's controllers (ACS3 phase 2). *Provisional: a flex, not a walk.*
 - MU-Q45 **Unbound rigs (MU-80; Mac QA 2026-11-29).** The spec says "on a bound ACS3 Biped". Built: Add Arm Muscles and Add Body Muscles also run on a rig with no mesh bound yet; the muscles are made, and a later run attaches whatever has been bound since. *Provisional; say if it should refuse instead.*
 - MU-Q46 **Setup pose (MU-80, MU-82; Mac QA 2026-11-29).** Muscles are placed, measured and mirrored from the setup pose read straight from the scene (keyed channels at their setup values), without switching the scene into Setup mode and back, so the frame, pose and mode showing are untouched and undo can't change them. A pose that was never keyed *is* the setup pose, so it is what gets used. *Built.*
+- MU-Q50 **Torso, neck and jaw muscles (MU-100, stage 3).** Built like MU-Q40: placed from the skeleton only, in character heights. Deltoid from the collarbone bone to the top of the upper arm; Trapezius from the back of the neck to the top of the collarbone; Lat from the middle of the back to under the upper arm; Glute from the back of the hips to the back of the thigh; Abs from the front of the chest to the front of the hips, either side of the middle; Neck from the top of the breastbone to behind the ear; Jaw from the cheekbone to the back corner of the jaw. The ACS3 head and jaw bones point forward, so their ends sit along and beside those bones. *Provisional; the numbers want a look on a real character.*
+- MU-Q51 **Face muscles (stage 3).** The ACS3 Biped has a head, jaw and eyes but no face joints, so only the jaw muscle is built. *Open: more face muscles wait for face joints.*
+- MU-Q52 **How colliding muscles give way (MU-111).** Built: each point of a colliding muscle inside another colliding muscle moves straight away from that muscle's centre line by half of how deep it is, so two muscles meet about halfway; a point never moves more than 90% of the way to its own centre line. No volume is kept: a flattened muscle doesn't bulge out elsewhere. Collide works on any muscles with it on, not just ones in the same rig. *Provisional.*
+- MU-Q53 **Combining colliding pushes (MU-112).** Built: the strongest colliding muscle's push counts in full and each weaker one adds only what it pushes past that in its own direction; muscles with Collide off still add up (MU-21), on top. *Provisional.*
+- MU-Q54 **Peak shape (MU-120).** Built: the half sine wave of MU-Q1 is stretched to rise from Start to the peak and fall from the peak to End; the bulge (MU-13) follows the same curve. 50% gives exactly the old shape. *Provisional.*
+- MU-Q55 **Old scenes (MU-110, MU-120).** Saved Muscle steps without Peak or Collide read as 50% and off, so they look as they did. Running Add Body Muscles again on a stage 2 rig adds only the new muscles; the old ones keep Collide off until it is ticked. *Built.*
+- MU-Q56 **Sliding (stage 3 "still out").** Muscle Push already moves skin straight out from the muscle's line wherever the muscle is now, so the skin slides over a muscle rather than being carried along it. The opposite, skin that sticks to and is dragged along with the muscle, isn't built. *Open: say if sticky skin is wanted.*
 
 ## Profiles, Slice 1 (BEHAVIOR-PROFILES 2026-11-18, branch profile-library, provisional)
 
@@ -10457,9 +10735,71 @@ Built: one shared library of 16 1D profiles, pickers in Bevel, Edge Bevel / Edge
 - **MSS-Q03 Default Blend per kind.** New rows default to Add (v1.1, Steve Hill); Select Symmetric and Select Conditional Loop default to Override, because Add would keep the selection below as well as the mirror or the loops.
 - **MSS-Q04 Index buttons.** Set / Add / Remove / Clear edit the op's lowest Select by Index row (made at the bottom when there is none); Clear empties it instead of removing it, which counts as no selection (MSS-13). Script indices for `selop.edit` now count every row, the Select by Index included.
 
+## Work Plane button aligns to the selection (GitHub #142, 2026-11-29, branch workplane-fit-selection, provisional)
+
+No spec; built from Leo's report that the reference's Work Plane button aligns the work plane to the selection on a click.
+
+- **WP-FIT-Q1 Slanted selections.** Operandi's work plane is a major plane with a centre, so the fit takes the major plane nearest the selection's normal through the middle of its bounding box. The reference turns the plane onto the selection; that needs a rotated work plane in every drawing tool. *Provisional.*
+- **WP-FIT-Q2 Nothing selected.** Built: a click goes back to the automatic plane through the origin. *Provisional.*
+- **WP-FIT-Q3 Settings.** Built: right-click on the button opens Work Plane Settings (as Snapping's button). *Provisional.*
+
+## Work Plane stage 1 (spec work-plane-2026-12-06 v1, 2026-12-06, branch work-plane-button)
+
+Built: WP-10..13 (button grey/lit toggle), WP-20..28 align rules, WP-40 reset; a click always shows the plane (Jason, 2026-12-06); plane changes are undo steps and a turned plane is saved (native version 95). WP-FIT-Q1..Q3 above are replaced by this.
+
+- **WP-Q2 (built as recommended)** several polygons: Z along the first polygon's longest edge. *Provisional.*
+- **WP-Q3 (built as recommended)** two points or one edge: Z along the line, normal as near world up as it can be. *Provisional.*
+- **WP-Q4 (built as recommended)** normals that cancel, or nothing at all: the major plane facing the view. *Provisional.*
+- **WP-Q5 (built as recommended)** several items: the first selected item's position and axes. *Provisional.*
+- **WP-STAGE-1 Tools on a turned plane.** Placement, hauling and snapping (WP-60..69) still use `Workplane::plane`, the major plane nearest the turned one, through its centre; only the grid draws turned. Next stage.
+- **WP-ALT-CLICK** Option-click opens Work Plane Settings, not the WP-15 pop-over (not built); right-click still opens them too. *Provisional.*
+
+## Work Plane stage 2 (spec work-plane-2026-12-06 v1)
+
+- **WP-29 surface roll.** Align to Geometry keeps Z as close to its previous direction as the surface allows. *Provisional.*
+- **WP-Q6 (WP-29b).** Align to View uses the camera target as the centre. *Provisional.*
+- **WP-Q8 (WP-33).** Walk uses one minor grid step at the plane in the view. *Provisional.*
+- **WP-14/WP-40 visibility.** Every plane edit shows the grid, including a reset to Automatic.
+- **WP-50/WP-71 keypad toggle.** Keypad `*` is pending because egui has no distinct `NumpadMultiply` key. The **Show Work Plane** setting controls visibility.
+
+## LightWave LWO import and export (no spec; 2026-11-30, branch lwo-import, provisional)
+
+Built from the public LWO2/LWOB format documents; nothing here claims Modo parity.
+
+- LWO-Q01 **Colour space.** Surface colours (COLR) are read as sRGB and turned linear, and written back as sRGB. *Provisional.*
+- LWO-Q02 **Surface values to the material.** Base colour = COLR × DIFF; SPEC → Specular weight; GLOS → roughness 1 − GLOS; REFL → metalness; TRAN → transmission with RIND as IOR; LUMI → emission (colour × LUMI). Export inverts this (DIFF 1, so a round trip folds diffuse into the colour). *Provisional: approximate, not a renderer match.*
+- LWO-Q03 **Image layer order.** BLOKs are stacked by ordinal with the lowest at the bottom; only UV-projected IMAP layers on COLR, LUMI, SPEC, GLOS, REFL, TRAN come in. *Provisional.*
+- LWO-Q04 **Pivots.** A layer's pivot becomes the item position and points are stored relative to it (world places kept); a child's position is its pivot less its parent's. Export writes the item's world position as the pivot and bakes rotation and scale into the points. *Provisional.*
+- LWO-Q05 **LWO3.** Geometry chunks are read as LWO2's; surfaces come in by name with default settings and clips by their first still name. *Provisional: no public LWO3 document was used.*
+
+## LightWave LWS scene export and import (no spec; 2026-11-30, branch lws-scenes, provisional)
+
+Built from the public LWSC version 3 scene document; nothing here claims Modo parity.
+
+- LWS-Q01 **Object path.** Export writes the object file's absolute path in `LoadObjectLayer`; import tries that path, then beside the scene, then `Objects` beside it or one level up. *Provisional.*
+- LWS-Q02 **Zoom Factor.** Read as 2 × focal length / film width (1 / tan of half the horizontal field of view); import sets Film Fit to Horizontal. *Provisional.*
+- LWS-Q03 **Light intensity.** 100 % (1.0) means a new Operandi light of that kind's default intensity. *Provisional: no physical unit match.*
+- LWS-Q04 **Light colour.** Written and read as sRGB 0..1 (version 3); older files' 0..255 are divided by 255. *Provisional.*
+- LWS-Q05 **Spotlight cone.** `ConeAngle` is the half angle and `EdgeAngle` the soft edge, both degrees. Linear falloff (1) comes in as inverse distance. *Provisional.*
+- LWS-Q06 **Animation.** Export keys every frame of the scene range with linear spans; import keeps only the first key of each channel, with a note. *Provisional.*
+
+
 ## Hydra kit, Storm shadows (2026-11-29, branch hydra-h2, provisional)
 
 - HY-Q01 **Storm shadows off on the Mac.** Storm's shadow maps don't draw with Metal in OpenUSD 26.08, so the helper turns them on only when Hgi isn't Metal (OpenGL or Vulkan: Windows and Linux), for distant lights only, and on the Mac notes "Storm can't draw shadows on macOS yet". The non-Mac path hasn't been run (Storm ships on the Mac only so far). *Provisional.* TODO: recheck Storm shadows on Metal at the next OpenUSD update.
+
+## Right-click Action Center placement (UIC-320, RB-01..RB-11, 2026-12-01, branch ac-right-click, provisional)
+
+- RB-Q01 **A plain right click with a Linear falloff.** RB-08 says it sets Start and End both to the press point, but core refuses a Linear falloff whose ends meet. Built: the falloff stays as it was (under Automatic the centre still goes to the press). *Provisional.*
+- RB-Q02 **Radial radii in a turned view.** RB-09 sets the radii "on the matching view axes". The falloff's radii run along X, Y, Z, so each takes the drag along screen right and up in proportion to how far that axis lines up with them (exact in Top, Front and Right; a blend in a turned Perspective view). Cylinder and Screen falloffs keep MN-03.2's right drag. *Provisional.*
+- RB-Q03 **Order of right-button claims.** The Selection falloff's Steps, Airbrush / Soft Drag size and Soft Selection Radius right drags still come first; the placement takes the press only when none of them does. *Provisional.*
+
+## Hydra kit, Arnold (2026-12-01, branch hydra-h6, provisional)
+
+- HY-Q02 **Arnold in the live view.** Start: Arnold's plug-in built into the kit, a live session (`operandi-hydra live`) with `OPERANDI_KIT_RENDERER=arnold`. Actions: the first picture comes red with depth; then the view (camera) changes. Arnold's log shows it rendering the new view, but the colour and depth buffers the helper reads stay empty and say converged. Unclear whether arnold-usd needs something else from the engine after a free-camera change. Built: the Display menu's live mode stays Storm only; Arnold is F9 and Render Range only. The test is `a_live_arnold_session_draws_the_red_cube_and_follows_the_camera` (ignored). *Provisional.*
+- HY-Q03 **Arnold's licence check.** Each Arnold render (and the first live picture) waits about 10 s for Autodesk's licensing before rendering with a watermark. Not changed (setting ARNOLD_LICENSE_ORDER=none would skip it but is the user's licence choice). *Provisional.*
+- HY-Q04 **Another Arnold version than the kit's** (branch hydra-arnold-kit). Start: the Arnold kit (built for 7.5) on, Arnold Folder pointing at a 7.4 or 7.6 install. Provisional: the library is still loaded and Preferences warns ("This is Arnold 7.4…; the Arnold kit was built for Arnold 7.5. It may not load."); a crash only stops the helper. Alternative: refuse a different major.minor outright.
+- HY-Q05 **Get Arnold Kit… picks the newest release with a package for this computer**, not the newest Operandi can load; a kit for a newer kit API is then refused by the Install Kit dialog. Provisional until releases carry a minimum Operandi version.
 
 ## Duplicate Mode on the transform tools (GitHub #184, 2026-11-30, branch move-duplicate-mode, provisional)
 
@@ -10468,3 +10808,346 @@ Built from Leo's feature request (no spec beyond IT-PHY-04): Duplicate Mode (Dup
 - TDM-Q01 **Which items, and where.** Every selected item is copied (before: only the primary one). Each copy keeps its source's parent and goes to the end of the item list, as Item > Duplicate does; a selected child is not re-parented under its parent's copy. *Provisional.*
 - TDM-Q02 **Instance of what.** Instance makes Mesh Instances of the mesh items (an instance of an instance points at the first source); items that can't be instanced (locators, lights, cameras) are copied. In Duplicate mode a copy of an instance stays an instance of the same source, as Item > Duplicate does today. *Provisional.*
 - TDM-Q03 **One setting for the session.** The mode is shared by the four tools and kept until quit (not saved, not per tool). Greyed in Vertex, Edge and Polygon mode, where Control+Shift copies polygons (HM-06). *Provisional.*
+
+## Replicators 2.0, part 1 (stable ids, weighted variants, Convert to Instancer; 2026-11-30, branch replicator-stable-ids, provisional)
+
+Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason and the community). Where the draft left room:
+
+- RP2-Q01 **Instance ids.** Built: a `Replica Id` weight map on the point cloud (whole numbers); clouds the Replica tools and Mesh Paint Replica make get one, numbered from 0. Without the map the id is the point index, so older scenes evaluate exactly as before. A duplicated or missing id gets the next id above all ids in use, in point order. Density, every random value and the evaluated copy ids follow the id. Hierarchy children take free copy numbers above the copies'. *Provisional.*
+- RP2-Q02 **Assign Instance Ids.** Built: a button in the Instancer panel while the cloud has no map (and a command phrase); points that already have a usable id keep it. One undo step; nothing to do adds none. *Provisional.*
+- RP2-Q03 **Weighted variants.** Built: an optional variant list on the Instancer (mesh, weight, on/off) that replaces the Prototype while it has rows; Use Weighted Variants starts it from the Prototype's mesh, group meshes or Mesh Paint meshes at weight 1. Pick: Random (weighted, from the Seed; equal weights pick exactly as the group did), Point Map (the `Replica Member` value names the row; a row that's off or gone picks at random), Sequential (instance id modulo the rows in use). Weight 0 or off: never picked. Falloff- and texture-driven picks come with the modifier stack. *Provisional;* the Use Weighted Variants button is parked (Leo, 2026-11-30): the panel shows the list only on Instancers that already have one.
+- RP2-Q04 **Convert to Instancer.** Built: the primary selected mesh is the prototype, every other selected mesh with the same number of points is fitted to it (rotation, translation, one uniform scale; up to 2,000 sampled points; error under 0.1 % of the copy's size). Fitted copies go and become points of one new Instancer at the root (Use Source Transforms on, so each copy keeps its exact look); mirrored copies, other shapes, meshes with children and meshes other items instance stay, counted in the undo label. Ported from Dmytro Holub's h3d_propagate_tools (MIT, DEPENDENCIES.md). *Provisional.*
+
+## Mesh Stack selections, step 6: select on the stack's result (BEHAVIOR-MESHOP-SELECTIONS v1.1 MSS-30..33, 2026-11-30, branch meshop-select-on-stack, provisional)
+
+- **MSS-Q05 The Base Mesh row's level.** MSS-31 names an op row and "otherwise the full result". Built as written: the Base Mesh row selected (outside Edit Base Mesh) selects on the full result, like no row, so leaving Edit Base Mesh (which leaves that row selected) shows the result again. Picking for an op at the very bottom stays in Edit Base Mesh, as before (MOQ-01). *Provisional.* (v1.2: clicking the row now turns on Edit Base Mesh, MSS-Q16.)
+- **MSS-Q06 Another row.** A selection made at one row is kept when another row is selected, but hidden there (it numbers other geometry); a pick at the new row starts fresh. Only a deleted row or a changed count clears it (MSS-32). This lets Set (MSS-43) read the selection made on the row below the op while the op's own row is selected. *Provisional.*
+- **MSS-Q07 Showing the level.** "The viewport shows that level while selecting" is read as: in Vertex, Edge or Polygon mode the active mesh draws its geometry at the selected row (the ops above are hidden); Item mode always shows the full result. Other meshes and the Storm view show their full results. *Provisional.*
+- **MSS-Q08 Not saved.** The selection on a stack isn't written to the scene file; a reopened scene starts without one. Undo and Redo carry it like any selection. *Provisional.*
+- **MSS-Q09 Stack Helpers (partial).** Built: a closed **Stack Helpers** row after a mesh's op rows, listing each selection item its ops use once, in first-use order (bottom op, bottom row first), "shared" when other meshes use it; a click selects the mesh and the first row that uses it, so the item's values show on that row's tab. Falloffs (2026-12-05): a falloff item that only this mesh's ops reach (directly or through falloff groups) lists after the selections, group then its rows, and leaves the top level (`Scene::stack_owned_falloffs`); a click selects the falloff item. Provisional: one with items parented under it stays top-level (so its children stay reachable), and a hidden falloff can't be found by the list's search. Groups are listed too. Unclear: the row's place (after the ops is a guess).
+- **MSS-Q10 Selection groups (provisional).** Built for selections (MSS-80..82): New > Selection Group, rows inside fold bottom first, the group row blends with its own settings, nesting, sharing, loops refused, cleanup and copies with the mesh. A group row is open by default. Rows picked inside a group show in a **Group Row** section on the tab of the op's row that holds the group (there is no tab per inner row). Falloff groups (a falloff item whose rows are its `group`) work the same way; a row inside one shows Enable / Invert / Blend in a **Group Row** section and its shape on its own falloff item. Dragging rows into and out of groups was added with MSS-Q11. Scripts (2026-12-05): `selop.create`/`selop.edit` take `group:<id>`, `selop.create type:operandi.group.selop` makes a group, `selop.group`/`selop.ungroup` and `meshop.falloffGroup`/`meshop.falloffUngroup` group in place, `meshop.falloffAdd type:group` and `group:<id>` on the falloff row commands (names Operandi's own). "Shared by N" counts only ops that link the item directly, not through a group.
+- **MSS-Q11 Grouping rows in place (provisional, asked for by Steve Hill's tester).** Ctrl/Shift+click picks several selection or falloff rows in one list; the row menu's **Group** puts them in a new group where the lowest one was (they keep their order and settings), and the group row starts with a new row's settings (selections: Add; falloffs: the F-6 rule), never copying a grouped row's Blend (MrUzu via Jason, 2026-12-02). **Ungroup** puts a group's rows back in its place and drops the group row's own settings (the group item stays, as after Remove, MSS-22). Dropping rows on a group row puts them in on top (UIC-143); dropping them on a row or slot row of another list moves them there. Ungroup dropping the group row's settings confirmed by MrUzu (2026-12-02). Ctrl+G (2026-12-05, provisional, Operandi's own): over the Mesh Stack panel it groups the picked rows (action Group Stack Rows, a panel key scoped "Over the Mesh Stack", which wins there over Ctrl+G Parent to Group Locator); with nothing picked it only says so.
+- **MSS-Q16 Ghosted view, Hide and the Base Mesh row (spec v1.2 MSS-102..109, GitHub #494; provisional parts).** Built: header buttons Ghosted (per mesh, on by default; list state, not saved or undone: `Editor::ghost_off`) and Hide (= Preferences > Display > Ghosted Mesh Drawing > Drawing Style, Hide by default; off sets Shade, MSS-104). Opacity 14%, colour = theme Ghosted Mesh (0.39, 0.58, 0.93). The ghost shows while the active mesh is shown below its full result: a lower op row, a selection row (its op's input) or Edit Base Mesh. Shade is a see-through fill of the polygons facing the eye drawn over the view (like Topology Mode's overlay, so not hidden by nearer geometry); Wireframe draws the result's edges with the view's edges. Neither is pickable (MSS-105). Guesses: (1) what Ghosted view **off** does isn't in the spec; built as "lower rows don't isolate their level": the view shows and selects on the full result. (2) The preferences sit under Display, not a Procedural Modeling defaults page (Operandi has none). (3) The Base Mesh row click is Edit Base Mesh (MSS-107, replaces MSS-Q05's "full result"); picking any op or selection row of that mesh leaves it; Edit Base Mesh switches Items mode to Polygons. Edit Base Mesh's ghost now follows Hide, so by default it no longer draws (it always drew a wire before).
+- **MSS-Q15 Green highlight of a picked selection row (spec v1.2 MSS-90..93, GitHub #494; provisional parts).** Built: while a selection row is picked, the viewport draws its op's rows combined from the bottom up to and including it (`Editor::sel_row_result`), numbered on the op's input, in the theme colour Selection Operations (`viewport.selection_ops`, default green): polygons as the rollover-style fill, edges as wide strokes, points as small crosses sized 1% of the mesh's bounding-box diagonal (Operandi's own size). A result that is the whole mesh shows nothing (MSS-12/13 make an empty result mean everything). Nothing is drawn when only the op is picked, or in Item mode. The exact shade and the point mark's shape weren't measured.
+- **MSS-Q14 Picking selection rows apart from their op (spec v1.2 MSS-94..99, GitHub #494; provisional parts).** Built: a click on a selection row picks only that row (`Editor::sel_row`, list state, not undone; `Editor::meshop_select_row`); picking an op lets go of it. Both together: Ctrl+click the op of the picked row, Ctrl+click a selection row of the picked op, or click a row in the op tab's list (the reference's click modifiers weren't observed; Ctrl+click among selection rows still picks several for Group, MSS-Q11). A picked row selects on its op's input, the Base Mesh for the bottom op (a new `StackLevel::Base`; direct tools there are still refused, MSS-33/109). Select by Index's buttons moved from the op's tab to the row's tab (Set, Clear, Add, Remove) and edit that row; scripts (`selop.selection`) with no row picked still edit the op's bottom-most Select by Index (MSS-Q04). Not yet: the green highlight (MSS-90..93) and the Base Mesh / ghost view rules (MSS-102..109).
+- **MSS-Q13 Grow / Shrink and Boundary Edges (spec v1.2 MSS-112..116, GitHub #494; provisional parts).** Type ids `operandi.growShrink.selop` (value `steps`) and `operandi.boundaryEdges.selop` are Operandi's own. Both start on **Override** like Symmetric (MSS-Q03): with Add, Shrink and Boundary Edges would keep everything below. Steps field limited to ±1000 (a field limit only). Edges grow to every edge sharing an end point as MSS-115 says; its one measured case (a border edge giving 4 edges) was presumably a corner edge, since a mid-border edge reaches 5 this way (an edge-through-polygons reading would give 4 there; unclear). Boundary Edges on an edge or point op reads the polygons the selection below fully covers; on a polygon op it hands over the polygons whose edges are all on the outline (a lone polygon is its own outline).
+- **MSS-Q12 Convert rules corrected and Tight Conversion (spec v1.2 MSS-110/111, GitHub #502).** Convert now follows MSS-110: down ("any part") polygons to edges/points and edges to points; up ("all parts") points to edges/polygons and, changed from v1.1, edges to polygons (a polygon needs all its edges; it used to need one). Older scenes with an edge-picking row on a polygon op can pick fewer polygons. **Tight Conversion** is Operandi's own (Jason 2026-12-05, Modo has none): a per-row on/off next to Convert From (saved as `tightconvert`, native version 92), off by default. On, picked polygons give only edges with two or more picked polygons (the same as Convert then Boundary Edges Subtract, MSS-111) and only points whose edges all count that way (*provisional*: the reference has no tight points). It covers Convert From and polygon picks read on an edge or point op (Select by Previous Operation, a polygon Selection Set, tags). Scripts can't set either through `selop.edit` while it is off (the values check accepts only keys the row already writes); that needs `script_command` split first.
+
+## Item shear, step 1 (2026-11-28, branch claude/project-thread-jkt44w, provisional)
+
+- SHEAR-Q01 **What a shear item's numbers mean.** No spec says what the three shear values of a transform do, or what the name map calls the channels. Built (our own, docs/ITEM_SHEAR.md): an item's matrix is move · turn · shear · scale; XY leans the item's Y axis toward X per unit of Y, XZ leans Z toward X, YZ leans Z toward Y; channels `shearXY`, `shearXZ`, `shearYZ` (the names our LXO reader sees on a shear item). Is that the reference's meaning and order, so a file's shear item can be imported as these channels? Until answered LXO shear items stay left out with their report line.
+- SHEAR-Q02 **Built to the recommended answers, waiting on Jason** (scope note section 5). (1) Item Transform has three Shear rows under Scale Factor, always shown (UIC-114, UIC-117; not in Mini Properties), and Shear is in the Reset and Freeze menus (the freeze spec's hidden entries). (2) The value is a plain number with no unit: how far one axis leans toward another per unit (UIC-113 wants a unit on every number; a ratio has none). An angle would read more naturally but keys unevenly. (3) A leaning item's handle shows square axes. (4) (none) in Item mode still writes straight into the channels (ACR-Q31). (5) No message when an edit leans an item. Confirm or change each.
+- SHEAR-Q03 **Step 2, provisional choices** (2026-11-29). Nothing is refused for want of a lean: Item-mode edits (was ACR-Q32), Parent keeping position, Delete moving children to the root, Parent to Group Locator, Freeze's child fix-up and the drop actions write it into the item's shear. Where the old channels can hold the result they are worked out as before, so nothing that worked changes. Details: (a) no message when an edit leans an item; (b) on a leaning source or destination, Match Position only moves, Match Rotation takes the destination's turn (its axes made square, X first) and keeps the source's shape, Match Scale takes the destination's size and lean; (c) Insert gives the source the frame's turn and place and keeps its own size and lean; (d) Place moves a leaning item and Place and Align turns it whole; (e) copies (Duplicate, Array, Instance, the Transform duplicate tools, replicas) keep a lean; (f) rig, IK and skin tools still read an item as move, turn and scale and drop a lean when they rewrite one (step 7).
+
+## Rounded Cube and Quad Ball (spec rounded-cube-quad-ball-2026-12-02 v2, branch rounded-cube-quad-ball, provisional)
+
+- RCQ-Q01 **Sharp's holding row.** The spec gives positions only (RQ-1). Built: the holding row sits 0.8 × u in from the rounding's edge, where u solves u × segments = (π/2)(1 − u), and the rounding between the holding rows is a circle of radius (1 − 0.8u) × Radius. This reproduces the five measured rounded boxes to six decimals; other Radius Segments are extrapolated. *Provisional.*
+- RCQ-Q02 **Bulge.** Built: the rounding is a superellipse with exponent 2 / (2 + Bulge). That matches the measured box along the rounding Axis exactly; across the Axis the measured box's holding row also moved (0.275 → 0.309 of Radius) and the curve differs by up to 0.01 of Radius, which isn't modelled. Bulge is accepted from -1 to 10; at Radius 0 it's greyed with "corner radius must be non-zero" rather than refused after the fact (RC-05). *Provisional.*
+- RCQ-Q03 **Radius bigger than half a side.** Not measured. Built: the rounding stops at half the smallest side, and points that meet are welded. A rounded box with a zero side (the flat draft) is the plain flat polygon. *Provisional.*
+- RCQ-Q04 **UVs.** Rounded boxes and Quad Balls use Operandi's Cube UV layout (faces placed by their facing), not the measured cross layout (PRIM-C-02 isn't built for the plain Cube either). *Provisional.*
+- RCQ-Q05 **Middle drag (RC-06).** Middle drag on the Cube keeps MN-03.1 (copy the drawn shape); rounding is set on the panel only. Telling the two apart would need a new gesture rule.
+
+## Middle-click repeat for the geometry creation tools (middle-click repeat spec v1, MR-01..07, 2026-12-02, branch creation-tools-middle-repeat, provisional)
+
+- **MR-Q1 What a middle drag drives.** Built: a tool whose drag-layer row has a middle entry (Edge Bevel, Edge Chamfer: Depth) drives it on the new step; Polygon Bevel drives its Shift (Jason, 2026-12-02); the others drive what their plain left drag away from the handles does (Extrude: free move; Vertex Bevel: Inset; Inset, Shift, Smart Inset, Edge Extrude, Edge Extend, Vertex Extrude: their drag-anywhere values). *Provisional* until research watches it.
+- **MR-Q2 Edge tools act on what the step selected** (answered for Edge Bevel/Chamfer by spec v2 MR-03a, measured by script). Edge Bevel repeats on the whole strip it selected, end rungs included: a 1 m box edge at Width 0.1 or 0.3 goes 10/7 then 14/11 with 12 edges selected, as measured. Where our Edge Bevel can't make the same step on that selection (the flat grid's middle edge, where the end edges are short; more than one Segment), the repeat is refused: nothing changes, the status line says why, and the middle drag changes the current bevel's Depth as before. Edge Extrude repeats on the ridge edges, Edge Extend on the new edges. Edge Chamfer selects nothing after a step, so its repeat chamfers every edge of the mesh, as the reference does (Jason chose this over a refusal, 2026-12-02): a box edge goes 10/7, then 30/32 as measured. The same refusal stops any repeat whose step left nothing selected.
+- **MR-Q3 A fresh tool.** Built: with nothing made yet (the scene still as the tool found it) a middle press changes nothing and the status line says "Nothing to repeat yet: drag or type a value first", as Polygon Bevel (Jason, 2026-12-02). *Provisional.*
+- **MR-Q4 Smooth Shift and Thicken keep their own middle gesture:** a click repeats (clone), a middle drag changes Scale / Max Angle of the current step, not a new one. Unchanged here; the spec says "keep". Twist Bevel (an Operandi extra) has no repeat for now (Jason, 2026-12-02).
+- **MR-Q5 Continue for more tools.** The repeat starts the next step with Continue, which now also works for Inset, Shift, Smart Inset, Edge Bevel, Edge Chamfer, Edge Extrude, Vertex Bevel and Vertex Extrude (`Tool::repeats_on_middle`). Their Shift+click is unchanged (no Shift+click continue added).
+
+## Edge Relax Tension and Propagate (spec pen-curves-2026-12-02 ER-10/11, branch edge-relax-tension-propagate)
+
+- **ER-Q03 Propagate rows and Offset.** Built: each propagated row is relaxed as its own chain with Offset 0 (Offset slides only the selected chain's ends). Rows stop at a border, a non-quad or a row that runs into used points; a row too short or bent to relax ends its side quietly. *Provisional.*
+- **ER-Q04 Propagate Scale and Shape.** Unmeasured (no change with one moving ring). Built: row 1 full strength, the last row Propagate Scale, rows between blended Smooth (smoothstep) or Linear. *Provisional.*
+- **ER-Q05 Positive side.** Built: the side where the chain's edges run backwards in the quads' winding (right-hand side, chain running from its lowest-numbered end). Needs a reversed-chain case.
+- **ER-Q06 Bevel strips and loops.** Tension/Depth are not applied to the bevel-strip rebuild; on closed loops (ER-Q02 rule) they scale the arc-sized tangents. Convergence and Arc Approximation are greyed (ALQ-3). *Provisional.*
+
+## Slide fixes (slide fixes spec v2 SL-01..07, 2026-12-02, branch slide-parity-2026-12-02)
+
+- **SL-Q01 Which side is positive (SL-02, ES-Q01).** Built: in Radial mode a positive amount slides each connected group of selected edges toward the side whose rail ends are nearer the mesh's own origin (local, so moving the item changes nothing), summed over the group; a tie (a loop through the origin) goes toward -X, then -Y, then -Z. It ignores winding, numbering, pick order, action centre and view. It passes all 16 batch-2 cases and every v2 straight-loop row, and 2 of the 7 slanted loops that cross the origin; the other 5 are listed as known differences in `tests/edge_slide_duplicate.rs`. The spec suggested deciding from the loop's centre, but that fits only 1 of the 7 slanted rows, so the summed distances stayed. *Provisional* for slanted loops.
+- **SL-Q02 Duplicate (SL-05).** Built as measured: the original stays, the copy is an inserted loop (each slid point cut into its rail, the polygons on the slide side split), both the original and the copy end up selected, an open chain's end leaves a 5-sided neighbour, Segments N adds N evenly spaced rows between them, and at exactly 100 % in Radial the copy merges into the neighbour (nothing added, the neighbour's edges join the selection). *Provisional:* past 100 %, or some points at 100 % and others not (falloff), is refused with a message; Linear at 100 % is refused (it never merges); with Segments only the original and the outer copy are selected; Vertex Slide's Duplicate stays greyed.
+- **SL-Q03 Linear, Direction, Use Handle Vector, Merge (SL-04).** Built: Mode (Radial/Linear) and Direction X/Y/Z; in Linear each point slides along whichever of its rails points most along Direction (zero slides nothing) and never merges. Use Handle Vector is kept and shown (Linear only) with no effect, as measured by script. Merge stays a greyed row: Radial always merges and Linear never does, so the setting can't change a result; the test bridge refuses `merge: false` in Radial. *Provisional:* landing exactly on the neighbour in Linear would leave zero-width polygons and is refused. The Mesh Stack op keeps its saved `mode`/`dir` channels unused, since the order of its Mode values isn't recorded.
+- **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance.
+- **SL-Q05 Loop Slide on edges.** Now a plain checkbox; the measured edge slides came out the same with it off, so it changes nothing on edges (Vertex Slide keeps its ±100 % meaning).
+
+## Slide and Slice parity options (spec slide-slice-parity-2026-12-03 SL-01..05, branch slide-slice-parity, provisional)
+
+- **SSP-Q01 Polygon Slice, where a cut stops inside a polygon (SL-04).** The measured 12/6 result means the end points belong to no polygon, so they're added as lone points; an edge crossing inside the line's reach on such a polygon isn't added (unmeasured). A cut drawn in a view keeps using the view's work plane and sets Axis to that axis (X/Y/Z); only typed cuts and Axis/Vector edits use Axis. The old PS-Q1 reading (a partly covered polygon was cut whole) is replaced.
+- **SSP-Q02 Edge Slide Relax and Projection (SL-02).** Greyed in 3D ("Only when sliding in a UV map"); live and stored in a UV slide but they change nothing yet: what they do to the slid UVs is on the hands-on list. Snapping (drag only) and Handle Line Size (the handle has no line to thicken yet) are stored only (SL-03).
+- **SSP-Q03 Edge Slice Count, Current Position, Distance 1/2, Direction (SL-05).** The spec suggested greyed rows "Not measured yet"; UIC-117 leaves unbuilt options out of the panel, so they're kept as unbuilt records instead. Showing them greyed would be a bible deviation (Jason's call).
+- **SSP-Q04 Edge Slide profile options (SL-01).** Inset, Reverse Direction, Reverse Inset and Keep Aspect are real greyed rows at their defaults with the reference's messages (greyed by another setting, so UIC-117 keeps them), and the test bridge refuses non-default values with the same reasons.
+
+## Pen options (spec pen-curves-2026-12-02 PC-10..13, branch pen-options)
+
+- **PC-Q8 U/V Direction across a wall.** Measured only on one 3-segment line: v ran 0 to 1/3 at Offset 0.1 and 0.3. Built: v = 0 on the wall's right side and 1 / (segments of the line) on its left; every point of a rounded corner takes its path point's u. *Provisional.*
+- **PC-Q9 Planar scale.** Built: s = the drawn line's larger X/Y extent (PN13 and PC-pen-wall-uvs-proj0 both fit the line, not the wall outline); no offset. *Provisional* for lines that don't start at the origin.
+- **PC-Q10 Click-only options.** Distance and the three snaps are stored with the reference defaults but greyed; Align/Orient/Local/Corner are stored and editable with no effect (PC-12). Merge keeps its greyed row (shown off: Operandi doesn't merge clicked points yet).
+
+## Bridge parity (2026-12-02, branch bridge-parity, spec bridge-parity-2026-12-02)
+
+- Q-BR2-01 **Uneven inner rings.** With Segments above 1, the reference's inner-ring points don't follow one rule across BRP-uneven-4-6-s3, -6-4-s3, -4-8-s2 and -4-3-s2: some columns head for a corner of the smaller loop and others for an edge midpoint (4→6: corners 0,1,1,2 then the midpoints of edges 2-3 and 3-0), and in 4→8 the octagon's ring starts a quarter turn round. Operandi shares the smaller loop's points out evenly (nearest whole share, halves up, best start) and runs each column to its shared point; counts and the triangles' row match. Wanted: the rule, or a case with a non-square smaller loop. *Provisional.*
+- Q-BR2-02 **Odd section with Continuous off.** The spec text says the leftover section is left alone and not removed, but BRP-ms3-continuous-off measures it removed (4 polygons out). Built as measured: Remove Polygons takes every selected polygon. *Provisional.*
+- Q-BR2-03 **Pairing ties.** Ties go to the later start in the second loop's stored order (BRP-rot45, -orient, -ms3-picks-021, -ms4), except the closing bridge of BRP-ms4-close, which takes the earlier. Built: later everywhere. Also: Close Bridges with Continuous off, and Reverse Direction on a chain's later bridges, are unmeasured (built: Close needs Continuous; Reverse flips every bridge's second end). *Provisional.*
+
+## Curve options (spec pen-curves-2026-12-02 PC-01..06, branch curve-options)
+
+- **PC-Q1 (answered, Jason 2026-12-02) B-Spline UVs with Make UVs off.** The reference writes a B-Spline's Texture map either way; Operandi follows the checkbox for every curve type (a chosen deviation).
+- **PC-Q6 Number of Points.** Built: raising the count adds points at the origin, lowering it removes points from the end, and Current Point moves to the last point when it would fall off. *Provisional.*
+- **PC-Q7 Fill polygon.** Built as a plain polygon over the curve's control points (not the evaluated curve), rebuilt just before the curve on every edit, with planar X/Y UVs when Make UVs is on (PC-05 provisional). Turning Closed off drops the fill. B-Spline Start/End Control and Weight are greyed (PC-Q2).
+
+## Default-key commands (key defaults spec v1 KD-03..05, 2026-12-02, branch default-keys-commands, provisional)
+
+- **KD-Q2 Handle size step.** Built: each - or = press multiplies Handle Scale: Standard by 1.25, within its 0.25-4 range.
+- **KD-Q3 0 and Ctrl+0 from the other states.** Built: 0 swaps Basic and Advanced, and from hidden shows Advanced; Ctrl+0 hides, and shows Basic again (the previous style isn't remembered). Basic and Advanced still draw alike in Operandi.
+- **KD-Q4 What repeat repeats.** Built: Alt+R runs the newest line in the History that didn't fail and isn't a repeat; both keys look past a tool's values (`tool.attr`), Drop, Cancel and its `tool.set … off` end to the line that started the tool. Ctrl+R also skips interface, quiet (undo, redo, queries) and Selection-area commands. Does the reference count those the same?
+- **KD-Q5 L's locator and Z's channels.** Built: L adds a Group Locator (Operandi has no plain Locator); Z selects every keyable channel of the selected items, replacing the channel selection.
+
+## Transform options (spec transform-parity-2026-12-03 TX-01..06, branch transform-parity-options)
+
+- **TX-Q2 Transform switches at start.** The reference's Transform resets to Translate off, Rotate on, Scale on; Operandi's Transform button is the all-in-one preset, so all three start on. A switched-off part refuses non-zero values and turning it off resets them. Its handles still show (dragging one is refused). *Provisional.*
+- **TX-Q3 Slip UVs on seams and long moves.** Built: the landing polygon's mapping goes to the point's corners in the island it lands in; corners in other islands carry on their own polygon's mapping. The search covers 6 rings of polygons round the point; past that the nearest polygon's mapping carries on. Every UV map and polygon UV slips. *Provisional.*
+- **TX-Q4 Jitter Seed 137 vs DFF-Q01.** Changed every Jitter start to 137 as TX-06 says; DFF-Q01 had recorded 666 for the Deform tab button. Does the button still preset 666?
+- **TX-Q5 Hands-on rows.** Morph, Pivot, Position Only, Compensation, Absolute Handle/Size, Haul, Transform Normal Maps, Jitter Lock Stacked and Quantize Step U/V are stored with the reference's defaults and greyed. Radial Align Center / Radial Handle X/Y/Z (TX-07) are stored and greyed too (branch transform-parity-leftovers), starting at 0, 0, 0: the spec gives no starting values. *Provisional.*
+- **TX-Q6 Handles of a switched-off part.** ANSWERED (research 9791660, measured): a part that's off has its handles hidden and not pressable (built); with Translate off a drag away from the handles still moves (Haul stays Translate; built, branch transform-haul-parts), and the centre mark becomes a pale disc (built). Typed or scripted values in an off part stay refused. Still open: (a) Haul Rotate / Scale with that part off (not measured, *provisional*: Haul isn't built, drags always move); (b) with Translate or Scale off the reference shows three faint plane circles between the axes, which it doesn't draw with all parts on (ours draw them with all on, PH-32): what does a drag on one do in each case? Not built; (c) the reference hides a part's panel rows (Haul unless all on; Absolute Handle and Negative Scale with Scale off). Decided (Jason, 2026-12-05): grey them, don't hide (UIC-117); Negative Scale now greys with Scale off.
+
+## Primitive options (spec transform-parity-2026-12-03 PR-01..06, branch primitive-parity-options)
+
+- **PR-Q1 UV layouts differ from the reference's.** Our Cube, Sphere and Cylinder layouts are our own (Jason 2026-11-01), so the spec's measured UV numbers can't match; the rules do. Gaps: u' = g + u(1 − 2g) on every map, Cylinder caps included (the reference shrinks caps a little more; side rule kept). Compensation: Cube tiles and Cylinder wall/caps laid out again in real units; Sphere (all three modes), Torus and Capsule scale U and V by the sheet's real width and height. *Provisional* for Torus, Capsule, Tessellated and Quad Ball.
+- **PR-Q2 Flip Plane.** Stored on every primitive and op, with no effect on typed creation (as measured). Its effect while drawing waits for the hands-on pass.
+- **PR-Q3 Cylinder Bulge floor.** Clamped at −1.5 like the Torus and Capsule (refused below); measured cases go down to −0.9.
+
+## Items list menu on several items (#447, branch items-menu-multi-select)
+
+- **IM-Q1 (answered, Jason 2026-12-03) Rename… on several items.** The row being edited takes the typed name and the other selected items get "Name (2)", "Name (3)", ... in list order, skipping names already used, in one undo step. `item.name` from scripts still renames only the current item.
+
+## Behaviour-check fixes (spec behaviour-fixes-2026-12-03, parity batch 7, branch behaviour-fixes-7)
+
+- **BF-Q2 Use World Transforms off on a turned or scaled item (BF-02).** Built: the item's position counts, its rotation and scale don't (only translation was measured). *Provisional.*
+- **BF-Q3 Negative Axis Slice Offset (BF-08).** A positive Offset counts modulo the spacing, measured from the min side (quad_numX1_off25). A negative one still wraps round the box's length as Jason's hands-on check found; no negative case is recorded. *Provisional.*
+- **BF-Q4 TH11 (BF-07).** Thicken with its Thicken box off already drops the original polygons (17/12) in core, through the editor (Thicken tool, configure then apply) and through the test bridge (`tool_run` Thicken with `thicken: false`). The 18/16 in the check is likely the check passing the box some other way. What does the check send?
+- **BF-Q5 Missing data (BF-09, BF-10).** `grid2_sds_method_crease` isn't in the specs repo. The repo's `grid_unsub_partial` records the reference refusing (`"error": true`), while BF-10 says it rebuilds. Both need the newer recordings pushed.
+
+## Leftover options (parity batch 6, leftovers-parity-2026-12-03)
+
+- **LO-Q1** (open, Jason): Vertex and Edge Extrude Width at 0 after a
+  reset, as measured (LO-05), is its own pull request (branch
+  extrude-width-zero), since the start Width was Jason's fix (2026-11-04).
+- **LO-Q2** (open, Jason): Cone Bulge (LO-01) is built in its own pull
+  request (branch cone-bulge) so it can be dropped if leaving it out
+  (CA-D01) was a choice. Floor −1.5 as the Cylinder's (PR-Q3); the UV
+  layout keeps the round ring's angles (provisional).
+- **LO-Q3** Text Split (LO-04): a polygon can't hold several separate
+  outlines in Operandi, so letters are always separate polygons and Line,
+  Word and Character give the same polygons. *Provisional*: Split is
+  stored only. Does Split change anything else the user can see (selection
+  pieces, polygon tags)?
+- **LO-Q4** Text Output Type Bezier: the curves keep the font's own
+  pieces (straight pieces get handles at a third and two thirds, quadratic
+  pieces are raised to cubic). Only the curve count was measured.
+- **LO-06 not built** (stored-only rows): Smooth Thread and Loop Slice Draw
+  Sliced Edges sit in panels on the function-size allowlist (a split first)
+  and change nothing; Loop Slice's is listed as display-only and Smooth Slip
+  UVs waits for the shared Slip UVs (PR #434). Polygon Reduction Legacy Mode
+  stays out (decided Q-RD-03).
+
+## Locator shapes (#148, spec locator-shapes-2026-12-03 LS-01..08, branch locator-shapes)
+
+- **LS-Q1** Circle segments and the Point dot weren't measured. Built: 48-segment circles, a 2-point dot. *Provisional.*
+- **LS-Q2** The settings are plain item settings (undoable, saved, scriptable with `item.channel`), not keyable channels yet.
+- **LS-Q3** Solid fill colour: the viewport's Solid colour, lit by a headlight; the selection colour while selected. *Provisional.*
+- **LS-Q4** Group Locator's default drawing: LS-05 describes a Locator's axis cross. Built: a Group Locator keeps its GL-10 corner brackets, a cube Display Size across above 0, a constant size on screen at 0. Does a Group Locator draw the axis cross instead?
+- **LS-Q5** Align to View with Axis X or Y (only a Circle with Axis Z was measured): built as the chosen Axis pointing at the eye, the first cross axis to screen right. *Provisional.*
+- **LS-Q6** (Jason) LS-03 hides the custom rows under Shape Default; UIC-92/UIC-117 say greyed, never hidden. Built the bible's way (greyed). Hiding them is a bible deviation and needs Jason's OK.
+- **LS-Q7** Not done here: LXO import still makes a Group Locator from a `locator` item, and USD's item plan (`item_prim`, on the function-size allowlist) passes plain Locators by unless they hold children.
+
+## OBJ import options (spec obj-import-options-2026-12-04 OI-01..13, branch obj-import-options)
+
+- **OI-Q1** Does the reference's dialog remember a value changed and OK'd? Built the bible's way (UIC-95: values come back as last OK'd, first use off / off / off / Meters).
+- **OI-Q2** The reference's Groups preference seemed to do nothing with the dialog suppressed. Built: Operandi honours it (OI-12).
+- **OI-Q3** The OK command is a placeholder name, `operandi.obj.import` (like `operandi.usd.import`), until the registry names it. Preset Browser model drops still import with the preferences and don't ask (not an OI-01 entry point). *Provisional.*
+- **OI-Q4** (OI-14..20) Does Import as Static Mesh keep the file's normals? Research couldn't check it by script. Built: the normals go through to the static item as for a mesh (not checked after its triangulation). *Provisional.*
+- **OI-D1 (approved departure, Jason 2026-12-06) Import Normals.** OI-02 lists the reference's rows and OI-14..20 keep `vn` always, with no option. Jason asked for an on/off row anyway, as a lever for testing shading and memory problems. Built: **Import Normals** row after Import Groups as Separate Meshes (UIC-86/87 checkbox row, UIC-82 tooltip, UIC-95 remembered), on by default (today's behaviour), a File I/O preference and `operandi.obj.import normals:true|false`. Off: `vn` lines are still read and checked, but no corner keeps one. No UI bible rule is broken.
+
+## Sculpt feel (spec sculpt-feel-2026-12-04 SF-01..31, branch sculpt-feel)
+
+Built: the Fat tip is the measured bell (SF-01), dabs every 0.1 R (SF-05),
+no dab on a click (SF-03/04), R × Amount / 6 per dab (SF-06), Attenuated as
+a soft limit (SF-11), one push direction per dab from the press surface
+(SF-14), Smooth once per pointer sample (SF-15..19), Fold digs (SF-20),
+Scar pulls in (SF-21), Flatten works on one dab (SF-22), Smudge (SF-29),
+Emboss press (SF-25). 75 of the 146 reference cases match
+(`tests/sculpt_feel_cases.rs`; the misses are below).
+
+- **SF-Q1..Q5** as in the spec. Built: two full averaging steps per Smooth
+  sample; per-dab strength × √(step / 5 %) (matches the 20 % and 100 %
+  lines); pen pressure unchanged; pinch 0.17 and spin 0.062 rad per sample
+  at 100 % (fitted to the 25 % dabs only; the 10 % and 100 % cases are off by
+  up to 40 %). *Provisional.*
+- **SF-Q6** Fold's and Smooth's own profiles (SF-18, SF-20) were measured
+  with the default tip only. Built: with any other tip shape or Bias, both
+  follow the tip's curve. *Provisional.*
+- **SF-Q7** Scar: the sideways pull follows SF-18's wide profile (fits the
+  one-dab cases), at most half the way to the crease line per dab (so
+  points don't land on each other), and the dip never goes deeper than one
+  dab. The 9-sample sparse line case (no sideways pull, 0.075 m dip) doesn't
+  fit that and is unexplained. *Provisional.*
+- **SF-Q8** Additive lines come out about 8 % higher than measured (0.124 vs
+  0.115 m) while single dabs match within 0.1 %; the attenuated soft limit
+  (0.92 R) was fitted on our own additive sum, so the default lines match.
+  The sparse attenuated line is 5 % high. Unexplained.
+- **SF-Q9** Not matched, left as is: the reference's Smooth "dab" cases
+  (their pass count is lower than section 8's 13 samples gives), Flatten
+  and Clay lines (the reference's dense lines move less than its sparse
+  ones), Emboss at R 0.125, Move held still (moves 0.035 m in the
+  reference) and Uniform smoothing on a checker.
+
+## Drag-tool parity v0.1 (spec drag-tool-parity-2026-12-04 DT-01..10, branch drag-tool-parity)
+
+- Built: DT-01 (Polygon Bevel only), DT-02, DT-04, DT-05, DT-06, DT-08. Waiting for v0.2: DT-03, DT-07, DT-09, DT-10.
+- **DT-Q6** (answered by v0.3 DT-17, built 2026-12-05: Smooth Shift/Thicken drive Shift sideways only, Edge/Vertex Extrude lock, all at 0.28; Edge Extend keeps both 1:1) DT-01 was measured on Polygon Bevel. Smooth Shift/Thicken, Edge and Vertex Extrude and Edge Extend's Local haul also drive two values with a left drag off the handles; they still drive both at once. Do they lock to the first direction too? (A flat Edge Extrude may need both to make valid polygons.)
+- **DT-Q7** (answered by v0.3 DT-18, built 2026-12-05: right = more Inset, at 0.28) DT-02 flipped Polygon Bevel's sideways drag (right = more Inset). The Inset tool's own drag anywhere was built to match Bevel's old sign (right = less Inset) and is unchanged. Which way does Inset's go?
+- **DT-Q8** (Edge Chamfer confirmed by v0.3 DT-19) DT-05's Depth rate (+32 % per 100 px) and its "any Segments" rule were measured on Edge Bevel. Edge Chamfer and Chamfer share the Depth value and get the same rate; their greying is unchanged. *Provisional.*
+- **DT-Q9** DT-06: a middle *click* with nothing made yet still does nothing (MR-06, Jason's deviation); only a drag acts as a left drag. DT-08: Ctrl+Shift off a handle copies with Rotate, Scale and Transform too (measured with Move only). *Provisional.*
+- **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
+- **DT-Q11** (answered by v0.3 DT-21, built 2026-12-05: no limit, negatives allowed) DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
+
+## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
+
+- Built: DT-03 (Polygon and Edge Bevel haul 0.28 of the pointer), DT-04 vertical ignored on Edge Bevel/Chamfer right drags, DT-05 (Edge Bevel middle drag = Depth of the current step; a click still repeats), DT-07 (Bevel middle drag adds to Inset or Shift at 0.64), DT-09 (Ctrl off the handles = 1/10), DT-10 (Shift off the handles on Bevel = new step at 10×), DT-11 (Edge mode Ctrl+Shift Move = Edge Extend, Move comes back), DT-12 (Edge Bevel vertical = Mitering Offset), DT-13 (Cube right drag), DT-15 (Pen Merge, 5 px). DT-14 needed nothing. Research questions DT-Q1..Q5 stay with Research.
+- **DT-Q12** (answered, Jason 2026-12-04: keep our rule; revisit only if someone complains) DT-06's Bevel "zero step, then a driven step" isn't built: a fresh Bevel's middle drag still acts as a plain left drag, and a middle click still does nothing (MR-06).
+- **DT-Q13** (answered by DT-17, see DT-Q6) DT-01's one-value lock covers Polygon Bevel and Edge Bevel only; the other two-value drags wait for DT-Q6.
+- **DT-Q14** (answered by v0.3 DT-22, built 2026-12-05: Ctrl slows right drags to 1/10 too; middle, Edge Slide and Edge Extend ignore it; Bevel middle rate stays 0.64, DT-Q2) DT-09's Ctrl slows left drags off the handles only, and not on Edge/Vertex Slide, Edge Extend or Vertex Tear (their Ctrl already means something). Right and middle hauls ignore Ctrl. DT-07's 0.64 and DT-10's 10× rest on one case each (DT-Q2). *Provisional.*
+- **DT-Q15** DT-11 is built for Move in Edge mode only; Vertex mode waits for DT-Q3. Rotate, Scale and Transform keep the plain copy.
+- **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
+- **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
+
+## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
+
+- Built: DT-20 (Edge-mode Ctrl+Shift with Rotate, Scale and Transform extrudes the edges, the tool comes back; answers DT-Q9's copy part, Polygon-mode copy confirmed, middle click stays MR-06) and DT-23 (Vertex-mode Ctrl+Shift Move slides the points along an edge, nothing copied; answers DT-Q15).
+- **DT-Q18** DT-20: Rotate's and Scale's plain free drags now run at the measured 30° and 132 % per 100 px (were 0.5°/px and 1 %/px; built 2026-12-05, one case each, also used by the centre handles). Turning a single edge about its own middle makes a self-crossing quad, which Edge Extend refuses (the reference keeps it); kept refused, since the shared mesh check every command relies on (normals, triangulation, save) rejects zero-normal faces. DT-23: with several points selected, all move along the last-selected point's chosen edge; when no visible edge is within 60° of the drag the end-on edge, else the first, is taken (DT-Q3). Vertex-mode Rotate/Scale keep the whole-polygon copy. *Provisional.*
+- **DT-Q19** (Jason, 2026-12-07: correction) DT-01's first-direction lock, and DT-17's extension of it, were a wrong measurement: a drag off the handles drives both of a tool's values at once. Built that way for Polygon Bevel, Edge Bevel, Smooth Shift/Thicken (still Shift sideways only, DT-17) and Edge/Vertex Extrude. DT-01 and DT-17's lock wording need re-checking on the spec side; the tests that encoded the lock (`drag_anywhere_tests.rs` dt01_*, `drag_parity_tests.rs` dt17_*) now check both values.
+
+## Wireframe Opacity in Item mode (viewport-display VS-6, branch item-mode-wire-opacity)
+
+- **VS-Q10** (Jason, 2026-12-04) The viewport-display spec says Show Wireframe in Item Mode draws every mesh's wire "Uniform, full opacity", so the Wireframe Opacity slider did nothing in Item mode (a tester took it for broken). Jason's call: Item mode keeps the group's Wireframe Opacity, like component modes. Built that way; the box still decides whether the wire draws at all, and a None overlay still turns on as Colored. Spec side: update VS-6's "full opacity" wording.
+
+## Static Mesh import (spec huge-scene-memory-2026-12-04 HS-11..16, branch static-mesh-import)
+
+- Built: HS-11 (as an ordinary mesh item with a flag, so it draws, renders and saves as a mesh does), HS-12 (triangulated, materials kept, morph maps dropped), HS-13 (item-level work only: one rule refuses any command that would change its geometry, and its points, edges and polygons can't be selected), HS-14 (own type in Statistics; Items list > Change Type both ways), HS-15 (OBJ import), HS-16 (same view styles).
+- **HS-Q4** HS-15 says a static item is full at "more than about 10,000 triangles", with the cases 10,001 + 10,001 (one item) and 10,050 + 10,050 (two). Built with 10,025, between the two. What is the exact number, or what else does it count? *Provisional.*
+- **HS-Q5** HS-12 freezes subdivision at its current level. Change Type refuses a mesh with subdivision polygons, a Mesh Stack or sculpt levels and asks for a freeze first. *Provisional.*
+- **HS-Q6** HS-13's "not a deformer target, replicator point source or dynamics body" isn't enforced yet; nothing stops a deformer being pointed at a static mesh. Its stored geometry still never changes.
+- **HS-Q7** `item.setType` on a mesh item takes `staticMesh` and `mesh` (on a light it still takes light types). What words does the name map use for these two types? *Provisional.*
+- **HS-Q8** HS-11's lower memory isn't there yet: a static mesh is stored as any mesh is. The compact triangle store can follow without changing files' meaning (the flag is what's saved).
+- **HS-Q9** Preferences > File I/O > Import as Static Mesh starts off (the OBJ dialog's row does too, OI-05). The OI spec notes the reference ships its preference on. Which should Operandi's be?
+- **HS-Q10** (HS-12) What should happen when triangulation refuses a polygon during OBJ import as a Static Mesh or Change Type to Static Mesh? The provisional behavior keeps the polygon untriangulated and reports the count in the OBJ import notes.
+
+## Key map import (spec KEYMAP-IMPORT-FORMAT KF-01..44, branch keymap-import-reference)
+
+- Built: KF-01/02 (any XML file; only `InputRemapping` sections), KF-10..16 mapping, KF-30..33 (command checked against the registry; `tool.set` checked against our tool ids), KF-40..44 (diff over the keys being edited, imported key wins an equal clash, report grouped by reason, lands in the Input Map's draft so Cancel undoes it).
+- **KF-Q5** KF-14 says the reference's `ctrl` becomes `Ctrl`. In Operandi `Ctrl` is the real Control key on a Mac and `Cmd` is Command (Ctrl elsewhere), so `ctrl` becomes `Cmd`, which is the same physical key the reference used on each platform. *Provisional.*
+- **KF-Q6** Layout contexts (`layout_<Name>`) are skipped and reported: Operandi's layout keys hold Input Map actions only, not command lines. *Provisional.*
+- **KF-Q7** Regions other than `.anywhere` are skipped and reported: Operandi's panels don't name spots under the pointer yet (`Here.region` is always empty).
+- **KF-Q8** KF-33's `!` and `?` / `?+` forms go across as typed when the registry knows the command; their arguments are only checked as far as `parser_spelling` checks them. *Provisional.*
+- **KF-Q9** KF-42 "offer to save the report": built as **Copy Report** (clipboard) in the Input Map's import report. *Provisional.*
+
+## Custom modifier keys (input-map spec G13, IM-06, branch keymap-modifier-keys)
+
+- Built: Designate Modifier in the Input Map's Modifier Keys section; chords name the held keys first ("D+Shift+W"); matching is exact (plain W doesn't fire while D is held); removing one that keys use warns with the count and waits for Remove Anyway.
+- **IM-Q4** IM-06 doesn't say what a designated key does on its own. Built: nothing (its own keys stop working while it's a modifier, and the status line says how many); keys that name a removed modifier stay but never fire. Escape can't be designated. *Provisional.*
+
+## Mouse actions in the 3D views (input-map spec G8 rest, IM-11, branch view-mouse-actions)
+
+- Built: Preferences > Input > Mouse Actions remaps the 3D views' selection actions (Select, Add, Remove; Lasso, Lasso Add/Remove; Lasso Through, Through Add/Remove) and a live tool's three buttons (Tool: Main / Alternate / Middle). Defaults are today's chords, so nothing changes until a user edits them. A moved press is translated at the view into the factory chord, so every tool follows the map.
+- **IM-Q5** IM-11 names per-panel and per-tool action tables but not how they're picked or how modifiers combine. Built: two tables (no tool live = Selection, exact modifiers; tool live = Tool, the action's modifiers plus any others, which pass through to the tool); navigation chords match first; an action's factory chord does nothing once the action moves (IM-23) unless another action takes it; Cmd presses on a Mac (modelling menu) are never translated; no per-tool tables, no click-vs-drag trigger kinds (IM-13). The UV view, Schematic, Graph Editor and panel controls keep fixed buttons. *Provisional.*
+
+## Apply in Tool Properties (research spec TPN-01..06, GitHub #545, branch fix-545-tool-apply-button)
+
+- Built: TPN-01 (no tool: the panel shows only its hint, and `tool.apply` with no tool is refused; the old "Apply Last Cube" is gone), TPN-03/04 for the Cube, Sphere and Cylinder (Apply makes one from the panel's values while nothing is drawn, one undo step, tool stays picked; greyed with the reason once drawn) and for tools armed by Click to Start (Apply stays in place, greyed, after the click).
+- TPN-Q1 (answered, TPN-07): a picked Cube, Sphere or Cylinder starts from the size and position that tool finished with last time (each its own), so Apply before a drag makes the same one in the same spot. Before its first use and after Reset Tool Attributes it starts at 1 m at the origin (Sphere radius 0.5, Cylinder radius 0.5 and half height 0.75). Built. TPN-07's Lock isn't built: Operandi has no tool Lock yet.
+- TPN-Q2 (answered, TPN-08..10; branch tool-apply-stays-ready): the Duplicate-tab tools that wait for a first click (Mirror, Clone, Array, Radial Array, Scatter Clone, Radial Sweep, and the Transform copier's presets) already had Apply (DS-31), but it started the tool. Now Apply makes the copies once, one undo step, and the tool stays un-started; Apply again makes a second set, and live editing starts only with a click in the view. This replaces DS-31. Curve Clone, Curve Extrude and Symmetrize have no Apply. Polygon Slice: Apply before the first drag cuts once along Start→End with the plane containing Axis, and a session starts from the last cut made.
+- **TPN-Q5** Polygon Slice's Start, End and Axis before its first ever use: built with the existing starting line (−1..1 m on X, Axis Y, STARTING-VALUES 1A). *Provisional.*
+- **TPN-Q6** The other slices (Axis, Edge, Loop, Curve, Pen) have no Apply per TPN-08; Primitive Slice is unknown and has none here.
+
+## Edge Bevel strip end under a sloped cap (spec edge-bevel-sloped-cap-2026-12-02, EBS-07..12, branch edge-bevel-cap-keeps-corner)
+
+- Built: EBS-07 (the sliding end of EBS-01..06 only for Round at one segment in Inset mode), EBS-08 (Round with more segments keeps the old point; one flat polygon at the rim closes the end), EBS-09 (Width mode the same), EBS-10 (Square and Sharp keep the point, their rows end on it, no end polygon). EBS-11's stray point and EBS-12's open seam are not copied (the clean-rule principle): no loose point, and Square is welded at every segment count.
+- **EBS-Q1** Width mode at one Round segment wasn't measured (EBS-09 is Level 1). Built as "Width keeps the point": a flat triangle at the rim closes the end. Does the reference slide the end there as Inset mode does? *Provisional.*
+- **EBS-Q2** A library profile in place of Round/Square/Sharp follows the segment rule (one segment in Inset mode slides, otherwise the point is kept). Unmeasured. *Provisional.*
+
+## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
+
+- Built: the Setup set's **Locator** button (Add Locator, also in the Animation set), a **Match** row (Match, Position, Rotation, Scale: `item.drop action:match…` with no destination) and a **Work Plane** row (Align to Selection, and the new `operandi.workPlane.reset`). Text buttons until the icon studio renders icons for them.
+- **DA-Q-MATCH-BUTTON** The Match buttons are a toolbox form of Drop Action's DA-14..17. With no destination given, the last selected item is the one matched and the items selected before it change; fewer than two selected items is refused with a hint. Which item the reference's own Match commands treat as the target (first or last selected) isn't in a spec. *Provisional.*
+- **WP-RESET-Q1** `operandi.workPlane.reset` has no reference-map name and no default key yet. The key defaults list Home (fit to geometry), Shift+Home (fit to selection) and End (reset) for the work plane; left unbound here because Home/End may already mean something in Operandi's views. *Provisional.*
+
+## LXO channel-set import (spec lxo-channel-sets-2026-12-05, LCS-01..16, branch lxo-channel-sets)
+
+- Built: LCS-01..12 (channel-set groups in file order, header name, CLNK members sorted by position, transform channels onto their owner, repeats, unresolved and unknown channels dropped, empty sets kept, current set from `currentGroups`). Whole-item members (LCS-11) are skipped and counted in the import report (LCS-Q03). Checked against all four Modo-saved fixtures.
+- **LCS-I1** A mesh's `visible` channel (fixture B) has no Operandi channel, so that member is dropped (LCS-07's rule). *Provisional* until item visibility is a channel.
+- Export (LCS-06, LCS-13, LCS-14) isn't built: the LXE export profile doesn't write groups yet.
+
+## Vertex Slide edge choice (research spec vertex-slide-edge-choice-2026-12-05 v0.2, VS-EDGE-01..18, GitHub #586, branch vertex-slide-edge-choice)
+
+- Built: VS-EDGE-11 (a blue arrow along each edge of the first-selected point, at most 3/4 of the edge on screen, in place of the one rail arrow), VS-EDGE-13 (the arrow under the pointer highlights), VS-EDGE-14 (the pressed arrow's edge for the whole drag, in Percent, by the drag's part along the arrow), VS-EDGE-15 (each new press keeps the last slide and starts another from where the points are; the arrows follow the moved point), VS-EDGE-17 (a press off the arrows doesn't slide), VS-EDGE-18 (arrows on the first-selected point only; every point slides along its own best edge, VS-EDGE-02/04, already the core's rule).
+- Built (branch vertex-slide-normal-arrow): VS-EDGE-12/16, a green arrow along the point's normal (a press on the point takes it); its drag moves the points along their normals by the dragged distance and switches Interpolation to Distance (`Parameters::vertex_slide_along_normal`, `vertex_commands::vertex_slide_along_normals`). The point's square isn't drawn pale while hovered (VS-EDGE-13's second half).
+- **VS-Q9** Several points with the normal arrow: each moves along its own normal (the reference was seen with one point). *Provisional.*
+- **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
+- **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
+
+## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
+
+- Built (core): bodies (Dynamic, Kinematic, Collider) as a property block on mesh and locator items, the Dynamics Solver item, `operandi.physics.*` commands, the scene adapter (scale baked into shapes, a locator's shape from its size), live play steps the solver, scrubbing reads the cache, setup edits make the cache stale, a kinematic key change makes it stale from the first changed frame, Bake to Keys (one undo step), the `.opsim` file beside the scene, native version 95.
+- **PHYS-Q01** No reference names exist for the body block, the solver item or the commands. Built with Operandi's own `operandi.physics.*` names and labels (Make Dynamic, Make Kinematic, Make Collider, Dynamics Solver). *Provisional* until the name map has rows.
+- **PHYS-Q02** Defaults: density 1000 kg/m³, friction 0.5, bounce 0, 4 substeps, 8 iterations, gravity −9.81 m/s² on Y, a checkpoint every 10 frames, locator size 1 m, collider shape Auto. *Provisional.*
+- **PHYS-Q03** A scene with no solver: Make Dynamic/Kinematic/Collider add one in the same undo step. Several solvers: a body without its own pick belongs to the first. *Provisional.*
+- **PHYS-Q04** Frames not simulated show the setup pose; frames after the solver's end hold the last frame; the start frame always shows the setup. *Provisional.*
+- **PHYS-Q05** Bake to Keys turns the baked bodies Kinematic, so they follow their keys and still push the others (instead of removing the body). Keys are linear, thinned to 0.1 mm and 0.01°. *Provisional.*
+- **PHYS-Q06** The spec keeps an unsaved scene's cache in a temporary folder that moves on the first save. Built: the cache lives in memory and is written as `<scene>.opsim` on save; Save As writes it beside the new file. A crash loses an unsaved scene's cache. *Provisional.*
+- **PHYS-Q07** Editing a body at a frame other than the solver start edits its setup pose (the item's own transform), never the simulated pose shown. *Provisional.*
+- **PHYS-Q08** App side: the Physics tab follows the kind's own tab and shows only on bodies; Animate > Dynamics (Make Dynamic / Kinematic / Collider, Remove Physics, Add Dynamics Solver, Simulate, Clear Cache, Bake to Keys) makes them, and shows only in a physics build (Leo, 2026-12-06, #668); the cache bar is a 3-point strip under the ruler, green simulated, amber out of date (colours not in the theme yet); Simulate, Clear Cache and Bake to Keys sit on the solver's tab. Labels (Type, Collision Shape, Collider Size, Checkpoint Every ...) are Operandi's own. *Provisional* (UI bible review).
+- **PHYS-Q09** A second solver comes from the solver tab's Add Dynamics Solver button and `operandi.physics.solver.add`; Add Item has no Dynamics Solver entry yet, and the solver has no Items glyph or viewport drawing. *Provisional.*
+
+## Item Rotate rings as a gimbal (research spec item-rotate-scale-2026-12-06 IRS-01..22, GitHub #610, branch item-gimbal-rings-610)
+
+- Built: IRS-02..05, IRS-09, IRS-11, IRS-12 (under the default Action Center the Rotate rings, and Transform's, are the item's gimbal: one ring per rotation channel about the axis it turns the item about now, in the item's rotation order; `item_pivots::gimbal_axes`, `Editor::item_ring_axes`), IRS-10's rings (the last selected item's). Already the core's rule: IRS-01, IRS-06..08 (one channel per ring, pivot fixed), IRS-13..19 for one item.
+- **IRS-I1** Several items selected: the Scale handles and Move arrows stay on the World axes (MAM-Q10), not the last selected item's parent frame (IRS-17). The channel values already match. *Provisional.*
+- **IRS-Q1** A drag off the rings (free rotate) under the default Action Center still picks the two handle-frame axes nearest the screen's; the reference's outer ring wasn't measured. *Provisional.*
+- **IRS-I2** New items start in rotation order XYZ here; the spec measured ZXY as the reference's default. Not changed in this branch (it would change what existing scripts and scenes get); for the maintainer.
+
+## OBJ .mtl materials (research spec obj-mtl-materials-2026-12-06, MTL-01..28, branch obj-mtl-materials)
+
+- Built: MTL-01..05, MTL-07 (Open), MTL-11..17, MTL-19..28, and the Ignore Ambient Color option (OI-07, row no longer greyed; dialog, preference, `ignoreAmbient:`). Groups are made at import (`interchange/obj_mtl.rs`), not on the first Shader Tree edit.
+- **MTL-D1** (approved departure, Jason 2026-12-06, MTL-Q02): the scene keeps its Base Material after opening an OBJ whose .mtl was read.
+- **MTL-D2** (approved departure, Jason 2026-12-06, MTL-Q03): `_NNN` sequences in names are not decoded (MTL-09); names come in as written.
+- **MTL-D3** (approved departure, Jason 2026-12-06): every `usemtl` name a polygon uses that no library definition has (or every name, with no library or a missing one) gets a plain group at import, below the library's groups in first-use order: "<name> (Material)" holding a new Material with the tag's stored or default values. The reference gives such a name no group (MTL-08, MTL-03). Before this the groups only appeared, grey, on the first Shader Tree edit. A `newmtl` with no statements that polygons use counts as undefined. Names are noted while the reader counts lines (no polygon pass).
+- **MTL-I1** Colours (`Kd`, `Ks`, `Ka`) and roughness outside 0..1 are clamped: Operandi's Material fields take 0 to 1 (MTL-13, MTL-15, MTL-Q04). *Provisional.*
+- **MTL-I2** File > Import into a scene that already has a group for a material tag keeps that group and adds none (the preset rule PB-Q6); the reference always adds a new group on top (MTL-10, MTL-06 clash names). Needs `preset_candidate` (allowlisted) split first; follow-up. *Provisional.*
+- **MTL-I3** Picture colour space is the Image Map's default (MTL-Q05 unmeasured). *Provisional.*
+
+## UV map list Paste follows the selection (research spec uv-component-pick-copy-2026-12-07, UVM-01..07, GitHub #750, branch uv-map-paste-selection-750)
+
+- Built: UVM-01..05, UVM-07 (`uv/uv_map_paste.rs`). A point's shared value is its stored point UV, else its value in its lowest-numbered polygon (`continuous_uv`, as the seam tools read it).
+- **UVM-Q01** Paste onto another mesh still needs the same polygons (UVE-1 Q3); several maps selected in the list paste into the clicked one only. *Provisional.*
+- **UVM-I1** A selection in Item mode pastes the whole map, like no selection. *Provisional.*
+## UV view picks one UV copy (research spec uv-component-pick-copy-2026-12-07, UVP-01..13, GitHub #758, branch uv-copy-pick-758)
+
+- Built: UVP-01..05, UVP-07 (click, Shift, Ctrl, paint, lasso), UVP-08 and UVP-10 for the tools that run on the UV proxy (Move, Rotate, Scale, Transform, Element Move, Smooth ...), UVP-11 (3D tools see the point). Record: `Selection::uv_copies` (`selections/uv_copy_selection.rs`), read by `uv_pipe::map_selection`.
+- **UVP-Q03** Ctrl on one copy of a point selected whole leaves it whole. *Provisional.*
+- **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
+- **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
+- **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+
+
+- **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
+  Which existing tool or preset does this name refer to? Scale's U/V
+  controls cover axis stretching in the meantime.
+- **UVT-310, Bend.** With joined UV polygons, activate Bend in the UV view
+  and drag. Confirm the initial spine, centre and gesture. *Provisional:*
+  fit the existing Bend spine in the UV plane and drag horizontally to turn.
+## UV view context menu — 2026-12-07 (provisional)
+
+UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
+Mirror. Does each entry act immediately or offer axes or other choices?
+The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.

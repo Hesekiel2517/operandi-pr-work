@@ -8,7 +8,7 @@
 //!
 //! The command names are Operandi's own (registry ruling 2026-11-12,
 //! docs/COMMAND_REGISTRY.md "Operandi-only today").
-use super::*;
+use crate::*;
 use operandi_core::preset::PresetSource;
 use operandi_core::shader_tree::{NodeId, NodeKind};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ pub(crate) const COMMANDS: [(&str, &str); 2] = [
 
 impl Operandi {
     /// The MaterialX commands typed or sent.
-    pub(super) fn materialx_canonical(&mut self, args: &[String]) -> bool {
+    pub(crate) fn materialx_canonical(&mut self, args: &[String]) -> bool {
         let Some(first) = args.first().map(|a| a.to_ascii_lowercase()) else {
             return false;
         };
@@ -135,7 +135,7 @@ impl Operandi {
             .map(|n| n.id)
     }
 
-    pub(super) fn request_import_materialx(&mut self, beside: Option<NodeId>) {
+    pub(crate) fn request_import_materialx(&mut self, beside: Option<NodeId>) {
         if self.has_modal() || self.choosing.is_some() {
             return;
         }
@@ -153,7 +153,7 @@ impl Operandi {
     /// Import `path` (read as the Preset Browser reads a .mtlx) as new
     /// layers directly above `beside`, or at the top of the shader tree;
     /// one undo step, or nothing with a message.
-    pub(super) fn import_materialx_from(&mut self, path: &Path, beside: Option<NodeId>) {
+    pub(crate) fn import_materialx_from(&mut self, path: &Path, beside: Option<NodeId>) {
         if !path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case(operandi_core::materialx::EXTENSION))
@@ -187,7 +187,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn request_export_materialx(&mut self, node: NodeId) {
+    pub(crate) fn request_export_materialx(&mut self, node: NodeId) {
         if self.has_modal() || self.choosing.is_some() {
             return;
         }
@@ -214,7 +214,7 @@ impl Operandi {
 
     /// Write the material holding `node` to `path`; the status lists what
     /// was left out (MX-05's warning).
-    pub(super) fn export_materialx_to(&mut self, path: PathBuf, node: NodeId) {
+    pub(crate) fn export_materialx_to(&mut self, path: PathBuf, node: NodeId) {
         let path = with_extension(path);
         let file = path
             .file_name()
@@ -233,7 +233,7 @@ impl Operandi {
     /// The Preset Browser option (MX-05): a saved material preset gets a
     /// .mtlx of the same name beside it. Returns status notes.
     /// `mtlx` is `preset.saveAs mtlx:` (the gear toggle sets it).
-    pub(super) fn materialx_sidecar(
+    pub(crate) fn materialx_sidecar(
         &mut self,
         preset: &Path,
         source: PresetSource,

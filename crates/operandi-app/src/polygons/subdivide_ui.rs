@@ -6,8 +6,8 @@
 //! `Command::SubdividePolygons` (each button sets only the Method and reuses
 //! the remembered options, SUB-05), `Command::UnsubdividePolygons`,
 //! `Command::CenterSelection` and `Command::Freeze`.
-use super::*;
-pub(super) use operandi_core::command_line::{parse_subdivide, parse_unsubdivide};
+use crate::*;
+pub(crate) use operandi_core::command_line::{parse_subdivide, parse_unsubdivide};
 use operandi_core::polygon_subdivide::{center_axes, center_axes_word};
 use operandi_core::{SubdivideBoundary, SubdivideMethod, SubdivideOptions, UnsubdivideOptions};
 
@@ -18,7 +18,7 @@ const NO_BACKGROUND: &str = "Not built yet for Subdivide (Edit ▸ Snapping ▸ 
 /// used ones survive a restart (SUB-05 provisional).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub(super) struct SavedSettings {
+pub(crate) struct SavedSettings {
     pub subdivide: SubdivideOptions,
     pub unsubdivide: UnsubdivideOptions,
     pub freeze: FreezeOptions,
@@ -27,14 +27,14 @@ pub(super) struct SavedSettings {
 }
 
 /// SUB-50 Freeze curves choice (core, FRZ-04).
-pub(super) use operandi_core::freeze::FreezeCurves;
+pub(crate) use operandi_core::freeze::FreezeCurves;
 
 /// SUB-50 (corrected) Freeze options and their starting values. Curves as,
 /// Tessellation, Fixed Spans and Curve Refinement Angle act (FRZ v1); the
 /// others are shown greyed (Not available yet).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub(super) struct FreezeOptions {
+pub(crate) struct FreezeOptions {
     pub curves_as: FreezeCurves,
     pub make_holes: bool,
     /// 0 X, 1 Y, 2 Z.
@@ -67,7 +67,7 @@ impl Default for FreezeOptions {
 
 impl FreezeOptions {
     /// The options the core Freeze acts on.
-    pub(super) fn core(&self) -> operandi_core::freeze::FreezeOptions {
+    pub(crate) fn core(&self) -> operandi_core::freeze::FreezeOptions {
         operandi_core::freeze::FreezeOptions {
             curves_as: self.curves_as,
             tessellation: self.tessellation,
@@ -76,7 +76,7 @@ impl FreezeOptions {
         }
     }
     /// Curve Refinement Angle in degrees, clamped to its range (FRZ-Q5).
-    pub(super) fn refinement_degrees(&self) -> f64 {
+    pub(crate) fn refinement_degrees(&self) -> f64 {
         use operandi_core::freeze::{MAX_REFINEMENT_DEGREES, MIN_REFINEMENT_DEGREES};
         form::Unit::Angle
             .parse(&self.refinement_angle)
@@ -101,7 +101,7 @@ fn angle_text(degrees: f64) -> String {
 /// `cangle` is radians, or degrees with a unit ("30deg"). Arguments for
 /// options that don't act yet are accepted and ignored; the second value
 /// lists the ones given.
-pub(super) fn parse_freeze(
+pub(crate) fn parse_freeze(
     base: &FreezeOptions,
     args: &[&str],
 ) -> Result<(FreezeOptions, Vec<&'static str>)> {
@@ -169,7 +169,7 @@ pub(super) fn parse_freeze(
 }
 
 /// The Freeze... dialog (shared form, UIC-80..99).
-pub(super) struct FreezeDialog {
+pub(crate) struct FreezeDialog {
     form: form::Dialog,
 }
 impl FreezeDialog {
@@ -223,7 +223,7 @@ impl FreezeDialog {
         .collect()
     }
     /// The options the rows show.
-    pub(super) fn options(&self) -> FreezeOptions {
+    pub(crate) fn options(&self) -> FreezeOptions {
         let v = &self.form.values;
         FreezeOptions {
             curves_as: Self::CURVES[v.choice("curves_as").min(2)],
@@ -239,17 +239,17 @@ impl FreezeDialog {
         }
     }
     #[cfg(test)]
-    pub(super) fn set_tessellation(&mut self, on: bool) {
+    pub(crate) fn set_tessellation(&mut self, on: bool) {
         self.form.values.set("tessellation", form::Value::Bool(on));
     }
     #[cfg(test)]
-    pub(super) fn form(&mut self) -> &mut form::Dialog {
+    pub(crate) fn form(&mut self) -> &mut form::Dialog {
         &mut self.form
     }
 }
 
 impl SavedSettings {
-    pub(super) fn load(path: &std::path::Path) -> Self {
+    pub(crate) fn load(path: &std::path::Path) -> Self {
         std::fs::metadata(path)
             .ok()
             .filter(|m| m.len() <= 8192)
@@ -266,7 +266,7 @@ impl SavedSettings {
 }
 
 /// The Subdivide Options dialog (SUB-30), in the shared form.
-pub(super) struct SubdivideDialog {
+pub(crate) struct SubdivideDialog {
     form: form::Dialog,
 }
 impl SubdivideDialog {
@@ -322,7 +322,7 @@ impl SubdivideDialog {
         .collect()
     }
     /// The options the rows show.
-    pub(super) fn options(&self) -> SubdivideOptions {
+    pub(crate) fn options(&self) -> SubdivideOptions {
         let v = &self.form.values;
         SubdivideOptions {
             method: SubdivideMethod::ALL[v.choice("method").min(SubdivideMethod::ALL.len() - 1)],
@@ -336,7 +336,7 @@ impl SubdivideDialog {
         }
     }
     #[cfg(test)]
-    pub(super) fn set_method(&mut self, method: SubdivideMethod) {
+    pub(crate) fn set_method(&mut self, method: SubdivideMethod) {
         let i = SubdivideMethod::ALL
             .iter()
             .position(|m| *m == method)
@@ -346,7 +346,7 @@ impl SubdivideDialog {
 }
 
 /// The UnSubdivide dialog (SUB-40 corrected: a click opens it, OK runs).
-pub(super) struct UnsubdivideDialog {
+pub(crate) struct UnsubdivideDialog {
     form: form::Dialog,
 }
 impl UnsubdivideDialog {
@@ -399,7 +399,7 @@ impl UnsubdivideDialog {
         .collect()
     }
     /// The options the rows show.
-    pub(super) fn options(&self) -> UnsubdivideOptions {
+    pub(crate) fn options(&self) -> UnsubdivideOptions {
         let v = &self.form.values;
         UnsubdivideOptions {
             iterations: v.number("iterations").round().max(0.) as u32,
@@ -413,7 +413,7 @@ impl UnsubdivideDialog {
         }
     }
     #[cfg(test)]
-    pub(super) fn set_iterations(&mut self, n: u32) {
+    pub(crate) fn set_iterations(&mut self, n: u32) {
         self.form
             .values
             .set("iterations", form::Value::Number(f64::from(n)));
@@ -421,34 +421,57 @@ impl UnsubdivideDialog {
 }
 
 #[derive(Default)]
-pub(super) struct SubdivideUi {
-    pub(super) options: Option<SubdivideDialog>,
-    pub(super) unsubdivide: Option<UnsubdivideDialog>,
+pub(crate) struct SubdivideUi {
+    pub(crate) options: Option<SubdivideDialog>,
+    pub(crate) unsubdivide: Option<UnsubdivideDialog>,
     /// The Freeze... dialog (SUB-50).
-    pub(super) freeze: Option<FreezeDialog>,
+    pub(crate) freeze: Option<FreezeDialog>,
     /// Freeze's remembered options.
-    pub(super) freeze_options: FreezeOptions,
+    pub(crate) freeze_options: FreezeOptions,
     /// The open dialog's row rects, for layout tests.
-    pub(super) last_rows: Vec<form::RowRects>,
+    pub(crate) last_rows: Vec<form::RowRects>,
     /// What was last written to the data folder.
     saved: Option<SavedSettings>,
     /// A Subdivide waiting for the big-result question.
-    pub(super) large: Option<LargeSubdivide>,
+    pub(crate) large: Option<LargeSubdivide>,
     /// Free memory as the question sees it; `None` reads the system's
     /// (tests set a figure).
-    pub(super) free_memory: Option<fn() -> u64>,
+    pub(crate) free_memory: Option<fn() -> u64>,
+    /// All of the computer's memory, the editor's limit; `None` reads the
+    /// system's (tests set a figure).
+    pub(crate) total_memory: Option<fn() -> u64>,
 }
 
 /// A Subdivide that would take over half of the free memory, asked first.
-pub(super) struct LargeSubdivide {
+pub(crate) struct LargeSubdivide {
     options: SubdivideOptions,
     times: u32,
-    pub(super) estimate: operandi_core::polygon_subdivide::SubdivideEstimate,
+    pub(crate) estimate: operandi_core::polygon_subdivide::SubdivideEstimate,
     free: u64,
 }
 
+impl LargeSubdivide {
+    /// The question: past the free memory it says the computer may slow
+    /// down while the system makes room.
+    fn message(&self) -> String {
+        use operandi_core::polygon_subdivide::{gigabytes, group_thousands};
+        let polygons = group_thousands(self.estimate.polygons);
+        let needs = gigabytes(self.estimate.bytes);
+        let free = gigabytes(self.free);
+        if self.estimate.bytes > self.free {
+            format!(
+                "This makes {polygons} polygons and needs about {needs} of memory, more than the {free} free now. The computer may slow down while it makes room. Continue?"
+            )
+        } else {
+            format!(
+                "This makes {polygons} polygons and needs about {needs} of memory ({free} is free now). Continue?"
+            )
+        }
+    }
+}
+
 impl SubdivideUi {
-    pub(super) fn open(&self) -> bool {
+    pub(crate) fn open(&self) -> bool {
         self.options.is_some()
             || self.unsubdivide.is_some()
             || self.freeze.is_some()
@@ -458,7 +481,7 @@ impl SubdivideUi {
 
 impl Operandi {
     /// Restore the saved settings (at launch).
-    pub(super) fn load_subdivide_settings(&mut self) {
+    pub(crate) fn load_subdivide_settings(&mut self) {
         let saved = SavedSettings::load(&self.environment.paths().subdivide_settings());
         *self
             .editor
@@ -477,7 +500,7 @@ impl Operandi {
     }
 
     /// Write the settings when a run changed them (once per change).
-    pub(super) fn save_subdivide_settings(&mut self) {
+    pub(crate) fn save_subdivide_settings(&mut self) {
         let Some(saved) = &self.subdivide_ui.saved else {
             return;
         };
@@ -509,7 +532,7 @@ impl Operandi {
 
     /// A Subdivide button or shortcut: `method`, the other options as last
     /// used (SUB-05), `times` passes as one undo step.
-    pub(super) fn subdivide_with(&mut self, method: SubdivideMethod, times: u32) {
+    pub(crate) fn subdivide_with(&mut self, method: SubdivideMethod, times: u32) {
         let options = SubdivideOptions {
             method,
             ..self
@@ -522,16 +545,24 @@ impl Operandi {
     }
 
     /// Run Subdivide, first asking when the result would take more than
-    /// half of the free memory (Jason, 2026-11-12). A result bigger than
-    /// all of it is refused by the editor's own check, with the numbers.
-    pub(super) fn run_subdivide(&mut self, options: SubdivideOptions, times: u32) {
+    /// half of the free memory (Jason, 2026-11-12), more than all of it
+    /// too: the system makes room by compressing and swapping, which slows
+    /// the computer but works (a user's 3.2M-polygon Subdivide was refused
+    /// with 8.2 GB "free", 2026-12-01). A result bigger than all of the
+    /// computer's memory is refused by the editor's own check, with the
+    /// numbers.
+    pub(crate) fn run_subdivide(&mut self, options: SubdivideOptions, times: u32) {
         let free = self
             .subdivide_ui
             .free_memory
             .unwrap_or(crate::free_memory::free_bytes)();
+        let total = self
+            .subdivide_ui
+            .total_memory
+            .unwrap_or(crate::free_memory::total_bytes)();
         if let Ok(estimate) = self.editor.subdivide_estimate(&options, times)
             && estimate.bytes > free / 2
-            && estimate.bytes <= free
+            && estimate.bytes <= total
         {
             self.subdivide_ui.large = Some(LargeSubdivide {
                 options,
@@ -559,13 +590,7 @@ impl Operandi {
         let Some(large) = self.subdivide_ui.large.take() else {
             return;
         };
-        use operandi_core::polygon_subdivide::{gigabytes, group_thousands};
-        let message = format!(
-            "This makes {} polygons and needs about {} of memory ({} is free now). Continue?",
-            group_thousands(large.estimate.polygons),
-            gigabytes(large.estimate.bytes),
-            gigabytes(large.free)
-        );
+        let message = large.message();
         match self.show_confirm(ctx, "Subdivide Polygons", &message, &[]) {
             form::Outcome::Ok => self.subdivide_now(large.options, large.times),
             form::Outcome::Cancel => self.status = "Subdivide canceled; nothing changed".into(),
@@ -573,11 +598,20 @@ impl Operandi {
         }
     }
 
+    /// The waiting big-Subdivide question's text, for tests.
+    #[cfg(test)]
+    pub(crate) fn large_subdivide_message(&self) -> Option<String> {
+        self.subdivide_ui
+            .large
+            .as_ref()
+            .map(LargeSubdivide::message)
+    }
+
     fn active_face_count(&self) -> usize {
         self.editor.scene.active().map_or(0, |i| i.mesh.faces.len())
     }
 
-    pub(super) fn open_subdivide_options(&mut self) {
+    pub(crate) fn open_subdivide_options(&mut self) {
         if self.subdivide_ui.options.is_some() {
             return;
         }
@@ -593,7 +627,7 @@ impl Operandi {
     }
 
     /// UnSubdivide with its remembered options (the dialog's OK, scripts).
-    pub(super) fn run_unsubdivide(&mut self) {
+    pub(crate) fn run_unsubdivide(&mut self) {
         let options = self
             .editor
             .presets
@@ -608,7 +642,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn open_unsubdivide_options(&mut self) {
+    pub(crate) fn open_unsubdivide_options(&mut self) {
         if self.subdivide_ui.unsubdivide.is_some() {
             return;
         }
@@ -633,7 +667,7 @@ impl Operandi {
         });
     }
 
-    pub(super) fn open_freeze(&mut self) {
+    pub(crate) fn open_freeze(&mut self) {
         if self.subdivide_ui.freeze.is_some() {
             return;
         }
@@ -648,14 +682,14 @@ impl Operandi {
     }
 
     /// CEN-01..04.
-    pub(super) fn center(&mut self, axes: [bool; 3]) {
+    pub(crate) fn center(&mut self, axes: [bool; 3]) {
         if self.run_ok(Command::CenterSelection(axes)) {
             self.status = format!("Centered on {}", center_axes_word(axes).to_uppercase());
         }
     }
 
     /// SUB-51: Edge Slide in Edge mode, Vertex Slide in Vertex mode.
-    pub(super) fn slide_from_tab(&mut self) {
+    pub(crate) fn slide_from_tab(&mut self) {
         match self.editor.scene.selection.mode {
             Mode::Edge => self.activate(Tool::EdgeSlide),
             Mode::Vertex => self.activate(Tool::VertexSlide),
@@ -667,7 +701,7 @@ impl Operandi {
     }
 
     /// The dialogs, once per frame.
-    pub(super) fn subdivide_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn subdivide_dialogs(&mut self, ctx: &Context) {
         self.subdivide_options_dialog(ctx);
         self.unsubdivide_dialog(ctx);
         self.freeze_dialog(ctx);
@@ -751,7 +785,7 @@ impl Operandi {
 
     /// Freeze with the remembered options (SUB-50, FRZ-03): curves and,
     /// with Tessellation on, subdivision surfaces, one undo step.
-    pub(super) fn run_freeze(&mut self) {
+    pub(crate) fn run_freeze(&mut self) {
         let options = self.subdivide_ui.freeze_options.core();
         if self.run_ok(Command::Freeze(options)) {
             self.status = format!("Frozen: {} polygons", self.active_face_count());
@@ -761,7 +795,7 @@ impl Operandi {
     /// `poly.subdivide`, `poly.unsubdiv`, `vert.center`, `poly.freeze` and
     /// their help topics. Names from the reference name map; percent
     /// arguments are fractions and angles radians (`command_names`).
-    pub(super) fn subdivide_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn subdivide_canonical(&mut self, text: &str) -> bool {
         let mut words = text.split_whitespace();
         let first = words.next().unwrap_or("").to_ascii_lowercase();
         if first == "help" {

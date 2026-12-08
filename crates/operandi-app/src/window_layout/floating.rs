@@ -3,7 +3,7 @@
 //! each float in an OS window outside the main one; closing that window, or
 //! Window > Dock, puts the panel back in its side panel. Which panels float,
 //! and their window sizes, are saved with the app's data and restored.
-use super::*;
+use crate::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -15,7 +15,7 @@ pub enum Panel {
 
 impl Panel {
     pub const ALL: [Self; 3] = [Self::Toolbox, Self::Items, Self::Properties];
-    pub(super) fn pane(self) -> operandi_layout::Pane {
+    pub(crate) fn pane(self) -> operandi_layout::Pane {
         match self {
             Self::Toolbox => operandi_layout::Pane::Toolbox,
             Self::Items => operandi_layout::Pane::Items,
@@ -35,18 +35,18 @@ impl Panel {
 /// The two kinds of dockable floating window. The original side palettes
 /// still use their palette files (LAY-50/51); all other panels use the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum DockWindow {
+pub(crate) enum DockWindow {
     Sidebar(Panel),
     Tree(u32),
 }
 
-pub(super) struct WindowDrag {
+pub(crate) struct WindowDrag {
     pub source: DockWindow,
     pub pointer: Pos2,
 }
 
 #[cfg(test)]
-pub(super) fn dock_title_rect(ctx: &Context, source: DockWindow) -> Rect {
+pub(crate) fn dock_title_rect(ctx: &Context, source: DockWindow) -> Rect {
     ctx.data(|data| data.get_temp(Id::new(("dock-title-test", source))))
         .unwrap()
 }
@@ -102,7 +102,7 @@ impl Operandi {
     /// A side panel floats while its palette is open (layouts stage 6:
     /// the old floating panels are the toolbox, items and properties
     /// palettes, palettes.rs).
-    pub(super) fn is_floating(&self, panel: Panel) -> bool {
+    pub(crate) fn is_floating(&self, panel: Panel) -> bool {
         self.palettes
             .side_hash(panel)
             .is_some_and(|h| self.palettes.open.contains(h))
@@ -110,7 +110,7 @@ impl Operandi {
 
     /// Float a panel in its own window, or dock it back: its palette opens
     /// or closes (LAY-50).
-    pub(super) fn set_floating(&mut self, panel: Panel, float: bool) {
+    pub(crate) fn set_floating(&mut self, panel: Panel, float: bool) {
         if let Some(hash) = self.palettes.side_hash(panel).map(str::to_owned)
             && let Err(e) = self.set_palette_open(&hash, float)
         {
@@ -119,7 +119,7 @@ impl Operandi {
     }
 
     /// Draw each floating panel in its own OS window.
-    pub(super) fn floating_windows(&mut self, ctx: &Context) {
+    pub(crate) fn floating_windows(&mut self, ctx: &Context) {
         let mut dock = None;
         if self.palettes.hidden {
             return;
@@ -187,7 +187,7 @@ impl Operandi {
 
     /// D-06 / UIC-72: use a client title strip so the same drag can
     /// highlight Operandi's docking targets across native viewports.
-    pub(super) fn dock_window_title(&mut self, ui: &mut Ui, source: DockWindow, title: &str) {
+    pub(crate) fn dock_window_title(&mut self, ui: &mut Ui, source: DockWindow, title: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::hover());
         let response = ui.interact(
             rect,
@@ -220,7 +220,7 @@ impl Operandi {
     /// like the main window). `add` draws its contents. Where the platform
     /// can't open more windows (tests, some Linux setups) egui draws it
     /// inside the main one.
-    pub(super) fn os_window(
+    pub(crate) fn os_window(
         &mut self,
         ctx: &Context,
         spec: OsWindow,
@@ -244,7 +244,9 @@ impl Operandi {
             position: None,
         };
         let mut add = Some(add);
+        let mut had_input = false;
         ctx.show_viewport_immediate(spec.id, builder, |ctx, _class| {
+            had_input = ctx.input(|i| !i.events.is_empty());
             crate::numeric_tab::take_tab_in_window(ctx);
             if let Some(add) = add.take() {
                 add(self, ctx);
@@ -266,8 +268,14 @@ impl Operandi {
                 self.keyboard(ctx);
             }
         });
-        // What the window did shows in the main window too.
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        // What the window did shows in the main window too. Only after
+        // input in it: asked every frame, the main window and the window
+        // drawn inside its frame kept each other repainting nonstop
+        // (~120 fps and 60 % CPU while idle, and navigation in the main
+        // window only showed on release; Leo, 2026-11-29).
+        if had_input {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
         shown
     }
 
@@ -278,7 +286,7 @@ impl Operandi {
     /// and returns `false` once its close button is pressed. Used by every
     /// floating palette (Jason, 2026-11-10: "most floating panels should be
     /// the same moving forward").
-    pub(super) fn palette_window<R>(
+    pub(crate) fn palette_window<R>(
         &mut self,
         ctx: &Context,
         key: &str,
@@ -325,7 +333,7 @@ impl Operandi {
     /// tabs (`tab`): Float Panel floats the group; on a tab, Float Tab
     /// floats just that tab and, in a group with several, Close Tab closes
     /// it (UIC-156). Returns the tab to close.
-    pub(super) fn panel_header_menu(
+    pub(crate) fn panel_header_menu(
         &mut self,
         response: &Response,
         panel: Panel,

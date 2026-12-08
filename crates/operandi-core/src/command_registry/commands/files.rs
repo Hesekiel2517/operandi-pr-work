@@ -21,7 +21,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "format",
                 "string",
-                "obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step or iges; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).",
+                "obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).",
             ),
             jopt(
                 "export",
@@ -45,7 +45,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("scene.closeAll", Files, "Asks to close every open scene.").side_effect(),
     // USD import (docs/BEHAVIOR-USD-IMPORT.md): Operandi's own name, a
     // placeholder until the registry thread rules on it.
-    script("operandi.usd.import", Files, "Opens a USD file (.usd, .usda, .usdc, .usdz) as a new unsaved scene with these import options and shows the import report: upAxis file/y/z, units file/m/cm/mm/in/ft, materials materialx/preview/none, cameras, lights and graphs (the node graph sidecar, graphsFile or <name>_graphs.json beside it) true/false. Without a filename opens the file panel, whose USD files ask the Import USD options.")
+    script("operandi.usd.import", Files, "Opens a USD file (.usd, .usda, .usdc, .usdz) as a new unsaved scene with these import options and shows the import report: upAxis file/y/z, units file/m/cm/mm/in/ft, materials materialx/preview/none, cameras, lights and graphs (the node graph sidecar, graphsFile or <name>_graphs.json beside it) true/false, payloads:false to leave payloads unloaded (each payload prim a box to load later). Without a filename opens the file panel, whose USD files ask the Import USD options.")
         .operandi()
         .args(&[
             opt("filename", ArgType::Path, N, None),
@@ -57,9 +57,21 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("graphs", BOOL, N, Some("true")),
             opt("graphsFile", ArgType::Path, N, None),
             opt("instances", ArgType::Choice(&["instances", "copies"]), N, Some("instances")),
+            opt("payloads", BOOL, N, Some("true")),
         ])
         .side_effect(),
-    script("scene.importReference", Files, "Adds a scene or model file's items (Operandi or Modo scene, OBJ, STL, glTF, GEO, PLY, FBX, 3MF, Alembic, USD; picked by extension) to the current scene, selected, as one undo step; meshes/shaders/lights/environments/cameras:false leave those out. options:{...} gives a kit importer's option values as JSON (keys from its [[importer.option]] tables; the rest take their defaults). Without a filename opens the import panel. scene.open opens a file as its own scene.")
+    // OBJ import options (OI-01..13): Operandi's own name, a placeholder
+    // like operandi.usd.import's.
+    script("operandi.obj.import", Files, "Imports an OBJ file with these options and never asks: units m/cm/mm/in (the unit the file's numbers are in) and groups true/false (every g group its own mesh, not only every o object); either left out follows Preferences > File I/O > Wavefront OBJ. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename opens the file panel, whose OBJ files ask the Import OBJ options.")
+        .operandi()
+        .args(&[
+            opt("filename", ArgType::Path, N, None),
+            opt("units", ArgType::Choice(&["m", "cm", "mm", "in"]), N, None),
+            opt("groups", BOOL, N, None),
+            opt("into", ArgType::Choice(&["new", "current"]), N, Some("new")),
+        ])
+        .side_effect(),
+    script("scene.importReference", Files, "Adds a scene or model file's items (Operandi or Modo scene, OBJ, STL, glTF, GEO, PLY, FBX, 3MF, Alembic, USD, SVG as curves; picked by extension) to the current scene, selected, as one undo step; meshes/shaders/lights/environments/cameras:false leave those out. options:{...} gives a kit importer's option values as JSON (keys from its [[importer.option]] tables; the rest take their defaults). Without a filename opens the import panel. scene.open opens a file as its own scene.")
         .args(&[
             opt("filename", ArgType::Path, N, None),
             opt("meshes", BOOL, N, Some("true")),
@@ -69,4 +81,32 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("cameras", BOOL, N, Some("true")),
             opt("options", ArgType::Json, N, None),
         ]).undo(),
+    script("reference.add", Files, "Adds a Reference item that links a file (USD, an Operandi scene, or any file Import reads) instead of copying it: the file's items show and render under it, and the scene saves only the path. One undo step. Without a filename opens the file panel.")
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .undo()
+        .operandi(),
+    script("reference.makeLocal", Files, "Turns the selected Reference item's linked items into ordinary items under it, as one undo step; the item stays as a Group Locator.").undo().operandi(),
+    script("reference.reload", Files, "Reads the selected Reference items' files again (every Reference item's when none is selected), to show changes made on disk. Not an undo step.").side_effect().operandi(),
+    script("usd.exportOverrides", Files, "Writes only what changed since the scene's items were imported from USD, as a .usda override layer that sublayers the original files: moved, hidden, reshaped and re-materialled items as overrides, deleted ones deactivated, new ones defined. full:true writes imported meshes whose polygons changed in full. Without a filename opens the file panel.")
+        .args(&[
+            opt("filename", ArgType::Path, N, None),
+            opt("full", BOOL, N, Some("false")),
+        ])
+        .side_effect()
+        .operandi(),
+    script("usd.payload", Files, "Loads (load:true, the default) or unloads (load:false) the payloads of the selected items from USD, or of every one in the scene with all:true. An unloaded payload's contents leave the scene and its item shows a dashed box where they were; loading reads them from the file again. One undo step per file; the state saves with the scene.")
+        .args(&[
+            opt("load", BOOL, N, Some("true")),
+            opt("all", BOOL, N, Some("false")),
+        ])
+        .undo()
+        .operandi(),
+    script("usd.setVariant", Files, "Picks another variant in a variant set of the selected item's USD prim, or of the nearest prim above it that has the set (prim: names it): what the file composes with that variant replaces the items there, as one undo step. The selection is saved with the scene and written by usd.exportOverrides.")
+        .args(&[
+            arg("set", ArgType::Text, N),
+            arg("variant", ArgType::Text, N),
+            opt("prim", ArgType::Text, N, None),
+        ])
+        .undo()
+        .operandi(),
 ];

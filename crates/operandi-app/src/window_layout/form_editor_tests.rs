@@ -1,10 +1,10 @@
 //! Layouts stage 7: the Form Editor and menus as forms
 //! (BEHAVIOR-LAYOUTS-STAGE7.md, form_editor.rs, app_menu.rs).
-use super::*;
 use crate::app_menu::{Entry, Menu, line_action};
 use crate::form::command_form::{self as cf, End, Form};
 use crate::layouts_tests::{data_root, frames, launch};
 use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use std::path::Path;
 
 fn app(root: &Path) -> (Operandi, Context) {
@@ -174,9 +174,11 @@ fn lay83_system_form_editor_opens_the_floating_form_editor() {
         rows(&system),
         vec![
             ("Form Editor".to_owned(), true, None, false),
-            // Python scripting (preview), shown while its switch is on.
             ("Script Console".to_owned(), true, None, false),
             ("Run Script…".to_owned(), true, None, false),
+            // Kits (kit_manager.rs), after a divider.
+            ("Kits…".to_owned(), true, None, false),
+            ("Install Kit…".to_owned(), true, None, false),
         ]
     );
     let action = system.leaves()[0].action;

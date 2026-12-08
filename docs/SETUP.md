@@ -21,9 +21,12 @@ Everyone needs:
 - **A C++17 compiler.** Several crates compile vendored C++ (remeshing,
   Alembic).
 
-Git LFS, Ninja and Python are only needed for the optional Cycles renderer
-(step 5). Python 3.10+ is also needed if you work on icons (see "Icons" in
-[AGENTS.md](../AGENTS.md)).
+- **Python 3** (3.13 recommended). Python scripting is built in by
+  default (since 2026-11-30), so a normal build links against the Python it
+  finds; see "Python scripting" in step 5.
+
+Git LFS and Ninja are only needed for the optional Cycles renderer
+(step 5).
 
 ### macOS
 
@@ -203,6 +206,39 @@ cargo run --locked -p operandi-app --no-default-features
 ```
 
 `scripts/check-no-painting.sh` checks that such a build has none of it.
+
+### Python scripting (on by default)
+
+A normal build embeds Python, linked against the Python on your PATH (or
+the one `PYO3_PYTHON` names). The program then needs that Python's
+library when it starts; the build arranges that for you:
+
+- **Windows:** the build copies `python3XY.dll` (for example
+  `python313.dll`) and `python3.dll` from your Python's folder next to
+  `operandi-app.exe`. Install Python from python.org and tick **Add
+  python.exe to PATH**. If the build prints a "Python scripting: ... not
+  found" warning, or Operandi says `python313.dll was not found`, add your
+  Python's folder (the one with `python.exe` in it, for example
+  `%LOCALAPPDATA%\Programs\Python\Python313`) to PATH, or build again
+  after installing Python.
+- **Linux:** the program remembers where your Python's `libpython` is (an
+  rpath), so a Python outside the system folders (pyenv, uv,
+  `scripts/fetch-python.sh`) works without `LD_LIBRARY_PATH`.
+- **macOS:** nothing to do.
+
+To link the same pinned Python the app bundle and CI use (macOS and Linux):
+
+```bash
+scripts/fetch-python.sh
+```
+
+```bash
+PYO3_CONFIG_FILE="$PWD/development/python/pyo3-config.txt" cargo run --locked -p operandi-app
+```
+
+To build without Python at all, leave out the default features and name
+the ones you want, for example
+`cargo run --locked -p operandi-app --no-default-features --features painting`.
 
 ### Animation (always on)
 

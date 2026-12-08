@@ -1,8 +1,8 @@
 //! Set Position dialog: a draft bound to its original scene and document,
 //! in the shared form dialog (UIC-80..99).
-use super::*;
+use crate::*;
 
-pub(super) struct SetPositionDialog {
+pub(crate) struct SetPositionDialog {
     target: PositionTarget,
     form: form::Dialog,
 }
@@ -19,7 +19,7 @@ fn rows() -> Vec<form::Row> {
     ]
 }
 impl Operandi {
-    pub(super) fn open_set_position(&mut self) {
+    pub(crate) fn open_set_position(&mut self) {
         if self.set_position.is_some() {
             return;
         }
@@ -37,7 +37,7 @@ impl Operandi {
             Err(error) => self.status = error,
         }
     }
-    pub(super) fn assign_position(
+    pub(crate) fn assign_position(
         &mut self,
         axis: PositionAxis,
         value: f64,
@@ -51,7 +51,7 @@ impl Operandi {
             expected: target,
         }))
     }
-    pub(super) fn set_position_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn set_position_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.set_position.take() else {
             return;
         };

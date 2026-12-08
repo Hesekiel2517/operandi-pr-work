@@ -129,7 +129,7 @@ impl Editor {
         let whole_target = selected.is_empty() || selected.len() == source.faces.len();
         let mut candidate = scene.clone();
         candidate.selection.faces = if whole_target {
-            Vec::new()
+            Default::default()
         } else {
             selected
                 .iter()

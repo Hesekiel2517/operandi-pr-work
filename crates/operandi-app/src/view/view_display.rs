@@ -672,18 +672,19 @@ impl ViewDisplay {
         let d = &self.settings.drawing;
         let mut g = group;
         // Show Wireframe in Item Mode decides Item mode's plain wire
-        // (VS-6): on, every shown mesh draws it at full opacity in the
-        // group's overlay (None turns it on as the default Colored); off,
-        // none does, whatever the overlay, and the group's Wireframe Color
-        // goes with it. Selection highlights aren't plain wire and still
-        // draw. Component modes keep the group's overlay; Wireframe style
-        // is its own wire.
+        // (VS-6): on, every shown mesh draws it in the group's overlay
+        // (None turns it on as the default Colored) at the group's
+        // Wireframe Opacity; off, none does, whatever the overlay, and the
+        // group's Wireframe Color goes with it. Selection highlights aren't
+        // plain wire and still draw. Component modes keep the group's
+        // overlay; Wireframe style is its own wire.
+        // VS-6 first drew Item mode's wire at full opacity, ignoring the
+        // slider; Jason, 2026-12-04: Wireframe Opacity applies here too.
         if mode == Mode::Item && g.style != Style::Wireframe {
             if d.item_mode_wireframe {
                 if g.overlay == Overlay::None {
                     g.overlay = Overlay::default();
                 }
-                g.opacity = 100;
             } else {
                 g.overlay = Overlay::None;
             }
@@ -842,7 +843,7 @@ impl Presets {
         };
         let bytes = serde_json::to_vec_pretty(&file).map_err(io::Error::other)?;
         let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-        super::resource_write::write_bytes(path, &temp, &bytes)
+        crate::resource_write::write_bytes(path, &temp, &bytes)
     }
 }
 
@@ -1000,6 +1001,28 @@ mod tests {
         };
         d.settings.drawing.item_mode_wireframe = true;
         assert_eq!(d.effective(uniform, Mode::Item).overlay, Overlay::Uniform);
+    }
+
+    /// Wireframe Opacity applies in Item mode too (Jason, 2026-12-04), as
+    /// in component modes; Wireframe style stays full strength.
+    #[test]
+    fn item_mode_wire_keeps_the_groups_opacity() {
+        let mut d = ViewDisplay::default();
+        d.settings.drawing.item_mode_wireframe = true;
+        let g = Group {
+            opacity: 25,
+            ..d.settings.active
+        };
+        for mode in [Mode::Item, Mode::Vertex, Mode::Edge, Mode::Polygon] {
+            assert_eq!(d.effective(g, mode).opacity, 25, "{mode:?}");
+        }
+        let faded_out = Group { opacity: 0, ..g };
+        assert!(!d.effective(faded_out, Mode::Item).draws_wire());
+        let wire = Group {
+            style: Style::Wireframe,
+            ..g
+        };
+        assert_eq!(d.effective(wire, Mode::Item).opacity, 100);
     }
 
     /// VS-6: off hides Item mode's plain wire though the overlay is still

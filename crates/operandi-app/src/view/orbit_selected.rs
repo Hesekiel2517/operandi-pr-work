@@ -6,7 +6,7 @@
 //! components' points (the whole active mesh with none selected), or in
 //! Item mode the selected items. With nothing selected the view orbits as
 //! usual. Provisional details: VP-Q07.
-use super::*;
+use crate::*;
 use glam::DMat3;
 
 /// After an orbit that turned the camera from basis `before` (eye, right,
@@ -72,7 +72,7 @@ pub(crate) struct PivotMemo {
 
 impl Operandi {
     /// The point Orbit Selected turns about: the selection's centre.
-    pub(super) fn orbit_pivot(&mut self) -> Option<DVec3> {
+    pub(crate) fn orbit_pivot(&mut self) -> Option<DVec3> {
         let scene = &self.editor.scene;
         let serial = self.editor.history.history_serial;
         if let Some(memo) = &self.orbit_pivot_memo

@@ -80,6 +80,43 @@ fn item<'a>(scene: &'a Scene, name: &str) -> &'a Item {
     scene.items.iter().find(|i| i.name == name).unwrap()
 }
 
+/// A matrix that translate, rotate and scale can't make comes in whole:
+/// the item leans, and takes a shear (item_shear.rs). Nothing is left out.
+#[test]
+fn a_leaning_matrix_becomes_an_item_with_shear() {
+    for up in ["Y", "Z"] {
+        let mut s = stage(up);
+        let root = prim(&mut s, "root", "Xform", -1, DMat4::IDENTITY);
+        // A turned box stretched along the file's X.
+        let local = DMat4::from_translation(DVec3::new(1., 2., 3.))
+            * DMat4::from_scale(DVec3::new(2., 1., 1.))
+            * DMat4::from_rotation_z(45f64.to_radians());
+        let lean = prim(&mut s, "Lean", "Xform", root as i64, local);
+        mesh_prim(&mut s, "LeanShape", lean as i64, &QUAD, &[&[0, 1, 2, 3]]);
+        let imported = run(&s, &UsdImportOptions::default());
+        let scene = &imported.scene;
+        let it = item(scene, "Lean");
+        assert!(
+            it.transform.shear != DVec3::ZERO,
+            "{up}: {:?}",
+            it.transform
+        );
+        // Where the file puts the corner (1, 1, 0), turned to Y-up.
+        let turn = if up == "Z" {
+            DMat4::from_rotation_x(-90f64.to_radians())
+        } else {
+            DMat4::IDENTITY
+        };
+        let expected = (turn * local).transform_point3(DVec3::new(1., 1., 0.));
+        let world = scene.world_matrix(it.id).unwrap();
+        let got = world.transform_point3(it.mesh.vertices[2]);
+        assert!(got.abs_diff_eq(expected, 1e-9), "{up}: {got} vs {expected}");
+        let notes = imported.notes.join("\n");
+        assert!(!notes.contains("shear"), "{notes}");
+        scene.validate().unwrap();
+    }
+}
+
 /// A Z-up file: the one /root Xform drops out, an Xform holding a Mesh is
 /// one mesh item, a turn about the file's up is a turn about the scene's
 /// Y, and points land where the file puts them (Y-up).

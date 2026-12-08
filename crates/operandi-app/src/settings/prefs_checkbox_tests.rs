@@ -3,9 +3,9 @@
 //! state, greyed with the reason (prefs-checkbox-refresh). The Python box
 //! once stayed unticked: the row's group diff paired leaves by position,
 //! and a field the JSON left out shifted them, so the click was undone.
-use super::tests::draw;
-use super::*;
 use crate::preferences::Page;
+use crate::tests::draw;
+use crate::*;
 use egui::accesskit::{self, Role, Toggled};
 
 const SIZE: Vec2 = vec2(1440., 1400.);
@@ -49,9 +49,12 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     frame(a, ctx, vec![Event::PointerMoved(pos2(1., 1.))]);
 }
 
-/// The Preferences window's checkboxes: (label, enabled, toggled, centre).
+/// The Preferences window's checkboxes: (label, enabled, toggled, centre),
+/// by label then height. The accessibility tree's node order changes as
+/// the page scrolls, so it can't number them (a box's index must stay the
+/// same while it's scrolled into view).
 fn boxes(nodes: &[accesskit::Node], window: Rect) -> Vec<(String, bool, Option<Toggled>, Pos2)> {
-    nodes
+    let mut found: Vec<_> = nodes
         .iter()
         .filter(|n| n.role() == Role::CheckBox && n.bounds().is_some())
         // Rows scrolled out of view still have nodes: keep them, so a
@@ -65,7 +68,9 @@ fn boxes(nodes: &[accesskit::Node], window: Rect) -> Vec<(String, bool, Option<T
                 center(n),
             )
         })
-        .collect()
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.3.y.total_cmp(&b.3.y)));
+    found
 }
 
 fn window(ctx: &Context) -> Rect {
@@ -188,50 +193,22 @@ fn every_preference_checkbox_shows_its_new_state_after_a_click() {
     assert!(clicked >= 20, "only {clicked} checkboxes clicked");
 }
 
+/// Animation and Python scripting are always on (Jason, 2026-11-24 and
+/// 2026-11-30): the Application page has no Experimental boxes for them.
 #[test]
-fn python_box_ticks_and_saves_and_animation_has_none() {
+fn no_experimental_boxes_for_animation_or_python() {
     let ctx = context();
     let mut a = Operandi::empty();
     a.open_preferences();
     a.preferences_ui.page = Page::Application;
-    let find = |a: &mut Operandi, label: &str| {
-        page_boxes(a, &ctx)
-            .into_iter()
-            .find(|b| b.0 == label)
-            .unwrap_or_else(|| panic!("{label} box"))
-    };
-    let label = "Python scripting (preview)";
-    let before = a.undo_autosave.python_preview;
-    let (_, _, shown, at) = find(&mut a, label);
-    assert_eq!(shown, Some(before.into()));
-    click(&mut a, &ctx, at);
-    assert_eq!(
-        a.undo_autosave.python_preview, !before,
-        "the preference changed"
+    let boxes = page_boxes(&mut a, &ctx);
+    assert!(
+        boxes
+            .iter()
+            .all(|b| b.0 != "Animation" && !b.0.contains("Python")),
+        "{:?}",
+        boxes.iter().map(|b| &b.0).collect::<Vec<_>>()
     );
-    assert_eq!(find(&mut a, label).2, Some((!before).into()), "drawn");
-    // The same path as the command (UIC-164).
-    a.execute("pref.value application.python_preview ?");
-    assert_eq!(a.status, (!before).to_string());
-    // Animation is always on now (anim_switch.rs): no box for it.
-    assert!(page_boxes(&mut a, &ctx).iter().all(|b| b.0 != "Animation"));
-}
-
-#[test]
-fn a_switch_forced_by_its_environment_shows_the_forced_state_greyed() {
-    let ctx = context();
-    let mut a = Operandi::empty();
-    a.open_preferences();
-    a.preferences_ui.page = Page::Application;
-    crate::python_switch::force_for_test(Some(true));
-    let found = page_boxes(&mut a, &ctx);
-    let python = found
-        .iter()
-        .find(|b| b.0 == "Python scripting (preview)")
-        .unwrap();
-    crate::python_switch::force_for_test(None);
-    assert!(!a.undo_autosave.python_preview, "the preference is off");
-    assert_eq!((python.1, python.2), (false, Some(Toggled::True)));
 }
 
 /// The cause, for every group: a field the JSON leaves out at one value

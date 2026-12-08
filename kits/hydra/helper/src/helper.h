@@ -16,6 +16,7 @@
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/base/vt/value.h>
+#include <pxr/imaging/hgi/hgi.h>
 
 #include <functional>
 #include <map>
@@ -36,9 +37,18 @@ struct Picture {
 // else touches OpenUSD. `exe` is argv[0].
 void setup_plugins(const std::string& exe);
 
+// protocol_out.cpp: keep stdout for the protocol lines (std::cout) and
+// send everything else a library prints there to stderr. Call first.
+void protect_protocol_stdout();
+
 // The folder the helper's kit is in (OPERANDI_KIT_DIR, else worked out
 // from the helper's own path: <kit>/bin/<platform>/operandi-hydra).
 std::string kit_dir(const std::string& exe);
+
+// gpu.cpp: the platform's Hgi (Metal on the Mac; OpenGL elsewhere, with
+// a headless context made current first). Null with `error` set when the
+// graphics card or driver can't run Hydra.
+pxr::HgiUniquePtr make_hgi(std::string* error);
 
 // shadows.cpp: shadow maps for Storm's distant lights (OpenGL and Vulkan
 // only; see storm.cpp).
@@ -92,7 +102,14 @@ struct RenderRequest {
     std::function<bool()> cancelled;
     // 0..1 as passes are drawn.
     std::function<void(float)> progress;
+    // The colour picture so far, about every kPartialSeconds while a
+    // progressive renderer (Arnold) refines; never for one that finishes
+    // in a pass (Storm).
+    std::function<void(const Picture&)> partial;
 };
+
+// Seconds between in-progress pictures (`partial:` lines).
+constexpr double kPartialSeconds = 0.5;
 
 // What a render made: `combined` and the other outputs asked for, by ORS
 // output name.

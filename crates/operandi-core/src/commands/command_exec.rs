@@ -188,7 +188,13 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
             entry["types"] = json!(
                 crate::item_list::AddItemKind::ALL
                     .iter()
-                    .map(|k| k.key())
+                    .map(|k| k.key().to_owned())
+                    // Turned-on kits' item kinds (`[[item]]`).
+                    .chain(
+                        crate::kits::kit_items::kit_item_kinds()
+                            .into_iter()
+                            .map(|k| k.id)
+                    )
                     .collect::<Vec<_>>()
             );
         }
@@ -300,13 +306,29 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
     let mut steps = steps.into_iter();
     let mut first = Arc::unwrap_or_clone(steps.next().expect("more than one step"));
     for step in steps {
-        first.records.0.extend(Arc::unwrap_or_clone(step).records.0);
+        let step = Arc::unwrap_or_clone(step);
+        first.records.0.extend(step.records.0);
+        merge_falloff_changes(&mut first, step.falloff);
     }
     first.records.0.extend(last.records.0);
     first.after = last.after;
     first.identity_after = last.identity_after;
+    merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
+}
+
+fn merge_falloff_changes(
+    step: &mut crate::Checkpoint,
+    next: Option<crate::editor::falloff_history::FalloffChange>,
+) {
+    if let Some(next) = next {
+        if let Some(change) = &mut step.falloff {
+            change.after = next.after;
+        } else {
+            step.falloff = Some(next);
+        }
+    }
 }
 
 /// The current command name for `given`, with the arguments a renamed
@@ -383,7 +405,6 @@ pub fn command_for(
 /// command `name` (current spelling, arguments already checked) on `e`.
 /// `Ok(None)` when it already ran the command.
 pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Option<Command>> {
-    let active = |e: &Editor| e.scene.selection.item.ok_or("No active item");
     if let Some(cmd) = crate::meshblend::commands::parse(name, a)? {
         return Ok(Some(Command::MeshBlend(cmd)));
     }
@@ -399,6 +420,19 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    // The command names are matched in groups, each handing a name it
+    // doesn't know to the next (`built_in_scene_items` first, ending in
+    // `built_in_maps_and_scene`, which refuses an unknown name). Put a new
+    // command in the group it belongs to.
+    built_in_scene_items(e, name, a)
+}
+
+/// `built_in`, continued: meshes, smoothing, the Items list and item names.
+fn built_in_scene_items(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
     let cmd = match name {
         "mesh.new" => {
             let command = match a.get("name").filter(|v| !v.is_null()) {
@@ -440,10 +474,13 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
         // unselect or hide; `pattern` defaults to "*".
         "item.create" => {
             let kind = req_str(a, "type")?;
-            Command::AddItem(
-                crate::item_list::AddItemKind::from_key(kind)
-                    .ok_or(format!("Unknown item type {kind}"))?,
-            )
+            match crate::item_list::AddItemKind::from_key(kind) {
+                Some(k) => Command::AddItem(k),
+                None if crate::kits::kit_items::kind(kind).is_some() => {
+                    Command::AddKitItem(kind.into())
+                }
+                None => return Err(format!("Unknown item type {kind}")),
+            }
         }
         "item.pattern" => {
             let action = req_str(a, "action")?;
@@ -528,6 +565,74 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 }
             }
         },
+        _ => return built_in_item_edits(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `item.drop`: `action` is a key such as "match_position"; Place needs
+/// `ray_origin` and `ray_direction` (world).
+///
+/// Without `destination` (the Setup toolset's Match buttons), the last
+/// selected item is the destination and the items selected before it are
+/// the sources (provisional, DA-Q-MATCH-BUTTON in
+/// docs/SPECIFICATION_QUESTIONS.md). With `destination`, `sources`
+/// defaults to the whole item selection in order.
+fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
+    let action = req_str(a, "action")?;
+    let action =
+        crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
+    let sel = &e.scene.selection;
+    let mut selected: Vec<u64> = sel
+        .item
+        .into_iter()
+        .chain(sel.also.iter().copied())
+        .collect();
+    let destination = match opt_u64(a, "destination")? {
+        Some(id) => id,
+        None => {
+            if selected.len() < 2 {
+                return Err(format!(
+                    "{}: select the items to change, then the item to match last",
+                    action.label()
+                ));
+            }
+            selected.pop().expect("two or more selected")
+        }
+    };
+    let sources = match a.get("sources") {
+        None | Some(Value::Null) => selected,
+        Some(v) => v
+            .as_array()
+            .ok_or("sources is an array of item ids")?
+            .iter()
+            .map(|id| id.as_u64().ok_or("sources is an array of item ids"))
+            .collect::<std::result::Result<Vec<u64>, _>>()?,
+    };
+    let ray = match (a.get("ray_origin"), a.get("ray_direction")) {
+        (Some(o), Some(d)) => Some(crate::drop_action::Ray {
+            origin: vec3(o)?,
+            direction: vec3(d)?,
+        }),
+        (None, None) => None,
+        _ => return Err("Give both ray_origin and ray_direction".into()),
+    };
+    Ok(Command::DropAction {
+        action,
+        sources,
+        destination,
+        ray,
+    })
+}
+
+/// `built_in`, continued: environment lights, visibility, parenting, Drop Action and item transforms.
+fn built_in_item_edits(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let active = |e: &Editor| e.scene.selection.item.ok_or("No active item");
+    let cmd = match name {
         "environment.light" => {
             let item = match opt_u64(a, "envMaterial")? {
                 Some(layer) => match e.scene.environment_layer(layer) {
@@ -570,43 +675,8 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
             parent: opt_u64(a, "parent")?,
             keep_position: opt_bool(a, "keep_position")?.unwrap_or(true),
         },
-        // Drop Action (drop-action-2026-11-06): `action` is a key such as
-        // "match_position"; `sources` defaults to the item selection in
-        // order; Place needs `ray_origin` and `ray_direction` (world).
-        "item.drop" => {
-            let action = req_str(a, "action")?;
-            let action = crate::DropAction::from_key(action)
-                .ok_or(format!("Unknown drop action {action}"))?;
-            let sources = match a.get("sources") {
-                None | Some(Value::Null) => {
-                    let sel = &e.scene.selection;
-                    sel.item
-                        .into_iter()
-                        .chain(sel.also.iter().copied())
-                        .collect()
-                }
-                Some(v) => v
-                    .as_array()
-                    .ok_or("sources is an array of item ids")?
-                    .iter()
-                    .map(|id| id.as_u64().ok_or("sources is an array of item ids"))
-                    .collect::<std::result::Result<Vec<u64>, _>>()?,
-            };
-            let ray = match (a.get("ray_origin"), a.get("ray_direction")) {
-                (Some(o), Some(d)) => Some(crate::drop_action::Ray {
-                    origin: vec3(o)?,
-                    direction: vec3(d)?,
-                }),
-                (None, None) => None,
-                _ => return Err("Give both ray_origin and ray_direction".into()),
-            };
-            Command::DropAction {
-                action,
-                sources,
-                destination: opt_u64(a, "destination")?.ok_or("destination is required")?,
-                ray,
-            }
-        }
+        // Drop Action (drop-action-2026-11-06); see `drop_action_command`.
+        "item.drop" => drop_action_command(e, a)?,
         "item.transform" => {
             let id = match opt_u64(a, "item")? {
                 Some(id) => id,
@@ -623,11 +693,26 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
             if let Some(v) = a.get("scale") {
                 transform.scale = vec3(v)?;
             }
+            if let Some(v) = a.get("shear") {
+                transform.shear = vec3(v)?;
+            }
             Command::ItemTransform {
                 item: id,
                 transform,
             }
         }
+        _ => return built_in_polygons_and_uvs(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: polygon and curve commands, vertex map transfer, parts, UV unwrap and pack, hide.
+fn built_in_polygons_and_uvs(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let cmd = match name {
         "poly.flip" => Command::FlipPolygons,
         "poly.triple" => Command::Triple,
         "poly.quadruple" => Command::QuadruplePolygon,
@@ -725,6 +810,18 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
             a,
             e.presets.get::<crate::uv_tools::UvPackPreset>(),
         )?),
+        _ => return built_in_uv_maps_and_solids(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: uV islands and maps, remeshing, baking, Boolean, Drill and materials.
+fn built_in_uv_maps_and_solids(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let cmd = match name {
         // UV editing stage 1 (uv-editing-2026-11-16); `operandi.*` names
         // are placeholders (docs/NAMES-NEEDED.md).
         "operandi.uv.fit" => Command::UvIsland(crate::uv_edit::fit_args(a, &e.uv_island_memory)?),
@@ -840,6 +937,18 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
             expected: None,
             material: None,
         }),
+        _ => return built_in_sets_and_edges(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: selection sets and edge commands.
+fn built_in_sets_and_edges(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let cmd = match name {
         // Selection Sets: `name` is the set (or group) name; select.useSet
         // takes `mode` replace|add|remove, select.deleteSet without `name`
         // deletes every set of the current mode, select.convertGroup takes `sets` (names;
@@ -899,6 +1008,19 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 Command::AddEdgePoint { a: a_, b: b_, t }
             }
         }
+        _ => return built_in_vertices(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: vertex commands, Delete, Align, Symmetry and item type.
+fn built_in_vertices(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let active = |e: &Editor| e.scene.selection.item.ok_or("No active item");
+    let cmd = match name {
         // `position` [x, y, z], or the map's x, y and z.
         "vert.new" => Command::NewVertex(match a.get("position") {
             Some(p) => vec3(p)?,
@@ -983,6 +1105,9 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 None => active(e)?,
             };
             let name = req_str(a, "type")?;
+            if let Some(retype) = crate::static_mesh::set_type(e, id, name) {
+                return Ok(Some(retype));
+            }
             let kind = crate::camera_light::LightKind::ALL
                 .iter()
                 .copied()
@@ -993,6 +1118,19 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 edit: crate::camera_light::LightEdit::Kind(kind),
             }
         }
+        _ => return built_in_lights_and_images(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: light colour and mesh lights, texture images.
+fn built_in_lights_and_images(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let active = |e: &Editor| e.scene.selection.item.ok_or("No active item");
+    let cmd = match name {
         "light.temperature" => {
             if a.get("gamma").is_some_and(|g| !g.is_null()) {
                 return Err("light.temperature gamma isn't supported yet; leave it out".into());
@@ -1044,6 +1182,28 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
         }
+        "operandi.shader.addGroup" => {
+            use crate::shader_tree::TagType;
+            let want = opt_str(a, "type")?.unwrap_or("Material");
+            let tag_type = TagType::ALL
+                .iter()
+                .copied()
+                .find(|t| {
+                    t.label()
+                        .replace(' ', "")
+                        .eq_ignore_ascii_case(&want.replace(' ', ""))
+                })
+                .ok_or(format!("Unknown tag type {want}"))?;
+            Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::AddGroup {
+                tag_type,
+                tag: req_str(a, "tag")?.into(),
+                selected: opt_u64(a, "layer")?,
+            })
+        }
+        "operandi.shader.create" => Command::AddKitMaterial {
+            kind: req_str(a, "type")?.into(),
+            selected: opt_u64(a, "layer")?,
+        },
         "texture.delete" => {
             use crate::shader_tree::NodeKind;
             let id = opt_u64(a, "item")?.ok_or("item is required")?;
@@ -1065,12 +1225,24 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 }
             }
         }
+        _ => return built_in_textures_and_cleanup(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: texture locators and masks, Reset and Freeze, Mesh Cleanup.
+fn built_in_textures_and_cleanup(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let cmd = match name {
         "texture.setLocator" | "texture.setVMap" | "mask.setPTag" | "mask.setPTagType" => {
             use crate::shader_tree::{NodeKind, TagMask, TagType, TextureLayer, TextureSource};
             let id = opt_u64(a, "layer")?.ok_or("layer is required")?;
             let mut node = e
                 .scene
-                .shader_tree
+                .render_shader_tree()
                 .get(id)
                 .cloned()
                 .ok_or(format!("No layer {id}"))?;
@@ -1184,6 +1356,18 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
                 target: None,
             }
         }
+        _ => return built_in_maps_and_scene(e, name, a),
+    };
+    Ok(Some(cmd))
+}
+
+/// `built_in`, continued: subdivide, Center, vertex maps, node materials, Save As and channels. The last group: an unknown name is refused here.
+fn built_in_maps_and_scene(
+    e: &mut Editor,
+    name: &str,
+    a: &Map<String, Value>,
+) -> Result<Option<Command>> {
+    let cmd = match name {
         // BRQ-10: options not given take the Reset values, not the last used.
         "poly.subdivide" => {
             let (options, times) = subdivide_args(a)?;
@@ -1611,7 +1795,7 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
     let named = match opt_str(a, "format")? {
         None => None,
         Some(f) => Some(interchange::script_export_format(f).ok_or_else(|| {
-            format!("format is obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step or iges, not \"{f}\"")
+            format!("format is obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws, not \"{f}\"")
         })?),
     };
     // Both given and disagreeing is an error, as in the app.
@@ -1692,6 +1876,10 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::kit_reference::answer(e, &name, &a) {
         return Some(answer);
     }
+    // Kits' panel values (kit_panel.rs).
+    if let Some(answer) = crate::kit_panel::answer(e, &name, &a) {
+        return Some(answer);
+    }
     // The renderer choice and render snapshots (render_renderer.rs).
     if let Some(answer) = crate::render_renderer::answer(e, &name, &a) {
         return Some(answer);
@@ -1737,6 +1925,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::character_rig_commands::answer(e, &name, &a) {
         return Some(answer);
     }
+    if let Some(answer) = crate::rigging::acs3_bind_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
     if let Some(answer) = crate::skeleton::answer(e, &name, &a) {
         return Some(answer);
     }
@@ -1746,11 +1937,40 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::muscle_commands::answer(e, &name, &a) {
         return Some(answer);
     }
+    if let Some(answer) = crate::meshop_cage_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::meshop_curve_source::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::physics_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
     if let Some(answer) = crate::skin_weights::answer(e, &name, &a) {
         return Some(answer);
     }
     // The evaluation graph (eval_state.rs), read any time.
     if let Some(answer) = crate::eval_state::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // Every item with its tags (item_query.rs), for scripts and kits.
+    if let Some(answer) = crate::item_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // The Shader Tree's layers (shader_tree_query.rs), for scripts and kits.
+    if let Some(answer) = crate::materials::shader_tree_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // The evaluated scene for bridges to outside renderers (kit API 2).
+    if let Some(answer) = crate::scene_snapshot::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // Items' worlds, lenses and lights over a frame range (exporters).
+    if let Some(answer) = crate::scene_sample::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // Kits' panel values (kit_panel.rs), for a kit's Python.
+    if let Some(answer) = crate::kit_panel::answer(e, &name, &a) {
         return Some(answer);
     }
     if a.get("value").and_then(Value::as_str).map(str::trim) != Some("?") {

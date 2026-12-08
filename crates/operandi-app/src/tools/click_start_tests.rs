@@ -2,8 +2,8 @@
 //! shows its values and status but no handles and no change; the first
 //! press in the view makes it live at the click and goes on as the tool's
 //! own press (CS-15); Apply runs once and stays armed.
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 1600.);
 
@@ -114,6 +114,37 @@ fn apply_runs_once_and_drop_changes_nothing() {
     assert!(a.editor.is_armed());
 }
 
+/// TPN-04 (GitHub #545): once a click has started an armed tool, its Apply
+/// stays in the panel, greyed with the reason (UIC-117).
+#[test]
+fn apply_is_greyed_once_a_click_started_the_tool() {
+    use crate::tool_form::{Item, ToolForm};
+    fn apply(a: &Operandi) -> Option<(bool, String)> {
+        let mut form = ToolForm::<Parameters>::new();
+        crate::live_fields::live_footer(a, &mut form);
+        form.items.iter().find_map(|item| match item {
+            Item::Buttons(row) => row
+                .iter()
+                .find(|b| b.label == "Apply")
+                .map(|b| (b.enabled, b.why.clone())),
+            _ => None,
+        })
+    }
+    let ctx = Context::default();
+    let mut a = app(&ctx, Mode::Vertex);
+    a.execute("bend");
+    assert!(a.editor.is_armed());
+    assert_eq!(apply(&a).map(|b| b.0), Some(true));
+    a.run(Command::ToolClick {
+        point: DVec3::ZERO,
+        plane: 0,
+    });
+    assert!(a.editor.started_from_armed(), "{}", a.status);
+    let (enabled, why) = apply(&a).expect("Apply stays in its place");
+    assert!(!enabled);
+    assert!(why.contains("before the tool starts"), "{why}");
+}
+
 /// Edge Bevel and Vertex Bevel start at once too (2026-11-23): picked on a
 /// selection, each shows its gizmo with no click and leaves the mesh as it
 /// was until a drag.
@@ -127,8 +158,8 @@ fn edge_and_vertex_bevel_show_their_gizmo_at_once() {
         let mut a = app(&ctx, mode);
         let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
         match mode {
-            Mode::Edge => a.editor.scene.selection.edges = vec![edge],
-            _ => a.editor.scene.selection.vertices = vec![edge.0],
+            Mode::Edge => a.editor.scene.selection.edges = vec![edge].into(),
+            _ => a.editor.scene.selection.vertices = vec![edge.0].into(),
         }
         let before = points(&a);
         a.activate(tool);
@@ -174,7 +205,7 @@ fn bevel_shows_its_handles_at_once_and_drags_the_bevel() {
     // Vertex Extrude still starts at once.
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.activate(Tool::VertexExtrude);
     assert!(
         a.editor.session.live.is_some() && !a.editor.is_armed(),

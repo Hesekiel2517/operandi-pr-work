@@ -18,13 +18,13 @@
 //! for copies and faces. Two tool rows (UIC-132): the file and its
 //! options with the "x of y parts" count, then Import (the main control)
 //! and Cancel, None, All and the funnel (UIC-40).
-use super::*;
 use crate::kit_import_ui::Destination;
 use crate::tree_list::{
     Cell, Column, Heading, NameStyle, RowIcon, Selected, Side, TreeEvent, TreeHooks, TreeRow,
     TreeSpec, TreeState,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::kit_import::{KitImporter, OptionValues};
 use operandi_core::kit_structure::{Check, INCLUDE_OPTION, KitStructure, NodeKind, Picks};
 use std::path::PathBuf;
@@ -302,7 +302,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn import_structure_panel(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn import_structure_panel(&mut self, ui: &mut Ui, _area: Rect) {
         let mut state = std::mem::take(&mut self.import_structure.tree);
         let no_file = "No file to import: choose one with File > Import";
         let (chosen, all) = self

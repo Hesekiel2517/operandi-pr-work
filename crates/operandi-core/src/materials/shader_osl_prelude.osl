@@ -1,0 +1,533 @@
+// Operandi's shader tree sums as OSL functions (shader_osl.rs): a port of
+// pattern.wgsl and the helpers in shader_wgsl.rs, for renderers that take
+// OSL texture nodes (the Octane bridge kit). Keep the three in step.
+// Hashes run on 32-bit ints with wrapping multiplies; op_shr is the logical
+// shift of WGSL's unsigned ints. Cellular patterns use a 3×3×3 cell search of
+// their own (not Cycles' Voronoi): close to the viewport, not bit-equal.
+
+int op_shr(int h, int n) { return (h >> n) & ((1 << (32 - n)) - 1); }
+float op_mod(float a, float b) { return a - b * floor(a / b); }
+float op_smoothstep(float e0, float e1, float x) {
+  if (e1 <= e0) { return x <= e0 ? 0.0 : 1.0; }
+  float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+vector op_plane(int axis, vector p) {
+  if (axis == 0) { return vector(-p[2], p[1], 0.0); }
+  if (axis == 1) { return vector(p[0], -p[2], 0.0); }
+  return vector(p[0], p[1], 0.0);
+}
+float op_parity(float x, float width) {
+  float p = 2.0 * x;
+  float fl = floor(p);
+  float hf = fl * 0.5;
+  float sgn = 1.0 - 4.0 * (hf - floor(hf));
+  float f = p - fl;
+  float d = min(f, 1.0 - f);
+  return sgn * op_smoothstep(0.0, width * 0.5, d);
+}
+float op_cover(float dist, float hw, float transition) {
+  return 1.0 - op_smoothstep(hw - transition * 0.5, hw + transition * 0.5, dist);
+}
+float op_line(float x) { return abs((x - floor(x)) - 0.5); }
+vector op_hex_g(float uu, float vv) {
+  float r1 = 1.7320508;
+  float h1 = 0.8660254;
+  vector a = vector(op_mod(uu, 1.0) - 0.5, op_mod(vv, r1) - h1, 0.0);
+  vector b = vector(op_mod(uu - 0.5, 1.0) - 0.5, op_mod(vv - h1, r1) - h1, 0.0);
+  return dot(a, a) < dot(b, b) ? a : b;
+}
+float op_hex_edge(float uu, float vv) {
+  vector g = op_hex_g(uu, vv);
+  float gx = abs(g[0]);
+  float gy = abs(g[1]);
+  return 0.5 - max(gx, 0.5 * gx + 0.8660254 * gy);
+}
+int op_hash(int x, int y, int z) {
+  int h = (x * -1918454973) ^ (y * -669632447) ^ (z * -887442657);
+  h = h ^ op_shr(h, 15);
+  h = h * 739982445;
+  h = h ^ op_shr(h, 12);
+  h = h * 695872825;
+  return h ^ op_shr(h, 15);
+}
+vector op_random3(vector c) {
+  int x = int(c[0]);
+  int y = int(c[1]);
+  int z = int(c[2]);
+  return vector(float(op_shr(op_hash(x, y, z), 8)),
+                float(op_shr(op_hash(x + 7919, y, z), 8)),
+                float(op_shr(op_hash(x + 2 * 7919, y, z), 8))) / 16777216.0;
+}
+int op_ripple_hash(int x0) {
+  int x = x0;
+  x = x ^ op_shr(x, 16);
+  x = x * 2146121005;
+  x = x ^ op_shr(x, 15);
+  x = x * -2073254261;
+  return x ^ op_shr(x, 16);
+}
+// h % 12 with h read as unsigned.
+int op_umod12(int h) { return 2 * (op_shr(h, 1) % 6) + (h & 1); }
+vector op_grad12(int i) {
+  vector g[12] = {
+    vector(1, 1, 0), vector(-1, 1, 0), vector(1, -1, 0), vector(-1, -1, 0),
+    vector(1, 0, 1), vector(-1, 0, 1), vector(1, 0, -1), vector(-1, 0, -1),
+    vector(0, 1, 1), vector(0, -1, 1), vector(0, 1, -1), vector(0, -1, -1) };
+  return g[i];
+}
+vector op_gradient(int x, int y, int z, float phase) {
+  int h = op_hash(x, y, z);
+  vector g = op_grad12(op_umod12(h));
+  if (phase == 0.0) { return g; }
+  vector k = op_grad12(op_shr(h, 8) % 12) * 0.70710678;
+  float angle = 6.2831853 * phase;
+  float s = sin(angle);
+  float c = cos(angle);
+  return g * c + cross(k, g) * s + k * dot(k, g) * (1.0 - c);
+}
+float op_noise(vector p, float phase) {
+  vector cell = floor(p);
+  vector f = p - cell;
+  vector w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float total = 0.0;
+  for (int corner = 0; corner < 8; corner++) {
+    vector o = vector(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+    vector g = op_gradient(int(cell[0] + o[0]), int(cell[1] + o[1]), int(cell[2] + o[2]), phase);
+    float wx = o[0] > 0.0 ? w[0] : 1.0 - w[0];
+    float wy = o[1] > 0.0 ? w[1] : 1.0 - w[1];
+    float wz = o[2] > 0.0 ? w[2] : 1.0 - w[2];
+    total += wx * wy * wz * dot(g, f - o);
+  }
+  return total;
+}
+// The nearest and second nearest feature point (f1, f2) and the nearest
+// cell's three randoms; flat: in the z = 0 plane.
+void op_cells(vector p0, float randomness, int flat, output float f1, output float f2, output vector id) {
+  vector p = p0;
+  if (flat) { p[2] = 0.0; }
+  vector cell = floor(p);
+  float r = clamp(randomness, 0.0, 1.0);
+  f1 = 1e10;
+  f2 = 1e10;
+  id = vector(0.0);
+  int zr = flat ? 0 : 1;
+  for (int dz = -zr; dz <= zr; dz++) {
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        vector c = cell + vector(dx, dy, dz);
+        vector j = op_random3(c);
+        if (flat) { j[2] = 0.0; }
+        vector q = c + 0.5 + (j - 0.5) * r;
+        if (flat) { q[2] = 0.0; }
+        float d = length(p - q);
+        if (d < f1) {
+          f2 = f1;
+          f1 = d;
+          id = op_random3(c + vector(101.0, 0.0, 0.0));
+        } else if (d < f2) {
+          f2 = d;
+        }
+      }
+    }
+  }
+}
+float op_weave(float uu, float vv, float width, float roundness) {
+  float pu = 2.0 * uu;
+  float pv = 2.0 * vv;
+  float fu = pu - floor(pu);
+  float fv = pv - floor(pv);
+  float sum = floor(pu) + floor(pv);
+  float top_h = (sum - 2.0 * floor(sum * 0.5)) < 0.5 ? 1.0 : 0.0;
+  float hw = max(width * 0.5, 1e-6);
+  float xh = abs(fv - 0.5) / hw;
+  float xv = abs(fu - 0.5) / hw;
+  float in_h = xh < 1.0 ? 1.0 : 0.0;
+  float in_v = xv < 1.0 ? 1.0 : 0.0;
+  float ph = 1.0 + roundness * (sqrt(max(1.0 - xh * xh, 0.0)) - 1.0);
+  float pv2 = 1.0 + roundness * (sqrt(max(1.0 - xv * xv, 0.0)) - 1.0);
+  float sel_h = in_h * (top_h + (1.0 - top_h) * (1.0 - in_v));
+  float sel_v = in_v * ((1.0 - top_h) + top_h * (1.0 - in_h));
+  return sel_h * ph + sel_v * pv2;
+}
+float op_gabor(float uu, float vv, float orientation, float f, float bandwidth, float offset, float scale) {
+  float x = uu * scale + offset * 17.31;
+  float y = vv * scale + offset * 31.71;
+  float cx = floor(x);
+  float cy = floor(y);
+  float sum = 0.0;
+  for (int dx = -1; dx <= 1; dx++) {
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int k = 0; k < 8; k++) {
+        vector cell = vector(cx + dx, cy + dy, k);
+        vector r = op_random3(cell);
+        float ddx = x - (cell[0] + r[0]);
+        float ddy = y - (cell[1] + r[1]);
+        float d2 = ddx * ddx + ddy * ddy;
+        if (d2 > 1.0) { continue; }
+        float angle = orientation + clamp(bandwidth, 0.0, 1.0) * (r[2] - 0.5) * 3.14159265;
+        float along = ddx * cos(angle) + ddy * sin(angle);
+        float weight = r[2] < 0.5 ? -1.0 : 1.0;
+        sum += weight * exp(-3.14159265 * d2) * cos(6.2831853 * f * along);
+      }
+    }
+  }
+  return sum / 4.0;
+}
+vector op_poisson_point(vector p, int axis, int solid, float scale) {
+  if (solid) { return p * scale; }
+  return op_plane(axis, p) * scale;
+}
+// Pattern::value: t in 0..1 at p, from Pattern::packed (a = k[0..3],
+// b = k[4..7], c = k[8..11]).
+float op_pat(int mode, float k[12], vector p) {
+  int kind = int(k[0] + 0.5);
+  int axis = int(k[1] + 0.5);
+  vector uv = op_plane(axis, p);
+  float uu = uv[0];
+  float vv = uv[1];
+  if (mode == 0) {
+    float w = k[2];
+    float s = op_parity(uu, w) * op_parity(vv, w);
+    if (kind == 1) { s = op_parity(p[0], w) * op_parity(p[1], w) * op_parity(p[2], w); }
+    return 0.5 + 0.5 * s;
+  }
+  if (mode == 1) {
+    float hw = k[2] * 0.5;
+    float tr = k[3];
+    float ln = max(op_cover(op_line(uu), hw, tr), op_cover(op_line(vv), hw, tr));
+    if (kind == 1) { ln = op_cover(op_line(uu), hw, tr); }
+    if (kind == 2) {
+      float diagonal = op_line(uu - vv + 0.5) / 1.41421356;
+      ln = max(ln, op_cover(diagonal, hw, tr));
+    }
+    if (kind == 3) { ln = op_cover(op_hex_edge(uu, vv), hw, tr); }
+    if (kind == 4) {
+      ln = max(max(op_cover(op_line(p[0]), hw, tr), op_cover(op_line(p[1]), hw, tr)), op_cover(op_line(p[2]), hw, tr));
+    }
+    return 1.0 - ln;
+  }
+  if (mode == 2) {
+    float r = length(vector(uu - floor(uu + 0.5), vv - floor(vv + 0.5), 0.0));
+    if (kind == 1) {
+      float row = floor(vv + 0.5);
+      float shift = 0.5 * (row - 2.0 * floor(row * 0.5));
+      float us = uu - shift;
+      r = length(vector(us - floor(us + 0.5), vv - row, 0.0));
+    }
+    if (kind == 2) { r = length(p - floor(p + 0.5)); }
+    return 1.0 - op_cover(r, k[2] * 0.5, k[3]);
+  }
+  if (mode == 4) {
+    int octaves = clamp(int(k[4] + 0.5), 1, 8);
+    float amplitude = 1.0;
+    float frequency = 1.0;
+    float first = 0.0;
+    float rest = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < octaves; i++) {
+      float f1; float f2; vector id;
+      op_cells(p * frequency, 1.0, 0, f1, f2, id);
+      float d = 2.0 * f1;
+      if (kind == 0) { d = 1.0 - clamp(2.0 * (f2 - f1), 0.0, 1.0); }
+      float t = 1.0 - op_cover(d, k[2], k[3]);
+      if (i == 0) { first = t; } else { rest += amplitude * t; }
+      total += amplitude;
+      amplitude *= k[6];
+      frequency *= k[5];
+    }
+    float kk = 1.0 - k[7] * clamp(first, 0.0, 1.0);
+    return (first + kk * rest) / total;
+  }
+  if (mode == 5) {
+    float wave = op_noise(p / max(k[4], 1e-6), 0.0);
+    float r = length(uv) + k[3] * k[2] * wave;
+    float ring = 0.5 + 0.5 * cos(6.2831853 * r / max(k[2], 1e-6));
+    float grain = 0.5 + 0.5 * op_noise(p / max(k[6], 1e-6), 0.0);
+    float g = k[5] * 0.5;
+    return ring * (1.0 - g) + grain * g;
+  }
+  if (mode == 6) {
+    int n = clamp(int(k[2] + 0.5), 1, 32);
+    float sum = 0.0;
+    for (int i = 0; i < n; i++) {
+      vector centre = vector(float(op_shr(op_ripple_hash(i * 3), 8)),
+                             float(op_shr(op_ripple_hash(i * 3 + 1), 8)),
+                             float(op_shr(op_ripple_hash(i * 3 + 2), 8))) / 16777216.0 - 0.5;
+      float d = length(p - centre);
+      sum += cos(6.2831853 * (d / max(k[3], 1e-6) + k[4]));
+    }
+    return 0.5 - 0.5 * sum / float(n);
+  }
+  if (mode == 7) {
+    return 1.0 - op_weave(uu, vv, k[2], k[3]);
+  }
+  if (mode == 8) {
+    float g = op_gabor(uu, vv, k[2], k[3], k[4], k[5], k[6]);
+    return 1.0 - op_smoothstep(k[7], k[8], abs(g));
+  }
+  if (mode == 9) {
+    int solid = k[5] != 0.0;
+    int octaves = clamp(int(k[6] + 0.5), 1, 8);
+    float amplitude = 1.0;
+    float frequency = 1.0;
+    float sum = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < octaves; i++) {
+      vector q = op_poisson_point(p, axis, solid, k[4] * frequency);
+      float f1; float f2; vector id;
+      op_cells(q, k[10], !solid, f1, f2, id);
+      float d = 2.0 * f1;
+      if (kind == 0) { d = 1.0 - clamp(2.0 * (f2 - f1), 0.0, 1.0); }
+      float t = 1.0 - op_cover(d, k[2], k[3]);
+      if (k[9] != 0.0) { t = op_smoothstep(0.0, max(k[2], 1e-6), d); }
+      sum += amplitude * t;
+      total += amplitude;
+      amplitude *= k[8];
+      frequency *= k[7];
+    }
+    return sum / total;
+  }
+  // Noise (mode 3): procedural.rs noise_value.
+  int turbulence = kind == 2;
+  int octaves = clamp(int(k[2] + 0.5), 1, 8);
+  float phase = k[6] != 0.0 ? k[7] : 0.0;
+  float amplitude = 1.0;
+  float frequency = 1.0;
+  float first = 0.0;
+  float rest = 0.0;
+  float total = 0.0;
+  for (int i = 0; i < octaves; i++) {
+    float s = op_noise(p * frequency, phase);
+    if (turbulence) { s = abs(s); }
+    if (i == 0) { first = s; } else { rest += amplitude * s; }
+    total += amplitude;
+    amplitude *= k[4];
+    frequency *= k[3];
+  }
+  float t0 = turbulence ? 2.0 * first : 0.5 + 0.5 * first;
+  float kk = 1.0 - k[5] * clamp(t0, 0.0, 1.0);
+  float sum = (first + kk * rest) / max(total, 1e-12);
+  if (turbulence) { return clamp(2.0 * sum, 0.0, 1.0); }
+  return 0.5 + 0.5 * sum;
+}
+// Pattern::cell_random: three randoms for the cell holding p (0 for
+// patterns without cells).
+vector op_cell_random(int mode, float k[12], vector p) {
+  int kind = int(k[0] + 0.5);
+  int axis = int(k[1] + 0.5);
+  vector uv = op_plane(axis, p);
+  float uu = uv[0];
+  float vv = uv[1];
+  vector id = vector(0.0);
+  if (mode == 0) {
+    id = vector(floor(2.0 * uu), floor(2.0 * vv), 0.0);
+    if (kind == 1) { id = floor(2.0 * p); }
+  } else if (mode == 1) {
+    id = vector(floor(uu + 0.5), floor(vv + 0.5), 0.0);
+    if (kind == 1) { id = vector(floor(uu + 0.5), 0.0, 0.0); }
+    if (kind == 2) {
+      float d = uu - vv + 0.5;
+      id[2] = d - floor(d) > 0.5 ? 1.0 : 0.0;
+    }
+    if (kind == 3) {
+      vector ctr = uv - op_hex_g(uu, vv);
+      id = vector(round(ctr[0] * 2.0), round(ctr[1] * 2.0 / 1.7320508), 0.0);
+    }
+    if (kind == 4) { id = floor(p + 0.5); }
+  } else if (mode == 2) {
+    id = vector(floor(uu + 0.5), floor(vv + 0.5), 0.0);
+    if (kind == 1) {
+      float row = floor(vv + 0.5);
+      float shift = 0.5 * (row - 2.0 * floor(row * 0.5));
+      id = vector(floor(uu - shift + 0.5), row, 0.0);
+    }
+    if (kind == 2) { id = floor(p + 0.5); }
+  } else if (mode == 4) {
+    float f1; float f2; vector cid;
+    op_cells(p, 1.0, 0, f1, f2, cid);
+    return cid;
+  } else if (mode == 9) {
+    int solid = k[5] != 0.0;
+    float f1; float f2; vector cid;
+    op_cells(op_poisson_point(p, axis, solid, k[4]), k[10], !solid, f1, f2, cid);
+    return cid;
+  } else {
+    return vector(0.0);
+  }
+  return op_random3(id);
+}
+
+// shader_wgsl.rs helpers.
+vector op_normalize_or_keep(vector w) {
+  float l = length(w);
+  if (l > 0.0) { return w / l; }
+  return w;
+}
+float op_max3(vector w) { return max(w[0], max(w[1], w[2])); }
+int op_dominant(vector n) {
+  vector a = vector(abs(n[0]), abs(n[1]), abs(n[2]));
+  if (a[0] >= a[1] && a[0] >= a[2]) { return 0; }
+  if (a[1] >= a[2]) { return 1; }
+  return 2;
+}
+vector op_probe(vector l) {
+  float len = length(l);
+  if (len <= 0.0) { return vector(0.5, 0.5, 0.0); }
+  vector d = l / len + vector(0.0, 0.0, 1.0);
+  float n = length(d);
+  if (n <= 1e-6) { return vector(0.5, 0.0, 0.0); }
+  return vector(0.5 + 0.5 * d[0] / n, 0.5 + 0.5 * d[1] / n, 0.0);
+}
+float op_face_signed(vector n, int axis, int positive) {
+  int on = op_dominant(n) == axis && ((n[axis] >= 0.0) == positive);
+  return on ? 1.0 : 0.0;
+}
+float op_face_power(vector n, int face, float k) {
+  vector w = vector(pow(abs(n[0]), k), pow(abs(n[1]), k), pow(abs(n[2]), k));
+  float total = w[0] + w[1] + w[2];
+  if (total > 0.0) { return w[face] / total; }
+  return 1.0 / 3.0;
+}
+vector op_uv(float su, float sv, float rx, float ry, float s, float c) {
+  float a = su * rx;
+  float b = sv * ry;
+  return vector(a * c - b * s, a * s + b * c, 0.0);
+}
+// texture_locator::tile: 0 Reset (as is), 1 Repeat, 2 Mirror, 3 Edge.
+float op_tile(float t, int mode) {
+  if (mode == 1) { return t - floor(t); }
+  if (mode == 2) {
+    float f = (t * 0.5 - floor(t * 0.5)) * 2.0;
+    return f > 1.0 ? 2.0 - f : f;
+  }
+  if (mode == 3) { return clamp(t, 0.0, 1.0); }
+  return t;
+}
+float op_bias(float b0, float t0) {
+  float b = clamp(b0, 1e-6, 1.0 - 1e-6);
+  float t = clamp(t0, 0.0, 1.0);
+  if (t == 0.0) { return 0.0; }
+  return pow(t, log(b) / log(0.5));
+}
+float op_gain(float g0, float t0) {
+  float t = clamp(t0, 0.0, 1.0);
+  float g = 1.0 - clamp(g0, 1e-6, 1.0 - 1e-6);
+  if (t < 0.5) { return op_bias(g, 2.0 * t) / 2.0; }
+  return 1.0 - op_bias(g, 2.0 - 2.0 * t) / 2.0;
+}
+vector op_rgb_to_hsv(vector c) {
+  float mx = max(c[0], max(c[1], c[2]));
+  float mn = min(c[0], min(c[1], c[2]));
+  float d = mx - mn;
+  float s = 0.0;
+  if (mx > 0.0) { s = d / mx; }
+  float h = 0.0;
+  if (d <= 0.0) {
+    h = 0.0;
+  } else if (mx == c[0]) {
+    float x = (c[1] - c[2]) / d;
+    h = (x - 6.0 * floor(x / 6.0)) / 6.0;
+  } else if (mx == c[1]) {
+    h = ((c[2] - c[0]) / d + 2.0) / 6.0;
+  } else {
+    h = ((c[0] - c[1]) / d + 4.0) / 6.0;
+  }
+  return vector(h, s, mx);
+}
+vector op_hsv_to_rgb(vector hsv) {
+  float h6 = (hsv[0] - floor(hsv[0])) * 6.0;
+  float i = floor(h6);
+  float f = h6 - i;
+  float val = hsv[2];
+  float s = hsv[1];
+  float p = val * (1.0 - s);
+  float q = val * (1.0 - s * f);
+  float t = val * (1.0 - s * (1.0 - f));
+  int n = int(i);
+  if (n == 0) { return vector(val, t, p); }
+  if (n == 1) { return vector(q, val, p); }
+  if (n == 2) { return vector(p, val, t); }
+  if (n == 3) { return vector(p, q, val); }
+  if (n == 4) { return vector(t, p, val); }
+  return vector(val, p, q);
+}
+vector op_hsv_vary(vector c, vector r, vector a) {
+  if (a[0] == 0.0 && a[1] == 0.0 && a[2] == 0.0) { return c; }
+  vector hsv = op_rgb_to_hsv(c);
+  float x = hsv[0] + a[1] * (r[1] - 0.5);
+  float h = x - floor(x);
+  float s = clamp(hsv[1] * (1.0 - a[2] * r[2]), 0.0, 1.0);
+  float val = max(hsv[2] * (1.0 - a[0] * r[0]), 0.0);
+  return op_hsv_to_rgb(vector(h, s, val));
+}
+vector op_hsv(vector c, float hs, float hshift, float ss) {
+  vector hsv = op_rgb_to_hsv(c);
+  float h = hsv[0] * hs + hshift;
+  return op_hsv_to_rgb(vector(h - floor(h), clamp(hsv[1] * ss, 0.0, 1.0), hsv[2]));
+}
+vector op_gamma(vector a, float p) {
+  return vector(a[0] > 0.0 ? pow(a[0], p) : a[0],
+                a[1] > 0.0 ? pow(a[1], p) : a[1],
+                a[2] > 0.0 ? pow(a[2], p) : a[2]);
+}
+// shader_eval::ramp_at: stops sampled evenly from lo to hi.
+vector op_ramp(float x, float lo, float hi, vector rgb[], float alpha[], int want_alpha) {
+  int n = arraylength(rgb);
+  float t = 0.0;
+  if (hi > lo) { t = clamp((x - lo) / (hi - lo), 0.0, 1.0); }
+  float f = t * (n - 1);
+  int i = min(int(floor(f)), n - 1);
+  int j = min(i + 1, n - 1);
+  float w = f - i;
+  if (want_alpha) {
+    float a = alpha[i] + (alpha[j] - alpha[i]) * w;
+    return vector(a);
+  }
+  return rgb[i] + (rgb[j] - rgb[i]) * w;
+}
+// Cycles' Mix Color modes, as shader_eval::Mix::apply.
+vector op_mix_blend(vector a, vector b, float t) { return a + (b - a) * t; }
+vector op_mix_add(vector a, vector b, float t) { return a + t * b; }
+vector op_mix_multiply(vector a, vector b, float t) { return a * (1.0 - t + t * b); }
+vector op_mix_subtract(vector a, vector b, float t) { return a - t * b; }
+vector op_mix_screen(vector a, vector b, float t) {
+  return 1.0 - (1.0 - t + t * (1.0 - b)) * (1.0 - a);
+}
+float op_divide1(float a, float b, float t) { return b != 0.0 ? a * (1.0 - t) + t * a / b : a; }
+vector op_mix_divide(vector a, vector b, float t) {
+  return vector(op_divide1(a[0], b[0], t), op_divide1(a[1], b[1], t), op_divide1(a[2], b[2], t));
+}
+vector op_mix_difference(vector a, vector b, float t) {
+  return op_mix_blend(a, vector(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])), t);
+}
+vector op_mix_darken(vector a, vector b, float t) { return op_mix_blend(a, min(a, b), t); }
+vector op_mix_lighten(vector a, vector b, float t) { return op_mix_blend(a, max(a, b), t); }
+float op_overlay1(float a, float b, float t) {
+  if (a < 0.5) { return a * (1.0 - t + 2.0 * t * b); }
+  return 1.0 - (1.0 - t + 2.0 * t * (1.0 - b)) * (1.0 - a);
+}
+vector op_mix_overlay(vector a, vector b, float t) {
+  return vector(op_overlay1(a[0], b[0], t), op_overlay1(a[1], b[1], t), op_overlay1(a[2], b[2], t));
+}
+float op_dodge1(float a, float b, float t) {
+  if (a == 0.0) { return a; }
+  float tmp = 1.0 - t * b;
+  if (tmp <= 0.0) { return 1.0; }
+  return min(a / tmp, 1.0);
+}
+vector op_mix_dodge(vector a, vector b, float t) {
+  return vector(op_dodge1(a[0], b[0], t), op_dodge1(a[1], b[1], t), op_dodge1(a[2], b[2], t));
+}
+float op_burn1(float a, float b, float t) {
+  float tmp = 1.0 - t + t * b;
+  if (tmp <= 0.0) { return 0.0; }
+  return clamp(1.0 - (1.0 - a) / tmp, 0.0, 1.0);
+}
+vector op_mix_burn(vector a, vector b, float t) {
+  return vector(op_burn1(a[0], b[0], t), op_burn1(a[1], b[1], t), op_burn1(a[2], b[2], t));
+}
+vector op_mix_soft_light(vector a, vector b, float t) {
+  vector screen = 1.0 - (1.0 - b) * (1.0 - a);
+  return op_mix_blend(a, (1.0 - a) * b * a + a * screen, t);
+}

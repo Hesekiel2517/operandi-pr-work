@@ -1,6 +1,6 @@
 //! The command line: tool IDs, attributes, help topics and drafts.
-use super::tests::{box_app, draw, key, pen_command};
-use super::*;
+use crate::tests::{box_app, draw, key, pen_command};
+use crate::*;
 
 #[test]
 fn command_catalog_activation_query_and_targeted_off() {
@@ -25,8 +25,8 @@ fn command_catalog_activation_query_and_targeted_off() {
     {
         let mut a = box_app();
         let mut b = box_app();
-        a.editor.scene.selection.faces = vec![5];
-        b.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
+        b.editor.scene.selection.faces = vec![5].into();
         a.execute(&format!("tool.set {canonical} on"));
         b.execute(alias);
         assert_eq!(a.editor.scene, b.editor.scene, "{canonical}");
@@ -66,7 +66,7 @@ fn command_catalog_activation_query_and_targeted_off() {
 #[test]
 fn command_surface_units_and_readonly_errors() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("thicken");
     assert_eq!(a.command_active(), Some(8));
     a.execute("tool.attr poly.smshift scale 0.5");
@@ -129,7 +129,7 @@ fn command_surface_units_and_readonly_errors() {
 #[test]
 fn review_regressions_before_fixes() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("spike");
     assert!(a.editor.session.spike.is_some());
     a.fields.insert("spi_strength".into(), "0".into());
@@ -147,7 +147,7 @@ fn review_regressions_before_fixes() {
 fn review_surface_fields_all_attributes_and_drafts() {
     for tool in ["smooth shift", "thicken"] {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.execute(tool);
         assert!(
             a.editor
@@ -282,7 +282,7 @@ fn review_help_layout_and_pen_correction() {
 #[test]
 fn review_parser_drafts_and_lifecycle() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("smooth shift");
     a.fields.insert("sst_offset".into(), "invalid".into());
     a.confirmed_fields.insert("sst_offset".into(), "0".into());
@@ -308,8 +308,8 @@ fn review_parser_drafts_and_lifecycle() {
     }
     let mut a = box_app();
     let mut b = box_app();
-    a.editor.scene.selection.faces = vec![5];
-    b.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
+    b.editor.scene.selection.faces = vec![5].into();
     a.execute("smooth shift");
     b.execute("smooth shift");
     a.execute("tool.attr poly.smshift shift 0.2m");
@@ -365,7 +365,7 @@ fn acceptance_identity_queries_off_and_pending_fields() {
         assert_eq!(idle.field_errors, errors);
         assert_eq!(idle.name, "Name Draft");
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.execute(&format!("tool.set {id} on"));
         assert_eq!(a.command_active(), Some(idx), "{id}: {}", a.status);
         a.fields.insert("draft".into(), "bad".into());
@@ -391,7 +391,7 @@ fn acceptance_identity_queries_off_and_pending_fields() {
         a.confirmed_fields.clear();
         a.field_errors.clear();
         let mut b = box_app();
-        b.editor.scene.selection.faces = vec![5];
+        b.editor.scene.selection.faces = vec![5].into();
         b.execute(&format!("tool.set {id} on"));
         b.editor = a.editor.clone();
         a.execute(&format!("tool.set {id} off"));
@@ -403,7 +403,7 @@ fn acceptance_identity_queries_off_and_pending_fields() {
 fn acceptance_properties_expected_values_and_pending_drafts() {
     for tool in ["smooth shift", "thicken"] {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.execute(tool);
         for (k, v) in [
             ("sst_offset", "0 m"),
@@ -467,7 +467,7 @@ fn acceptance_properties_expected_values_and_pending_drafts() {
         assert_eq!(a.fields["sst_offset"], "bad");
     }
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("spike");
     assert!(a.editor.session.spike.is_some());
     a.fields.insert("spi_strength".into(), "0".into());
@@ -505,7 +505,7 @@ fn acceptance_reset_and_lifecycle_shared_routes() {
         ("poly.spikey", "spike", Command::ResetSpike),
     ] {
         let mut a = box_app();
-        a.editor.scene.selection.faces = vec![5];
+        a.editor.scene.selection.faces = vec![5].into();
         a.execute(alias);
         assert!(a.command_active().is_some(), "{id}");
         let mut b = box_app();
@@ -673,7 +673,7 @@ fn acceptance_surface_typed_equivalence_and_switch_confirmation() {
             ("bothSides", "on"),
         ] {
             let mut a = box_app();
-            a.editor.scene.selection.faces = vec![5];
+            a.editor.scene.selection.faces = vec![5].into();
             a.execute(tool);
             let mut b = Operandi::empty();
             b.editor = a.editor.clone();
@@ -693,7 +693,7 @@ fn acceptance_surface_typed_equivalence_and_switch_confirmation() {
         }
     }
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("smooth shift");
     let mut b = Operandi::empty();
     b.editor = a.editor.clone();
@@ -770,7 +770,7 @@ fn acceptance_help_scroll_reaches_end() {
 #[test]
 fn acceptance_spike_legacy_scale_and_off_drafts() {
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.execute("spike");
     let mut b = Operandi::empty();
     b.editor = a.editor.clone();
@@ -794,7 +794,7 @@ fn acceptance_spike_legacy_scale_and_off_drafts() {
     assert!(a.editor == b.editor);
     for tool in ["smooth shift", "thicken"] {
         let mut x = box_app();
-        x.editor.scene.selection.faces = vec![5];
+        x.editor.scene.selection.faces = vec![5].into();
         x.execute(tool);
         let mut y = Operandi::empty();
         y.editor = x.editor.clone();

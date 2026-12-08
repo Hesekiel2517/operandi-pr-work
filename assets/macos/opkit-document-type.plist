@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Operandi owns .opkit kit packages on macOS (docs/KITS.md, "Packaging").
+  scripts/macos-app-bundle.sh appends both arrays to the ones
+  opscene-document-type.plist put in the app's Info.plist (PlistBuddy's
+  Merge skips a key that is already there, so each array is merged into
+  its entry). Double-clicking a package, or dropping it on the app icon,
+  opens it in Operandi, which shows what the kit adds before installing.
+  An .opkit is a zip, so the type conforms to public.zip-archive.
+-->
+<plist version="1.0"><dict>
+<key>CFBundleDocumentTypes</key>
+<array>
+  <dict>
+    <key>CFBundleTypeName</key><string>Operandi Kit</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key>
+    <array><string>org.operandi3d.opkit</string></array>
+  </dict>
+</array>
+<key>UTExportedTypeDeclarations</key>
+<array>
+  <dict>
+    <key>UTTypeIdentifier</key><string>org.operandi3d.opkit</string>
+    <key>UTTypeDescription</key><string>Operandi Kit</string>
+    <key>UTTypeConformsTo</key>
+    <array><string>public.zip-archive</string><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key>
+    <dict>
+      <key>public.filename-extension</key><array><string>opkit</string></array>
+      <key>public.mime-type</key><array><string>application/x-operandi-kit</string></array>
+    </dict>
+  </dict>
+</array>
+</dict></plist>

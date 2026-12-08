@@ -1,8 +1,8 @@
 //! Drop Action viewport gesture (spec drop-action-2026-11-06, DA-4..9):
 //! in Item mode with no tool and an action chosen, press on an item, drag
 //! and release on another to apply it; one undo step.
-use super::tests::{draw, key, pointer};
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::*;
 use operandi_core::DropAction;
 
 struct Rig {
@@ -206,7 +206,7 @@ fn choosing_an_action_is_not_an_undo_step() {
     assert_eq!(rig.a.editor.history.undo.len(), undo);
     // DA-Q4: the Insert family takes only the pressed item.
     rig.a.editor.scene.selection.item = Some(rig.left);
-    rig.a.editor.scene.selection.also = vec![rig.right];
+    rig.a.editor.scene.selection.also = vec![rig.right].into();
     assert_eq!(
         rig.a.drop_sources(DropAction::Insert, rig.left),
         vec![rig.left]

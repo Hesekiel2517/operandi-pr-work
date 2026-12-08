@@ -2,7 +2,7 @@
 //! P8-004, P8-001). Image ids are per scene, so two tabs here both use
 //! image ids from the same start: each tab must keep its own saved-pixel
 //! baseline, file times, save queue and quit answers.
-use super::*;
+use crate::*;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("operandi-painting-tabs-{}", std::process::id()));

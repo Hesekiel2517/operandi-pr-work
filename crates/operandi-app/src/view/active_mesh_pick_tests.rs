@@ -1,8 +1,8 @@
 //! Pick Other Meshes in Component Modes (off by default): component-mode
 //! picks see only the active mesh, and other meshes don't block it.
-use super::*;
 use crate::prefs_file::PrefsFile;
 use crate::selection_preferences::SelectionPreferences;
+use crate::*;
 use operandi_core::cube_geometry;
 
 /// A big cube near the eye (Front view looks down -Z) and a small one

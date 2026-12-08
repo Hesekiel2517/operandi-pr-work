@@ -3,7 +3,7 @@
 //! by every creation tool: the live primitives (Cube, Sphere, Cylinder)
 //! and the numeric tools whose preview stands in for the scene (Cone,
 //! Ellipsoid, Torus, Capsule...). Nothing here knows one tool.
-use super::*;
+use crate::*;
 
 /// The size framed around a creation tool's centre when it has nothing
 /// drawn yet (or no extent): a 1 m box, the starting Cube. Provisional.
@@ -14,7 +14,7 @@ impl Operandi {
     /// the tool adds; or, before it adds any (or while it is still flat
     /// to a point), a starting-size box at the tool's centre. `None` when
     /// no creation tool is open, so Frame All frames the scene as usual.
-    pub(super) fn creation_tool_frame_points(&self) -> Option<Vec<DVec3>> {
+    pub(crate) fn creation_tool_frame_points(&self) -> Option<Vec<DVec3>> {
         let (before, after, centre) = if let Some(live) = self
             .editor
             .session

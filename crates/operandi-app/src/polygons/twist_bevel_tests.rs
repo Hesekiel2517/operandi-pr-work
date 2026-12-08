@@ -1,8 +1,8 @@
 //! Twist Bevel in the app (twist-bevel-2026-11-15): its names, the
 //! toolbox and Tools menu, the panel, the handles and the session rules it
 //! shares with Bevel (TA-01..07).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 use viewport::twist_bevel_handles::*;
 
 fn rect() -> Rect {
@@ -22,7 +22,7 @@ fn top_selected() -> (Operandi, u32) {
     let top = (0..mesh.faces.len())
         .find(|&f| mesh.normal(f).dot(DVec3::Y) > 0.99)
         .unwrap() as u32;
-    a.editor.scene.selection.faces = vec![top];
+    a.editor.scene.selection.faces = vec![top].into();
     (a, top)
 }
 
@@ -296,7 +296,7 @@ fn symmetry_mirrors_through_the_editor() {
     let sides: Vec<u32> = (0..mesh.faces.len() as u32)
         .filter(|&f| mesh.normal(f as usize).x.abs() > 0.99)
         .collect();
-    a.editor.scene.selection.faces = sides;
+    a.editor.scene.selection.faces = sides.into();
     a.editor.symmetry = operandi_core::Symmetry::x();
     a.activate(Tool::TwistBevel);
     set(&mut a, |o| {
@@ -319,5 +319,9 @@ fn symmetry_mirrors_through_the_editor() {
 /// The credits name the ideas (spec section 10).
 #[test]
 fn credits_line_is_in_about() {
-    assert!(about::IDEA_CREDITS.iter().any(|c| c.contains("FUSION")));
+    assert!(
+        crate::files::about::IDEA_CREDITS
+            .iter()
+            .any(|c| c.contains("FUSION"))
+    );
 }

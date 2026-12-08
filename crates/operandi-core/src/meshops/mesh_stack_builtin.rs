@@ -708,6 +708,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_vortex::entries());
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
+    table.extend(crate::meshop_cage::entries());
     table.extend(crate::meshop_lattice::entries());
     table.extend(crate::meshop_spline_deformer::entries());
     table.extend(crate::meshop_bezier_deformer::entries());
@@ -717,6 +718,9 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_curve_rebuild::entries());
     table.extend(crate::meshop_curve_rebuild_spans::entries());
     table.extend(crate::meshop_curve_sweep::entries());
+    table.extend(crate::meshop_cable_geometry::entries());
+    table.extend(crate::meshop_cable_grow::entries());
+    table.extend(crate::meshop_cable_sim::entries());
     table.extend(crate::meshop_lace::entries());
     table.extend(crate::meshop_edges_to_curves::entries());
     table.extend(crate::meshop_curve_boolean::entries());
@@ -725,5 +729,6 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::generator_ops::entries());
     table.extend(crate::skin::entries());
     table.extend(crate::muscle::entries());
+    table.extend(crate::meshop_python::entries());
     table
 }

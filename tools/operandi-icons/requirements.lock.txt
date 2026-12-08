@@ -1,8 +1,8 @@
 # Complete environment used for generation and validation (Python 3.14.5/macOS).
 # Direct authoring/review dependencies:
 svgwrite==1.4.3
-CairoSVG==2.8.2
-Pillow==12.0.0
+CairoSVG==2.9.1
+Pillow==13.0.0
 # Rendering dependency closure:
 cairocffi==1.7.1
 cffi==2.1.1

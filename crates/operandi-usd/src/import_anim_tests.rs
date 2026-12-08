@@ -192,6 +192,59 @@ fn time_codes_become_frames_by_the_stage_timing() {
     assert_eq!(scene.time.end, animation::at_frames(rate, 48.0));
 }
 
+/// A leaning item that moves: its lean is the same in every sample, so it
+/// stays the item's own shear and only its position is keyed. A lean that
+/// changes is keyed on the shear channels (item_shear.rs).
+#[test]
+fn a_leaning_item_keeps_its_lean_through_its_keys() {
+    let lean = |x: f64| DMat4::from_scale(DVec3::new(x, 1., 1.)) * DMat4::from_rotation_z(0.6);
+    let at = |x: f64| DMat4::from_translation(DVec3::new(x, 1., 0.)) * lean(2.);
+    let mut s = stage(24.0, 24.0);
+    let p = quad(&mut s, "Lean");
+    s.prims[p].local = Some(at(0.).to_cols_array());
+    s.prims[p].xform_samples = Some(XformSamples {
+        times: vec![0., 12., 24.],
+        local: [0., 3., 4.].map(|x| at(x).to_cols_array()).to_vec(),
+        trs: vec![None; 3],
+    });
+    let imported = run(&s);
+    let scene = &imported.scene;
+    let id = item(scene, "Lean").id;
+    assert!(item(scene, "Lean").transform.shear != DVec3::ZERO);
+    assert!(!scene.animation.is_animated(&ChannelKey::new(id, "shearXY")));
+    for (frame, x) in [(0., 0.), (12., 3.), (24., 4.), (6., 1.5)] {
+        let posed = animation::evaluate_at(scene, animation::at_frames(scene.time.rate, frame));
+        assert!(
+            posed.world_matrix(id).unwrap().abs_diff_eq(at(x), 1e-9),
+            "frame {frame}"
+        );
+    }
+    assert!(imported.notes.iter().all(|n| !n.contains("shear")));
+
+    // The lean itself changes: the shear is keyed, and every sample is
+    // made exactly.
+    let mut s = stage(24.0, 24.0);
+    let p = quad(&mut s, "Lean");
+    s.prims[p].local = Some(lean(2.).to_cols_array());
+    s.prims[p].xform_samples = Some(XformSamples {
+        times: vec![0., 12.],
+        local: vec![lean(2.).to_cols_array(), lean(3.).to_cols_array()],
+        trs: vec![None; 2],
+    });
+    let imported = run(&s);
+    let scene = &imported.scene;
+    let id = item(scene, "Lean").id;
+    assert!(scene.animation.is_animated(&ChannelKey::new(id, "shearXY")));
+    for (frame, x) in [(0., 2.), (12., 3.)] {
+        let posed = animation::evaluate_at(scene, animation::at_frames(scene.time.rate, frame));
+        assert!(
+            posed.world_matrix(id).unwrap().abs_diff_eq(lean(x), 1e-9),
+            "frame {frame}"
+        );
+    }
+    assert!(imported.notes.iter().all(|n| !n.contains("shear")));
+}
+
 /// Angles decomposed from matrices take the turn nearest the sample
 /// before, so a spin doesn't jump back a whole turn.
 #[test]

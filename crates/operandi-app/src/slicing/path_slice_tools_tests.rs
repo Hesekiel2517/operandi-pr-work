@@ -1,8 +1,8 @@
 //! Edit tab waves 2 and 3 in the app: the tab's rows, the viewport gestures
 //! of Pen, Curve and Primitive Slice and Polygon Axis Slice, typed fields
 //! and the name-map tool ids.
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 
 /// A 2 x 2 grid of unit quads in XZ, seen from the top.
 fn grid_app(ctx: &Context) -> Operandi {
@@ -19,7 +19,7 @@ fn grid_app(ctx: &Context) -> Operandi {
         for i in 0..2u32 {
             let v = j * 3 + i;
             mesh.faces
-                .push(super::tests::face(vec![v, v + 3, v + 4, v + 1]));
+                .push(crate::tests::face(vec![v, v + 3, v + 4, v + 1]));
         }
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();

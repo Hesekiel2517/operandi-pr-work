@@ -1,7 +1,7 @@
 //! Light view: the view menu's Light entries look through a light, and
 //! navigating moves the light, through the same path as Camera view.
-use super::*;
 use crate::camera::View;
+use crate::*;
 use operandi_core::camera_light::{LightEdit, LightKind, item_frame};
 use operandi_core::scene::Transform;
 

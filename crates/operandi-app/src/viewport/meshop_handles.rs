@@ -132,7 +132,12 @@ impl Operandi {
             .filter(|(o, f)| *o == op && chain.iter().any(|l| l.falloff == *f))
             .map(|(_, f)| f);
         let id = picked.or_else(|| chain.first().map(|l| l.falloff))?;
-        let layers = scene.item(id)?.falloff.as_ref()?.layers.clone();
+        let f = scene.item(id)?.falloff.as_ref()?;
+        // A falloff group (MSS-80) has no shape of its own to drag.
+        if f.is_group() {
+            return None;
+        }
+        let layers = f.layers.clone();
         Some(OpFalloff {
             item: id,
             layers,

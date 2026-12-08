@@ -158,7 +158,9 @@ mod tests {
         let mut draw = draw;
         ctx.run(
             RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300., 400.))),
+                // Wide enough for "Max. Smoothing Angle" beside its
+                // field; narrower, it goes above it (UIC-319).
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 400.))),
                 ..Default::default()
             },
             |ctx| {

@@ -5,17 +5,17 @@
 //!
 //! Also the lights' Light Linking section (LP-30..32), which points at a
 //! group.
-use super::*;
 use crate::tree_list::{
     self, Cell, ClickHow, Column, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
     TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::camera_light::{LightEdit, LightSettings, LinkMode};
 
 /// The upper panel's Groups page index (default layout; tests).
 #[cfg(test)]
-pub(super) const GROUPS_PAGE: usize = 2;
+pub(crate) const GROUPS_PAGE: usize = 2;
 
 fn selected_group_key() -> egui::Id {
     egui::Id::new("groups-selected")
@@ -156,7 +156,7 @@ impl TreeHooks<GroupKey> for GroupHooks<'_> {
 
 impl Operandi {
     /// The group picked in the Groups tab, if it still exists.
-    pub(super) fn picked_group(&self, ctx: &egui::Context) -> Option<u64> {
+    pub(crate) fn picked_group(&self, ctx: &egui::Context) -> Option<u64> {
         ctx.data(|d| d.get_temp::<u64>(selected_group_key()))
             .filter(|g| self.editor.scene.group(*g).is_some())
     }
@@ -167,7 +167,7 @@ impl Operandi {
     }
 
     /// Item > New Group from Selection (and the Groups tab's New Group).
-    pub(super) fn new_group_from_selection(&mut self, ctx: &egui::Context) {
+    pub(crate) fn new_group_from_selection(&mut self, ctx: &egui::Context) {
         let members = self.selected_items();
         let before: Vec<u64> = self.editor.scene.groups.iter().map(|g| g.id).collect();
         if self.run_ok(Command::NewGroup {
@@ -193,7 +193,7 @@ impl Operandi {
     /// tool row, then each group with its members under it. A group's eye
     /// shows or hides all its members in one step. Delete Group and Add /
     /// Remove Selected are on a group's right-click menu.
-    pub(super) fn groups_section(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn groups_section(&mut self, ui: &mut Ui, _area: Rect) {
         let ctx = ui.ctx().clone();
         let picked = self.picked_group(&ctx);
         let mut state = std::mem::take(&mut self.groups_tree);
@@ -395,7 +395,7 @@ impl Operandi {
 
     /// LP-30..32 rows: Control Light Linking, then Item Group and Mode,
     /// greyed while Control is off (LPQ-03).
-    pub(super) fn light_linking_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
+    pub(crate) fn light_linking_rows(&mut self, ui: &mut Ui, id: u64, l: &LightSettings) {
         let link = l.linking.clone().unwrap_or_default();
         let edit = |e: LightEdit| Command::EditLight { item: id, edit: e };
         let mut control = link.control;

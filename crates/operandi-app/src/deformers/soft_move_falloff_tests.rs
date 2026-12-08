@@ -2,9 +2,9 @@
 //! falloff at the tool's spot; in the view the two stay separate parts,
 //! the falloff sized by its own Size boxes (FO-41) while the tool's
 //! handle keeps the shared centre.
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
 use crate::viewport::falloff_view::FalloffHandle;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))

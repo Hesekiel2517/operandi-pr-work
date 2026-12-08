@@ -10,9 +10,9 @@
 //!    glyph still picks the mesh, and empty space clears.
 //! 4. Select No items are passed over (CP-A01).
 //! 5. Other modes don't pick glyphs.
-use super::tests::box_app;
-use super::*;
 use crate::camera_light_ui::Mark;
+use crate::tests::box_app;
+use crate::*;
 use operandi_core::camera_light::LightKind;
 use operandi_core::item_common::{Choice, ItemCommonEdit};
 

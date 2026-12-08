@@ -144,6 +144,14 @@ pub(super) struct Targets {
     /// The floating panel the drag in progress would join: it shows the
     /// landing itself, being a window of its own.
     pub(super) float_tabs_hover: Option<u32>,
+    /// Last frame's floating Items/Properties panels (Float Panel), on
+    /// screen, and this frame's so far: a tab dropped on one joins its
+    /// tabs (#749, UIC-156).
+    float_groups: Vec<(Panel, Rect)>,
+    drawn_float_groups: Vec<(Panel, Rect)>,
+    /// The floating panel group the tab drag in progress would join: it
+    /// lights itself, being a window of its own.
+    pub(super) float_group_hover: Option<Panel>,
 }
 
 impl Targets {
@@ -234,6 +242,12 @@ impl Operandi {
             .center()
     }
 
+    /// What letting go of a tab from `source` at `at` would do (tests).
+    #[cfg(test)]
+    pub(crate) fn tab_drop_target(&self, source: TabSource, row: Rect, at: Pos2) -> Over {
+        self.tab_over(source, row, at)
+    }
+
     #[cfg(test)]
     pub(crate) fn dock_hit(&self, source: Dot, at: Pos2) -> Option<DockTarget> {
         self.dots.docking.hit(Some(source), at)
@@ -316,6 +330,7 @@ impl Operandi {
         targets.float_panel_rows = std::mem::take(&mut targets.drawn_float_panel_rows);
         targets.float_tree_rows = std::mem::take(&mut targets.drawn_float_tree_rows);
         targets.float_tabs = std::mem::take(&mut targets.drawn_float_tabs);
+        targets.float_groups = std::mem::take(&mut targets.drawn_float_groups);
     }
 
     /// A floating panel of registry tabs drew: note where it is on screen,
@@ -423,6 +438,76 @@ impl Operandi {
             len: group.tabs.len(),
             body_size: Vec2::ZERO,
         });
+        if !in_main && self.is_floating(panel) {
+            self.note_float_group(ui.ctx(), panel, rect);
+        }
+    }
+
+    /// A floating Items or Properties panel drew (#749): note its window
+    /// on screen, so a tab dropped anywhere on it joins its tabs, and
+    /// light it, with the insert mark on its tab row, while one would.
+    /// Without native windows there is no window of its own to aim at.
+    fn note_float_group(&mut self, ctx: &Context, panel: Panel, row: Rect) {
+        let window = ctx.content_rect();
+        let origin = window_origin(ctx);
+        if !ctx.embed_viewports() {
+            (self.dots.docking.drawn_float_groups).push((panel, window.translate(origin)));
+        }
+        if self.dots.docking.float_group_hover != Some(panel) {
+            return;
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::new(("float-group-landing", panel)),
+        ));
+        let accent = theme::workspace::drop_indicator();
+        painter.rect(
+            window.shrink(1.),
+            3.,
+            accent.gamma_multiply(0.25),
+            Stroke::new(1_f32, accent),
+            StrokeKind::Inside,
+        );
+        let at = self.dots.tab_drag.as_ref().map(|drag| drag.pointer);
+        let row_on_screen = row.translate(origin);
+        let mark = (self.dots.docking.drawn_float_panel_rows.iter())
+            .rfind(|r| r.group == Dot::Side(panel))
+            .zip(at)
+            .map(|(r, at)| r.hit(at.x).1)
+            .unwrap_or(row_on_screen.right());
+        painter.rect_filled(
+            insert_mark(row_on_screen, mark).translate(-origin),
+            0.,
+            accent,
+        );
+    }
+
+    /// The floating Items or Properties panel under `at`, as a drop
+    /// target for a tab from `own` (#749): its tab row places the tab,
+    /// anywhere else on it adds the tab at the end. Over the tab's own
+    /// floating group, nothing (`Err`).
+    fn float_group_at(
+        &self,
+        own: Option<Panel>,
+        at: Pos2,
+    ) -> std::result::Result<Option<DockTarget>, ()> {
+        let targets = &self.dots.docking;
+        let row = (targets.float_panel_rows.iter())
+            .find(|r| r.rect.contains(at))
+            .and_then(|r| match r.group {
+                Dot::Side(panel) if self.is_floating(panel) => Some((panel, r.hit(at.x).0)),
+                _ => None,
+            });
+        let window = || {
+            (targets.float_groups.iter().rev())
+                .find(|(_, rect)| rect.contains(at))
+                .map(|&(panel, _)| (panel, usize::MAX))
+        };
+        match row.or_else(window) {
+            Some((panel, _)) if Some(panel) == own => Err(()),
+            Some((panel, index)) => Ok(Some(DockTarget::PanelTabs(Dot::Side(panel), index))),
+            None => Ok(None),
+        }
     }
 
     pub(crate) fn dock_tree_row(
@@ -625,6 +710,15 @@ impl Operandi {
             Ok(Some(target)) => return Over::Dock(target),
             Ok(None) => {}
         }
+        let own_group = match source {
+            TabSource::Panel(panel, _) => Some(panel),
+            TabSource::Tree { .. } => None,
+        };
+        match self.float_group_at(own_group, at) {
+            Err(()) => return Over::Nothing,
+            Ok(Some(target)) => return Over::Dock(target),
+            Ok(None) => {}
+        }
         // UIC-72 dock guide: off every target, the tab floats where it's
         // dropped, inside the main window or out of it.
         targets.hit(None, at).map_or(Over::Outside, Over::Dock)
@@ -818,6 +912,7 @@ impl Operandi {
         };
         self.dots.docking.previous_work = Some(work);
         self.dots.docking.float_tabs_hover = None;
+        self.dots.docking.float_group_hover = None;
         let grip = self
             .dots
             .drag
@@ -873,6 +968,11 @@ impl Operandi {
         };
         if let Over::Dock(DockTarget::FloatTabs(id)) = over {
             self.dots.docking.float_tabs_hover = Some(id);
+        }
+        if let Over::Dock(DockTarget::PanelTabs(Dot::Side(panel), _)) = over
+            && self.is_floating(panel)
+        {
+            self.dots.docking.float_group_hover = Some(panel);
         }
         // Above UI build mode's panel covers, so the guide reads clearly.
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -996,6 +1096,12 @@ impl Operandi {
         {
             return Ok(());
         }
+        if let (TabSource::Panel(panel, kind), Over::Dock(target)) = (from, over)
+            && let Some((dest, index)) = Self::sidebar_tab_target(target)
+            && self.is_floating(dest)
+        {
+            return self.move_tab_to_floating_group(panel, kind, dest, index);
+        }
         let mut next = self.views.clone();
         if let (
             TabSource::Tree {
@@ -1115,14 +1221,12 @@ impl Operandi {
         source: TileId,
         target: DockTarget,
     ) -> Result<Option<(Panel, usize, operandi_layout::Slot)>> {
-        if target.targets_tool_tabs() {
-            Self::materialize_tool_tabs(next)?;
-        }
         if let (Some((panel, index)), Some(&Pane::DockTab(key))) = (
             Self::sidebar_tab_target(target),
             next.main.tiles.get_pane(&source),
         ) {
-            if next.dock_slot(panel.pane()).is_none() {
+            // A floating group (#749) has no slot in the main tree.
+            if next.dock_slot(panel.pane()).is_none() && !self.is_floating(panel) {
                 return Err("The destination tab row moved".into());
             }
             let slot = next.dock_tabs.remove(&key).ok_or("The source tab moved")?;
@@ -1132,6 +1236,33 @@ impl Operandi {
         }
         self.dock_single_tile(next, source, target)?;
         Ok(None)
+    }
+
+    /// A tab of one panel group dropped on the other group while that one
+    /// floats (#749): it joins the floating group's tabs at `index`, in
+    /// front. A group's only tab stays, as with the "+" menu (the group
+    /// would be left empty).
+    fn move_tab_to_floating_group(
+        &mut self,
+        from: Panel,
+        kind: panel_registry::PanelKind,
+        to: Panel,
+        index: usize,
+    ) -> Result<()> {
+        let source = self.sidebar_group(from);
+        if !source.contains(kind) {
+            return Err("The source tab moved".into());
+        }
+        if source.tabs.len() == 1 {
+            return Err(format!("{} is its panel's only tab", source.name(kind)));
+        }
+        let mut tab = source.clone();
+        tab.tabs = vec![kind];
+        tab.active = 0;
+        self.sidebar_group_mut(from).remove(kind);
+        self.sidebar_group_mut(to).merge_from(&mut tab, index);
+        self.activate_dot(Dot::Side(to));
+        Ok(())
     }
 
     fn merge_dock_tab(&mut self, panel: Panel, index: usize, slot: &operandi_layout::Slot) {
@@ -1190,9 +1321,6 @@ impl Operandi {
                     self.apply_dock_target(dot, target)?;
                     self.set_floating(panel, false);
                     return Ok(());
-                }
-                if panel == Panel::Toolbox {
-                    Self::materialize_tool_tabs(&mut next)?;
                 }
                 next.dock_slot(self.dock_pane(dot))
                     .ok_or("The source panel moved")?
@@ -1254,13 +1382,6 @@ impl Operandi {
         Err("The source panel moved".into())
     }
 
-    pub(super) fn materialize_tool_tabs(next: &mut operandi_layout::Layout) -> Result<()> {
-        if next.dock_slot(Pane::ToolTabs).is_none() && next.window_of(Pane::ToolTabs).is_none() {
-            next.insert_beside(Pane::ToolTabs, Pane::Toolbox, Side::Right)?;
-        }
-        Ok(())
-    }
-
     fn orient_tool_tabs(&mut self, moved: bool, target: DockTarget) {
         if moved && let Some(side) = target.side() {
             // TMB-02: always a vertical strip.
@@ -1304,15 +1425,17 @@ impl Operandi {
             self.activate_dot(Dot::Side(panel));
             return Ok(());
         }
+        // Sylvain, 2026-12-02: the tool tabs are part of the Toolbox, as a
+        // panel's side tabs are; they never move on their own.
+        if from == Dot::ToolTabs {
+            return Err("The tool tabs are part of the Toolbox; move the Toolbox instead".into());
+        }
         if from == Dot::ToolTabs || target.targets_tool_tabs() {
             if target == DockTarget::Compass(from, Zone::Center) {
                 return Ok(());
             }
             let mut next = self.views.clone();
             self.attach_dock_columns(&mut next)?;
-            if target.targets_tool_tabs() {
-                Self::materialize_tool_tabs(&mut next)?;
-            }
             let source = Self::stage_dock_source(&mut next, self.dock_pane(from))?;
             // Beside a stacked panel (the Toolbox over Tool Properties):
             // the column widens by the strip, so neither panel shrinks.
@@ -1350,9 +1473,6 @@ impl Operandi {
         let mut next = self.views.clone();
         self.attach_dock_columns(&mut next)?;
         let source = self.dock_pane(from);
-        if source == Pane::Toolbox {
-            Self::materialize_tool_tabs(&mut next)?;
-        }
         let tab_hit = match target {
             DockTarget::PanelTabs(dot, index) => Some((dot, index)),
             DockTarget::Compass(dot, Zone::Center) => Some((dot, usize::MAX)),

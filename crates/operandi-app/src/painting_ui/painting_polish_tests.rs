@@ -2,8 +2,8 @@
 //! Paint tab's tool-choice flyouts and Alt+click Radial (PNT-111),
 //! Ctrl+Shift+click FG pick (PNT-64), the lasso's handles and staying on
 //! the model (PNT-119, 120), and the viewport showing a picked PSD layer.
-use super::*;
 use crate::tests::{draw, draw_held, pointer};
+use crate::*;
 use operandi_core::paint_stroke::PaintTool;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 1400.);

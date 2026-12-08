@@ -11,7 +11,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What did you see? Screenshots or a screen recording help a lot.
+      description: What did you see? Screenshots or a screen recording help a lot. Help > Report Bug puts a screenshot on your clipboard, so paste it here (Ctrl+V or Cmd+V) or drag the saved file in.
     validations:
       required: true
   - type: textarea

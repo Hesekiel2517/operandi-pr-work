@@ -1,9 +1,12 @@
 //! A VDB Volume draws in the viewport (volume_gpu.rs), and geometry in
-//! front of it hides it: the ray march stops at the meshes' depth.
-use super::*;
+//! front of it hides it: the ray march stops at the meshes' depth. Its
+//! deformers move what is drawn (volume_stack.rs, VDB-Q2), and turned
+//! off they show it as read.
 use crate::camera::View;
+use crate::*;
 use operandi_core::channels::{self, Target};
 use operandi_core::item_list::AddItemKind;
+use serde_json::json;
 
 /// A 40 m square floor at height `y`, filling the view.
 fn floor(y: f64) -> operandi_core::Mesh {
@@ -25,7 +28,27 @@ fn floor(y: f64) -> operandi_core::Mesh {
 /// The Top view's picture of a floor at `y`, with or without the fixture
 /// sphere volume (1.1 m across, at the origin).
 fn picture(y: f64, volume: bool) -> Option<Vec<u8>> {
-    let state = super::performance_tests::headless_gpu()?;
+    deformed_picture(y, volume, None).map(|(rgba, _)| rgba)
+}
+
+/// [`picture`] with a Transform deformer of `values` on the volume, on
+/// or off (`(values, on)`).
+fn deformed_picture(
+    y: f64,
+    volume: bool,
+    deform: Option<(serde_json::Value, bool)>,
+) -> Option<(Vec<u8>, [u32; 2])> {
+    op_picture(y, volume, "deform.transform.item", deform)
+}
+
+/// [`deformed_picture`] with deformer `op` (a Mesh Stack op id).
+fn op_picture(
+    y: f64,
+    volume: bool,
+    op: &str,
+    deform: Option<(serde_json::Value, bool)>,
+) -> Option<(Vec<u8>, [u32; 2])> {
+    let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = Operandi::empty();
@@ -40,6 +63,16 @@ fn picture(y: f64, volume: bool) -> Option<Vec<u8>> {
             "/../../fixtures/volumes/sphere.vdb"
         );
         channels::set(&mut a.editor, Target::Item(id), "vdbFile", file).unwrap();
+        if let Some((values, on)) = &deform {
+            a.run(Command::MeshOpCreate(op.into()));
+            let item = a.editor.scene.item_mut(id).unwrap();
+            let step = &mut item.mesh_stack.as_mut().unwrap().ops[0];
+            step.kind = operandi_core::mesh_stack::OpKind::new(op)
+                .unwrap()
+                .with_values(values.as_object().unwrap())
+                .unwrap();
+            step.enabled = *on;
+        }
         // Unselected, so only the volume's smoke differs, not its box.
         a.editor.scene.selection.item = None;
         let v = a.editor.scene.item(id).unwrap().volume.clone().unwrap();
@@ -48,6 +81,19 @@ fn picture(y: f64, volume: bool) -> Option<Vec<u8>> {
             matches!(state, Some(crate::volume_cache::VolumeState::Ready(_))),
             "the fixture reads"
         );
+        if deform.as_ref().is_some_and(|(_, on)| *on) {
+            // Until the field is made in the background and shown (the
+            // app's frame polls the cache; the test draw doesn't).
+            for _ in 0..1000 {
+                crate::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
+                a.volumes.poll();
+                if a.volumes.deforms.shown(id).is_some() && !a.volumes.deforms.deforming(id) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(a.volumes.deforms.shown(id).is_some(), "the field is made");
+        }
     }
     a.display.settings.drawing.grid = false;
     a.display.settings.drawing.grid_axes = false;
@@ -55,14 +101,14 @@ fn picture(y: f64, volume: bool) -> Option<Vec<u8>> {
     a.camera.target = DVec3::ZERO;
     a.camera.distance = 3.;
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
     }
     let views = a.viewport_gpu.as_ref().unwrap().read_views();
     // The biggest view is the viewport (smaller ones are previews).
     views
         .into_iter()
         .max_by_key(|(_, [w, h], _)| w * h)
-        .map(|(_, _, rgba)| rgba)
+        .map(|(_, size, rgba)| (rgba, size))
 }
 
 /// How many pixels differ between two pictures.
@@ -93,5 +139,135 @@ fn a_volume_draws_over_geometry_behind_it_and_not_through_geometry_in_front() {
         changed(&front_off, &front_on),
         0,
         "the floor above the volume should hide it"
+    );
+}
+
+/// How many pixels the smoke changes against `floor` (the picture
+/// without it), and their middle in pixels.
+fn smoke(floor: &[u8], with: &[u8], width: u32) -> (usize, [f64; 2]) {
+    let mut n = 0;
+    let mut sum = [0.0; 2];
+    for (i, (p, q)) in floor.chunks(4).zip(with.chunks(4)).enumerate() {
+        if p.iter().zip(q).any(|(x, y)| x.abs_diff(*y) > 2) {
+            n += 1;
+            sum[0] += (i as u32 % width) as f64;
+            sum[1] += (i as u32 / width) as f64;
+        }
+    }
+    (n, sum.map(|s| s / n.max(1) as f64))
+}
+
+#[test]
+fn a_deformer_moves_the_drawn_volume_and_turned_off_shows_it_as_read() {
+    let Some((floor, [width, height])) = deformed_picture(-1., false, None) else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let plain = picture(-1., true).unwrap();
+    let moved = json!({ "posZ": 0.8 });
+    let (off, _) = deformed_picture(-1., true, Some((moved.clone(), false))).unwrap();
+    assert_eq!(changed(&plain, &off), 0, "a step turned off moves nothing");
+    let (on, _) = deformed_picture(-1., true, Some((moved, true))).unwrap();
+    let (n_plain, at_plain) = smoke(&floor, &plain, width);
+    let (n_on, at_on) = smoke(&floor, &on, width);
+    assert!(n_plain > 0);
+    // The same smoke, 0.8 m along Z (down the narrow view, so none of it
+    // leaves the picture), and half as far for 0.4 m: about a third of
+    // the view's height (the Top view at distance 3 shows a little over
+    // 3 m).
+    let shift = at_on[1] - at_plain[1];
+    let metre = f64::from(height) / 3.0;
+    assert!(
+        shift.abs() > 0.8 * metre * 0.8 && shift.abs() < 0.8 * metre * 1.1,
+        "moved {at_plain:?} -> {at_on:?}"
+    );
+    assert!(
+        (at_on[0] - at_plain[0]).abs() < 2.0,
+        "{at_plain:?} -> {at_on:?}"
+    );
+    let (half, _) = deformed_picture(-1., true, Some((json!({ "posZ": 0.4 }), true))).unwrap();
+    let (_, at_half) = smoke(&floor, &half, width);
+    assert!(
+        ((at_half[1] - at_plain[1]) * 2.0 - shift).abs() < 2.0,
+        "half the move: {at_half:?}, the whole {shift} px"
+    );
+    assert!(
+        n_on.abs_diff(n_plain) < n_plain / 10,
+        "as much smoke ({n_plain} -> {n_on})"
+    );
+    // A step that moves nothing draws the volume where it was, as big
+    // (the samples start at the field's box, a little before the bricks',
+    // so single pixels differ a little).
+    let (back, _) = deformed_picture(-1., true, Some((json!({}), true))).unwrap();
+    let (n_back, at_back) = smoke(&floor, &back, width);
+    assert!(
+        (at_back[0] - at_plain[0]).abs() < 1.0 && (at_back[1] - at_plain[1]).abs() < 1.0,
+        "{at_plain:?} vs {at_back:?}"
+    );
+    assert!(
+        n_back.abs_diff(n_plain) < n_plain / 20,
+        "as much smoke ({n_plain} vs {n_back})"
+    );
+}
+
+/// The smoke's extent in pixels against `floor`: (width, height).
+fn smoke_extent(floor: &[u8], with: &[u8], width: u32) -> [u32; 2] {
+    let (mut lo, mut hi) = ([u32::MAX; 2], [0u32; 2]);
+    for (i, (p, q)) in floor.chunks(4).zip(with.chunks(4)).enumerate() {
+        if p.iter().zip(q).any(|(x, y)| x.abs_diff(*y) > 2) {
+            let at = [i as u32 % width, i as u32 / width];
+            for k in 0..2 {
+                lo[k] = lo[k].min(at[k]);
+                hi[k] = hi[k].max(at[k]);
+            }
+        }
+    }
+    [0, 1].map(|k| hi[k].saturating_sub(lo[k]))
+}
+
+/// Writes `rgba` as a PNG into `$OPERANDI_VOLUME_PICTURES`, when set, so
+/// a person can look at what the test compares.
+fn keep_picture(name: &str, rgba: &[u8], [w, h]: [u32; 2]) {
+    if let Some(dir) = std::env::var_os("OPERANDI_VOLUME_PICTURES") {
+        let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+        image::save_buffer(&path, rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
+    }
+}
+
+/// The deformers change the drawn shape, not only where it is: stretched
+/// half as long again along Z (down the tall view, so it stays in the
+/// picture), the sphere's smoke is drawn that much longer and as wide;
+/// bent, the picture changes.
+#[test]
+fn a_deformer_changes_the_drawn_shape_not_only_its_place() {
+    let Some((floor, size)) = deformed_picture(-1., false, None) else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let plain = picture(-1., true).unwrap();
+    keep_picture("1-as-read", &plain, size);
+    let (long, _) = deformed_picture(-1., true, Some((json!({ "sclZ": 1.5 }), true))).unwrap();
+    keep_picture("2-transform-scale-z-1.5", &long, size);
+    let [w0, h0] = smoke_extent(&floor, &plain, size[0]);
+    let [w1, h1] = smoke_extent(&floor, &long, size[0]);
+    assert!(h0 > 20, "the sphere shows ({h0} px)");
+    let ratio = f64::from(h1) / f64::from(h0);
+    assert!(
+        (1.35..1.65).contains(&ratio),
+        "half as long again: {h0} -> {h1} px"
+    );
+    assert!(w1.abs_diff(w0) <= 4, "as wide: {w0} -> {w1} px");
+
+    let (bent, _) = op_picture(
+        -1.,
+        true,
+        "deform.bend.item",
+        Some((json!({ "angle": std::f64::consts::FRAC_PI_2 }), true)),
+    )
+    .unwrap();
+    keep_picture("3-bend-90", &bent, size);
+    assert!(
+        changed(&plain, &bent) > changed(&floor, &plain) / 10,
+        "bending changes the picture"
     );
 }

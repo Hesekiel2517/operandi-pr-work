@@ -25,9 +25,9 @@
 //! green square = Twist, dragged left and right; rings rotate the node's branch only with Rotate
 //! Handles on (usual axis colours: red about X, green about Y, blue about
 //! Z; Jason chose these over the documented reverse, Q12).
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
+use crate::*;
 use operandi_core::SketchEdit;
 use operandi_core::solid_sketch::{EditMode, MIN_SIZE, SketchOptions, SubdivMode};
 use theme::viewport as palette;
@@ -111,7 +111,7 @@ enum HandleHit {
 }
 
 /// The pick-up question waiting for an answer (spec 5.5).
-pub(super) struct SketchAsk {
+pub(crate) struct SketchAsk {
     preset: bool,
     form: form::Dialog,
 }
@@ -128,7 +128,7 @@ fn ask_rows() -> Vec<form::Row> {
 
 /// The options a start uses: the `SS Default` preset (button and menu) or
 /// the bare tool (`tool.set solid.sketch on`).
-pub(super) fn start_options(preset: bool) -> SketchOptions {
+pub(crate) fn start_options(preset: bool) -> SketchOptions {
     if preset {
         SketchOptions::ss_default()
     } else {
@@ -142,7 +142,7 @@ const CREATE_SNAP_PX: f32 = 8.;
 
 impl Operandi {
     /// Starts Solid Sketch; asks first when the mesh holds a sketch.
-    pub(super) fn start_solid_sketch(&mut self, preset: bool) {
+    pub(crate) fn start_solid_sketch(&mut self, preset: bool) {
         if self.editor.session.solid_sketch.is_some() {
             // The tool's own button drops it (one rule for every tool).
             self.run(Command::Drop);
@@ -193,7 +193,7 @@ impl Operandi {
     }
 
     /// One frame of the pick-up question.
-    pub(super) fn solid_sketch_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn solid_sketch_dialog(&mut self, ctx: &Context) {
         let Some(mut ask) = self.solid_sketch_ask.take() else {
             return;
         };
@@ -318,7 +318,7 @@ impl Operandi {
 
     /// The current node's frame in world space: centre, axes (unit) and
     /// half-sizes.
-    pub(super) fn sketch_current_frame(&self) -> Option<(usize, DVec3, [DVec3; 3], DVec3)> {
+    pub(crate) fn sketch_current_frame(&self) -> Option<(usize, DVec3, [DVec3; 3], DVec3)> {
         let session = self.editor.session.solid_sketch.as_ref()?;
         let index = session.current()?;
         let frame = session.sketch().frames(session.options().auto_align)[index];
@@ -353,7 +353,7 @@ impl Operandi {
     /// Where the current node's Twist dot is on screen: TWIST_GAP points
     /// beyond the green square, away from the centre (straight up when the
     /// node's Y is seen end-on).
-    pub(super) fn sketch_twist_handle(&self, r: Rect) -> Option<Pos2> {
+    pub(crate) fn sketch_twist_handle(&self, r: Rect) -> Option<Pos2> {
         let (_, c, axes, s) = self.sketch_current_frame()?;
         let centre = self.camera.project(c, r)?.0;
         let green = self.camera.project(c + axes[1] * s.y, r)?.0;
@@ -436,7 +436,7 @@ impl Operandi {
 
     /// A press in the viewport while Solid Sketch is on. `None` leaves the
     /// press to the rest of the viewport (navigation, menus).
-    pub(super) fn solid_sketch_press(
+    pub(crate) fn solid_sketch_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -643,7 +643,7 @@ impl Operandi {
     }
 
     /// A pointer move (or the release) of a sketch drag.
-    pub(super) fn solid_sketch_drag(
+    pub(crate) fn solid_sketch_drag(
         &mut self,
         drag: &mut SketchDrag,
         start: Pos2,
@@ -778,7 +778,7 @@ impl Operandi {
 
     /// The end of a sketch press: a right click that didn't move opens the
     /// viewport menu (UIC-60).
-    pub(super) fn solid_sketch_release(&mut self, drag: &SketchDrag, start: Pos2, end: Pos2) {
+    pub(crate) fn solid_sketch_release(&mut self, drag: &SketchDrag, start: Pos2, end: Pos2) {
         let click = start.distance(end) < CLICK_SLOP && !drag.started;
         if click
             && matches!(drag.grab, SketchGrab::Click | SketchGrab::Scale { .. })
@@ -806,7 +806,7 @@ impl Operandi {
     /// The overlay: links, node dots (the current one highlighted), and
     /// the current node's handles. Returns a tooltip for a hovered handle
     /// (UIC-05).
-    pub(super) fn draw_solid_sketch(
+    pub(crate) fn draw_solid_sketch(
         &self,
         painter: &Painter,
         r: Rect,
@@ -895,7 +895,7 @@ impl Operandi {
     /// `tool.attr solid.sketch <arg> <value>` for the names the panel
     /// doesn't show (hidden args) or shows by label (choice tokens).
     /// `None` leaves the attribute to the panel's fields.
-    pub(super) fn solid_sketch_attr(
+    pub(crate) fn solid_sketch_attr(
         &mut self,
         attr: &str,
         value: &str,
@@ -1054,10 +1054,10 @@ fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
 // ---- Tool Properties (spec 4) ----
 
 /// Solid Sketch's Tool Properties.
-pub(super) struct SolidSketchFields;
+pub(crate) struct SolidSketchFields;
 
 #[derive(Clone, PartialEq)]
-pub(super) struct SketchP {
+pub(crate) struct SketchP {
     options: SketchOptions,
     count: usize,
     current: Option<usize>,

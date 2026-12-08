@@ -1,7 +1,7 @@
 //! Material editing items 5–7: image thumbnails in the Image Map's Image
 //! list, the Image Viewer from the Image field and shader tree rows, and
 //! material presets dropped on a material group row.
-use super::*;
+use crate::*;
 
 fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -78,13 +78,13 @@ fn shading_image_app() -> (Operandi, egui::Context) {
     theme::install(&ctx);
     a.upper_frame.show_page(1);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, SIZE, vec![]);
+        crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
     }
     (a, ctx)
 }
 
 fn double_click(a: &mut Operandi, ctx: &egui::Context, at: Pos2) {
-    use super::tests::{draw, pointer};
+    use crate::tests::{draw, pointer};
     draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
     for _ in 0..2 {
         draw(
@@ -198,7 +198,7 @@ fn group_rig() -> (Operandi, egui::Context, u64, u64) {
         .unwrap();
     a.editor.history.undo.clear();
     for _ in 0..2 {
-        super::tests::draw(&mut a, &ctx, SIZE, vec![]);
+        crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
     }
     (a, ctx, group, inside)
 }
@@ -220,7 +220,7 @@ fn hovering_a_group_row_outlines_it_in_the_drop_colour() {
     let before = a.editor.scene.clone();
     a.preset_browser.drag = Some(crate::preset_browser::Drag { entry });
     a.preset_browser.tree_drop = Some(group);
-    let out = super::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    let out = crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
     let colour = theme::workspace::drop_indicator();
     let row = a
         .shading

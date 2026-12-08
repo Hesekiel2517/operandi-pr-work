@@ -3,8 +3,8 @@
 
 Python scripts drive Operandi through the same commands its buttons,
 menus and keys use, so anything a script does, you could also do by hand.
-Scripting is a preview: it is off until you turn it on, and the
-[limits](#limits) section lists what it can't do yet.
+Scripting is always on; the [limits](#limits) section lists what it
+can't do yet.
 
 A script can:
 
@@ -17,22 +17,12 @@ A script can:
 Every function is listed on the [Python reference](python-reference.md)
 page.
 
-## Turn scripting on
+## Where scripting lives
 
-1. Choose **Edit > Preferences…**.
-2. Go to **Defaults > Application > Experimental**.
-3. Tick **Python scripting (preview)**.
+The **System** menu has **Script Console** and **Run Script…**. There is
+nothing to turn on: every build of Operandi includes Python.
 
-The **System** menu now has **Script Console** and **Run Script…**. Turn
-the switch off again and both disappear, and every script command is
-refused with a message saying how to turn it back on.
-
-You can also start Operandi with the environment variable
-`OPERANDI_PYTHON=1` to turn scripting on, or `OPERANDI_PYTHON=0` to force
-it off. The variable wins over the preference, and the preference shows
-why it can't be changed.
-
-A build made without Python says *Python isn't in this build* when you
+A build made by hand without Python says *Python isn't in this build* when you
 try to run a script.
 
 ## The Script Console
@@ -300,7 +290,7 @@ redo.
 
 ## Limits
 
-These are the edges of the preview today:
+These are the edges of scripting today:
 
 - **No item list or selection reads.** A script can't ask for every item
   in the scene, read item names, or read which points, edges or polygons

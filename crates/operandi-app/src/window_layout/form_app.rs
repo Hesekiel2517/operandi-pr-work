@@ -1,12 +1,12 @@
 //! The app's side of the shared form component (form/): dialogs open with
 //! each command's remembered values (UIC-95), own the keyboard while open,
 //! and report refusals in the status line.
-use super::*;
+use crate::*;
 
 impl Operandi {
     /// A dialog for command `title` with `rows`, at the values last OK'd
     /// for that command (first time: the rows' defaults; UIC-95).
-    pub(super) fn form_dialog(&self, title: &str, rows: Vec<form::Row>) -> form::Dialog {
+    pub(crate) fn form_dialog(&self, title: &str, rows: Vec<form::Row>) -> form::Dialog {
         let title = title.trim_end_matches('…');
         let values = self.dialog_memory.values(title, &rows);
         form::Dialog::new(title, rows, values)
@@ -14,7 +14,7 @@ impl Operandi {
 
     /// One frame of an open dialog. While it is open it owns the keyboard
     /// and pointer; a new refusal goes to the status line too.
-    pub(super) fn show_form(&mut self, ctx: &Context, dialog: &mut form::Dialog) -> form::Outcome {
+    pub(crate) fn show_form(&mut self, ctx: &Context, dialog: &mut form::Dialog) -> form::Outcome {
         self.modal_owned_input = true;
         self.editor_owned_input = true;
         let before = dialog.error.clone();
@@ -25,12 +25,14 @@ impl Operandi {
         {
             self.status = error.clone();
         }
-        ctx.request_repaint();
+        // No frame of its own here: egui draws again after any input, and
+        // asking every frame kept an idle app at ~120 fps while a dialog
+        // waited (Leo, 2026-11-29).
         outcome
     }
 
     /// A confirmation behind a flag (UIC-97): plain text, OK and Cancel.
-    pub(super) fn show_confirm(
+    pub(crate) fn show_confirm(
         &mut self,
         ctx: &Context,
         title: &str,
@@ -39,7 +41,6 @@ impl Operandi {
     ) -> form::Outcome {
         self.modal_owned_input = true;
         self.editor_owned_input = true;
-        ctx.request_repaint();
         form::Dialog::show_kept(ctx, title, || {
             form::Dialog::confirm(title, message).extras(extras)
         })
@@ -47,7 +48,7 @@ impl Operandi {
 
     /// A Yes / No / Cancel question behind a flag (`form::Dialog::question`):
     /// Return is Yes (Ok), Escape is No, Shift+Escape is Cancel.
-    pub(super) fn show_question(
+    pub(crate) fn show_question(
         &mut self,
         ctx: &Context,
         title: &str,
@@ -60,7 +61,7 @@ impl Operandi {
     }
 
     /// An acknowledgement behind a flag: plain text and OK alone.
-    pub(super) fn show_notice(
+    pub(crate) fn show_notice(
         &mut self,
         ctx: &Context,
         title: &str,
@@ -74,7 +75,7 @@ impl Operandi {
 
     /// Keeps `dialog`'s values as its command's next starting values
     /// (UIC-95), across restarts.
-    pub(super) fn remember_form(&mut self, dialog: &form::Dialog) {
+    pub(crate) fn remember_form(&mut self, dialog: &form::Dialog) {
         self.dialog_memory
             .remember(&dialog.title, &dialog.rows, &dialog.values);
         if let Err(error) = self

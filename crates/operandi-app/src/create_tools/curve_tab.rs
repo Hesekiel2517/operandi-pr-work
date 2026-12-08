@@ -4,15 +4,15 @@
 //! (`operandi_core::curve_commands`). Set Curves Color (CC-30) is here: a
 //! display setting of the view, never part of the scene, so it records no
 //! undo step and the saved file doesn't change.
-use super::*;
+use crate::*;
 
 /// The open Set Curves Color dialog.
-pub(super) struct CurvesColorDialog {
-    pub(super) form: form::Dialog,
+pub(crate) struct CurvesColorDialog {
+    pub(crate) form: form::Dialog,
 }
 
 /// The colour a curve takes when Override is on and no colour was given.
-pub(super) const DEFAULT_CURVE_COLOUR: [u8; 3] = [255, 140, 40];
+pub(crate) const DEFAULT_CURVE_COLOUR: [u8; 3] = [255, 140, 40];
 
 fn rows(on: bool, rgb: [u8; 3]) -> Vec<form::Row> {
     use form::Row;
@@ -50,7 +50,7 @@ fn parse_colour(text: &str) -> Option<[u8; 3]> {
 impl Operandi {
     /// `curves.setColor`: bare opens the dialog; `override:` and `color:`
     /// set the view's curve colour directly.
-    pub(super) fn curves_set_color_line(&mut self, rest: &str) {
+    pub(crate) fn curves_set_color_line(&mut self, rest: &str) {
         if rest.trim().is_empty() {
             self.open_curves_color();
             return;
@@ -88,7 +88,7 @@ impl Operandi {
         };
     }
 
-    pub(super) fn open_curves_color(&mut self) {
+    pub(crate) fn open_curves_color(&mut self) {
         if self.curves_color.is_some() {
             return;
         }
@@ -106,7 +106,7 @@ impl Operandi {
     }
 
     /// The dialog, once per frame.
-    pub(super) fn curves_color_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn curves_color_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.curves_color.take() else {
             return;
         };
@@ -124,7 +124,7 @@ impl Operandi {
     }
 
     /// The colour a curve element draws in here, when the view overrides it.
-    pub(super) fn curve_override(&self) -> Option<Color32> {
+    pub(crate) fn curve_override(&self) -> Option<Color32> {
         self.curve_color.map(|[r, g, b]| Color32::from_rgb(r, g, b))
     }
 }
@@ -160,8 +160,8 @@ mod tests {
         let size = egui::vec2(1440., 900.);
         // Two frames: the strip floats in its own layer, laid out on the
         // first (TMB-08).
-        super::super::tests::draw(&mut a, &ctx, size, vec![]);
-        super::super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         let tab = a.toolbox_rects["Category Curve"].center();
         let click = |down: bool| egui::Event::PointerButton {
             pos: tab,
@@ -169,13 +169,13 @@ mod tests {
             pressed: down,
             modifiers: egui::Modifiers::NONE,
         };
-        super::super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             size,
             vec![egui::Event::PointerMoved(tab), click(true), click(false)],
         );
-        super::super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         assert_eq!(a.category, toolbox::Category::Curve);
         assert!(
             a.form_rects.contains_key("poly.makeCurveClosed"),

@@ -40,7 +40,6 @@ fn cases() -> Vec<Value> {
 const Q4: &str = "ACS-Q4: moved item, the reference picked the primary side from the centre's world X; Operandi tests it against the item's plane (ACS-08)";
 const Q5: &str = "ACR-Q09: AC-RULES v6 has every tool's typed values in the one A-SEL frame (the + side's, S-02), which the nine Selection / Selection Border Scale cases now match; this Rotate case was recorded turning about world Y instead";
 const Q7: &str = "ACR-Q29: AC-RULES v6 A-LOCAL puts Z on the cluster's normal for every tool (the Local Scale case ACS-H-local-x-pair-scale was recorded that way); this typed Rotate Y 30 was recorded turning each island about its normal, which is Rotate Z under the sheet";
-const Q6: &str = "ACR-Q10: A-SEL under Symmetry with a selected polygon lying across the plane: which of its points and whether its normal count (AC-RULES v6 S-02 doesn't say)";
 /// Cases that depend on an open question (case id, question). A listed
 /// case that passes still counts as a pass.
 ///
@@ -52,11 +51,14 @@ const Q6: &str = "ACR-Q10: A-SEL under Symmetry with a selected polygon lying ac
 /// A-LOCAL (2026-11-28, Z the normal) took the Local Scale case off (it
 /// was recorded with Z along the normal) and put the typed Local Rotate
 /// case on (recorded with Y along it).
+///
+/// Step 6 (2026-12-01) took the two cases with a selected polygon lying
+/// across the plane off (ACS-H-select-x-PC-scale and -pairstraddle-scale):
+/// such a polygon counts whole for A-SEL, which is the frame they were
+/// recorded with (ACR-Q10).
 const KNOWN_GAPS: &[(&str, &str)] = &[
     ("ACS-HL-rotate-local-typedRY30", Q7),
     ("ACS-H-select-x-pair-rotate", Q5),
-    ("ACS-H-select-x-PC-scale", Q6),
-    ("ACS-H-select-x-pairstraddle-scale", Q6),
     ("ACS-P5-move-c0.7_0.25_0.5-x-pair", Q4),
     ("ACS-P5-rotate-c0.7_0.25_0.5-x-pair", Q4),
     ("ACS-P5-move-c0.2_0.25_0.5-x-pair", Q4),
@@ -628,7 +630,7 @@ fn selection_border_takes_the_plus_halfs_border() {
     }
     e.scene.active_mut().unwrap().mesh = m.into();
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-    e.scene.selection.faces = vec![0, 1, 2, 3];
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::SelectionBorder,
         axis: AxisOrientation::World,
@@ -709,13 +711,13 @@ fn edge_handles_follow_each_tools_rule() {
     let at = |edges: Vec<(u32, u32)>, symmetry: Symmetry, pick: HandlePick| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Edge;
-        s.selection.edges = edges;
+        s.selection.edges = edges.into();
         edge_handle_frame(&s, symmetry, pick).unwrap().0
     };
     let slide = |edges: Vec<(u32, u32)>, symmetry: Symmetry| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Edge;
-        s.selection.edges = edges;
+        s.selection.edges = edges.into();
         edge_slide_handle_frame(&s, symmetry).unwrap().0
     };
     assert_eq!(handle_pick(Tool::EdgeBevel), HandlePick::BoxCentre);
@@ -756,7 +758,7 @@ fn vertex_handles_follow_each_tools_rule() {
     let at = |points: Vec<u32>, symmetry: Symmetry, pick: HandlePick| {
         let mut s = strip_scene();
         s.selection.mode = Mode::Vertex;
-        s.selection.vertices = points;
+        s.selection.vertices = points.into();
         vertex_handle_frame(&s, symmetry, pick).unwrap().0
     };
     assert_eq!(handle_pick(Tool::VertexExtrude), HandlePick::BoxCentre);

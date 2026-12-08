@@ -47,7 +47,13 @@ fn copies_the_whole_branch_with_its_links() {
     e.dispatch(Command::DuplicateHierarchy).unwrap();
     assert_eq!(e.history.undo.len(), steps + 1);
     assert_eq!(e.scene.items.len(), 7);
-    let new: Vec<&Item> = e.scene.items[4..].iter().collect();
+    // The copies, in their order (they sit right under the original now).
+    let new: Vec<&Item> = e
+        .scene
+        .items
+        .iter()
+        .filter(|i| before.item(i.id).is_none())
+        .collect();
     let name = |id: u64| before.item(id).unwrap().name.clone();
     assert_eq!(new[0].name, format!("{} (2)", name(root)));
     assert_eq!(new[0].parent, None);
@@ -68,7 +74,7 @@ fn copies_the_whole_branch_with_its_links() {
 fn a_selected_child_is_not_copied_twice_and_roots_keep_their_parent() {
     let (mut e, [root, child, _, other]) = tree();
     e.scene.select_item(Some(child));
-    e.scene.selection.also = vec![root, other];
+    e.scene.selection.also = vec![root, other].into();
     e.dispatch(Command::DuplicateHierarchy).unwrap();
     // root's branch (3) and other (1).
     assert_eq!(e.scene.items.len(), 8);
@@ -79,8 +85,14 @@ fn a_selected_child_is_not_copied_twice_and_roots_keep_their_parent() {
     e.scene.select_item(Some(child));
     e.dispatch(Command::DuplicateHierarchy).unwrap();
     assert_eq!(e.scene.items.len(), 6);
-    assert_eq!(e.scene.items[4].parent, Some(root));
-    assert_eq!(e.scene.items[5].parent, Some(e.scene.items[4].id));
+    let copy = e.scene.selection.item.unwrap();
+    assert_eq!(e.scene.item(copy).unwrap().parent, Some(root));
+    assert!(
+        e.scene
+            .items
+            .iter()
+            .any(|i| i.id > copy && i.parent == Some(copy))
+    );
 }
 
 #[test]
@@ -97,4 +109,37 @@ fn nothing_selected_is_refused_and_plain_duplicate_copies_one_item() {
         5,
         "DXQ-4: Duplicate copies the item alone"
     );
+}
+
+/// The tester (2026-11-27): each copy shows right under its original in the
+/// Items list, after the original's children: Duplicate, Duplicate
+/// Hierarchy and Instance alike.
+#[test]
+fn copies_go_right_under_their_original() {
+    // The list's order at the top level, children left out.
+    let roots = |e: &Editor| -> Vec<u64> {
+        e.scene
+            .items
+            .iter()
+            .filter(|i| i.parent.is_none())
+            .map(|i| i.id)
+            .collect()
+    };
+    for (name, command) in [
+        ("Duplicate", Command::DuplicateItem),
+        ("Duplicate Hierarchy", Command::DuplicateHierarchy),
+        ("Instance", Command::InstanceItems),
+    ] {
+        let (mut e, [root, _, _, other]) = tree();
+        e.dispatch(command.clone()).unwrap();
+        let copy = e.scene.selection.item.unwrap();
+        assert_ne!(copy, root);
+        assert_eq!(roots(&e), vec![root, copy, other], "{name}");
+        // Also for an item lower in the list.
+        let (mut e, [root, _, _, other]) = tree();
+        e.scene.select_item(Some(other));
+        e.dispatch(command.clone()).unwrap();
+        let copy = e.scene.selection.item.unwrap();
+        assert_eq!(roots(&e), vec![root, other, copy], "{name}");
+    }
 }

@@ -3,7 +3,7 @@
 //! the moved neighbourhood. These tests check that the patched result is
 //! exactly what a full rebuild makes, frame by frame, after the drop, and
 //! after undo and redo.
-use super::*;
+use crate::*;
 
 /// `n` x `n` quads on a wave, so neighbouring normals differ and smooth
 /// shading averages them.
@@ -47,7 +47,7 @@ fn assert_matches_full_build(a: &Operandi, when: &str) {
         .item(
             &item,
             matrix,
-            selected,
+            selected.map(|(whole, faces, mirror)| (whole, (*faces).clone(), (*mirror).clone())),
             smooth.as_deref(),
             &a.editor.scene.smoothing,
         )
@@ -103,14 +103,14 @@ fn drag_patches_match_a_full_rebuild_through_undo_and_redo() {
             let mid = (n / 2) * n + n / 2;
             match mode {
                 Mode::Polygon => {
-                    a.editor.scene.selection.faces = vec![mid, mid + 1, mid + n, mid + n + 1]
+                    a.editor.scene.selection.faces = vec![mid, mid + 1, mid + n, mid + n + 1].into()
                 }
                 _ => {
                     let p = (n / 2) * (n + 1) + n / 2;
-                    a.editor.scene.selection.vertices = vec![p, p + 1, p + n + 1];
+                    a.editor.scene.selection.vertices = vec![p, p + 1, p + n + 1].into();
                 }
             }
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
             let before = a.editor.scene.active().unwrap().mesh.shared().clone();
             assert_matches_full_build(&a, &when("before the drag"));
             a.activate(Tool::Move);
@@ -128,7 +128,7 @@ fn drag_patches_match_a_full_rebuild_through_undo_and_redo() {
                 let mut p = base.clone();
                 p.delta = DVec3::new(0.013 * k as f64, -0.007 * k as f64, 0.021);
                 assert!(a.run_ok(Command::Preview(p)), "{}", a.status);
-                super::tests::draw(&mut a, &ctx, size, vec![]);
+                crate::tests::draw(&mut a, &ctx, size, vec![]);
                 let now = a.editor.scene.active().unwrap().mesh.shared().clone();
                 assert!(
                     operandi_core::Shared::same(&now.faces, &before.faces),
@@ -151,19 +151,19 @@ fn drag_patches_match_a_full_rebuild_through_undo_and_redo() {
             let dragged = bits(&a.editor.scene.active().unwrap().mesh);
             assert_ne!(dragged, bits(&before), "{}", when("nothing moved"));
             a.run(Command::Drop);
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
             assert_matches_full_build(&a, &when("after the drop"));
             assert_eq!(bits(&a.editor.scene.active().unwrap().mesh), dragged);
 
             a.run(Command::Undo);
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
             let undone = &a.editor.scene.active().unwrap().mesh;
             assert_eq!(bits(undone), bits(&before), "{}", when("undo"));
             assert!(**undone.shared() == *before, "{}", when("undo"));
             assert_matches_full_build(&a, &when("after undo"));
 
             a.run(Command::Redo);
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
             assert_eq!(
                 bits(&a.editor.scene.active().unwrap().mesh),
                 dragged,

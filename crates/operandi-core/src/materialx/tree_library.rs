@@ -501,333 +501,350 @@ fn tile_axis(g: &mut G, x: S, mode: Tiling) -> S {
     }
 }
 
-/// The standard-node implementation of a node, where there is one: the
-/// nodegraph's body.
-fn implementation(category: &str) -> Option<String> {
-    let mut g = G::default();
-    if let Some(mode) = category.strip_prefix("operandi_mix_") {
-        let out = match mode {
-            "blend" => {
-                let t = g.fac();
-                g.node(
-                    "mix",
-                    "color3",
-                    &[
-                        ("fg", "color3", S::I("fg")),
-                        ("bg", "color3", S::I("bg")),
-                        ("mix", "float", t),
-                    ],
-                )
-            }
-            // bg ± t·fg.
-            "add" | "subtract" => {
-                let t = g.fac();
-                let tf = g.node(
-                    "multiply",
-                    "color3",
-                    &[("in1", "color3", S::I("fg")), ("in2", "float", t)],
-                );
-                g.colour_op(mode, S::I("bg"), tf)
-            }
-            "multiply" | "darken" | "lighten" => {
-                let op = match mode {
-                    "multiply" => "multiply",
-                    "darken" => "min",
-                    _ => "max",
-                };
-                let x = g.colour_op(op, S::I("bg"), S::I("fg"));
-                g.lerp(x)
-            }
-            "difference" => {
-                let d = g.colour_op("subtract", S::I("bg"), S::I("fg"));
-                let x = g.node("absval", "color3", &[("in", "color3", d)]);
-                g.lerp(x)
-            }
-            // 1 − (1 − bg)(1 − fg).
-            "screen" => {
-                let one = S::V("1, 1, 1".into());
-                let ib = g.colour_op("subtract", one.clone(), S::I("bg"));
-                let inv_fg = g.colour_op("subtract", one.clone(), S::I("fg"));
-                let p = g.colour_op("multiply", ib, inv_fg);
-                let x = g.colour_op("subtract", one, p);
-                g.lerp(x)
-            }
-            // (1 − bg)·fg·bg + bg·screen.
-            "soft_light" => {
-                let one = S::V("1, 1, 1".into());
-                let ib = g.colour_op("subtract", one.clone(), S::I("bg"));
-                let inv_fg = g.colour_op("subtract", one.clone(), S::I("fg"));
-                let p = g.colour_op("multiply", inv_fg, ib.clone());
-                let screen = g.colour_op("subtract", one, p);
-                let ab = g.colour_op("multiply", ib, S::I("fg"));
-                let aba = g.colour_op("multiply", ab, S::I("bg"));
-                let as_ = g.colour_op("multiply", S::I("bg"), screen);
-                let x = g.colour_op("add", aba, as_);
-                g.lerp(x)
-            }
-            // a·(1 − t) + t·a / b, or a where b is 0.
-            "divide" => g.per_component(|g, a, b, t| {
-                let om = g.sub(f(1.), t.clone());
-                let p1 = g.mul(a.clone(), om);
-                let ta = g.mul(t, a.clone());
-                let p2 = g.div(ta, b.clone());
-                let s = g.add(p1, p2);
-                g.cond("ifequal", "float", b, f(0.), a, s)
-            }),
-            "overlay" => g.per_component(|g, a, b, t| {
-                let om = g.sub(f(1.), t.clone());
-                let tt = g.mul(f(2.), t);
-                let tb = g.mul(tt.clone(), b.clone());
-                let k = g.add(om.clone(), tb);
-                let lo = g.mul(a.clone(), k);
-                let ib = g.sub(f(1.), b);
-                let tib = g.mul(tt, ib);
-                let k2 = g.add(om, tib);
-                let ia = g.sub(f(1.), a.clone());
-                let p = g.mul(k2, ia);
-                let hi = g.sub(f(1.), p);
-                g.cond("ifgreatereq", "float", a, f(0.5), hi, lo)
-            }),
-            "dodge" => g.per_component(|g, a, b, t| {
-                let tb = g.mul(t, b);
-                let tmp = g.sub(f(1.), tb);
-                let q = g.div(a.clone(), tmp.clone());
-                let m = g.op("min", q, f(1.));
-                let inner = g.cond("ifgreater", "float", tmp, f(0.), m, f(1.));
-                g.cond("ifequal", "float", a.clone(), f(0.), a, inner)
-            }),
-            "burn" => g.per_component(|g, a, b, t| {
-                let om = g.sub(f(1.), t.clone());
-                let tb = g.mul(t, b);
-                let tmp = g.add(om, tb);
-                let ia = g.sub(f(1.), a);
-                let q = g.div(ia, tmp.clone());
-                let r = g.sub(f(1.), q);
-                let c = g.clamp(r, 0., 1.);
-                g.cond("ifgreater", "float", tmp, f(0.), c, f(0.))
-            }),
-            _ => return None,
-        };
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(axis) = category.strip_prefix("operandi_planar_") {
-        let axis = AXES.iter().position(|a| *a == axis)?;
-        let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
-        let [x, y, z] = l;
-        let neg = |g: &mut G, s: S| g.sub(f(0.), s);
-        let (u, v) = match axis {
-            0 => (neg(&mut g, z), y),
-            1 => (x, neg(&mut g, z)),
-            _ => (x, y),
-        };
-        let side = |g: &mut G, c: S, mirror: &'static str, k: usize| {
-            let m = g.bool01(S::I(mirror));
-            let m2 = g.mul(m, f(2.));
-            let sign = g.sub(f(1.), m2);
-            let c = g.mul(c, sign);
-            let c = g.add(c, S::I("centre"));
-            let r = g.ext(S::I("repeat"), "vector2", k);
-            g.mul(c, r)
-        };
-        let u = side(&mut g, u, "mirror_u", 0);
-        let v = side(&mut g, v, "mirror_v", 1);
-        let out = g.combine3("color3", [u, v, f(0.)]);
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(shape) = category.strip_prefix("operandi_falloff_") {
-        let shape = FALLOFFS.iter().find(|(_, n)| *n == shape)?.0;
-        let d = [0, 1, 2].map(|k| {
-            let l = g.ext(S::I("in"), "color3", k);
-            let a = g.ext(S::I("amount"), "vector3", k);
-            let p = g.mul(l, a);
-            g.unary("absval", p)
-        });
-        let [d0, d1, d2] = d;
-        let reach = match shape {
-            FalloffType::Cubic => {
-                let m = g.op("max", d0, d1);
-                g.op("max", m, d2)
-            }
-            FalloffType::Spherical => {
-                let s0 = g.mul(d0.clone(), d0);
-                let s1 = g.mul(d1.clone(), d1);
-                let s2 = g.mul(d2.clone(), d2);
-                let s = g.add(s0, s1);
-                let s = g.add(s, s2);
-                g.unary("sqrt", s)
-            }
-            FalloffType::LinearX => d0,
-            FalloffType::LinearY => d1,
-            FalloffType::LinearZ => d2,
-        };
-        let r = g.sub(f(1.), reach);
-        let c = g.clamp(r, 0., 1.);
-        let out = g.grey(c);
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(modes) = category.strip_prefix("operandi_tile_") {
-        let (h, v) = TILINGS.iter().find_map(|(t, n)| {
-            let rest = modes.strip_prefix(n)?.strip_prefix('_')?;
-            Some((*t, TILINGS.iter().find(|(_, m)| *m == rest)?.0))
-        })?;
-        let x = g.ext(S::I("in"), "color3", 0);
-        let y = g.ext(S::I("in"), "color3", 1);
-        let z = g.ext(S::I("in"), "color3", 2);
-        let x = tile_axis(&mut g, x, h);
-        let y = tile_axis(&mut g, y, v);
-        let out = g.combine3("color3", [x, y, z]);
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(rest) = category.strip_prefix("operandi_wrap_") {
-        let (spherical, axis) = match rest.split_once('_')? {
-            ("spherical", a) => (true, a),
-            ("cylindrical", a) => (false, a),
-            _ => return None,
-        };
-        let a = AXES.iter().position(|x| *x == axis)?;
-        let (from, toward) = ((a + 1) % 3, (a + 2) % 3);
-        let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
-        let atan2 = |g: &mut G, y: S, x: S| {
+/// A Mix node, by blend mode.
+fn mix(g: &mut G, mode: &str) -> Option<S> {
+    let out = match mode {
+        "blend" => {
+            let t = g.fac();
             g.node(
-                "atan2",
-                "float",
-                &[("iny", "float", y), ("inx", "float", x)],
+                "mix",
+                "color3",
+                &[
+                    ("fg", "color3", S::I("fg")),
+                    ("bg", "color3", S::I("bg")),
+                    ("mix", "float", t),
+                ],
             )
-        };
-        // wrap_coords: the angle from the next axis toward the one after.
-        let ang = atan2(&mut g, l[toward].clone(), l[from].clone());
-        let u0 = g.div(ang, f(std::f64::consts::TAU));
-        let v0 = if spherical {
-            let a2 = g.mul(l[from].clone(), l[from].clone());
-            let b2 = g.mul(l[toward].clone(), l[toward].clone());
-            let s = g.add(a2, b2);
-            let h = g.unary("sqrt", s);
-            let lat = atan2(&mut g, l[a].clone(), h);
-            g.div(lat, f(std::f64::consts::PI))
-        } else {
-            l[a].clone()
-        };
-        let side = |g: &mut G, c: S, k: usize| {
-            let c = g.add(c, S::I("centre"));
-            let r = g.ext(S::I("repeat"), "vector2", k);
-            g.mul(c, r)
-        };
-        let u = side(&mut g, u0, 0);
-        let v = side(&mut g, v0, 1);
-        let out = g.combine3("color3", [u, v, f(0.)]);
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(axis) = category.strip_prefix("operandi_probe_") {
-        let a = AXES.iter().position(|x| *x == axis)?;
-        // probe_coords: right, up (the axis), toward the viewer.
-        let (r, up, z) = ((a + 2) % 3, a, (a + 1) % 3);
-        let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
-        let sq = |g: &mut G, x: S| g.mul(x.clone(), x);
-        let s0 = sq(&mut g, l[0].clone());
-        let s1 = sq(&mut g, l[1].clone());
-        let s2 = sq(&mut g, l[2].clone());
-        let s = g.add(s0, s1);
-        let s = g.add(s, s2);
-        let len = g.unary("sqrt", s);
-        let dr = g.div(l[r].clone(), len.clone());
-        let du = g.div(l[up].clone(), len.clone());
-        let dz = g.div(l[z].clone(), len.clone());
-        let dz = g.add(dz, f(1.));
-        let q0 = sq(&mut g, dr.clone());
-        let q1 = sq(&mut g, du.clone());
-        let q2 = sq(&mut g, dz);
-        let q = g.add(q0, q1);
-        let q = g.add(q, q2);
-        let n = g.unary("sqrt", q);
-        let coord = |g: &mut G, d: S, rim: f64| {
-            let x = g.div(d, n.clone());
-            let x = g.mul(f(0.5), x);
-            let x = g.add(f(0.5), x);
-            let x = g.cond("ifgreater", "float", n.clone(), f(1e-12), x, f(rim));
-            g.cond("ifgreater", "float", len.clone(), f(0.), x, f(0.5))
-        };
-        let u = coord(&mut g, dr, 0.5);
-        let v = coord(&mut g, du, 0.);
-        let ru = g.ext(S::I("repeat"), "vector2", 0);
-        let rv = g.ext(S::I("repeat"), "vector2", 1);
-        let u = g.mul(u, ru);
-        let v = g.mul(v, rv);
-        let out = g.combine3("color3", [u, v, f(0.)]);
-        return Some(g.finish(out, "color3"));
-    }
-    // dominant_axis: X on ties with Y or Z, Y on ties with Z; as 0/1.
-    let dominant = |g: &mut G| -> [S; 3] {
-        let a = [0, 1, 2].map(|k| {
-            let c = g.ext(S::I("in"), "color3", k);
-            g.unary("absval", c)
-        });
-        let xz = g.cond(
-            "ifgreatereq",
-            "float",
-            a[0].clone(),
-            a[2].clone(),
-            f(1.),
-            f(0.),
-        );
-        let is_x = g.cond(
-            "ifgreatereq",
-            "float",
-            a[0].clone(),
-            a[1].clone(),
-            xz,
-            f(0.),
-        );
-        let yz = g.cond(
-            "ifgreatereq",
-            "float",
-            a[1].clone(),
-            a[2].clone(),
-            f(1.),
-            f(0.),
-        );
-        let not_x = g.sub(f(1.), is_x.clone());
-        let is_y = g.mul(not_x.clone(), yz);
-        let not_y = g.sub(f(1.), is_y.clone());
-        let is_z = g.mul(not_x, not_y);
-        [is_x, is_y, is_z]
+        }
+        // bg ± t·fg.
+        "add" | "subtract" => {
+            let t = g.fac();
+            let tf = g.node(
+                "multiply",
+                "color3",
+                &[("in1", "color3", S::I("fg")), ("in2", "float", t)],
+            );
+            g.colour_op(mode, S::I("bg"), tf)
+        }
+        "multiply" | "darken" | "lighten" => {
+            let op = match mode {
+                "multiply" => "multiply",
+                "darken" => "min",
+                _ => "max",
+            };
+            let x = g.colour_op(op, S::I("bg"), S::I("fg"));
+            g.lerp(x)
+        }
+        "difference" => {
+            let d = g.colour_op("subtract", S::I("bg"), S::I("fg"));
+            let x = g.node("absval", "color3", &[("in", "color3", d)]);
+            g.lerp(x)
+        }
+        // 1 − (1 − bg)(1 − fg).
+        "screen" => {
+            let one = S::V("1, 1, 1".into());
+            let ib = g.colour_op("subtract", one.clone(), S::I("bg"));
+            let inv_fg = g.colour_op("subtract", one.clone(), S::I("fg"));
+            let p = g.colour_op("multiply", ib, inv_fg);
+            let x = g.colour_op("subtract", one, p);
+            g.lerp(x)
+        }
+        // (1 − bg)·fg·bg + bg·screen.
+        "soft_light" => {
+            let one = S::V("1, 1, 1".into());
+            let ib = g.colour_op("subtract", one.clone(), S::I("bg"));
+            let inv_fg = g.colour_op("subtract", one.clone(), S::I("fg"));
+            let p = g.colour_op("multiply", inv_fg, ib.clone());
+            let screen = g.colour_op("subtract", one, p);
+            let ab = g.colour_op("multiply", ib, S::I("fg"));
+            let aba = g.colour_op("multiply", ab, S::I("bg"));
+            let as_ = g.colour_op("multiply", S::I("bg"), screen);
+            let x = g.colour_op("add", aba, as_);
+            g.lerp(x)
+        }
+        // a·(1 − t) + t·a / b, or a where b is 0.
+        "divide" => g.per_component(|g, a, b, t| {
+            let om = g.sub(f(1.), t.clone());
+            let p1 = g.mul(a.clone(), om);
+            let ta = g.mul(t, a.clone());
+            let p2 = g.div(ta, b.clone());
+            let s = g.add(p1, p2);
+            g.cond("ifequal", "float", b, f(0.), a, s)
+        }),
+        "overlay" => g.per_component(|g, a, b, t| {
+            let om = g.sub(f(1.), t.clone());
+            let tt = g.mul(f(2.), t);
+            let tb = g.mul(tt.clone(), b.clone());
+            let k = g.add(om.clone(), tb);
+            let lo = g.mul(a.clone(), k);
+            let ib = g.sub(f(1.), b);
+            let tib = g.mul(tt, ib);
+            let k2 = g.add(om, tib);
+            let ia = g.sub(f(1.), a.clone());
+            let p = g.mul(k2, ia);
+            let hi = g.sub(f(1.), p);
+            g.cond("ifgreatereq", "float", a, f(0.5), hi, lo)
+        }),
+        "dodge" => g.per_component(|g, a, b, t| {
+            let tb = g.mul(t, b);
+            let tmp = g.sub(f(1.), tb);
+            let q = g.div(a.clone(), tmp.clone());
+            let m = g.op("min", q, f(1.));
+            let inner = g.cond("ifgreater", "float", tmp, f(0.), m, f(1.));
+            g.cond("ifequal", "float", a.clone(), f(0.), a, inner)
+        }),
+        "burn" => g.per_component(|g, a, b, t| {
+            let om = g.sub(f(1.), t.clone());
+            let tb = g.mul(t, b);
+            let tmp = g.add(om, tb);
+            let ia = g.sub(f(1.), a);
+            let q = g.div(ia, tmp.clone());
+            let r = g.sub(f(1.), q);
+            let c = g.clamp(r, 0., 1.);
+            g.cond("ifgreater", "float", tmp, f(0.), c, f(0.))
+        }),
+        _ => return None,
     };
-    if let Some(face) = category.strip_prefix("operandi_box_") {
-        let face = BOX_FACES.iter().position(|x| *x == face)?;
-        let axis = face % 3;
-        let d = dominant(&mut g);
-        let c = g.ext(S::I("in"), "color3", axis);
-        let facing = g.cond("ifgreatereq", "float", c, f(0.), f(1.), f(0.));
-        let side = if face < 3 {
-            facing
-        } else {
-            g.sub(f(1.), facing)
-        };
-        let w = g.mul(d[axis].clone(), side);
-        let out = g.grey(w);
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(axis) = category.strip_prefix("operandi_cubic_") {
-        let axis = AXES.iter().position(|x| *x == axis)?;
-        let d = dominant(&mut g);
-        let out = g.grey(d[axis].clone());
-        return Some(g.finish(out, "color3"));
-    }
-    if let Some(axis) = category.strip_prefix("operandi_triplanar_") {
-        let axis = AXES.iter().position(|x| *x == axis)?;
-        // |n_face|^k / Σ |n_i|^k, a third each for a zero normal.
-        let w = [0, 1, 2].map(|k| {
-            let c = g.ext(S::I("in"), "color3", k);
-            let a = g.unary("absval", c);
-            g.op("power", a, S::I("power"))
-        });
-        let t = g.add(w[0].clone(), w[1].clone());
-        let t = g.add(t, w[2].clone());
-        let q = g.div(w[axis].clone(), t.clone());
-        let r = g.cond("ifgreater", "float", t, f(0.), q, f(1. / 3.));
-        let out = g.grey(r);
-        return Some(g.finish(out, "color3"));
-    }
-    let out = match category {
+    Some(out)
+}
+
+/// Planar projection along an axis.
+fn planar(g: &mut G, axis: &str) -> Option<S> {
+    let axis = AXES.iter().position(|a| *a == axis)?;
+    let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
+    let [x, y, z] = l;
+    let neg = |g: &mut G, s: S| g.sub(f(0.), s);
+    let (u, v) = match axis {
+        0 => (neg(g, z), y),
+        1 => (x, neg(g, z)),
+        _ => (x, y),
+    };
+    let side = |g: &mut G, c: S, mirror: &'static str, k: usize| {
+        let m = g.bool01(S::I(mirror));
+        let m2 = g.mul(m, f(2.));
+        let sign = g.sub(f(1.), m2);
+        let c = g.mul(c, sign);
+        let c = g.add(c, S::I("centre"));
+        let r = g.ext(S::I("repeat"), "vector2", k);
+        g.mul(c, r)
+    };
+    let u = side(g, u, "mirror_u", 0);
+    let v = side(g, v, "mirror_v", 1);
+    let out = g.combine3("color3", [u, v, f(0.)]);
+    Some(out)
+}
+
+/// A falloff, by shape.
+fn falloff(g: &mut G, shape: &str) -> Option<S> {
+    let shape = FALLOFFS.iter().find(|(_, n)| *n == shape)?.0;
+    let d = [0, 1, 2].map(|k| {
+        let l = g.ext(S::I("in"), "color3", k);
+        let a = g.ext(S::I("amount"), "vector3", k);
+        let p = g.mul(l, a);
+        g.unary("absval", p)
+    });
+    let [d0, d1, d2] = d;
+    let reach = match shape {
+        FalloffType::Cubic => {
+            let m = g.op("max", d0, d1);
+            g.op("max", m, d2)
+        }
+        FalloffType::Spherical => {
+            let s0 = g.mul(d0.clone(), d0);
+            let s1 = g.mul(d1.clone(), d1);
+            let s2 = g.mul(d2.clone(), d2);
+            let s = g.add(s0, s1);
+            let s = g.add(s, s2);
+            g.unary("sqrt", s)
+        }
+        FalloffType::LinearX => d0,
+        FalloffType::LinearY => d1,
+        FalloffType::LinearZ => d2,
+    };
+    let r = g.sub(f(1.), reach);
+    let c = g.clamp(r, 0., 1.);
+    let out = g.grey(c);
+    Some(out)
+}
+
+/// Tiling, by its horizontal and vertical modes.
+fn tile(g: &mut G, modes: &str) -> Option<S> {
+    let (h, v) = TILINGS.iter().find_map(|(t, n)| {
+        let rest = modes.strip_prefix(n)?.strip_prefix('_')?;
+        Some((*t, TILINGS.iter().find(|(_, m)| *m == rest)?.0))
+    })?;
+    let x = g.ext(S::I("in"), "color3", 0);
+    let y = g.ext(S::I("in"), "color3", 1);
+    let z = g.ext(S::I("in"), "color3", 2);
+    let x = tile_axis(g, x, h);
+    let y = tile_axis(g, y, v);
+    let out = g.combine3("color3", [x, y, z]);
+    Some(out)
+}
+
+/// Cylindrical or spherical projection around an axis.
+fn wrap(g: &mut G, rest: &str) -> Option<S> {
+    let (spherical, axis) = match rest.split_once('_')? {
+        ("spherical", a) => (true, a),
+        ("cylindrical", a) => (false, a),
+        _ => return None,
+    };
+    let a = AXES.iter().position(|x| *x == axis)?;
+    let (from, toward) = ((a + 1) % 3, (a + 2) % 3);
+    let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
+    let atan2 = |g: &mut G, y: S, x: S| {
+        g.node(
+            "atan2",
+            "float",
+            &[("iny", "float", y), ("inx", "float", x)],
+        )
+    };
+    // wrap_coords: the angle from the next axis toward the one after.
+    let ang = atan2(g, l[toward].clone(), l[from].clone());
+    let u0 = g.div(ang, f(std::f64::consts::TAU));
+    let v0 = if spherical {
+        let a2 = g.mul(l[from].clone(), l[from].clone());
+        let b2 = g.mul(l[toward].clone(), l[toward].clone());
+        let s = g.add(a2, b2);
+        let h = g.unary("sqrt", s);
+        let lat = atan2(g, l[a].clone(), h);
+        g.div(lat, f(std::f64::consts::PI))
+    } else {
+        l[a].clone()
+    };
+    let side = |g: &mut G, c: S, k: usize| {
+        let c = g.add(c, S::I("centre"));
+        let r = g.ext(S::I("repeat"), "vector2", k);
+        g.mul(c, r)
+    };
+    let u = side(g, u0, 0);
+    let v = side(g, v0, 1);
+    let out = g.combine3("color3", [u, v, f(0.)]);
+    Some(out)
+}
+
+/// Light probe projection along an axis.
+fn probe(g: &mut G, axis: &str) -> Option<S> {
+    let a = AXES.iter().position(|x| *x == axis)?;
+    // probe_coords: right, up (the axis), toward the viewer.
+    let (r, up, z) = ((a + 2) % 3, a, (a + 1) % 3);
+    let l = [0, 1, 2].map(|k| g.ext(S::I("in"), "color3", k));
+    let sq = |g: &mut G, x: S| g.mul(x.clone(), x);
+    let s0 = sq(g, l[0].clone());
+    let s1 = sq(g, l[1].clone());
+    let s2 = sq(g, l[2].clone());
+    let s = g.add(s0, s1);
+    let s = g.add(s, s2);
+    let len = g.unary("sqrt", s);
+    let dr = g.div(l[r].clone(), len.clone());
+    let du = g.div(l[up].clone(), len.clone());
+    let dz = g.div(l[z].clone(), len.clone());
+    let dz = g.add(dz, f(1.));
+    let q0 = sq(g, dr.clone());
+    let q1 = sq(g, du.clone());
+    let q2 = sq(g, dz);
+    let q = g.add(q0, q1);
+    let q = g.add(q, q2);
+    let n = g.unary("sqrt", q);
+    let coord = |g: &mut G, d: S, rim: f64| {
+        let x = g.div(d, n.clone());
+        let x = g.mul(f(0.5), x);
+        let x = g.add(f(0.5), x);
+        let x = g.cond("ifgreater", "float", n.clone(), f(1e-12), x, f(rim));
+        g.cond("ifgreater", "float", len.clone(), f(0.), x, f(0.5))
+    };
+    let u = coord(g, dr, 0.5);
+    let v = coord(g, du, 0.);
+    let ru = g.ext(S::I("repeat"), "vector2", 0);
+    let rv = g.ext(S::I("repeat"), "vector2", 1);
+    let u = g.mul(u, ru);
+    let v = g.mul(v, rv);
+    let out = g.combine3("color3", [u, v, f(0.)]);
+    Some(out)
+}
+
+/// One face of the box projection, as a weight.
+fn box_face(g: &mut G, face: &str) -> Option<S> {
+    let face = BOX_FACES.iter().position(|x| *x == face)?;
+    let axis = face % 3;
+    let d = dominant(g);
+    let c = g.ext(S::I("in"), "color3", axis);
+    let facing = g.cond("ifgreatereq", "float", c, f(0.), f(1.), f(0.));
+    let side = if face < 3 {
+        facing
+    } else {
+        g.sub(f(1.), facing)
+    };
+    let w = g.mul(d[axis].clone(), side);
+    let out = g.grey(w);
+    Some(out)
+}
+
+/// One axis of the cubic projection, as a weight.
+fn cubic(g: &mut G, axis: &str) -> Option<S> {
+    let axis = AXES.iter().position(|x| *x == axis)?;
+    let d = dominant(g);
+    let out = g.grey(d[axis].clone());
+    Some(out)
+}
+
+/// One axis of the triplanar blend, as a weight.
+fn triplanar(g: &mut G, axis: &str) -> Option<S> {
+    let axis = AXES.iter().position(|x| *x == axis)?;
+    // |n_face|^k / Σ |n_i|^k, a third each for a zero normal.
+    let w = [0, 1, 2].map(|k| {
+        let c = g.ext(S::I("in"), "color3", k);
+        let a = g.unary("absval", c);
+        g.op("power", a, S::I("power"))
+    });
+    let t = g.add(w[0].clone(), w[1].clone());
+    let t = g.add(t, w[2].clone());
+    let q = g.div(w[axis].clone(), t.clone());
+    let r = g.cond("ifgreater", "float", t, f(0.), q, f(1. / 3.));
+    let out = g.grey(r);
+    Some(out)
+}
+
+// dominant_axis: X on ties with Y or Z, Y on ties with Z; as 0/1.
+fn dominant(g: &mut G) -> [S; 3] {
+    let a = [0, 1, 2].map(|k| {
+        let c = g.ext(S::I("in"), "color3", k);
+        g.unary("absval", c)
+    });
+    let xz = g.cond(
+        "ifgreatereq",
+        "float",
+        a[0].clone(),
+        a[2].clone(),
+        f(1.),
+        f(0.),
+    );
+    let is_x = g.cond(
+        "ifgreatereq",
+        "float",
+        a[0].clone(),
+        a[1].clone(),
+        xz,
+        f(0.),
+    );
+    let yz = g.cond(
+        "ifgreatereq",
+        "float",
+        a[1].clone(),
+        a[2].clone(),
+        f(1.),
+        f(0.),
+    );
+    let not_x = g.sub(f(1.), is_x.clone());
+    let is_y = g.mul(not_x.clone(), yz);
+    let not_y = g.sub(f(1.), is_y.clone());
+    let is_z = g.mul(not_x, not_y);
+    [is_x, is_y, is_z]
+}
+
+/// The nodes that work on a colour or value.
+fn colour_node(g: &mut G, category: &str) -> Option<S> {
+    Some(match category {
         "operandi_constant" => g.convert(S::I("value"), "vector3", "color3"),
         "operandi_luma" => g.node(
             "luminance",
@@ -878,6 +895,48 @@ fn implementation(category: &str) -> Option<String> {
             let r = g.cond("ifgreatereq", "float", t, f(0.5), hi, lo);
             g.grey(r)
         }
+        "operandi_hsv" => {
+            let hsv = g.node("rgbtohsv", "color3", &[("in", "color3", S::I("in"))]);
+            let h = g.ext(hsv.clone(), "color3", 0);
+            let s = g.ext(hsv.clone(), "color3", 1);
+            let v = g.ext(hsv, "color3", 2);
+            let hs = g.mul(h, S::I("hue_scale"));
+            let shift = g.div(S::I("hue_shift"), f(360.));
+            let h = g.add(hs, shift);
+            let h = g.op("modulo", h, f(1.));
+            let s = g.mul(s, S::I("saturation_scale"));
+            let s = g.clamp(s, 0., 1.);
+            let c = g.combine3("color3", [h, s, v]);
+            g.node("hsvtorgb", "color3", &[("in", "color3", c)])
+        }
+        // shader_eval::hsv_vary.
+        "operandi_hsv_vary" => {
+            let hsv = g.node("rgbtohsv", "color3", &[("in", "color3", S::I("in"))]);
+            let [h, s, v] = [0, 1, 2].map(|k| g.ext(hsv.clone(), "color3", k));
+            let [r0, r1, r2] = [0, 1, 2].map(|k| g.ext(S::I("random"), "color3", k));
+            let [a0, a1, a2] = [0, 1, 2].map(|k| g.ext(S::I("amounts"), "vector3", k));
+            let r1 = g.sub(r1, f(0.5));
+            let dh = g.mul(a1, r1);
+            let h = g.add(h, dh);
+            let h = g.op("modulo", h, f(1.));
+            let ds = g.mul(a2, r2);
+            let ks = g.sub(f(1.), ds);
+            let s = g.mul(s, ks);
+            let s = g.clamp(s, 0., 1.);
+            let dv = g.mul(a0, r0);
+            let kv = g.sub(f(1.), dv);
+            let v = g.mul(v, kv);
+            let v = g.op("max", v, f(0.));
+            let c = g.combine3("color3", [h, s, v]);
+            g.node("hsvtorgb", "color3", &[("in", "color3", c)])
+        }
+        _ => return None,
+    })
+}
+
+/// The texture coordinate, inside and locator nodes.
+fn place_node(g: &mut G, category: &str) -> Option<S> {
+    Some(match category {
         "operandi_texcoord" | "operandi_texcoord_map" => {
             let uv = if category == "operandi_texcoord" {
                 g.node(
@@ -950,6 +1009,13 @@ fn implementation(category: &str) -> Option<String> {
             g.combine3("color3", rows)
         }
         // The rows times the world normal, normalised (a zero stays zero).
+        _ => return None,
+    })
+}
+
+/// The normal, facing, distance and incidence nodes.
+fn shading_node(g: &mut G, category: &str) -> Option<S> {
+    Some(match category {
         "operandi_normal" => {
             let n = g.normal();
             let rows = ["row0", "row1", "row2"].map(|r| {
@@ -1017,6 +1083,13 @@ fn implementation(category: &str) -> Option<String> {
             let r = g.cond("ifgreater", "float", ld, f(0.), inner, f(0.));
             g.grey(r)
         }
+        _ => return None,
+    })
+}
+
+/// The image and attribute nodes.
+fn lookup_node(g: &mut G, category: &str) -> Option<S> {
+    Some(match category {
         "operandi_image" | "operandi_image_alpha" => {
             let u = g.ext(S::I("texcoord"), "color3", 0);
             let v = g.ext(S::I("texcoord"), "color3", 1);
@@ -1059,42 +1132,44 @@ fn implementation(category: &str) -> Option<String> {
             }
         }
         // Process: hue × scale + shift°, saturation × scale (clamped).
-        "operandi_hsv" => {
-            let hsv = g.node("rgbtohsv", "color3", &[("in", "color3", S::I("in"))]);
-            let h = g.ext(hsv.clone(), "color3", 0);
-            let s = g.ext(hsv.clone(), "color3", 1);
-            let v = g.ext(hsv, "color3", 2);
-            let hs = g.mul(h, S::I("hue_scale"));
-            let shift = g.div(S::I("hue_shift"), f(360.));
-            let h = g.add(hs, shift);
-            let h = g.op("modulo", h, f(1.));
-            let s = g.mul(s, S::I("saturation_scale"));
-            let s = g.clamp(s, 0., 1.);
-            let c = g.combine3("color3", [h, s, v]);
-            g.node("hsvtorgb", "color3", &[("in", "color3", c)])
-        }
-        // shader_eval::hsv_vary.
-        "operandi_hsv_vary" => {
-            let hsv = g.node("rgbtohsv", "color3", &[("in", "color3", S::I("in"))]);
-            let [h, s, v] = [0, 1, 2].map(|k| g.ext(hsv.clone(), "color3", k));
-            let [r0, r1, r2] = [0, 1, 2].map(|k| g.ext(S::I("random"), "color3", k));
-            let [a0, a1, a2] = [0, 1, 2].map(|k| g.ext(S::I("amounts"), "vector3", k));
-            let r1 = g.sub(r1, f(0.5));
-            let dh = g.mul(a1, r1);
-            let h = g.add(h, dh);
-            let h = g.op("modulo", h, f(1.));
-            let ds = g.mul(a2, r2);
-            let ks = g.sub(f(1.), ds);
-            let s = g.mul(s, ks);
-            let s = g.clamp(s, 0., 1.);
-            let dv = g.mul(a0, r0);
-            let kv = g.sub(f(1.), dv);
-            let v = g.mul(v, kv);
-            let v = g.op("max", v, f(0.));
-            let c = g.combine3("color3", [h, s, v]);
-            g.node("hsvtorgb", "color3", &[("in", "color3", c)])
-        }
         _ => return None,
+    })
+}
+
+/// A node that isn't one of a family (Mix, the projections, ...).
+fn single_node(g: &mut G, category: &str) -> Option<S> {
+    for node in [colour_node, place_node, shading_node, lookup_node] {
+        if let Some(out) = node(g, category) {
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// The standard-node implementation of a node, where there is one: the
+/// nodegraph's body.
+fn implementation(category: &str) -> Option<String> {
+    let mut g = G::default();
+    let out = if let Some(mode) = category.strip_prefix("operandi_mix_") {
+        mix(&mut g, mode)?
+    } else if let Some(axis) = category.strip_prefix("operandi_planar_") {
+        planar(&mut g, axis)?
+    } else if let Some(shape) = category.strip_prefix("operandi_falloff_") {
+        falloff(&mut g, shape)?
+    } else if let Some(modes) = category.strip_prefix("operandi_tile_") {
+        tile(&mut g, modes)?
+    } else if let Some(rest) = category.strip_prefix("operandi_wrap_") {
+        wrap(&mut g, rest)?
+    } else if let Some(axis) = category.strip_prefix("operandi_probe_") {
+        probe(&mut g, axis)?
+    } else if let Some(face) = category.strip_prefix("operandi_box_") {
+        box_face(&mut g, face)?
+    } else if let Some(axis) = category.strip_prefix("operandi_cubic_") {
+        cubic(&mut g, axis)?
+    } else if let Some(axis) = category.strip_prefix("operandi_triplanar_") {
+        triplanar(&mut g, axis)?
+    } else {
+        single_node(&mut g, category)?
     };
     Some(g.finish(out, "color3"))
 }

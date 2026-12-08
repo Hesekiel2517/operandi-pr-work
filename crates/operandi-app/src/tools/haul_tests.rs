@@ -1,8 +1,8 @@
 //! The shared drag layer in the viewport (loop-slice-2026-11-15): Loop
 //! Slice's left, right and middle drags off the bar, the click that still
 //! picks a ring, the trackpad stand-ins, and the other wired tools.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 use operandi_core::haul::{self, Button, feel};
 
 /// A strip of three unit quads in XZ (x 0..3, z 0..1) seen from the top.
@@ -19,7 +19,7 @@ fn strip_app(ctx: &Context) -> Operandi {
     }
     for i in 0..3u32 {
         mesh.faces
-            .push(super::tests::face(vec![i, i + 4, i + 5, i + 1]));
+            .push(crate::tests::face(vec![i, i + 4, i + 5, i + 1]));
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.camera.view = View::Top;
@@ -73,7 +73,7 @@ fn loop_slice_app(ctx: &Context) -> Operandi {
     let mut a = strip_app(ctx);
     a.run(Command::Mode(Mode::Edge));
     // Edge x = 0 from z 0 to 1: its ring crosses all three quads.
-    a.editor.scene.selection.edges = vec![(0, 4)];
+    a.editor.scene.selection.edges = vec![(0, 4)].into();
     draw(&mut a, ctx, SIZE, vec![]);
     a.activate(Tool::LoopSlice);
     assert_eq!(
@@ -295,7 +295,7 @@ fn bevel_right_drag_sets_segments_and_left_keeps_its_own_drag() {
     let ctx = Context::default();
     let mut a = strip_app(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![1];
+    a.editor.scene.selection.faces = vec![1].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     a.activate(Tool::Bevel);
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -330,6 +330,46 @@ fn bevel_right_drag_sets_segments_and_left_keeps_its_own_drag() {
     assert!(!haul::claims(Tool::Bevel, Button::Left), "DL-09");
 }
 
+/// DT-22 (measured): Ctrl slows a right drag to a tenth, so a 100 px
+/// Ctrl right drag on Polygon Bevel adds no segment (10 px is under the
+/// 20 px step) and 450 px adds two; without Ctrl 100 px adds five.
+#[test]
+fn ctrl_slows_a_right_drag_to_a_tenth() {
+    let ctx = Context::default();
+    let segments_after = |px: f32, mods: Modifiers| {
+        let mut a = strip_app(&ctx);
+        a.run(Command::Mode(Mode::Polygon));
+        a.editor.scene.selection.faces = vec![1].into();
+        draw(&mut a, &ctx, SIZE, vec![]);
+        a.activate(Tool::Bevel);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let from = open_space(&a);
+        let live = |a: &Operandi| {
+            a.editor
+                .session
+                .live
+                .as_ref()
+                .unwrap()
+                .params
+                .bevel
+                .segments
+        };
+        let before = live(&a);
+        haul(
+            &mut a,
+            &ctx,
+            PointerButton::Secondary,
+            from,
+            from + vec2(px, 0.),
+            mods,
+        );
+        live(&a) - before
+    };
+    assert_eq!(segments_after(100., Modifiers::CTRL), 0);
+    assert_eq!(segments_after(450., Modifiers::CTRL), 2);
+    assert_eq!(segments_after(100., Modifiers::NONE), 5);
+}
+
 /// The tester (2026-11-25): after Round Level became Segments, a right
 /// drag in the view no longer changed Edge Bevel's segments (the table
 /// still named the old field). Right/left adds or removes one per step,
@@ -339,7 +379,7 @@ fn edge_bevel_right_drag_sets_segments() {
     let ctx = Context::default();
     let mut a = strip_app(&ctx);
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(1, 5)];
+    a.editor.scene.selection.edges = vec![(1, 5)].into();
     draw(&mut a, &ctx, SIZE, vec![]);
     a.activate(Tool::EdgeBevel);
     draw(&mut a, &ctx, SIZE, vec![]);
@@ -374,7 +414,7 @@ fn edge_bevel_right_drag_sets_segments() {
         Modifiers::NONE,
     );
     assert_eq!(rows(&a), 1, "Segments 0, a flat strip: {}", a.status);
-    // Up/down works too: up adds.
+    // DT-04 (measured): up/down does nothing.
     haul(
         &mut a,
         &ctx,
@@ -383,7 +423,7 @@ fn edge_bevel_right_drag_sets_segments() {
         from - vec2(0., step * 3. + 1.),
         Modifiers::NONE,
     );
-    assert_eq!(rows(&a), 4, "up adds: {}", a.status);
+    assert_eq!(rows(&a), 1, "up does nothing: {}", a.status);
 }
 
 #[test]
@@ -401,9 +441,9 @@ fn every_table_value_is_a_number_field_on_its_tools_panel() {
         };
         a.run(Command::Mode(mode));
         match mode {
-            Mode::Edge => a.editor.scene.selection.edges = vec![(1, 5)],
-            Mode::Vertex => a.editor.scene.selection.vertices = vec![1],
-            _ => a.editor.scene.selection.faces = vec![1],
+            Mode::Edge => a.editor.scene.selection.edges = vec![(1, 5)].into(),
+            Mode::Vertex => a.editor.scene.selection.vertices = vec![1].into(),
+            _ => a.editor.scene.selection.faces = vec![1].into(),
         }
         draw(&mut a, &ctx, SIZE, vec![]);
         a.activate(*tool);

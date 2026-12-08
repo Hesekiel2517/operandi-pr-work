@@ -7,7 +7,7 @@
 //! files. Each stroke becomes a small closed band on the head's top that
 //! follows its curve. Text 1 sits on top (letter tops outwards), text 2
 //! opposite (readable from the other side).
-use super::screw_heads::top_height;
+use crate::screw_heads::top_height;
 use std::f64::consts::PI;
 
 type P2 = (f64, f64);

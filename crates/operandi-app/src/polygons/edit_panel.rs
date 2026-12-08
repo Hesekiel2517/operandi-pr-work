@@ -6,9 +6,9 @@
 //!
 //! Here: the Slice tools' Tool Properties (`slice_fields`); their viewport
 //! gestures and drawing are in `slice_view.rs`.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::{LoopSliceEdit, LoopSliceMode, OffsetSide, SliceShow};
 
 /// Why a Loop Slice option is greyed out (spec loop-slice-2026-11-15,
@@ -27,18 +27,18 @@ pub(crate) fn profile_options(
 
 impl Operandi {
     /// Tool Properties of a Slice tool.
-    pub(super) fn slice_form(&self, tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
+    pub(crate) fn slice_form(&self, tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
         match tool {
             Tool::LoopSlice => loop_slice_form(p, f, &self.profile_library.user),
             Tool::EdgeSlice => edge_slice_form(p, f),
-            Tool::PolygonSlice => polygon_slice_form(p, f, self.slice_workplane_normal()),
+            Tool::PolygonSlice => polygon_slice_form(p, f),
             _ => self.path_slice_form(tool, p, f),
         }
     }
 }
 
 /// A slice number whose refusal names the field.
-pub(super) fn slice_num(
+pub(crate) fn slice_num(
     key: &str,
     label: &str,
     unit: Unit,
@@ -451,8 +451,9 @@ fn edge_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
             |p, on| p.slice.edge_slice.multi_slice = on,
         )
         .tip("Draw a dashed line from the last cut to the pointer"),
-    )
-    .note(if o.points.is_empty() {
+    );
+    edge_slice_unmeasured_rows(f);
+    f.note(if o.points.is_empty() {
         "Click an edge to start; click from edge to edge. Drag along an edge to place a point; drag a point to move it."
     } else if o.closed {
         "Closed. Drag a point to move it; Drop (Q) keeps the cut."
@@ -462,8 +463,9 @@ fn edge_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
 }
 
 /// The fields edit the current (last) cut; before the first one they show
-/// the starting line, and typing a value makes that cut on the work plane.
-fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>, up: DVec3) {
+/// the starting line, and typing a value makes that cut, its plane
+/// containing Axis (SL-04).
+fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     use crate::live_fields::{check, pick, vec3};
     let o = &p.slice.polygon_slice;
     for (key, label, end) in [
@@ -484,10 +486,11 @@ fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>, up: DVec3) {
             move |p, a, v| {
                 let o = &mut p.slice.polygon_slice;
                 if o.cuts.is_empty() {
+                    // A typed cut's plane contains Axis (SL-04).
                     o.cuts.push(operandi_core::PlaneCut {
                         start: o.start,
                         end: o.end,
-                        up,
+                        up: o.axis_direction(),
                     });
                 }
                 let cut = o.cuts.last_mut().unwrap();
@@ -499,6 +502,7 @@ fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>, up: DVec3) {
             },
         );
     }
+    polygon_slice_axis_rows(p, f);
     f.separator()
         .field(
             check(
@@ -593,12 +597,155 @@ fn polygon_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>, up: DVec3) {
         )
         .tip("On: the plane cuts everything it meets. Off: only polygons along the drawn line"),
     )
+    // TPN-10: before the first drag, Apply cuts once along Start→End (the
+    // last cut's line) and the tool stays ready; greyed once a cut is
+    // being edited (TPN-04, UIC-117).
+    .buttons(vec![
+        tf::Button::command("Apply", Command::Apply)
+            .tip("Cut once along the Start to End line; the tool stays ready")
+            .enabled_if(
+                o.cuts.is_empty(),
+                "Apply works before the first cut; values now move this cut live",
+            ),
+    ])
     .note("Drag a line to cut. Drag its ends or the line to move it; Shift+drag starts another cut; middle-click repeats it there.");
+}
+
+/// Why Vector greys out (SL-04, the reference's own wording).
+const VECTOR_NEEDS_CUSTOM: &str = "This setting only applies when Axis is custom.";
+
+/// Polygon Slice's Axis and Vector X/Y/Z (SL-04): the slice plane runs
+/// through the Start→End line and contains Axis, so the cut is the line
+/// seen looking down it. Changing either turns the current cut.
+fn polygon_slice_axis_rows(p: &Parameters, f: &mut ToolForm<Parameters>) {
+    use crate::live_fields::pick;
+    use operandi_core::PlaneSliceAxis as Axis;
+    let o = &p.slice.polygon_slice;
+    f.field(
+        pick(
+            "polygon-slice-axis",
+            "Axis",
+            &[
+                (Axis::X, "X"),
+                (Axis::Y, "Y"),
+                (Axis::Z, "Z"),
+                (Axis::Custom, "Custom"),
+            ],
+            |p| p.slice.polygon_slice.axis,
+            |p, a| {
+                let o = &mut p.slice.polygon_slice;
+                o.set_axis(a, o.vector);
+            },
+        )
+        .tip("The slice plane contains this direction: the cut is the line seen looking down it"),
+    );
+    let vector = tf::vector(
+        "polygon_slice_vector",
+        "Vector",
+        Unit::Scalar,
+        |p: &Parameters| p.slice.polygon_slice.vector,
+        |p, axis, v| {
+            if !v.is_finite() {
+                return Err("Vector must be finite numbers".into());
+            }
+            let o = &mut p.slice.polygon_slice;
+            let mut vector = o.vector;
+            vector[axis] = v;
+            o.set_axis(o.axis, vector);
+            Ok(())
+        },
+    );
+    f.fields_from(
+        vector
+            .into_iter()
+            .map(|x| {
+                x.suffix("")
+                    .enabled_if(o.axis == Axis::Custom, VECTOR_NEEDS_CUSTOM)
+            })
+            .collect(),
+    );
+}
+
+/// Edge Slice's Count, Current Position, Distance 1/2 and Direction X/Y/Z
+/// (SL-05): the reference takes its edge from a click, so these were never
+/// measured. Kept as records at their defaults, left out of the panel
+/// until the hands-on pass (UIC-117: unbuilt options aren't drawn;
+/// SSP-Q03).
+fn edge_slice_unmeasured_rows(f: &mut ToolForm<Parameters>) {
+    const WHY: &str = "Not measured yet (SL-05: the edge comes from a click)";
+    for label in [
+        "Count",
+        "Current Position",
+        "Distance 1",
+        "Distance 2",
+        "Direction X",
+        "Direction Y",
+        "Direction Z",
+    ] {
+        let value = if label.starts_with("Distance") {
+            "0 m"
+        } else {
+            "0"
+        };
+        f.unbuilt(label, value, WHY);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SL-04: Axis defaults to Y with Vector greyed until Axis is Custom;
+    /// SL-05: Edge Slice's unmeasured fields are recorded, not drawn.
+    #[test]
+    fn polygon_slice_axis_rows_and_edge_slice_records() {
+        use operandi_core::PlaneSliceAxis;
+        let mut p = Parameters::default();
+        let tips = |p: &Parameters| {
+            let mut f = ToolForm::new();
+            polygon_slice_form(p, &mut f);
+            [
+                "polygon-slice-axis",
+                "polygon_slice_vector0",
+                "polygon_slice_vector1",
+                "polygon_slice_vector2",
+            ]
+            .map(|label| {
+                f.fields()
+                    .iter()
+                    .find(|x| x.row.key == label)
+                    .unwrap_or_else(|| panic!("no {label}"))
+                    .disabled_tip
+                    .clone()
+            })
+        };
+        let custom = Some(VECTOR_NEEDS_CUSTOM.to_owned());
+        assert_eq!(
+            tips(&p),
+            [None, custom.clone(), custom.clone(), custom.clone()]
+        );
+        p.slice.polygon_slice.axis = PlaneSliceAxis::Custom;
+        assert_eq!(tips(&p), [None, None, None, None]);
+        let mut f = ToolForm::new();
+        edge_slice_form(&p, &mut f);
+        let unbuilt: Vec<String> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                tf::Item::Unbuilt { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        for label in [
+            "Count",
+            "Current Position",
+            "Distance 1",
+            "Distance 2",
+            "Direction X",
+        ] {
+            assert!(unbuilt.iter().any(|l| l == label), "{label}");
+        }
+    }
 
     /// The Slice tools, Inset and Shift each have their own artwork.
     #[test]

@@ -1,6 +1,6 @@
 //! Numeric Pen commands, picking and visibility of Pen geometry.
-use super::tests::{draw, key, pen_command};
-use super::*;
+use crate::tests::{draw, key, pen_command};
+use crate::*;
 
 #[test]
 fn pen_s1_command_text_correction_cancel_repeat_history_and_save() {

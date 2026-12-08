@@ -229,6 +229,7 @@
     },
     {
       "command": "sculpt.liveWeightEdit",
+      "compactIcon": "live-deformers",
       "label": "Live Deformers",
       "look": "check",
       "tooltip": "sculpt.liveWeightEdit · update what the map drives during a stroke; off updates on release"
@@ -282,12 +283,14 @@
     },
     {
       "command": "sculpt.borderLock",
+      "compactIcon": "lock-borders",
       "label": "Lock Borders",
       "look": "check",
       "tooltip": "sculpt.borderLock · points on open edges never move"
     },
     {
       "command": "sculpt.cornerLock",
+      "compactIcon": "lock-corners",
       "label": "Lock Corners",
       "look": "check",
       "tooltip": "sculpt.cornerLock · border points used by one polygon never move"

@@ -5,7 +5,7 @@
 //! `--features usd` for USD). `P_ROUNDS` drags (3), `P_FACE` first
 //! selected polygon. Run:
 //! `cargo test --release -p operandi-app drop_lag_probe -- --ignored --nocapture`
-use super::*;
+use crate::*;
 use std::time::Instant;
 
 fn grid(n: u32, x0: f64, y0: f64) -> operandi_core::Mesh {
@@ -52,7 +52,7 @@ fn drop_lag_probe() {
     theme::install(&ctx);
     let size = vec2(1440., 900.);
     let mut a = Operandi::empty();
-    if let Some(state) = super::performance_tests::headless_gpu() {
+    if let Some(state) = crate::performance_tests::headless_gpu() {
         println!("gpu on");
         a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     }
@@ -108,7 +108,7 @@ fn drop_lag_probe() {
     a.editor.scene.selection.also.clear();
     a.frame(false);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
     a.run(Command::Mode(Mode::Polygon));
     let f0: u32 = std::env::var("P_FACE")
@@ -123,12 +123,12 @@ fn drop_lag_probe() {
     a.editor.scene.selection.faces = (f0..f0 + 8).collect();
     a.activate(Tool::Transform);
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
     }
     let mut still = vec![];
     for _ in 0..4 {
         let t = Instant::now();
-        super::tests::draw(&mut a, &ctx, size, vec![]);
+        crate::tests::draw(&mut a, &ctx, size, vec![]);
         still.push(ms(t));
     }
     println!("still frames {still:.1?}");
@@ -143,13 +143,13 @@ fn drop_lag_probe() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(3);
     for round in 0..rounds {
-        super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             size,
             vec![
                 Event::PointerMoved(start),
-                super::tests::pointer(start, true, Modifiers::NONE),
+                crate::tests::pointer(start, true, Modifiers::NONE),
             ],
         );
         let mut end = start;
@@ -157,24 +157,24 @@ fn drop_lag_probe() {
         for k in 0..20 {
             end = start + vec2(k as f32 * 0.7, k as f32 * -0.5);
             let t = Instant::now();
-            super::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(end)]);
+            crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(end)]);
             if k > 3 {
                 worst = worst.max(ms(t));
             }
         }
         let before = a.rebuild_totals();
         let t = Instant::now();
-        super::tests::draw(
+        crate::tests::draw(
             &mut a,
             &ctx,
             size,
-            vec![super::tests::pointer(end, false, Modifiers::NONE)],
+            vec![crate::tests::pointer(end, false, Modifiers::NONE)],
         );
         let release = ms(t);
         let mut after = vec![];
         for _ in 0..4 {
             let t = Instant::now();
-            super::tests::draw(&mut a, &ctx, size, vec![]);
+            crate::tests::draw(&mut a, &ctx, size, vec![]);
             after.push(ms(t));
         }
         println!(

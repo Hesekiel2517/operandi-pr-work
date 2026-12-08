@@ -642,7 +642,7 @@ fn cen_03_world_space_and_editor_step() {
     assert_eq!(e.scene, before);
     // One edge: its midpoint goes to 0, only its two points move.
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(1, 2)];
+    e.scene.selection.edges = vec![(1, 2)].into();
     e.dispatch(Command::CenterSelection([false, true, false]))
         .unwrap();
     let m = &e.scene.active().unwrap().mesh;
@@ -657,7 +657,7 @@ fn editor_subdivide_undo_selection_and_preset() {
     let before = e.scene.clone();
     // SUB-09: Vertex/Edge mode does nothing.
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![0];
+    e.scene.selection.vertices = vec![0].into();
     let err = e
         .dispatch(Command::SubdividePolygons {
             options: Default::default(),
@@ -685,7 +685,7 @@ fn editor_subdivide_undo_selection_and_preset() {
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 6);
     // SUB-15: a selection is replaced by exactly the new polygons.
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.dispatch(Command::SubdividePolygons {
         options: Default::default(),
         times: 1,
@@ -741,7 +741,7 @@ fn freeze_ignores_selections_remembered_from_other_modes() {
     let mut e = editor_with(cube());
     let edge = e.scene.active().unwrap().mesh.edges()[0];
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![edge];
+    e.scene.selection.edges = vec![edge].into();
     e.scene.selection.mode = Mode::Polygon;
     e.dispatch(Command::ToggleSubdivision(
         subdivision::Toggle::CatmullClark,
@@ -840,11 +840,11 @@ fn run_case(case: &serde_json::Value) -> std::result::Result<(), String> {
     match case["mode"].as_str().unwrap() {
         "vertex" => {
             e.scene.selection.mode = Mode::Vertex;
-            e.scene.selection.vertices = selected;
+            e.scene.selection.vertices = selected.into();
         }
         _ => {
             e.scene.selection.mode = Mode::Polygon;
-            e.scene.selection.faces = selected;
+            e.scene.selection.faces = selected.into();
         }
     }
     let mut last = Ok(());
@@ -1056,6 +1056,35 @@ fn subdivide_refuses_a_result_bigger_than_free_memory() {
     );
     e.free_memory = FreeMemory(Some(|| 1 << 40));
     e.scene.selection.mode = Mode::Polygon;
+    e.dispatch(Command::SubdividePolygons { options, times: 2 })
+        .unwrap();
+    assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 1600);
+}
+
+/// With the computer's total memory known, that is the limit: past the free
+/// memory goes ahead (the system makes room), past the total is refused.
+#[test]
+fn subdivide_refuses_only_past_the_computers_memory_when_known() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = grid(10).into();
+    e.scene.selection.mode = Mode::Polygon;
+    let options = SubdivideOptions::default();
+    e.free_memory = FreeMemory(Some(|| 1_000));
+    e.total_memory = FreeMemory(Some(|| 1_000_000));
+    let err = e
+        .dispatch(Command::SubdividePolygons {
+            options: options.clone(),
+            times: 2,
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("1,600 polygons") && err.contains("this computer has"),
+        "{err}"
+    );
+    assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 100);
+    e.total_memory = FreeMemory(Some(|| 1 << 40));
     e.dispatch(Command::SubdividePolygons { options, times: 2 })
         .unwrap();
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 1600);

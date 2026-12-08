@@ -2,9 +2,9 @@
 //! check, `operandi.update.check` (Help > Check for Updates), the Update
 //! Available prompt and the Updates section of Preferences > Defaults >
 //! Application.
-use super::*;
 use crate::prefs_file::PrefsFile;
 use crate::update_check::{Channel, Show, UpdatePreferences};
+use crate::*;
 
 /// The prompt's title (UIC-81).
 const TITLE: &str = "Update Available";
@@ -16,7 +16,7 @@ pub(crate) const DIALOG_NAME: &str = "update check";
 impl Operandi {
     /// Once per launch, after the first frame is up: the launch check, if
     /// Check for Updates on Launch is on.
-    pub(super) fn launch_update_check(&mut self, ctx: &Context) {
+    pub(crate) fn launch_update_check(&mut self, ctx: &Context) {
         if self.update_check.launched {
             return;
         }
@@ -29,7 +29,7 @@ impl Operandi {
     }
 
     /// `operandi.update.check`: check now and always report back.
-    pub(super) fn check_for_updates(&mut self) {
+    pub(crate) fn check_for_updates(&mut self) {
         let wake = self.frame_ctx.clone();
         self.update_check.start(true, move || {
             if let Some(ctx) = &wake {
@@ -42,13 +42,13 @@ impl Operandi {
     }
 
     /// Whether the prompt or report is waiting or showing.
-    pub(super) fn update_dialog_open(&self) -> bool {
+    pub(crate) fn update_dialog_open(&self) -> bool {
         self.update_check.show.is_some()
     }
 
     /// The finished check's prompt or report, once no other dialog is
     /// open (it waits behind them).
-    pub(super) fn update_check_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn update_check_dialogs(&mut self, ctx: &Context) {
         self.update_check.poll();
         let Some(show) = self.update_check.show.clone() else {
             return;
@@ -97,7 +97,7 @@ impl Operandi {
 
     /// Preferences > Defaults > Application > Updates. Row edits go
     /// through `pref.value updates.*` (the page's group, UIC-164).
-    pub(super) fn updates_preferences_ui(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn updates_preferences_ui(&mut self, ui: &mut egui::Ui) {
         use crate::form::rows;
         let d = UpdatePreferences::default();
         let p = &mut self.update_check.prefs;
@@ -127,7 +127,7 @@ impl Operandi {
 
     /// The Application page's Reset: the Updates rows back to defaults
     /// (a skipped build stays skipped).
-    pub(super) fn reset_update_preferences(&mut self) -> std::io::Result<()> {
+    pub(crate) fn reset_update_preferences(&mut self) -> std::io::Result<()> {
         let d = UpdatePreferences::default();
         let p = &mut self.update_check.prefs;
         p.channel = d.channel;

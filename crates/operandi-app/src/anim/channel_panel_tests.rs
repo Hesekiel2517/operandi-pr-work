@@ -1,6 +1,6 @@
 //! The channel panel (CP-30..54, UIC-188) and its shared value field.
-use super::*;
 use crate::tests::{box_app, draw};
+use crate::*;
 use operandi_core::animation::ChannelKey;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
@@ -38,7 +38,8 @@ fn a_current_set_shows_its_panel_in_the_view_and_none_closes_it() {
         .copied()
         .unwrap_or(a.viewport_rect);
     assert!(view.contains_rect(r), "{r:?} inside {view:?}");
-    let label = crate::channel_panel_ui::row_label(&a.editor.scene, &ChannelKey::new(id, "rot.Y"));
+    let label =
+        crate::anim::channel_panel_ui::row_label(&a.editor.scene, &ChannelKey::new(id, "rot.Y"));
     assert!(label.ends_with(" : rot.Y"), "{label}");
     // Choosing (none) closes it and is no undo step (CP-30, CP-60).
     let steps = a.editor.history.undo.len();
@@ -55,18 +56,19 @@ fn the_field_shows_units_and_sets_each_kind_with_its_own_command() {
     let mut a = box_app();
     let id = a.editor.scene.active().unwrap().id;
     let s = &a.editor.scene;
-    let rot = crate::channel_row::kind(s, &ChannelKey::new(id, "rot.Y"));
+    let rot = crate::anim::channel_row::kind(s, &ChannelKey::new(id, "rot.Y"));
     assert_eq!(rot.suffix, "°");
     assert!(rot.rate >= 0.5, "fast enough to scrub");
-    let pos = crate::channel_row::kind(s, &ChannelKey::new(id, "pos.X"));
+    let pos = crate::anim::channel_row::kind(s, &ChannelKey::new(id, "pos.X"));
     assert_eq!(pos.suffix, " m");
     assert!(
-        crate::channel_row::set_line(s, &ChannelKey::new(id, "pos.X"), 1.5)
+        crate::anim::channel_row::set_line(s, &ChannelKey::new(id, "pos.X"), 1.5)
             .starts_with("transform.channel ")
     );
     // The line runs as one undo step.
     let steps = a.editor.history.undo.len();
-    let line = crate::channel_row::set_line(&a.editor.scene, &ChannelKey::new(id, "pos.X"), 1.5);
+    let line =
+        crate::anim::channel_row::set_line(&a.editor.scene, &ChannelKey::new(id, "pos.X"), 1.5);
     a.execute(&line);
     assert_eq!(a.editor.history.undo.len(), steps + 1, "{}", a.status);
     assert_eq!(

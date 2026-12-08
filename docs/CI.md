@@ -4,22 +4,45 @@
 `-D warnings` and `cargo test` on every pull request, every push to `main`,
 and by hand from the repo's Actions tab.
 
-- **Linux** runs on Jason's Linux machine through a self-hosted runner, so
-  it costs no GitHub minutes and keeps its build folder between runs. A
-  manual run with "github_linux" ticked uses GitHub's Linux machine instead.
-- **macOS** runs on Jason's Mac through a self-hosted runner, because GitHub
-  bills its Mac minutes at 10x on a private repo. While the runner is off,
-  the macOS job waits in the queue (up to 24 hours) and runs once it's on.
-  A manual run with "github_mac" ticked uses GitHub's Mac instead.
+- **What gates a merge (Jason, 2026-12-08)**: Mac and Windows are the main
+  audience. The Mac merge check (`scripts/merge-check.sh`) is the main gate
+  and covers macOS. The cloud **macOS**, **Linux** and **Windows** jobs are
+  advisory: they run on every pull request and train, and a failure is
+  worth a look, but a train lands without waiting for them. GitHub's
+  hosted macOS machines can queue for an hour. USD conformance, the
+  sign-off check and split-when-touched still gate. merge-check.sh's last
+  lines say which is which.
+- **Windows** (2026-12-08) runs on GitHub's `windows-latest` with the
+  features the Windows release builds: painting, no Python, Cycles or USD.
+  No GPU, so GPU tests skip. Some tests are known to fail on Windows at
+  `main`. The job stays advisory (`continue-on-error`) until they're fixed
+  or marked, then it becomes a gate. Jason's WinDev machine is kept for
+  test builds and GPU or speed questions.
+
+- **Where it runs (checked 2026-12-06)**: every run uses GitHub's own
+  machines (`ubuntu-latest`, `macos-latest`), Jason's included. The
+  workflow only picks a self-hosted runner when the person who started the
+  run is the repo's owner, and since the repo moved to the `operandi3d`
+  organization the owner is the organization, never a person. The repo is
+  public, so GitHub's machines cost no minutes. The Linux runner on the
+  old "gaming" box (below) was only still used by release builds, which
+  now build Linux on GitHub too (`linux-build.yml`, see RELEASING.md); the
+  box itself was retired on 2026-12-06. The notes below are kept for
+  setting up a self-hosted runner again.
+- **Linux** (as first set up) ran on Jason's Linux machine through a
+  self-hosted runner. A manual run with "github_linux" ticked uses
+  GitHub's Linux machine instead.
+- **macOS** runs on GitHub's `macos-latest` (2026-12-08; the self-hosted
+  Mac runner and the "github_mac" option are gone).
 - Only runs Jason starts himself (his pushes and pull requests) use his
   machines. A push or pull request by anyone else runs on GitHub's machines
   (Mac at 10x minutes), so contributors' code never runs on Jason's.
 - Cycles and USD aren't built; their features stay off. They're the Mac
   merge check's job (below).
-- **macOS + Python** (2026-11-29): clippy and every test with
-  `--features operandi-app/python`, on GitHub's Mac, with the same pinned
-  CPython the app bundles (`scripts/fetch-python.sh`). This used to be the
-  Mac merge check's second test run.
+- Python scripting is a default feature (always on, 2026-11-30), so both
+  jobs build and test it, with the same pinned CPython the app bundles
+  (`scripts/fetch-python.sh`). The separate "macOS + Python" job
+  (2026-11-29) is gone.
 - Pushes to `merge-train/...` branches run CI too, so a merge train
   (`scripts/merge-train.sh --push`) gets a cloud result.
 - The Linux job also runs `scripts/area-deps.py --check --strict`, and
@@ -27,6 +50,15 @@ and by hand from the repo's Actions tab.
   link against the flow inside a dependency cycle (see
   [AREA_DEPENDENCIES.md](AREA_DEPENDENCIES.md); what to do is in
   CONTRIBUTING.md, step 5).
+- The Linux job also runs `scripts/function-size.py --check --base` against
+  main: it fails when a function passes 150 code lines, when an
+  allowlisted long function grows, or when a branch adds or raises a line
+  in `scripts/function-size-allowlist.txt` (CONTRIBUTING.md, "Code style").
+- `split-when-touched.yml` ("Split when touched") fails a pull request that
+  edits an allowlisted function without splitting it first (its allowlist
+  line didn't drop). The `urgent-fix` label turns it into a warning; adding
+  or removing the label re-runs only this check. GitHub's Linux machine, a
+  few seconds.
 
 ## The merge check: cloud half and Mac half
 
@@ -34,8 +66,8 @@ Since 2026-11-29 a merge needs two green results for the same commit:
 
 | Where | What | Why there |
 |---|---|---|
-| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and every test of the plain build (Mac and Linux); clippy and every test with Python (Mac) | Needs nothing of Jason's; runs in parallel with other PRs |
-| `scripts/merge-check.sh` on Jason's Mac | fmt, area dependencies, then clippy and every test with Cycles and USD on | Cycles and USD libraries, the private spec tests and the real Apple GPU are only there |
+| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and every test of the default build, Python included (Mac and Linux) | Needs nothing of Jason's; runs in parallel with other PRs |
+| `scripts/merge-check.sh` on Jason's Mac | fmt, area dependencies, then clippy and every test with Cycles and USD on (Python too, a default feature) | Cycles and USD libraries, the private spec tests and the real Apple GPU are only there |
 | Nightly (`scripts/nightly.sh`) | Cycles alone and USD alone, each with every test; monkey sessions | Catches a feature that only breaks on its own, within a day |
 
 The Mac half used to build the workspace six ways (plain clippy, each
@@ -130,3 +162,11 @@ step, failing tests, and failures that are new since the night before),
   `scripts/nightly.sh` in a Terminal.
 - The first night builds from cold; later nights reuse the worktree's
   build folder.
+- Last, it runs the wiring sweep (`scripts/nightly-wiring-sweep.sh`, about
+  10 minutes): the three `wiring_sweep_*` report tests, then
+  `scripts/wiring-sweep-diff.py` compares with the night before.
+  `latest-wiring-sweep.md` lists controls and Tool Properties settings that
+  newly crash or do nothing, and what got fixed; the full output is in
+  `wiring-sweep/<date>/` (pictures kept for 7 nights). A macOS
+  notification appears only when something new broke. It never fails the
+  night; `OPERANDI_NIGHTLY_WIRING=0` leaves it out.

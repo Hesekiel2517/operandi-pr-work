@@ -11,25 +11,25 @@
 //!
 //! The bars' state lives in `Layouts` (kept in layouts.json) and every
 //! change runs an `operandi.bar.collapse` line (UIC-220).
-use super::*;
+use crate::*;
 
 /// Which bar a line stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Bar {
+pub(crate) enum Bar {
     Top,
     Left,
     Right,
 }
 
 impl Bar {
-    pub(super) fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Bar::Top => "top",
             Bar::Left => "left",
             Bar::Right => "right",
         }
     }
-    pub(super) fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text.to_ascii_lowercase().as_str() {
             "top" => Some(Bar::Top),
             "left" => Some(Bar::Left),
@@ -40,17 +40,17 @@ impl Bar {
 }
 
 /// The collapsed top bar's click area and the line drawn in it.
-pub(super) const TOP_AREA: f32 = 8.;
+pub(crate) const TOP_AREA: f32 = 8.;
 const TOP_LINE: f32 = 4.;
 /// A collapsed side bar's click area and its (medium-thick) line.
-pub(super) const SIDE_AREA: f32 = 8.;
+pub(crate) const SIDE_AREA: f32 = 8.;
 const SIDE_LINE: f32 = 6.;
 /// The reopen tab beside a collapsed side bar's line: how far it sticks out
 /// and how tall it is.
 const TAB_WIDTH: f32 = 14.;
 const TAB_HEIGHT: f32 = 48.;
 /// A drag reopens the bar once it goes this far past the line.
-pub(super) const DRAG_OUT: f32 = 4.;
+pub(crate) const DRAG_OUT: f32 = 4.;
 
 /// Seconds after a line appears before its clicks count (longer than a
 /// double-click).
@@ -58,7 +58,7 @@ const FRESH: f64 = 0.35;
 
 /// How a gesture on the line reopens its bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Reopen {
+pub(crate) enum Reopen {
     /// At the size it had before it collapsed.
     OldSize,
     /// A side bar dragged out: as wide as the distance from its window
@@ -70,7 +70,7 @@ pub(super) enum Reopen {
 /// Draws the line for `bar` filling the space it is given (a full-width
 /// strip for the top bar, a full-height one for a side bar), and reads a
 /// reopen gesture from it.
-pub(super) fn show(ui: &mut Ui, bar: Bar) -> (Response, Option<Reopen>) {
+pub(crate) fn show(ui: &mut Ui, bar: Bar) -> (Response, Option<Reopen>) {
     let size = match bar {
         Bar::Top => vec2(ui.available_width(), TOP_AREA),
         Bar::Left | Bar::Right => vec2(SIDE_AREA, ui.available_height()),
@@ -128,7 +128,7 @@ pub(super) fn show(ui: &mut Ui, bar: Bar) -> (Response, Option<Reopen>) {
 
 /// Where a collapsed side bar's reopen tab sits: against the inner side of
 /// its line area `area`, halfway down.
-pub(super) fn tab_rect(bar: Bar, area: Rect) -> Rect {
+pub(crate) fn tab_rect(bar: Bar, area: Rect) -> Rect {
     let top = area.center().y - TAB_HEIGHT / 2.;
     match bar {
         Bar::Right => Rect::from_min_size(
@@ -206,7 +206,7 @@ fn reopen_tab(ui: &Ui, bar: Bar, area: Rect, line_hot: bool) -> bool {
 
 /// The reopen a drag on `bar`'s line (`line`, in a window `window`) asks
 /// for when it lets go at `at`; `None` when it didn't get past the line.
-pub(super) fn dragged_out(bar: Bar, line: Rect, window: Rect, at: Pos2) -> Option<Reopen> {
+pub(crate) fn dragged_out(bar: Bar, line: Rect, window: Rect, at: Pos2) -> Option<Reopen> {
     match bar {
         Bar::Top => (at.y > line.bottom() + DRAG_OUT).then_some(Reopen::OldSize),
         Bar::Left => {

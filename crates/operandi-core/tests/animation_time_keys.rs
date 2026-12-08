@@ -519,3 +519,42 @@ fn rows_find_their_channel_from_their_edit() {
             .is_animated(&ChannelKey::new(light, "intensity"))
     );
 }
+
+/// Bridges read other moments with `operandi.scene.snapshot time:<s>`
+/// (motion blur, animation export); the document stays where it is.
+#[test]
+fn the_scene_snapshot_reads_another_time() {
+    let mut e = one_item();
+    let k = ChannelKey::new(e.scene.items[0].id, "pos.X");
+    move_x(&mut e, 0.0);
+    ok(&mut e, &format!("operandi.key.set channels:{}", k.text()));
+    ok(&mut e, "operandi.time.set frame:24");
+    move_x(&mut e, 2.0);
+    ok(&mut e, &format!("operandi.key.set channels:{}", k.text()));
+    ok(&mut e, "operandi.time.set frame:0");
+    let ask = |e: &Editor, time: Option<f64>| -> serde_json::Value {
+        let mut a = serde_json::Map::new();
+        if let Some(t) = time {
+            a.insert("time".into(), serde_json::json!(t));
+        }
+        let text = operandi_core::scene_snapshot::answer(e, "operandi.scene.snapshot", &a)
+            .unwrap()
+            .unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let now = ask(&e, None);
+    near(now["meshes"][0]["world"][3][0].as_f64().unwrap(), 0.0);
+    assert_eq!(now["time"]["current"], serde_json::json!(0.0));
+    let later = ask(&e, Some(1.0));
+    near(later["meshes"][0]["world"][3][0].as_f64().unwrap(), 2.0);
+    assert_eq!(later["time"]["current"], serde_json::json!(1.0));
+    near(x(&e), 0.0);
+    let Ok(serde_json::Value::Object(bad)) = serde_json::from_str(r#"{"time":"soon"}"#) else {
+        unreachable!()
+    };
+    assert!(
+        operandi_core::scene_snapshot::answer(&e, "operandi.scene.snapshot", &bad)
+            .unwrap()
+            .is_err()
+    );
+}

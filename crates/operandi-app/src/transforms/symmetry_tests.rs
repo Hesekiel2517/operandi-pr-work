@@ -1,7 +1,7 @@
 //! Symmetry from the command line and the input map (SYM-ST-01, SYM-SEL-01,
 //! SYM-SZ-01). Geometry rules are tested in operandi-core.
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 #[test]
 fn symmetry_words_select_symmetrical_and_symmetrize() {
@@ -10,7 +10,7 @@ fn symmetry_words_select_symmetrical_and_symmetrize() {
     assert_eq!(a.editor.symmetry, Symmetry::x());
     a.run(Command::Mode(Mode::Vertex));
     // Box points 0 (-1,-1,-1) and 1 (1,-1,-1) mirror across x = 0.
-    a.editor.scene.selection.vertices = vec![1];
+    a.editor.scene.selection.vertices = vec![1].into();
     a.execute("select symmetrical");
     assert_eq!(
         a.editor.scene.selection.vertices,
@@ -38,7 +38,8 @@ fn symmetry_actions_are_remappable_and_start_unbound() {
     ] {
         assert_eq!(defaults.get(name).map(String::as_str), Some(""), "{name}");
         assert!(input::available(name, Mode::Vertex, false));
-        assert!(!input::available(name, Mode::Vertex, true));
+        // UIC-307: with a tool on too.
+        assert!(input::available(name, Mode::Vertex, true));
     }
 }
 
@@ -249,4 +250,55 @@ fn show_symmetry_plane_command() {
     assert!(!a.display.settings.drawing.symmetry_plane, "{}", a.status);
     a.execute("operandi.view3d.showSymmetryPlane true");
     assert!(a.display.settings.drawing.symmetry_plane, "{}", a.status);
+}
+
+/// UIC-307: the Symmetry menu's action rows stay lit with a tool on. Only
+/// another open task, Symmetry being off or Item mode greys them, each
+/// with its own reason.
+#[test]
+fn symmetry_menu_rows_stay_lit_with_a_tool_on() {
+    const SYMMETRY_OFF: &str = "Turn Symmetry on (X, Y or Z) first";
+    const ITEM_MODE: &str = "Switch to a component mode first";
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.scene.selection.faces = vec![0].into();
+    // Symmetry off is the reason, tool or no tool.
+    assert_eq!(a.symmetry_row_why(false), Some(SYMMETRY_OFF));
+    a.execute("symmetry x");
+    for needs_components in [false, true] {
+        assert_eq!(a.symmetry_row_why(needs_components), None);
+    }
+    // A live tool, dragged: still lit.
+    a.activate(Tool::Move);
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.delta = glam::DVec3::new(0., 0.5, 0.);
+    a.run(Command::Preview(p));
+    for needs_components in [false, true] {
+        assert_eq!(a.symmetry_row_why(needs_components), None);
+    }
+    // And the row's command runs: Move is still on afterwards and nothing
+    // asked for it to be dropped.
+    a.status.clear();
+    a.run(Command::Symmetrize(SymmetrizeSide::Positive));
+    assert!(!a.status.contains("Drop or Cancel"), "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+    a.run(Command::Drop);
+    // Item mode greys only the rows that work on components.
+    a.run(Command::Mode(Mode::Item));
+    assert_eq!(a.symmetry_row_why(true), Some(ITEM_MODE));
+    assert_eq!(a.symmetry_row_why(false), None);
+    // Another open task (here a Pen draft) still makes every row wait.
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.dispatch(Command::PenStart).unwrap();
+    let session = &a.editor.session;
+    assert!(session.has_active_task() && session.live.is_none());
+    for needs_components in [false, true] {
+        assert_eq!(
+            a.symmetry_row_why(needs_components),
+            Some(crate::unavailable::TOOL_ACTIVE)
+        );
+    }
 }

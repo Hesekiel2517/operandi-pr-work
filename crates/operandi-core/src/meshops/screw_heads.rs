@@ -9,7 +9,7 @@
 //! times profile stations; the drive and slot are cut from the outline
 //! ray by ray, with a rounded edge where they enter. Quads throughout, the
 //! seat at y = 0 and an open bore (radius d/2) that the thread body closes.
-use super::screw_parts::{Part, Piece, Procedural, clean_quad, point_key, round_to};
+use crate::screw_parts::{Part, Piece, Procedural, clean_quad, point_key, round_to};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 

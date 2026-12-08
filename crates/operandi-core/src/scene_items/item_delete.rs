@@ -117,9 +117,12 @@ impl Scene {
             .any(|i| i.parent.is_some_and(|p| ids.contains(&p)))
     }
 
-    /// Delete `ids`, doing `children` with their children. Returns the
-    /// names of children placed by their local transform because keeping
-    /// their world placement would need shear. The selection is cleared.
+    /// Delete `ids`, doing `children` with their children. Children moved
+    /// to the root keep their world placement; a lean an unevenly scaled
+    /// parent leaves goes into the child's shear (item_shear.rs). Returns
+    /// the names of any placed by their local transform instead, because
+    /// their place couldn't be worked out (none in a valid scene since
+    /// items hold a lean; kept as the fallback). The selection is cleared.
     /// An error leaves the scene unchanged.
     pub fn delete_items(&mut self, ids: &[u64], children: ChildrenOnDelete) -> Result<Vec<String>> {
         let mut scene = self.clone();
@@ -131,7 +134,7 @@ impl Scene {
         if doomed.is_empty() {
             return Err("Select an item to delete".into());
         }
-        let mut sheared = Vec::new();
+        let mut unplaced = Vec::new();
         match children {
             ChildrenOnDelete::Delete => loop {
                 let more: Vec<u64> = scene
@@ -161,7 +164,7 @@ impl Scene {
                     if scene.set_parent(id, None, true).is_err() {
                         scene.set_parent(id, None, false)?;
                         if let Some(item) = scene.item(id) {
-                            sheared.push(item.name.clone());
+                            unplaced.push(item.name.clone());
                         }
                     }
                 }
@@ -172,15 +175,15 @@ impl Scene {
         scene.drop_falloff_links();
         scene.select_item(None);
         *self = scene;
-        Ok(sheared)
+        Ok(unplaced)
     }
 }
 
 /// The status line note for children placed without keeping their place.
-pub fn sheared_note(names: &[String]) -> Option<String> {
+pub fn unplaced_note(names: &[String]) -> Option<String> {
     (!names.is_empty()).then(|| {
         format!(
-            "{} kept its own transform: keeping its place at the root would need shear",
+            "{} kept its own transform: its place at the root couldn't be worked out",
             names.join(", ")
         )
     })

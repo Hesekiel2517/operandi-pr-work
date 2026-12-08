@@ -4,14 +4,14 @@
 use crate::{Camera, View, theme::viewport as palette};
 use eframe::egui::Rect;
 use egui_wgpu::wgpu::{self, util::DeviceExt};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
-fn focus_distance(camera: &Camera, rect: Rect, plane: u8, center: DVec3) -> f64 {
+fn focus_distance(camera: &Camera, rect: Rect, normal: DVec3, center: DVec3) -> f64 {
     if camera.view != View::Perspective {
         return camera.distance;
     }
     camera
-        .plane_point(rect.center(), rect, plane, center)
+        .normal_point(rect.center(), rect, normal, center)
         .map(|p| {
             (p - camera.basis().0)
                 .dot(camera.basis().3)
@@ -88,8 +88,21 @@ thread_local! {
 pub fn set_floor(floor: Option<(f64, bool)>) {
     FLOOR.with(|c| c.set(floor.filter(|(s, _)| s.is_finite() && *s > 0.)));
 }
+/// The normal of major plane `plane` (0 XZ, 1 YZ, 2 XY).
+fn major_normal(plane: u8) -> DVec3 {
+    match plane {
+        1 => DVec3::X,
+        2 => DVec3::Z,
+        _ => DVec3::Y,
+    }
+}
 pub fn spacing(camera: &Camera, rect: Rect, plane: u8, center: DVec3) -> f64 {
-    let desired = focus_distance(camera, rect, plane, center) * 28.
+    spacing_along(camera, rect, major_normal(plane), center)
+}
+/// `spacing` for the plane through `center` with normal `normal` (a
+/// turned work plane, WP-01).
+pub fn spacing_along(camera: &Camera, rect: Rect, normal: DVec3, center: DVec3) -> f64 {
+    let desired = focus_distance(camera, rect, normal, center) * 28.
         / (rect.height().max(1.) as f64 * camera.lens);
     // A fixed grid keeps its size until its lines would crowd (closer than
     // the dynamic grid's spacing), then spaces dynamically.
@@ -123,6 +136,9 @@ pub fn view_zero_plane(camera: &Camera) -> Option<u8> {
 }
 pub struct Display {
     pub plane: u8,
+    /// A turned work plane's axes (columns X, normal, Z; WP-01): the grid
+    /// lies in its X-Z plane instead of on `plane`.
+    pub turn: Option<DMat3>,
     pub center: DVec3,
     pub axes: bool,
     pub workplane: bool,
@@ -141,6 +157,7 @@ impl PlaneGrid {
     pub fn new(camera: &Camera, rect: Rect, display: Display, scale: f32) -> Self {
         let Display {
             plane,
+            turn,
             center,
             axes,
             workplane,
@@ -150,16 +167,18 @@ impl PlaneGrid {
             fade,
         } = display;
         let (eye, right, up, forward) = camera.basis();
-        let (u, v) = match plane {
-            1 => (DVec3::Y, DVec3::Z),
-            2 => (DVec3::X, DVec3::Y),
-            _ => (DVec3::X, DVec3::Z),
+        let (u, v) = match (turn, plane) {
+            (Some(frame), _) => (frame.x_axis, frame.z_axis),
+            (None, 1) => (DVec3::Y, DVec3::Z),
+            (None, 2) => (DVec3::X, DVec3::Y),
+            (None, _) => (DVec3::X, DVec3::Z),
         };
-        let step = spacing(camera, rect, plane, center);
+        let normal = u.cross(v).normalize_or_zero();
+        let step = spacing_along(camera, rect, normal, center);
         // Recenter in double precision on a major lattice intersection before
         // uploading floats. Distant mesh positions do not lose fine divisions.
         let target = camera
-            .plane_point(rect.center(), rect, plane, center)
+            .normal_point(rect.center(), rect, normal, center)
             .unwrap_or(camera.target)
             - center;
         let origin = center
@@ -170,7 +189,7 @@ impl PlaneGrid {
             |v: DVec3, w: f64| data.extend([v.x as f32, v.y as f32, v.z as f32, w as f32]);
         push(eye - origin, step);
         push(right, rect.width() as f64 / rect.height().max(1.) as f64);
-        push(up, focus_distance(camera, rect, plane, center));
+        push(up, focus_distance(camera, rect, normal, center));
         push(
             forward,
             if camera.view == View::Perspective {
@@ -191,9 +210,12 @@ impl PlaneGrid {
             if axes || zero_axes { 1. } else { 0. },
         );
         for a in [u, v] {
-            let index = if a.x != 0. {
+            // The world axis this grid axis runs nearest (exact for a
+            // major plane; a turned plane's tint follows its nearest).
+            let m = a.abs();
+            let index = if m.x >= m.y && m.x >= m.z {
                 0
-            } else if a.y != 0. {
+            } else if m.y >= m.z {
                 1
             } else {
                 2

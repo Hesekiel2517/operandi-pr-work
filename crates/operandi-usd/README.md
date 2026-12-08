@@ -15,8 +15,8 @@ precompiled library pack; `--features usd` links it.
 ## Licences
 
 `src/`, `bridge/operandi_usd.h`, `bridge/operandi_usd.cpp`,
-`bridge/operandi_usd_read.cpp` and `bridge/CMakeLists.txt` are Operandi's
-own.
+`bridge/operandi_usd_read.cpp`, `bridge/operandi_usd_check.cpp` and
+`bridge/CMakeLists.txt` are Operandi's own.
 
 `bridge/blender/` is adapted from Blender's USD exporter
 (<https://projects.blender.org/blender/blender>, commit
@@ -46,3 +46,8 @@ builder without OpenUSD. `cargo test -p operandi-usd --features usd` (after
 Blender-made USD-T1 scene in `fixtures/usd/usd_t1` (rebuild it with
 `fixtures/usd/make_usd_t1.py`, see its header).
 
+`conformance_tests.rs` (issue #226) runs OpenUSD's validators over nine
+sample exports through the bridge (`ou_validate`), checks the copies
+committed in `fixtures/usd/conformance` are current (rewrite them with
+`OPERANDI_USD_CONFORMANCE_UPDATE=1`) and that export -> import -> export
+writes the same USD. See docs/USD_CONFORMANCE.md.

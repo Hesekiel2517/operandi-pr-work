@@ -1,7 +1,7 @@
 //! Presets Stage 0 in the app: the File menu, the right-click routes and
 //! the commands reach the same save and load (preset_ui.rs).
-use super::file_chooser::Choose;
-use super::*;
+use crate::file_chooser::Choose;
+use crate::*;
 use operandi_core::preset::{PresetKind, PresetSource};
 use operandi_core::shader_tree::{NewLayer, NodeKind};
 use std::cell::RefCell;

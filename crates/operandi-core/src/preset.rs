@@ -36,6 +36,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod animation;
 pub mod ball;
 pub mod basics;
+pub mod channel_presets;
+mod import_scene;
 pub mod library;
 pub mod lxp;
 pub mod matcap;
@@ -43,7 +45,9 @@ pub mod modo;
 pub mod online;
 pub mod pack;
 pub mod placement;
+pub mod reference_item;
 pub mod starter_meshes;
+pub mod usd_variant_switch;
 
 /// File extension of preset files (without the dot).
 pub const PRESET_EXTENSION: &str = "oppreset";
@@ -501,7 +505,7 @@ impl Cut {
         let next_node = self.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
         let next_id = self.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         let scene = Scene {
-            items: self.items,
+            items: self.items.into(),
             next_id,
             images: source
                 .images
@@ -613,6 +617,23 @@ fn insert_items(
         copy.parent = item.parent.and_then(|p| ids.get(&p).copied());
         // An instance of an item that didn't come along shows its own copy.
         copy.instance_of = item.instance_of.and_then(|p| ids.get(&p).copied());
+        if let Some(rep) = copy.replicator.as_mut() {
+            rep.point_source = ids.get(&rep.point_source).copied().unwrap_or_default();
+            rep.prototype = ids.get(&rep.prototype).copied().unwrap_or_default();
+            rep.members = rep
+                .members
+                .iter()
+                .filter_map(|id| ids.get(id).copied())
+                .collect();
+            rep.variants.retain_mut(|variant| {
+                if let Some(&id) = ids.get(&variant.item) {
+                    variant.item = id;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         if copy.texture_locator().is_some() {
             copy.parent = texture_group;
         } else if matches!(copy.texture, Some(TextureItem::Group)) {
@@ -1260,7 +1281,7 @@ impl Editor {
 
     /// `base` with `preset` loaded into it per PB-31 (`group` for a
     /// material), validated. Nothing is recorded.
-    fn preset_candidate(
+    pub(crate) fn preset_candidate(
         &self,
         base: Scene,
         preset: Preset,
@@ -1331,6 +1352,10 @@ impl Editor {
                     return Err("This preset holds no items".into());
                 }
                 let ids = insert_items(&mut candidate, &mut next, &source.items, &source.images)?;
+                // File > Import brings a USD file's items in this way: they
+                // keep their USD origins, unless an item here already stands
+                // for the same prim (usd_origin.rs).
+                candidate.drop_repeated_usd_origins();
                 animation::carry(&mut candidate, &mut next, &source, &ids)?;
                 // The meshes' material groups come along when this scene
                 // has none for their tags (provisional, PB-Q6).

@@ -6,8 +6,8 @@
 //! Provisional: the spec makes UV Unwrap an interactive tool with live Tool
 //! Properties. Operandi has no UV viewport yet to watch it in, so for now
 //! it is a dialog with the same fields, in the spec's order (UV-Q20).
-use super::*;
 use crate::toolbox::row_height;
+use crate::*;
 use operandi_core::uv_tools::{
     Axis3, InitialProjection, PackDirection, PackOptions, PackRegion, PackTag, SeamSource,
     UnwrapOptions, UnwrapSolver, UvAxis,
@@ -57,7 +57,7 @@ fn index_of<T: PartialEq>(values: &[T], v: &T) -> usize {
 }
 
 /// UV Unwrap's rows, top to bottom (spec §1 table).
-pub(super) fn unwrap_rows(o: &UnwrapOptions, edge_sets: Vec<String>) -> Vec<form::Row> {
+pub(crate) fn unwrap_rows(o: &UnwrapOptions, edge_sets: Vec<String>) -> Vec<form::Row> {
     use form::{Row, Unit, When};
     let (seam_type, seam_name) = match &o.seams {
         SeamSource::SelectedEdges => (0, String::new()),
@@ -164,7 +164,7 @@ pub(super) fn unwrap_rows(o: &UnwrapOptions, edge_sets: Vec<String>) -> Vec<form
     .collect()
 }
 
-pub(super) fn unwrap_options(v: &form::Values, base: &UnwrapOptions) -> UnwrapOptions {
+pub(crate) fn unwrap_options(v: &form::Values, base: &UnwrapOptions) -> UnwrapOptions {
     let uv_axis = |k| {
         if v.choice(k) == 1 {
             UvAxis::V
@@ -201,7 +201,7 @@ pub(super) fn unwrap_options(v: &form::Values, base: &UnwrapOptions) -> UnwrapOp
 }
 
 /// Pack UVs' rows, top to bottom (spec §2 table).
-pub(super) fn pack_rows(o: &PackOptions) -> Vec<form::Row> {
+pub(crate) fn pack_rows(o: &PackOptions) -> Vec<form::Row> {
     use form::{Row, Unit, When};
     vec![
         Row::check("pack", "Pack", o.pack).tip("Islands may move"),
@@ -317,7 +317,7 @@ pub(super) fn pack_rows(o: &PackOptions) -> Vec<form::Row> {
     .collect()
 }
 
-pub(super) fn pack_options(v: &form::Values) -> PackOptions {
+pub(crate) fn pack_options(v: &form::Values) -> PackOptions {
     let count = |k| v.number(k).round().max(0.) as u32;
     PackOptions {
         pack: v.bool("pack"),
@@ -354,7 +354,7 @@ pub(super) fn pack_options(v: &form::Values) -> PackOptions {
 }
 
 /// Which UV dialog is open.
-pub(super) enum UvDialog {
+pub(crate) enum UvDialog {
     Unwrap(form::Dialog),
     Pack(form::Dialog),
     /// An E7 rule's options (uv_edit_ui.rs; UVT-08 Ctrl/Cmd+click).
@@ -365,7 +365,7 @@ pub(super) enum UvDialog {
 
 impl Operandi {
     /// UV Unwrap... opens its dialog (Edit tab, Geometry menu, command line).
-    pub(super) fn open_uv_unwrap(&mut self) {
+    pub(crate) fn open_uv_unwrap(&mut self) {
         if self.uv_dialog.is_some() {
             return;
         }
@@ -391,7 +391,7 @@ impl Operandi {
     }
 
     /// Pack UVs... opens its dialog.
-    pub(super) fn open_pack_uvs(&mut self) {
+    pub(crate) fn open_pack_uvs(&mut self) {
         if self.uv_dialog.is_some() {
             return;
         }
@@ -408,7 +408,7 @@ impl Operandi {
     }
 
     /// The open UV dialog, once per frame.
-    pub(super) fn uv_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn uv_dialogs(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.uv_dialog.take() else {
             return;
         };
@@ -499,7 +499,7 @@ impl Operandi {
     }
 
     /// The Edit tab's UV rows.
-    pub(super) fn uv_panel(&mut self, ui: &mut Ui) {
+    pub(crate) fn uv_panel(&mut self, ui: &mut Ui) {
         for (key, label, tip) in [
             (
                 "UV Unwrap",

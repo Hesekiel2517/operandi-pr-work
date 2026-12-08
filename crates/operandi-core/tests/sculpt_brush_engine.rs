@@ -15,7 +15,12 @@ fn old_shape(shape: TipShape, t: f64) -> f64 {
         TipShape::Linear => Curve::Linear,
         TipShape::Smooth => Curve::Smooth,
         TipShape::Bulge => Curve::Sphere,
-        TipShape::Fat => return 1. - t.powi(4),
+        // SF-01 (sculpt feel, 2026-12-04) replaced the Fat curve with the
+        // measured one; the other shapes are unchanged.
+        TipShape::Fat => {
+            use operandi_core::brush_engine::{FAT_PROFILE, table_curve};
+            return table_curve(&FAT_PROFILE, t);
+        }
         TipShape::Sharp => Curve::Sharp,
         TipShape::VerySharp => Curve::Pow4,
         TipShape::Custom => unreachable!("new in stage 2"),

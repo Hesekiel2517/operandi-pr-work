@@ -126,7 +126,12 @@ pub(crate) fn add(scene: &mut Scene, stage: &StageData, tracks: &[Track]) -> Res
 /// keyable channels (camera lens, light values).
 fn channels(scene: &Scene, id: u64, pose: &Pose) -> Vec<String> {
     match pose {
-        Pose::Transform(_) => TRANSFORM_CHANNELS.iter().map(|s| s.to_string()).collect(),
+        // Position, rotation and scale, then the shear (item_shear.rs).
+        Pose::Transform(_) => TRANSFORM_CHANNELS
+            .iter()
+            .chain(&operandi_core::item_shear::CHANNELS)
+            .map(|s| s.to_string())
+            .collect(),
         Pose::Camera(_) | Pose::Light(_) => animation::keyable_channels(scene, id)
             .into_iter()
             .filter(|n| ChannelKey::new(id, n).transform_part().is_none())

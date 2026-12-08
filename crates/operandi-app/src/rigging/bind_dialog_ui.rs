@@ -4,8 +4,8 @@
 //! dialog open with the reason and offers "Use Smooth (Distance) instead"
 //! ([OP] in SK-21). The Rig tab's Bind button opens it; Shift+click
 //! unbinds (SK-24, its tooltip says so, UIC-04).
-use super::*;
 use crate::command_handlers::Commands;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 
 const TYPES: [&str; 4] = ["Rigid", "Smooth (Distance)", "Smooth (Visible)", "Heat"];
@@ -61,7 +61,7 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl Operandi {
-    pub(super) fn open_bind(&mut self) {
+    pub(crate) fn open_bind(&mut self) {
         if !crate::anim_switch::enabled() {
             self.status = "Animation is off (OPERANDI_ANIMATION=0 in the environment)".into();
             return;
@@ -85,7 +85,7 @@ impl Operandi {
         self.editor.history_mark() != mark
     }
 
-    pub(super) fn bind_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn bind_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.skeleton.bind.take() else {
             return;
         };

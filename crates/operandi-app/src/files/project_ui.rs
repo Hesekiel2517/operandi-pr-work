@@ -2,7 +2,7 @@
 //! project, File > New Project… / Set Project… / Recent Projects, and the
 //! remembered last/recent projects (per user, in the app data folder).
 //! Setting a project never closes or changes the open scene.
-use super::*;
+use crate::*;
 use operandi_core::Project;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -20,12 +20,12 @@ struct Remembered {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ProjectDialogKind {
+pub(crate) enum ProjectDialogKind {
     New,
     Set,
 }
 
-pub(super) struct ProjectDialog {
+pub(crate) struct ProjectDialog {
     kind: ProjectDialogKind,
     form: form::Dialog,
     /// Until the user types a name, it follows the folder's name.
@@ -34,24 +34,24 @@ pub(super) struct ProjectDialog {
     last_folder: String,
 }
 impl ProjectDialog {
-    pub(super) fn folder(&self) -> String {
+    pub(crate) fn folder(&self) -> String {
         self.form.values.text("folder").to_owned()
     }
-    pub(super) fn set_folder(&mut self, folder: &str) {
+    pub(crate) fn set_folder(&mut self, folder: &str) {
         self.form
             .values
             .set("folder", form::Value::Text(folder.into()));
     }
-    pub(super) fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         self.form.values.text("name").to_owned()
     }
     #[cfg(test)]
-    pub(super) fn set_name(&mut self, name: &str) {
+    pub(crate) fn set_name(&mut self, name: &str) {
         self.form.values.set("name", form::Value::Text(name.into()));
         self.name_edited = true;
     }
     #[cfg(test)]
-    pub(super) fn error(&self) -> Option<&String> {
+    pub(crate) fn error(&self) -> Option<&String> {
         self.form.error.as_ref()
     }
     /// The name follows the folder until the user types one.
@@ -102,7 +102,7 @@ fn folder_name(folder: &str) -> String {
 impl Operandi {
     /// Launch: reopen the last project if its folder is still a project,
     /// and drop recent entries whose folder is gone.
-    pub(super) fn load_projects(&mut self) {
+    pub(crate) fn load_projects(&mut self) {
         let path = self.environment.paths().projects();
         let remembered: Remembered = std::fs::read(&path)
             .ok()
@@ -132,7 +132,7 @@ impl Operandi {
     }
 
     /// Make `project` active and first in Recent Projects.
-    pub(super) fn set_project(&mut self, project: Project) {
+    pub(crate) fn set_project(&mut self, project: Project) {
         let root = project.root().to_path_buf();
         self.recent_projects.retain(|r| *r != root);
         self.recent_projects.insert(0, root);
@@ -145,7 +145,7 @@ impl Operandi {
         self.save_projects();
     }
 
-    pub(super) fn open_recent_project(&mut self, index: usize) {
+    pub(crate) fn open_recent_project(&mut self, index: usize) {
         let Some(root) = self.recent_projects.get(index).cloned() else {
             return;
         };
@@ -159,7 +159,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn open_project_dialog(&mut self, kind: ProjectDialogKind) {
+    pub(crate) fn open_project_dialog(&mut self, kind: ProjectDialogKind) {
         // Suggest a folder next to the current project, or the home folder.
         let start = self
             .project
@@ -204,7 +204,7 @@ impl Operandi {
     }
 
     /// The folder panel's answer for the open project dialog.
-    pub(super) fn project_dialog_folder(&mut self, root: &Path) {
+    pub(crate) fn project_dialog_folder(&mut self, root: &Path) {
         if let Some(dialog) = &mut self.project_dialog {
             dialog.set_folder(&root.display().to_string());
             dialog.follow_folder();
@@ -212,7 +212,7 @@ impl Operandi {
     }
 
     /// Text-path dialog, like Open/Save, for New Project and Set Project.
-    pub(super) fn project_dialog_window(&mut self, ctx: &Context) {
+    pub(crate) fn project_dialog_window(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.project_dialog.take() else {
             return;
         };
@@ -265,7 +265,7 @@ impl Operandi {
     }
 
     /// Default Open path: the project's scenes folder when one is set.
-    pub(super) fn open_dialog_default(&self) -> String {
+    pub(crate) fn open_dialog_default(&self) -> String {
         match &self.project {
             Some(p) => format!("{}/", p.scenes().display()),
             None => self.environment.paths().open_dialog().to_owned(),
@@ -274,13 +274,22 @@ impl Operandi {
 
     /// Default Save As path: the scene's own file, else the project's scenes
     /// folder (so an untitled scene saves into the active project).
-    pub(super) fn save_dialog_default(&self) -> String {
+    pub(crate) fn save_dialog_default(&self) -> String {
         if let Some(path) = &self.path {
             return path.display().to_string();
         }
-        match &self.project {
+        let default = match &self.project {
             Some(p) => p.scenes().join("Untitled.opscene").display().to_string(),
             None => self.environment.paths().save_dialog().to_owned(),
+        };
+        // A never-saved scene that was renamed: that name, in the same
+        // folder.
+        match &self.scene_save_name {
+            Some(name) => std::path::Path::new(&default)
+                .with_file_name(format!("{name}.opscene"))
+                .display()
+                .to_string(),
+            None => default,
         }
     }
 }

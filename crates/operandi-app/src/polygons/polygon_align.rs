@@ -2,14 +2,14 @@
 //! acknowledgment (ALN-B02). The acknowledgment is a plain OK notice in the
 //! shared form dialog (UIC-97); no In the Future preference is created or
 //! retained.
-use super::*;
-pub(super) struct AlignNotice {
-    pub(super) flipped: usize,
+use crate::*;
+pub(crate) struct AlignNotice {
+    pub(crate) flipped: usize,
 }
 impl Operandi {
     /// Immediate Align. The count shown comes from the same core plan the
     /// command executes, read just before it runs.
-    pub(super) fn polygon_align(&mut self) {
+    pub(crate) fn polygon_align(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Align".into();
             return;
@@ -20,7 +20,7 @@ impl Operandi {
             self.align_notice = Some(AlignNotice { flipped: count });
         }
     }
-    pub(super) fn align_notice_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn align_notice_dialog(&mut self, ctx: &Context) {
         let Some(notice) = &self.align_notice else {
             return;
         };

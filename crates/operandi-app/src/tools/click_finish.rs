@@ -7,7 +7,7 @@
 //! the tool can't apply, nothing changes and the status line says why.
 //! Clicks never select while the tool is on (the maintainer, 2026-11-25):
 //! select first, then pick the tool.
-use super::*;
+use crate::*;
 use input::NumericDrag;
 
 /// How far (in pixels) a press may wander and still count as a click, as

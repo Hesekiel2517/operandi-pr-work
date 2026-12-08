@@ -22,30 +22,9 @@ impl Operandi {
         tool: Tool,
         r: Rect,
     ) {
-        if axis == FREE_HANDLE {
-            self.update_free_handle(base, start, p, tool, r);
+        let Some(base) = self.update_own_handle(axis, base, start, p, tool, r) else {
             return;
-        }
-        if axis == OFF_HANDLE {
-            self.update_off_handle(base, start, p, tool, r);
-            return;
-        }
-        if is_plane_handle(axis) {
-            self.update_plane_handle(axis, base, start, p, tool, r);
-            return;
-        }
-        if precision_handles::is_precision_handle(axis) {
-            self.update_precision_handle(axis, base, p, tool, r);
-            return;
-        }
-        if tool == Tool::TwistBevel {
-            self.update_twist_bevel_handle(axis, base, start, p, r);
-            return;
-        }
-        if tool == Tool::EdgeExtend && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE) {
-            self.update_extend_local_handle(axis, base, start, p, r);
-            return;
-        }
+        };
         let combined = combined_handles(tool);
         let family = axis / 3;
         let axis = if combined { axis % 3 } else { axis };
@@ -58,46 +37,16 @@ impl Operandi {
         } else {
             tool
         };
-        if tool == Tool::Extrude && axis == EXTRUDE_FREE_HANDLE {
-            // Free movement parallel to the view, at the pivot's depth scale
-            // used by the axis handles.
-            let (_, right, up, _) = self.camera.basis();
-            let scale = self.camera.distance / (r.height() as f64 * 0.9);
-            let d = p - start;
-            let mut params = base;
-            params.extent += (right * d.x as f64 - up * d.y as f64) * scale;
-            self.publish_handle_params(tool, params);
+        let Some(base) = self.update_off_axis_handle(axis, base, start, p, tool, r) else {
             return;
-        }
-        if tool == Tool::VertexBevel && axis == VERTEX_BEVEL_FREE_HANDLE {
-            // Off the handle: dragging right widens the Inset, left narrows it
-            // (Jason's GUI test, 2026-10-31), at the axis handles' scale.
-            let pixels = (p.x - start.x) as f64;
-            let mut params = base;
-            params.inset =
-                (params.inset + pixels * self.camera.distance / (r.height() as f64 * 0.9)).max(0.);
-            self.publish_handle_params(tool, params);
-            return;
-        }
-        if tool == Tool::Scale && axis == SCALE_UNIFORM_HANDLE {
-            // Right or up enlarges, left or down shrinks; ratios are kept.
-            let pixels = ((p.x - start.x) - (p.y - start.y)) as f64;
-            let mut params = base;
-            // #24: down to 0%. A drag that starts at 0 on every axis has no
-            // ratio to keep, so it grows all three from 0 together.
-            let floor = self.scale_floor();
-            if params.delta.abs().max_element() <= 1e-9 {
-                params.delta = DVec3::splat((pixels * 0.01).max(floor));
-            } else {
-                let least = params.delta.min_element();
-                let factor = (1. + pixels * 0.01).max(if least > 0. { floor / least } else { 0. });
-                params.delta *= factor;
-            }
-            self.run(Command::Preview(params));
-            self.clear_fields();
-            return;
-        }
-        let direction = self.handle_axis(axis);
+        };
+        // A ring turns about its own axis: an item's gimbal axis in Item
+        // mode under the default Action Center (IRS-02).
+        let direction = if tool == Tool::Rotate {
+            self.ring_axis(axis)
+        } else {
+            self.handle_axis(axis)
+        };
         let (_, right, up, _) = self.camera.basis();
         let screen = vec2(direction.dot(right) as f32, -direction.dot(up) as f32);
         let pixels = (p - start).dot(screen) / screen.length_sq().max(0.001);
@@ -120,184 +69,18 @@ impl Operandi {
                 _ => params.delta,
             };
         }
-        match tool {
-            // Same feel as Bevel's Inset handle: dragging out, away from the
-            // polygon's middle, makes the inner copy bigger (less Inset).
-            Tool::Inset => params.inset -= amount,
-            // Smart Inset only works inward: out stops at 0.
-            Tool::SmartInset => {
-                params.smart_inset.offset = (params.smart_inset.offset - amount).max(0.)
-            }
-            Tool::Shift => params.shift += amount,
-            // Twist Bevel's handles have their own drags (twist_bevel_handles.rs).
-            Tool::TwistBevel => return,
-            // Tweak has no handles in TWK-1; it drags through its own gesture.
-            Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => return,
-            // No handles: they drag anywhere (`update_off_handle`).
-            Tool::Push | Tool::Smooth | Tool::SymmetryTool => return,
-            Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => return,
-            // The UV tab's tools have no handles: fields, a click (Project
-            // from View) or a drag anywhere (Iterations).
-            Tool::UvProject
-            | Tool::UvViewProject
-            | Tool::UvUnwrap
-            | Tool::UvRelax
-            | Tool::UvPelt
-            | Tool::UvPeeler
-            | Tool::UvBoxTransform => {
-                return;
-            }
-            // Bend drags through its own gesture (bend_view.rs).
-            Tool::Bend => return,
-            // The Slice tools drag through their own gestures (slice_view.rs).
-            Tool::LoopSlice
-            | Tool::EdgeSlice
-            | Tool::PolygonSlice
-            | Tool::CurveSlice
-            | Tool::PenSlice
-            | Tool::PrimitiveSlice
-            | Tool::AxisSlice
-            | Tool::Contour => return,
-            // So do the Duplicate tools (duplicate_view.rs).
-            Tool::Mirror
-            | Tool::Lathe
-            | Tool::Clone
-            | Tool::Array
-            | Tool::RadialArray
-            | Tool::ScatterClone
-            | Tool::Symmetrize => return,
-            // The path tools drag their path points (path_tool_view.rs).
-            Tool::CurveExtrude | Tool::CurveClone => return,
-            Tool::Transform => return,
-            // N21: the move arrows (0..3) position the shape; its bound
-            // squares drag through the primitive gesture.
-            Tool::Sphere | Tool::Cylinder if axis < 3 => params.position[axis] += amount,
-            Tool::Sphere | Tool::Cylinder => return,
-            Tool::Box => params.position[axis] += amount,
-            Tool::Chamfer => {
-                params.chamfer.offset = (params.chamfer.offset + amount).max(0.);
-            }
-            Tool::EdgeExtend => params.delta[axis] += amount,
-            Tool::EdgeCrease => {
-                // Dragging the handle by the camera's quarter-view raises
-                // the weight by 100 %; it runs from -100 % to 100 % (EW-01).
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + amount / span).clamp(-1., 1.);
-            }
-            // Edge Bevel's second handle: Support Edges (2026-11-23).
-            Tool::EdgeBevel if axis == 1 => {
-                params.edge_bevel.support = (params.edge_bevel.support + amount).max(0.);
-            }
-            Tool::EdgeBevel | Tool::EdgeChamfer => {
-                params.chamfer.offset = (params.chamfer.offset + amount).max(0.);
-            }
-            Tool::EdgeRelax => params.shift += amount,
-            Tool::VertexCreate => return,
-            Tool::VertexBevel => params.inset = (params.inset + amount).max(0.),
-            Tool::VertexMerge => params.shift = (params.shift + amount).max(0.),
-            Tool::VertexExtrude => {
-                if axis == 0 {
-                    params.shift += amount;
-                } else {
-                    params.inset = (params.inset + amount).max(0.);
-                }
-            }
-            Tool::VertexTear => params.delta[axis] += amount,
-            Tool::VertexSlide => {
-                // World drag along the rail: a share of its length (Percent,
-                // ±100 %), or the distance itself in Distance mode.
-                if params.edge_slide_distance {
-                    params.shift += amount;
-                } else {
-                    let rail = self.vertex_frame().map_or(1., |f| f.3.max(1e-9));
-                    params.shift += amount / rail;
-                    // Loop Slide keeps the point on its edge; Stop Negative
-                    // Slide keeps the share at 0..100 %.
-                    if params.slide_extras.loop_slide {
-                        params.shift = params.shift.clamp(-1., 1.);
-                    }
-                }
-                if params.slide_extras.stop_negative {
-                    params.shift = params.shift.max(0.);
-                }
-            }
-            Tool::EdgeSlide => {
-                // World drag along the rail: a fraction of the rail length, or
-                // the distance itself in Distance mode. Not clamped (ES-05).
-                if params.edge_slide_distance {
-                    params.shift += amount;
-                } else {
-                    let rail = self.edge_slide_frame().map_or(1., |f| f.2.max(1e-9));
-                    params.shift += amount / rail;
-                }
-                // Stop Negative Slide: the drag can't take the amount below 0
-                // (the core also caps each point at its rail's end).
-                if params.slide_extras.stop_negative {
-                    params.shift = params.shift.max(0.);
-                }
-            }
-            Tool::EdgeExtrude => {
-                if axis == 0 {
-                    params.shift += amount;
-                } else {
-                    params.inset = (params.inset + amount).max(0.);
-                }
-            }
-            Tool::Bevel => {
-                if axis == 0 {
-                    params.shift += amount;
-                } else {
-                    // User correction 2026-10-30: dragging the square out,
-                    // away from the selection center, enlarges the cap (less
-                    // Inset); dragging in toward the center shrinks it.
-                    params.inset -= amount;
-                }
-            }
-            // D18-A: visible resolved axes write equivalent WORLD Extent XYZ.
-            Tool::Extrude => params.extent += direction * amount,
-            Tool::SmoothShift | Tool::Thicken => {
-                if axis == 0 {
-                    params.smooth_shift.offset += amount;
-                } else {
-                    params.smooth_shift.scale += pixels as f64 * 0.01;
-                }
-            }
-            Tool::Move => params.delta[axis] += amount,
-            Tool::Rotate => {
-                if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
-                    let a = start - o;
-                    let b = p - o;
-                    let angle = (a.x * b.y - a.y * b.x).atan2(a.dot(b));
-                    params.delta[axis] +=
-                        angle.to_degrees() as f64 * direction.dot(self.camera.basis().3).signum();
-                    // Ctrl held as the drag began: whole steps of Rotation
-                    // Snap Angle.
-                    if self.handle_constrain {
-                        params.delta[axis] = self
-                            .handle_preferences
-                            .round_to_snap_angle(params.delta[axis]);
-                    }
-                }
-            }
-            Tool::Scale => {
-                // #24: an axis handle reaches 0% (it stopped at 0.1%).
-                let floor = self.scale_floor();
-                let scaled = (params.delta[axis] + pixels as f64 * 0.01).max(floor);
-                if self.handle_constrain {
-                    // HM-30: Ctrl on one axis handle scales all three axes by
-                    // the same factor (equal when they start equal). From 0
-                    // there is no factor: all three take the dragged value.
-                    if params.delta[axis].abs() <= 1e-9 {
-                        params.delta = DVec3::splat(scaled);
-                    } else {
-                        let factor = scaled / params.delta[axis];
-                        params.delta = (params.delta * factor).max(DVec3::splat(floor));
-                    }
-                } else {
-                    params.delta[axis] = scaled;
-                }
-            }
+        if has_no_axis_drag(tool, axis) {
+            return;
         }
+        let drag = AxisDragSample {
+            axis,
+            direction,
+            amount,
+            pixels: pixels as f64,
+            start,
+            p,
+        };
+        self.apply_axis_drag(tool, &drag, &mut params, r);
         if combined && family > 0 {
             if family == 1 {
                 params.rotation_delta = params.delta;
@@ -316,15 +99,261 @@ impl Operandi {
         let params = self.snap_move(tool, params, line, r);
         self.publish_handle_params(tool, params);
     }
+
+    /// Handles that have a drag of their own (free, off, plane, precision,
+    /// Twist Bevel's and Edge Extend's local ones). Returns `base` back
+    /// when `axis` is none of them.
+    fn update_own_handle(
+        &mut self,
+        axis: usize,
+        base: Parameters,
+        start: Pos2,
+        p: Pos2,
+        tool: Tool,
+        r: Rect,
+    ) -> Option<Parameters> {
+        if axis == FREE_HANDLE {
+            self.update_free_handle(base, start, p, tool, r);
+        } else if is_off_handle(axis) {
+            self.update_off_handle(axis, base, start, p, tool, r);
+        } else if is_plane_handle(axis) {
+            self.update_plane_handle(axis, base, start, p, tool, r);
+        } else if precision_handles::is_precision_handle(axis) {
+            self.update_precision_handle(axis, base, p, tool, r);
+        } else if tool == Tool::TwistBevel {
+            self.update_twist_bevel_handle(axis, base, start, p, r);
+        } else if tool == Tool::EdgeExtend
+            && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
+        {
+            self.update_extend_local_handle(axis, base, start, p, r);
+        } else if tool == Tool::VertexSlide
+            && super::vertex_slide_drag::is_vertex_slide_handle(axis)
+        {
+            // #586: the pressed arrow's edge or normal (vertex_slide_drag.rs).
+            self.update_vertex_slide_drag(axis, base, start, p, r);
+        } else if tool == Tool::EdgeExtend
+            && matches!(
+                axis,
+                ctrl_shift_drags::EXTEND_ROTATE_FREE | ctrl_shift_drags::EXTEND_SCALE_FREE
+            )
+        {
+            self.update_extend_transform_free(axis, base, start, p);
+        } else if tool == Tool::Move && axis == ctrl_shift_drags::VERTEX_EDGE_MOVE {
+            self.update_vertex_edge_move(base, start, p, r);
+        } else {
+            return Some(base);
+        }
+        None
+    }
+
+    /// The handles that aren't an arrow along an axis: Extrude's free
+    /// handle, Vertex Bevel's off-handle drag and Scale's uniform handle.
+    /// Returns `base` back when `axis` is none of them.
+    fn update_off_axis_handle(
+        &mut self,
+        axis: usize,
+        base: Parameters,
+        start: Pos2,
+        p: Pos2,
+        tool: Tool,
+        r: Rect,
+    ) -> Option<Parameters> {
+        if tool == Tool::Extrude && axis == EXTRUDE_FREE_HANDLE {
+            // Free movement parallel to the view, at the pivot's depth scale
+            // used by the axis handles.
+            let (_, right, up, _) = self.camera.basis();
+            let scale = self.camera.distance / (r.height() as f64 * 0.9);
+            let d = p - start;
+            if d == Vec2::ZERO {
+                // Nothing moved (a click, or its release): republishing the
+                // press's values would take back the in-place extrusion a
+                // fresh Extrude's press just made (DT-Q10).
+                return None;
+            }
+            let mut params = base;
+            params.extent += (right * d.x as f64 - up * d.y as f64) * scale;
+            self.publish_handle_params(tool, params);
+            return None;
+        }
+        if tool == Tool::VertexBevel && axis == VERTEX_BEVEL_FREE_HANDLE {
+            // Off the handle: dragging right widens the Inset, left narrows it
+            // (Jason's GUI test, 2026-10-31), at the axis handles' scale.
+            let pixels = (p.x - start.x) as f64;
+            let mut params = base;
+            params.inset =
+                (params.inset + pixels * self.camera.distance / (r.height() as f64 * 0.9)).max(0.);
+            self.publish_handle_params(tool, params);
+            return None;
+        }
+        if tool == Tool::Scale && axis == SCALE_UNIFORM_HANDLE {
+            // Right or up enlarges, left or down shrinks; ratios are kept.
+            let pixels = ((p.x - start.x) - (p.y - start.y)) as f64;
+            let mut params = base;
+            // #24: down to 0%. A drag that starts at 0 on every axis has no
+            // ratio to keep, so it grows all three from 0 together.
+            let floor = self.scale_floor();
+            if params.delta.abs().max_element() <= 1e-9 {
+                params.delta = DVec3::splat((pixels * FREE_SCALE_PER_PX).max(floor));
+            } else {
+                let least = params.delta.min_element();
+                let factor = (1. + pixels * FREE_SCALE_PER_PX).max(if least > 0. {
+                    floor / least
+                } else {
+                    0.
+                });
+                params.delta *= factor;
+            }
+            self.run(Command::Preview(params));
+            self.clear_fields();
+            return None;
+        }
+        Some(base)
+    }
+
+    /// Apply one axis-handle drag sample to `params`.
+    fn apply_axis_drag(&self, tool: Tool, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+        let AxisDragSample {
+            axis,
+            direction,
+            amount,
+            pixels,
+            ..
+        } = *drag;
+        match tool {
+            // Same feel as Bevel's Inset handle: dragging out, away from the
+            // polygon's middle, makes the inner copy bigger (less Inset).
+            Tool::Inset => params.inset -= amount,
+            // Smart Inset only works inward: out stops at 0.
+            Tool::SmartInset => {
+                params.smart_inset.offset = (params.smart_inset.offset - amount).max(0.)
+            }
+            Tool::Shift => params.shift += amount,
+            // N21: the move arrows (0..3) position the shape; its bound
+            // squares drag through the primitive gesture.
+            Tool::Sphere | Tool::Cylinder | Tool::Box => params.position[axis] += amount,
+            Tool::Chamfer => {
+                params.chamfer.offset = (params.chamfer.offset + amount).max(0.);
+            }
+            Tool::EdgeExtend => params.delta[axis] += amount,
+            Tool::EdgeCrease => {
+                // Dragging the handle by the camera's quarter-view raises
+                // the weight by 100 %; it runs from -100 % to 100 % (EW-01).
+                let span = (self.camera.distance * 0.25).max(1e-9);
+                params.shift = (params.shift + amount / span).clamp(-1., 1.);
+            }
+            // Edge Bevel's second handle: Support Edges (2026-11-23).
+            Tool::EdgeBevel if axis == 1 => {
+                params.edge_bevel.support = (params.edge_bevel.support + amount).max(0.);
+            }
+            Tool::EdgeBevel | Tool::EdgeChamfer => {
+                params.chamfer.offset = (params.chamfer.offset + amount).max(0.);
+            }
+            Tool::EdgeRelax => params.shift += amount,
+            Tool::VertexBevel => params.inset = (params.inset + amount).max(0.),
+            Tool::VertexMerge => params.shift = (params.shift + amount).max(0.),
+            Tool::VertexExtrude | Tool::EdgeExtrude => {
+                if axis == 0 {
+                    params.shift += amount;
+                } else {
+                    params.inset = (params.inset + amount).max(0.);
+                }
+            }
+            Tool::VertexTear => params.delta[axis] += amount,
+            Tool::EdgeSlide => self.slide_axis_drag(amount, params),
+            Tool::Bevel => {
+                if axis == 0 {
+                    params.shift += amount;
+                } else {
+                    // User correction 2026-10-30: dragging the square out,
+                    // away from the selection center, enlarges the cap (less
+                    // Inset); dragging in toward the center shrinks it.
+                    params.inset -= amount;
+                }
+            }
+            // D18-A: visible resolved axes write equivalent WORLD Extent XYZ.
+            Tool::Extrude => params.extent += direction * amount,
+            Tool::SmoothShift | Tool::Thicken => {
+                if axis == 0 {
+                    params.smooth_shift.offset += amount;
+                } else {
+                    params.smooth_shift.scale += pixels * 0.01;
+                }
+            }
+            Tool::Move => params.delta[axis] += amount,
+            Tool::Rotate => self.rotate_axis_drag(drag, params, r),
+            Tool::Scale => self.scale_axis_drag(axis, pixels, params),
+            // Everything else has no axis drag (`has_no_axis_drag`).
+            _ => {}
+        }
+    }
+
+    /// Edge Slide's rail handle (Vertex Slide's drag is
+    /// `update_vertex_slide_drag`).
+    fn slide_axis_drag(&self, amount: f64, params: &mut Parameters) {
+        // World drag along the rail: a fraction of the rail length, or
+        // the distance itself in Distance mode. Not clamped (ES-05).
+        if params.edge_slide_distance {
+            params.shift += amount;
+        } else {
+            let rail = self.edge_slide_frame().map_or(1., |f| f.2.max(1e-9));
+            params.shift += amount / rail;
+        }
+        // Stop Negative Slide drags both ways (ESS-01). Percent stops at
+        // ±100 % here so dragging back responds at once (ESS-02); the core
+        // limits a Distance to the shortest rail (ESS-03).
+        if params.slide_extras.stop_negative && !params.edge_slide_distance {
+            params.shift = params.shift.clamp(-1., 1.);
+        }
+    }
+
+    /// Rotate's ring handle: the angle swept around the handle centre.
+    fn rotate_axis_drag(&self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+        let axis = drag.axis;
+        if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
+            let a = drag.start - o;
+            let b = drag.p - o;
+            let angle = (a.x * b.y - a.y * b.x).atan2(a.dot(b));
+            params.delta[axis] += angle.to_degrees() as f64 * self.ring_turn_sign(drag.direction);
+            // Ctrl held as the drag began: whole steps of Rotation
+            // Snap Angle.
+            if self.handle_constrain {
+                params.delta[axis] = self
+                    .handle_preferences
+                    .round_to_snap_angle(params.delta[axis]);
+            }
+        }
+    }
+
+    /// Scale's axis handle.
+    fn scale_axis_drag(&self, axis: usize, pixels: f64, params: &mut Parameters) {
+        // #24: an axis handle reaches 0% (it stopped at 0.1%).
+        let floor = self.scale_floor();
+        let scaled = (params.delta[axis] + pixels * 0.01).max(floor);
+        if self.handle_constrain {
+            // HM-30: Ctrl on one axis handle scales all three axes by
+            // the same factor (equal when they start equal). From 0
+            // there is no factor: all three take the dragged value.
+            if params.delta[axis].abs() <= 1e-9 {
+                params.delta = DVec3::splat(scaled);
+            } else {
+                let factor = scaled / params.delta[axis];
+                params.delta = (params.delta * factor).max(DVec3::splat(floor));
+            }
+        } else {
+            params.delta[axis] = scaled;
+        }
+    }
     /// Publish one handle sample: through the captured I2 stage for Extrude
     /// when one is active, else as an ordinary live preview.
     /// C-AUTO's and C-SCREEN's press with transform tool `tool` on
     /// (Automatic, None and Screen; AC-RULES v6, GitHub #39): every press
     /// off the handle puts the tool's center where the press lands on the
     /// work plane. The two coordinates in the plane come from that hit;
-    /// the third keeps the current center's value. With `snapped` it then
-    /// snaps to whatever is under the pointer when Snapping is on; Screen's
-    /// never does (AC-12), and takes this view's axes with it (A-SCREEN).
+    /// the third keeps the current center's value, or the selection's in
+    /// a view without perspective (RBQ-1). With `snapped` it then snaps to
+    /// whatever is under the pointer when Snapping is on, and otherwise
+    /// goes onto the 5 mm step (RBQ-3); Screen's never snaps (AC-12),
+    /// stays exact, and takes this view's axes with it (A-SCREEN).
     /// What was done before the press is kept as its own step, and the
     /// same press drags from the new center like the center handle
     /// (Scale: uniformly).
@@ -335,31 +364,16 @@ impl Operandi {
         r: Rect,
         snapped: bool,
     ) -> input::GestureKind {
-        let center = self.transform_handle_center();
-        let (origin, direction) = self.camera.ray(pos, r);
-        // The work plane this view draws on: XZ, YZ or XY through the
-        // work plane's centre. `normal` is the axis square to it.
-        let normal = [1, 0, 2][self.actual_plane().min(2) as usize];
-        let height = self.workplane_center()[normal];
-        let hit = (direction[normal].abs() > 1e-9)
-            .then(|| (height - origin[normal]) / direction[normal])
-            .filter(|t| t.is_finite() && *t > 0.)
-            .map(|t| origin + direction * t);
-        let mut point = match hit {
-            Some(mut hit) => {
-                hit[normal] = center[normal];
-                hit
-            }
-            // The press never meets the work plane (it is seen edge-on, or
-            // lies behind the view): the press at the center's own depth.
-            None => {
-                let (_, _, _, forward) = self.camera.basis();
-                let along = direction.dot(forward);
-                if along.abs() < 1e-9 {
-                    return input::GestureKind::Blocked;
-                }
-                origin + direction * ((center - origin).dot(forward) / along)
-            }
+        if !self.place_center(tool, pos, r, snapped) {
+            return input::GestureKind::Blocked;
+        }
+        self.free_transform_drag(tool)
+    }
+    /// The placement half of `place_center_press`, shared with the right
+    /// press (UIC-320, RB-02). False when nothing was placed.
+    pub(super) fn place_center(&mut self, tool: Tool, pos: Pos2, r: Rect, snapped: bool) -> bool {
+        let Some(point) = self.center_press_point(self.press_depth_from(pos, r), pos, r) else {
+            return false;
         };
         // The step so far is kept before the centre moves, so the snap
         // below sees the mesh as it now is.
@@ -368,18 +382,21 @@ impl Operandi {
             self.activate(tool);
         }
         // SN-12: the new center snaps (Rotate's and Scale's centre too).
-        if snapped && let Some(target) = self.snap_placed_center(point, pos, r) {
-            point = target;
-        }
-        let placed = if snapped {
-            self.run_ok(Command::SetActionCenter(point))
+        let snap = if snapped {
+            self.snap_placed_center(point, pos, r)
+        } else {
+            None
+        };
+        let point = self.stored_center(point, snap);
+        if snapped {
+            let placed = self.run_ok(Command::SetActionCenter(point));
+            if placed {
+                self.press_main_axis(pos, r);
+            }
+            placed
         } else {
             self.run_ok(Command::ActionContext(self.screen_context(point)))
-        };
-        if !placed {
-            return input::GestureKind::Blocked;
         }
-        self.free_transform_drag(tool)
     }
     /// C-ELEM's press with transform tool `tool` on: the polygon, edge or
     /// point under the pointer becomes the Element pick (any shown mesh,
@@ -388,6 +405,15 @@ impl Operandi {
     /// done before the press is kept as its own step, as for a placed
     /// centre.
     pub(super) fn element_press(&mut self, tool: Tool, pos: Pos2, r: Rect) -> input::GestureKind {
+        if !self.pick_element_center(tool, pos, r) {
+            return input::GestureKind::Blocked;
+        }
+        self.free_transform_drag(tool)
+    }
+    /// The pick half of `element_press`, shared with the right press
+    /// (UIC-320, RB-02). False only when the pick was refused; a press on
+    /// empty space changes nothing and is not a refusal.
+    pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
         let picked = self.element_pick_any(pos, r).and_then(|pick| {
             operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
         });
@@ -400,11 +426,9 @@ impl Operandi {
                 self.run(Command::Drop);
                 self.activate(tool);
             }
-            if !self.run_ok(Command::ActionContext(context)) {
-                return input::GestureKind::Blocked;
-            }
+            return self.run_ok(Command::ActionContext(context));
         }
-        self.free_transform_drag(tool)
+        true
     }
     /// FO-45: an Element falloff press picks the element under the pointer
     /// (the falloff's Mode decides which kinds), puts the action centre on
@@ -458,6 +482,38 @@ impl Operandi {
         self.handle_constrain = modifiers.ctrl;
         self.haul_axis = None;
     }
+    /// DT-06: a middle press on a creation tool that has made nothing yet
+    /// acts as a left drag, but a click must still change nothing (MR-06).
+    /// So while nothing has changed and the pointer is still inside the
+    /// click's dead zone, the drag waits.
+    pub(super) fn middle_drag_waiting(&self, g: &input::Navigation, tool: Tool, pos: Pos2) -> bool {
+        let d = pos - g.start;
+        g.button == PointerButton::Middle
+            && tool.repeats_on_middle()
+            && d.x.abs().max(d.y.abs()) < operandi_core::haul::feel::AXIS_LOCK_PX
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| self.editor.scene == l.base)
+    }
+    /// How fast this drag off the handles runs: Ctrl makes it ten times
+    /// finer (DT-09), a Shift new step ten times faster (DT-10), a middle
+    /// repeat's drag adds at `REPEAT_HAUL_SPEED` (DT-07).
+    fn off_handle_speed(&self, kind: usize, tool: Tool) -> f32 {
+        let fine =
+            if self.handle_constrain && super::pointer_press_gesture::ctrl_hauls_off_handle(tool) {
+                FINE_HAUL_SPEED
+            } else {
+                1.
+            };
+        fine * match kind {
+            OFF_HANDLE_NEW_STEP => NEW_STEP_HAUL_SPEED,
+            OFF_HANDLE_REPEAT => REPEAT_HAUL_SPEED,
+            _ => 1.,
+        }
+    }
     /// HM-10/12/71: the axis a Ctrl drag is locked to, picked once the
     /// pointer has travelled `HAUL_AXIS_PICK_PIXELS` from the press and kept
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
@@ -493,7 +549,7 @@ impl Operandi {
     /// Dragging the center handle (or off the model, after the click that
     /// put the center there): Move and Transform follow the pointer in the
     /// view plane; Rotate turns about the frame axes nearest the view's up
-    /// (left/right drag) and right (up/down drag), half a degree per pixel.
+    /// (left/right drag) and right (up/down drag), `FREE_ROTATE_DEG_PER_PX`.
     /// Provisional (Jason, 2026-11-03); the reference's free rules aren't
     /// measured (HND-Q01/Q02).
     pub(super) fn update_free_handle(
@@ -552,27 +608,12 @@ impl Operandi {
                 params.delta += frame.basis.transpose() * world;
             }
             Tool::Rotate => {
-                let nearest = |v: DVec3| {
-                    (0..3)
-                        .max_by(|&a, &b| {
-                            frame
-                                .basis
-                                .col(a)
-                                .dot(v)
-                                .abs()
-                                .total_cmp(&frame.basis.col(b).dot(v).abs())
-                        })
-                        .unwrap_or(0)
-                };
-                let (about_up, about_right) = (nearest(up), nearest(right));
-                params.delta[about_up] +=
-                    d.x as f64 * 0.5 * frame.basis.col(about_up).dot(up).signum();
-                params.delta[about_right] +=
-                    d.y as f64 * 0.5 * frame.basis.col(about_right).dot(right).signum();
+                let (step, turned) = self.free_rotate_step(frame.basis, d);
+                params.delta += step;
                 // HM-20/21: Ctrl (held at the press) turns in whole steps of
                 // Rotation Snap Angle, on a haul as on a ring.
                 if self.handle_constrain {
-                    for a in [about_up, about_right] {
+                    for a in turned {
                         params.delta[a] =
                             self.handle_preferences.round_to_snap_angle(params.delta[a]);
                     }
@@ -583,6 +624,34 @@ impl Operandi {
         let params = self.snap_move(tool, params, None, r);
         self.publish_handle_params(tool, params);
     }
+    /// Rotate's free drag (center handle, or off the handles): degrees to
+    /// add about the frame axes nearest the view's up (left/right drag) and
+    /// right (up/down drag), `FREE_ROTATE_DEG_PER_PX`; and those two axes.
+    pub(super) fn free_rotate_step(&self, basis: glam::DMat3, d: Vec2) -> (DVec3, [usize; 2]) {
+        let (_, right, up, _) = self.camera.basis();
+        let nearest = |v: DVec3| {
+            (0..3)
+                .max_by(|&a, &b| {
+                    basis
+                        .col(a)
+                        .dot(v)
+                        .abs()
+                        .total_cmp(&basis.col(b).dot(v).abs())
+                })
+                .unwrap_or(0)
+        };
+        let (about_up, about_right) = (nearest(up), nearest(right));
+        // A mirror-image frame (S-09) turns the other way round.
+        let handed = basis.determinant().signum();
+        let mut step = DVec3::ZERO;
+        step[about_up] +=
+            d.x as f64 * FREE_ROTATE_DEG_PER_PX * basis.col(about_up).dot(up).signum() * handed;
+        step[about_right] += d.y as f64
+            * FREE_ROTATE_DEG_PER_PX
+            * basis.col(about_right).dot(right).signum()
+            * handed;
+        (step, [about_up, about_right])
+    }
     /// A drag away from the handles (Jason, 2026-11-04): up/down acts like
     /// the move arrow, left/right like the scale widget, at the axis
     /// handles' scale. Tools with one size-like value (Inset, Offset,
@@ -591,37 +660,40 @@ impl Operandi {
     /// view plane. Provisional (DRAG-Q01).
     pub(super) fn update_off_handle(
         &mut self,
+        kind: usize,
         base: Parameters,
         start: Pos2,
         p: Pos2,
         tool: Tool,
         r: Rect,
     ) {
-        let d = p - start;
+        // DT-Q19: a drag off the handles drives both of a tool's values at
+        // once (no first-direction lock; DT-01 corrected 2026-12-07).
+        let d = (p - start) * self.off_handle_speed(kind, tool);
         let scale = self.camera.distance / (r.height() as f64 * 0.9);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
         let mut params = base;
         match tool {
-            Tool::Bevel => {
-                params.shift += vertical;
-                // Like the Inset square: out (right) enlarges the cap.
-                params.inset -= horizontal;
-            }
+            Tool::Bevel | Tool::EdgeBevel => bevel_family_haul(tool, &mut params, d, scale),
+            // DT-17: one value, Shift, on the sideways drag at the bevel
+            // rate; up/down drives nothing.
             Tool::SmoothShift | Tool::Thicken => {
-                params.smooth_shift.offset += vertical;
-                params.smooth_shift.scale += d.x as f64 * 0.01;
+                params.smooth_shift.offset += horizontal * BEVEL_HAUL_RATE;
             }
+            // DT-17: sideways Inset, up Shift, at the bevel rate, both
+            // together (DT-Q19).
             Tool::EdgeExtrude | Tool::VertexExtrude => {
-                params.shift += vertical;
-                params.inset = (params.inset + horizontal).max(0.);
+                params.shift += vertical * BEVEL_HAUL_RATE;
+                params.inset = (params.inset + horizontal * BEVEL_HAUL_RATE).max(0.);
             }
-            Tool::Chamfer | Tool::EdgeBevel | Tool::EdgeChamfer => {
+            Tool::Chamfer | Tool::EdgeChamfer => {
                 params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
             }
-            // As Bevel's: right enlarges the inner copy (less Inset); Shift
-            // follows up/down like a move arrow.
-            Tool::Inset => params.inset -= horizontal,
+            // DT-18 (measured): right insets more (the face shrinks
+            // inward), left goes negative (outward), up does nothing; at
+            // the bevel rate, like Polygon Bevel's sideways drag (DT-02).
+            Tool::Inset => params.inset += horizontal * BEVEL_HAUL_RATE,
             Tool::SmartInset => {
                 params.smart_inset.offset = (params.smart_inset.offset - horizontal).max(0.)
             }
@@ -683,7 +755,7 @@ impl Operandi {
                 let span = (self.camera.distance * 0.25).max(1e-9);
                 params.shift = (params.shift + horizontal / span).clamp(-1., 1.);
             }
-            Tool::EdgeSlide | Tool::VertexSlide => {
+            Tool::EdgeSlide => {
                 self.update_handle(0, params, start, p, tool, r);
                 return;
             }
@@ -732,5 +804,83 @@ impl Operandi {
             self.run(Command::Preview(params));
             self.clear_fields();
         }
+    }
+}
+
+/// One sample of an axis-handle drag.
+struct AxisDragSample {
+    axis: usize,
+    /// The handle's axis in world space.
+    direction: DVec3,
+    /// World distance along the axis.
+    amount: f64,
+    /// Screen pixels along the axis (Scale and Smooth Shift's Scale).
+    pixels: f64,
+    start: Pos2,
+    p: Pos2,
+}
+
+/// Tools (or handles) whose axis arrows don't drag: they have no handles,
+/// or drag through their own gesture.
+fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
+    match tool {
+        // N21: the shape's bound squares drag through the primitive
+        // gesture; only the move arrows (0..3) drag here.
+        Tool::Sphere | Tool::Cylinder => axis >= 3,
+        // Twist Bevel's handles have their own drags (twist_bevel_handles.rs).
+        // Tweak has no handles in TWK-1; it drags through its own gesture.
+        Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
+        // No handles: they drag anywhere (`update_off_handle`).
+        Tool::Push | Tool::Smooth | Tool::SymmetryTool => true,
+        Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => true,
+        // The UV tab's tools have no handles: fields, a click (Project
+        // from View) or a drag anywhere (Iterations).
+        Tool::UvProject
+        | Tool::UvViewProject
+        | Tool::UvUnwrap
+        | Tool::UvRelax
+        | Tool::UvPelt
+        | Tool::UvPeeler
+        | Tool::UvBoxTransform => true,
+        // Bend drags through its own gesture (bend_view.rs).
+        Tool::Bend => true,
+        // The Slice tools drag through their own gestures (slice_view.rs).
+        Tool::LoopSlice
+        | Tool::EdgeSlice
+        | Tool::PolygonSlice
+        | Tool::CurveSlice
+        | Tool::PenSlice
+        | Tool::PrimitiveSlice
+        | Tool::AxisSlice
+        | Tool::Contour => true,
+        // So do the Duplicate tools (duplicate_view.rs).
+        Tool::Mirror
+        | Tool::Lathe
+        | Tool::Clone
+        | Tool::Array
+        | Tool::RadialArray
+        | Tool::ScatterClone
+        | Tool::Symmetrize => true,
+        // The path tools drag their path points (path_tool_view.rs).
+        Tool::CurveExtrude | Tool::CurveClone => true,
+        Tool::Transform | Tool::VertexCreate => true,
+        _ => false,
+    }
+}
+
+/// The bevel family's drag off the handles (`d` already locked and sped),
+/// at `BEVEL_HAUL_RATE` of the pointer at the view's `scale` (DT-03).
+/// Polygon Bevel: up/down is Shift; right insets, left goes outward (DT-02).
+/// Edge Bevel: sideways is Width, up/down Mitering Offset (DT-12); both
+/// stop at 0.
+fn bevel_family_haul(tool: Tool, params: &mut Parameters, d: Vec2, scale: f64) {
+    let rate = scale * BEVEL_HAUL_RATE;
+    let (horizontal, vertical) = (d.x as f64 * rate, -d.y as f64 * rate);
+    if tool == Tool::Bevel {
+        params.shift += vertical;
+        params.inset += horizontal;
+    } else {
+        params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
+        params.edge_bevel.support = (params.edge_bevel.support + vertical).max(0.);
     }
 }

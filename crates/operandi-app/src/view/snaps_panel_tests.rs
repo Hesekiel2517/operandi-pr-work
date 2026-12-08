@@ -1,11 +1,11 @@
 //! Snaps and Precision panel and its presets (snaps-precision-2026-11-10
 //! panel spec §7), driven with synthetic egui events.
-use super::tests::{draw, pointer};
-use super::viewport::precision_handles::{
+use crate::handle_preferences::HandleDetail;
+use crate::tests::{draw, pointer};
+use crate::viewport::precision_handles::{
     ABS_BASE, ABS_SCALE, AXIS_END, AXIS_START, ROT_REST, ROT_TARGET,
 };
-use super::*;
-use crate::handle_preferences::HandleDetail;
+use crate::*;
 use operandi_core::{TweakConnect, TweakMode};
 
 /// A 4 × 4 point grid (3 × 3 quads) on z = 0, points one metre apart.
@@ -50,7 +50,7 @@ impl Rig {
         a.camera.distance = 8.;
         a.run(Command::Mode(Mode::Polygon));
         // The middle quad: points 5, 6, 10, 9.
-        a.editor.scene.selection.faces = vec![4];
+        a.editor.scene.selection.faces = vec![4].into();
         a.editor.history.undo.clear();
         let mut rig = Self {
             a,

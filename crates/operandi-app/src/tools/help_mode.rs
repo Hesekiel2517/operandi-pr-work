@@ -23,8 +23,8 @@
 //! Provisional: only the main window takes part. A floating palette in its
 //! own OS window, and the in-window menu bar (Linux, Windows), still act on
 //! a click while help mode is on.
-use super::*;
 use crate::update_check::Channel;
+use crate::*;
 
 /// The registry command (UIC-220).
 pub(crate) const COMMAND: &str = "operandi.help.whatsThis";
@@ -189,7 +189,7 @@ pub(crate) fn help_url(id: &str) -> String {
 
 impl Operandi {
     /// `operandi.help.whatsThis`: help mode on, or off again.
-    pub(super) fn toggle_help_mode(&mut self) {
+    pub(crate) fn toggle_help_mode(&mut self) {
         if self.help_mode.on {
             self.leave_help_mode("Left What's This?");
         } else {
@@ -225,14 +225,14 @@ impl Operandi {
     }
 
     /// The raw-input step: help mode's clicks and Esc never reach the UI.
-    pub(super) fn help_mode_take_input(&mut self, input: &mut RawInput) {
+    pub(crate) fn help_mode_take_input(&mut self, input: &mut RawInput) {
         if input.viewport_id == ViewportId::ROOT {
             self.help_mode.take(&mut input.events);
         }
     }
 
     /// Notes that the panel drawn in `rect` this frame has help id `id`.
-    pub(super) fn help_region(&mut self, rect: Rect, id: impl Into<String>) {
+    pub(crate) fn help_region(&mut self, rect: Rect, id: impl Into<String>) {
         if self.help_mode.on {
             self.help_mode.regions.push((rect, id.into()));
         }
@@ -240,7 +240,7 @@ impl Operandi {
 
     /// After the panels drew: cancel, or open the picked control's page,
     /// or keep the question-mark pointer.
-    pub(super) fn help_mode_after_compose(&mut self, ctx: &Context) {
+    pub(crate) fn help_mode_after_compose(&mut self, ctx: &Context) {
         let regions = std::mem::take(&mut self.help_mode.regions);
         if !self.help_mode.on {
             return;
@@ -273,7 +273,7 @@ impl Operandi {
 
     /// A menu entry chosen while help mode is on opens its command's page
     /// instead of running it (true: the menu should do nothing else).
-    pub(super) fn help_mode_takes_menu(&mut self, action: &crate::app_menu::Action) -> bool {
+    pub(crate) fn help_mode_takes_menu(&mut self, action: &crate::app_menu::Action) -> bool {
         if !self.help_mode.on {
             return false;
         }

@@ -1,6 +1,7 @@
 //! Live sessions: a kit renderer drawing one 3D view as it changes (helper
 //! protocol 2, live mode; docs/guide/src/kits/renderers.md, "Live
-//! sessions"). Hydra step H4 uses it for the Storm shading mode.
+//! sessions"). Hydra step H4 uses it for the Storm shading mode, and the
+//! Preview window for kit renderers that declare `live = true`.
 //!
 //! Operandi starts `<helper> live <session folder>` once per view and keeps
 //! it running. It sends one JSON object per line on the helper's stdin:
@@ -10,6 +11,7 @@
 //!   holding the edited meshes, plus moved meshes' transforms and whether
 //!   the lights or the world changed.
 //! - `view`: the view's camera and pixel size, whenever they change.
+//! - `pause` / `resume`: hold drawing and carry on (the Preview window).
 //!
 //! The helper answers on stdout, one `key: value` line each: `frames:` (the
 //! shared pictures file), `frame: <slot> <sequence>` (a new picture),
@@ -187,6 +189,7 @@ impl LiveSession {
             .env("OPERANDI_KIT_DIR", &renderer.kit_dir)
             .env("OPERANDI_KIT_CACHE", &renderer.cache_dir)
             .env(RENDERER_ENV, &renderer.name)
+            .envs(renderer.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(stderr)
@@ -284,6 +287,19 @@ impl LiveSession {
     /// The last view sent's number (frames carry the one they drew).
     pub fn view_seq(&self) -> u64 {
         self.view_seq
+    }
+
+    /// The last scene edit sent's number (0 before the first): a frame
+    /// whose `scene_seq` is at least this shows it.
+    pub fn scene_seq(&self) -> u64 {
+        self.next_seq - 1
+    }
+
+    /// Hold drawing (`pause`) or carry on (`resume`): the Preview
+    /// window's Pause. A renderer that can pause itself keeps its samples.
+    pub fn set_paused(&mut self, paused: bool) {
+        let cmd = if paused { "pause" } else { "resume" };
+        self.send(&serde_json::json!({ "cmd": cmd }));
     }
 
     /// Bring the helper's scene to `snapshot`: the whole scene the first

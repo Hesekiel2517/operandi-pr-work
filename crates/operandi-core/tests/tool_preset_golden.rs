@@ -25,8 +25,8 @@ fn column(mode: Mode, select: &[u32]) -> Editor {
             .into();
     e.scene.selection.mode = mode;
     match mode {
-        Mode::Polygon => e.scene.selection.faces = select.to_vec(),
-        _ => e.scene.selection.vertices = select.to_vec(),
+        Mode::Polygon => e.scene.selection.faces = select.to_vec().into(),
+        _ => e.scene.selection.vertices = select.to_vec().into(),
     }
     e.history.undo.clear();
     e
@@ -47,6 +47,7 @@ fn case(preset: DeformPreset, mode: Mode, select: &[u32], user_falloff: bool) ->
     let mut e = column(mode, select);
     if user_falloff {
         let mine = RadialFalloff {
+            solid_core: 0.,
             center: DVec3::new(5., 0., 0.),
             size: DVec3::splat(0.25),
             shape: FalloffShape::EaseIn,
@@ -54,6 +55,9 @@ fn case(preset: DeformPreset, mode: Mode, select: &[u32], user_falloff: bool) ->
         };
         e.dispatch(Command::SpatialFalloff(Some(mine.into())))
             .unwrap();
+        // Setting up the user's falloff is its own undo step (#742); the
+        // golden lists only the preset session's steps.
+        e.history.undo.clear();
     }
     e.action_context = ActionContext {
         center: CenterMode::Origin,

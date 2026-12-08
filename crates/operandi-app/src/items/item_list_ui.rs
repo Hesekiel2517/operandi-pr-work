@@ -28,6 +28,8 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         icon: crate::icons::Icon::from_slug(match kind {
             AddItemKind::Light(_) => "tree-light",
             AddItemKind::GroupLocator => "tree-group",
+            // Placeholder icon: tree-group (Locator).
+            AddItemKind::Locator => "tree-group",
             AddItemKind::Environment => "tree-environment",
             AddItemKind::Backdrop => "tree-texture",
             AddItemKind::Camera => "render",
@@ -92,7 +94,14 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
             ("Spot Light", light(LightKind::Spot)),
         ],
     ),
-    ("Locators", &[("Group Locator", AddItemKind::GroupLocator)]),
+    (
+        "Locators",
+        &[
+            ("Group Locator", AddItemKind::GroupLocator),
+            // LS-01.
+            ("Locator", AddItemKind::Locator),
+        ],
+    ),
     // Issue #134: an empty Instancer (Replicator), as in Modo's Add Item.
     // The category is provisional (IL-Q5).
     ("Particles", &[("Instancer", AddItemKind::Replicator)]),
@@ -164,6 +173,11 @@ pub struct ItemListUi {
     pub pattern: PatternQuery,
     /// The Add Item menu's find field (IL-02, IL-Q1 provisional).
     pub find: String,
+    /// #447: the items the row menu's Rename… renames together (the
+    /// clicked row was part of a multi-selection); empty otherwise.
+    pub rename_many: Vec<u64>,
+    /// The list's rows, built again only when they change (O10).
+    pub(crate) rows: crate::items::items_rows_cache::RowsCache,
 }
 
 fn popover() -> MenuConfig {
@@ -211,10 +225,10 @@ pub(crate) const COMMANDS: [(&str, &str); 3] = [
     ),
 ];
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Run an item.create / item.pattern line or its help. False when `text`
     /// isn't one.
-    pub(super) fn item_list_canonical(&mut self, text: &str) -> bool {
+    pub(crate) fn item_list_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = crate::command::tokens(text) else {
             return false;
         };
@@ -261,7 +275,7 @@ impl super::Operandi {
     /// IL-00 tool row (UIC-132, UIC-150): Add Item ▾ on the left; Select,
     /// Filter and the toggles on the right, then the funnel, which opens
     /// the list's search row (IL-07, UIC-40).
-    pub(super) fn item_list_header(&mut self, ui: &mut Ui) {
+    pub(crate) fn item_list_header(&mut self, ui: &mut Ui) {
         let mut state = std::mem::take(&mut self.items_tree);
         let mut rects: Vec<(&'static str, egui::Rect)> = Vec::new();
         crate::tree_list::tool_row(ui, &mut state, true, |ui, side| {
@@ -416,7 +430,7 @@ impl super::Operandi {
     }
     /// IL-03: make one item of `kind`; on success it goes to the top of
     /// Recent (IL-04).
-    pub(super) fn add_item(&mut self, kind: AddItemKind) {
+    pub(crate) fn add_item(&mut self, kind: AddItemKind) {
         if self.run_ok(Command::AddItem(kind)) {
             if kind == AddItemKind::Environment {
                 self.reveal_new_environment();
@@ -605,7 +619,7 @@ mod tests {
         );
         // Unknown keys (a type from a newer build) are skipped.
         let odd = ItemListPreferences {
-            recent: vec!["locator".into(), "mesh".into()],
+            recent: vec!["nosuchtype".into(), "mesh".into()],
         };
         assert_eq!(odd.recent_kinds(), [AddItemKind::Mesh]);
         fs::remove_dir_all(&dir).ok();

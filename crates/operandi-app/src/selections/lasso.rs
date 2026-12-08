@@ -55,7 +55,7 @@ fn cross(a: eframe::egui::Vec2, b: eframe::egui::Vec2) -> f32 {
     a.x * b.y - a.y * b.x
 }
 fn on_segment(p: Pos2, a: Pos2, b: Pos2) -> bool {
-    super::input::segment_distance(p, a, b) <= 0.001
+    crate::input::segment_distance(p, a, b) <= 0.001
 }
 pub fn contains(region: &[Pos2], p: Pos2) -> bool {
     let mut inside = false;
@@ -149,7 +149,7 @@ pub fn simplify(points: &[Pos2], tolerance: f32) -> Vec<Pos2> {
         let b = points[end % points.len()];
         let mut best = (0., start);
         for (i, &p) in points.iter().enumerate().take(end).skip(start + 1) {
-            let d = super::input::segment_distance(p, a, b);
+            let d = crate::input::segment_distance(p, a, b);
             if d > best.0 {
                 best = (d, i);
             }

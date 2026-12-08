@@ -22,6 +22,13 @@ impl PartialEq for LastMesh {
     }
 }
 
+/// The most polygons the active meshes hold together while every one of
+/// them is kept ready to edit (`Scene::ready_to_edit_meshes`). In that
+/// form a polygon takes about 560 bytes of graphics memory (plain
+/// corners and a wireframe an edit can patch) against about 90 the light
+/// way, so this is a little over 2 GB.
+pub const READY_TO_EDIT_POLYGONS: usize = 4_000_000;
+
 impl Scene {
     /// Remember the primary selected mesh, if a mesh is selected.
     pub fn note_last_mesh(&mut self) {
@@ -48,6 +55,38 @@ impl Scene {
         } else {
             active
         }
+    }
+    /// The active meshes the views keep ready to edit: built in the form
+    /// an edit can patch, never waiting to fill in, never swapped for a
+    /// box. All of them while together they hold no more than
+    /// `READY_TO_EDIT_POLYGONS`; past that the primary item (whatever its
+    /// size: one mesh being edited is always ready) and then the others
+    /// in selection order while they fit. The rest still draw as active,
+    /// and the first edit of one builds it to be patched, as an edit in
+    /// Items mode always has.
+    ///
+    /// Without this every selected mesh was kept that way in Vertices,
+    /// Edges and Polygons mode: a 47-million-triangle scene loaded with
+    /// all 1,856 parts selected took 26 GB on a 12 GB graphics card
+    /// instead of 4.4 GB (a tester's machine, 2026-12-04).
+    pub fn ready_to_edit_meshes(&self) -> Vec<u64> {
+        let active = self.shown_active_meshes();
+        let polygons = |id: u64| self.item(id).map_or(0, |i| i.mesh.polygon_count());
+        let total: usize = active.iter().map(|&id| polygons(id)).sum();
+        if total <= READY_TO_EDIT_POLYGONS {
+            return active;
+        }
+        let primary = self.selection.item.filter(|id| active.contains(id));
+        let mut left = READY_TO_EDIT_POLYGONS.saturating_sub(primary.map_or(0, polygons));
+        let mut ready: Vec<u64> = primary.into_iter().collect();
+        for id in active {
+            let size = polygons(id);
+            if Some(id) != primary && size <= left {
+                left -= size;
+                ready.push(id);
+            }
+        }
+        ready
     }
     /// Every item `is_active_mesh` holds for, as a set: what a loop over
     /// all items should ask instead of `is_active_mesh` per item, which
@@ -173,6 +212,8 @@ fn item_level(cmd: &Command) -> bool {
             | Command::AddBackdrop { .. }
             | Command::LoadImage { .. }
             | Command::AddItem(..)
+            | Command::AddKitItem(_)
+            | Command::SetKitItemValue { .. }
             | Command::ItemPattern { .. }
             | Command::NewCamera
             | Command::NewLight { .. }
@@ -203,10 +244,12 @@ fn item_level(cmd: &Command) -> bool {
             | Command::RemoveBranch { .. }
             | Command::ItemTransform { .. }
             | Command::Rename { .. }
+            | Command::RenameItems { .. }
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }
             | Command::SetParent { .. }
+            | Command::SetParents { .. }
             | Command::ParentToGroupLocator
             | Command::MoveItems { .. }
             | Command::MergeItems
@@ -214,6 +257,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ToggleItemSelection { .. }
             | Command::ShaderTree { .. }
             | Command::LoadPreset { .. }
+            | Command::ImportScene { .. }
             | Command::InsertMaterialPreset { .. }
             | Command::SetEnvironmentImage { .. }
             | Command::ApplyEnvironmentPreset { .. }
@@ -221,6 +265,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::DropAction { .. }
             | Command::ActionContext { .. }
             | Command::SetActionCenter { .. }
+            | Command::SetActionMainAxis { .. }
             | Command::ToolClick { .. }
             | Command::ResetActionCenter
             | Command::Symmetry { .. }

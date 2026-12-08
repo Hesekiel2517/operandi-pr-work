@@ -2,9 +2,9 @@
 //! the command line names it. Add a tool here and its toolbox button,
 //! `tool.set` ID and typed names all follow. Its behavior (geometry, handles,
 //! panel fields) lives with the tool, not here.
-use super::*;
+use crate::*;
 
-pub(super) struct ToolInfo {
+pub(crate) struct ToolInfo {
     pub tool: Tool,
     pub icon: icons::Icon,
     /// Toolbox tooltip, before the shared shortcut/drop text.
@@ -15,7 +15,7 @@ pub(super) struct ToolInfo {
     pub names: &'static [&'static str],
 }
 
-pub(super) const TOOLS: [ToolInfo; 64] = [
+pub(crate) const TOOLS: [ToolInfo; 64] = [
     ToolInfo {
         tool: Tool::Box,
         icon: icons::Icon::Cube,
@@ -42,7 +42,8 @@ pub(super) const TOOLS: [ToolInfo; 64] = [
         icon: icons::Icon::Bevel,
         tooltip: "Offset and inset polygon regions; Group Polygons shares cap topology",
         command_id: "poly.bevel",
-        names: &["bevel"],
+        // KD-01: Shift+B's "Polygon Bevel" starts it in any mode.
+        names: &["bevel", "polygon bevel"],
     },
     ToolInfo {
         tool: Tool::TwistBevel,

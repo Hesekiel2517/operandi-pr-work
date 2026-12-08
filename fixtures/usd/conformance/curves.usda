@@ -1,0 +1,241 @@
+#usda 1.0
+(
+    defaultPrim = "root"
+    metersPerUnit = 1
+    renderSettingsPrimPath = "/Render/Settings"
+    upAxis = "Y"
+)
+
+def Xform "root" (
+    kind = "assembly"
+)
+{
+    def Scope "_materials"
+    {
+        def Material "Default" (
+            customData = {
+                dictionary operandi = {
+                    string name = "Default"
+                }
+            }
+        )
+        {
+            token outputs:surface.connect = </root/_materials/Default/previewShader.outputs:surface>
+
+            def Shader "previewShader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:clearcoat = 0
+                float inputs:clearcoatRoughness = 0
+                color3f inputs:diffuseColor = (0.6, 0.6, 0.6)
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "Shapes" (
+        kind = "component"
+    )
+    {
+        def Mesh "Shapes" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform bool doubleSided = 1
+            float3[] extent = [(0, 0, 0), (1, 0, 1)]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </root/_materials/Default>
+            normal3f[] normals = [(0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0)] (
+                interpolation = "faceVarying"
+            )
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]
+            uniform token subdivisionScheme = "none"
+        }
+
+        def BasisCurves "Shapes_bezier" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["curve", "bezier"]
+                }
+            }
+        )
+        {
+            uniform token basis = "bezier"
+            int[] curveVertexCounts = [10, 7]
+            float3[] extent = [(-1.5263565, 0.735, -1.265), (1.265, 5.165, 1.2812628)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 1, 0), (0.6766046, 1.0687596, 0.5478241), (0.3650404, 1.1333333, 0.9837372), (6.735558e-17, 1.2, 1), (-0.3650404, 1.2666667, 1.0162628), (-1.195275, 1.432152, 0.33333334), (-1.2, 1.4, 1.2246469e-16), (-1.204725, 1.3678479, -0.33333334), (-0.6353829, 1.1921791, -0.6666667), (-2.3880612e-16, 1, -1), (1, 4.5, 0), (0.68583876, 4.7, 0.7818315), (-0.2670251, 4.9, 0.9749279), (-1.1712595, 4.5, 0.43388373), (-1.2613565, 4.7, -0.43388373), (-0.3337814, 4.9, -0.9749279), (0.9975837, 4.5, -0.7818315)]
+            uniform token type = "cubic"
+            float[] widths = [0.11, 0.11, 0.12, 0.12, 0.12, 0.13, 0.13, 0.13, 0.14, 0.14, 0.47, 0.48, 0.49, 0.5, 0.51, 0.52, 0.53] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "nonperiodic"
+        }
+
+        def BasisCurves "Shapes_bezier_closed" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["curve", "bezier"]
+                }
+            }
+        )
+        {
+            uniform token basis = "bezier"
+            int[] curveVertexCounts = [15, 6]
+            float3[] extent = [(-1.5949999, 2.661012, -1.3781807), (1.3060509, 5.695, 1.3611996)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 3, 0), (0.98894906, 2.9985662, 0.31701884), (0.65988433, 3.1333334, 0.8359133), (0.3399187, 3.2, 0.95105654), (0.01995308, 3.2666667, 1.0661997), (-0.7490838, 3.4383113, 0.8509982), (-0.97082037, 3.4, 0.58778524), (-1.192557, 3.3616886, 0.32457227), (-1.2578343, 3.043988, -0.31688708), (-1.051722, 3, -0.58778524), (-0.8456099, 2.956012, -0.8586834), (0.11450266, 3.2103963, -1.0831808), (0.4326238, 3.2, -0.95105654), (0.75074494, 3.1896038, -0.8189322), (1.0110509, 3.0014338, -0.31701884), (1, 5, 0), (0.55, 5.2, 0.8660254), (-0.6, 5.4, 0.8660254), (-1.3, 5, 1.2246469e-16), (-0.7, 5.2, -0.8660254), (0.75, 5.4, -0.8660254)]
+            uniform token type = "cubic"
+            float[] widths = [0.31, 0.31, 0.32, 0.32, 0.32, 0.33, 0.33, 0.33, 0.34, 0.34, 0.34, 0.35, 0.35, 0.35, 0.31, 0.54, 0.55, 0.56, 0.57, 0.58, 0.59] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "periodic"
+        }
+
+        def BasisCurves "Shapes_bspline_closed" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["bspline"]
+                }
+            }
+        )
+        {
+            uniform token basis = "bspline"
+            int[] curveVertexCounts = [5]
+            float3[] extent = [(-1.2817221, 3.77, -1.1810565), (1.23, 4.63, 1.1810565)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 4, 0), (0.3399187, 4.2, 0.95105654), (-0.97082037, 4.4, 0.58778524), (-1.051722, 4, -0.58778524), (0.4326238, 4.2, -0.95105654)]
+            uniform token type = "cubic"
+            float[] widths = [0.42, 0.43, 0.44, 0.45, 0.46] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "periodic"
+        }
+
+        def BasisCurves "Shapes_catmullRom" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["curve+start", "curve+end", "curve+start+end"]
+                }
+            }
+        )
+        {
+            uniform token basis = "catmullRom"
+            int[] curveVertexCounts = [6, 6, 6]
+            float3[] extent = [(-1.4499999, 1.35, -1.7582204), (2.8495936, 3.0500002, 1.1010566)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 1.5, 0), (0.3399187, 1.7, 0.95105654), (-0.97082037, 1.9, 0.58778524), (-1.051722, 1.5, -0.58778524), (0.4326238, 1.7, -0.95105654), (2.6995935, 2.2, -0.90817815), (1.3347524, 1.8, -1.6082205), (1, 2, 0), (0.3399187, 2.2, 0.95105654), (-0.97082037, 2.4, 0.58778524), (-1.051722, 2, -0.58778524), (0.4326238, 2.2, -0.95105654), (1, 2.5, 0), (0.55, 2.7, 0.8660254), (-0.6, 2.9, 0.8660254), (-1.3, 2.5, 1.2246469e-16), (-0.7, 2.7, -0.8660254), (0.75, 2.9, -0.8660254)]
+            uniform token type = "cubic"
+            float[] widths = [0.15, 0.16, 0.17, 0.18, 0.19, 0.19, 0.2, 0.2, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.3] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "nonperiodic"
+        }
+
+        def BasisCurves "Shapes_lines" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["line"]
+                }
+            }
+        )
+        {
+            int[] curveVertexCounts = [3]
+            float3[] extent = [(-0.63, -0.03, -0.89602536), (1.03, 0.43, 0.89602536)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 0, 0), (-0.55, 0.2, 0.8660254), (-0.6, 0.4, -0.8660254)]
+            uniform token type = "linear"
+            float[] widths = [0.04, 0.05, 0.06] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "nonperiodic"
+        }
+
+        def BasisCurves "Shapes_lines_closed" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["line"]
+                }
+            }
+        )
+        {
+            int[] curveVertexCounts = [4]
+            float3[] extent = [(-1.25, 0.45, -1.05), (1.05, 0.95, 1.05)]
+            rel material:binding = </root/_materials/Default>
+            point3f[] points = [(1, 0.5, 0), (6.735558e-17, 0.7, 1), (-1.2, 0.9, 1.2246469e-16), (-2.3880612e-16, 0.5, -1)]
+            uniform token type = "linear"
+            float[] widths = [0.07, 0.08, 0.09, 0.1] (
+                interpolation = "vertex"
+            )
+            uniform token wrap = "periodic"
+        }
+
+        def NurbsCurves "Shapes_nurbs" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+            customData = {
+                dictionary operandi = {
+                    string[] kinds = ["bspline"]
+                }
+            }
+        )
+        {
+            int[] curveVertexCounts = [6]
+            float3[] extent = [(-1.505, 3.295, -1.0710254), (1.205, 4.105, 1.0710254)]
+            double[] knots = [0, 0, 0, 0, 1, 2, 3, 3, 3, 3]
+            rel material:binding = </root/_materials/Default>
+            int[] order = [4]
+            point3f[] points = [(1, 3.5, 0), (0.55, 3.7, 0.8660254), (-0.6, 3.9, 0.8660254), (-1.3, 3.5, 1.2246469e-16), (-0.7, 3.7, -0.8660254), (0.75, 3.9, -0.8660254)]
+            float[] widths = [0.36, 0.37, 0.38, 0.39, 0.4, 0.41] (
+                interpolation = "vertex"
+            )
+        }
+    }
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings" (
+        customData = {
+            dictionary operandi = {
+                dictionary render = {
+                    double adaptive_threshold = 0
+                    string caustics = "Both"
+                    bool denoise = 1
+                    int diffuse_depth = 7
+                    int[] frame = [1920, 1080]
+                    double max_radiance = 10
+                    double preview_convergence = 1
+                    double preview_time_limit = 0
+                    int reflection_depth = 7
+                    int refraction_depth = 7
+                    int samples = 16
+                }
+            }
+        }
+    )
+    {
+        uniform float pixelAspectRatio = 1
+        rel products = </Render/Products/Final>
+        uniform int2 resolution = (1920, 1080)
+    }
+
+    def Scope "Products"
+    {
+        def RenderProduct "Final"
+        {
+            token productName = "render.exr"
+            uniform int2 resolution = (1920, 1080)
+        }
+    }
+}
+

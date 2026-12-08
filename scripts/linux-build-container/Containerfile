@@ -2,11 +2,15 @@
 # that run on most distributions from 2019 on, the same base Blender builds
 # on. scripts/build-release-container.sh builds and uses it with podman.
 FROM docker.io/library/rockylinux:8
+# The X11, OpenGL and Vulkan libraries are only there so the Hydra helper
+# (scripts/build-hydra-helper.sh) links: OpenUSD's libusd_ms needs them,
+# and the AppImage uses the user's own copies at run time.
 RUN dnf -y install epel-release dnf-plugins-core \
  && dnf config-manager --set-enabled powertools \
  && dnf -y install gcc-toolset-14-gcc gcc-toolset-14-gcc-c++ gcc-toolset-14-binutils \
         git git-lfs cmake ninja-build python3.11 make patchelf libzstd-devel zlib-devel \
         curl which findutils diffutils xz \
+        libX11 libXext libSM libICE mesa-libGL vulkan-loader \
  && dnf clean all \
  && alternatives --set python3 /usr/bin/python3.11
 # Rocky 8's squashfs-tools can't write zstd, which the AppImage runtime
@@ -15,9 +19,21 @@ RUN curl -fsSL https://github.com/plougher/squashfs-tools/archive/refs/tags/4.6.
  && make -C /tmp/squashfs-tools-4.6.1/squashfs-tools -j4 CC=/opt/rh/gcc-toolset-14/root/usr/bin/gcc ZSTD_SUPPORT=1 mksquashfs \
  && cp /tmp/squashfs-tools-4.6.1/squashfs-tools/mksquashfs /usr/local/bin/ \
  && rm -rf /tmp/squashfs-tools-4.6.1
+# The GPU kernel compilers for Cycles (scripts/build-cycles.sh): NVIDIA's
+# nvcc (CUDA 12.9, the last with GTX 900-1000 cards) and AMD's hipcc (ROCm
+# 6.4). Only the kernels they compile ship, never the compilers. EPEL's own
+# (older, ROCm 5) rocm-* / hip* packages are hidden so AMD's are used.
+RUN dnf config-manager --add-repo \
+        https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo \
+ && printf '%s\n' '[rocm]' 'name=ROCm 6.4' 'baseurl=https://repo.radeon.com/rocm/rhel8/6.4/main' \
+        'enabled=1' 'gpgcheck=1' 'gpgkey=https://repo.radeon.com/rocm/rocm.gpg.key' \
+        > /etc/yum.repos.d/rocm.repo \
+ && dnf config-manager --save --setopt='epel.exclude=rocm* hip* hsa* comgr*' \
+ && dnf -y install cuda-nvcc-12-9 cuda-cudart-devel-12-9 hipcc hip-devel rocm-device-libs \
+ && dnf clean all
 # GCC 14 from gcc-toolset; its newer C++ library parts are linked into the
 # program, so the result still only needs the system's older libstdc++.
-ENV PATH=/opt/rh/gcc-toolset-14/root/usr/bin:/root/.cargo/bin:$PATH \
+ENV PATH=/opt/rh/gcc-toolset-14/root/usr/bin:/root/.cargo/bin:/usr/local/cuda-12.9/bin:/opt/rocm/bin:$PATH \
     CC=gcc CXX=g++
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none \
  && git config --global --add safe.directory '*' \

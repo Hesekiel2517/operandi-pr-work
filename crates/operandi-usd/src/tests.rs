@@ -100,6 +100,51 @@ fn world_placement_matches_operandi_for_both_rotation_orders() {
     }
 }
 
+/// A leaning item (item_shear.rs) is written as one matrix op, lands where
+/// Operandi has it, and reads back as the same channels.
+#[test]
+fn a_leaning_item_round_trips_as_a_matrix() {
+    let mut scene = box_scene("Parent");
+    let parent = scene.items[0].id;
+    let child = add_box(&mut scene, "Child", Some(parent));
+    {
+        let t = &mut scene.items[0].transform;
+        t.translation = DVec3::new(1.0, -2.0, 0.5);
+        t.rotation = DVec3::new(0.3, -1.1, 2.0);
+        t.scale = DVec3::new(1.5, 0.5, 2.0);
+        t.shear = DVec3::new(0.5, -0.25, 0.75);
+    }
+    scene.items[1].transform.translation = DVec3::new(0.0, 3.0, -1.0);
+    let dir = scratch("lean");
+    let path = dir.join("out.usda");
+    let report = crate::export(&path, &scene, ExportFormat::Usda).unwrap();
+    assert!(report.notes.iter().all(|n| !n.contains("shear")));
+    let stage = Stage::open(&path).unwrap();
+    let text = stage.text().unwrap();
+    assert!(text.contains("matrix4d xformOp:transform"), "{text}");
+    for (id, at) in [(parent, "/root/Parent"), (child, "/root/Parent/Child")] {
+        let ours = scene.world_matrix(id).unwrap();
+        let theirs = usd_to_glam(stage.world_matrix(at).unwrap());
+        assert!(ours.abs_diff_eq(theirs, 1e-9), "{at}");
+    }
+    let imported = crate::import(
+        &path,
+        &operandi_core::interchange::UsdImportOptions::default(),
+    )
+    .unwrap();
+    let back = imported
+        .scene
+        .items
+        .iter()
+        .find(|i| i.name == "Parent")
+        .unwrap();
+    let was = &scene.items[0].transform;
+    assert!(back.transform.shear.abs_diff_eq(was.shear, 1e-9));
+    assert!(back.transform.scale.abs_diff_eq(was.scale, 1e-9));
+    assert!(back.transform.matrix().abs_diff_eq(was.matrix(), 1e-9));
+    assert!(imported.notes.iter().all(|n| !n.contains("shear")));
+}
+
 #[test]
 fn hidden_items_and_hidden_hierarchies() {
     let mut scene = box_scene("Parent");

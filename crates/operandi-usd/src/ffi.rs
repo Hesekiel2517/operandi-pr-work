@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 
 /// Must equal OU_ABI_VERSION in bridge/operandi_usd.h. Bump both whenever a
 /// shared struct, enum value or function changes.
-pub const OU_ABI_VERSION: u32 = 11;
+pub const OU_ABI_VERSION: u32 = 12;
 
 #[repr(C)]
 pub struct OuXform {
@@ -147,6 +147,12 @@ pub struct OuReader {
 /// Reads the USD file at `path` into a [`StageData`] (the bridge walks the
 /// stage once; its description and buffers are copied out, then freed).
 pub fn read(path: &Path) -> Result<crate::stage::StageData> {
+    let (json, buffers) = read_raw(path)?;
+    crate::stage::StageData::parse(&json, buffers)
+}
+
+/// The reader's JSON and buffers as it hands them over, before parsing.
+pub fn read_raw(path: &Path) -> Result<(String, Vec<Vec<u8>>)> {
     ready()?;
     let c_path = c_string(&path.to_string_lossy());
     let mut error = [0 as c_char; TEXT_LEN];
@@ -177,7 +183,7 @@ pub fn read(path: &Path) -> Result<crate::stage::StageData> {
             });
         }
         ou_read_free(reader);
-        crate::stage::StageData::parse(&json, buffers)
+        Ok((json, buffers))
     }
 }
 
@@ -193,6 +199,25 @@ pub fn copy_asset(resolved: &str, destination: &Path) -> Result<()> {
         return Err(text(&error));
     }
     Ok(())
+}
+
+/// Runs OpenUSD's validation framework over the USD file at `path` and
+/// returns its findings as JSON (operandi_usd.h, `ou_validate`).
+pub fn validate(path: &Path) -> Result<String> {
+    ready()?;
+    let c_path = c_string(&path.to_string_lossy());
+    let mut error = [0 as c_char; TEXT_LEN];
+    // SAFETY: valid C string and error buffer; the returned string is
+    // copied, then freed with ou_string_free.
+    unsafe {
+        let raw = ou_validate(c_path.as_ptr(), error.as_mut_ptr(), TEXT_LEN);
+        if raw.is_null() {
+            return Err(text(&error));
+        }
+        let out = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        ou_string_free(raw);
+        Ok(out)
+    }
 }
 
 const STRUCT_XFORM: u32 = 0;
@@ -223,6 +248,13 @@ unsafe extern "C" {
         fps: f64,
         start: f64,
         end: f64,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32;
+    fn ou_add_reference(
+        stage: *mut OuStage,
+        path: *const c_char,
+        asset: *const c_char,
         error: *mut c_char,
         error_len: usize,
     ) -> i32;
@@ -372,6 +404,15 @@ unsafe extern "C" {
         error: *mut c_char,
         error_len: usize,
     ) -> i32;
+    fn ou_validate(path: *const c_char, error: *mut c_char, error_len: usize) -> *mut c_char;
+    fn ou_set_kind(
+        stage: *mut OuStage,
+        path: *const c_char,
+        kind: *const c_char,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32;
+    fn ou_author_extents(stage: *mut OuStage, error: *mut c_char, error_len: usize) -> i32;
 }
 
 /// Error and path buffers.
@@ -541,6 +582,17 @@ impl Stage {
         // SAFETY: live stage, valid C strings, TEXT_LEN error buffer.
         self.call(|error| unsafe {
             ou_set_samples(self.0, path.as_ptr(), json.as_ptr(), error, TEXT_LEN)
+        })
+    }
+
+    /// A Reference item's file as a reference arc on the Xform at `path`
+    /// (ABI 12).
+    pub fn add_reference(&self, path: &str, asset: &str) -> Result<()> {
+        let path = c_string(path);
+        let asset = c_string(asset);
+        // SAFETY: live stage, valid C strings, TEXT_LEN error buffer.
+        self.call(|error| unsafe {
+            ou_add_reference(self.0, path.as_ptr(), asset.as_ptr(), error, TEXT_LEN)
         })
     }
 
@@ -843,6 +895,23 @@ impl Stage {
         Ok(text(&path))
     }
 
+    /// Writes the model kind of the prim at `path` (crate::kind).
+    pub fn set_kind(&self, path: &str, kind: &str) -> Result<()> {
+        let path = c_string(path);
+        let kind = c_string(kind);
+        // SAFETY: live stage, valid C strings, TEXT_LEN error buffer.
+        self.call(|error| unsafe {
+            ou_set_kind(self.0, path.as_ptr(), kind.as_ptr(), error, TEXT_LEN)
+        })
+    }
+
+    /// Gives every Boundable prim still without an extent OpenUSD's own
+    /// (operandi_usd.h, `ou_author_extents`).
+    pub fn author_extents(&self) -> Result<()> {
+        // SAFETY: live stage, TEXT_LEN error buffer.
+        self.call(|error| unsafe { ou_author_extents(self.0, error, TEXT_LEN) })
+    }
+
     /// Makes the prim at `path` a class (abstract, not drawn).
     pub fn make_class(&self, path: &str) -> Result<()> {
         let path = c_string(path);
@@ -1020,6 +1089,7 @@ pub fn write(
         rotate: [0.0; 3],
         order: crate::plan::RotateOrder::Xyz,
         scale: [1.0; 3],
+        matrix: None,
         visible: true,
         meshes: Vec::new(),
         curves: Vec::new(),
@@ -1029,8 +1099,10 @@ pub fn write(
         children: Vec::new(),
         instancers: Vec::new(),
         anim: None,
+        reference: None,
     };
     let root_path = stage.define_xform("/", &root, plan.root_matrix)?;
+    stage.set_kind(&root_path, crate::kind::Kind::Assembly.token())?;
     let scope = format!("{root_path}/_materials");
     let materials = plan
         .materials
@@ -1068,7 +1140,7 @@ pub fn write(
         skinned: Default::default(),
     };
     for prim in &plan.prims {
-        write_prim(&stage, &root_path, prim, &written, 0)?;
+        write_prim(&stage, &root_path, prim, &written, true, 0)?;
     }
     for instancer in &plan.instancers {
         write_instancer(&stage, &root_path, instancer, &written)?;
@@ -1101,6 +1173,9 @@ pub fn write(
     if let Some(t) = plan.time {
         stage.set_time(t.fps, t.start, t.end)?;
     }
+    // Extents the writers didn't give: point instancers, lights, skel
+    // roots (issue #226).
+    stage.author_extents()?;
     stage.save()
 }
 
@@ -1112,6 +1187,7 @@ fn plain_xform(name: &str, visible: bool) -> XformPrim {
         rotate: [0.0; 3],
         order: crate::plan::RotateOrder::Xyz,
         scale: [1.0; 3],
+        matrix: None,
         visible,
         meshes: Vec::new(),
         curves: Vec::new(),
@@ -1121,6 +1197,7 @@ fn plain_xform(name: &str, visible: bool) -> XformPrim {
         children: Vec::new(),
         instancers: Vec::new(),
         anim: None,
+        reference: None,
     }
 }
 
@@ -1148,17 +1225,31 @@ fn write_mesh(
     Ok(path)
 }
 
+/// `models`: the parent holds models (crate::kind), so this item may
+/// have a kind.
 fn write_prim(
     stage: &Stage,
     parent: &str,
     prim: &XformPrim,
     written: &Written,
+    models: bool,
     depth: usize,
 ) -> Result<()> {
     if depth > 10_000 {
         return Err("The item hierarchy is too deep to export".into());
     }
-    let path = stage.define_xform(parent, prim, None)?;
+    let path = stage.define_xform(parent, prim, prim.matrix)?;
+    let kind = if models {
+        crate::kind::item_kind(prim)
+    } else {
+        None
+    };
+    if let Some(kind) = kind {
+        stage.set_kind(&path, kind.token())?;
+    }
+    if let Some(asset) = &prim.reference {
+        stage.add_reference(&path, asset)?;
+    }
     for mesh in &prim.meshes {
         let at = write_mesh(stage, &path, mesh, written.materials)?;
         if let Some(b) = &mesh.skin {
@@ -1198,7 +1289,8 @@ fn write_prim(
         )?;
     }
     for child in &prim.children {
-        write_prim(stage, &path, child, written, depth + 1)?;
+        let models = kind.is_some_and(crate::kind::Kind::holds_models);
+        write_prim(stage, &path, child, written, models, depth + 1)?;
     }
     for instancer in &prim.instancers {
         write_instancer(stage, &path, instancer, written)?;

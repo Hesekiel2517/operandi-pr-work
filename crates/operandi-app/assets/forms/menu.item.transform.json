@@ -17,6 +17,10 @@
       "label": "Reset Scale"
     },
     {
+      "command": "transform.reset shear",
+      "label": "Reset Shear"
+    },
+    {
       "command": "transform.reset all",
       "label": "Reset All"
     },
@@ -34,6 +38,10 @@
     {
       "command": "transform.freeze scale",
       "label": "Freeze Scale"
+    },
+    {
+      "command": "transform.freeze shear",
+      "label": "Freeze Shear"
     },
     {
       "command": "transform.freeze all",

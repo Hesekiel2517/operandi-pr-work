@@ -14,10 +14,16 @@
 //!
 //! Unlike the Modo kit, the ray stops at the scene's depth, so meshes in
 //! front of or inside the smoke cover the right part of it.
+//!
+//! A deformed volume (volume_stack.rs in the core) draws its deformation
+//! field's box instead, and each sample first reads the field (8 texel
+//! loads, trilinear) for the texel it came from, then the bricks there.
+//! The voxels stay as read; only the field is new on the card.
 use crate::item_kinds_gpu::{Frame, KindRenderer, Targets};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use operandi_core::volume::Volume;
 use operandi_core::volume_bricks::{BRICK, Bricks};
+use operandi_core::volume_stack::DeformField;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -28,6 +34,8 @@ pub const KIND: &str = "volume.vdb";
 pub struct Payload {
     pub volume: Volume,
     pub bricks: Arc<Bricks>,
+    /// Where its deformers moved it, when they do (volume_deform_cache.rs).
+    pub field: Option<Arc<DeformField>>,
     /// The hot range fire is coloured by, when not the bricks' own (a
     /// sequence's range over its frames read so far).
     pub hot_range: Option<[f32; 2]>,
@@ -52,6 +60,10 @@ pub struct Renderer {
     ramp: wgpu::TextureView,
     /// By the bricks' address: one upload per read volume.
     resident: HashMap<usize, (Arc<Bricks>, Resident)>,
+    /// Deformation fields by address, with the frame each was last drawn.
+    fields: HashMap<usize, (Arc<DeformField>, wgpu::TextureView, u64)>,
+    /// The field bound for an undeformed volume (never read).
+    no_field: wgpu::TextureView,
     prepared: HashMap<u32, Prepared>,
     frame: u64,
 }
@@ -77,6 +89,10 @@ struct Volume {
   smoke: vec4<f32>,
   // (emission, temperature low, high, blackbody mix)
   fire: vec4<f32>,
+  // The bricks' box in texels; w 1 when a deformation field is bound.
+  rest_dims: vec4<f32>,
+  // The field's cells per axis; w how much it squeezes (empty jumps).
+  field: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> cam: Camera;
 @group(0) @binding(1) var<uniform> vol: Volume;
@@ -84,6 +100,7 @@ struct Volume {
 @group(0) @binding(3) var indirection: texture_3d<u32>;
 @group(0) @binding(4) var ramp: texture_2d<f32>;
 @group(0) @binding(5) var smooth_sampler: sampler;
+@group(0) @binding(7) var field_texture: texture_3d<f32>;
 //{depth_binding}
 
 const BRICK: f32 = 8.0;
@@ -125,7 +142,7 @@ fn hash12(p: vec2<f32>) -> f32 {
 // (density, temperature) at box-space point `p` (in texels); density -1
 // is an empty brick.
 fn sample_volume(p: vec3<f32>) -> vec2<f32> {
-  let slots = vec3<i32>(vol.dims.xyz / BRICK);
+  let slots = vec3<i32>(vol.rest_dims.xyz / BRICK);
   let b = vec3<i32>(floor(p / BRICK));
   if (any(b < vec3<i32>(0)) || any(b >= slots)) { return vec2<f32>(-1.0, 0.0); }
   let slot = textureLoad(indirection, b, 0).r;
@@ -137,6 +154,37 @@ fn sample_volume(p: vec3<f32>) -> vec2<f32> {
   let local = clamp(p - vec3<f32>(b) * BRICK, vec3<f32>(0.5), vec3<f32>(BRICK - 0.5));
   let uvw = (at * BRICK + local) / (vol.atlas.xyz * BRICK);
   return textureSampleLevel(atlas, smooth_sampler, uvw, 0.0).rg;
+}
+
+// The texel field point `p` came from (w 1), or w 0 where the deformed
+// lattice doesn't reach: the field's grid points, trilinear, counting
+// only the ones a moved cell reached (DeformField::rest_at).
+fn rest_of(p: vec3<f32>) -> vec4<f32> {
+  let cells = vol.field.xyz;
+  let g = p / vol.dims.xyz * cells;
+  if (any(g < vec3<f32>(0.0)) || any(g > cells)) { return vec4<f32>(0.0); }
+  let base = clamp(floor(g), vec3<f32>(0.0), cells - 1.0);
+  let t = g - base;
+  let b = vec3<i32>(base);
+  var sum = vec4<f32>(0.0);
+  for (var c = 0; c < 8; c = c + 1) {
+    let d = vec3<i32>(c & 1, (c >> 1u) & 1, (c >> 2u) & 1);
+    let w3 = mix(vec3<f32>(1.0) - t, t, vec3<f32>(d));
+    let w = w3.x * w3.y * w3.z;
+    let r = textureLoad(field_texture, b + d, 0);
+    sum = sum + vec4<f32>(r.xyz * (w * r.w), w * r.w);
+  }
+  if (sum.w < 0.5) { return vec4<f32>(0.0); }
+  return vec4<f32>(sum.xyz / sum.w, 1.0);
+}
+
+// (density, temperature) at drawn-box point `p`: through the deformation
+// field when there is one.
+fn sample_at(p: vec3<f32>) -> vec2<f32> {
+  if (vol.rest_dims.w < 0.5) { return sample_volume(p); }
+  let r = rest_of(p);
+  if (r.w < 0.5) { return vec2<f32>(-1.0, 0.0); }
+  return sample_volume(r.xyz);
 }
 
 fn inside(p: vec3<f32>) -> bool {
@@ -153,7 +201,7 @@ fn shadow_at(p: vec3<f32>) -> f32 {
   var tau = 0.0;
   for (var i = 0; i < 32; i = i + 1) {
     if (i >= n || !inside(q)) { break; }
-    let s = sample_volume(q);
+    let s = sample_at(q);
     if (s.x > 0.0) { tau = tau + s.x * vol.march.y * dv; }
     q = q + step;
   }
@@ -216,8 +264,9 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     step = span / f32(steps);
     step_vox = step * per_unit;
   }
-  // A whole brick, for skipping empty ones.
-  let brick_step = BRICK / per_unit;
+  // A whole brick, for skipping empty ones (less where a deformation
+  // squeezes the bricks).
+  let brick_step = BRICK * vol.field.w / per_unit;
   var t = t_min;
   if (vol.target_size.z > 0.5) { t = t + hash12(frag.xy) * step; }
   var acc = vec3<f32>(0.0);
@@ -225,7 +274,7 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
   for (var i = 0; i < 1024; i = i + 1) {
     if (i >= steps || t > t_max || trans < 0.004) { break; }
     let p = ro + rd * t;
-    let s = sample_volume(p);
+    let s = sample_at(p);
     if (s.x < 0.0) {
       // Empty brick: jump to the next one along the ray.
       t = t + max(brick_step * 0.5, step);
@@ -280,17 +329,13 @@ fn scene_depth(p: vec2<i32>) -> f32 { return textureLoad(depth_texture, p, 0); }
 fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payload) -> Vec<u8> {
     let b = &p.bricks;
     let v = &p.volume;
-    let dims = glam::DVec3::new(
-        f64::from(b.slots[0]),
-        f64::from(b.slots[1]),
-        f64::from(b.slots[2]),
-    ) * f64::from(BRICK);
-    // Texel space (texel i's centre at i + 0.5) to index space.
+    let rest_dims = b.texel_dims();
     let stride = f64::from(b.stride);
-    let texel_to_index = glam::DMat4::from_translation(b.origin.as_dvec3())
-        * glam::DMat4::from_scale(glam::DVec3::splat(stride))
-        * glam::DMat4::from_translation(glam::DVec3::splat(-0.5));
-    let box_to_item = v.placement(b.file_bounds) * b.index_to_world * texel_to_index;
+    // The drawn box: the bricks' own, or the deformation field's.
+    let (box_to_item, dims) = match &p.field {
+        Some(f) => (f.box_to_item, f.dims),
+        None => (v.box_to_item(b), rest_dims),
+    };
     let box_to_world = draw.world * box_to_item;
     let world_to_box = if box_to_world.determinant().abs() > 1e-300 {
         box_to_world.inverse()
@@ -357,6 +402,21 @@ fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payloa
             t_lo + v.temp_max as f32 * span,
             v.blackbody.clamp(0.0, 1.0) as f32,
         ],
+        vec![
+            rest_dims.x as f32,
+            rest_dims.y as f32,
+            rest_dims.z as f32,
+            if p.field.is_some() { 1.0 } else { 0.0 },
+        ],
+        match &p.field {
+            Some(f) => vec![
+                f.cells[0] as f32,
+                f.cells[1] as f32,
+                f.cells[2] as f32,
+                f.shrink.clamp(0.0, 1.0),
+            ],
+            None => vec![1.0, 1.0, 1.0, 1.0],
+        },
     ]
     .concat();
     rows.iter().flat_map(|f| f.to_le_bytes()).collect()
@@ -485,6 +545,12 @@ impl Renderer {
                     wgpu::TextureViewDimension::D2,
                     multi,
                 ),
+                texture(
+                    7,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D3,
+                    false,
+                ),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -552,11 +618,24 @@ impl Renderer {
                 &blackbody_ramp(RAMP),
             )
             .create_view(&Default::default());
+        let no_field = field_texture(
+            device,
+            queue,
+            &DeformField {
+                box_to_item: glam::DMat4::IDENTITY,
+                dims: glam::DVec3::ONE,
+                cells: [1, 1, 1],
+                rest: vec![[0.0; 4]; 8],
+                shrink: 1.0,
+            },
+        );
         Self {
             pipeline,
             layout,
             sampler,
             ramp,
+            fields: HashMap::new(),
+            no_field,
             resident: HashMap::new(),
             prepared: HashMap::new(),
             frame: 0,
@@ -648,6 +727,14 @@ impl KindRenderer for Renderer {
                 })
                 .1;
             resident.used = self.frame;
+            let field = p.field.as_ref().map(|f| {
+                let entry = self
+                    .fields
+                    .entry(Arc::as_ptr(f) as usize)
+                    .or_insert_with(|| (f.clone(), field_texture(frame.device, frame.queue, f), 0));
+                entry.2 = self.frame;
+                &entry.1
+            });
             let settings = frame
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -687,6 +774,12 @@ impl KindRenderer for Renderer {
                         binding: 6,
                         resource: wgpu::BindingResource::TextureView(frame.depth),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(
+                            field.unwrap_or(&self.no_field),
+                        ),
+                    },
                 ],
             }));
         }
@@ -695,6 +788,9 @@ impl KindRenderer for Renderer {
         let now = self.frame;
         self.resident
             .retain(|_, (_, r)| now.saturating_sub(r.used) < 120);
+        // A field is replaced on every deformer change: drop old ones soon.
+        self.fields
+            .retain(|_, (_, _, used)| now.saturating_sub(*used) < 8);
     }
 
     fn blends(&self, view: u32) -> bool {
@@ -713,6 +809,38 @@ impl KindRenderer for Renderer {
             pass.draw(0..36, 0..1);
         }
     }
+}
+
+/// A deformation field as a 3D texture of rest texels (RGBA32F: half
+/// floats would be a texel off on a big volume).
+fn field_texture(device: &wgpu::Device, queue: &wgpu::Queue, f: &DeformField) -> wgpu::TextureView {
+    let [nx, ny, nz] = f.counts();
+    let bytes: Vec<u8> = f
+        .rest
+        .iter()
+        .flat_map(|r| r.iter().flat_map(|c| c.to_le_bytes()))
+        .collect();
+    device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Operandi VDB deformation field"),
+                size: wgpu::Extent3d {
+                    width: nx as u32,
+                    height: ny as u32,
+                    depth_or_array_layers: nz as u32,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &bytes,
+        )
+        .create_view(&Default::default())
 }
 
 #[cfg(test)]

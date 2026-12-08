@@ -4,12 +4,12 @@
 //! it, filtered and sorted by the core's `item_list::list_rows`, and the
 //! other scenes' items under theirs. This file only builds rows and turns
 //! the list's events into the same commands as before.
-use super::*;
 use crate::tree_list::{
     self, Badge, Cell, ClickHow, Column, DropAt, Heading, NameStyle, RowIcon, Selected, TreeEvent,
     TreeHooks, TreeRow, TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::item_list::ListRow;
 
 /// A row of the Items list.
@@ -29,6 +29,14 @@ pub(crate) enum ItemKey {
     Influence(u64, u64, u64),
     /// A mesh operation under its mesh (#162), by scene, mesh and op id.
     MeshOp(u64, u64, u64),
+    /// A mesh's Stack Helpers row (MSS-51), by scene and mesh.
+    Helpers(u64, u64),
+    /// One selection item under Stack Helpers, by scene, mesh and
+    /// selection item id.
+    Helper(u64, u64, u64),
+    /// A falloff item only this mesh's stack uses, under its Stack
+    /// Helpers row (MSS-51), by scene, mesh and falloff item id.
+    HelperFalloff(u64, u64, u64),
 }
 
 /// Column indexes.
@@ -38,8 +46,23 @@ pub(crate) const NAME: usize = 2;
 
 /// UIC-150: visibility and edit-mode state columns, then Name; no value
 /// columns. The world/local space column is left out until reference
-/// spaces exist (UIC-117; TREE-Q01).
-pub(crate) fn spec() -> TreeSpec {
+/// spaces exist (UIC-117; TREE-Q01). In Items mode the edit column is the
+/// transform target (#146): a cross on every item, lit on the one the
+/// tools move and turn about.
+pub(crate) fn spec(mode: Mode) -> TreeSpec {
+    let target = if mode == Mode::Item {
+        Column::state(
+            Heading::Cross,
+            "Transform target: the item the tools move and turn about. \
+             Click to make an item the target; the other selected items stay selected",
+        )
+    } else {
+        Column::state(
+            Heading::Icon(crate::icons::Icon::MeshEditMono),
+            "Edit mode: the active mesh, the one component tools work on. \
+             Click to make an item the active mesh",
+        )
+    };
     TreeSpec {
         id: "items-tree",
         columns: vec![
@@ -48,11 +71,7 @@ pub(crate) fn spec() -> TreeSpec {
                 "Visibility · click to show or hide, drag down to set several, \
                  Alt+click to show only this one",
             ),
-            Column::state(
-                Heading::Icon(crate::icons::Icon::MeshEditMono),
-                "Edit mode: the active mesh, the one component tools work on. \
-                 Click to make an item the active mesh",
-            ),
+            target,
             Column::name(),
         ],
         own_search: true,
@@ -66,7 +85,7 @@ type ParkedRow = (u64, Option<u64>, String, bool, usize, bool, bool);
 
 impl Operandi {
     /// The Items panel: tool row, then the tree (UIC-131).
-    pub(super) fn items_body(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn items_body(&mut self, ui: &mut Ui, _area: Rect) {
         // The core's IL-07 filter holds the search; the list's search row
         // edits it.
         // A popover copy beside the docked list (panel_popover.rs) keeps
@@ -90,8 +109,13 @@ impl Operandi {
             self.item_list.filter.text = self.items_tree.search.open.then(String::new);
             self.items_tree.search.text.clear();
         }
-        let spec = spec();
-        let rows = self.item_rows();
+        let spec = spec(self.editor.scene.selection.mode);
+        // O10: rebuilt only when something the rows show changed.
+        let (rows, fresh) = self.cached_item_rows();
+        // #447: a cancelled or finished rename forgets its targets.
+        if self.rename_item.is_none() && self.items_tree.rename.is_none() {
+            self.item_list.rename_many.clear();
+        }
         if let Some(id) = self.rename_item.take() {
             let here = self.scenes.active_tab().id;
             let name = self.name.clone();
@@ -127,6 +151,8 @@ impl Operandi {
             f.text_pattern = state.search.wildcard;
             f.text_case = state.search.match_case;
         }
+        // Where the list's own keys work (key_dispatch.rs).
+        crate::input_devices::key_dispatch::note_items_list_rect(ui.ctx(), ui.clip_rect());
         // Rects for tests and the drag code elsewhere: the copy the
         // pointer is over (the docked one unless it is over the popover).
         let here = self.scenes.active_tab().id;
@@ -158,7 +184,9 @@ impl Operandi {
         if copy {
             std::mem::swap(&mut self.items_tree, &mut self.items_tree_copy);
         }
-        self.items_drawn_rows = rows.clone();
+        if fresh {
+            self.items_drawn_rows = rows.to_vec();
+        }
         let order: Vec<u64> = rows
             .iter()
             .filter_map(|r| match r.key {
@@ -176,7 +204,7 @@ impl Operandi {
     }
 
     /// Every row of the list, top to bottom.
-    pub(super) fn item_rows(&self) -> Vec<TreeRow<ItemKey>> {
+    pub(crate) fn item_rows(&self) -> Vec<TreeRow<ItemKey>> {
         let columns = 3;
         let mut rows = Vec::new();
         let here = self.scenes.active;
@@ -207,6 +235,8 @@ impl Operandi {
             root.style.unsaved = dirty;
             root.accepts_children = true;
             root.fixed = true;
+            // The current scene renames in place (the tester, 2026-11-30).
+            root.renamable = current && self.editor.session.live.is_none();
             root.tip = Some(if current {
                 "The current scene. Drop an item here to unparent it.".into()
             } else {
@@ -280,7 +310,7 @@ impl Operandi {
             row.style = NameStyle {
                 // CL-21: the render camera's row is bold, with its marker.
                 bold: render_camera == Some(id),
-                empty: plain_mesh && item.mesh.vertices.is_empty(),
+                empty: plain_mesh && item.mesh.point_count() == 0,
                 // Kept only to place a shown child (IL-06/08), or hidden.
                 dimmed: greyed || !item.visible,
                 ..NameStyle::default()
@@ -320,8 +350,15 @@ impl Operandi {
                 .into(),
                 dimmed: under_hidden,
             };
+            // #146: in Items mode any item can be the transform target.
+            if s.mode == Mode::Item {
+                row.cells[EDIT] = Cell::Toggle {
+                    on: s.item == Some(id),
+                    tip: "The transform target".into(),
+                    dimmed: false,
+                };
             // N18: only meshes can be the active (editable) mesh.
-            if item.is_mesh() {
+            } else if item.is_mesh() {
                 row.cells[EDIT] = Cell::Toggle {
                     on: s.item == Some(id),
                     tip: "The active mesh (edit mode)".into(),
@@ -343,6 +380,7 @@ impl Operandi {
             if !self.collapsed_items.contains(&id) {
                 self.rig_rows(scene, id, depth + 1, rig, rows);
                 self.mesh_op_rows(scene, item, depth + 1, &ops, rows);
+                self.stack_helper_rows(scene, item, depth + 1, rows);
             }
         }
     }
@@ -495,85 +533,9 @@ impl Operandi {
         event: TreeEvent<ItemKey>,
         order: &[u64],
     ) -> Option<scenes::SceneRowAction> {
-        use scenes::SceneRowAction as A;
         let here = self.scenes.active_tab().id;
-        let index_of = |app: &Self, scene: u64| app.scenes.tabs.iter().position(|t| t.id == scene);
         match event {
-            TreeEvent::Click { key, how } => match key {
-                ItemKey::NewScene => return Some(A::New),
-                ItemKey::Scene(s) if s != here => return index_of(self, s).map(A::Switch),
-                ItemKey::Scene(_) => {}
-                ItemKey::Item(s, id) if s != here => {
-                    return index_of(self, s).map(|i| A::SelectItem(i, id));
-                }
-                // A rig row selects the item it belongs to (an influence,
-                // its joint) and stays marked.
-                ItemKey::Rig(_, piece) => {
-                    if let Some(p) = self.editor.scene.animation.rig.piece(piece) {
-                        let owner = p.item;
-                        self.run(Command::SelectItem(Some(owner)));
-                        self.rig_row = Some(key);
-                    }
-                }
-                ItemKey::Skin(_, item, _) => {
-                    self.run(Command::SelectItem(Some(item)));
-                    self.rig_row = Some(key);
-                }
-                ItemKey::MeshOp(_, item, op) => {
-                    if !self.confirm_fields() {
-                        return None;
-                    }
-                    self.run(Command::SelectItem(Some(item)));
-                    self.mesh_stack_falloff = None;
-                    self.run(Command::MeshOpSelect(Some(
-                        operandi_core::mesh_stack_editor::OpRow { item, op: Some(op) },
-                    )));
-                    self.rig_row = Some(key);
-                    self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
-                }
-                ItemKey::Influence(_, _, joint) => {
-                    if self.editor.scene.item(joint).is_some() {
-                        self.run(Command::SelectItem(Some(joint)));
-                    }
-                    self.rig_row = Some(key);
-                }
-                ItemKey::Item(_, id) => {
-                    if !self.confirm_fields() {
-                        return None;
-                    }
-                    self.rig_row = None;
-                    match how {
-                        ClickHow::Only => self.run(Command::SelectItem(Some(id))),
-                        ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
-                        ClickHow::Range => {
-                            let mut selected = self.editor.scene.selected_items();
-                            let mut anchor = self
-                                .items_tree
-                                .anchor
-                                .and_then(|k| match k {
-                                    ItemKey::Item(s, a) if s == here => Some(a),
-                                    _ => None,
-                                })
-                                .or(self.editor.scene.selection.item);
-                            tree_list::click_select(
-                                &mut selected,
-                                &mut anchor,
-                                order,
-                                id,
-                                ClickHow::Range,
-                            );
-                            // Pick order: the anchor first, the range, and
-                            // the clicked end last, which becomes primary
-                            // (SelectItems takes the primary first).
-                            if let Some(clicked) = selected.pop() {
-                                selected.insert(0, clicked);
-                            }
-                            self.run(Command::SelectItems(selected));
-                        }
-                    }
-                    self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
-                }
-            },
+            TreeEvent::Click { key, how } => return self.item_click(ui, key, how, order),
             // UIC-38: a parent's double-click selects its children too.
             TreeEvent::DoubleClick(ItemKey::Item(s, id)) if s == here => {
                 let mut family = vec![id];
@@ -593,6 +555,11 @@ impl Operandi {
                     self.run(Command::SelectItems(family));
                 }
             }
+            // Double-clicking the current scene's name renames it.
+            TreeEvent::DoubleClick(ItemKey::Scene(s)) if s == here => {
+                let name = self.scene_row_name(self.scenes.active);
+                self.items_tree.start_rename(ItemKey::Scene(s), &name);
+            }
             TreeEvent::DoubleClick(_) => {}
             TreeEvent::Disclosure { key, subtree } => self.item_disclosure(key, subtree),
             TreeEvent::Attributes(_) => {}
@@ -605,21 +572,158 @@ impl Operandi {
                     quoted(&name)
                 ));
             }
+            TreeEvent::Rename {
+                key: ItemKey::Scene(s),
+                name,
+            } if s == here => self.rename_scene(&name),
             TreeEvent::Rename { key, name } => {
                 if let ItemKey::Item(s, id) = key
                     && s == here
                 {
+                    // #447: Rename… on a multi-selection renames them all.
+                    let many = std::mem::take(&mut self.item_list.rename_many);
+                    if many.len() > 1 && many.contains(&id) {
+                        self.name = name.clone();
+                        self.run(Command::RenameItems { items: many, name });
+                        return None;
+                    }
                     self.run(Command::SelectItem(Some(id)));
                     self.name = name.clone();
                     self.rename_active(name);
                 }
             }
+            TreeEvent::Toggle { .. } => self.item_toggle(event),
+            TreeEvent::Sweep { column, keys, on } if column == EYE => {
+                let items: Vec<u64> = keys
+                    .into_iter()
+                    .filter_map(|k| match k {
+                        ItemKey::Item(s, id) if s == here => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                if !items.is_empty() {
+                    self.run(Command::SetItemsVisible {
+                        items,
+                        visible: on,
+                        hides_children: self.mesh_items_preferences.auto_hide_children,
+                    });
+                }
+            }
+            TreeEvent::Sweep { .. } => {}
+            TreeEvent::Drop { keys, at, alt } => return self.item_drop(&keys, at, alt),
+        }
+        None
+    }
+
+    /// A click on a row of the Items list; scene-level requests come
+    /// back as an action.
+    fn item_click(
+        &mut self,
+        ui: &Ui,
+        key: ItemKey,
+        how: ClickHow,
+        order: &[u64],
+    ) -> Option<scenes::SceneRowAction> {
+        use scenes::SceneRowAction as A;
+        let here = self.scenes.active_tab().id;
+        let index_of = |app: &Self, scene: u64| app.scenes.tabs.iter().position(|t| t.id == scene);
+        match key {
+            ItemKey::NewScene => return Some(A::New),
+            ItemKey::Scene(s) if s != here => return index_of(self, s).map(A::Switch),
+            ItemKey::Scene(_) => {}
+            ItemKey::Item(s, id) if s != here => {
+                return index_of(self, s).map(|i| A::SelectItem(i, id));
+            }
+            // A rig row selects the item it belongs to (an influence,
+            // its joint) and stays marked.
+            ItemKey::Rig(_, piece) => {
+                if let Some(p) = self.editor.scene.animation.rig.piece(piece) {
+                    let owner = p.item;
+                    self.run(Command::SelectItem(Some(owner)));
+                    self.rig_row = Some(key);
+                }
+            }
+            ItemKey::Skin(_, item, _) => {
+                self.run(Command::SelectItem(Some(item)));
+                self.rig_row = Some(key);
+            }
+            ItemKey::MeshOp(_, item, op) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.run(Command::SelectItem(Some(item)));
+                self.mesh_stack_falloff = None;
+                self.run(Command::MeshOpSelect(Some(
+                    operandi_core::mesh_stack_editor::OpRow { item, op: Some(op) },
+                )));
+                self.rig_row = Some(key);
+                self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
+            }
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.stack_helper_click(key);
+            }
+            ItemKey::Influence(_, _, joint) => {
+                if self.editor.scene.item(joint).is_some() {
+                    self.run(Command::SelectItem(Some(joint)));
+                }
+                self.rig_row = Some(key);
+            }
+            ItemKey::Item(_, id) => {
+                if !self.confirm_fields() {
+                    return None;
+                }
+                self.rig_row = None;
+                match how {
+                    ClickHow::Only => self.run(Command::SelectItem(Some(id))),
+                    ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
+                    ClickHow::Range => {
+                        let mut selected = self.editor.scene.selected_items();
+                        let mut anchor = self
+                            .items_tree
+                            .anchor
+                            .and_then(|k| match k {
+                                ItemKey::Item(s, a) if s == here => Some(a),
+                                _ => None,
+                            })
+                            .or(self.editor.scene.selection.item);
+                        tree_list::click_select(
+                            &mut selected,
+                            &mut anchor,
+                            order,
+                            id,
+                            ClickHow::Range,
+                        );
+                        // Pick order: the anchor first, the range, and
+                        // the clicked end last, which becomes primary
+                        // (SelectItems takes the primary first).
+                        if let Some(clicked) = selected.pop() {
+                            selected.insert(0, clicked);
+                        }
+                        self.run(Command::SelectItems(selected));
+                    }
+                }
+                self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
+            }
+        }
+        None
+    }
+
+    /// A click in a state column of the Items list (an eye, the edit or
+    /// transform-target cross).
+    fn item_toggle(&mut self, event: TreeEvent<ItemKey>) {
+        let here = self.scenes.active_tab().id;
+        match event {
             TreeEvent::Toggle {
                 key: ItemKey::Item(s, id),
                 column,
                 solo,
             } if s == here => {
-                if column == EDIT {
+                if column == EDIT && self.editor.scene.selection.mode == Mode::Item {
+                    self.make_transform_target(id);
+                } else if column == EDIT {
                     self.run(Command::SelectItem(Some(id)));
                 } else if solo {
                     self.item_solo(id);
@@ -689,26 +793,8 @@ impl Operandi {
                 ));
             }
             TreeEvent::Toggle { .. } => {}
-            TreeEvent::Sweep { column, keys, on } if column == EYE => {
-                let items: Vec<u64> = keys
-                    .into_iter()
-                    .filter_map(|k| match k {
-                        ItemKey::Item(s, id) if s == here => Some(id),
-                        _ => None,
-                    })
-                    .collect();
-                if !items.is_empty() {
-                    self.run(Command::SetItemsVisible {
-                        items,
-                        visible: on,
-                        hides_children: self.mesh_items_preferences.auto_hide_children,
-                    });
-                }
-            }
-            TreeEvent::Sweep { .. } => {}
-            TreeEvent::Drop { keys, at, alt } => return self.item_drop(&keys, at, alt),
+            _ => {}
         }
-        None
     }
 
     fn item_disclosure(&mut self, key: ItemKey, subtree: bool) {
@@ -768,8 +854,13 @@ impl Operandi {
                     self.open_skins.insert((item, op));
                 }
             }
-            ItemKey::NewScene | ItemKey::Rig(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..) => {
-            }
+            ItemKey::Helpers(_, mesh) => self.toggle_stack_helpers(mesh),
+            ItemKey::NewScene
+            | ItemKey::Rig(..)
+            | ItemKey::Influence(..)
+            | ItemKey::MeshOp(..)
+            | ItemKey::Helper(..)
+            | ItemKey::HelperFalloff(..) => {}
         }
     }
 
@@ -849,7 +940,7 @@ impl Operandi {
     /// Items list land as a drag inside the list would: on a row they're
     /// parented to it, between rows they're put there. True when `pos` was
     /// over a row and the selected items moved.
-    pub(super) fn drop_items_from_view(&mut self, pos: Pos2) -> bool {
+    pub(crate) fn drop_items_from_view(&mut self, pos: Pos2) -> bool {
         let here = self.scenes.active_tab().id;
         let keys: Vec<ItemKey> = self
             .editor
@@ -936,13 +1027,31 @@ impl Operandi {
             | DropAt::End => (source, None),
             // Rig rows take no drops.
             DropAt::On(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::Before(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             )
             | DropAt::After(
-                ItemKey::Rig(..) | ItemKey::Skin(..) | ItemKey::Influence(..) | ItemKey::MeshOp(..),
+                ItemKey::Rig(..)
+                | ItemKey::Skin(..)
+                | ItemKey::Influence(..)
+                | ItemKey::MeshOp(..)
+                | ItemKey::Helpers(..)
+                | ItemKey::Helper(..)
+                | ItemKey::HelperFalloff(..),
             ) => {
                 return None;
             }
@@ -980,19 +1089,63 @@ impl Operandi {
         None
     }
 
+    /// Duplicate (the tester, 2026-11-27): a submenu of the ways to copy
+    /// item `id` (every selected item when it is selected).
+    fn duplicate_submenu(&mut self, ui: &mut Ui, id: u64) {
+        ui.menu_button("Duplicate", |ui| {
+            for (title, command, tip) in [
+                (
+                    "Duplicate",
+                    Command::DuplicateItem,
+                    "A copy of the item in the same place",
+                ),
+                (
+                    "Duplicate Hierarchy",
+                    Command::DuplicateHierarchy,
+                    "A copy of the item with all its children",
+                ),
+                (
+                    "Instance",
+                    Command::InstanceItems,
+                    "An instance of the mesh: it shares the original's geometry",
+                ),
+            ] {
+                // UIC-307: with a tool on, its work settles first.
+                if ui.button(title).on_hover_text(tip).clicked() {
+                    if !self.editor.scene.selected_items().contains(&id) {
+                        self.run(Command::SelectItem(Some(id)));
+                    }
+                    self.run(command);
+                    ui.close();
+                }
+            }
+        });
+    }
+    /// #447: the order a multi-item Rename… names `items` in: the edited
+    /// row `clicked` takes the typed name, the others the numbered ones in
+    /// item list order.
+    pub(crate) fn rename_order(&self, mut items: Vec<u64>, clicked: u64) -> Vec<u64> {
+        let scene = &self.editor.scene;
+        items.sort_by_key(|id| (*id != clicked, scene.item_index(*id)));
+        items
+    }
     /// The right-click menu of one of the current scene's items.
     fn item_row_menu(&mut self, ui: &mut Ui, id: u64) {
         let Some(item) = self.editor.scene.item(id).cloned() else {
             return;
         };
         self.menu_owned_input = true;
-        self.parent_menu(ui, item.id, item.parent);
+        self.parent_menu(ui, item.id);
         // Note 10: every selected item when the clicked one is selected.
         if self.editor.session.live.is_none()
             && let Some(color) = crate::editor_color_ui::submenu(ui, item.common.editor_color)
         {
             let items = self.menu_targets(item.id);
             self.set_item_editor_color(items, color);
+        }
+        // HS-14.
+        if self.editor.session.live.is_none() {
+            self.change_type_menu(ui, &item);
         }
         ui.separator();
         // LCK-01: every selected item when the clicked one is selected,
@@ -1016,15 +1169,45 @@ impl Operandi {
             });
             ui.close();
         }
+        // #447: Delete Item and Rename… take every selected item when the
+        // clicked one is selected (as Lock above), else just the clicked one.
         if ui.gated(None, Button::new("Delete Item")).clicked() {
-            self.run(Command::SelectItem(Some(item.id)));
+            if !self.editor.scene.selected_items().contains(&item.id) {
+                self.run(Command::SelectItem(Some(item.id)));
+            }
+            // An item row's Delete Item deletes items, never a picked
+            // mesh operation row (#162 is the Delete key's case).
+            self.rig_row = None;
             self.request_delete();
             ui.close();
         }
         if ui.gated(None, Button::new("Rename…")).clicked() {
-            self.run(Command::SelectItem(Some(item.id)));
+            let targets = self.menu_targets(item.id);
+            if targets.len() == 1 {
+                self.run(Command::SelectItem(Some(item.id)));
+            }
+            self.item_list.rename_many = self.rename_order(targets, item.id);
             self.name = item.name.clone();
             self.rename_item = Some(item.id);
+            ui.close();
+        }
+        self.edit_base_mesh_entry(ui, &item);
+        // RP-5: an Instancer row, or the group that holds one, freezes it.
+        let instancer = if item.replicator.is_some() {
+            Some(item.id)
+        } else {
+            self.group_replicator(item.id).map(|r| r.id)
+        };
+        // UIC-307: lit with a tool on; selecting the Instancer and freezing
+        // it each settle the tool's work and start it again.
+        if let Some(instancer) = instancer
+            && ui
+                .button("Freeze Instancer")
+                .on_hover_text("Turn the copies into instance items in the group")
+                .clicked()
+        {
+            self.run(Command::SelectItem(Some(instancer)));
+            self.execute("Freeze Instancer");
             ui.close();
         }
         // CL-21 / CL-G12: a camera row can become the render camera, as
@@ -1043,6 +1226,7 @@ impl Operandi {
                 ui.close();
             }
         }
+        self.duplicate_submenu(ui, item.id);
         // PB-41: the selection (this row joins it if it wasn't in it) as an
         // item or assembly preset. UIC-03.
         ui.separator();
@@ -1129,7 +1313,7 @@ fn listed_ops(item: &operandi_core::Item) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
-fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
+pub(crate) fn item_type_icon(item: &operandi_core::Item) -> icons::Icon {
     if item.backdrop.is_some() {
         icons::Icon::Polygon
     } else if item.is_falloff() {
@@ -1208,6 +1392,17 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
         let index = |s: u64| self.app.scenes.tabs.iter().position(|t| t.id == s);
         match key {
             ItemKey::Scene(s) => {
+                // The current scene's row renames (the tester, 2026-11-30).
+                if s == here {
+                    self.app.menu_owned_input = true;
+                    // UIC-307: a tool is no reason to wait; renaming the
+                    // scene renames its file and changes nothing in it.
+                    if ui.button("Rename…").clicked() {
+                        _rename();
+                        ui.close();
+                    }
+                    ui.separator();
+                }
                 if let Some(i) = index(s) {
                     self.action = self.action.take().or(self.app.scene_row_menu_ui(ui, i));
                 }
@@ -1238,6 +1433,9 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
             ItemKey::MeshOp(_, item, op) => self.app.mesh_op_row_menu(ui, item, op),
+            ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
+                ui.label("Pick a selection or falloff to see its values in Properties");
+            }
             ItemKey::NewScene => {}
         }
     }
@@ -1340,6 +1538,31 @@ impl Operandi {
         }
         if let Some(l) = line {
             self.execute(&l);
+            ui.close();
+        }
+    }
+
+    /// MSS-107: a mesh with a Mesh Stack has Edit Base Mesh in its
+    /// row's menu (Stop Editing Base Mesh while it is on).
+    fn edit_base_mesh_entry(&mut self, ui: &mut Ui, item: &operandi_core::scene::Item) {
+        if item.mesh_stack.is_none() || self.editor.session.live.is_some() {
+            return;
+        }
+        let on = self.editor.base_edit == Some(item.id);
+        let label = if on {
+            "Stop Editing Base Mesh"
+        } else {
+            "Edit Base Mesh"
+        };
+        if ui
+            .button(label)
+            .on_hover_text("Direct tools edit the Base Mesh; the stack re-runs on top")
+            .clicked()
+        {
+            self.run(Command::MeshOpEditBase {
+                item: item.id,
+                on: !on,
+            });
             ui.close();
         }
     }
@@ -1472,7 +1695,7 @@ mod tests {
 
     #[test]
     fn items_columns_follow_uic_150() {
-        let s = spec();
+        let s = spec(Mode::Polygon);
         s.check_shape().unwrap();
         assert_eq!(s.columns[EYE].heading, Heading::Eye);
         assert_eq!(s.columns[NAME].kind, tree_list::ColumnKind::Name);
@@ -1492,7 +1715,7 @@ mod tests {
         let mut a = crate::Operandi::empty();
         let mut scene = operandi_core::Scene::default();
         for k in 0..100_000 {
-            scene.new_mesh_named(Some(format!("Item {k}"))).unwrap();
+            scene.new_mesh_named(Some(format!("ItemData {k}"))).unwrap();
         }
         a.editor.scene = scene;
         let t = std::time::Instant::now();
@@ -1569,3 +1792,11 @@ mod rig_tests;
 #[cfg(test)]
 #[path = "item_list_meshop_tests.rs"]
 mod item_list_meshop_tests;
+
+#[cfg(test)]
+#[path = "item_menu_many_tests.rs"]
+mod item_menu_many_tests;
+
+#[cfg(test)]
+#[path = "items_tool_on_tests.rs"]
+mod items_tool_on_tests;

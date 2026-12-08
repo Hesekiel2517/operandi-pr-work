@@ -71,11 +71,28 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 
 Pick any frame of the cache with **Browse...** and turn on **Sequence**. The note under it says which frames are on disk and which file shows now. While a frame is still being read the nearest frame that is read stands in, and the next frames are read ahead, so playback catches up after the first pass. Fire keeps one colour scale over the whole cache instead of flickering as each frame's hottest voxel changes. After the cache changed on disk (more frames, a new simulation), press **Reload File**.
 
+## Deform
+
+VDB Volumes bend with the same deformers as meshes and Gaussian Splats. Select the item and add **Bend**, **Twist**, **Vortex**, **Lattice**, **Magnet**, a **Transform** or **Rotate Effector**, or any other deformer in the **Mesh Stack** panel; a deformer's **Falloffs** slot shapes it as on a mesh. The smoke and fire move with the deformer, and stretch or squeeze with it. Other mesh operations (bevel, extrude ...) can't be added: a volume has no polygons.
+
+The voxels in the file are never changed: turn a deformer off, or delete it, and the volume shows as read.
+
+For **Skin** (bones) or **Wrap**, use a proxy:
+
+| Name | What it does |
+|---|---|
+| **Make Proxy** | Adds a mesh of up to 20,000 points spread through the smoke (points only) under the item and makes it the item's proxy. Put a skin, a Wrap or any deformers on the proxy: the volume follows its points. |
+| **Proxy** | The proxy mesh the volume follows, or (none). |
+| **Clear Proxy** | Stops following the proxy. The proxy mesh stays. |
+
+The proxy moves first, then the item's own deformers. The volume shows unmoved until its first deformation is ready, and the last one stays shown while a newer one is worked out, so dragging a deformer's value stays smooth. While deformed, the item's box is the box of the deformed volume.
+
 ## Tips
 
 - The viewport preview is for placing and judging the volume. Renders don't include VDB Volumes yet.
 - A volume that looks empty is often in a different unit: try **Unit Scale** 0.01, then press **Shift+A**.
-- Scenes with a VDB Volume save in a format older versions of the app can't open.
+- Scenes with a VDB Volume save in a format older versions of the app can't open, and scenes with deformers on one in a still newer format.
+- A deformation is followed closely but smoothly: folds much smaller than the volume (about a 30th of its longest side) are rounded off.
 - A long cache plays smoothly once its frames are read; lower **Ray Steps** and **Max Memory** while you scrub.
 
 ## Related

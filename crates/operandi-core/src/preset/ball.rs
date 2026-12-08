@@ -16,7 +16,7 @@
 //! The renderer, lights and picture size belong to the app.
 use super::{Preset, PresetKind};
 use crate::shader_tree::{GroupMask, NewLayer, NodeKind, TagMask, TagType};
-use crate::{Editor, Item, Mesh, Result, Scene, Transform};
+use crate::{Editor, Mesh, Result, Scene, Transform};
 use glam::{DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
 
@@ -252,8 +252,8 @@ pub fn floor(size: f64) -> Mesh {
     }
 }
 
-pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> Item {
-    Item {
+pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> crate::Item {
+    crate::Item::from(crate::ItemData {
         id,
         name: name.into(),
         visible: true,
@@ -280,7 +280,9 @@ pub(crate) fn mesh_item(id: u64, name: &str, mesh: Mesh) -> Item {
         replicator: None,
         falloff: None,
         multires: None,
-    }
+        usd_origin: None,
+        reference: None,
+    })
 }
 
 /// A material group for `tag` holding one material set up by `set`.

@@ -32,7 +32,7 @@ fn has_authored_orientation_data(mesh: &Mesh, face: usize) -> bool {
     mesh.attributes
         .corner_normals
         .values()
-        .any(|map| map[face].iter().any(Option::is_some))
+        .any(|map| map[face].iter().any(|n| n.is_some()))
         || mesh.attributes.typed_maps.values().any(|map| {
             matches!(map.kind.as_str(), "normal3" | "tangent_basis6")
                 && ((!map.corners.is_empty() && map.corners[face].iter().any(Option::is_some))

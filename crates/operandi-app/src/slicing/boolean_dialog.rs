@@ -4,25 +4,25 @@
 //! the dialog remembers its values (UIC-95). A refused input (BOOL-19/21)
 //! gets a notice naming the item and the problem, with Select Problem
 //! Edges.
-use super::*;
+use crate::*;
 use operandi_core::{BooleanOp, BooleanOptions, BooleanProblem, DriveMesh};
 
 /// The open Boolean dialog.
-pub(super) struct BooleanDialog {
+pub(crate) struct BooleanDialog {
     form: form::Dialog,
     /// The Surface Item choice's items, in the choice's order.
     items: Vec<u64>,
 }
 
 /// The refusal notice (BOOL-19): its message and the edges to select.
-pub(super) struct BooleanNotice {
+pub(crate) struct BooleanNotice {
     form: form::Dialog,
     problem: BooleanProblem,
 }
 
 impl BooleanNotice {
     /// The same notice for Solid Drill's driver (DRILL-03).
-    pub(super) fn new(form: form::Dialog, problem: BooleanProblem) -> Self {
+    pub(crate) fn new(form: form::Dialog, problem: BooleanProblem) -> Self {
         Self { form, problem }
     }
 }
@@ -76,7 +76,7 @@ impl BooleanDialog {
 impl Operandi {
     /// Boolean... opens its dialog (the Edit tab row, the menu, the
     /// shortcut, the command line's bare `poly.boolean`).
-    pub(super) fn open_boolean(&mut self) {
+    pub(crate) fn open_boolean(&mut self) {
         if self.boolean.is_some() {
             return;
         }
@@ -112,7 +112,7 @@ impl Operandi {
     /// Run `poly.boolean` with `o`: the result on the status line, or the
     /// refusal (a notice with Select Problem Edges when one input's
     /// geometry is the problem).
-    pub(super) fn run_boolean(&mut self, o: BooleanOptions) {
+    pub(crate) fn run_boolean(&mut self, o: BooleanOptions) {
         if self.run_ok(Command::Boolean(o.clone())) {
             if let Some(note) = self.editor.boolean_note.take() {
                 self.status = note;
@@ -128,7 +128,7 @@ impl Operandi {
 
     /// `poly.boolean` typed or scripted: bare opens the dialog (UIC-162);
     /// otherwise `mode:`, `cutmesh:`, `item:` (id or name) and `children:`.
-    pub(super) fn boolean_command(&mut self, args: &[String]) {
+    pub(crate) fn boolean_command(&mut self, args: &[String]) {
         if args.is_empty() {
             self.open_boolean();
             return;
@@ -175,7 +175,7 @@ impl Operandi {
     }
 
     /// The dialog and the refusal notice, once per frame.
-    pub(super) fn boolean_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn boolean_dialog(&mut self, ctx: &Context) {
         if let Some(mut notice) = self.boolean_notice.take() {
             match self.show_form(ctx, &mut notice.form) {
                 form::Outcome::Extra(0) => self.select_boolean_problem(&notice.problem),

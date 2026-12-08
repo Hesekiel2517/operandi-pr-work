@@ -57,6 +57,9 @@ pub(crate) mod panel {
     /// A label takes at most this share of the panel before it is cut
     /// with "…" (UIC-111).
     pub(crate) const MAX_LABEL_SHARE: f32 = 0.45;
+    /// The label line above a field whose label doesn't fit the label
+    /// column (UIC-319). The field keeps its `ROW_HEIGHT` under it.
+    pub(crate) const LABEL_LINE: f32 = 16.;
 }
 
 /// What a row needs in a dialog, measured by the caller.
@@ -184,6 +187,56 @@ pub(crate) struct PanelLayout {
     pub(crate) content_width: f32,
 }
 
+impl PanelLayout {
+    /// UIC-319: whether a label `width` wide goes on its own line above
+    /// its field (UIC-111 would cut it off here).
+    pub(crate) fn label_above(&self, width: f32) -> bool {
+        width > self.label_width + 0.5
+    }
+}
+
+/// The widest label the label column can hold in a panel whose content is
+/// `content_width` wide (UIC-111). Wider labels go above their fields
+/// (UIC-319) and don't widen the column for the rest.
+pub(crate) fn label_cap(content_width: f32) -> f32 {
+    use panel::*;
+    ((content_width - LEFT_MARGIN - RIGHT_MARGIN).max(0.) * MAX_LABEL_SHARE).ceil()
+}
+
+/// Where a row with its label above its field goes (UIC-319), relative to
+/// the row's top-left: the label left-aligned on its own line (after the
+/// status light, when the row has one) and the field spanning the row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StackedRow {
+    pub(crate) label_x: f32,
+    pub(crate) label_width: f32,
+    /// The status light's centre x, on the label line.
+    pub(crate) circle_x: f32,
+    pub(crate) field_x: f32,
+    pub(crate) field_top: f32,
+    pub(crate) field_width: f32,
+    /// The whole row's height (before any min/max labels).
+    pub(crate) height: f32,
+}
+
+/// Lays out a stacked row (UIC-319) in `cols` for a label `label` wide;
+/// `status` leaves room for the status light before the label.
+pub(crate) fn stacked_row(cols: &PanelLayout, label: f32, status: bool) -> StackedRow {
+    use panel::*;
+    let left = LEFT_MARGIN;
+    let right = (cols.content_width - RIGHT_MARGIN).max(left);
+    let label_x = if status { left + CIRCLE + GAP } else { left };
+    StackedRow {
+        label_x,
+        label_width: label.ceil().min((right - label_x).max(0.)),
+        circle_x: left + CIRCLE / 2.,
+        field_x: left,
+        field_top: LABEL_LINE,
+        field_width: right - left,
+        height: LABEL_LINE + ROW_HEIGHT,
+    }
+}
+
 /// The room a panel's vertical scroll bar needs at the right edge. egui's
 /// floating bar allocates no width (it draws over the content), so the
 /// rows went under it and its bar covered fields and buttons at the right
@@ -295,6 +348,26 @@ mod tests {
         assert_eq!(l.field_x, 6. + 90. + 4. + 9. + 4.);
         assert_eq!(l.circle_x, 6. + 90. + 4. + 4.5);
         assert_eq!(l.field_width, 278. - 6. - l.field_x);
+    }
+
+    #[test]
+    fn narrow_panels_put_long_labels_above_and_keep_short_ones_inline() {
+        // UIC-319: a 200 wide panel holds labels up to 85 in its column.
+        let cap = label_cap(200.);
+        assert_eq!(cap, (188. * 0.45f32).ceil());
+        let l = panel_layout(200., 40., false, 0.);
+        assert!(!l.label_above(40.), "a short label stays inline");
+        assert!(l.label_above(140.), "a long label goes above");
+        let s = stacked_row(&l, 140., true);
+        assert_eq!(s.field_x, 6.);
+        assert_eq!(s.field_width, 200. - 6. - 6.);
+        assert_eq!(s.field_top, 16.);
+        assert_eq!(s.height, 16. + 20.);
+        // The label follows the status light, left-aligned.
+        assert_eq!(s.label_x, 6. + 9. + 4.);
+        assert_eq!(stacked_row(&l, 140., false).label_x, 6.);
+        // Wider than the row: cut to the row (its tooltip has it all).
+        assert_eq!(stacked_row(&l, 900., false).label_width, 188.);
     }
 
     #[test]

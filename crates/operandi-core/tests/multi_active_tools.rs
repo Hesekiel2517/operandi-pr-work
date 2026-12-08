@@ -462,3 +462,48 @@ fn axis_slice_cuts_every_mesh() {
     assert_eq!(mesh(&e, a).faces.len(), 10);
     assert_eq!(mesh(&e, b).faces.len(), 10);
 }
+
+/// Jason (2026-12-02): a tool on several meshes leaves alone a mesh it
+/// can't apply to and still edits the rest, as one undo step, and the
+/// skipped mesh is named with why (never a silent skip).
+#[test]
+fn a_mesh_the_tool_cant_take_is_left_alone_and_named_in_one_step() {
+    let (mut e, a, b) = two();
+    // b's only polygon has a zero-length edge, which Inset refuses.
+    let degenerate = Mesh {
+        vertices: vec![
+            DVec3::new(5., 1., -1.),
+            DVec3::new(7., 1., -1.),
+            DVec3::new(7., 1., 1.),
+            DVec3::new(7., 1., 1.),
+        ],
+        faces: vec![Face {
+            vertices: vec![0, 3, 2, 1],
+            uv: None,
+            material: String::new(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        }]
+        .into(),
+        ..Default::default()
+    };
+    *e.scene.items.iter_mut().find(|i| i.id == b).unwrap().mesh = degenerate;
+    e.synchronize_identities().unwrap();
+    let ta = top(&e, a);
+    pick(&mut e, a, Component::Polygon(ta));
+    pick(&mut e, b, Component::Polygon(0));
+    let (a0, b0) = (mesh(&e, a), mesh(&e, b));
+    let steps = e.history.undo.len();
+    run_tool(&mut e, Tool::Inset, |p| p.inset = 0.2);
+    assert_ne!(mesh(&e, a), a0, "a is inset");
+    assert_eq!(mesh(&e, b), b0, "b is left as it was");
+    let note = e.skipped_meshes_note.clone().expect("the skip is reported");
+    // Each entry is "<name>: <why>", so the colon keeps "Mesh" from
+    // matching inside "Mesh (2)".
+    assert!(note.contains(&format!("{}:", item_name(&e, b))), "{note}");
+    assert!(!note.contains(&format!("{}:", item_name(&e, a))), "{note}");
+    assert_eq!(e.history.undo.len(), steps + 1, "one undo step");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!((mesh(&e, a), mesh(&e, b)), (a0, b0));
+}

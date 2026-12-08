@@ -1,14 +1,19 @@
 //! The kit contract, version 1 (docs/KITS.md): the manifest, the Kits
 //! folder, installing, turning kits on, and importing through a kit's
 //! helper program.
+#[cfg(unix)]
 use operandi_core::interchange;
 use operandi_core::kit_folder::{self, KitState};
-use operandi_core::kit_import::{self, KitImporter};
+use operandi_core::kit_import;
+#[cfg(unix)]
+use operandi_core::kit_import::KitImporter;
 use operandi_core::kit_manifest::{KIT_API_VERSION, KitManifest, this_platform};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::Mutex;
 
 /// The importer table is one per process: tests that set it take turns.
+#[cfg(unix)]
 static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -47,7 +52,7 @@ fn a_good_manifest_parses() {
     assert_eq!(m.kit.id, "toy_import");
     // An API 1 manifest stays API 1 (KIT_API_VERSION is 2 since kit commands).
     assert_eq!(m.kit.api_version, 1);
-    assert!(KIT_API_VERSION >= m.kit.api_version);
+    const { assert!(KIT_API_VERSION >= 2) };
     assert_eq!(m.importers.len(), 1);
     let imp = &m.importers[0];
     assert_eq!(imp.extensions, ["toy"]);
@@ -61,6 +66,45 @@ fn a_kit_for_a_newer_api_says_so() {
         .replace("api_version = 1", "api_version = 99\nshiny_new_field = 1");
     let e = KitManifest::parse(&text).unwrap_err();
     assert!(e.contains("needs kit API 99"), "{e}");
+}
+
+#[test]
+fn min_operandi_says_which_operandi_a_kit_needs() {
+    let with = |min: &str| {
+        manifest("toy_import", "toy", "bin/helper").replace(
+            "api_version = 1",
+            &format!("api_version = 1\nmin_operandi = {min}"),
+        )
+    };
+    // This build (or an older release) is fine; a pre-release suffix and
+    // missing numbers don't matter.
+    for ok in [r#""0.0.1""#, r#""0.1""#, r#""0.1.0-beta.2""#] {
+        let m = KitManifest::parse(&with(ok)).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert!(m.kit.min_operandi.is_some());
+    }
+    // A later release is refused with what to do, even when the kit also
+    // uses a field this build doesn't know yet.
+    let e = KitManifest::parse(&(with(r#""99.1.0""#) + "\nshiny_new_field = 1")).unwrap_err();
+    assert!(
+        e.contains("needs Operandi 99.1.0 or newer") && e.contains("Update Operandi"),
+        "{e}"
+    );
+    for bad in ["2", r#""soon""#, r#""1.x""#] {
+        let e = KitManifest::parse(&with(bad)).unwrap_err();
+        assert!(e.contains("like \"0.2.0\""), "{bad}: {e}");
+    }
+    // Without it, nothing is checked.
+    let m = KitManifest::parse(&manifest("toy_import", "toy", "bin/helper")).unwrap();
+    assert_eq!(m.kit.min_operandi, None);
+}
+
+#[test]
+fn release_numbers_read_operandi_versions() {
+    use operandi_core::kit_manifest::release_numbers;
+    assert_eq!(release_numbers("0.2.0"), Some(vec![0, 2, 0]));
+    assert_eq!(release_numbers("1.10"), Some(vec![1, 10]));
+    assert_eq!(release_numbers("0.3.0-dev+abc"), Some(vec![0, 3, 0]));
+    assert_eq!(release_numbers("v1.0"), None);
 }
 
 #[test]
@@ -538,13 +582,32 @@ mod helper_route {
         assert!(e.contains("canceled"), "{e}");
         assert!(started.elapsed().as_secs() < 10);
         let pid = std::fs::read_to_string(&pid_file).unwrap();
-        let alive = std::process::Command::new("kill")
-            .args(["-0", pid.trim()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap()
-            .success();
-        assert!(!alive, "the helper's worker {pid} still runs");
+        let pid = pid.trim();
+        // The worker is the killed helper's orphan: it can take a moment to
+        // go, and a container's first process may leave it a zombie (dead,
+        // not yet reaped), which `kill -0` still finds. Wait up to 2 s and
+        // count a zombie as stopped.
+        let running = || {
+            let found = std::process::Command::new("kill")
+                .args(["-0", pid])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| {
+                    s.rsplit_once(')')
+                        .map(|(_, r)| r.trim_start().starts_with('Z'))
+                })
+                .unwrap_or(false);
+            found && !zombie
+        };
+        let waited = std::time::Instant::now();
+        while running() && waited.elapsed().as_millis() < 2000 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!running(), "the helper's worker {pid} still runs");
     }
 
     #[test]
@@ -577,8 +640,8 @@ fn the_example_kit_imports_its_cube() {
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "zip"))
-        .expect("a kit zip");
+        .find(|p| kit_folder::is_package(p))
+        .expect("a kit package (.opkit)");
     let kits = out.join("Kits");
     assert_eq!(
         kit_folder::install(&zip, &kits, false).unwrap(),
@@ -596,4 +659,584 @@ fn the_example_kit_imports_its_cube() {
     assert_eq!(imported.scene.items.len(), 1);
     assert_eq!(imported.scene.items[0].mesh.faces.len(), 6);
     assert_eq!(imported.notes[0], "Read 8 points and 6 polygons");
+}
+
+const PYTHON_KIT: &str = r#"
+[kit]
+id = "live_toy"
+name = "Live Toy"
+version = "0.1.0"
+api_version = 2
+licence = "MIT"
+
+[python]
+
+[permissions]
+network = ["localhost:8980"]
+folders = ["{cache}/Toy/exchange"]
+
+[[python.command]]
+name = "liveLink"
+label = "Live Link"
+args = ["on"]
+"#;
+
+#[test]
+fn an_api_2_kit_declares_python_commands_and_permissions() {
+    let m = KitManifest::parse(PYTHON_KIT).unwrap();
+    assert_eq!(m.python.as_ref().unwrap().path, "python");
+    let py = m.python.as_ref().unwrap();
+    assert_eq!(py.commands[0].name, "liveLink");
+    assert_eq!(py.commands[0].args, ["on"]);
+    assert!(m.commands.is_empty(), "[[command]] is kit_commands' table");
+    assert_eq!(
+        m.permissions.describe(),
+        "connects to localhost:8980; uses the folders {cache}/Toy/exchange"
+    );
+}
+
+#[test]
+fn api_2_parts_are_checked() {
+    let bad = |from: &str, to: &str, says: &str| {
+        let e = KitManifest::parse(&PYTHON_KIT.replace(from, to)).unwrap_err();
+        assert!(e.contains(says), "{from} -> {to}: {e}");
+    };
+    bad("api_version = 2", "api_version = 1", "need api_version = 2");
+    bad("localhost:8980", "example.com:80", "only this computer");
+    bad("localhost:8980", "localhost:0", "port 1 to 65535");
+    bad("{cache}/Toy/exchange", "/etc", "must start with one of");
+    bad("{cache}/Toy/exchange", "{cache}/../x", "no ..");
+    bad(
+        "name = \"liveLink\"",
+        "name = \"Live-Link\"",
+        "letters and digits",
+    );
+    bad(
+        "args = [\"on\"]",
+        "args = [\"o n\"]",
+        "letters, digits or _",
+    );
+    // A Python command under [[command]] reads as a command-line command.
+    bad("[[python.command]]", "[[command]]", "unknown field");
+}
+
+#[test]
+fn item_tags_are_channels_and_item_list_finds_them() {
+    use operandi_core::command_line::run_line;
+    let mut e = operandi_core::Editor::default();
+    run_line(&mut e, "mesh.new name:Solid").unwrap().unwrap();
+    let id = e.scene.selection.item.unwrap();
+    run_line(
+        &mut e,
+        &format!("item.channel item:{id} name:tag:PLID value:11"),
+    )
+    .unwrap()
+    .unwrap();
+    let read = |e: &operandi_core::Editor, line: &str| {
+        operandi_core::command_exec::answer(
+            e,
+            line.split_whitespace().next().unwrap(),
+            &operandi_core::command_line::json_args(
+                line.split_whitespace().next().unwrap(),
+                &operandi_core::command_line::tokens(line).unwrap()[1..],
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    assert_eq!(
+        read(&e, &format!("item.channel item:{id} name:tag:PLID value:?")),
+        "11"
+    );
+    let list = read(&e, "operandi.item.list tag:PLID value:11");
+    let v: serde_json::Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(v[0]["id"], id);
+    assert_eq!(v[0]["tags"]["PLID"], "11");
+    assert_eq!(v[0]["kind"], "mesh");
+    assert_eq!(
+        e.history.undo.len(),
+        2,
+        "mesh.new and the tag, one step each"
+    );
+    let none = read(&e, "operandi.item.list tag:PLID value:12");
+    assert_eq!(none, "[]");
+}
+
+#[test]
+fn put_items_writes_a_file_of_items_as_one_step() {
+    use operandi_core::item_put::{ItemPut, PutKind, PutParent};
+    use operandi_core::script_mesh::{MeshData, WeldInput, weld};
+    let soup = |positions: &[f32], indices: &[i32], faces: &[i32], scale, z_up| {
+        weld(&WeldInput {
+            positions,
+            indices,
+            faces,
+            scale,
+            z_up_to_y_up: z_up,
+            ..Default::default()
+        })
+        .map(|w| w.mesh)
+    };
+    let mut e = operandi_core::Editor::default();
+    // Two triangles of a quad, points repeated per triangle (CAD style).
+    let quad = soup(
+        &[
+            0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 0., 0., 1., 1., 0., 0., 1., 0.,
+        ],
+        &[0, 1, 2, 3, 4, 5],
+        &[],
+        2.0,
+        true,
+    )
+    .unwrap();
+    assert_eq!(quad.points.len(), 4, "welded");
+    assert_eq!(quad.polygons, [vec![0, 1, 2], vec![0, 2, 3]]);
+    assert_eq!(quad.points[2], [2.0, 0.0, -2.0], "scaled, Z up to Y up");
+    // One face id for all six loops: one polygon, repeats dropped.
+    let ngon = soup(
+        &[0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0.],
+        &[0, 1, 2, 0, 2, 3],
+        &[7, 7, 7, 7, 7, 7],
+        1.0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(ngon.polygons, [vec![0, 1, 2, 3]]);
+    assert!(soup(&[0., 0., 0.], &[0, 1, 2], &[], 1.0, false).is_err());
+
+    let undo_before = e.history.undo.len();
+    let ids = e
+        .put_items(
+            "Plasticity",
+            vec![
+                ItemPut {
+                    kind: PutKind::Mesh,
+                    name: Some("Base".into()),
+                    parent: Some(PutParent::Entry(1)),
+                    mesh: Some(quad),
+                    material: Some("Plasticity_Mat_3".into()),
+                    tags: vec![("PLID".into(), "11".into())],
+                    ..Default::default()
+                },
+                ItemPut {
+                    kind: PutKind::Group,
+                    name: Some("Parts".into()),
+                    visible: Some(false),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(e.history.undo.len(), undo_before + 1, "one undo step");
+    let base = e.scene.item(ids[0]).unwrap();
+    assert_eq!(base.name, "Base");
+    assert_eq!(base.parent, Some(ids[1]));
+    assert_eq!(base.mesh.faces.len(), 2);
+    assert_eq!(base.mesh.faces[0].material, "Plasticity_Mat_3");
+    assert!(
+        e.scene
+            .shader_tree
+            .material_for_tag("Plasticity_Mat_3")
+            .is_some()
+    );
+    assert_eq!(base.common.extras.tags[0].value, "11");
+    assert!(!e.scene.item(ids[1]).unwrap().visible);
+
+    // Changing an item; a bad entry refuses the whole call.
+    let items = e.scene.items.len();
+    let err = e
+        .put_items(
+            "Plasticity",
+            vec![
+                ItemPut {
+                    item: Some(ids[0]),
+                    name: Some("Renamed".into()),
+                    ..Default::default()
+                },
+                ItemPut {
+                    mesh: Some(MeshData {
+                        points: vec![[0.0; 3]],
+                        polygons: vec![vec![0, 1, 2]],
+                    }),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap_err();
+    assert!(err.starts_with("Entry 1"), "{err}");
+    assert_eq!(e.scene.items.len(), items);
+    assert_eq!(
+        e.scene.item(ids[0]).unwrap().name,
+        "Base",
+        "nothing changed"
+    );
+    e.put_items(
+        "Plasticity",
+        vec![ItemPut {
+            item: Some(ids[0]),
+            name: Some("Renamed".into()),
+            tags: vec![("PLID".into(), String::new())],
+            ..Default::default()
+        }],
+    )
+    .unwrap();
+    let base = e.scene.item(ids[0]).unwrap();
+    assert_eq!(base.name, "Renamed");
+    assert!(base.common.extras.tags.is_empty(), "an empty value removes");
+    assert_eq!(base.mesh.faces.len(), 2, "no mesh given: kept");
+}
+
+#[test]
+fn welding_a_cad_mesh_keeps_its_normals_and_finds_its_hard_edges() {
+    use operandi_core::script_mesh::{WeldInput, weld};
+    // Two CAD faces of a box meeting at the edge x = 1: the floor (z = 0)
+    // and a wall (x = 1), each two triangles; the shared edge's points are
+    // sent twice, once per face, with each face's normal.
+    let positions = [
+        0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0., // floor
+        1., 0., 0., 1., 0., 1., 1., 1., 1., 1., 1., 0., // wall
+    ];
+    let up = [0f32, 0., 1.];
+    let side = [1f32, 0., 0.];
+    let normals: Vec<f32> = [up, up, up, up, side, side, side, side].concat();
+    let indices = [0, 1, 2, 0, 2, 3, 7, 4, 5, 7, 5, 6];
+    let groups = [0, 6, 6, 6];
+    let w = weld(&WeldInput {
+        positions: &positions,
+        indices: &indices,
+        normals: &normals,
+        groups: &groups,
+        scale: 1.0,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(w.mesh.points.len(), 6, "the shared edge welds");
+    assert_eq!(w.polygon_groups, [0, 0, 1, 1]);
+    let (a, b) = (1u32, 2u32);
+    assert_eq!(
+        w.hard_edges.iter().copied().collect::<Vec<_>>(),
+        [(a, b)],
+        "only the crease is hard"
+    );
+    let rows = w.corner_normals.unwrap();
+    assert_eq!(rows[0][0], [0.0, 0.0, 1.0]);
+    assert_eq!(rows[2][0], [1.0, 0.0, 0.0]);
+    // Without normals the angle between CAD faces finds the same edge;
+    // past 90 degrees it isn't hard.
+    let by_angle = |angle| {
+        weld(&WeldInput {
+            positions: &positions,
+            indices: &indices,
+            groups: &groups,
+            hard_angle: Some(angle),
+            scale: 1.0,
+            ..Default::default()
+        })
+        .unwrap()
+        .hard_edges
+        .len()
+    };
+    assert_eq!(by_angle(25.0), 1);
+    assert_eq!(by_angle(95.0), 0);
+
+    // Written by put_items: the normal map and the HardEdges set.
+    let mut e = operandi_core::Editor::default();
+    let ids = e
+        .put_items(
+            "Plasticity",
+            vec![operandi_core::item_put::ItemPut {
+                mesh: Some(w.mesh),
+                normals: Some(rows),
+                hard_edges: Some(w.hard_edges),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    let mesh = &e.scene.item(ids[0]).unwrap().mesh;
+    assert_eq!(
+        operandi_core::vertex_normals::shown_map_name(mesh),
+        Some(operandi_core::vertex_normals::DEFAULT_MAP)
+    );
+    assert_eq!(operandi_core::vertex_normals::hard_edges(mesh).len(), 1);
+}
+
+/// Copies of one part (turned, moved, scaled, mirrored) come in as Mesh
+/// Instances of the first, each where its own points were.
+#[test]
+fn copies_of_a_part_become_instances_placed_like_the_copies() {
+    use glam::{DMat3, DQuat, DVec3};
+    use operandi_core::item_put::{ItemPut, find_instances};
+    use operandi_core::script_mesh::MeshData;
+    // An uneven wedge, so no turn maps it onto itself.
+    let base: Vec<DVec3> = [
+        [0., 0., 0.],
+        [2., 0., 0.],
+        [0., 1., 0.],
+        [0., 0., 3.],
+        [0.5, 0.2, 0.1],
+    ]
+    .iter()
+    .map(|p| DVec3::from_array(*p))
+    .collect();
+    let polygons = vec![vec![0, 2, 1], vec![0, 1, 3], vec![0, 3, 2], vec![1, 2, 3]];
+    let put = |m: DMat3, t: DVec3, centre: Option<DVec3>| {
+        let world: Vec<DVec3> = base.iter().map(|p| m * *p + t).collect();
+        let c = centre.unwrap_or(DVec3::ZERO);
+        ItemPut {
+            mesh: Some(MeshData {
+                points: world.iter().map(|p| (*p - c).to_array()).collect(),
+                polygons: polygons.clone(),
+            }),
+            position: centre.map(|c| c.to_array()),
+            ..Default::default()
+        }
+    };
+    let turn = DMat3::from_quat(DQuat::from_euler(glam::EulerRot::XYZ, 0.3, -1.1, 2.0));
+    let mirror = DMat3::from_diagonal(DVec3::new(-1., 1., 1.));
+    let copies = [
+        (
+            DMat3::IDENTITY,
+            DVec3::ZERO,
+            Some(DVec3::new(0.5, 0.25, 0.75)),
+        ),
+        (DMat3::IDENTITY, DVec3::new(5., 0., 0.), None),
+        (turn, DVec3::new(0., 4., -2.), None),
+        (turn * 2.5, DVec3::new(1., 1., 1.), None),
+        (turn * mirror, DVec3::new(-3., 0., 0.), None),
+    ];
+    let mut puts: Vec<ItemPut> = copies.iter().map(|(m, t, c)| put(*m, *t, *c)).collect();
+    // A different part with the same polygons stays its own mesh.
+    let mut other = put(
+        DMat3::from_diagonal(DVec3::new(1., 2., 1.)),
+        DVec3::ZERO,
+        None,
+    );
+    other.name = Some("Stretched".into());
+    puts.push(other);
+    let want: Vec<Vec<DVec3>> = copies
+        .iter()
+        .map(|(m, t, _)| base.iter().map(|p| *m * *p + *t).collect())
+        .collect();
+    assert_eq!(find_instances(&mut puts), 4);
+    assert!(puts[5].instance_of.is_none() && puts[5].mesh.is_some());
+    let mut e = operandi_core::Editor::default();
+    let ids = e.put_items("Copies", puts).unwrap();
+    let source = e.scene.item(ids[0]).unwrap().clone();
+    for (k, id) in ids.iter().enumerate().take(5).skip(1) {
+        let item = e.scene.item(*id).unwrap();
+        assert_eq!(item.instance_of, Some(ids[0]), "copy {k}");
+        let world = e.scene.world_matrix(*id).unwrap();
+        for (p, w) in source.mesh.vertices.iter().zip(&want[k]) {
+            let got = world.transform_point3(*p);
+            assert!((got - *w).length() < 1e-6, "copy {k}: {got} for {w}");
+        }
+    }
+}
+
+/// A CAD mesh's faces, kept as polygon groups in an item tag: select whole
+/// faces, their borders, Part tags and selection sets.
+#[test]
+fn polygon_groups_select_whole_cad_faces_and_their_borders() {
+    use operandi_core::command_line::run_line;
+    use operandi_core::item_put::ItemPut;
+    use operandi_core::script_mesh::MeshData;
+    let run =
+        |e: &mut operandi_core::Editor, line: &str| run_line(e, line).expect("a headless command");
+    // A cube: two CAD faces, the bottom (polygon 0) and the rest.
+    let points = vec![
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [1., 1., 0.],
+        [0., 1., 0.],
+        [0., 0., 1.],
+        [1., 0., 1.],
+        [1., 1., 1.],
+        [0., 1., 1.],
+    ];
+    let polygons = vec![
+        vec![0, 3, 2, 1],
+        vec![4, 5, 6, 7],
+        vec![0, 1, 5, 4],
+        vec![1, 2, 6, 5],
+        vec![2, 3, 7, 6],
+        vec![3, 0, 4, 7],
+    ];
+    let groups = [3, 8, 8, 8, 8, 8];
+    let mut e = operandi_core::Editor::default();
+    let ids = e
+        .put_items(
+            "Cube",
+            vec![ItemPut {
+                mesh: Some(MeshData { points, polygons }),
+                tags: vec![(
+                    "PLFG".into(),
+                    operandi_core::polygon_groups::encode(&groups),
+                )],
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    let cube = ids[0];
+    e.scene.selection.item = Some(cube);
+    // Nothing selected: nothing to grow.
+    assert!(run(&mut e, "operandi.groups.select tag:PLFG").is_err());
+    e.scene.selection.faces = vec![3].into();
+    run(&mut e, "operandi.groups.select tag:PLFG").unwrap();
+    assert_eq!(e.scene.selection.faces, [1, 2, 3, 4, 5]);
+    run(&mut e, "operandi.groups.borders tag:PLFG").unwrap();
+    let mut borders = e.scene.selection.edges.clone();
+    borders.sort();
+    assert_eq!(
+        borders,
+        [(0, 1), (0, 3), (1, 2), (2, 3)],
+        "the bottom's rim"
+    );
+    run(&mut e, "operandi.groups.parts tag:PLFG").unwrap();
+    let parts: Vec<_> = e
+        .scene
+        .item(cube)
+        .unwrap()
+        .mesh
+        .faces
+        .iter()
+        .map(|f| f.part.clone())
+        .collect();
+    assert_eq!(parts[0].as_deref(), Some("Face 3"));
+    assert_eq!(parts[5].as_deref(), Some("Face 8"));
+    run(&mut e, "operandi.groups.sets tag:PLFG prefix:CAD").unwrap();
+    let sets = &e.scene.item(cube).unwrap().mesh.attributes.polygon_sets;
+    assert_eq!(sets["CAD3"].len(), 1);
+    assert_eq!(sets["CAD8"].len(), 5);
+    // Undo takes the sets away again.
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    assert!(
+        e.scene
+            .item(cube)
+            .unwrap()
+            .mesh
+            .attributes
+            .polygon_sets
+            .is_empty()
+    );
+    // A mesh that changed since is refused.
+    e.scene.item_mut(cube).unwrap().common.extras.tags[0].value = "3:1".into();
+    let refused = run(&mut e, "operandi.groups.select tag:PLFG").unwrap_err();
+    assert!(refused.contains("has changed"), "{refused}");
+    assert!(run(&mut e, "operandi.groups.select tag:NOPE").is_err());
+}
+
+/// With fillets, a face selection takes the small bent faces between it
+/// and its neighbours, but not the neighbours.
+#[test]
+fn polygon_groups_select_faces_with_their_fillets() {
+    use operandi_core::command_line::run_line;
+    use operandi_core::item_put::ItemPut;
+    use operandi_core::script_mesh::MeshData;
+    // A wide floor, a two-strip fillet, a wall.
+    let points = vec![
+        [-20., 0., 0.],
+        [10., 0., 0.],
+        [10., 10., 0.],
+        [-20., 10., 0.],
+        [10.3, 0., 0.05],
+        [10.3, 10., 0.05],
+        [10.5, 0., 0.3],
+        [10.5, 10., 0.3],
+        [10.5, 0., 20.],
+        [10.5, 10., 20.],
+    ];
+    let polygons = vec![
+        vec![0, 1, 2, 3],
+        vec![1, 4, 5, 2],
+        vec![4, 6, 7, 5],
+        vec![6, 8, 9, 7],
+    ];
+    let mut e = operandi_core::Editor::default();
+    let ids = e
+        .put_items(
+            "Fillet",
+            vec![ItemPut {
+                mesh: Some(MeshData { points, polygons }),
+                tags: vec![(
+                    "PLFG".into(),
+                    operandi_core::polygon_groups::encode(&[0, 1, 1, 2]),
+                )],
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    e.scene.selection.item = Some(ids[0]);
+    e.scene.selection.faces = vec![0].into();
+    run_line(&mut e, "operandi.groups.select tag:PLFG")
+        .unwrap()
+        .unwrap();
+    assert_eq!(e.scene.selection.faces, [0], "the floor alone");
+    run_line(&mut e, "operandi.groups.select tag:PLFG fillets:true")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        e.scene.selection.faces,
+        [0, 1, 2],
+        "the floor and its fillet"
+    );
+    // A stricter bend leaves the fillet out.
+    e.scene.selection.faces = vec![0].into();
+    run_line(
+        &mut e,
+        "operandi.groups.select tag:PLFG fillets:true angle:60",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(e.scene.selection.faces, [0]);
+}
+
+#[test]
+fn polygon_group_borders_can_keep_only_the_sharp_ones() {
+    use operandi_core::command_line::run_line;
+    use operandi_core::item_put::ItemPut;
+    use operandi_core::script_mesh::MeshData;
+    // A flat strip of three quads, the last bent up 90°: groups 0 | 1 | 2.
+    // 0 and 1 meet flat (a seam angle drops that border), 1 and 2 at 90°.
+    let points = vec![
+        [0., 0., 0.],
+        [0., 0., 1.],
+        [1., 0., 0.],
+        [1., 0., 1.],
+        [2., 0., 0.],
+        [2., 0., 1.],
+        [2., 1., 0.],
+        [2., 1., 1.],
+    ];
+    let polygons = vec![vec![0, 1, 3, 2], vec![2, 3, 5, 4], vec![4, 5, 7, 6]];
+    let mut e = operandi_core::Editor::default();
+    let ids = e
+        .put_items(
+            "Strip",
+            vec![ItemPut {
+                mesh: Some(MeshData { points, polygons }),
+                tags: vec![(
+                    "PLFG".into(),
+                    operandi_core::polygon_groups::encode(&[0, 1, 2]),
+                )],
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    e.scene.selection.item = Some(ids[0]);
+    run_line(&mut e, "operandi.groups.borders tag:PLFG")
+        .unwrap()
+        .unwrap();
+    assert_eq!(e.scene.selection.edges, vec![(2, 3), (4, 5)]);
+    run_line(&mut e, "operandi.groups.borders tag:PLFG angle:45")
+        .unwrap()
+        .unwrap();
+    assert_eq!(e.scene.selection.edges, vec![(4, 5)]);
+    // Past every bend: nothing to select, and the selection stays.
+    assert!(
+        run_line(&mut e, "operandi.groups.borders tag:PLFG angle:120")
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(e.scene.selection.edges, vec![(4, 5)]);
 }

@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-pub(super) fn write_bytes(path: &Path, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_bytes(path: &Path, temp: &Path, bytes: &[u8]) -> io::Result<()> {
     // Exclusive creation establishes cleanup ownership. An occupied temp is untouched.
     let mut file = fs::OpenOptions::new()
         .write(true)

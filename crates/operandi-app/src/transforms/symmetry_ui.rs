@@ -1,7 +1,7 @@
 //! Symmetry in the viewport (symmetry-2026-11-13): the seam snap for
 //! placed points (SYM3-23) and the status-bar notices (SYM3-25, SYM3-40,
 //! SS-SYM-04/08). The geometry rules live in `operandi_core::symmetry`.
-use super::*;
+use crate::*;
 
 /// Past this |cos| between the way to the symmetry plane and the view ray
 /// (about 11°), the plane faces the camera and the seam snap is skipped.
@@ -12,7 +12,7 @@ impl Operandi {
     /// is within Symmetry Seam Snap (snapping preferences, 8 px by default)
     /// of it on screen (the snap service's `Role::SymmetrySeam`); unchanged
     /// with Symmetry off or farther away.
-    pub(super) fn symmetry_seam_snap(&self, point: DVec3, r: Rect) -> DVec3 {
+    pub(crate) fn symmetry_seam_snap(&self, point: DVec3, r: Rect) -> DVec3 {
         let symmetry = self.editor.active_symmetry();
         if symmetry.axis.is_none() {
             return point;
@@ -55,7 +55,7 @@ impl Operandi {
     /// last creation (crossing the plane), and the open tool's notice when
     /// it changes ("<Tool> ignores Symmetry for now", a symmetric sketch's
     /// plane), so no tool ignores the setting silently.
-    pub(super) fn sync_symmetry_notice(&mut self) {
+    pub(crate) fn sync_symmetry_notice(&mut self) {
         if let Some(note) = self.editor.symmetry_note.take() {
             self.status = note;
         }
@@ -90,7 +90,7 @@ impl Operandi {
     /// symmetry plane, centred on the mesh and a little larger than it, in
     /// world space. Empty with Symmetry off, no visible mesh, or this
     /// view's Show Symmetry Plane off.
-    pub(super) fn symmetry_seam_guide(&self) -> Vec<[DVec3; 4]> {
+    pub(crate) fn symmetry_seam_guide(&self) -> Vec<[DVec3; 4]> {
         if !self.display.settings.drawing.symmetry_plane {
             return Vec::new();
         }

@@ -556,6 +556,48 @@ pub enum OpStatus {
     Noted(Vec<crate::meshop_types::OpNote>),
 }
 
+/// The notes on an op's Select by Index rows (#19, MSS-44): numbers made
+/// on a mesh with another count may point at other elements now, and
+/// numbers past the end of the mesh below are skipped. Neither is an
+/// error: the op still runs.
+fn index_notes(
+    rows: &[SelOp],
+    input: &Mesh,
+    element: crate::meshop_types::SelElement,
+) -> Vec<crate::meshop_types::OpNote> {
+    let what = element.plural();
+    let now = element.count(input);
+    let follow =
+        "A rule-based selection (Edges by Angle, Vertex Count, Normal ...) follows changes";
+    let made_on = rows
+        .iter()
+        .filter(|r| r.counts())
+        .find_map(|r| match r.kind {
+            crate::meshop_selection::SelKind::Index { made_on, .. } => {
+                made_on.filter(|&m| m as usize != now)
+            }
+            _ => None,
+        });
+    let text = if let Some(made_on) = made_on {
+        format!(
+            "Select by Index was made on {made_on} {what}; the mesh below now has {now}, \
+             so the numbers may point at other {what}. {follow}"
+        )
+    } else if let Some((bad, now)) = crate::meshop_selection::index_past_end(rows, input, element) {
+        format!(
+            "Select by Index names number {bad}, but the mesh below has {now} {what}: numbers \
+             past the end are skipped, and the others may point at other {what}. {follow}"
+        )
+    } else {
+        return Vec::new();
+    };
+    vec![crate::meshop_types::OpNote {
+        item: 0,
+        text,
+        problem: false,
+    }]
+}
+
 /// The op on `ctx.input`, without the guard. Values are re-checked by the
 /// op because a file or script can bypass the panel (SAFE-10).
 /// `selection` is its Selection rows resolved (`None` for a row whose
@@ -585,6 +627,7 @@ fn run_op(
     // pick points (the deformers) still move a mesh of bare points, such
     // as a Gaussian Splats proxy (splat_stack.rs).
     if def.takes_selection()
+        && !def.runs_without_polygons()
         && input.faces.is_empty()
         && (def.selection_element() != crate::meshop_types::SelElement::Point
             || input.vertices.is_empty())
@@ -602,38 +645,16 @@ fn run_op(
     } else {
         None
     };
-    // #19: captured numbers on a mesh whose count changed may now name
-    // other elements; say so on the row (they still run).
-    let mut notes = Vec::new();
-    let made_on = rows
-        .iter()
-        .filter(|r| r.counts())
-        .find_map(|r| match r.kind {
-            crate::meshop_selection::SelKind::Index { made_on, .. } => {
-                made_on.filter(|&m| m as usize != element.count(input))
-            }
-            _ => None,
-        });
-    if let Some(made_on) = made_on
-        && def.takes_selection()
-    {
-        let now = element.count(input);
-        {
-            notes.push(crate::meshop_types::OpNote {
-                item: 0,
-                text: format!(
-                    "Select by Index was made on {made_on} {what}; the mesh below now has {now}, \
-                     so the numbers may point at other {what}. A rule-based selection \
-                     (Edges by Angle, Vertex Count, Normal ...) follows changes",
-                    what = element.plural()
-                ),
-                problem: false,
-            });
-        }
-    }
+    // #19, MSS-44: captured numbers that may now name other elements, or
+    // name ones past the end, are said on the row (they still run).
+    let mut notes = if def.takes_selection() {
+        index_notes(&rows, input, element)
+    } else {
+        Vec::new()
+    };
     // A Selection input that picked nothing: nothing to do (PG-04).
     if selection.as_ref().is_some_and(Vec::is_empty) {
-        return Ok((input.clone(), Vec::new()));
+        return Ok((input.clone(), notes));
     }
     let (clean, groups) = crate::meshop_selection::split_groups(input);
     let ctx = OpContext {
@@ -749,12 +770,10 @@ pub fn guarded_point_op(
     Ok((out, notes))
 }
 
-/// SAFE-04: the op inside a guard. A panic, an error, an invalid result or
-/// one over the limits is a failure with a short reason; nothing escapes.
-/// `links` are the op's resolved item links (see [`OpDef::links`]).
-// One more than the lint likes: each is a separate cached input.
+/// The op run with a panic guard and the output limits checked, its
+/// result not yet validated ([`guarded_op`], [`guarded_shared_op`]).
 #[allow(clippy::too_many_arguments)]
-pub fn guarded_op(
+fn run_guarded(
     input: &Mesh,
     op: &MeshOp,
     links: &[Linked],
@@ -779,6 +798,62 @@ pub fn guarded_op(
             out.vertices.len(),
             limits.max_polygons
         ));
+    }
+    Ok((out, notes))
+}
+
+/// SAFE-04: the op inside a guard. A panic, an error, an invalid result or
+/// one over the limits is a failure with a short reason; nothing escapes.
+/// `links` are the op's resolved item links (see [`OpDef::links`]).
+// One more than the lint likes: each is a separate cached input.
+#[allow(clippy::too_many_arguments)]
+pub fn guarded_op(
+    input: &Mesh,
+    op: &MeshOp,
+    links: &[Linked],
+    reads: &[f64],
+    time: Tick,
+    limits: Limits,
+    pipe: &crate::meshop_tool_pipe::Pipe,
+    chain: &crate::meshop_tool_chain::ToolChain,
+    selection: &[Option<SelOp>],
+) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
+    let (out, notes) = run_guarded(
+        input, op, links, reads, time, limits, pipe, chain, selection,
+    )?;
+    match catch_unwind(AssertUnwindSafe(|| out.validate())) {
+        Ok(Ok(())) => Ok((out, notes)),
+        Ok(Err(e)) => Err(format!("It made an invalid mesh: {e}")),
+        Err(_) => Err("Its result couldn't be checked (an internal error)".into()),
+    }
+}
+
+/// [`guarded_op`] on a stack's shared input, with the result shared and
+/// marked checked. A deformer (Skin, Muscle Push...) only moves points of
+/// a checked input: its result is proven valid from the moved points
+/// (`prove_points_moved`, the drag tools' check) instead of a walk of
+/// every polygon, so a rig playing through a stack costs what the
+/// deformers cost.
+#[allow(clippy::too_many_arguments)]
+fn guarded_shared_op(
+    input: &Shared<Mesh>,
+    op: &MeshOp,
+    links: &[Linked],
+    reads: &[f64],
+    time: Tick,
+    limits: Limits,
+    pipe: &crate::meshop_tool_pipe::Pipe,
+    chain: &crate::meshop_tool_chain::ToolChain,
+    selection: &[Option<SelOp>],
+) -> std::result::Result<(Shared<Mesh>, Vec<crate::meshop_types::OpNote>), String> {
+    let (out, notes) = run_guarded(
+        input, op, links, reads, time, limits, pipe, chain, selection,
+    )?;
+    let out = Shared::new(out);
+    // Either way the result is marked checked: later readers skip the walk.
+    let proven = catch_unwind(AssertUnwindSafe(|| out.prove_points_moved(input))).unwrap_or(false);
+    if proven {
+        return Ok((out, notes));
     }
     match catch_unwind(AssertUnwindSafe(|| out.validate())) {
         Ok(Ok(())) => Ok((out, notes)),
@@ -930,6 +1005,9 @@ struct Entry {
     inputs: OpInputs,
     output: Shared<Mesh>,
     status: OpStatus,
+    /// `output` without its group sets, made the first time someone
+    /// selects on this level (MSS-31, mesh_stack_selection.rs).
+    shown: std::sync::OnceLock<Shared<Mesh>>,
 }
 
 /// The cached results of one item's stack: `entries[i]` is the result of
@@ -996,7 +1074,7 @@ fn run_chain(
             (input, OpStatus::Off)
         } else {
             counter.fetch_add(1, Ordering::Relaxed);
-            match guarded_op(
+            match guarded_shared_op(
                 &input,
                 op,
                 &op_inputs.links,
@@ -1008,9 +1086,6 @@ fn run_chain(
                 &op_inputs.selection,
             ) {
                 Ok((mesh, notes)) => {
-                    let mesh = Shared::new(mesh);
-                    // Checked above; later readers skip the walk.
-                    mesh.record_checked();
                     let status = if notes.is_empty() {
                         OpStatus::Ok
                     } else {
@@ -1028,6 +1103,7 @@ fn run_chain(
             inputs: op_inputs.clone(),
             output,
             status,
+            shown: Default::default(),
         });
     }
     let top = entries
@@ -1150,6 +1226,16 @@ impl std::fmt::Debug for Runtime {
 impl Runtime {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Drops every cached result, so each stack runs again: a kit's
+    /// mesh operations became runnable or stopped (kit_meshop.rs).
+    pub fn forget_results(&self) {
+        let mut s = self.lock();
+        s.chains.clear();
+        for job in s.jobs.values() {
+            job.cancel.store(true, Ordering::SeqCst);
+        }
+        s.jobs.clear();
     }
     /// Background mode: `result` never blocks; evaluations run on worker
     /// threads and `waker` asks for a repaint when one lands.
@@ -1416,6 +1502,62 @@ impl Runtime {
             wake();
         }
     }
+    /// The mesh `item`'s stack shows after the op `upto` (the whole stack
+    /// for `None`), from the same evaluation as [`Self::result`], and
+    /// whether that evaluation is current. Selecting on stack geometry
+    /// reads it (MSS-31, mesh_stack_selection.rs). `None` before the
+    /// first result, or when `upto` isn't in it.
+    pub fn level(
+        &self,
+        scene: &crate::Scene,
+        item: &crate::Item,
+        upto: Option<u64>,
+    ) -> Option<(Shared<Mesh>, bool)> {
+        let result = self.result(scene, item)?;
+        let Some(op) = upto else {
+            return Some((result.mesh, result.current));
+        };
+        let s = self.lock();
+        let entry = s
+            .chains
+            .get(&item.id)?
+            .entries
+            .iter()
+            .find(|e| e.op.id == op)?;
+        let shown = entry
+            .shown
+            .get_or_init(|| crate::meshop_selection::strip_groups(&entry.output))
+            .clone();
+        Some((shown, result.current))
+    }
+    /// [`Self::level`] with the ops' named groups kept (the reserved
+    /// sets `level` strips): what a selection row above that level
+    /// resolves on, as evaluating the stack does. Select by Previous
+    /// Operation reads them (#731); the numbering is `level`'s, since
+    /// stripping only drops sets.
+    pub fn level_with_groups(
+        &self,
+        scene: &crate::Scene,
+        item: &crate::Item,
+        upto: Option<u64>,
+    ) -> Option<Shared<Mesh>> {
+        let result = self.result(scene, item)?;
+        let s = self.lock();
+        let chain = s.chains.get(&item.id)?;
+        match upto {
+            Some(op) => chain
+                .entries
+                .iter()
+                .find(|e| e.op.id == op)
+                .map(|e| e.output.clone()),
+            None => Some(
+                chain
+                    .entries
+                    .last()
+                    .map_or(result.mesh, |e| e.output.clone()),
+            ),
+        }
+    }
     /// Blocks until no evaluation is running (tests, save, Freeze from a
     /// script). The UI never calls it.
     pub fn wait(&self) {
@@ -1461,6 +1603,17 @@ impl Runtime {
         // wrong answer, since every reuse re-checks the recipe (MO-03).
         self.lock().chains.insert(item.id, chain);
         Some(out)
+    }
+    /// The cached result of op `index` in `item`'s stack (the mesh after
+    /// it), from the last evaluation; `None` before one. The bridge reads
+    /// a Python Mesh Op's own result with it (meshop_python.rs).
+    pub fn op_result(&self, item: u64, index: usize) -> Option<Shared<Mesh>> {
+        let s = self.lock();
+        s.chains
+            .get(&item)?
+            .entries
+            .get(index)
+            .map(|e| e.output.clone())
     }
     /// Forget results of items that are gone (SAFE-15: deleting an item
     /// frees its cache) and of items that no longer have a stack.
@@ -1661,8 +1814,14 @@ mod tests {
             OpKind::new("poly.bevel.item").unwrap(),
             OpKind::new("pmodel.triangulate.item").unwrap(),
         ]);
-        // A polygon number past the end fails the bevel (SAFE-06).
-        s.ops[1].selection = vec![index("999")];
+        // A Select by Range with no step fails the bevel (SAFE-06).
+        s.ops[1].selection = vec![crate::meshop_selection_items::SelLink::inline(
+            crate::meshop_selection::SelOp::new(crate::meshop_selection::SelKind::Range {
+                start: 0,
+                end: 0,
+                step: 0,
+            }),
+        )];
         let e = evaluate_stack(&empty(), &s);
         assert!(matches!(e.statuses[1], OpStatus::Failed(_)));
         assert_eq!(e.statuses[2], OpStatus::Ok);
@@ -1682,14 +1841,20 @@ mod tests {
     }
 
     #[test]
-    fn select_by_index_out_of_range_fails_the_op() {
+    fn select_by_index_past_the_end_is_skipped_with_a_note() {
+        // MSS-44: a note on the row, not an error; the rest still run.
         let mut s = stack(vec![
             OpKind::new("prim.cube.item").unwrap(),
             OpKind::new("pmodel.triangulate.item").unwrap(),
         ]);
         s.ops[1].selection = vec![index("2,40")];
         let e = evaluate_stack(&empty(), &s);
-        assert!(matches!(&e.statuses[1], OpStatus::Failed(r) if r.contains("40")));
+        assert!(
+            matches!(&e.statuses[1], OpStatus::Noted(n) if n[0].text.contains("40") && !n[0].problem),
+            "{:?}",
+            e.statuses
+        );
+        assert_eq!(e.mesh.faces.len(), 7);
         s.ops[1].selection = vec![index("2")];
         assert_eq!(evaluate_stack(&empty(), &s).mesh.faces.len(), 7);
     }

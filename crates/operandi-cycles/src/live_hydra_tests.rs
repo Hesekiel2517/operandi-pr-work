@@ -11,11 +11,28 @@ use operandi_core::live_delta::Edit;
 use operandi_core::{Command, Editor, Mesh, Transform};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+/// The helper in a built Hydra kit folder, for this platform
+/// (`bin/<os>-<arch>/operandi-hydra`, `.exe` on Windows).
+fn hydra_helper(kits: &std::path::Path) -> PathBuf {
+    kits.join(format!(
+        "hydra/bin/{}/operandi-hydra{}",
+        operandi_core::kit_manifest::this_platform(),
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+
+/// Where the Hydra helper builds (scripts/build-hydra-helper.sh): Apple
+/// silicon Macs, x86_64 Linux and x64 Windows.
+const HYDRA_PLATFORM: bool = cfg!(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+));
 
 fn built_kit() -> Option<PathBuf> {
     let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
-    let helper = kits.join("hydra/bin/macos-aarch64/operandi-hydra");
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && helper.is_file() {
+    let helper = hydra_helper(&kits);
+    if HYDRA_PLATFORM && helper.is_file() {
         Some(kits)
     } else {
         eprintln!("skipped: the Hydra helper isn't built (scripts/build-hydra-helper.sh)");
@@ -178,4 +195,33 @@ fn a_live_storm_session_follows_the_camera_and_the_scene() {
     // Nothing changed: nothing is sent.
     assert_eq!(s.send_scene(snapshot_of(&e)).unwrap(), Edit::None);
     drop(s);
+}
+
+#[test]
+fn a_paused_storm_session_draws_nothing_until_it_resumes() {
+    let Some(kits) = built_kit() else { return };
+    let renderer = storm(&kits);
+    assert!(renderer.live, "the Hydra kit declares live = true");
+    let e = lit_cube();
+    let mut s = LiveSession::start(&renderer).unwrap();
+    s.send_scene(snapshot_of(&e)).unwrap();
+    s.send_view(&view_from(0.));
+    frame_for(&mut s, 1, 1);
+    // Paused (the Preview's Pause): a new camera draws nothing.
+    s.set_paused(true);
+    assert!(s.send_view(&view_from(0.5)));
+    let quiet = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < quiet {
+        assert!(
+            s.take_frame().is_none_or(|f| f.view_seq < 2),
+            "drew while paused"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(s.last_error().is_none(), "{:?}", s.last_error());
+    // Resumed: the newest camera draws.
+    s.set_paused(false);
+    let f = frame_for(&mut s, 2, 1);
+    assert_eq!(f.view_seq, 2);
+    assert!(s.last_error().is_none(), "{:?}", s.last_error());
 }

@@ -70,6 +70,27 @@ fn transforms_become_trs_in_degrees_with_operandis_rotation_order() {
     assert_eq!(plan_of(&scene).prims[0].order, RotateOrder::Zxy);
 }
 
+/// Translate, rotate and scale can't say a shear, so a leaning item
+/// (item_shear.rs) is one matrix: its own local matrix.
+#[test]
+fn a_leaning_item_is_one_matrix() {
+    let mut scene = box_scene("Box");
+    assert_eq!(plan_of(&scene).prims[0].matrix, None);
+    let t = &mut scene.items[0].transform;
+    t.translation = DVec3::new(1.0, 2.0, 3.0);
+    t.rotation = DVec3::new(0.3, 0.0, -0.8);
+    t.scale = DVec3::new(2.0, 1.0, 0.5);
+    t.shear = DVec3::new(0.5, 0.0, -0.25);
+    let local = scene.items[0].transform.matrix();
+    let p = plan_of(&scene);
+    assert_eq!(p.prims[0].matrix, Some(local.to_cols_array()));
+    assert!(
+        p.notes.iter().all(|n| !n.contains("shear")),
+        "{:?}",
+        p.notes
+    );
+}
+
 #[test]
 fn children_nest_under_their_parents() {
     let mut scene = box_scene("Parent");

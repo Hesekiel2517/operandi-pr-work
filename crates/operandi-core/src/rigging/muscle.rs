@@ -26,6 +26,9 @@ use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// MU-110..113, reachable from outside the crate as `muscle::collide`.
+pub use crate::rigging::muscle_collide as collide;
+
 /// The saved type ids (Operandi's own).
 pub const MUSCLE_OP: &str = "operandi.muscle.item";
 pub const PUSH_OP: &str = "operandi.musclePush.item";
@@ -63,7 +66,25 @@ pub struct MuscleValues {
     pub damping: f64,
     /// MU-41: muscles stay out of renders unless this is on.
     pub render: bool,
+    /// MU-120: how far from Start to End the muscle is fattest (0.5,
+    /// the middle, in scenes saved before it).
+    #[serde(default = "middle")]
+    pub peak: f64,
+    /// MU-110: flattens against other muscles that collide (off in
+    /// scenes saved before it).
+    #[serde(default)]
+    pub collide: bool,
 }
+
+fn middle() -> f64 {
+    PEAK_MIDDLE
+}
+
+/// MU-120: the default Peak, the shape muscles had before Peak.
+pub const PEAK_MIDDLE: f64 = 0.5;
+/// MU-120: how near either end the peak may go, so neither side of the
+/// belly is squeezed to nothing.
+pub const PEAK_RANGE: (f64, f64) = (0.1, 0.9);
 
 impl Default for MuscleValues {
     /// A plausible bicep on a 1.8 m character (MU-11).
@@ -84,6 +105,8 @@ impl Default for MuscleValues {
             stiffness: 0.5,
             damping: 0.3,
             render: false,
+            peak: PEAK_MIDDLE,
+            collide: false,
         }
     }
 }
@@ -101,6 +124,7 @@ impl MuscleValues {
             self.jiggle,
             self.stiffness,
             self.damping,
+            self.peak,
         ];
         if numbers.iter().any(|n| !n.is_finite()) {
             return Err("Not a number".into());
@@ -125,6 +149,9 @@ impl MuscleValues {
         }
         if self.rest_length < 0. {
             return Err("Rest Length can't be below 0".into());
+        }
+        if !(PEAK_RANGE.0..=PEAK_RANGE.1).contains(&self.peak) {
+            return Err("Peak is 10% to 90%".into());
         }
         if !(0. ..=4.).contains(&self.bulge) {
             return Err("Bulge is 0 to 400%".into());
@@ -175,22 +202,68 @@ pub struct Shape {
     pub end_radius: f64,
     /// The middle's radius now, as a factor of `radius`.
     pub fat: f64,
+    /// MU-120: where along the line it is fattest.
+    pub peak: f64,
+    /// MU-110: whether it flattens against other colliding muscles.
+    pub collide: bool,
 }
 
 impl Shape {
-    /// The rest radius at `u` along the line (0 Start, 1 End): the ends'
-    /// radius, rising to Radius in the middle.
-    pub fn rest_radius(&self, u: f64) -> f64 {
-        let belly = (std::f64::consts::PI * u.clamp(0., 1.)).sin();
-        self.radius * (self.end_radius + (1. - self.end_radius) * belly)
+    /// 0 at the ends rising to 1 at the peak, along a half sine wave
+    /// stretched either side of the peak (MU-120). A peak in the middle
+    /// gives the plain half sine wave muscles had before Peak.
+    fn belly(&self, u: f64) -> f64 {
+        let u = u.clamp(0., 1.);
+        let peak = self.peak.clamp(PEAK_RANGE.0, PEAK_RANGE.1);
+        let w = if u <= peak {
+            0.5 * u / peak
+        } else {
+            0.5 + 0.5 * (u - peak) / (1. - peak)
+        };
+        (std::f64::consts::PI * w).sin()
     }
-    /// The radius now: the middle scales by `fat`, the ends hardly at all,
+    /// The rest radius at `u` along the line (0 Start, 1 End): the ends'
+    /// radius, rising to Radius at the peak.
+    pub fn rest_radius(&self, u: f64) -> f64 {
+        self.radius * (self.end_radius + (1. - self.end_radius) * self.belly(u))
+    }
+    /// The radius now: the belly scales by `fat`, the ends hardly at all,
     /// so the muscle bulges rather than swelling like a tube (MU-13).
     pub fn radius(&self, u: f64) -> f64 {
-        let belly = (std::f64::consts::PI * u.clamp(0., 1.)).sin();
-        self.rest_radius(u) * (1. + (self.fat - 1.) * belly)
+        self.rest_radius(u) * (1. + (self.fat - 1.) * self.belly(u))
+    }
+    /// The numbers [`Shape::from_reads`] reads back: a scene read carries
+    /// shapes to a step's run.
+    pub fn reads(&self) -> [f64; SHAPE_READS] {
+        [
+            self.a.x,
+            self.a.y,
+            self.a.z,
+            self.b.x,
+            self.b.y,
+            self.b.z,
+            self.radius,
+            self.end_radius,
+            self.fat,
+            self.peak,
+            f64::from(u8::from(self.collide)),
+        ]
+    }
+    pub fn from_reads(r: &[f64; SHAPE_READS]) -> Shape {
+        Shape {
+            a: DVec3::new(r[0], r[1], r[2]),
+            b: DVec3::new(r[3], r[4], r[5]),
+            radius: r[6],
+            end_radius: r[7],
+            fat: r[8],
+            peak: r[9],
+            collide: r[10] != 0.,
+        }
     }
 }
+
+/// How many numbers [`Shape::reads`] gives.
+pub const SHAPE_READS: usize = 11;
 
 /// Why a muscle has no shape (MU-15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,6 +331,8 @@ pub fn shape(scene: &Scene, v: &MuscleValues) -> std::result::Result<Shape, NoSh
         radius: v.radius,
         end_radius: v.end_radius,
         fat,
+        peak: v.peak,
+        collide: v.collide,
     })
 }
 
@@ -269,7 +344,20 @@ pub fn shape(scene: &Scene, v: &MuscleValues) -> std::result::Result<Shape, NoSh
 #[derive(Default)]
 struct Posed {
     stamp: Option<Stamp>,
+    /// The last document found to match `stamp`. One evaluation asks for
+    /// every muscle's shape many times (its Muscle step, then each skin's
+    /// Muscle Push), and every evaluated copy carries the same document
+    /// (`Rig::source`), so the check runs once an evaluation, not once a
+    /// shape. Weak, so the document's memory can't be reused for another
+    /// one while this is kept.
+    checked: Option<std::sync::Weak<Scene>>,
     at: std::collections::HashMap<Tick, Arc<Scene>>,
+    /// Finished jiggled fatnesses, by [`FatKey`]: asking again costs a
+    /// lookup.
+    fat: std::collections::HashMap<FatKey, f64>,
+    /// Counts the times `at` and `fat` were emptied, so poses worked out
+    /// without the lock are kept only if nothing changed meanwhile.
+    generation: u64,
 }
 
 /// Everything a pose at another time depends on: the curves, the rig,
@@ -280,6 +368,39 @@ struct Stamp {
     rig: crate::rig::Rig,
     setup: bool,
     still: Vec<(u64, Option<u64>, [f64; 9])>,
+}
+
+/// What a jiggled fatness depends on besides the kept poses: the time,
+/// the frame length, the fatness the length gives now (a dragged keyed
+/// value moves it without changing the stamp) and, exactly, every value
+/// of the muscle that reaches the fatness.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FatKey {
+    time: Tick,
+    frame: i64,
+    now: u64,
+    ends: (u64, u64),
+    recipe: [u64; 6],
+}
+
+impl FatKey {
+    fn new(time: Tick, frame: Tick, now: f64, v: &MuscleValues) -> FatKey {
+        FatKey {
+            time,
+            frame: frame.0,
+            now: now.to_bits(),
+            ends: (v.start, v.end),
+            recipe: [
+                v.rest_length,
+                v.bulge,
+                v.tension,
+                v.jiggle,
+                v.stiffness,
+                v.damping,
+            ]
+            .map(f64::to_bits),
+        }
+    }
 }
 
 static POSED: std::sync::LazyLock<std::sync::Mutex<Posed>> =
@@ -319,36 +440,45 @@ fn still(doc: &Scene) -> Vec<(u64, Option<u64>, [f64; 9])> {
         .collect()
 }
 
-/// `doc` as it stands at `time`, rig applied.
-fn posed_at(doc: &Scene, time: Tick) -> Arc<Scene> {
-    let still = still(doc);
-    let mut memo = POSED.lock().unwrap_or_else(|e| e.into_inner());
-    let same = memo.stamp.as_ref().is_some_and(|s| {
-        s.setup == doc.animation.setup
-            && s.still == still
-            && s.channels == doc.animation.channels
-            && s.rig == doc.animation.rig
-    });
-    if !same || memo.at.len() > 256 {
-        memo.at.clear();
-        memo.stamp = Some(Stamp {
-            channels: doc.animation.channels.clone(),
-            rig: doc.animation.rig.clone(),
-            setup: doc.animation.setup,
-            still,
+impl Posed {
+    /// Forgets every pose unless `doc` (shared as `shared`, when it is an
+    /// evaluated copy's document) moves things as the kept poses' did.
+    fn check(&mut self, doc: &Scene, shared: Option<&Arc<Scene>>) {
+        if let (Some(shared), Some(checked)) = (shared, &self.checked)
+            && std::ptr::eq(checked.as_ptr(), Arc::as_ptr(shared))
+        {
+            return;
+        }
+        let still = still(doc);
+        let same = self.stamp.as_ref().is_some_and(|s| {
+            s.setup == doc.animation.setup
+                && s.still == still
+                && s.channels == doc.animation.channels
+                && s.rig == doc.animation.rig
         });
+        if !same || self.at.len() > 256 || self.fat.len() > 4096 {
+            self.at.clear();
+            self.fat.clear();
+            self.generation += 1;
+            self.stamp = Some(Stamp {
+                channels: doc.animation.channels.clone(),
+                rig: doc.animation.rig.clone(),
+                setup: doc.animation.setup,
+                still,
+            });
+        }
+        self.checked = shared.map(Arc::downgrade);
     }
-    if let Some(hit) = memo.at.get(&time) {
-        return hit.clone();
-    }
+}
+
+/// `doc` as it stands at `time`, rig applied.
+fn pose(doc: &Scene, time: Tick) -> Arc<Scene> {
     let posed = crate::animation::evaluate_at(doc, time);
-    let made = Arc::new(if posed.animation.rig.pieces.is_empty() {
+    Arc::new(if posed.animation.rig.pieces.is_empty() {
         posed.into_owned()
     } else {
         crate::rig_eval::baked_scene(&posed)
-    });
-    memo.at.insert(time, made.clone());
-    made
+    })
 }
 
 /// MU-30, MU-31: the fatness at the scene's time with the spring run
@@ -357,7 +487,8 @@ fn posed_at(doc: &Scene, time: Tick) -> Arc<Scene> {
 fn jiggled(scene: &Scene, v: &MuscleValues, now: f64) -> f64 {
     // The evaluated scene remembers the document it came from when a rig
     // moved things (evaluate.rs); other times are posed from that.
-    let doc = scene.animation.rig.source.as_deref().unwrap_or(scene);
+    let shared = scene.animation.rig.source.as_ref();
+    let doc = shared.map_or(scene, |d| &**d);
     // MU-32: nothing animated, nothing to lag behind.
     if doc.animation.channels.values().all(|c| c.curve.is_empty()) || doc.animation.setup {
         return now;
@@ -370,19 +501,56 @@ fn jiggled(scene: &Scene, v: &MuscleValues, now: f64) -> f64 {
     let frame = rate.frame_duration();
     let steps = (WINDOW * fps).ceil().clamp(1., 240.) as i64;
     let current = doc.time.current;
+    let mut memo = POSED.lock().unwrap_or_else(|e| e.into_inner());
+    memo.check(doc, shared);
+    // The same muscle at the same time with the same length now gives
+    // the same answer: the window before it is fixed by the stamp.
+    let key = FatKey::new(current, frame, now, v);
+    if let Some(&fat) = memo.fat.get(&key) {
+        return fat;
+    }
+    // The window's times, oldest first.
+    let times: Vec<Tick> = (1..=steps)
+        .rev()
+        .map(|back| Tick(current.0.saturating_sub(frame.0.saturating_mul(back))))
+        .collect();
+    // The document at each time, from the memo where it has one. Times
+    // not posed yet (the whole window after a hand move, one a frame
+    // while playing) are posed side by side, without the lock: a pose
+    // evaluates the rig, and whatever runs it must not find the lock held
+    // by its own thread.
+    let mut window: Vec<Option<Arc<Scene>>> =
+        times.iter().map(|t| memo.at.get(t).cloned()).collect();
+    let generation = memo.generation;
+    if window.iter().any(Option::is_none) {
+        drop(memo);
+        {
+            use rayon::prelude::*;
+            window
+                .par_iter_mut()
+                .zip(&times)
+                .filter(|(w, _)| w.is_none())
+                .for_each(|(w, &t)| *w = Some(pose(doc, t)));
+        }
+        memo = POSED.lock().unwrap_or_else(|e| e.into_inner());
+        // Kept only if no other document was checked meanwhile.
+        if memo.generation == generation {
+            for (t, w) in times.iter().zip(&window) {
+                if let Some(w) = w {
+                    memo.at.entry(*t).or_insert_with(|| w.clone());
+                }
+            }
+        }
+    }
     // The fatness the length alone gives at each frame of the window,
     // oldest first, ending with now.
-    let mut targets = Vec::with_capacity(steps as usize + 1);
-    for back in (1..=steps).rev() {
-        let at = posed_at(
-            doc,
-            Tick(current.0.saturating_sub(frame.0.saturating_mul(back))),
-        );
-        targets.push(match ends(&at, v) {
-            Ok((a, b)) => fatness(v, (b - a).length()),
-            Err(_) => now,
-        });
-    }
+    let mut targets: Vec<f64> = window
+        .iter()
+        .map(|at| match at.as_deref().map(|at| ends(at, v)) {
+            Some(Ok((a, b))) => fatness(v, (b - a).length()),
+            _ => now,
+        })
+        .collect();
     targets.push(now);
     // A damped spring chasing the target: Stiffness sets how fast it
     // wobbles (2 to 12 a second), Damping how soon it settles.
@@ -399,11 +567,15 @@ fn jiggled(scene: &Scene, v: &MuscleValues, now: f64) -> f64 {
         }
     }
     let out = now + (x - now) * v.jiggle;
-    if out.is_finite() {
+    let out = if out.is_finite() {
         out.clamp(FAT_RANGE.0, FAT_RANGE.1)
     } else {
         now
+    };
+    if memo.generation == generation {
+        memo.fat.insert(key, out);
     }
+    out
 }
 
 // ------------------------------------------------- live jiggle (MU-71)
@@ -491,6 +663,7 @@ fn live_key(v: &MuscleValues) -> u64 {
         v.jiggle,
         v.stiffness,
         v.damping,
+        v.peak,
     ] {
         f.to_bits().hash(&mut h);
     }
@@ -696,25 +869,32 @@ impl OpDef for MuscleDef {
     fn uses_time_with(&self, values: &serde_json::Value) -> bool {
         values["jiggle"].as_f64().is_some_and(|j| j > 0.)
     }
-    /// Status (1 a shape, else [`NoShape::code`]), the shape's ends and
-    /// fatness in world space, then world to the muscle item's space.
+    /// Status (1 a shape, else [`NoShape::code`]), the shape in world
+    /// space, world to the muscle item's space, then (MU-111) the shapes
+    /// of the other muscles it collides with.
     fn scene_reads(&self, values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
         let Ok(v) = parse_muscle(values) else {
             return Vec::new();
         };
         let into = scene.world_to_local(item).unwrap_or(DMat4::IDENTITY);
         let mut out = match shape(scene, &v) {
-            Ok(s) => vec![1., s.a.x, s.a.y, s.a.z, s.b.x, s.b.y, s.b.z, s.fat],
-            Err(why) => vec![why.code(), 0., 0., 0., 0., 0., 0., 1.],
+            Ok(s) => [&[1.][..], &s.reads()].concat(),
+            Err(why) => [&[why.code()][..], &[0.; SHAPE_READS]].concat(),
         };
         out.extend(into.to_cols_array());
+        if v.collide && out[0] == 1. {
+            for other in crate::rigging::muscle_collide::colliders(scene, item) {
+                out.extend(other.reads());
+            }
+        }
         out
     }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         let v = parse_muscle(values)?;
         let r = ctx.reads;
+        let head = 1 + SHAPE_READS + 16;
         let why = match r.first() {
-            Some(&code) if code == 1. && r.len() == 24 => None,
+            Some(&code) if code == 1. && r.len() >= head => None,
             Some(&code) if code == NoShape::SamePlace.code() => Some(NoShape::SamePlace),
             _ => Some(NoShape::Missing),
         };
@@ -727,15 +907,20 @@ impl OpDef for MuscleDef {
             });
             return Ok(ctx.input.clone());
         }
-        let shape = Shape {
-            a: DVec3::new(r[1], r[2], r[3]),
-            b: DVec3::new(r[4], r[5], r[6]),
-            radius: v.radius,
-            end_radius: v.end_radius,
-            fat: r[7],
-        };
-        let into = DMat4::from_cols_array(&<[f64; 16]>::try_from(&r[8..24]).expect("16"));
-        let made = capsule(&shape, v.sides, v.segments, into);
+        let shape = Shape::from_reads(r[1..=SHAPE_READS].as_array().expect("shape"));
+        let into = DMat4::from_cols_array(r[1 + SHAPE_READS..head].as_array().expect("16"));
+        let others: Vec<Shape> = r[head..]
+            .as_chunks::<SHAPE_READS>()
+            .0
+            .iter()
+            .map(Shape::from_reads)
+            .collect();
+        let mut made = capsule(&shape, v.sides, v.segments, DMat4::IDENTITY);
+        // MU-111: flattened in world space, where the others are.
+        crate::rigging::muscle_collide::flatten(&mut made.vertices, &shape, &others);
+        for p in &mut made.vertices {
+            *p = into.transform_point3(*p);
+        }
         if ctx.input.vertices.is_empty() {
             return Ok(made);
         }
@@ -818,8 +1003,9 @@ struct PushDef {
     fields: Vec<Field>,
 }
 
-/// How many numbers [`PushDef::scene_reads`] gives per muscle.
-const PER_MUSCLE: usize = 10;
+/// How many numbers [`PushDef::scene_reads`] gives per muscle: whether
+/// it has a shape, then the shape.
+const PER_MUSCLE: usize = 1 + SHAPE_READS;
 
 impl OpDef for PushDef {
     fn id(&self) -> &str {
@@ -854,7 +1040,7 @@ impl OpDef for PushDef {
         Vec::new()
     }
     /// The skin item's world matrix, then per muscle: whether it has a
-    /// shape, the shape's ends, Radius, End Radius and fatness.
+    /// shape, then the shape.
     fn scene_reads(&self, values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
         let Ok(v) = parse_push(values) else {
             return Vec::new();
@@ -863,18 +1049,10 @@ impl OpDef for PushDef {
         let mut out = world.to_cols_array().to_vec();
         for &m in &v.muscles {
             match muscle_op(scene, m).map(|(_, mv)| shape(scene, &mv)) {
-                Some(Ok(s)) => out.extend([
-                    1.,
-                    s.a.x,
-                    s.a.y,
-                    s.a.z,
-                    s.b.x,
-                    s.b.y,
-                    s.b.z,
-                    s.radius,
-                    s.end_radius,
-                    s.fat,
-                ]),
+                Some(Ok(s)) => {
+                    out.push(1.);
+                    out.extend(s.reads());
+                }
                 _ => out.extend([0.; PER_MUSCLE]),
             }
         }
@@ -898,13 +1076,7 @@ impl OpDef for PushDef {
             .0
             .iter()
             .filter(|m| m[0] == 1.)
-            .map(|m| Shape {
-                a: DVec3::new(m[1], m[2], m[3]),
-                b: DVec3::new(m[4], m[5], m[6]),
-                radius: m[7],
-                end_radius: m[8],
-                fat: m[9],
-            })
+            .map(|m| Shape::from_reads(m[1..].as_array().expect("shape")))
             .collect();
         let gone = v.muscles.len() - shapes.len();
         if gone > 0 {
@@ -933,8 +1105,7 @@ impl OpDef for PushDef {
                 return;
             }
             let at = world.transform_point3(*p);
-            // MU-21: several muscles' pushes add up.
-            let total: DVec3 = shapes.iter().map(|s| push(s, v.reach, at)).sum();
+            let total = crate::rigging::muscle_collide::total_push(&shapes, v.reach, at);
             if total != DVec3::ZERO {
                 let moved = back.transform_point3(at + total * weight);
                 if moved.is_finite() {
@@ -969,6 +1140,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 Field::new("stiffness", "Stiffness", FieldKind::Percent),
                 Field::new("damping", "Damping", FieldKind::Percent),
                 Field::new("render", "Show in Renders", FieldKind::Check),
+                Field::new("peak", "Peak", FieldKind::Percent),
+                Field::new("collide", "Collide", FieldKind::Check),
             ],
         }),
         Arc::new(PushDef {

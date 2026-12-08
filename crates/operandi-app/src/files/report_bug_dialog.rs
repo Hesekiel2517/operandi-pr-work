@@ -12,8 +12,8 @@
 //! On send the picture is saved in `<data folder>/reports/` (newest 10
 //! kept), put on the clipboard and shown in Finder / File Explorer; the
 //! report's text is built in bug_report_capture.rs.
-use super::*;
 use crate::bug_report_capture::{self as capture, ReportOptions};
+use crate::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -56,7 +56,7 @@ enum Stage {
 
 /// Report Bug's state between frames.
 #[derive(Default)]
-pub(super) struct ReportBug {
+pub(crate) struct ReportBug {
     stage: Stage,
     /// A picture to put on the clipboard next frame (needs the context).
     copy: Option<Arc<ColorImage>>,
@@ -66,7 +66,7 @@ impl ReportBug {
     /// Whether this counts as an open dialog (while capturing for the
     /// dialog, too, so the bare line is recorded by the line OK runs,
     /// CMD-14).
-    pub(super) fn is_modal(&self) -> bool {
+    pub(crate) fn is_modal(&self) -> bool {
         match &self.stage {
             Stage::Closed => false,
             Stage::Capturing { then, .. } => *then == Then::Dialog,
@@ -94,7 +94,7 @@ fn rows(defaults: ReportOptions) -> Vec<form::Row> {
 }
 
 /// The full line for `o` (what OK runs and History shows).
-pub(super) fn report_line(o: ReportOptions) -> String {
+pub(crate) fn report_line(o: ReportOptions) -> String {
     format!(
         "{} screenshot:{} toolState:{} commands:{} log:{}",
         capture::REPORT_COMMAND,
@@ -135,14 +135,14 @@ fn parse_options(rest: &str) -> std::result::Result<Option<ReportOptions>, Strin
 }
 
 /// The first-run tip (BUG-24): a status line, nothing else on screen.
-pub(super) const FIRST_RUN_TIP: &str =
+pub(crate) const FIRST_RUN_TIP: &str =
     "Found a bug? Help > Report Bug or Idea… sends a report with a screenshot.";
 
 /// One-time tips already shown, in `<data folder>/tips.json`; its
 /// `reportBugShown` is the `tips.reportBugShown` flag (BUG-24).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct Tips {
+pub(crate) struct Tips {
     pub report_bug_shown: bool,
 }
 impl crate::prefs_file::PrefsFile for Tips {
@@ -164,7 +164,7 @@ fn mode_name(mode: Mode) -> &'static str {
 impl Operandi {
     /// At launch: the Report Bug tip on the status line, once per machine
     /// (existing users too), then never again (BUG-24).
-    pub(super) fn first_run_tip(&mut self) {
+    pub(crate) fn first_run_tip(&mut self) {
         use crate::prefs_file::PrefsFile;
         let path = self.environment.paths().tips();
         let mut tips = Tips::load(&path);
@@ -180,7 +180,7 @@ impl Operandi {
 
     /// `operandi.help.reportBug`: bare opens the dialog (after the
     /// picture); with all four options it sends at once (BUG-19).
-    pub(super) fn report_bug_command(&mut self, rest: &str) {
+    pub(crate) fn report_bug_command(&mut self, rest: &str) {
         let options = match parse_options(rest) {
             Ok(o) => o,
             Err(e) => {
@@ -219,7 +219,7 @@ impl Operandi {
     }
 
     /// The picture arrived (or never will): open the dialog or send.
-    pub(super) fn report_shot_arrived(&mut self, shot: Option<Arc<ColorImage>>) {
+    pub(crate) fn report_shot_arrived(&mut self, shot: Option<Arc<ColorImage>>) {
         let Stage::Capturing { then, .. } = std::mem::take(&mut self.report_bug.stage) else {
             return;
         };
@@ -234,7 +234,7 @@ impl Operandi {
 
     /// One frame: ask for the picture, take it when it comes, show the
     /// dialog, and put a sent picture on the clipboard.
-    pub(super) fn report_bug_frame(&mut self, ctx: &Context) {
+    pub(crate) fn report_bug_frame(&mut self, ctx: &Context) {
         if let Some(image) = self.report_bug.copy.take() {
             // Fails quietly where the clipboard takes no images (BUG-08).
             ctx.copy_image((*image).clone());
@@ -351,7 +351,7 @@ impl Operandi {
     }
 
     /// The report's link for `o`, from the app's state now.
-    pub(super) fn report_link(&self, o: ReportOptions) -> String {
+    pub(crate) fn report_link(&self, o: ReportOptions) -> String {
         let env = bug_report::Environment::current(&self.gpu);
         let undone = |r: &operandi_core::CommandRecord| {
             self.editor.history.redo.iter().any(|step| {
@@ -386,7 +386,6 @@ impl Operandi {
         capture::report_link(
             &parts,
             o,
-            capture::platform(),
             capture::home_folder().as_deref(),
             bug_report::MAX_URL,
         )
@@ -665,7 +664,7 @@ mod tests {
                 .sum::<usize>()
         };
         a.run(Command::Mode(Mode::Polygon));
-        a.editor.scene.selection.faces = vec![1, 2];
+        a.editor.scene.selection.faces = vec![1, 2].into();
         a.execute_from(operandi_core::Source::Key, "poly.flip");
         a.execute_from(operandi_core::Source::Key, "app.undo");
         let s = a.report_tool_state();

@@ -1,5 +1,5 @@
 //! Synthetic app routes; physical input and native UI remain separate.
-use super::*;
+use crate::*;
 #[test]
 fn saved_alt_v_binding_is_not_displaced() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

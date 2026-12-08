@@ -34,6 +34,13 @@ pub struct Actions {
     pub edit: Layer,
     /// Layers of other kinds, not read (counted for the report).
     pub other: usize,
+    /// Whether `scene` is the layer named "scene". Render passes are
+    /// scene-kind layers with their own names (`02_Schwarz`); a file can
+    /// list them before the real scene layer, which then replaces the pass
+    /// read in its place.
+    pub scene_named: bool,
+    /// Render passes (scene-kind layers not named "scene"), not read yet.
+    pub passes: usize,
 }
 
 /// Reads one `ACTN` chunk into `actions`; returns how many of its text
@@ -45,13 +52,28 @@ pub(super) fn read(
     c: &mut Control<'_>,
 ) -> Result<usize> {
     let mut r = Reader::new(ch.data, ch.offset);
-    let (_name, a) = r.text(c)?;
+    let (name, a) = r.text(c)?;
     let (kind, b) = r.text(c)?;
     let mut not_utf8 = usize::from(a || b);
     let _id = r.u32()?;
     let layer = match kind.as_str() {
         "setup" => &mut actions.setup,
-        "scene" if actions.scene.records.is_empty() => &mut actions.scene,
+        // The layer named "scene"; before it shows up, the first scene-kind
+        // layer stands in (files whose scene layer has another name).
+        "scene" if name == "scene" && !actions.scene_named => {
+            actions.scene = Layer::default();
+            actions.scene_named = true;
+            &mut actions.scene
+        }
+        "scene" if !actions.scene_named && actions.scene.records.is_empty() => {
+            actions.passes += 1;
+            &mut actions.scene
+        }
+        "scene" => {
+            actions.passes += usize::from(name != "scene");
+            actions.other += 1;
+            return Ok(not_utf8);
+        }
         "edit" => &mut actions.edit,
         _ => {
             actions.other += 1;

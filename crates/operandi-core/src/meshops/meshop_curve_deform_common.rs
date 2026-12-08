@@ -3,7 +3,14 @@
 //! mesh's own curves, sampled into a polyline with a frame at each step
 //! that turns as little as it can (parallel transport). The curve's own
 //! points never move.
+//!
+//! With a Curve Item ([`followed`]) the curve comes from another mesh
+//! item instead: its shown result (its own Mesh Stack, so a skinned or
+//! deformed curve item counts) placed where that item sits relative to
+//! the deformed mesh (its world transform, keys included). Every point of
+//! the deformed mesh then moves, its own curves too.
 use crate::meshop_curve_common::{kind_of, points_of};
+use crate::meshop_types::{OpContext, OpNote};
 use crate::{CurveKind, Mesh};
 use glam::{DQuat, DVec3};
 use std::collections::BTreeSet;
@@ -113,4 +120,64 @@ pub(crate) fn pick(curves: &[usize], index: u32, what: &str) -> crate::Result<Op
                 curves.len() - 1
             )
         })
+}
+
+/// The curve a curve deformer follows and the points it must leave
+/// where they are.
+pub(crate) struct Followed {
+    pub path: CurvePath,
+    pub fixed: BTreeSet<u32>,
+}
+
+/// The curve a curve deformer step follows: with `curve_item` 0, curve
+/// `index` (of the kinds `keep` allows) of the step's own input, whose
+/// curve points stay put; otherwise curve `index` of that item's shown
+/// mesh, in this mesh's space. `None` passes the mesh through: no such
+/// curves, a curve with no length, or a Curve Item that is gone or isn't
+/// a mesh (with a note on the step's row, SAFE-08). An index past the
+/// last curve is an error, as it always was.
+pub(crate) fn followed(
+    ctx: &OpContext,
+    curve_item: u64,
+    index: u32,
+    keep: impl Fn(CurveKind) -> bool,
+    what: &str,
+) -> crate::Result<Option<Followed>> {
+    if curve_item == 0 {
+        let curves = curves_of(ctx.input, keep);
+        let Some(f) = pick(&curves, index, what)? else {
+            return Ok(None);
+        };
+        return Ok(CurvePath::of(ctx.input, f).map(|path| Followed {
+            path,
+            fixed: curve_points(ctx.input),
+        }));
+    }
+    let note = |text: String| {
+        ctx.note(OpNote {
+            item: curve_item,
+            text,
+            problem: true,
+        });
+        Ok(None)
+    };
+    let Some(link) = ctx.links.iter().find(|l| l.item == curve_item) else {
+        return note(format!("{what}: the Curve Item is gone"));
+    };
+    let source = match &link.source {
+        Ok(s) => s,
+        Err(why) => return note(format!("{what}: {why}")),
+    };
+    let mesh = source.local_mesh();
+    let curves = curves_of(&mesh, keep);
+    if curves.is_empty() {
+        return note(format!("{what}: {} has no such curves", source.name));
+    }
+    let Some(f) = pick(&curves, index, what)? else {
+        return Ok(None);
+    };
+    Ok(CurvePath::of(&mesh, f).map(|path| Followed {
+        path,
+        fixed: BTreeSet::new(),
+    }))
 }

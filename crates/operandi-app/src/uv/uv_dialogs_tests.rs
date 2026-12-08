@@ -1,8 +1,8 @@
 //! UV Unwrap... and Pack UVs... in the app (UV spec v1.1): the Edit tab's UV
 //! rows open the dialogs at the remembered values, and OK runs the command
 //! as one undo step.
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 
 /// A 2 x 2 grid of unit quads in XZ, seen from the top.
 fn grid_app(ctx: &Context) -> Operandi {
@@ -19,7 +19,7 @@ fn grid_app(ctx: &Context) -> Operandi {
         for i in 0..2u32 {
             let v = j * 3 + i;
             mesh.faces
-                .push(super::tests::face(vec![v, v + 3, v + 4, v + 1]));
+                .push(crate::tests::face(vec![v, v + 3, v + 4, v + 1]));
         }
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
@@ -32,6 +32,22 @@ fn click(a: &mut Operandi, ctx: &Context, size: Vec2, at: Pos2) {
     draw(a, ctx, size, vec![Event::PointerMoved(at)]);
     draw(a, ctx, size, vec![pointer(at, true, Modifiers::NONE)]);
     draw(a, ctx, size, vec![pointer(at, false, Modifiers::NONE)]);
+}
+
+/// A press and release in one frame with `mods` held, so two in a row
+/// are a double-click.
+fn quick_click(a: &mut Operandi, ctx: &Context, size: Vec2, at: Pos2, mods: Modifiers) {
+    crate::tests::draw_held(
+        a,
+        ctx,
+        size,
+        vec![
+            Event::PointerMoved(at),
+            pointer(at, true, mods),
+            pointer(at, false, mods),
+        ],
+        mods,
+    );
 }
 
 #[test]
@@ -120,7 +136,7 @@ fn uv_view_selects_and_follows_islands() {
     let mut a = grid_app(&ctx);
     // Two islands: cut the grid down the middle.
     a.run(Command::Mode(Mode::Edge));
-    a.editor.scene.selection.edges = vec![(1, 4), (4, 7)];
+    a.editor.scene.selection.edges = vec![(1, 4), (4, 7)].into();
     a.run(Command::UvUnwrap(
         operandi_core::uv_tools::UnwrapOptions::default(),
     ));
@@ -152,6 +168,80 @@ fn uv_view_selects_and_follows_islands() {
     // Back to 3D.
     a.toggle_uv_view();
     assert!(!a.is_uv_view(a.active_view));
+}
+
+/// A fresh window in a UV view of the grid cut down the middle into two
+/// islands (left: polygons 0 and 2), in `mode`, and where to click on
+/// polygon 0 (points 0, 3, 4, 1): point 0, edge 0-3 or its centre, all
+/// inside the left island away from the cut. A fresh window per check, so
+/// one check's clicks don't pair with the next one's.
+fn two_island_uv_view(mode: Mode) -> (Context, Operandi, Pos2) {
+    let ctx = Context::default();
+    let mut a = grid_app(&ctx);
+    a.run(Command::Mode(Mode::Edge));
+    a.editor.scene.selection.edges = vec![(1, 4), (4, 7)].into();
+    a.run(Command::UvUnwrap(
+        operandi_core::uv_tools::UnwrapOptions::default(),
+    ));
+    a.run(Command::Mode(mode));
+    a.run(Command::ClearSelection);
+    a.toggle_uv_view();
+    draw(&mut a, &ctx, UV_SIZE, vec![]);
+    let v = a.uv_views[&a.active_view].clone();
+    let row = a.editor.scene.active().unwrap().mesh.uv_maps["Texture"][0].clone();
+    let uv = |k: usize| row[k].unwrap();
+    let at = v.to_screen(
+        v.rect,
+        match mode {
+            Mode::Vertex => uv(0),
+            Mode::Edge => (uv(0) + uv(1)) / 2.,
+            _ => (uv(0) + uv(1) + uv(2) + uv(3)) / 4.,
+        },
+    );
+    (ctx, a, at)
+}
+
+const UV_SIZE: Vec2 = vec2(1440., 1000.);
+
+/// #754: in a UV view a double-click on a point, edge or polygon selects
+/// its UV island (one more "Select Connected" undo step), not the 3D piece
+/// and not just the component under the pointer.
+#[test]
+fn uv_view_double_click_selects_the_island() {
+    for (mode, island) in [(Mode::Polygon, 2), (Mode::Vertex, 6), (Mode::Edge, 7)] {
+        let (ctx, mut a, at) = two_island_uv_view(mode);
+        let history = a.editor.history.undo.len();
+        quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::NONE);
+        let n = a.editor.scene.selection.component_count();
+        assert_eq!(n, 1, "{mode:?}: {}", a.status);
+        quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::NONE);
+        let n = a.editor.scene.selection.component_count();
+        assert_eq!(n, island, "{mode:?}: {}", a.status);
+        assert_eq!(
+            a.status,
+            format!("Select Connected: {island} selected {mode:?}")
+        );
+        assert_eq!(a.editor.history.undo.len(), history + 2, "{mode:?}");
+        a.run(Command::Undo);
+        assert_eq!(a.editor.scene.selection.component_count(), 1, "{mode:?}");
+    }
+}
+
+/// #754: Shift+double-click adds the island to a selection elsewhere.
+#[test]
+fn uv_view_shift_double_click_adds_the_island() {
+    let (ctx, mut a, at) = two_island_uv_view(Mode::Polygon);
+    // Polygon 1 is in the right island.
+    a.editor.scene.selection.faces = vec![1].into();
+    for _ in 0..2 {
+        quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::SHIFT);
+    }
+    let faces = &a.editor.scene.selection.faces;
+    assert!(
+        [0, 1, 2].iter().all(|f| faces.contains(f)),
+        "{faces:?}: {}",
+        a.status
+    );
 }
 
 /// A UV panel (`Pane::Uv`) draws UV space, can't switch to 3D, and its

@@ -134,6 +134,7 @@ pub static TABLES: &[&[Channel]] = &[
     crate::environment_channels::LAYER,
     crate::scene_time::CHANNELS,
     crate::anim_camera_channels::CAMERA,
+    crate::render::locator_shape_channels::ITEM,
     crate::volume_channels::ITEM,
     crate::splat_channels::ITEM,
     crate::muscle::CHANNELS,
@@ -260,16 +261,80 @@ pub fn parse(ty: ChannelType, name: &str, text: &str) -> Result<ChannelValue> {
     })
 }
 
+// ------------------------------------------------------------ item tags
+
+/// `tag:<Type>`: an item's tag of that type (the Tags rows, CP-T02).
+/// Reading a type the item hasn't got answers an empty text; setting one
+/// adds it, setting it to an empty text removes it (one undo step). Kits
+/// keep their ids here (`tag:PLID`, docs/KITS.md).
+fn tag_type(name: &str) -> Option<&str> {
+    name.strip_prefix("tag:").map(str::trim)
+}
+
+fn item_tag_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
+    let kind = tag_type(name)?;
+    let Target::Item(id) = target else {
+        return Some(Err("Only items have tags".into()));
+    };
+    let item = match scene.item(id) {
+        Some(i) => i,
+        None => return Some(Err(format!("No item {id}"))),
+    };
+    Some(Ok(item
+        .common
+        .extras
+        .tags
+        .iter()
+        .find(|t| t.kind == kind)
+        .map(|t| t.value.clone())
+        .unwrap_or_default()))
+}
+
+fn item_tag_command(
+    scene: &Scene,
+    target: Target,
+    name: &str,
+    value: &str,
+) -> Option<Result<Command>> {
+    use crate::item_common::ItemCommonEdit;
+    use crate::item_extras::ExtraEdit;
+    let kind = tag_type(name)?;
+    let Target::Item(id) = target else {
+        return Some(Err("Only items have tags".into()));
+    };
+    let Some(item) = scene.item(id) else {
+        return Some(Err(format!("No item {id}")));
+    };
+    let has = item.common.extras.tags.iter().any(|t| t.kind == kind);
+    let edit = if value.is_empty() {
+        if !has {
+            return Some(Err(format!("No {kind} tag")));
+        }
+        ExtraEdit::RemoveTag(kind.to_owned())
+    } else {
+        ExtraEdit::SetTag(kind.to_owned(), value.to_owned())
+    };
+    Some(Ok(Command::EditItemCommon {
+        items: vec![id],
+        edit: ItemCommonEdit::Extra(edit),
+    }))
+}
+
 /// A kit item's data (kit_item.rs), when `target` is one.
 fn kit(scene: &Scene, target: Target) -> Option<&crate::kit_item::KitItem> {
     match target {
         Target::Item(id) => scene.item(id)?.kit.as_deref(),
+        // A kit material (kit_materials.rs).
+        Target::Layer(id) => scene.shader_tree.get(id)?.extras.kit.as_deref(),
         _ => None,
     }
 }
 
 /// The value of channel `name` (or a colour component) of `target`.
 pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
+    if let Some(answer) = item_tag_get(scene, target, name) {
+        return answer;
+    }
     if let Some(answer) = layer_field_get(scene, target, name) {
         return answer;
     }
@@ -304,10 +369,16 @@ pub fn set(e: &mut Editor, target: Target, name: &str, value: &str) -> Result<()
 
 /// The one `Command` that sets channel `name` of `target` to `value`.
 pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Result<Command> {
+    if let Some(command) = item_tag_command(scene, target, name, value) {
+        return command;
+    }
     if let Some(command) = layer_field_command(scene, target, name, value) {
         return command;
     }
     if let Some(command) = output_field_command(scene, target, name, value) {
+        return command;
+    }
+    if let Some(command) = scene.kit_value_command(target, name, value) {
         return command;
     }
     if find(scene, target, name).is_none()
@@ -717,39 +788,66 @@ fn has_transform(scene: &Scene, target: Target) -> bool {
     item(scene, target).is_some_and(|i| i.environment.is_none())
 }
 
-/// Channels every item with a transform has (all but environments).
-static ITEM: &[Channel] = &[Channel {
-    // Item Transform > Rotation Order; changing it keeps the angles.
-    name: "rotOrder",
-    ty: ChannelType::Enum(ROTATION_ORDERS),
-    applies: has_transform,
-    get: |s, t| {
-        item(s, t).map(|i| {
-            let order = i.transform.rotation_order();
-            let index = crate::scene::RotationOrder::ALL
-                .iter()
-                .position(|o| *o == order);
-            ChannelValue::Enum(index.unwrap_or(0))
-        })
-    },
-    set: |s, t, v| {
-        let i = item(s, t).ok_or("Not an item")?;
-        match v {
-            ChannelValue::Enum(order) => {
-                let order = *crate::scene::RotationOrder::ALL
-                    .get(order)
-                    .ok_or("Expected XYZ, ZXY, XZY, YXZ, YZX or ZYX")?;
+/// One of an item's three shear channels (item_shear.rs): a plain number,
+/// set through Item Transform like every transform value.
+macro_rules! shear_channel {
+    ($name:literal, $axis:literal) => {
+        Channel {
+            name: $name,
+            ty: ChannelType::Float,
+            applies: has_transform,
+            get: |s, t| item(s, t).map(|i| ChannelValue::Float(i.transform.shear[$axis])),
+            set: |s, t, v| {
+                let i = item(s, t).ok_or("Not an item")?;
                 let mut transform = i.transform.clone();
-                transform.set_rotation_order(order);
+                transform.shear[$axis] = float(v)?;
                 Ok(Command::ItemTransform {
                     item: i.id,
                     transform,
                 })
-            }
-            _ => Err("Expected XYZ, ZXY, XZY, YXZ, YZX or ZYX".into()),
+            },
         }
+    };
+}
+
+/// Channels every item with a transform has (all but environments).
+static ITEM: &[Channel] = &[
+    shear_channel!("shearXY", 0),
+    shear_channel!("shearXZ", 1),
+    shear_channel!("shearYZ", 2),
+    Channel {
+        // Item Transform > Rotation Order; changing it keeps the angles.
+        name: "rotOrder",
+        ty: ChannelType::Enum(ROTATION_ORDERS),
+        applies: has_transform,
+        get: |s, t| {
+            item(s, t).map(|i| {
+                let order = i.transform.rotation_order();
+                let index = crate::scene::RotationOrder::ALL
+                    .iter()
+                    .position(|o| *o == order);
+                ChannelValue::Enum(index.unwrap_or(0))
+            })
+        },
+        set: |s, t, v| {
+            let i = item(s, t).ok_or("Not an item")?;
+            match v {
+                ChannelValue::Enum(order) => {
+                    let order = *crate::scene::RotationOrder::ALL
+                        .get(order)
+                        .ok_or("Expected XYZ, ZXY, XZY, YXZ, YZX or ZYX")?;
+                    let mut transform = i.transform.clone();
+                    transform.set_rotation_order(order);
+                    Ok(Command::ItemTransform {
+                        item: i.id,
+                        transform,
+                    })
+                }
+                _ => Err("Expected XYZ, ZXY, XZY, YXZ, YZX or ZYX".into()),
+            }
+        },
     },
-}];
+];
 const RENDERS: &[&str] = &["default", "on", "off"];
 
 // ------------------------------------------------------------ lights

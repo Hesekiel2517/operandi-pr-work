@@ -13,9 +13,9 @@
 //!
 //! The command names are Operandi's own (`operandi` flag): the reference
 //! name map has none for painting yet (PNT-Q01).
-use super::*;
 use crate::command_handlers::Commands;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler};
 use operandi_core::paint::{self, NewImage, PaintEdit, TextureKind, pixels};

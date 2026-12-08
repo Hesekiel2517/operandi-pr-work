@@ -1,8 +1,8 @@
 //! Falloffs in the Mesh Stack panel (MSF-02..04, mesh_stack_falloff_ui.rs):
 //! the Tool Chain rows, the Add browser and the falloff's Properties tab.
-use super::tests::{draw, pointer};
-use super::*;
 use crate::mesh_stack_ui::OpKey;
+use crate::tests::{draw, pointer};
+use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -59,12 +59,15 @@ fn rect_of(a: &Operandi, key: OpKey) -> Rect {
 fn the_tool_chain_opens_from_the_op_row_and_offers_add() {
     let (mut a, ctx, op) = stacked();
     assert!(!keys(&a).contains(&OpKey::Chain(op.item, op.op)));
-    a.mesh_stack_toggled.insert((op.item, op.op));
+    a.mesh_stack_toggled.toggled.insert((op.item, op.op));
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(
         keys(&a),
         [
             OpKey::Op(op.item, op.op),
+            // MSS-02: its Selection input comes first.
+            OpKey::SelSlot(op.item, op.op),
+            OpKey::AddSel(op.item, op.op),
             OpKey::Chain(op.item, op.op),
             OpKey::AddFalloff(op.item, op.op),
             OpKey::Base(op.item),
@@ -109,6 +112,85 @@ fn an_added_falloff_shows_in_the_list_and_gets_its_own_tab() {
     let rects = crate::ui_inventory::take_rects();
     assert!(rects.contains_key("Falloff Type"), "{:?}", rects.keys());
     assert!(rects.contains_key("Remove Falloff"));
+    assert!(
+        !rects.contains_key("Symmetric"),
+        "only a linear ramp has endpoints"
+    );
+}
+
+/// #843, FAL-L-04: the stack tab edits the linear ramp's Symmetric mode.
+#[test]
+fn mesh_stack_linear_falloff_symmetric_choice() {
+    let (mut a, ctx, op) = stacked();
+    a.run_command_line("meshop.falloffAdd type:linear");
+    let falloff = rows(&a, op)[0].0;
+    a.pick_op_falloff(op, falloff);
+    // Leave room for the whole tab and its dropdown.
+    let size = vec2(SIZE.x, 1600.);
+    let frame = |a: &mut Operandi, events| draw(a, &ctx, size, events);
+    let click = |a: &mut Operandi, at| {
+        frame(a, vec![Event::PointerMoved(at)]);
+        frame(a, vec![pointer(at, true, Modifiers::NONE)]);
+        frame(a, vec![pointer(at, false, Modifiers::NONE)]);
+        frame(a, vec![])
+    };
+    frame(&mut a, vec![]);
+    crate::ui_inventory::take_rects();
+    frame(&mut a, vec![]);
+    let rects = crate::ui_inventory::take_rects();
+    assert!(
+        rects.contains_key("Falloff Type"),
+        "the falloff tab is open"
+    );
+    let field = rects
+        .get("Symmetric")
+        .expect("missing Symmetric on the Linear Falloff tab");
+    let before = a.editor.scene.clone();
+    let steps = a.editor.history.undo.len();
+    let menu = click(&mut a, field.center());
+    let start = menu
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Start" => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .expect("Start in the Symmetric dropdown");
+    click(&mut a, start);
+    let after = a.editor.scene.clone();
+    let layers = &after
+        .item(falloff)
+        .unwrap()
+        .falloff
+        .as_ref()
+        .unwrap()
+        .layers;
+    assert!(matches!(layers.first, operandi_core::Falloff::Linear(f)
+        if f.symmetric == operandi_core::FalloffSymmetric::Start));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let line = a
+        .history
+        .log
+        .records
+        .back()
+        .expect("recorded choice")
+        .line
+        .clone();
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene, before);
+    a.run(Command::Redo);
+    assert_eq!(a.editor.scene, after);
+    let mut replay = operandi_core::Editor {
+        scene: before,
+        ..Default::default()
+    };
+    operandi_core::command_line::run_line(&mut replay, &line)
+        .unwrap()
+        .unwrap();
+    assert_eq!(replay.scene, after);
 }
 
 /// An existing falloff is offered under Existing, and picking it links it.

@@ -1,22 +1,19 @@
-# Python scripting (preview)
+# Python scripting
 
 Master plan F15 / A23, kits plan K3. Operandi's own design.
 
-## Turning it on
+## Always on
 
-Python scripting is off by default and hidden. Turn it on with either:
-
-- Preferences > Defaults > Application > Experimental > **Python scripting
-  (preview)**, or
-- `OPERANDI_PYTHON=1` in the environment (it wins over the preference;
-  `OPERANDI_PYTHON=0` forces it off).
-
-Then System > **Script Console** opens the console, and System > **Run
-Script…** runs a `.py` file (the panel starts in the Scripts folder, the
+Python scripting is always on (Jason, 2026-11-30): the old Experimental >
+Python scripting (preview) preference and `OPERANDI_PYTHON` are gone (an
+old preferences file with the key still loads; the key is dropped on the
+next save). System > **Script Console** opens the console, and System >
+**Run Script…** runs a `.py` file (the panel starts in the Scripts folder, the
 `Scripts` folder in Operandi's data folder).
 
-The build must include Python (feature `python`; see "Building" below). A
-build without it says "Python isn't in this build".
+`python` is a default feature of operandi-app, so every build includes
+Python (see "Building" below). A build made with
+`--no-default-features` and without it says "Python isn't in this build".
 
 ## Try these
 
@@ -74,6 +71,26 @@ operandi.undo(); operandi.redo()                     # CommandError when there's
   stay) or points and polygons (the mesh is rebuilt; UV maps, vertex maps
   and component selection go). The same edit is the command
   `operandi.mesh.setData` (MCP `command_run`).
+- `put_items(entries, label, instances=False)` creates and changes many
+  items (meshes and groups: name, parent, points and polygons or a `weld`
+  of CAD-style per-face points, material, tags, visibility, position,
+  rotation, scale, `instance_of` for Mesh Instances) as **one** undo step and
+  returns their ids. Every command checks and records the whole scene, so
+  a bridge bringing in hundreds of objects one command at a time slows
+  with the square of the scene; `put_items` builds the meshes on the
+  script's thread and costs the app one short edit
+  (`crates/operandi-core/src/scene_items/item_put.rs`). With
+  `instances=True` copies among the meshes (same polygons, points turned,
+  moved, scaled or mirrored) become Mesh Instances of the first.
+
+Items and tags, and kits' own Python (kit API 2, docs/KITS.md):
+
+```python
+operandi.items(tag="PLID")                 # [{"id", "name", "kind", "parent", "visible", "selected", "tags"}]
+operandi.set_tag(cube, "PLID", 11); operandi.tag(cube, "PLID")
+operandi.post(fn, "Label", kit="my_kit")   # from a kit's own thread: fn on Operandi's turn
+operandi.every(0.5, fn, "Label", kit="my_kit").stop()
+```
 
 ## How it runs
 
@@ -108,6 +125,12 @@ the switch on.
 
 - Development: any CPython 3.10+ works through PyO3:
   `PYO3_PYTHON=$(command -v python3) cargo test --workspace --features operandi-app/python`.
+  `crates/operandi-python/build.rs` makes such a build start without setup
+  (2026-12-01, after "python313.dll not found" on Windows): on Windows it
+  copies that Python's `python3XY.dll` and `python3.dll` next to the built
+  programs; on Linux operandi-app's build.rs adds libpython's folder to the
+  program's rpath. docs/SETUP.md, "Python scripting", has the user-facing
+  steps.
 - The app bundle carries its own CPython (python-build-standalone,
   relocatable). `scripts/fetch-python.sh` downloads the pinned release
   into `development/python/python` and checks its SHA-256;

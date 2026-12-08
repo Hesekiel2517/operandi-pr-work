@@ -3,7 +3,8 @@
 //! that shows it. Reading a big cache takes a second or more, so it runs
 //! on its own thread and the viewport draws the volume's box until the
 //! bricks are ready; an error is kept so it is shown once, not retried
-//! every frame.
+//! every frame. Each deformed item's field (volume_deform_cache.rs) is
+//! kept here too, so one poll collects both.
 //!
 //! Sequences (volume_sequence.rs) are one entry per frame. The frames
 //! after the shown one are read ahead, up to Cache Frames are kept, and a
@@ -59,6 +60,8 @@ struct Entry {
 pub struct VolumeCache {
     entries: BTreeMap<VolumeSource, Entry>,
     frame: u64,
+    /// Deformed items' fields (volume_stack.rs in the core).
+    pub deforms: crate::volume_deform_cache::VolumeDeforms,
     /// Each sequence's frames on disk, by its picked file (scanned once;
     /// Reload File scans again). `None`: the file has no run on disk.
     ranges: BTreeMap<String, Option<(i64, i64)>>,
@@ -75,7 +78,7 @@ impl VolumeCache {
     /// something did (the views redraw).
     pub fn poll(&mut self) -> bool {
         self.frame += 1;
-        let mut changed = false;
+        let mut changed = self.deforms.poll();
         for (source, entry) in self.entries.iter_mut() {
             if let Some(rx) = &entry.pending {
                 match rx.try_recv() {
@@ -118,7 +121,7 @@ impl VolumeCache {
 
     /// Whether a file is still being read (the app keeps repainting).
     pub fn loading(&self) -> bool {
-        self.entries.values().any(|e| e.pending.is_some())
+        self.entries.values().any(|e| e.pending.is_some()) || self.deforms.running()
     }
 
     /// `source`'s state, starting to read it the first time it is asked.

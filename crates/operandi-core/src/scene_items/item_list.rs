@@ -21,6 +21,8 @@ pub enum AddItemKind {
     Light(LightKind),
     /// GL-02.
     GroupLocator,
+    /// LS-01: a plain Locator.
+    Locator,
     /// ENV §6 Create Environment. It goes to the end of the scene's items
     /// (not after the selected item), so it is the newest and tops the
     /// Shader Tree's Environments section (ENVIRONMENT-PLACEMENT §3.5).
@@ -40,11 +42,12 @@ pub enum AddItemKind {
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 18] = [
+    pub const ALL: [AddItemKind; 19] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
         AddItemKind::GroupLocator,
+        AddItemKind::Locator,
         AddItemKind::Mesh,
         AddItemKind::Light(LightKind::Area),
         AddItemKind::Light(LightKind::Cylinder),
@@ -68,6 +71,7 @@ impl AddItemKind {
             AddItemKind::Backdrop => "Backdrop Item",
             AddItemKind::Light(kind) => kind.item_name(),
             AddItemKind::GroupLocator => crate::locator::GROUP_LOCATOR_NAME,
+            AddItemKind::Locator => crate::locator::LOCATOR_NAME,
             AddItemKind::Environment => crate::environment::ENVIRONMENT_NAME,
             AddItemKind::Volume => crate::volume::VOLUME_NAME,
             AddItemKind::Splats => crate::splat_item::SPLATS_NAME,
@@ -92,6 +96,8 @@ impl AddItemKind {
             AddItemKind::Light(LightKind::Dome) => "light.dome",
             // Provisional (GL-Q2).
             AddItemKind::GroupLocator => "locator.group",
+            // LS-01: the script type name.
+            AddItemKind::Locator => "locator",
             AddItemKind::Environment => "environment",
             // Provisional (VDB-Q1).
             AddItemKind::Volume => "volume.vdb",
@@ -323,7 +329,7 @@ impl PatternAction {
     }
 }
 
-impl Item {
+impl crate::ItemData {
     /// Whether the Item List shows this item. An item type with no
     /// transform doesn't go there: Environment items live only in the
     /// Shader Tree's Environments section (ENVIRONMENT-PLACEMENT §1).
@@ -529,7 +535,15 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
 /// `collapsed` holds items whose children are folded away. Never changes
 /// the scene.
 pub fn list_rows(scene: &Scene, filter: &ListFilter, collapsed: &BTreeSet<u64>) -> Vec<ListRow> {
-    let children = children_map(scene);
+    let mut children = children_map(scene);
+    // MSS-51: a falloff only one mesh's stack uses lists under that
+    // mesh's Stack Helpers row instead.
+    let owned = scene.stack_owned_falloffs();
+    if !owned.is_empty() {
+        for list in children.values_mut() {
+            list.retain(|i| !owned.contains_key(&i.id));
+        }
+    }
     let selected: BTreeSet<u64> = scene.selected_items().into_iter().collect();
     let search = filter.search();
     let matches = |i: &Item| filter.matches(i, &selected, search.as_deref());

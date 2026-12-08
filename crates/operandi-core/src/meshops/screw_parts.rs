@@ -6,7 +6,7 @@
 //! 1.66.6, `screws/lib/screw_core.py`), contributed by its author
 //! (GitHub #185). Coordinates as in the kit: Y is the screw axis, metres.
 //! All the shapes are built as one closed, watertight body.
-use super::screw_heads::{self, HeadMesh};
+use crate::screw_heads::{self, HeadMesh};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -1286,7 +1286,7 @@ fn add_marks(
     let mut bad: Vec<char> = texts
         .iter()
         .flat_map(|t| t.to_uppercase().chars().collect::<Vec<_>>())
-        .filter(|c| !super::screw_marks::supported_char(*c))
+        .filter(|c| !crate::screw_marks::supported_char(*c))
         .collect();
     bad.sort_unstable();
     bad.dedup();
@@ -1298,7 +1298,7 @@ fn add_marks(
         ));
     }
     let (pts, polys) =
-        super::screw_marks::build_marks([texts[0], texts[1]], top, band, slot_half, d);
+        crate::screw_marks::build_marks([texts[0], texts[1]], top, band, slot_half, d);
     if !polys.is_empty() {
         let n = polys.len();
         let marks = Part {

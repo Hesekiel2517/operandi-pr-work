@@ -314,6 +314,18 @@ class Crate:
         for sf in self.files.values():
             if len(sf.modpath) == 1:
                 self.mod_area[sf.modpath[0]] = sf.area
+        # Modules inside an area module (`render/mod.rs` declaring
+        # `mod lights;`): the root re-exports them under their own name, so
+        # `crate::lights` paths name the area as before.
+        root_code = self.files[self.root].code if self.root in self.files else ""
+        reexported = set()
+        for m in USE_RE.finditer(root_code):
+            for p in expand_use(m.group(2)):
+                if len(p) == 2 and p[1] not in ("*", "self"):
+                    reexported.add(tuple(p))
+        for sf in self.files.values():
+            if len(sf.modpath) == 2 and tuple(sf.modpath) in reexported:
+                self.mod_area.setdefault(sf.modpath[1], sf.area)
         self.symbols = {}  # crate-root name -> area (filled by resolve_symbols)
         self.glob_crates = []  # extern crates glob-imported at the root
 
@@ -321,7 +333,7 @@ class Crate:
         """Public names defined by a top-level module (its own file only)."""
         names = set()
         for sf in self.files.values():
-            if sf.modpath == [top]:
+            if sf.modpath == [top] or (len(sf.modpath) == 2 and sf.modpath[1] == top and self.mod_area.get(top) == sf.area):
                 names.update(ITEM_RE.findall(sf.code))
                 for m in USE_RE.finditer(sf.code):
                     if m.group(1).strip():

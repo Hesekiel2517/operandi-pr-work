@@ -131,10 +131,12 @@ impl ShapeWeights {
         }
     }
     /// A weight function over positions; `to_local` maps a point to the
-    /// target mesh's space for falloffs with Use World Transforms off.
+    /// target mesh's space, which falloffs with Use World Transforms off
+    /// read at the mesh's world position ([`crate::falloff::own_space`]).
     pub fn weigher(&self, to_local: glam::DMat4) -> impl Fn(DVec3) -> f64 + '_ {
         let stack = self.stack();
-        move |p| stack.weight_at_local(p, to_local.transform_point3(p), 0, PointInputs::default())
+        let to_own = crate::falloff::world_to_own(to_local);
+        move |p| stack.weight_at_local(p, to_own.transform_point3(p), 0, PointInputs::default())
     }
 }
 

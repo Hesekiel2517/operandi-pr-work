@@ -15,7 +15,7 @@
 //! Catmull-Clark (SDV-14, an Operandi choice), so it stays closed.
 use crate::topology::edge_key;
 use crate::{Face, Mesh, PolygonRepresentation, Result};
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, DVec4};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -160,11 +160,23 @@ fn effective_kinds(mesh: &Mesh) -> Vec<PolygonRepresentation> {
 
 /// True when any polygon of `mesh` is a smooth (subdivision) polygon.
 pub fn has_smooth(mesh: &Mesh) -> bool {
+    read_has_smooth(mesh)
+}
+
+/// `has_smooth` for an item's mesh slot, without opening a packed one (a
+/// Static Mesh, static_mesh.rs HS-11).
+pub fn slot_has_smooth(slot: &crate::MeshSlot) -> bool {
+    read_has_smooth(slot.read().as_read())
+}
+
+fn read_has_smooth(mesh: &(impl crate::packed_mesh::MeshRead + ?Sized)) -> bool {
     // Polygons past the representation list are the default kind, so only
     // the list is read (empty for most meshes) instead of every polygon.
-    let listed = mesh.attributes.representations.len().min(mesh.faces.len());
-    (0..listed).any(|f| is_smooth(kind(mesh, f)))
-        || (listed < mesh.faces.len() && is_smooth(PolygonRepresentation::default()))
+    let representations = &mesh.attributes().representations;
+    let polygons = mesh.polygon_count();
+    let listed = representations.len().min(polygons);
+    representations[..listed].iter().any(|&r| is_smooth(r))
+        || (listed < polygons && is_smooth(PolygonRepresentation::default()))
 }
 
 /// Triangles the views draw for `mesh` at `settings`' display levels,
@@ -323,6 +335,74 @@ pub type Side = Option<(u32, u32)>;
 /// `soften`: negative sharpness (EW2-04, the Subdivision kind only) pushes
 /// edge points away from the edge instead of being ignored.
 fn catmull_clark_step(net: &Net, rule: BoundaryRule, soften: bool) -> Net {
+    let Stepped {
+        points,
+        corner_edge,
+        edge_id,
+        ..
+    } = step_points(net, rule, soften);
+    let n_points = net.points.len();
+    let corners: usize = net.faces.iter().map(Vec::len).sum();
+    // The new quads.
+    let mut faces = Vec::with_capacity(corners);
+    let mut sides = Vec::with_capacity(corners);
+    let face_base = points.len() - net.faces.len();
+    for (fi, f) in net.faces.iter().enumerate() {
+        let center = (face_base + fi) as u32;
+        let n = f.len();
+        let ids = &corner_edge[fi];
+        for i in 0..n {
+            let prev = n_points as u32 + ids[(i + n - 1) % n];
+            let next = n_points as u32 + ids[i];
+            faces.push(vec![f[i], next, center, prev]);
+            // A child's first side is half of the parent's side i, its last
+            // half of side i-1; the two inner sides are new.
+            let parent = &net.sides[fi];
+            sides.push(vec![parent[i], None, None, parent[(i + n - 1) % n]]);
+        }
+    }
+    // SDV-07: each half of a sharp edge carries sharpness s - 1.
+    let mut sharp = BTreeMap::new();
+    for (k, &s) in &net.sharp {
+        // EW2-04: a negative weight carries on unchanged to the patch stage.
+        let child = if s > 1.0 {
+            s - 1.0
+        } else if soften && s < 0.0 {
+            s
+        } else {
+            continue;
+        };
+        if let Some(&id) = edge_id.get(k) {
+            let mid = n_points as u32 + id;
+            sharp.insert(edge_key(k.0, mid), child);
+            sharp.insert(edge_key(mid, k.1), child);
+        }
+    }
+    Net {
+        points,
+        faces,
+        sharp,
+        sides,
+    }
+}
+
+/// What one Catmull-Clark step works out before its quads are written.
+struct Stepped {
+    /// The old points' new places, then the edge points, then the polygon
+    /// points.
+    points: Vec<DVec3>,
+    /// Per polygon, per corner: the edge to the next corner (edges are
+    /// numbered in first-seen order; edge e's point is `n_points + e`).
+    corner_edge: Vec<Vec<u32>>,
+    edge_id: crate::fxhash::FxHashMap<(u32, u32), u32>,
+    /// How many polygons use each edge.
+    edge_uses: Vec<u32>,
+}
+
+/// The points of one Catmull-Clark step of `net` (`catmull_clark_step`
+/// writes the quads between them; the patches of a Catmull-Clark surface
+/// need only the points of the last step: patches.rs `polygonal`).
+fn step_points(net: &Net, rule: BoundaryRule, soften: bool) -> Stepped {
     // Flat arrays and a fast hash: this runs on every frame of a drag on a
     // subdivided mesh, so it avoids sorted maps and per-point lists.
     let n_points = net.points.len();
@@ -462,47 +542,16 @@ fn catmull_clark_step(net: &Net, rule: BoundaryRule, soften: bool) -> Net {
             Some(q) => smooth + (q - smooth) * average,
         };
     }
-    // Face points and the new quads.
-    let mut faces = Vec::with_capacity(corners);
-    let mut sides = Vec::with_capacity(corners);
+    // Polygon points.
     let face_base = n_points + edges.len();
-    for (fi, f) in net.faces.iter().enumerate() {
-        let center = (face_base + fi) as u32;
-        points[center as usize] = face_points[fi];
-        let n = f.len();
-        let ids = &corner_edge[fi];
-        for i in 0..n {
-            let prev = n_points as u32 + ids[(i + n - 1) % n];
-            let next = n_points as u32 + ids[i];
-            faces.push(vec![f[i], next, center, prev]);
-            // A child's first side is half of the parent's side i, its last
-            // half of side i-1; the two inner sides are new.
-            let parent = &net.sides[fi];
-            sides.push(vec![parent[i], None, None, parent[(i + n - 1) % n]]);
-        }
+    for (fi, p) in face_points.iter().enumerate() {
+        points[face_base + fi] = *p;
     }
-    // SDV-07: each half of a sharp edge carries sharpness s - 1.
-    let mut sharp = BTreeMap::new();
-    for (k, &s) in &net.sharp {
-        // EW2-04: a negative weight carries on unchanged to the patch stage.
-        let child = if s > 1.0 {
-            s - 1.0
-        } else if soften && s < 0.0 {
-            s
-        } else {
-            continue;
-        };
-        if let Some(&id) = edge_id.get(k) {
-            let mid = n_points as u32 + id;
-            sharp.insert(edge_key(k.0, mid), child);
-            sharp.insert(edge_key(mid, k.1), child);
-        }
-    }
-    Net {
+    Stepped {
         points,
-        faces,
-        sharp,
-        sides,
+        corner_edge,
+        edge_id,
+        edge_uses: edge_faces.iter().map(|f| f.1).collect(),
     }
 }
 
@@ -1266,30 +1315,61 @@ pub(crate) fn linear_uvs(
     patch_kind: bool,
     out: &mut Vec<Vec<Option<DVec2>>>,
 ) {
-    let n = corners.len();
-    let push_blank = |out: &mut Vec<Vec<Option<DVec2>>>, count: usize| {
-        out.extend(std::iter::repeat_n(vec![None; 4], count));
-    };
     if level == 0 {
         out.push(corners.to_vec());
         return;
     }
-    let per_corner = if patch_kind {
-        (level as usize).pow(2)
-    } else {
-        4usize.pow(level as u32 - 1)
-    };
     let Some(uv): Option<Vec<DVec2>> = corners.iter().copied().collect() else {
-        push_blank(out, n * per_corner);
+        let pieces = corners.len() * pieces_per_corner(level, patch_kind);
+        out.extend(std::iter::repeat_n(vec![None; 4], pieces));
         return;
     };
-    let center = uv.iter().copied().sum::<DVec2>() / n as f64;
-    fn bilinear(q: &[DVec2; 4], s: f64, t: f64) -> DVec2 {
+    out.extend(
+        linear_corners(&uv, level, patch_kind)
+            .into_iter()
+            .map(|q| q.into_iter().map(Some).collect()),
+    );
+}
+
+/// Pieces each corner of a polygon becomes at `level` (SDV-04): 4^(L-1)
+/// Catmull-Clark quads, or L^2 Subdivision quads.
+fn pieces_per_corner(level: u8, patch_kind: bool) -> usize {
+    match (level, patch_kind) {
+        (0, _) => 0,
+        (l, true) => (l as usize).pow(2),
+        (l, false) => 4usize.pow(l as u32 - 1),
+    }
+}
+
+/// One polygon's corner values (UVs, vertex map values) on its refined
+/// polygons, in refinement order: a straight linear subdivision of the
+/// polygon (SDV-15). Level 0 keeps the polygon.
+fn linear_corners<T>(values: &[T], level: u8, patch_kind: bool) -> Vec<Vec<T>>
+where
+    T: Copy
+        + std::ops::Add<Output = T>
+        + std::ops::Mul<f64, Output = T>
+        + std::ops::Div<f64, Output = T>
+        + std::iter::Sum,
+{
+    if level == 0 {
+        return vec![values.to_vec()];
+    }
+    let n = values.len();
+    let mut out = Vec::with_capacity(n * pieces_per_corner(level, patch_kind));
+    let center = values.iter().copied().sum::<T>() / n as f64;
+    fn bilinear<T>(q: &[T; 4], s: f64, t: f64) -> T
+    where
+        T: Copy + std::ops::Add<Output = T> + std::ops::Mul<f64, Output = T>,
+    {
         q[0] * (1.0 - s) * (1.0 - t) + q[1] * s * (1.0 - t) + q[2] * s * t + q[3] * (1.0 - s) * t
     }
-    fn split(q: [DVec2; 4], depth: u8, out: &mut Vec<Vec<Option<DVec2>>>) {
+    fn split<T>(q: [T; 4], depth: u8, out: &mut Vec<Vec<T>>)
+    where
+        T: Copy + std::ops::Add<Output = T> + std::ops::Div<f64, Output = T>,
+    {
         if depth == 0 {
-            out.push(q.iter().map(|&p| Some(p)).collect());
+            out.push(q.to_vec());
             return;
         }
         let c = (q[0] + q[1] + q[2] + q[3]) / 4.0;
@@ -1301,10 +1381,10 @@ pub(crate) fn linear_uvs(
     }
     for i in 0..n {
         let quad = [
-            uv[i],
-            (uv[i] + uv[(i + 1) % n]) / 2.0,
+            values[i],
+            (values[i] + values[(i + 1) % n]) / 2.0,
             center,
-            (uv[(i + n - 1) % n] + uv[i]) / 2.0,
+            (values[(i + n - 1) % n] + values[i]) / 2.0,
         ];
         if patch_kind {
             let l = level as f64;
@@ -1317,17 +1397,54 @@ pub(crate) fn linear_uvs(
                         (b + 1) as f64 / l,
                     );
                     out.push(vec![
-                        Some(bilinear(&quad, s0, t0)),
-                        Some(bilinear(&quad, s1, t0)),
-                        Some(bilinear(&quad, s1, t1)),
-                        Some(bilinear(&quad, s0, t1)),
+                        bilinear(&quad, s0, t0),
+                        bilinear(&quad, s1, t0),
+                        bilinear(&quad, s1, t1),
+                        bilinear(&quad, s0, t1),
                     ]);
                 }
             }
         } else {
-            split(quad, level - 1, out);
+            split(quad, level - 1, &mut out);
         }
     }
+    out
+}
+
+/// Per polygon of a display surface (`sources` from [`display_surface`]
+/// or [`display_surface_edges`] of `mesh` with these `settings`), its
+/// corners' values carried from the cage: a polygon that stays as it is
+/// keeps `corners(cage polygon)`, the pieces of a smooth polygon get a
+/// straight linear subdivision of them, as UVs do (SDV-15). This is how
+/// vertex maps reach a subdivided surface in renders (#446, VM-Q02).
+/// `None` if `sources` doesn't match the surface `settings` make.
+pub fn carry_corner_values(
+    mesh: &Mesh,
+    settings: &SubdivisionSettings,
+    sources: &[usize],
+    corners: impl Fn(usize) -> Vec<DVec4>,
+) -> Option<Vec<Vec<DVec4>>> {
+    let kinds = effective_kinds(mesh);
+    let mut out = Vec::with_capacity(sources.len());
+    while out.len() < sources.len() {
+        let face = sources[out.len()];
+        let values = corners(face);
+        let pieces = match kinds.get(face)? {
+            PolygonRepresentation::CatmullClark => {
+                linear_corners(&values, settings.catmull_clark_level, false)
+            }
+            PolygonRepresentation::Subdivs => {
+                linear_corners(&values, settings.subdivision_level, true)
+            }
+            _ => vec![values],
+        };
+        let block = sources.get(out.len()..out.len() + pieces.len())?;
+        if block.iter().any(|&s| s != face) {
+            return None;
+        }
+        out.extend(pieces);
+    }
+    Some(out)
 }
 
 /// Whether polygon `face` of `mesh` is drawn as part of a smooth surface.
@@ -1510,7 +1627,7 @@ impl crate::Editor {
         let selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         let item = self
             .scene

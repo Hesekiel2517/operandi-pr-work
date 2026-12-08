@@ -31,6 +31,8 @@ fn renderer(dir: &Path, helper: PathBuf) -> KitRenderer {
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
         cache_dir: dir.join("cache"),
+        env: Vec::new(),
+        live: false,
     }
 }
 
@@ -201,6 +203,9 @@ fn a_session_sends_the_scene_once_then_only_changes_and_keeps_the_newest_picture
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Unix only: the stand-in crashes by sending itself SIGSEGV, which Windows
+// has no equivalent of (the helper's crash wording comes from the signal).
+#[cfg(unix)]
 #[test]
 fn a_crashing_helper_is_reported_and_never_takes_operandi_down() {
     let dir = folder("crash");

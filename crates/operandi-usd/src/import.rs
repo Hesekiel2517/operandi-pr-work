@@ -66,6 +66,11 @@ pub(crate) fn build_within(
 ) -> Result<Imported> {
     let mut b = Builder::new(stage, options)?;
     b.item_limit = item_limit;
+    b.origin_file = file
+        .canonicalize()
+        .unwrap_or_else(|_| file.to_path_buf())
+        .to_string_lossy()
+        .into_owned();
     b.add_all()?;
     b.set_render_camera()?;
     crate::import_anim::set_rate(&mut b.scene, stage, &b.tracks);
@@ -163,7 +168,8 @@ struct Dropped {
     small_faces: usize,
     holes: usize,
     corners: usize,
-    shear: usize,
+    /// Transforms squashed flat.
+    flat: usize,
     resets: usize,
     guides: Vec<String>,
     constant_colours: BTreeSet<String>,
@@ -228,6 +234,8 @@ struct Builder<'a> {
     /// Items' transforms, cameras and lights at their time samples
     /// (import_anim.rs).
     tracks: Vec<crate::import_anim::Track>,
+    /// The opened file, for the items' USD origins.
+    origin_file: String,
 }
 
 /// A PointInstancer Operandi wrote for a scatter, with no transform of
@@ -258,29 +266,38 @@ fn matrix(m: &[f64; 16]) -> DMat4 {
     DMat4::from_cols_array(m)
 }
 
+/// How the import sees a file: its unit scale (metres per unit) and the
+/// turn from its up axis to the scene's. Items' transforms are seen through
+/// `turn` and their translations scaled; the override export
+/// (override_layer.rs) undoes both.
+pub(crate) fn frame(stage: &StageData, options: &UsdImportOptions) -> (f64, DMat4) {
+    let scale = options
+        .meters_per_unit
+        .unwrap_or(stage.meters_per_unit)
+        .abs();
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let up = options
+        .up_axis
+        .unwrap_or_else(|| stage.up_axis.chars().next().unwrap_or('Y'));
+    // A Z-up file's +Z becomes +Y and its +Y becomes -Z (a quarter
+    // turn about X), then the scene's own up axis preference (File
+    // I/O) turns it as every importer does.
+    let to_y = if up.eq_ignore_ascii_case(&'Z') {
+        DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y)
+    } else {
+        DMat3::IDENTITY
+    };
+    let turn = DMat4::from_mat3(interchange::io_options().file_to_scene() * to_y);
+    (scale, turn)
+}
+
 impl<'a> Builder<'a> {
     fn new(stage: &'a StageData, options: &UsdImportOptions) -> Result<Self> {
-        let scale = options
-            .meters_per_unit
-            .unwrap_or(stage.meters_per_unit)
-            .abs();
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        let up = options
-            .up_axis
-            .unwrap_or_else(|| stage.up_axis.chars().next().unwrap_or('Y'));
-        // A Z-up file's +Z becomes +Y and its +Y becomes -Z (a quarter
-        // turn about X), then the scene's own up axis preference (File
-        // I/O) turns it as every importer does.
-        let to_y = if up.eq_ignore_ascii_case(&'Z') {
-            DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y)
-        } else {
-            DMat3::IDENTITY
-        };
-        let turn = DMat4::from_mat3(interchange::io_options().file_to_scene() * to_y);
+        let (scale, turn) = frame(stage, options);
         let n = stage.prims.len();
         let mut children = vec![Vec::new(); n];
         for (i, p) in stage.prims.iter().enumerate() {
@@ -315,6 +332,7 @@ impl<'a> Builder<'a> {
             item_limit: ITEM_LIMIT,
             skinned: Vec::new(),
             tracks: Vec::new(),
+            origin_file: String::new(),
         };
         b.tags = material_tags(stage);
         b.mark_importable();
@@ -359,6 +377,8 @@ impl<'a> Builder<'a> {
             } else {
                 false
             };
+            // An unloaded payload prim stands in for what it leaves out.
+            let own = own || (p.unloaded && !guide);
             let below = self.children[i].iter().any(|&c| self.importable[c]);
             self.importable[i] = own || (below && !guide);
             if p.proto_of.is_some() && p.parent < 0 {
@@ -724,6 +744,8 @@ impl<'a> Builder<'a> {
             && absorbed.iter().all(|&m| {
                 !self.stage.prims[m].visible || holder.is_some_and(|h| !self.stage.prims[h].visible)
             });
+        let origin = (pre.is_none() && prim.proto_of.is_none() && !self.inside_instance(p))
+            .then(|| self.origin(prim));
         {
             // The item just added is the last one (every way above appends);
             // searching the list for it made big imports quadratic.
@@ -748,6 +770,12 @@ impl<'a> Builder<'a> {
             }
             if subdivision.is_some() {
                 item.subdivision = subdivision;
+            }
+            // Step 3 (#227): the item stands for this prim. Instancer copies
+            // and prims inside a native instance aren't prims an override
+            // can land on, so they get none.
+            if let Some(origin) = origin {
+                item.usd_origin = Some(Box::new(origin));
             }
             // USD's invisibility hides everything below the prim too.
             if !prim.visible {
@@ -823,6 +851,20 @@ impl<'a> Builder<'a> {
             self.add(c, Some(id), None, lens.is_some())?;
         }
         Ok(())
+    }
+
+    /// Whether prim `p` lies below a native instance (an instance proxy).
+    fn inside_instance(&self, p: usize) -> bool {
+        let prims = &self.stage.prims;
+        let mut at = prims[p].parent;
+        while at >= 0 {
+            let parent = &prims[at as usize];
+            if parent.instance || parent.proto_of.is_some() {
+                return true;
+            }
+            at = parent.parent;
+        }
+        false
     }
 
     /// How many items prim `p` and the importable prims below it would
@@ -901,6 +943,43 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Where an imported item came from (USD_DIRECTION.md step 3).
+    fn origin(&self, prim: &Prim) -> operandi_core::usd_origin::UsdOrigin {
+        operandi_core::usd_origin::UsdOrigin {
+            file: self.origin_file.clone(),
+            prim: prim.path.clone(),
+            arcs: prim.arcs.clone(),
+            selections: Default::default(),
+            payload: prim.payload,
+            unloaded: prim.unloaded.then(|| self.placeholder(prim)),
+        }
+    }
+
+    /// The box an unloaded payload prim shows in its item's space: its
+    /// extentsHint, else a 1 m cube.
+    fn placeholder(&self, prim: &Prim) -> [DVec3; 2] {
+        let Some([lo, hi]) = prim.extents_hint else {
+            return [DVec3::splat(-0.5), DVec3::splat(0.5)];
+        };
+        let turn = DMat3::from_mat4(self.turn);
+        let (mut min, mut max) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+        for k in 0..8 {
+            let corner = DVec3::new(
+                if k & 1 == 0 { lo[0] } else { hi[0] },
+                if k & 2 == 0 { lo[1] } else { hi[1] },
+                if k & 4 == 0 { lo[2] } else { hi[2] },
+            );
+            let p = turn * corner * self.scale;
+            min = min.min(p);
+            max = max.max(p);
+        }
+        if min.is_finite() && max.is_finite() {
+            [min, max]
+        } else {
+            [DVec3::splat(-0.5), DVec3::splat(0.5)]
+        }
     }
 
     /// `m` with its translation in metres.
@@ -985,11 +1064,16 @@ impl<'a> Builder<'a> {
         let (scale, rotation, translation) = m.to_scale_rotation_translation();
         let rebuilt = DMat4::from_scale_rotation_translation(scale, rotation, translation);
         let size = m.to_cols_array().iter().fold(1.0f64, |a, v| a.max(v.abs()));
-        if !rebuilt.abs_diff_eq(m, 1e-6 * size) {
-            self.dropped.shear += 1;
-        }
         let mut t = Transform::default();
         t.set_rotation_order(order);
+        if !rebuilt.abs_diff_eq(m, 1e-6 * size) {
+            // Translate, rotate and scale don't make it: the item leans,
+            // and takes a shear (item_shear.rs).
+            match operandi_core::item_shear::from_matrix(m, &t) {
+                Some(leaning) => return leaning,
+                None => self.dropped.flat += 1,
+            }
+        }
         t.translation = translation;
         t.rotation = order.angles(rotation);
         t.scale = scale;
@@ -1010,7 +1094,7 @@ impl<'a> Builder<'a> {
     ) {
         use crate::import_anim::{Pose, Track};
         if let Some(x) = &prim.xform_samples {
-            let shear = self.dropped.shear;
+            let flat = self.dropped.flat;
             let mut track = Track::new(id);
             for (k, &time) in x.times.iter().enumerate() {
                 let Some(local) = x.local.get(k) else {
@@ -1020,8 +1104,8 @@ impl<'a> Builder<'a> {
                 let t = self.transform_of(Some(local), trs, pre, lens.is_some(), parent_is_lens);
                 track.push(time, Pose::Transform(t));
             }
-            // Sheared samples count once, like the item's own transform.
-            self.dropped.shear = shear + usize::from(self.dropped.shear > shear);
+            // Flat samples count once, like the item's own transform.
+            self.dropped.flat = flat + usize::from(self.dropped.flat > flat);
             self.tracks.push(track);
         }
         let Some(source) = lens.map(|l| &self.stage.prims[l]) else {
@@ -1696,10 +1780,10 @@ impl<'a> Builder<'a> {
             ));
         }
         out.extend(d.foreign.iter().cloned());
-        if d.shear > 0 {
+        if d.flat > 0 {
             out.push(format!(
-                "{} transform(s) had shear, which was left out",
-                d.shear
+                "{} transform(s) were squashed flat and were read as closely as they could be",
+                d.flat
             ));
         }
         if d.resets > 0 {
@@ -1755,7 +1839,7 @@ fn display_colour_tag(c: [f64; 3]) -> String {
 }
 
 /// A tag per material: its prim name, numbered when two share one.
-fn material_tags(stage: &StageData) -> Vec<String> {
+pub(crate) fn material_tags(stage: &StageData) -> Vec<String> {
     let mut taken = BTreeSet::new();
     stage
         .materials
@@ -1951,7 +2035,10 @@ impl Accumulator {
             complete(map, &sizes);
         }
         attributes.normal_map_order = normals.keys().cloned().collect();
-        attributes.corner_normals = normals;
+        attributes.corner_normals = normals
+            .into_iter()
+            .map(|(name, rows)| (name, operandi_core::normal_rows_from_options(rows)))
+            .collect();
         extras.finish(&mut mesh);
         mesh
     }

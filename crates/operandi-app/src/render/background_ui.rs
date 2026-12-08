@@ -5,12 +5,12 @@
 //! searches along). The constraint itself is in
 //! `operandi_core::background_constraint`. Mesh Constraint is not part of
 //! Snapping (MC-01/02): its own switch, popover and saved settings.
-use super::*;
 use crate::form::Unit;
 use crate::prefs_file::PrefsFile;
 use crate::snapping::{HeaderAction, PopoverState, popover_header, show_popover};
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::background_constraint::{
     BackgroundConstraint, ConstraintView, GeometryConstraint,
 };
@@ -182,7 +182,7 @@ fn publish_background(app: &mut Operandi, p: BackgroundConstraint) -> Result<()>
 
 /// The constraint's rows in Tool Properties, under whatever tool is open
 /// (or alone) while it is on: it is part of the tool setup.
-pub(super) struct BackgroundFields;
+pub(crate) struct BackgroundFields;
 
 impl ToolFields for BackgroundFields {
     type P = BackgroundConstraint;
@@ -204,7 +204,7 @@ impl ToolFields for BackgroundFields {
 
 /// The same rows in the Mesh Constraint popover, without Target Item
 /// (MC-05).
-pub(super) struct PopoverFields;
+pub(crate) struct PopoverFields;
 
 impl ToolFields for PopoverFields {
     type P = BackgroundConstraint;
@@ -239,7 +239,7 @@ impl Operandi {
     /// the last settings, or off; on is the accent colour (UIC-23). With
     /// Option held it reads Options (UIC-27) and a click opens the popover
     /// at the pointer; right-click opens it too.
-    pub(super) fn mesh_constraint_button(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn mesh_constraint_button(&mut self, ui: &mut egui::Ui) {
         let options = ui.input(|i| i.modifiers.alt);
         let on = self.editor.background_constraint.is_some();
         let label = button_label(on, options);
@@ -266,7 +266,7 @@ impl Operandi {
         }
     }
     /// On with the last options, or off. The open tool stays.
-    pub(super) fn toggle_background_constraint(&mut self) {
+    pub(crate) fn toggle_background_constraint(&mut self) {
         let next = match self.editor.background_constraint {
             Some(_) => None,
             None => Some(self.editor.background_constraint_preset),
@@ -287,7 +287,7 @@ impl Operandi {
     /// Esc over a view with the constraint on and no tool edit under way
     /// (no live tool edit, Pen draft, draw tool or brush): it goes, its
     /// settings kept, and nothing else happens (MC-04, MC-Q4; BG-Q10).
-    pub(super) fn escape_clears_background_constraint(&self) -> bool {
+    pub(crate) fn escape_clears_background_constraint(&self) -> bool {
         self.editor.background_constraint.is_some()
             && !self.editor.session.live.as_ref().is_some_and(|l| l.applied)
             && self
@@ -301,7 +301,7 @@ impl Operandi {
             && self.sculpt.brush.is_none()
     }
     /// Record the view a press happens in, for Screen Axis.
-    pub(super) fn note_constraint_view(&mut self) {
+    pub(crate) fn note_constraint_view(&mut self) {
         let (eye, _, _, forward) = self.camera.basis();
         self.editor.set_constraint_view(ConstraintView {
             forward,
@@ -310,7 +310,7 @@ impl Operandi {
     }
 
     /// The saved settings, at launch: the button turns on with them.
-    pub(super) fn load_mesh_constraint(&mut self) {
+    pub(crate) fn load_mesh_constraint(&mut self) {
         self.mesh_constraint = MeshConstraintPreferences::load(
             &self.environment.paths().mesh_constraint_preferences(),
         );
@@ -322,7 +322,7 @@ impl Operandi {
     }
     /// Once a frame: save the settings when they changed, however they
     /// changed (popover, Tool Properties, `tool.attr`, the MCP bridge).
-    pub(super) fn sync_mesh_constraint(&mut self) {
+    pub(crate) fn sync_mesh_constraint(&mut self) {
         let mut now = self.editor.background_constraint_preset;
         now.target = None;
         let pinned_at = self
@@ -345,7 +345,7 @@ impl Operandi {
     /// MC-03/05: open the popover at the pointer (Option-click on the
     /// button, right-click, Edit ▸ Snapping ▸ Mesh Constraints). Pressed
     /// again while open and unpinned, it closes.
-    pub(super) fn open_mesh_constraint_popover(&mut self) {
+    pub(crate) fn open_mesh_constraint_popover(&mut self) {
         if self.mesh_constraint_popover.is_some() && !self.mesh_constraint_pinned {
             self.close_mesh_constraint_popover();
             return;
@@ -360,14 +360,14 @@ impl Operandi {
         self.mesh_constraint_popover = Some(Pos2::new(f32::NAN, f32::NAN));
         self.mesh_constraint_entered = false;
     }
-    pub(super) fn close_mesh_constraint_popover(&mut self) {
+    pub(crate) fn close_mesh_constraint_popover(&mut self) {
         self.mesh_constraint_popover = None;
         self.mesh_constraint_pinned = false;
         self.mesh_constraint_entered = false;
     }
     /// The popover, each frame it is open: the Snapping popover's frame
     /// and rules (UIC-62/64/181/185/187).
-    pub(super) fn mesh_constraint_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn mesh_constraint_window(&mut self, ctx: &egui::Context) {
         let Some(at) = self.mesh_constraint_popover else {
             return;
         };
@@ -442,7 +442,7 @@ pub(crate) const TOOL_ID: &str = "const.bg";
 
 impl Operandi {
     /// `tool.set const.bg on|off|?`.
-    pub(super) fn const_bg_set(&mut self, mode: &str) {
+    pub(crate) fn const_bg_set(&mut self, mode: &str) {
         let on = self.editor.background_constraint.is_some();
         match mode.to_ascii_lowercase().as_str() {
             "on" | "1" | "true" if !on => self.toggle_background_constraint(),
@@ -457,7 +457,7 @@ impl Operandi {
     /// (stored; Draw tools' handles aren't constrained yet) and target (an item name or id;
     /// "none" for every background mesh). Values set while the constraint
     /// is off become its options for next time.
-    pub(super) fn const_bg_attr(&mut self, attr: &str, value: &str) {
+    pub(crate) fn const_bg_attr(&mut self, attr: &str, value: &str) {
         let current = self
             .editor
             .background_constraint

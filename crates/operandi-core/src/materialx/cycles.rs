@@ -982,6 +982,17 @@ impl<'a> Tx<'a> {
                 let a = self.inp(f, el, "in", &zero)?;
                 self.un(el, op, a, n)
             }
+            _ => self.maths_node(f, el, output),
+        }
+    }
+
+    /// Clamp, mix, the vector products and the comparisons.
+    fn maths_node(&mut self, f: usize, el: &'a Element, output: &str) -> R<Src> {
+        let n = size_of(&el.ty);
+        let zero = vec![0.; n.max(1)];
+        let one = vec![1.; n.max(1)];
+        let name = el.name.as_str();
+        match el.category.as_str() {
             "clamp" => {
                 let a = self.inp(f, el, "in", &zero)?;
                 let low = self.inp(f, el, "low", &zero)?;
@@ -1066,6 +1077,17 @@ impl<'a> Tx<'a> {
                 let no = self.inp(f, el, "in2", &zero)?;
                 self.mix(name, no, yes, c, n, false)
             }
+            _ => self.colour_node(f, el, output),
+        }
+    }
+
+    /// Remap, smoothstep and the colour conversions.
+    fn colour_node(&mut self, f: usize, el: &'a Element, output: &str) -> R<Src> {
+        let n = size_of(&el.ty);
+        let zero = vec![0.; n.max(1)];
+        let one = vec![1.; n.max(1)];
+        let name = el.name.as_str();
+        match el.category.as_str() {
             "remap" | "range" => {
                 let a = self.inp(f, el, "in", &zero)?;
                 let inlow = self.inp(f, el, "inlow", &zero)?;
@@ -1180,6 +1202,15 @@ impl<'a> Tx<'a> {
                 self.set(h, "Fac", FlatValue::Float(1.));
                 Ok(link(h, "Color", n))
             }
+            _ => self.place_node(f, el, output),
+        }
+    }
+
+    /// Texture coordinates, geometry values, placement, pictures and normal maps.
+    fn place_node(&mut self, f: usize, el: &'a Element, output: &str) -> R<Src> {
+        let n = size_of(&el.ty);
+        let name = el.name.as_str();
+        match el.category.as_str() {
             "texcoord" => {
                 if self.fixed(f, el, "index", &[0.])?[0] != 0. {
                     self.notes
@@ -1290,6 +1321,17 @@ impl<'a> Tx<'a> {
                 ));
                 Ok(link(b, "Normal", 3))
             }
+            _ => self.pattern_node(f, el, output),
+        }
+    }
+
+    /// Noise, ramps and the checkerboard.
+    fn pattern_node(&mut self, f: usize, el: &'a Element, output: &str) -> R<Src> {
+        let n = size_of(&el.ty);
+        let zero = vec![0.; n.max(1)];
+        let one = vec![1.; n.max(1)];
+        let name = el.name.as_str();
+        match el.category.as_str() {
             cat @ ("noise2d" | "noise3d" | "fractal2d" | "fractal3d") => {
                 let two = cat.ends_with("2d");
                 let at = match self.opt(f, el, if two { "texcoord" } else { "position" })? {
@@ -1376,6 +1418,14 @@ impl<'a> Tx<'a> {
                 self.set(c, "Scale", FlatValue::Float(1.));
                 Ok(link(c, "Color", 3))
             }
+            _ => self.surface_node(f, el, output),
+        }
+    }
+
+    /// Displacement and the surface shaders; anything else by its nodegraph.
+    fn surface_node(&mut self, f: usize, el: &'a Element, output: &str) -> R<Src> {
+        let name = el.name.as_str();
+        match el.category.as_str() {
             "displacement" => {
                 let scale = self.inp(f, el, "scale", &[1.])?;
                 // MaterialX leaves the unit to the scene; OpenPBR's default

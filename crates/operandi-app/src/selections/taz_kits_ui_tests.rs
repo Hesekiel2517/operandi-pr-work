@@ -1,8 +1,8 @@
 //! Taz' kits in the app: the Select > Conditional menu, Heat Weight...,
 //! Auto Part by Distance... and the Smart Inset tool, by their command
 //! lines and dialogs.
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 
 #[test]
 fn conditional_selection_runs_from_the_command_line_or_opens_its_dialog() {
@@ -49,7 +49,7 @@ fn heat_weight_and_auto_part_run_from_their_command_lines() {
     assert!(a.kit_dialog.is_some(), "{}", a.status);
     a.kit_dialog = None;
     a.editor.scene.selection.mode = Mode::Vertex;
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.execute("operandi.heatWeight map:Heat shape:smooth");
     let mesh = &a.editor.scene.active().unwrap().mesh;
     let w = &mesh.attributes.point_weights["Heat"];
@@ -73,7 +73,7 @@ fn straight_skeleton_runs_from_its_command_line() {
     assert!(a.kit_dialog.is_some(), "{}", a.status);
     a.kit_dialog = None;
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let before = a.editor.scene.active().unwrap().mesh.faces.len();
     // A closed box: only the selected square, open on its own, is used.
     a.execute("poly.skeleton mode:roof scale:50");
@@ -88,7 +88,7 @@ fn straight_skeleton_runs_from_its_command_line() {
 fn smart_inset_starts_from_its_name() {
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     a.execute("tool.set poly.smartInset on");
     assert_eq!(
         a.editor.session.live.as_ref().map(|l| l.tool),

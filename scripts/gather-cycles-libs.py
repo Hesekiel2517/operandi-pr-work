@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Copy the shared libraries liboperandi_cycles loads (and what they load in
 turn) from Blender's precompiled library pack into one folder next to it.
+The Hydra kit's helper (operandi-hydra.exe) uses it on Windows too.
 
 Linux and Windows only; build-cycles.sh does the same for macOS with otool.
 Libraries that aren't in the pack are system libraries (glibc, KERNEL32,
@@ -86,7 +87,7 @@ def pe_imports(path):
 
 def main():
     bridge, pack, dest = sys.argv[1:4]
-    windows = bridge.lower().endswith(".dll")
+    windows = bridge.lower().endswith((".dll", ".exe"))
     deps_of = pe_imports if windows else elf_needed
     key = (lambda n: n.lower()) if windows else (lambda n: n)
 
@@ -100,28 +101,34 @@ def main():
     os.makedirs(dest, exist_ok=True)
     copied, system = [], set()
     pending = [bridge]
-    # OpenImageDenoise loads its device back ends at run time, so nothing
-    # imports them; take the CPU one along.
-    for pattern in ("*OpenImageDenoise_device_cpu*.dll", "libOpenImageDenoise_device_cpu.so*"):
-        for found in glob.glob(os.path.join(pack, "**", pattern), recursive=True):
-            target = os.path.join(dest, os.path.basename(found))
-            if not os.path.exists(target):
-                shutil.copy2(found, target)
+
+    def gather():
+        while pending:
+            lib = pending.pop()
+            for dep in deps_of(lib):
+                target = os.path.join(dest, dep)
+                if os.path.exists(target):
+                    continue
+                source = in_pack.get(key(dep))
+                if source is None:
+                    system.add(dep)
+                    continue
+                shutil.copy2(source, target)  # follows symlinks: a real file
                 copied.append(target)
                 pending.append(target)
-    while pending:
-        lib = pending.pop()
-        for dep in deps_of(lib):
-            target = os.path.join(dest, dep)
-            if os.path.exists(target):
-                continue
-            source = in_pack.get(key(dep))
-            if source is None:
-                system.add(dep)
-                continue
-            shutil.copy2(source, target)  # follows symlinks: a real file
-            copied.append(target)
-            pending.append(target)
+
+    gather()
+    # OpenImageDenoise loads its device back ends at run time, so nothing
+    # imports them; take the CPU one along when OpenImageDenoise came.
+    if any("OpenImageDenoise" in os.path.basename(lib) for lib in copied):
+        for pattern in ("*OpenImageDenoise_device_cpu*.dll", "libOpenImageDenoise_device_cpu.so*"):
+            for found in glob.glob(os.path.join(pack, "**", pattern), recursive=True):
+                target = os.path.join(dest, os.path.basename(found))
+                if not os.path.exists(target):
+                    shutil.copy2(found, target)
+                    copied.append(target)
+                    pending.append(target)
+        gather()
 
     if not windows and copied:
         if shutil.which("patchelf"):

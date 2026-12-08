@@ -5,19 +5,19 @@
 //! User profiles are the `.opprofile` files anywhere under the Presets
 //! folder; a save lands in its Profiles folder (or the Preset Browser
 //! folder it was dropped on) and the pickers list it at once (PR-53).
-use super::*;
+use crate::*;
 use operandi_core::profile_preset::{self as pp, SaveProfileOptions};
 use operandi_core::{CustomProfile, Profile, ProfileAxis, ProfileDimension, ProfileShape};
 use std::path::Path;
 use std::sync::Arc;
 
 /// The Presets sub-folder Save Profile Preset… uses by default.
-pub(super) const PROFILES_FOLDER: &str = "Profiles";
+pub(crate) const PROFILES_FOLDER: &str = "Profiles";
 
 #[derive(Default)]
-pub(super) struct ProfileLibrary {
+pub(crate) struct ProfileLibrary {
     /// The user's saved profiles, sorted by name.
-    pub(super) user: Vec<Arc<CustomProfile>>,
+    pub(crate) user: Vec<Arc<CustomProfile>>,
     /// The open Save Profile Preset dialog.
     save: Option<SaveProfileDialog>,
 }
@@ -93,7 +93,7 @@ fn options_from(values: &form::Values) -> SaveProfileOptions {
 
 impl Operandi {
     /// Reads the user's profiles again (startup and after a save).
-    pub(super) fn reload_profiles(&mut self) {
+    pub(crate) fn reload_profiles(&mut self) {
         self.profile_library.user = pp::find_profiles(&self.environment.paths().presets())
             .into_iter()
             .map(|(_, p)| Arc::new(p))
@@ -101,7 +101,7 @@ impl Operandi {
     }
 
     /// Whether the active item holds a curve to save as a profile.
-    pub(super) fn can_save_profile(&self) -> bool {
+    pub(crate) fn can_save_profile(&self) -> bool {
         self.editor
             .scene
             .active()
@@ -111,7 +111,7 @@ impl Operandi {
     /// Save Profile Preset… (PR-51): opens the dialog for the active item's
     /// selected curve (its first curve when none is selected). `folder` is
     /// where it goes: the Presets folder's Profiles folder by default.
-    pub(super) fn request_save_profile(&mut self, folder: Option<PathBuf>) {
+    pub(crate) fn request_save_profile(&mut self, folder: Option<PathBuf>) {
         if self.has_modal() || !self.confirm_fields() {
             return;
         }
@@ -209,7 +209,7 @@ impl Operandi {
     }
 
     /// One frame of the Save Profile Preset dialog.
-    pub(super) fn save_profile_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn save_profile_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.profile_library.save.take() else {
             return;
         };
@@ -233,7 +233,7 @@ impl Operandi {
     }
 
     /// Whether the Save Profile Preset dialog is open.
-    pub(super) fn saving_profile(&self) -> bool {
+    pub(crate) fn saving_profile(&self) -> bool {
         self.profile_library.save.is_some()
     }
 }

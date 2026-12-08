@@ -25,6 +25,10 @@ The panel also has **Advanced Handles**, which shows tools' extra handles
 Scaling**, which opens the window for scaling to an exact size (see
 [Absolute Scaling](absolute-scaling.md)).
 
+Four keys change the tool handles from anywhere: **-** and **=** make them
+one step smaller or larger, **0** switches between Basic and Advanced
+handles, and **Ctrl+0** hides them or shows them again.
+
 ## Related
 
 - [Absolute Scaling](absolute-scaling.md)

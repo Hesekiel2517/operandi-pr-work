@@ -15,9 +15,8 @@
 //! - CL-Q16 (Jason, 2026-11-05): modeling views don't draw cameras or
 //!   lights, selected or not, until the view's Display menu turns Show
 //!   Cameras / Show Lights on.
-use super::*;
 use crate::camera::View;
-use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::camera_light::{
     AreaShape, Frame, LightEdit, LightFalloff, LightKind, LightRender, LightSettings, Projection,
     ShadowType, item_frame, local_transform_for,
@@ -27,11 +26,11 @@ use operandi_core::camera_light_defaults as defaults;
 /// How long a Camera or Light view must hold still after a wheel,
 /// trackpad or 3D mouse move before the camera or light is moved to match
 /// (provisional: long enough to join one zoom gesture's wheel notches).
-pub(super) const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// Which placeholder glyph an Items row shows (until generated icons).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LocatorGlyph {
+pub(crate) enum LocatorGlyph {
     Camera,
     Light(LightKind),
     /// A Texture Locator: a checkered square.
@@ -42,11 +41,14 @@ pub(super) enum LocatorGlyph {
     /// placeholder until a generated icon). The Texture Group's folder is
     /// drawn in the row's text colour, this one always in blue.
     GroupLocator,
+    /// A Locator (LS-01): a small axis cross, X red, Y green, Z blue
+    /// (placeholder until a studio icon).
+    Locator,
 }
 
 impl LocatorGlyph {
     /// The glyph for a camera, light or texture locator item.
-    pub(super) fn of(item: &operandi_core::Item) -> Option<Self> {
+    pub(crate) fn of(item: &operandi_core::Item) -> Option<Self> {
         use operandi_core::texture_locator::TextureItem;
         match &item.texture {
             Some(TextureItem::Locator(_)) => return Some(Self::TextureLocator),
@@ -55,6 +57,8 @@ impl LocatorGlyph {
         }
         if item.is_group_locator() {
             Some(Self::GroupLocator)
+        } else if item.is_plain_locator() {
+            Some(Self::Locator)
         } else if item.camera.is_some() {
             Some(Self::Camera)
         } else {
@@ -63,11 +67,22 @@ impl LocatorGlyph {
     }
 }
 
+/// A Locator's Items-row glyph (LS-01): three strokes from the centre in
+/// the axis colours, as the viewport's cross draws its positive halves
+/// (LS-05), and the negative X half in the row colour.
+fn paint_locator_glyph(painter: &egui::Painter, c: Pos2, stroke: Stroke) {
+    let [x, y, z] = theme::viewport::grid_axes();
+    painter.line_segment([c, c + vec2(6., 2.)], Stroke::new(1.4f32, x));
+    painter.line_segment([c, c + vec2(0., -6.5)], Stroke::new(1.4f32, y));
+    painter.line_segment([c, c + vec2(-5., 3.5)], Stroke::new(1.4f32, z));
+    painter.line_segment([c, c - vec2(6., 2.)], stroke);
+}
+
 /// A small line drawing for an Items row, one per kind (CL-21): a movie
 /// camera; a sun (directional); a star (point); a lamp housing (spot); a
 /// panel with its arrow (area). Drawn here until the icon generator has
 /// recipes for them.
-pub(super) fn paint_glyph(ui: &Ui, rect: Rect, glyph: LocatorGlyph, color: Color32) {
+pub(crate) fn paint_glyph(ui: &Ui, rect: Rect, glyph: LocatorGlyph, color: Color32) {
     let painter = ui.painter();
     let stroke = Stroke::new(1.2f32, color);
     let c = rect.center();
@@ -103,6 +118,7 @@ pub(super) fn paint_glyph(ui: &Ui, rect: Rect, glyph: LocatorGlyph, color: Color
                 egui::StrokeKind::Inside,
             );
         }
+        LocatorGlyph::Locator => paint_locator_glyph(painter, c, stroke),
         LocatorGlyph::Light(LightKind::Point) => {
             for k in 0..4 {
                 let a = k as f32 * std::f32::consts::FRAC_PI_4;
@@ -220,7 +236,7 @@ pub(super) fn paint_glyph(ui: &Ui, rect: Rect, glyph: LocatorGlyph, color: Color
 }
 
 /// The Group Locator row glyph around `c`: the folder's tab and body.
-pub(super) fn folder_shape(c: Pos2) -> (Rect, Rect) {
+pub(crate) fn folder_shape(c: Pos2) -> (Rect, Rect) {
     let body = Rect::from_center_size(c + vec2(0., 1.), vec2(13., 9.));
     let tab = Rect::from_min_size(body.left_top() + vec2(0., -2.5), vec2(6., 3.));
     (tab, body)
@@ -414,6 +430,18 @@ pub(crate) enum Mark {
     Dotted([DVec3; 2]),
     /// A filled arrowhead.
     Fill(Vec<DVec3>),
+    /// LS-05: a line in axis `1`'s colour (0 X red, 1 Y green, 2 Z blue)
+    /// while unselected.
+    Axis([DVec3; 2], usize),
+    /// LS-06 Solid: a convex face of a closed shape, wound so its normal
+    /// points out (drawn only from the front), or of a flat sheet seen
+    /// from both sides (`two_sided`). Lit by the view's headlight.
+    Solid {
+        points: Vec<DVec3>,
+        two_sided: bool,
+    },
+    /// LS-06 Point: a small dot a constant size on screen.
+    Dot(DVec3),
 }
 
 /// `n` lines round an ellipse of half-sizes `a` (local X) and `b` (Y) at
@@ -619,11 +647,155 @@ fn fill_shapes(points: Vec<Pos2>, color: Color32, stroke: Stroke) -> Vec<egui::S
         .collect()
 }
 
+/// How `paint_marks` colours one item's glyph.
+pub(crate) struct MarkLook {
+    /// Lines and fills (the selection colour while selected).
+    pub(crate) color: Color32,
+    pub(crate) stroke: Stroke,
+    /// Selected items keep every line in `color` (LS-07), so axis lines
+    /// lose their axis colours.
+    pub(crate) selected: bool,
+    /// The view's forward direction, for lighting solid faces.
+    pub(crate) forward: DVec3,
+}
+
+/// LS-06 Point: the dot's radius in points (LS-Q1: "a pixel or so" in the
+/// reference; 2 points stays visible on high-density screens).
+pub(crate) const LOCATOR_DOT_RADIUS: f32 = 2.0;
+/// Solid locator faces: the light every face gets, and the share that
+/// follows how squarely a face looks at the view (a headlight). Chosen by
+/// eye so a box's three visible faces read as three tones.
+const SOLID_AMBIENT: f32 = 0.35;
+const SOLID_DIFFUSE: f32 = 0.65;
+
+/// Paint a glyph's world-space `marks` as `look` says, as
+/// `draw_locators` does for cameras, lights and locators.
+fn paint_marks(
+    painter: &egui::Painter,
+    projector: &crate::camera::Projector,
+    marks: Vec<Mark>,
+    look: &MarkLook,
+) {
+    let (color, stroke) = (look.color, look.stroke);
+    let project = |a: DVec3, b: DVec3| match (projector.project(a), projector.project(b)) {
+        (Some((a, _)), Some((b, _))) => Some([a, b]),
+        _ => None,
+    };
+    let axes = theme::viewport::grid_axes();
+    for mark in marks {
+        match mark {
+            Mark::Line([a, b]) => {
+                if let Some(seg) = project(a, b) {
+                    painter.line_segment(seg, stroke);
+                }
+            }
+            Mark::Axis([a, b], axis) => {
+                if let Some(seg) = project(a, b) {
+                    let mut stroke = stroke;
+                    if !look.selected {
+                        stroke.color = axes[axis.min(2)];
+                    }
+                    painter.line_segment(seg, stroke);
+                }
+            }
+            Mark::Dotted([a, b]) => {
+                if let Some(seg) = project(a, b) {
+                    painter.extend(egui::Shape::dashed_line(&seg, stroke, 3.0, 3.0));
+                }
+            }
+            Mark::Fill(points) => {
+                let points: Option<Vec<Pos2>> = points
+                    .into_iter()
+                    .map(|p| projector.project(p).map(|p| p.0))
+                    .collect();
+                if let Some(points) = points {
+                    painter.extend(fill_shapes(points, color, stroke));
+                }
+            }
+            Mark::Solid { points, two_sided } => {
+                if let Some(shape) = solid_face(projector, &points, two_sided, look) {
+                    painter.add(shape);
+                }
+            }
+            Mark::Dot(p) => {
+                if let Some((c, _)) = projector.project(p) {
+                    painter.circle_filled(c, LOCATOR_DOT_RADIUS, color);
+                }
+            }
+        }
+    }
+}
+
+/// One solid locator face on screen, lit, or `None` when it faces away
+/// (a closed shape's back) or isn't in front of the view. A plain
+/// triangle fan with no anti-aliased fringe (#490): egui feathers a
+/// `convex_polygon`'s edge out to transparent, so two faces meeting at an
+/// edge both let the background through there, which drew a thin line
+/// along every edge of a solid cone or sphere and a fringe at the cone's
+/// tip. Neighbouring faces share their edge points exactly, so the fans
+/// meet without a gap.
+pub(crate) fn solid_face(
+    projector: &crate::camera::Projector,
+    points: &[DVec3],
+    two_sided: bool,
+    look: &MarkLook,
+) -> Option<egui::Shape> {
+    if points.len() < 3 {
+        return None;
+    }
+    let screen: Vec<Pos2> = points
+        .iter()
+        .map(|&p| projector.project(p).map(|p| p.0))
+        .collect::<Option<_>>()?;
+    // Screen Y points down, so a face turned to the view winds clockwise
+    // there: a negative shoelace sum.
+    let twice_area: f32 = (0..screen.len())
+        .map(|k| {
+            let (a, b) = (screen[k], screen[(k + 1) % screen.len()]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    if !twice_area.is_finite() || twice_area.abs() < 1e-3 || (!two_sided && twice_area > 0.0) {
+        return None;
+    }
+    let normal = points
+        .windows(3)
+        .map(|w| (w[1] - w[0]).cross(w[2] - w[0]))
+        .find(|n| n.length_squared() > 1e-24)?
+        .normalize();
+    let facing = normal.dot(look.forward).abs() as f32;
+    let base = if look.selected {
+        look.color
+    } else {
+        theme::viewport::solid()
+    };
+    let light = SOLID_AMBIENT + SOLID_DIFFUSE * facing;
+    let lit = Color32::from_rgb(
+        (f32::from(base.r()) * light).min(255.0) as u8,
+        (f32::from(base.g()) * light).min(255.0) as u8,
+        (f32::from(base.b()) * light).min(255.0) as u8,
+    );
+    Some(egui::Shape::mesh(flat_fan(&screen, lit)))
+}
+
+/// A convex polygon as one-colour triangles fanning from its first
+/// corner, with no feathering.
+fn flat_fan(screen: &[Pos2], color: Color32) -> egui::epaint::Mesh {
+    let mut mesh = egui::epaint::Mesh::default();
+    for &p in screen {
+        mesh.colored_vertex(p, color);
+    }
+    for k in 1..screen.len() as u32 - 1 {
+        mesh.add_triangle(0, k, k + 1);
+    }
+    mesh
+}
+
 /// The camera glyph (CL-13): a movie-camera body with two reels and a lens
 /// on the −Z side, `size` metres long (the caller keeps it a constant size
 /// on screen). Selected: dotted frustum lines from the lens out to the film
 /// frame at the Target Distance.
-pub(super) fn camera_marks(
+pub(crate) fn camera_marks(
     world: glam::DMat4,
     camera: &operandi_core::camera_light::CameraSettings,
     size: f64,
@@ -831,7 +1003,7 @@ pub(crate) fn camera_render_size(scene: &operandi_core::Scene, id: u64) -> [u32;
 
 /// CL-17: the camera a Camera view looks through: the selected camera, or
 /// else the newest one.
-pub(super) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
+pub(crate) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
     if let Some(item) = scene.active().filter(|i| i.camera.is_some()) {
         return Some(item.id);
     }
@@ -844,7 +1016,7 @@ pub(super) fn view_camera(scene: &operandi_core::Scene) -> Option<u64> {
 }
 
 /// The selected light, if the primary selected item is one.
-pub(super) fn selected_light(scene: &operandi_core::Scene) -> Option<u64> {
+pub(crate) fn selected_light(scene: &operandi_core::Scene) -> Option<u64> {
     scene
         .selection
         .item
@@ -855,7 +1027,7 @@ pub(super) fn selected_light(scene: &operandi_core::Scene) -> Option<u64> {
 /// shorter side, so the view shows what it lights; every other light (and
 /// a spot too wide to look through) uses a new view's lens (provisional,
 /// LV-Q2).
-pub(super) fn light_view_lens(light: &operandi_core::camera_light::LightSettings, r: Rect) -> f64 {
+pub(crate) fn light_view_lens(light: &operandi_core::camera_light::LightSettings, r: Rect) -> f64 {
     let half = light.cone_angle / 2.;
     if light.kind == operandi_core::camera_light::LightKind::Spot
         && half.is_finite()
@@ -872,7 +1044,7 @@ pub(super) fn light_view_lens(light: &operandi_core::camera_light::LightSettings
 
 /// A small render marker (a filled dot in a ring) for the render camera's
 /// Items row (CL-21).
-pub(super) fn paint_render_marker(ui: &Ui, centre: Pos2, color: Color32) {
+pub(crate) fn paint_render_marker(ui: &Ui, centre: Pos2, color: Color32) {
     ui.painter()
         .circle_stroke(centre, 4., Stroke::new(1.2f32, color));
     ui.painter().circle_filled(centre, 2., color);
@@ -882,7 +1054,7 @@ impl Operandi {
     /// The camera this view looks through in Camera view: the one chosen
     /// for it (Camera Item, or a script's `view_set`), else the selected or
     /// newest camera.
-    pub(super) fn through_camera(&self) -> Option<u64> {
+    pub(crate) fn through_camera(&self) -> Option<u64> {
         let scene = &self.editor.scene;
         self.camera
             .through_item
@@ -898,7 +1070,7 @@ impl Operandi {
     /// What the view header and view menu call this view: the camera's
     /// name in Camera view, with " · Render Camera" when it is the render
     /// camera (CL-18).
-    pub(super) fn view_title(&self) -> String {
+    pub(crate) fn view_title(&self) -> String {
         if let Some(id) = self.through_light() {
             // Light view: the light's name.
             return self
@@ -924,7 +1096,7 @@ impl Operandi {
 
     /// Camera view: dim what lies outside the render picture and outline
     /// it, so what's inside the frame is what Render Viewport renders.
-    pub(super) fn draw_render_frame(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_render_frame(&self, painter: &egui::Painter, r: Rect) {
         if !self.camera.through {
             return;
         }
@@ -956,7 +1128,20 @@ impl Operandi {
     /// as world-space marks, or `None` when it draws none here: not a
     /// glyph item, its Show option or Visible setting hides it, or the view
     /// looks through it. Drawing and viewport picking (#130) share it.
+    #[cfg(test)]
     pub(crate) fn glyph_marks(&self, item: &operandi_core::Item, r: Rect) -> Option<Vec<Mark>> {
+        self.glyph_marks_posed(item, r, &std::cell::OnceCell::new())
+    }
+
+    /// [`Self::glyph_marks`] sharing one rig evaluation (`posed`, filled at
+    /// the first controller) across many items: Auto Rig controllers draw
+    /// where the rig puts them (the spine's Tweaks ride on the spline spine).
+    pub(crate) fn glyph_marks_posed(
+        &self,
+        item: &operandi_core::Item,
+        r: Rect,
+        posed: &std::cell::OnceCell<operandi_core::rig_eval::RigResult>,
+    ) -> Option<Vec<Mark>> {
         let scene = &self.editor.scene;
         if !scene.shows(item) {
             return None;
@@ -1019,7 +1204,8 @@ impl Operandi {
             }
             // ACS3 port phase 2: an Auto Rig controller's shape.
             _ if item.locator == Some(operandi_core::locator::LocatorKind::Controller) => {
-                self.controller_marks(item.id)
+                let posed = posed.get_or_init(|| operandi_core::rig_eval::evaluate(scene));
+                self.controller_marks(item.id, posed)
             }
             // ACS-30: a character rig's guide.
             _ if item.locator == Some(operandi_core::locator::LocatorKind::Guide) => {
@@ -1059,14 +1245,8 @@ impl Operandi {
                 }
                 marks
             }
-            _ if item.is_group_locator() => {
-                let world = scene.world_matrix(item.id).ok()?;
-                // A constant size on screen, like a camera at Display
-                // Size 0 (GL-10).
-                let at = world.transform_point3(DVec3::ZERO);
-                let mpp = self.camera.metres_per_pixel(at, r)?;
-                group_locator_marks(world, mpp * defaults::GROUP_LOCATOR_GLYPH_POINTS * grow)
-            }
+            // GL-10 / LS-05 / LS-06: Display Size and Shape.
+            _ if item.has_locator_shape() => self.locator_shape_marks(item, r, grow)?,
             _ => return None,
         })
     }
@@ -1075,7 +1255,7 @@ impl Operandi {
     /// Tree (TL-Q20). Only while the Shader Tree is in front (#151): its
     /// selection lingers when another panel is shown, and the locators
     /// stayed drawn with Show Texture Locators off.
-    pub(super) fn layer_shown_locators(&self) -> Vec<u64> {
+    pub(crate) fn layer_shown_locators(&self) -> Vec<u64> {
         if !self.shading_tab() {
             return Vec::new();
         }
@@ -1093,7 +1273,7 @@ impl Operandi {
     /// Draw every visible camera and light this view shows (CL-Q16). The
     /// selected one uses the selection colour; the camera this view looks
     /// through is not drawn.
-    pub(super) fn draw_locators(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_locators(&self, painter: &egui::Painter, r: Rect) {
         // IK-50: the Pose tool's circles.
         self.draw_pose_handles(painter, r);
         let scene = &self.editor.scene;
@@ -1103,47 +1283,11 @@ impl Operandi {
         // layer uses them (provisional, TL-Q20: all of them would clutter),
         // or all of them with Show Texture Locators on.
         let shown_locators = self.layer_shown_locators();
+        // The rig is evaluated once, at the first controller drawn (ACS3 port).
+        let posed = std::cell::OnceCell::new();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
-            if let Some(settings) = item.texture_locator() {
-                if self.brush_hides_locators() {
-                    continue;
-                }
-                let selected = scene.selection.item == Some(item.id);
-                // Show Texture Locators (Viewport Properties > Visibility)
-                // draws every one.
-                if !selected && !shown_locators.contains(&item.id) && !drawing.texture_locators {
-                    continue;
-                }
-                // In the space the render places it (World Coordinates off:
-                // through its surface item, PD-Q07).
-                let Some(world) = self.locator_render_matrix(item.id) else {
-                    continue;
-                };
-                // Planar spec: the selected-item colour when the locator or
-                // its layer is selected; Show Texture Locators alone keeps
-                // the locator colour.
-                let color = if selected || shown_locators.contains(&item.id) {
-                    theme::viewport::selection()
-                } else {
-                    theme::viewport::locator()
-                };
-                let stroke = Stroke::new(1.0f32, color);
-                for mark in texture_locator_marks(world, settings) {
-                    let (seg, dotted) = match mark {
-                        Mark::Line(seg) => (seg, false),
-                        Mark::Dotted(seg) => (seg, true),
-                        Mark::Fill(_) => continue,
-                    };
-                    if let (Some((a, _)), Some((b, _))) =
-                        (projector.project(seg[0]), projector.project(seg[1]))
-                    {
-                        if dotted {
-                            painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 3.0, 3.0));
-                        } else {
-                            painter.line_segment([a, b], stroke);
-                        }
-                    }
-                }
+            if item.texture_locator().is_some() {
+                self.draw_texture_locator(painter, &projector, item, &shown_locators);
                 continue;
             }
             // KIT-1: an item whose kit is missing draws as its bounding
@@ -1158,7 +1302,7 @@ impl Operandi {
                 );
                 let selected = scene.selection.has_item(item.id);
                 (selected || !shown)
-                    .then(|| crate::volume_ui::volume_box(&self.volumes, v, frame))
+                    .then(|| crate::volume_ui::volume_box(&self.volumes, item.id, v, frame))
                     .flatten()
                     .or_else(|| (!shown).then_some([DVec3::splat(-0.5), DVec3::splat(0.5)]))
                     .map(|b| (b, !shown))
@@ -1180,18 +1324,19 @@ impl Operandi {
             if (item.volume.is_some() || item.splats.is_some()) && volume_box.is_none() {
                 continue;
             }
-            if item.kit.is_some() || volume_box.is_some() {
+            // An unloaded USD payload (#230): a dashed box where it goes.
+            let payload_box = item.usd_origin.as_ref().and_then(|o| o.unloaded);
+            if item.kit.is_some() || volume_box.is_some() || payload_box.is_some() {
                 let (bounds, dashed) = match (&volume_box, &item.kit) {
                     (Some((b, dashed)), _) => (Some(*b), *dashed),
                     (None, Some(kit)) => (kit.bounds, true),
-                    (None, None) => (None, true),
+                    (None, None) => (payload_box, true),
                 };
                 if let Some([lo, hi]) = bounds
                     && scene.drawn_in_viewport(item.id, drawing.locators)
                     && let Ok(world) = scene.world_matrix(item.id)
                 {
-                    let selected = scene.selection.has_item(item.id);
-                    let color = if selected {
+                    let color = if scene.selection.has_item(item.id) {
                         theme::viewport::selection()
                     } else {
                         theme::viewport::locator()
@@ -1232,7 +1377,7 @@ impl Operandi {
                 continue;
             }
             let selected = scene.selection.item == Some(item.id);
-            let Some(marks) = self.glyph_marks(item, r) else {
+            let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
             };
             // A light: a dot in its own colour at its centre.
@@ -1268,31 +1413,67 @@ impl Operandi {
                     color
                 };
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
-            let project = |a: DVec3, b: DVec3| match (projector.project(a), projector.project(b)) {
-                (Some((a, _)), Some((b, _))) => Some([a, b]),
-                _ => None,
+            let look = MarkLook {
+                color,
+                stroke,
+                selected,
+                forward: self.camera.basis().3,
             };
-            for mark in marks {
-                match mark {
-                    Mark::Line([a, b]) => {
-                        if let Some(seg) = project(a, b) {
-                            painter.line_segment(seg, stroke);
-                        }
-                    }
-                    Mark::Dotted([a, b]) => {
-                        if let Some(seg) = project(a, b) {
-                            painter.extend(egui::Shape::dashed_line(&seg, stroke, 3.0, 3.0));
-                        }
-                    }
-                    Mark::Fill(points) => {
-                        let points: Option<Vec<Pos2>> = points
-                            .into_iter()
-                            .map(|p| projector.project(p).map(|p| p.0))
-                            .collect();
-                        if let Some(points) = points {
-                            painter.extend(fill_shapes(points, color, stroke));
-                        }
-                    }
+            paint_marks(painter, &projector, marks, &look);
+        }
+    }
+
+    /// One Texture Locator's gizmo, from `draw_locators`: drawn when
+    /// selected, when a selected Shading layer uses it (`shown`), or with
+    /// Show Texture Locators on.
+    fn draw_texture_locator(
+        &self,
+        painter: &egui::Painter,
+        projector: &crate::camera::Projector,
+        item: &operandi_core::Item,
+        shown_locators: &[u64],
+    ) {
+        let Some(settings) = item.texture_locator() else {
+            return;
+        };
+        let scene = &self.editor.scene;
+        let drawing = &self.display.settings.drawing;
+        if self.brush_hides_locators() {
+            return;
+        }
+        let selected = scene.selection.item == Some(item.id);
+        // Show Texture Locators (Viewport Properties > Visibility)
+        // draws every one.
+        if !selected && !shown_locators.contains(&item.id) && !drawing.texture_locators {
+            return;
+        }
+        // In the space the render places it (World Coordinates off:
+        // through its surface item, PD-Q07).
+        let Some(world) = self.locator_render_matrix(item.id) else {
+            return;
+        };
+        // Planar spec: the selected-item colour when the locator or
+        // its layer is selected; Show Texture Locators alone keeps
+        // the locator colour.
+        let color = if selected || shown_locators.contains(&item.id) {
+            theme::viewport::selection()
+        } else {
+            theme::viewport::locator()
+        };
+        let stroke = Stroke::new(1.0f32, color);
+        for mark in texture_locator_marks(world, settings) {
+            let (seg, dotted) = match mark {
+                Mark::Line(seg) => (seg, false),
+                Mark::Dotted(seg) => (seg, true),
+                _ => continue,
+            };
+            if let (Some((a, _)), Some((b, _))) =
+                (projector.project(seg[0]), projector.project(seg[1]))
+            {
+                if dotted {
+                    painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 3.0, 3.0));
+                } else {
+                    painter.line_segment([a, b], stroke);
                 }
             }
         }
@@ -1302,7 +1483,7 @@ impl Operandi {
     /// render camera's placement and lens into this view's camera, or, when
     /// the view was navigated since, move the camera item to match (written
     /// on release as one undo step).
-    pub(super) fn sync_camera_view(&mut self, r: Rect) {
+    pub(crate) fn sync_camera_view(&mut self, r: Rect) {
         if self.camera.light.is_some() {
             self.sync_light_view(r);
             return;
@@ -1414,7 +1595,7 @@ impl Operandi {
     /// How long until a waiting Camera or Light view move is written, for
     /// a repaint then (the view may be idle by that time). `None` when
     /// nothing waits, or a press is still held.
-    pub(super) fn camera_view_settle_in(&self) -> Option<std::time::Duration> {
+    pub(crate) fn camera_view_settle_in(&self) -> Option<std::time::Duration> {
         let (_, since) = self.camera.settling?;
         (!self.pointer_held && self.navigation.is_none())
             .then(|| SETTLE.saturating_sub(since.elapsed()))
@@ -1423,7 +1604,7 @@ impl Operandi {
     /// Write a Camera or Light view move that is still waiting to settle,
     /// now: before Undo or Redo (which would otherwise act on the step
     /// before it) and on leaving the view.
-    pub(super) fn flush_camera_view(&mut self) {
+    pub(crate) fn flush_camera_view(&mut self) {
         if self.camera.settling.is_none() || self.pointer_held || self.navigation.is_some() {
             return;
         }
@@ -1502,8 +1683,38 @@ impl Operandi {
         c.settling = None;
     }
 
+    /// Where the render picture sits in this Camera view of `r`: the
+    /// picture's shape, as large as fits, centred. `None` outside Camera
+    /// view.
+    pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
+        let id = self.through_camera().filter(|_| self.camera.through)?;
+        let [fw, fh] = camera_render_size(&self.editor.scene, id);
+        Some(crate::camera_props_ui::frame_rect_for(
+            r,
+            fw as f32 / fh.max(1) as f32,
+        ))
+    }
+
+    /// Frame (A / Shift+A) in Camera view (FK-2): the camera item itself
+    /// moves to the framed placement now, its turn unchanged, and focuses
+    /// at the framed centre (its Focus Distance), as one undo step.
+    pub(crate) fn write_framed_camera(&mut self) {
+        let Some(id) = self.through_camera() else {
+            return;
+        };
+        let focus = self.camera.distance;
+        self.write_camera_view_focused(id, Some(focus));
+        self.camera.synced = Some(self.camera.placement());
+        self.camera.settling = None;
+    }
+
     /// Move camera or light `id` to this view's placement: one undo step.
     fn write_camera_view(&mut self, id: u64) {
+        self.write_camera_view_focused(id, None);
+    }
+
+    /// `write_camera_view`, also setting a camera's Focus Distance.
+    fn write_camera_view_focused(&mut self, id: u64, focus_distance: Option<f64>) {
         let (eye, right, up, forward) = self.camera.basis();
         let rotation = glam::DQuat::from_mat3(&glam::DMat3::from_cols(right, up, -forward));
         let result = local_transform_for(&self.editor.scene, id, eye, rotation).and_then(|t| {
@@ -1511,6 +1722,7 @@ impl Operandi {
                 item: id,
                 transform: t,
                 target_distance: self.camera.distance,
+                focus_distance,
             })
         });
         let what = if self.camera.light.is_some() {
@@ -1525,19 +1737,33 @@ impl Operandi {
     }
 
     /// Back to an ordinary Perspective view from Camera or Light view.
-    pub(super) fn leave_camera_view(&mut self) {
+    pub(crate) fn leave_camera_view(&mut self) {
         self.flush_camera_view();
-        // A view's own lens carries its world scale (Maximise keeps it);
-        // only Camera and Light view's lens came from the item.
         if self.camera.looks_through() {
-            self.camera.lens = crate::camera::default_lens();
+            match self.camera.own_view.take() {
+                // Back where the view was before it looked through the item.
+                Some(pose) => self.camera.restore_pose(pose),
+                // A view's own lens carries its world scale (Maximise keeps
+                // it); only Camera and Light view's lens came from the item.
+                None => self.camera.lens = crate::camera::default_lens(),
+            }
         }
         self.camera.through = false;
         self.camera.synced = None;
         self.camera.through_item = None;
         self.camera.light = None;
+        self.camera.own_view = None;
         if self.camera.view == View::Orthographic {
             self.camera.view = View::Perspective;
+        }
+    }
+
+    /// About to look through a camera or light: keep the view's own
+    /// placement for `leave_camera_view`, unless it already looks through
+    /// one (its own placement is kept from then).
+    fn keep_own_view(&mut self) {
+        if !self.camera.looks_through() {
+            self.camera.own_view = Some(self.camera.pose());
         }
     }
 
@@ -1560,11 +1786,12 @@ impl Operandi {
     }
 
     /// The view menu entry for Camera view.
-    pub(super) fn enter_camera_view(&mut self) {
+    pub(crate) fn enter_camera_view(&mut self) {
         if view_camera(&self.editor.scene).is_none() {
             self.status = "Camera view needs a camera in the scene".into();
             return;
         }
+        self.keep_own_view();
         self.camera.light = None;
         self.camera.through = true;
         self.camera.synced = None;
@@ -1575,7 +1802,7 @@ impl Operandi {
     /// from the menu, or with (Current Selection) the selected light (the
     /// last one shown while something else is selected). `None` outside
     /// Light view, or when that light is gone.
-    pub(super) fn through_light(&self) -> Option<u64> {
+    pub(crate) fn through_light(&self) -> Option<u64> {
         let view = self.camera.light?;
         let scene = &self.editor.scene;
         let is_light = |id: u64| scene.item(id).is_some_and(|i| i.light.is_some());
@@ -1587,12 +1814,12 @@ impl Operandi {
 
     /// The view menu's Light entries: look through light `item`, or with
     /// `None` (Current Selection) the selected light.
-    pub(super) fn enter_light_view(&mut self, item: Option<u64>) {
+    pub(crate) fn enter_light_view(&mut self, item: Option<u64>) {
         let scene = &self.editor.scene;
         let id = match item {
             Some(id) if scene.item(id).is_some_and(|i| i.light.is_some()) => id,
             Some(id) => {
-                self.status = format!("Item {id} is not a light");
+                self.status = format!("ItemData {id} is not a light");
                 return;
             }
             None => match selected_light(scene) {
@@ -1606,6 +1833,7 @@ impl Operandi {
         if self.camera.through {
             self.leave_camera_view();
         }
+        self.keep_own_view();
         self.camera.light = Some(crate::camera::LightView {
             follow_selection: item.is_none(),
             item: id,
@@ -1615,7 +1843,7 @@ impl Operandi {
 
     /// Camera view through camera `id`, or Light view through light `id`
     /// (MCP `view_set`).
-    pub(super) fn look_through(&mut self, id: u64) -> std::result::Result<(), String> {
+    pub(crate) fn look_through(&mut self, id: u64) -> std::result::Result<(), String> {
         if self
             .editor
             .scene
@@ -1632,8 +1860,9 @@ impl Operandi {
             .iter()
             .any(|i| i.id == id && i.camera.is_some())
         {
-            return Err(format!("Item {id} is not a camera or light"));
+            return Err(format!("ItemData {id} is not a camera or light"));
         }
+        self.keep_own_view();
         self.camera.light = None;
         self.camera.through = true;
         self.camera.synced = None;
@@ -1645,7 +1874,7 @@ impl Operandi {
     /// degrees for angles via `to_shown`). One undo step when the drag or
     /// typing ends.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn locator_number(
+    pub(crate) fn locator_number(
         &mut self,
         ui: &mut Ui,
         item: u64,
@@ -1706,79 +1935,60 @@ impl Operandi {
     /// (LP-PO). The light material section follows (LM-10..16). Every
     /// change is one undo step named after its row and applies to every
     /// selected light (LP-51).
-    pub(super) fn light_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+    pub(crate) fn light_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
         let Some(l) = item.light.clone() else {
             return;
         };
         let id = item.id;
-        let idle = self.editor.session.live.is_none();
         // LP-04: Targeting rows above the light's own section.
         if l.kind.has_targeting() {
             crate::form::rows::section(ui, "Targeting", false, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.targeting_rows(ui, item);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.targeting_rows(ui, item);
+                });
             });
         }
         crate::form::rows::section(ui, l.kind.tab_name(), false, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.light_rows(ui, id, &l);
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.light_rows(ui, id, &l);
+            });
         });
         // LP-SUN: a directional light's Physical Sun section (collapsed,
         // LP-02).
         if l.kind == LightKind::Directional {
             crate::form::rows::section(ui, "Physical Sun", true, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.physical_sun_rows(ui, id, &l);
-                        self.sun_extra_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.physical_sun_rows(ui, id, &l);
+                    self.sun_extra_rows(ui, id, &l);
+                });
             });
         }
         // LP-30..32: Light Linking (collapsed, LP-02), every kind.
         crate::form::rows::section(ui, "Light Linking", true, |ui| {
-            ui.gated_ui(
-                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    self.light_linking_rows(ui, id, &l);
-                },
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                self.light_linking_rows(ui, id, &l);
+            });
         });
         // LP-40: Volumetrics (collapsed, LP-02).
         if l.kind.has_volumetrics() {
             crate::form::rows::section(ui, "Volumetrics", true, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.volumetric_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.volumetric_rows(ui, id, &l);
+                });
             });
         }
         if l.kind.emits() {
             crate::form::rows::section(ui, "Light Material", false, |ui| {
-                ui.gated_ui(
-                    crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.;
-                        self.light_material_extra_rows(ui, id, &l);
-                        self.light_material_rows(ui, id, &l);
-                    },
-                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    self.light_material_extra_rows(ui, id, &l);
+                    self.light_material_rows(ui, id, &l);
+                });
             });
         }
         // Channels stored with the light but not used yet (samples,
@@ -1793,7 +2003,7 @@ impl Operandi {
     /// A Light Properties row's edit: through its command (item.channel,
     /// item.setType, light.temperature or light.mesh; UIC-164/165) when it
     /// has one, else straight to the editor.
-    pub(super) fn run_light(&mut self, c: Command) {
+    pub(crate) fn run_light(&mut self, c: Command) {
         if let Command::EditLight { item, edit } = &c
             && let Some(line) = operandi_core::channels::light_line(*item, edit)
         {
@@ -1803,7 +2013,7 @@ impl Operandi {
         self.run(c);
     }
 
-    pub(super) fn probe_light_row(&self, c: &Command) {
+    pub(crate) fn probe_light_row(&self, c: &Command) {
         let Command::EditLight { item, edit } = c else {
             return;
         };
@@ -2401,7 +2611,9 @@ mod tests {
         let frame = item_frame(&a.editor.scene, after.id).unwrap();
         assert!((frame.position - eye).length() < 1e-9);
         assert!((frame.forward - forward).length() < 1e-9);
-        assert!((after.camera.unwrap().target_distance - 4.0 * 0.9f64.powi(3)).abs() < 1e-9);
+        assert!(
+            (after.camera.clone().unwrap().target_distance - 4.0 * 0.9f64.powi(3)).abs() < 1e-9
+        );
         // Undo puts the camera back, and the view follows it.
         a.run(Command::Undo);
         assert_eq!(camera_item(&a), before);

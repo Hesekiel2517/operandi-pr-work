@@ -74,8 +74,10 @@ pub struct ToolFlag {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(tag = "slot", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Layer {
+    /// A centre rule of the Action Center table, by its key
+    /// (`action_center_modes.rs`).
     ActionCenter {
-        center: CenterName,
+        center: crate::CentreRule,
     },
     ActionAxis {
         axis: AxisName,
@@ -110,26 +112,8 @@ pub enum SnapTarget {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum CenterName {
-    Automatic,
-    Selection,
-    SelectionBorder,
-    Origin,
-}
-impl CenterName {
-    pub fn mode(self) -> CenterMode {
-        match self {
-            Self::Automatic => CenterMode::Automatic,
-            Self::Selection => CenterMode::Selection,
-            Self::SelectionBorder => CenterMode::SelectionBorder,
-            Self::Origin => CenterMode::Origin,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
 pub enum AxisName {
+    /// The World axes, or a fixed work plane's (the table's Origin axis rule).
     World,
     /// Axes from the selected polygons. With no polygons selected the
     /// user's axis stays (SF-Q6, provisional).
@@ -324,41 +308,49 @@ impl PresetRow {
                 center: (lo + hi) / 2.,
                 size: extent / 2.,
                 shape,
-                world: false,
+                ..Default::default()
             })))
         }
     }
     /// The action centre and axis the row puts in place over `current`;
     /// `None` when it names neither slot.
     pub fn action_context(&self, scene: &Scene, current: ActionContext) -> Option<ActionContext> {
+        // The rules' states come from the Action Center table
+        // (action_center_modes.rs); a row names one slot at a time, so the
+        // other part is left exactly as it is.
+        use crate::AxisRule;
+        let view = crate::ViewAnswers::default();
         let mut out = current;
         let mut named = false;
         for layer in &self.layers {
             match *layer {
                 Layer::ActionCenter { center } => {
-                    out.center = center.mode();
+                    out.center = center.mode(out.center, &view);
                     named = true;
                 }
                 Layer::ActionAxis { axis } => {
                     named = true;
-                    out.axis = match axis {
-                        AxisName::World => AxisOrientation::World,
+                    let rule = match axis {
+                        AxisName::World => Some(AxisRule::Origin),
                         AxisName::Selection
                             if scene.selection.mode == crate::Mode::Polygon
                                 && !scene.selection.faces.is_empty() =>
                         {
-                            AxisOrientation::Selection
+                            Some(AxisRule::Selection)
                         }
-                        AxisName::Selection => current.axis,
                         AxisName::SelectionAll
                             if scene.selection.mode != crate::Mode::Item
                                 && scene.selection.component_count() > 0 =>
                         {
-                            AxisOrientation::Selection
+                            Some(AxisRule::Selection)
                         }
-                        AxisName::SelectionAll => current.axis,
-                        AxisName::Auto => AxisOrientation::World,
+                        // Not eligible: the user's axis stays.
+                        AxisName::Selection | AxisName::SelectionAll => None,
+                        AxisName::Auto => Some(AxisRule::Auto),
                     };
+                    if let Some(rule) = rule {
+                        out.axis = rule.orientation(out.axis, &view);
+                    }
                 }
                 Layer::Falloff { .. } | Layer::Snapping { .. } => {}
             }
@@ -665,7 +657,7 @@ impl crate::Editor {
             world
         } else {
             match self.scene.active().map(|i| self.scene.world_to_local(i.id)) {
-                Some(Ok(m)) => m.transform_point3(world),
+                Some(Ok(m)) => crate::falloff::world_to_own(m).transform_point3(world),
                 None => world,
                 Some(Err(_)) => return,
             }

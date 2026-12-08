@@ -71,19 +71,44 @@ pub(super) fn box_corner_strokes(
     }
 }
 
+/// The width, in points, of a box's strokes. A width of its own, so the
+/// box keeps its colour and opacity: a plain stroke (width 0) takes the
+/// view's overlay colour and fades with it, and with the wireframe overlay
+/// off or black over a dark background a scene drawn as boxes looked
+/// empty (1,542 boxes nobody could see, 2026-12-04).
+const BOX_WIDTH: f32 = 1.;
+
+/// The colour of a box drawn in `wire`, an item's plain wire. A box has
+/// no surface under it, so the wire colour meant to sit over a filled
+/// style (Shaded Wireframe, black by default) gives way to the Wireframe
+/// colour, which is chosen to show over the view's background.
+pub(super) fn box_colour(wire: Color32) -> Color32 {
+    box_colour_from(
+        wire,
+        theme::viewport::shaded_wireframe(),
+        theme::viewport::wireframe(),
+    )
+}
+
+fn box_colour_from(wire: Color32, over_fill: Color32, over_background: Color32) -> Color32 {
+    if wire == over_fill {
+        over_background
+    } else {
+        wire
+    }
+}
+
+/// The 12 edges of the box `bounds` through `matrix`, in `color`
+/// (`box_colour`), `BOX_WIDTH` wide. Nothing for a mesh with no points.
 pub(super) fn box_strokes(
-    mesh: &operandi_core::Mesh,
+    bounds: Option<(DVec3, DVec3)>,
     matrix: glam::DMat4,
     color: Color32,
     out: &mut Vec<crate::gpu_scene::EdgeVertex>,
 ) {
-    let Some(first) = mesh.vertices.first() else {
+    let Some((lo, hi)) = bounds else {
         return;
     };
-    let (lo, hi) = mesh
-        .vertices
-        .iter()
-        .fold((*first, *first), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
     let corner = |i: usize| {
         matrix.transform_point3(DVec3::new(
             if i & 1 == 0 { lo.x } else { hi.x },
@@ -105,7 +130,7 @@ pub(super) fn box_strokes(
         (2, 6),
         (3, 7),
     ] {
-        crate::gpu_scene::stroke(out, corner(a), corner(b), false, color);
+        crate::gpu_scene::stroke_width(out, corner(a), corner(b), BOX_WIDTH, color);
     }
 }
 
@@ -185,6 +210,25 @@ mod dense_mesh_box_tests {
             out.iter()
                 .all(|v| v.width > 0. && v.color == Color32::WHITE)
         );
+    }
+
+    /// A box is twelve strokes with a width and colour of their own, so
+    /// no view setting recolours or fades them; black meant for over a
+    /// fill becomes the colour meant for over the background.
+    #[test]
+    fn a_box_keeps_a_colour_that_shows() {
+        let mut out = Vec::new();
+        let (black, light, red) = (Color32::BLACK, Color32::LIGHT_GRAY, Color32::RED);
+        let colour = box_colour_from(black, black, light);
+        assert_eq!(colour, light);
+        assert_eq!(box_colour_from(red, black, light), red);
+        let bounds = Some((DVec3::ZERO, DVec3::ONE));
+        box_strokes(bounds, glam::DMat4::IDENTITY, colour, &mut out);
+        assert_eq!(out.len(), 12 * 6);
+        assert!(out.iter().all(|v| v.width > 0. && v.color == light));
+        out.clear();
+        box_strokes(None, glam::DMat4::IDENTITY, colour, &mut out);
+        assert!(out.is_empty());
     }
 
     /// A box's 8 corners, each with its 3 edges' first fifths: 24 strokes

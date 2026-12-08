@@ -1,8 +1,8 @@
 //! The shader layer right-click menu through the real Shading tab: the
 //! entries in order with the ones that don't apply left out (UIC-07), and
 //! Duplicate, Copy / Paste and Editor Color from the menu.
-use super::tests::{box_app, draw, key};
-use super::*;
+use crate::tests::{box_app, draw, key};
+use crate::*;
 use operandi_core::shader_tree::{NewLayer, NodeId, ShaderTreeEdit};
 
 const SIZE: Vec2 = vec2(1440., 900.);

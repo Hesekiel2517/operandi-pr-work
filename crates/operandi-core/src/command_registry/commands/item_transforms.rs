@@ -4,7 +4,7 @@ use super::*;
 pub(super) const COMMANDS: &[Entry] = &[
     // The map's Transform Channel (PD-Q12): on a live item tool's Texture
     // Locator it is one step inside the tool.
-    script("transform.channel", Items, "Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z; one undo step.")
+    script("transform.channel", Items, "Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ; one undo step.")
         .during_transform_tool()
         .undo()
         .query()
@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq(
                 "name",
                 "string",
-                "pos.X/Y/Z (metres), rot.X/Y/Z (radians, or with deg) or scl.X/Y/Z (a Texture Locator's Size, at least 0.001).",
+                "pos.X/Y/Z (metres), rot.X/Y/Z (radians, or with deg), scl.X/Y/Z (a Texture Locator's Size, at least 0.001) or shearXY/XZ/YZ (the lean: XY is how far the item's Y axis leans toward X per unit of Y; 0 is none).",
             ),
             jreq("value", "any", "The new value; \"?\" reads it."),
             jopt(
@@ -37,37 +37,37 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .example("transform.channel name:scl.X value:2"),
     // Spec freeze-transforms-2026-11-14 section 8 (item_transform_ops.rs).
-    script("transform.reset", Items, "Puts the selected items' translation, rotation, scale or all of them back to identity; the items move, their geometry doesn't.")
+    script("transform.reset", Items, "Puts the selected items' translation, rotation, scale, shear or all of them back to identity; the items move, their geometry doesn't.")
         .undo()
         .headless(
-            "Reset part of every selected item's transform to identity (position 0, rotation 0, scale 100%). Children follow; geometry is untouched; locked items are skipped. One undo step, none when nothing changes.",
+            "Reset part of every selected item's transform to identity (position 0, rotation 0, scale 100%, shear 0). Children follow; geometry is untouched; locked items are skipped. One undo step, none when nothing changes.",
             &[jopt(
                 "type",
                 "string",
-                "translation, rotation, scale or all; default all.",
+                "translation, rotation, scale, shear or all; default all.",
             )],
         )
         .example("transform.reset rotation"),
-    script("transform.freeze", Items, "Bakes the selected mesh items' translation, rotation, scale or whole transform into their geometry; nothing moves.")
+    script("transform.freeze", Items, "Bakes the selected mesh items' translation, rotation, scale, shear or whole transform into their geometry; nothing moves.")
         .undo()
         .headless(
             "Bake part of every selected mesh item's transform into its points, then set that part to identity, so nothing moves on screen. Children are compensated; mirrored scale reverses polygons; locked items and non-mesh items are skipped. One undo step, none when nothing changes.",
             &[jopt(
                 "type",
                 "string",
-                "translation, rotation, scale or all; default all.",
+                "translation, rotation, scale, shear or all; default all.",
             )],
         )
         .example("transform.freeze scale"),
-    script("item.setType", Items, "Changes a light's type, keeping what both types share.")
+    script("item.setType", Items, "Changes a light's type, keeping what both types share; or a mesh item's, to a Static Mesh and back.")
         .undo()
         .headless(
-            "Change a light's type, keeping what both types share (Light Properties > Type).",
+            "Change a light's type, keeping what both types share (Light Properties > Type), or a mesh item's type (Items list > Change Type).",
             &[
             jreq(
                 "type",
                 "string",
-                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal.",
+                "Light type: Directional, Point, Spot, Area, Cylinder, Photometric, Mesh, Dome or Portal. On a mesh item: staticMesh (triangles that can be placed but not edited) or mesh (editable again).",
             ),
             jopt(
                 "mask",
@@ -125,6 +125,35 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("layer", "integer", "The Image Map layer's id."),
         ],
         ),
+    script("operandi.shader.addGroup", Shading, "Adds a Material Group masking polygon tag tag: (type: Material, Part or Selection Set; default Material), named after the tag, placed as Add Layer places a Group relative to layer: (default the top). One undo step.")
+        .operandi()
+        .args(&[
+            arg("tag", ArgType::Text, N),
+            opt("type", ArgType::Text, N, Some("Material")),
+            opt("layer", INT, N, None),
+        ])
+        .undo()
+        .headless(
+            "Add a Material Group masking a polygon tag to the Shader Tree.",
+            &[
+                jreq("tag", "string", "The polygon tag the group masks."),
+                jopt("type", "string", "Material (default), Part or Selection Set."),
+                jopt("layer", "integer", "The selected layer it is placed relative to."),
+            ],
+        )
+        .example("operandi.shader.addGroup tag:Wood"),
+    script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). One undo step.")
+        .operandi()
+        .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None)])
+        .undo()
+        .headless(
+            "Add a kit's material (a renderer-owned material) to the Shader Tree.",
+            &[
+                jreq("type", "string", "The kit material type, <kit id>.<name>."),
+                jopt("layer", "integer", "The selected layer it is placed relative to."),
+            ],
+        )
+        .example("operandi.shader.create studio.paint"),
     script("texture.delete", Shading, "Deletes texture layer item: (a layer id) from the Shader Tree or an environment, with the Texture Locator no other layer uses (Clear Image on an environment). One undo step.")
         .args(&[arg("item", INT, N)])
         .undo()
@@ -301,6 +330,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("clip.addStill", Shading, "Loads a picture file as a scene image entry only (what dropping a picture outside a 3D view does, BD-60).")
         .args(&[arg("filename", ArgType::Path, N)])
         .undo(),
+    script("operandi.shader.tree", Shading, "Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind.")
+        .on_editor(
+            "Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag).",
+            &[],
+            crate::materials::shader_tree_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.shader.tree"),
     script("image.list", Shading, "Reports the scene's images: name, file path and pixel size.")
         .operandi().query(),
 ];

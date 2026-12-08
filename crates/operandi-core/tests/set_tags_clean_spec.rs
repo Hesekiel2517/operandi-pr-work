@@ -39,8 +39,8 @@ fn editor(c: &Value) -> Editor {
     };
     e.dispatch(Command::Mode(mode)).unwrap();
     let sel = &c["selection"];
-    e.scene.selection.faces = indices(&sel["sel_polygons"]);
-    e.scene.selection.vertices = indices(&sel["sel_vertices"]);
+    e.scene.selection.faces = indices(&sel["sel_polygons"]).into();
+    e.scene.selection.vertices = indices(&sel["sel_vertices"]).into();
     e.scene.selection.edges = sel["sel_edges"]
         .as_array()
         .unwrap()

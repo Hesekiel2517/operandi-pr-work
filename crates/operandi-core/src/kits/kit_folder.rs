@@ -138,6 +138,11 @@ pub fn discover_all(kits_dir: &Path, bundled_dir: Option<&Path>) -> Vec<FoundKit
 pub struct KitState {
     #[serde(default)]
     pub enabled: BTreeSet<String>,
+    /// Kits the person has seen: installed through Operandi, or turned on
+    /// or off once. A kit in the Kits folder that is in neither list was
+    /// copied there by hand and shows as new (never turned on by itself).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub known: BTreeSet<String>,
     /// Bundled kits the user turned off (they are on otherwise).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled: BTreeSet<String>,
@@ -174,9 +179,18 @@ impl KitState {
             .and_then(|t| toml::from_str(&t).ok())
             .unwrap_or_default()
     }
+    /// Whether `id` was never installed, turned on or off through Operandi.
+    pub fn is_new(&self, id: &str) -> bool {
+        !self.enabled.contains(id) && !self.known.contains(id)
+    }
+    /// Forget `id` entirely (it was removed).
+    pub fn forget(&mut self, id: &str) {
+        self.enabled.remove(id);
+        self.known.remove(id);
+    }
     pub fn write(&self, path: &Path) -> Result<()> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        let header = "# Kits that are on (operandi.kit.enable / operandi.kit.disable).\n";
+        let header = "# Kits that are on (operandi.kit.enable / operandi.kit.disable), and\n# the ones Operandi has seen (installed, or turned on or off once).\n";
         operandi_files::write_atomic(path, format!("{header}{text}").as_bytes())
             .map_err(|e| format!("Can't save {}: {e}", path.display()))
     }
@@ -186,98 +200,168 @@ impl KitState {
 /// few hundred MB.
 const MAX_KIT_ZIP: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Install the kit in `source` (a `.zip` or a kit folder) into
-/// `kits_dir/<id>`. The manifest is checked first; a kit already there is
-/// replaced only with `replace`. The kit is left off. Returns its id.
-pub fn install(source: &Path, kits_dir: &Path, replace: bool) -> Result<String> {
-    let files = if source.is_dir() {
-        read_folder(source)?
-    } else {
-        let bytes = operandi_files::read_whole(source, MAX_KIT_ZIP)?;
-        if !crate::interchange::zip::is_zip(&bytes) {
-            return Err(format!(
-                "{} is neither a kit folder nor a .zip",
-                source.display()
-            ));
-        }
-        unwrap_top_folder(crate::interchange::zip::read_with_modes(&bytes)?)
-    };
-    let manifest_text = files
-        .iter()
-        .find(|(name, ..)| name == MANIFEST_FILE)
-        .map(|(_, bytes, _)| String::from_utf8_lossy(bytes).into_owned());
-    let manifest = match manifest_text {
-        Some(text) => KitManifest::parse(&text)?,
-        // A reference-style kit: its id comes from its index.cfg.
-        None if files
+/// The file extension of a kit package: a zip with `kit.toml` at its top
+/// (or inside one folder), as `scripts/package-kit.sh` writes it.
+pub const PACKAGE_EXTENSION: &str = "opkit";
+
+/// Whether `path` names a kit package (`.opkit`), by its extension.
+pub fn is_package(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(PACKAGE_EXTENSION))
+}
+
+/// A kit read from a package or folder, not yet installed: its checked
+/// manifest and its files.
+pub struct Package {
+    pub manifest: KitManifest,
+    files: Vec<KitFile>,
+}
+
+impl Package {
+    /// Read and check the kit in `source` (a `.opkit`, a `.zip` or a kit
+    /// folder). Nothing is written.
+    pub fn read(source: &Path) -> Result<Self> {
+        let files = if source.is_dir() {
+            read_folder(source)?
+        } else {
+            let bytes = operandi_files::read_whole(source, MAX_KIT_ZIP)?;
+            if !crate::interchange::zip::is_zip(&bytes) {
+                return Err(format!(
+                    "{} is neither a kit package (.opkit, .zip) nor a kit folder",
+                    source.display()
+                ));
+            }
+            unwrap_top_folder(crate::interchange::zip::read_with_modes(&bytes)?)
+        };
+        let manifest_text = files
             .iter()
-            .any(|(n, ..)| n == crate::kit_reference::INDEX_FILE) =>
-        {
-            let kit = crate::kit_reference::KitFiles::from_list(
-                files
-                    .iter()
-                    .map(|(n, b, _)| (n.clone(), b.clone()))
-                    .collect(),
-            );
-            let report = crate::kit_reference::read(&kit, None, std::env::consts::OS)?;
-            crate::kit_reference::stand_in_manifest(&report)
+            .find(|(name, ..)| name == MANIFEST_FILE)
+            .map(|(_, bytes, _)| String::from_utf8_lossy(bytes).into_owned());
+        let manifest = match manifest_text {
+            Some(text) => KitManifest::parse(&text)?,
+            // A reference-style kit: its id comes from its index.cfg.
+            None if files
+                .iter()
+                .any(|(n, ..)| n == crate::kit_reference::INDEX_FILE) =>
+            {
+                let kit = crate::kit_reference::KitFiles::from_list(
+                    files
+                        .iter()
+                        .map(|(n, b, _)| (n.clone(), b.clone()))
+                        .collect(),
+                );
+                let report = crate::kit_reference::read(&kit, None, std::env::consts::OS)?;
+                crate::kit_reference::stand_in_manifest(&report)
+            }
+            None => {
+                return Err(format!(
+                    "No {MANIFEST_FILE} or {} at the top of {}",
+                    crate::kit_reference::INDEX_FILE,
+                    source.display()
+                ));
+            }
+        };
+        for (name, ..) in &files {
+            kit_manifest::check_inside(name)?;
         }
-        None => {
+        Ok(Self { manifest, files })
+    }
+
+    /// The kit's id.
+    pub fn id(&self) -> &str {
+        &self.manifest.kit.id
+    }
+
+    /// Write it into `kits_dir/<id>`; a kit already there is replaced only
+    /// with `replace`. Left off. Returns the id.
+    pub fn install(&self, kits_dir: &Path, replace: bool) -> Result<String> {
+        let id = self.manifest.kit.id.clone();
+        let dest = kits_dir.join(&id);
+        if dest.exists() && !replace {
             return Err(format!(
-                "No {MANIFEST_FILE} or {} at the top of {}",
-                crate::kit_reference::INDEX_FILE,
-                source.display()
+                "Kit {id} is already installed; use replace:true to install over it"
             ));
         }
-    };
-    for (name, ..) in &files {
-        kit_manifest::check_inside(name)?;
-    }
-    let id = manifest.kit.id.clone();
-    let dest = kits_dir.join(&id);
-    if dest.exists() && !replace {
-        return Err(format!(
-            "Kit {id} is already installed; use replace:true to install over it"
-        ));
-    }
-    // Write beside the destination, then swap it in, so a failed install
-    // leaves the old kit as it was.
-    std::fs::create_dir_all(kits_dir).map_err(|e| e.to_string())?;
-    let staging = kits_dir.join(format!(".installing-{id}"));
-    let _ = std::fs::remove_dir_all(&staging);
-    let written = (|| -> Result<()> {
-        for (name, bytes, mode) in &files {
-            let path = staging.join(name);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-            // #84: a program the helper runs (a bundled interpreter) keeps
-            // the executable bits it had in the zip or the folder.
-            if mode.is_some_and(|m| m & 0o111 != 0) {
-                make_runnable(&path)?;
-            }
-        }
-        // Entries made on Windows, or zipped without modes, carry none:
-        // the declared helpers (importers' and renderers') are always
-        // runnable.
-        let helpers = manifest.importers.iter().map(|i| &i.helper);
-        for table in helpers.chain(manifest.renderers.iter().map(|r| &r.helper)) {
-            for helper in table.values() {
-                make_runnable(&staging.join(helper))?;
-            }
-        }
-        Ok(())
-    })();
-    if let Err(e) = written {
+        // Write beside the destination, then swap it in, so a failed install
+        // leaves the old kit as it was.
+        std::fs::create_dir_all(kits_dir).map_err(|e| e.to_string())?;
+        let staging = kits_dir.join(format!(".installing-{id}"));
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(e);
+        let written = (|| -> Result<()> {
+            for (name, bytes, mode) in &self.files {
+                let path = staging.join(name);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+                // #84: a program the helper runs (a bundled interpreter) keeps
+                // the executable bits it had in the zip or the folder.
+                if mode.is_some_and(|m| m & 0o111 != 0) {
+                    make_runnable(&path)?;
+                }
+            }
+            // Entries made on Windows, or zipped without modes, carry none:
+            // the declared helpers (importers' and renderers') are always
+            // runnable.
+            let m = &self.manifest;
+            let helpers = m.importers.iter().map(|i| &i.helper);
+            for table in helpers.chain(m.renderers.iter().map(|r| &r.helper)) {
+                for helper in table.values() {
+                    make_runnable(&staging.join(helper))?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = written {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest).map_err(|e| format!("Can't replace {id}: {e}"))?;
+        }
+        std::fs::rename(&staging, &dest).map_err(|e| format!("Can't install {id}: {e}"))?;
+        Ok(id)
     }
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(|e| format!("Can't replace {id}: {e}"))?;
+}
+
+/// Install the kit in `source` (a `.opkit`, a `.zip` or a kit folder)
+/// into `kits_dir/<id>`. The manifest is checked first; a kit already
+/// there is replaced only with `replace`. The kit is left off. Returns
+/// its id.
+pub fn install(source: &Path, kits_dir: &Path, replace: bool) -> Result<String> {
+    Package::read(source)?.install(kits_dir, replace)
+}
+
+/// Pack the kit folder `dir` into a package (a zip with the kit at its
+/// top, keeping executable bits; version-control folders and Finder
+/// litter left out) at `out`, after checking its manifest.
+pub fn write_package(dir: &Path, out: &Path) -> Result<()> {
+    let files = Package::read(dir)?.files;
+    let entries: Vec<(&str, &[u8], Option<u32>)> = files
+        .iter()
+        .map(|(n, b, m)| (n.as_str(), b.as_slice(), *m))
+        .collect();
+    let bytes = crate::interchange::zip::write_with_modes(&entries)?;
+    std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// The installed kit `id`'s manifest, if its folder holds a good one.
+pub fn installed(kits_dir: &Path, id: &str) -> Option<KitManifest> {
+    discover(kits_dir)
+        .into_iter()
+        .find(|k| k.id() == id)
+        .and_then(|k| k.manifest.ok())
+}
+
+/// Delete kit `id`'s folder from `kits_dir`. Only a folder directly in
+/// the Kits folder named like a kit id is ever deleted.
+pub fn remove(kits_dir: &Path, id: &str) -> Result<()> {
+    kit_manifest::check_id(id).map_err(|_| format!("\"{id}\" isn't a kit id"))?;
+    let dir = kits_dir.join(id);
+    if !dir.is_dir() {
+        return Err(format!("No kit {id} in the Kits folder"));
     }
-    std::fs::rename(&staging, &dest).map_err(|e| format!("Can't install {id}: {e}"))?;
-    Ok(id)
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("Can't remove kit {id}: {e}"))
 }
 
 /// A kit file: path inside the kit (with `/`), contents and Unix mode
@@ -437,6 +521,67 @@ mod tests {
         assert!(e.contains("inside the kit folder"), "{e}");
         assert!(!root.join("evil.txt").exists());
         assert!(!root.join("Kits/zipped").exists());
+    }
+
+    const OPKIT: &str = "[kit]\nid = \"packed\"\nname = \"Packed\"\nversion = \"0.2.0\"\napi_version = 1\nlicence = \"MIT\"\n";
+
+    fn opkit(root: &Path, manifest: &str) -> PathBuf {
+        let zip = crate::interchange::zip::write(&[
+            ("packed-0.2.0/kit.toml", manifest.as_bytes()),
+            ("packed-0.2.0/data/a.txt", b"a".as_slice()),
+        ])
+        .unwrap();
+        let path = root.join("packed-0.2.0-macos-aarch64.opkit");
+        std::fs::write(&path, zip).unwrap();
+        path
+    }
+
+    #[test]
+    fn an_opkit_is_read_before_anything_is_written_then_installs() {
+        let root = temp("opkit");
+        let path = opkit(&root, OPKIT);
+        assert!(is_package(&path));
+        assert!(!is_package(&root.join("x.zip")));
+        let kits = root.join("Kits");
+        let package = Package::read(&path).unwrap();
+        assert_eq!(package.id(), "packed");
+        assert_eq!(package.manifest.kit.version, "0.2.0");
+        assert!(!kits.exists(), "reading writes nothing");
+        assert_eq!(package.install(&kits, false).unwrap(), "packed");
+        assert_eq!(std::fs::read(kits.join("packed/data/a.txt")).unwrap(), b"a");
+        assert_eq!(installed(&kits, "packed").unwrap().kit.version, "0.2.0");
+        let again = install(&path, &kits, false).unwrap_err();
+        assert!(again.contains("already installed"), "{again}");
+        assert_eq!(install(&path, &kits, true).unwrap(), "packed");
+    }
+
+    #[test]
+    fn a_bad_package_says_why_and_writes_nothing() {
+        let root = temp("badpkg");
+        let newer = opkit(&root, &OPKIT.replace("api_version = 1", "api_version = 9"));
+        let e = Package::read(&newer).err().unwrap();
+        assert!(e.contains("needs kit API 9"), "{e}");
+        let junk = root.join("junk.opkit");
+        std::fs::write(&junk, b"not a zip").unwrap();
+        let e = Package::read(&junk).err().unwrap();
+        assert!(e.contains("neither a kit package"), "{e}");
+        assert!(!root.join("Kits").exists());
+    }
+
+    #[test]
+    fn a_folder_packs_into_a_package_that_installs() {
+        let root = temp("pack");
+        let src = root.join("packed");
+        std::fs::create_dir_all(src.join("data")).unwrap();
+        std::fs::write(src.join("kit.toml"), OPKIT).unwrap();
+        std::fs::write(src.join("data/a.txt"), "a").unwrap();
+        std::fs::write(src.join(".DS_Store"), "x").unwrap();
+        let out = root.join("packed.opkit");
+        write_package(&src, &out).unwrap();
+        let kits = root.join("Kits");
+        install(&out, &kits, false).unwrap();
+        assert!(kits.join("packed/data/a.txt").is_file());
+        assert!(!kits.join("packed/.DS_Store").exists());
     }
 
     #[cfg(unix)]

@@ -2,9 +2,9 @@
 //! (MT7), the Topology tab's Offset, Foreground Opacity and Selection Hit
 //! Size fields (MT8-MT10), and its Instance Mirror and Merge Instance
 //! buttons (MT11, MT12).
-use super::tests::draw;
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::draw;
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use std::collections::BTreeSet;
 
 fn app() -> Operandi {

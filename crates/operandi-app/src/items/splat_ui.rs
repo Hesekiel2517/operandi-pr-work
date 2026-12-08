@@ -4,11 +4,11 @@
 //! (`Command::EditSplats`). Rows use the option-row layout of the other
 //! item tabs (UIC-87, UIC-100). Also the glue that hands the viewport each
 //! shown item whose splats are read (splat_cache.rs, splat_gpu.rs).
-use super::*;
 use crate::splat_cache::{SplatCache, SplatState};
+use crate::*;
 use operandi_core::splat_item::SplatItem;
 
-pub(super) const SPLATS_TAB: &str = "Gaussian Splats";
+pub(crate) const SPLATS_TAB: &str = "Gaussian Splats";
 
 /// Points in a new proxy (provisional, GS-Q2): enough to follow a skin's
 /// bones and a Wrap cage closely, few enough to bind in a moment.
@@ -97,7 +97,7 @@ impl Operandi {
 
     /// Splat File > Browse…: the native panel, or the status line when
     /// there is none.
-    pub(super) fn request_splat_file(&mut self, item: u64) {
+    pub(crate) fn request_splat_file(&mut self, item: u64) {
         let folder = self.splat_folder(item);
         if !self.choose(
             crate::file_chooser::Choose::SplatFile { folder },
@@ -109,7 +109,7 @@ impl Operandi {
 
     /// The file at `path` becomes item `item`'s splat file (one undo step).
     /// It is not copied into the project: captures are often gigabytes.
-    pub(super) fn splat_file_chosen(&mut self, item: u64, path: PathBuf) {
+    pub(crate) fn splat_file_chosen(&mut self, item: u64, path: PathBuf) {
         let Some(mut next) = self.splats_of(item) else {
             return;
         };
@@ -121,7 +121,7 @@ impl Operandi {
     }
 
     /// Bake Cleanup to PLY…: asks where, next to the source file.
-    pub(super) fn request_bake_splats(&mut self, item: u64) {
+    pub(crate) fn request_bake_splats(&mut self, item: u64) {
         let Some(splats) = self.splats_of(item) else {
             return;
         };
@@ -143,7 +143,7 @@ impl Operandi {
     /// Writes item `item`'s shown splats (every record its cleanup keeps,
     /// at full resolution) to `path`, then points the item at the new file
     /// with the cleanup off: one undo step. The source file is untouched.
-    pub(super) fn bake_splats_to(&mut self, item: u64, path: PathBuf) {
+    pub(crate) fn bake_splats_to(&mut self, item: u64, path: PathBuf) {
         let Some(splats) = self.splats_of(item) else {
             return;
         };
@@ -201,7 +201,7 @@ impl Operandi {
     }
 
     /// Bake Deform Sequence…: asks for the base name, next to the source.
-    pub(super) fn request_bake_splat_sequence(&mut self, item: u64) {
+    pub(crate) fn request_bake_splat_sequence(&mut self, item: u64) {
         let Some(splats) = self.splats_of(item) else {
             return;
         };
@@ -223,7 +223,7 @@ impl Operandi {
     /// Writes item `item` deformed at every frame of the time range as
     /// `<name>.0000.ply`, `<name>.0001.ply` ... next to `path`. The scene
     /// doesn't change (no undo step).
-    pub(super) fn bake_splat_sequence_to(&mut self, item: u64, path: PathBuf) {
+    pub(crate) fn bake_splat_sequence_to(&mut self, item: u64, path: PathBuf) {
         let (first, last) = self.splat_sequence_range();
         let written = operandi_core::splat_bake_sequence::bake_sequence(
             &self.editor,
@@ -249,7 +249,7 @@ impl Operandi {
         };
     }
 
-    pub(super) fn splat_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+    pub(crate) fn splat_properties(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
         let Some(current) = item.splats.as_deref().cloned() else {
             return;
         };

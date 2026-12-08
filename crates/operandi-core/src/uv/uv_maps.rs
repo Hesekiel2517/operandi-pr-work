@@ -13,9 +13,14 @@
 //!   locators name maps across meshes.
 //! - UVE-1 Q3: Paste works on any mesh whose polygons have the same corner
 //!   counts as the copied one (same topology), the active mesh included.
+//!
+//! Paste follows the component selection (#750, UVM-02): see
+//! `uv_map_paste.rs`.
+use crate::uv::uv_map_paste::{PasteScope, Source, paste};
 use crate::uv_tools::{DEFAULT_UV_MAP, target_uv_map};
 use crate::{Editor, Mesh, Result};
 use glam::DVec2;
+use std::collections::BTreeMap;
 
 /// One map's values, polygon by polygon, corner by corner.
 pub type UvRows = Vec<Vec<Option<DVec2>>>;
@@ -36,7 +41,8 @@ pub enum UvMapEdit {
     Delete(Vec<String>),
     /// Copy the whole map's values to the UV map clipboard (no undo step).
     Copy(String),
-    /// Replace the map's values with the clipboard's.
+    /// Write the clipboard's values into the map: all of them, or only the
+    /// selected components' (UVM-02, `uv_map_paste.rs`).
     Paste(String),
 }
 
@@ -46,6 +52,8 @@ pub enum UvMapEdit {
 pub struct UvMapClipboard {
     pub name: String,
     pub rows: UvRows,
+    /// The map's stored shared point values, if it keeps them.
+    pub points: Option<BTreeMap<u32, DVec2>>,
 }
 
 /// The mesh's selected UV map: the stored one while the mesh still has it,
@@ -118,11 +126,13 @@ fn remove_companions(mesh: &mut Mesh, name: &str) {
 }
 
 /// Apply one list edit to `mesh`. Returns the history label, or `None`
-/// when the edit changes nothing in the mesh (Copy).
+/// when the edit changes nothing in the mesh (Copy). `scope` is what a
+/// Paste writes (UVM-02).
 pub fn apply(
     mesh: &mut Mesh,
     edit: &UvMapEdit,
     clipboard: &mut Option<UvMapClipboard>,
+    scope: &PasteScope,
 ) -> Result<Option<String>> {
     match edit {
         UvMapEdit::New(name) => {
@@ -209,6 +219,7 @@ pub fn apply(
             *clipboard = Some(UvMapClipboard {
                 name: name.clone(),
                 rows,
+                points: mesh.attributes.point_uvs.get(name).cloned(),
             });
             Ok(None)
         }
@@ -231,14 +242,11 @@ pub fn apply(
                     copied.name
                 ));
             }
-            let rows = copied.rows.clone();
-            mesh.uv_maps.insert(name.clone(), rows);
-            mesh.attributes.point_uvs.remove(name);
-            if mesh.attributes.uv_records.contains_key(name) {
-                let records =
-                    crate::corner_uv::records_from_uvs(&mesh.faces, &mesh.uv_maps[name.as_str()]);
-                mesh.attributes.uv_records.insert(name.clone(), records);
-            }
+            let source = Source {
+                rows: &copied.rows,
+                points: copied.points.as_ref(),
+            };
+            paste(mesh, name, &source, scope);
             Ok(Some(format!("Paste UV Map {} into {name}", copied.name)))
         }
     }
@@ -254,12 +262,14 @@ impl Editor {
         }
         let before = self.scene.clone();
         let mut clipboard = self.uv_map_clipboard.clone();
+        let selection = self.scene.selection.clone();
         let item = self
             .scene
             .active_mut()
             .ok_or("Select a mesh to edit its UV maps")?;
         let mut mesh: Mesh = (*item.mesh).clone();
-        let label = apply(&mut mesh, &edit, &mut clipboard)?;
+        let scope = PasteScope::of(&selection, &mesh);
+        let label = apply(&mut mesh, &edit, &mut clipboard, &scope)?;
         self.uv_map_clipboard = clipboard;
         let Some(label) = label else {
             return Ok(());

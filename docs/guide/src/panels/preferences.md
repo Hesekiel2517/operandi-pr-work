@@ -21,6 +21,42 @@ The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
 Map...** to change keys, and sets up a pen tablet.
 
+### Your own mouse navigation
+
+Pick **Custom** under **Mouse Navigation** to choose the mouse button and
+modifiers for each of **Orbit**, **Pan**, **Zoom**, **Roll**, **Look
+Around**, **Pan Up/Down** and **Box Zoom**. Custom starts as the preset you
+were using, so change only what you want. **None** gives an action no
+mouse gesture. A custom gesture needs exactly its modifiers: **Alt +
+Left** doesn't also start with **Alt + Shift** held. A plain left click
+always selects and drives tools, so it can't navigate. When two actions
+share a gesture, an orange line says which one wins.
+
+### Mouse actions
+
+The **Mouse Actions** section on the **Input** page (folded until you
+click its bar) sets which mouse
+button and modifiers do everything else in the 3D views:
+
+- With no tool active: **Select**, **Add to Selection**, **Remove from
+  Selection** (left click, with Shift, with Ctrl), **Lasso**, **Lasso
+  Add**, **Lasso Remove** (right drag, with Shift, with Ctrl) and **Lasso
+  Through**, **Lasso Through Add**, **Lasso Through Remove** (middle drag,
+  which also picks what's hidden behind surfaces).
+- While a tool is active: **Tool: Main**, **Tool: Alternate** and **Tool:
+  Middle**, the tool's left, right and middle buttons. Other modifiers you
+  hold still reach the tool, so with **Tool: Alternate** on **Shift +
+  Left**, **Ctrl + Shift + Left** is the tool's Ctrl + right drag.
+
+Once you move an action, its old gesture does nothing, unless you give it
+to another action. **None** gives an action no mouse gesture. Navigation
+comes first: a gesture that orbits, pans or zooms never reaches these
+actions, and an orange line says so, as it does when two actions share a
+gesture (the one higher in the list wins). On a Mac, Cmd + click still
+opens the modelling menu. **Reset Mouse Actions** puts every action back.
+These affect the 3D views; the UV view, the Schematic and the panels keep
+their usual mouse buttons for now.
+
 ## Selection highlight
 
 The **Highlight** section of the **Selection** page sets how the
@@ -47,7 +83,10 @@ selection looks in the views:
   how much of the selected points, edges and polygon outlines shows where
   a surface hides them, so you can see what is selected without turning
   the view. It starts at 50%; 0% hides them, 100% draws them as strongly
-  as in front. It doesn't make the meshes themselves see-through.
+  as in front. It doesn't make the meshes themselves see-through. A very
+  large selection on one mesh (over four million edges of selected
+  polygons) shows only where it is in sight: hidden, that many lines
+  would be a flat tint, and drawing them slows the view a great deal.
 
 Each view can also turn the fill off on its own with **Show Selected
 Filling** in Viewport Properties.
@@ -66,6 +105,18 @@ applies to every view.
   It works for orbit, pan, zoom, tool handles and the drags that change a
   value; selecting, drawing and brush strokes stay under the pointer.
 
+## Orbit Momentum
+
+**Orbit Momentum** on the **Remapping** page, on at first: orbit with
+**Option+Command** + left drag (Mac), let go while the mouse is still
+moving, and the view keeps turning the same way, slowing down until it
+stops, as if you had thrown it. Hold the mouse still for a moment before
+letting go and the view stops where it is. A plain **Option** orbit always
+stops when you let go. Any
+click, key or **Esc** stops a turning view at once. Views looking through
+a camera or a light don't keep turning. Turn the option off and every
+orbit stops the moment you let go.
+
 ## Smooth Navigation
 
 **Smooth Navigation** on the **Remapping** page, on at first, lets a turn
@@ -81,6 +132,99 @@ world's up direction. The first time you orbit a 3D view, a small note at
 the bottom of the view asks **Try Trackball Rotation?**: **Turn On** turns
 it on, **No Thanks** keeps the usual orbit. The note goes by itself after
 17 seconds and never comes back.
+
+## Distance Units
+
+**Input > Distance Units** sets how distances show in fields and which
+unit a number typed without one is in (**Default Unit**). You can always
+type another unit: `80 um`, `2.35 km` or `3 ft` are turned into the
+scene's own units.
+
+With **SI** or **Metric**, turn on **Automatic Unit** to show each
+distance in the unit that reads best instead of always the **Default
+Unit**: 250000 m shows as **250 km**, 0.5 m as **50 cm**, 4.5 mm as
+**4.5 mm**. A number you type without a unit is still in the **Default
+Unit**. **English** already picks inches or feet by **Inch Scale
+Cutoff**.
+
+## 3D Mouse
+
+The **3D Mouse** page sets up a 3D mouse (a puck with a cap you push and
+twist). Twist and tilt the cap to orbit, push it sideways or lift and
+press it to pan, and push it away or pull it toward you to zoom. The view
+under the pointer moves.
+
+- **Cap Pushes** and **Cap Turns** show, while a device is connected, how
+  far the cap is pushed and turned right now, from -100 to 100. If a
+  number stays at 0 however you move the cap, Operandi isn't receiving
+  that motion from the device.
+- **Zoom With** picks the push that zooms Perspective and Orthographic
+  views. **Push/Pull** (the default) zooms as you push the cap away or
+  pull it toward you, and lifting pans up and down. **Lift/Press** swaps
+  them: lift the cap to zoom in, press it to zoom out, and push it away
+  or pull it back to pan up and down. Top, Front and the other fixed
+  views always zoom with Lift/Press.
+- **Speed**, **Dead Zone**, **Motions**, **Roll with Sideways Tilt** and
+  the **Invert** rows change how far, how soon and which way the view
+  moves; **Buttons** gives each puck button a shortcut.
+
+On Windows Operandi reads the device directly, so the 3D mouse maker's own
+settings app doesn't change how the view moves in Operandi. Use this page
+instead.
+
+## Render Device
+
+On the **Rendering** page, under **Final Rendering**. **Render Device**
+picks what Cycles renders on: final renders, the Preview and material
+thumbnails alike. It is a preference rather than a render setting
+because it belongs to your computer, not the scene.
+
+- **Automatic** (the default): the best graphics card in the computer.
+  A graphics card built into the processor is skipped, because it is
+  often slower than the processor itself. With no other card, Cycles
+  uses the CPU.
+- **CPU**: always the processor. Pick this when your graphics card turns
+  out slower than your CPU, or when it runs out of memory on big scenes.
+- **Graphics Card**: the best graphics card, built-in ones included.
+  With no graphics card at all, Cycles still uses the CPU.
+
+"Best" means a card of its own before a built-in one, then an NVIDIA RTX
+card, then the card with the most processing units. On a Mac there is
+only one graphics card, so **Automatic** and **Graphics Card** both use
+it.
+
+If a graphics card fails partway (a driver too old, not enough memory),
+Cycles finishes on the CPU and stays there until you restart Operandi.
+The Render window's **Device** statistics show what rendered each
+picture. When you chose **Automatic** or **Graphics Card** but the
+picture rendered on the CPU anyway, the device name is followed by the
+reason, for example "(no graphics card Cycles can render on)". That
+means this copy of Operandi has no support for your card, or the card
+failed: check that your graphics driver is up to date, and report it
+if it keeps happening.
+
+## Renderer Libraries
+
+On the **Rendering** page. Some renderer kits connect software you
+install yourself: the **Arnold kit** needs Arnold. For each
+such kit that is on, this section has a **<name> Folder** row (**Arnold
+Folder**) showing where Operandi found it, with:
+
+- **Choose...**: pick the folder yourself (the one with `bin` in it).
+- **Automatic**: forget your choice and look in the usual install places
+  again.
+- A note with the version found, or what's wrong ("wasn't found", "has
+  no bin/libai.dylib", or a version other than the one the kit was
+  built for).
+
+**Get Arnold Kit…** downloads and installs the Arnold kit when it isn't
+installed yet. It gets only the kit; Arnold itself comes from Arnold's download site.
+See [Rendering with Storm (Hydra)](../rendering/hydra.md#arnold).
+
+**Get 3Delight Kit…** does the same for the 3Delight kit, which adds a
+**3Delight Folder** row once it's installed. 3Delight itself is a free
+download from its maker. See [Rendering with Storm
+(Hydra)](../rendering/hydra.md#3delight).
 
 ## Common tasks
 

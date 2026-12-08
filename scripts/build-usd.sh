@@ -73,4 +73,11 @@ strip -x "$INSTALL"/lib/*.dylib
 # OpenUSD's plugin descriptions (file formats, schemas). The library also
 # finds them on its own in usd/ next to libusd_ms.
 cp -R "$PACK/usd/lib/usd" "$INSTALL/lib/usd"
+# The UsdPreviewSurface shader definitions (usdShaders) and the reader
+# for their .glslfx files (sdrGlslfx): resources only, the code is in
+# libusd_ms. Without them OpenUSD's shader registry doesn't know
+# UsdPreviewSurface, which the validators check (issue #226).
+for plugin in usdShaders sdrGlslfx; do
+    cp -R "$PACK/usd/plugin/usd/$plugin" "$INSTALL/lib/usd/$plugin"
+done
 echo "Installed $INSTALL/lib/liboperandi_usd.dylib"

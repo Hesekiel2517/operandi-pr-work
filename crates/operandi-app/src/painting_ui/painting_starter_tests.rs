@@ -2,8 +2,8 @@
 //! applied to Paintbrush and to the Clay sculpt brush keeps the tool and
 //! changes the result, through real drags; the Paint layout's strip shows
 //! the starters and applies one with a click.
-use super::*;
 use crate::tests::{draw, pointer};
+use crate::*;
 use operandi_core::SculptBrush;
 use operandi_core::paint_stroke::PaintTool;
 use std::sync::Arc;

@@ -5,6 +5,11 @@
 use crate::character_rig::{
     self as cr, BipedOptions, CharacterRig, RigContext, Side, side_of, world_pos,
 };
+/// The rig tab's Space and Resolution fields and the Bind Map dialog read
+/// these (the app reaches core's rig modules through this one).
+pub use crate::rigging::acs3_attach_commands::{ResolutionChoice, selected_resolutions};
+pub use crate::rigging::acs3_bind_commands::{BindMapChoice, BindMapRow, bind_map_choice};
+pub use crate::rigging::acs3_space_commands::{SpaceChoice, selected_spaces};
 use crate::{Command, Editor, Result, Scene};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -14,7 +19,7 @@ type Args = Map<String, Value>;
 /// The refusal when there's no rig to work on.
 pub const NO_RIG: &str = "Add a Biped rig first (Rig tab ▸ New Biped Rig)";
 
-fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
+pub(crate) fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => n
@@ -30,7 +35,7 @@ fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
     }
 }
 
-fn ids(a: &Args, name: &str) -> Result<Option<Vec<u64>>> {
+pub(crate) fn ids(a: &Args, name: &str) -> Result<Option<Vec<u64>>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => Ok(Some(vec![
@@ -50,7 +55,7 @@ fn ids(a: &Args, name: &str) -> Result<Option<Vec<u64>>> {
     }
 }
 
-fn num(a: &Args, name: &str) -> Result<Option<f64>> {
+pub(crate) fn num(a: &Args, name: &str) -> Result<Option<f64>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => Ok(n.as_f64()),
@@ -63,7 +68,7 @@ fn num(a: &Args, name: &str) -> Result<Option<f64>> {
     }
 }
 
-fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
+pub(crate) fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -72,7 +77,7 @@ fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
     }
 }
 
-fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
     a.get(name).and_then(Value::as_str)
 }
 
@@ -141,7 +146,7 @@ fn guide_arg(scene: &Scene, root: u64, a: &Args) -> Result<u64> {
 /// Runs `edit` as one undo step in Setup mode (ACS-02: guides and the
 /// bind skeleton are the rig's setup state), then puts Setup back as the
 /// rig's context wants it.
-fn setup_step(
+pub(crate) fn setup_step(
     e: &mut Editor,
     root: u64,
     label: &str,
@@ -158,7 +163,7 @@ fn setup_step(
     result
 }
 
-fn set_setup(e: &mut Editor, on: bool) {
+pub(crate) fn set_setup(e: &mut Editor, on: bool) {
     if e.scene.animation.setup != on {
         e.scene.animation.setup = on;
         let now = e.scene.time.current;
@@ -277,39 +282,38 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.resume_tool(tool);
             Ok(None)
         }
+        "operandi.acs.controllerMove" => {
+            // Phase 2 step 2: a controller moved by a world offset (the
+            // spline spine's Lower and Upper bend the spine this way).
+            let root = target_rig(&e.scene, a)?;
+            let ctrl = controller_arg(&e.scene, root, a)?;
+            let by = vec3(a, "offset")?.ok_or("Give offset x,y,z (a world move)")?;
+            e.anim_step("Move Controller", |e| {
+                let parent = posed_parent(&e.scene, ctrl);
+                let local = parent.inverse().transform_vector3(by);
+                let item = e.scene.item_mut(ctrl).ok_or("No such controller")?;
+                item.transform.translation =
+                    (item.transform.translation + local).map(crate::rig::clean);
+                Ok(by != DVec3::ZERO)
+            })?;
+            Ok(None)
+        }
         "operandi.acs.controllerTurn" => {
             // Phase 2 step 1: an FK controller turned about a world axis
             // through its own centre (the viewport drag's step, UIC-160).
+            // Worlds are the posed ones: a spine Tweak rides on the spline.
             let root = target_rig(&e.scene, a)?;
-            let rig = e.scene.character_rig(root).ok_or(NO_RIG)?;
-            let ctrl = match a.get("controller") {
-                Some(Value::Number(n)) => n.as_u64().ok_or("controller is an item id or a role")?,
-                Some(Value::String(t)) => match t.trim().parse::<u64>() {
-                    Ok(id) => id,
-                    Err(_) => rig
-                        .controller(t.trim())
-                        .ok_or_else(|| format!("No controller for {}", t.trim()))?,
-                },
-                _ => return Err("Give controller (an id or a joint role)".into()),
-            };
-            if !rig.controllers.iter().any(|p| p.item == ctrl) {
-                return Err(format!("{ctrl} isn't one of the rig's controllers"));
-            }
+            let ctrl = controller_arg(&e.scene, root, a)?;
             let axis = vec3(a, "axis")?.unwrap_or(DVec3::Z);
             if axis.length_squared() < 1e-18 {
                 return Err("axis can't be zero".into());
             }
             let angle = num(a, "angle")?.ok_or("Give angle (radians)")?;
             e.anim_step("Turn Controller", |e| {
-                let world = e.scene.world_matrix(ctrl)?;
+                let world = crate::rig_commands::evaluated_world(&e.scene, ctrl);
                 let (s, q, t) = world.to_scale_rotation_translation();
                 let q = glam::DQuat::from_axis_angle(axis.normalize(), angle) * q;
-                let parent = e
-                    .scene
-                    .item(ctrl)
-                    .and_then(|i| i.parent)
-                    .and_then(|p| e.scene.world_matrix(p).ok())
-                    .unwrap_or(glam::DMat4::IDENTITY);
+                let parent = posed_parent(&e.scene, ctrl);
                 let local =
                     parent.inverse() * glam::DMat4::from_scale_rotation_translation(s, q, t);
                 let (_, lq, _) = local.to_scale_rotation_translation();
@@ -319,6 +323,101 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
                     .angles_for(lq.normalize())
                     .map(crate::rig::clean);
                 Ok(angle != 0.)
+            })?;
+            Ok(None)
+        }
+        "operandi.acs.controllerScale" => {
+            // Step 5: a stretch controller (or any controller) scaled; a
+            // stretch controller's scale squashes and stretches its part.
+            let root = target_rig(&e.scene, a)?;
+            let ctrl = controller_arg(&e.scene, root, a)?;
+            let scale = match a.get("scale") {
+                Some(Value::Number(n)) => {
+                    DVec3::splat(n.as_f64().ok_or("scale is a number or x,y,z")?)
+                }
+                Some(Value::String(t)) if !t.contains(',') => DVec3::splat(
+                    t.trim()
+                        .parse::<f64>()
+                        .map_err(|_| "scale is a number or x,y,z")?,
+                ),
+                _ => vec3(a, "scale")?.ok_or("Give scale (a number, or x,y,z)")?,
+            };
+            if !scale.is_finite() || scale.min_element() <= 0. {
+                return Err("scale must be above 0".into());
+            }
+            e.anim_step("Scale Controller", |e| {
+                let item = e.scene.item_mut(ctrl).ok_or("No such controller")?;
+                let changed = item.transform.scale != scale;
+                item.transform.scale = scale;
+                Ok(changed)
+            })?;
+            Ok(None)
+        }
+        "operandi.acs.panelSet" => {
+            // Step 5: one of a panel controller's channels, by the panel's
+            // role (leg.L.panel) or its part (leg.L).
+            let root = target_rig(&e.scene, a)?;
+            let rig = e.scene.character_rig(root).ok_or(NO_RIG)?.clone();
+            let which =
+                text(a, "panel").ok_or("Give panel (leg.L, arm.R, spine, neck, thumb.L ...)")?;
+            let panel = panel_arg(&rig, which)?;
+            let channel = text(a, "channel").ok_or("Give channel (IKFKBlend, IKStretching ...)")?;
+            let value = match a.get("value") {
+                Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+                Some(Value::String(t)) if t.trim().eq_ignore_ascii_case("true") => 1.,
+                Some(Value::String(t)) if t.trim().eq_ignore_ascii_case("false") => 0.,
+                _ => num(a, "value")?.ok_or("Give value")?,
+            };
+            let names: Vec<String> = e
+                .scene
+                .animation
+                .rig
+                .user
+                .iter()
+                .filter(|u| u.item == panel)
+                .map(|u| u.name.clone())
+                .collect();
+            if !names.iter().any(|n| n == channel) {
+                return Err(format!(
+                    "{which}'s panel has no channel {channel}; it has {}",
+                    names.join(", ")
+                ));
+            }
+            let mut args = Args::new();
+            args.insert("item".into(), panel.into());
+            args.insert("name".into(), channel.into());
+            args.insert("value".into(), value.into());
+            crate::rig_user_set::run(e, "operandi.rig.userChannelSet", &args)
+        }
+        "operandi.acs.ikfk" => {
+            // Phase 2 step 4: a limb's IK/FK switch, matching by default.
+            let root = target_rig(&e.scene, a)?;
+            let rig = e.scene.character_rig(root).ok_or(NO_RIG)?.clone();
+            let limb = match text(a, "limb") {
+                Some(t) => crate::acs3_ikfk::parse_limb(t)
+                    .ok_or_else(|| format!("limb is arm.L, arm.R, leg.L or leg.R, not {t}"))?,
+                None => e
+                    .scene
+                    .selection
+                    .item
+                    .and_then(|i| rig.role_of(i))
+                    .and_then(crate::acs3_ikfk::limb_of)
+                    .ok_or("Select a controller of the arm or leg to switch, or give limb")?,
+            };
+            let now = crate::acs3_ikfk::amount(&e.scene, &rig, limb).ok_or_else(|| {
+                format!("The {} has no IK; Build Skeleton makes it", limb.label())
+            })?;
+            let ik = match text(a, "to").map(str::trim).unwrap_or("toggle") {
+                "ik" | "IK" => true,
+                "fk" | "FK" => false,
+                "toggle" => now < 0.5,
+                other => return Err(format!("to is ik, fk or toggle, not {other}")),
+            };
+            let matching = flag(a, "match")?.unwrap_or(true);
+            let label = if ik { "Switch to IK" } else { "Switch to FK" };
+            e.anim_step(label, |e| {
+                crate::acs3_ikfk::switch(&mut e.scene, &rig, limb, ik, matching)?;
+                Ok(true)
             })?;
             Ok(None)
         }
@@ -405,54 +504,6 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             })?;
             Ok(None)
         }
-        "operandi.acs.bind" => {
-            // ACS-41: Form context (Setup mode), then the shared Bind.
-            let root = target_rig(&e.scene, a)?;
-            let rig = e.scene.character_rig(root).ok_or(NO_RIG)?.clone();
-            let joint = rig
-                .root_joint()
-                .filter(|j| e.scene.item(*j).is_some())
-                .ok_or("Build the skeleton first (Rig tab ▸ Build Skeleton)")?;
-            let meshes: Vec<u64> = match ids(a, "items")? {
-                Some(m) => m,
-                None => e
-                    .scene
-                    .selected_items()
-                    .into_iter()
-                    .filter(|&i| e.scene.item(i).is_some_and(|i| i.is_mesh()))
-                    .collect(),
-            };
-            if meshes.is_empty() {
-                return Err("Select the meshes to bind".into());
-            }
-            let mut args = a.clone();
-            args.remove("rig");
-            args.insert(
-                "items".into(),
-                Value::String(
-                    meshes
-                        .iter()
-                        .map(u64::to_string)
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ),
-            );
-            args.insert("root".into(), json!(joint));
-            let was = e.scene.character_rig(root).map(|c| c.context);
-            if let Some(c) = e.scene.character_rig_mut(root) {
-                c.context = RigContext::Form;
-            }
-            set_setup(e, true);
-            let result = crate::skin_bind::run(e, "operandi.skin.bind", &args);
-            if result.is_err()
-                && let Some(c) = e.scene.character_rig_mut(root)
-                && let Some(w) = was
-            {
-                c.context = w;
-                set_setup(e, w.is_setup());
-            }
-            result
-        }
         _ => Err(format!("Unknown character rig command {name}")),
     }
 }
@@ -486,8 +537,15 @@ fn restore_missing_guides(scene: &mut Scene, root: u64) -> Result<()> {
 }
 
 fn rig_json(scene: &Scene, c: &CharacterRig) -> Value {
+    // Where the rig puts each item now (`posed`): controllers drive the
+    // joints, and the spline spine moves its Tweaks.
+    let posed = crate::rig_eval::evaluate(scene);
     let part = |p: &crate::character_rig::Part| {
         let item = scene.item(p.item);
+        let at = posed
+            .world
+            .get(&p.item)
+            .map_or_else(|| world_pos(scene, p.item), |m| m.w_axis.truncate());
         json!({
             "role": p.role,
             "id": p.item,
@@ -495,6 +553,7 @@ fn rig_json(scene: &Scene, c: &CharacterRig) -> Value {
             "side": side_of(&p.role).token(),
             "parent": item.and_then(|i| i.parent),
             "position": world_pos(scene, p.item).to_array().map(crate::rig::clean),
+            "posed": at.to_array().map(crate::rig::clean),
         })
     };
     let mut options = Map::new();
@@ -528,8 +587,81 @@ fn rig_json(scene: &Scene, c: &CharacterRig) -> Value {
         "skeletonGroup": c.skeleton_group,
         "guides": c.guides.iter().map(part).collect::<Vec<_>>(),
         "joints": c.joints.iter().map(part).collect::<Vec<_>>(),
+        "controllers": c.controllers.iter().map(part).collect::<Vec<_>>(),
+        "spineRig": c.spine_rig.iter().map(part).collect::<Vec<_>>(),
+        "panels": c.controllers.iter()
+            .filter(|p| crate::rigging::acs3_panels::is_role(&p.role))
+            .map(|p| {
+                let mut channels = Map::new();
+                for u in scene.animation.rig.user.iter().filter(|u| u.item == p.item) {
+                    channels.insert(u.name.clone(), json!(u.get(&u.name)));
+                }
+                json!({"role": p.role, "id": p.item, "channels": channels})
+            })
+            .collect::<Vec<_>>(),
+        "stretchScale": c.controllers.iter()
+            .filter(|p| crate::rigging::acs3_stretch::is_role(&p.role))
+            .map(|p| {
+                let s = scene.item(p.item).map_or(DVec3::ONE, |i| i.transform.scale);
+                (p.role.clone(), json!(s.to_array()))
+            })
+            .collect::<Map<String, Value>>(),
+        "spaces": crate::rigging::acs3_spaces::query(scene, c),
         "boundMeshes": cr::bound_meshes(scene, c),
+        "bindMeshes": crate::rigging::acs3_bind::meshes_json(scene, c),
+        "attach": crate::rigging::acs3_attach::json(scene, c),
+        "retarget": crate::rigging::acs3_retarget::query(scene, c),
     })
+}
+
+/// The controller `controller` names (an item id, or the role of the
+/// joint it drives, or `spine.C.lower` / `spine.C.upper`).
+pub(crate) fn controller_arg(scene: &Scene, root: u64, a: &Args) -> Result<u64> {
+    let rig = scene.character_rig(root).ok_or(NO_RIG)?;
+    let ctrl = match a.get("controller") {
+        Some(Value::Number(n)) => n.as_u64().ok_or("controller is an item id or a role")?,
+        Some(Value::String(t)) => match t.trim().parse::<u64>() {
+            Ok(id) => id,
+            Err(_) => rig
+                .controller(t.trim())
+                .ok_or_else(|| format!("No controller for {}", t.trim()))?,
+        },
+        _ => return Err("Give controller (an id or a joint role)".into()),
+    };
+    if !rig.controllers.iter().any(|p| p.item == ctrl) {
+        return Err(format!("{ctrl} isn't one of the rig's controllers"));
+    }
+    Ok(ctrl)
+}
+
+/// The panel `which` names: its role (`leg.L.panel`), its part (`leg.L`,
+/// `spine`, `neck`, `thumb.R`) or its item id.
+fn panel_arg(rig: &CharacterRig, which: &str) -> Result<u64> {
+    let which = which.trim();
+    let id = match which.parse::<u64>() {
+        Ok(id) => Some(id),
+        Err(_) => {
+            let base = which.strip_suffix(".panel").unwrap_or(which);
+            let base = if base.contains('.') {
+                base.to_string()
+            } else {
+                format!("{base}.C")
+            };
+            rig.controller(&format!("{base}.panel"))
+        }
+    };
+    id.filter(|id| {
+        rig.controllers
+            .iter()
+            .any(|p| p.item == *id && crate::rigging::acs3_panels::is_role(&p.role))
+    })
+    .ok_or_else(|| format!("No panel {which}; Build Skeleton makes the panels"))
+}
+
+/// The posed space `id`'s own transform lives in: its parent's posed
+/// world, or its Space Switcher's space when Dynamic (step 6).
+fn posed_parent(scene: &Scene, id: u64) -> glam::DMat4 {
+    crate::rigging::acs3_spaces::parent_space(scene, id)
 }
 
 /// `operandi.acs.query`: the scene's rigs (or `rig`'s) as JSON.

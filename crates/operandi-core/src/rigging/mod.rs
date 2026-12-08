@@ -1,0 +1,55 @@
+//! The `rigging` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub mod acs3_aim;
+pub mod acs3_attach;
+pub mod acs3_attach_commands;
+pub mod acs3_base;
+pub mod acs3_bind;
+pub mod acs3_bind_commands;
+pub mod acs3_biped;
+pub mod acs3_controllers;
+pub mod acs3_ik;
+pub mod acs3_ikfk;
+pub mod acs3_isolate;
+pub mod acs3_links;
+pub mod acs3_merge;
+pub mod acs3_panels;
+pub mod acs3_preset_commands;
+pub mod acs3_presets;
+pub mod acs3_retarget;
+pub mod acs3_retarget_commands;
+pub(crate) mod acs3_retarget_reach;
+pub mod acs3_space_commands;
+pub mod acs3_spaces;
+pub mod acs3_spline_spine;
+pub mod acs3_stretch;
+pub mod acs3_twist;
+pub mod character_rig;
+pub mod character_rig_commands;
+pub mod ik;
+pub mod ik_body;
+pub mod ik_commands;
+pub mod ik_joint;
+pub mod ik_switch;
+pub mod muscle;
+pub mod muscle_collide;
+pub mod muscle_commands;
+pub mod muscle_rig;
+pub mod pose_tool;
+pub mod rig;
+pub mod rig_commands;
+pub mod rig_eval;
+pub mod rig_expression;
+pub mod rig_list;
+pub mod rig_schematic;
+pub mod rig_user_set;
+pub mod schematic_layout;
+pub mod schematic_pages;
+pub mod skeleton;
+pub mod skin;
+pub mod skin_bind;
+pub mod skin_commands;
+pub mod skin_influence;
+pub mod skin_weights;

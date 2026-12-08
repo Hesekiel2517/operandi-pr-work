@@ -1,0 +1,18 @@
+//! The `geometry` area (docs/CODEMAP.md). Its files used to be included
+//! from the crate root with `#[path]`; the root re-exports them, so
+//! `crate::<module>` paths still work.
+
+pub mod component_modes;
+pub mod fxhash;
+pub mod heat_geodesic;
+pub mod mesh;
+pub mod mesh_attributes;
+pub mod mesh_pack;
+pub mod mesh_slot;
+pub mod normal_rows;
+pub mod packed_mesh;
+pub mod polygon_kind;
+pub mod shared;
+pub(crate) mod slice_cut;
+pub mod topology;
+pub mod topology_cache;

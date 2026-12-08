@@ -1,12 +1,14 @@
 <!-- help-ids: Bridge, edge.bridge ; template: tool ; since: 0.1.0 -->
 # Bridge
 
-**Bridge** joins two separate selections with new polygons: two polygons or groups, or two border edges, runs or loops.
+**Bridge** joins separate selections with new polygons: polygons or groups of polygons, or border edges, runs or loops.
 
 ## How to use
 
-1. Select two polygons (or groups of them) that share no edge, or two border
-   edges, edge runs or loops. Both sides need the same number of edges.
+1. Select two or more polygons (or groups of them) that share no edge, or
+   two or more border edges, edge runs or loops. Select them in the order
+   you want them joined: Bridge joins the first to the second, the second
+   to the third, and so on.
 2. Click **Bridge** on the **Duplicate** tool tab.
 3. Click anywhere in the 3D view, or click **Apply** in **Tool Properties**.
    The bridge appears and Bridge stays on.
@@ -20,6 +22,22 @@ the bridge. While Bridge is on, clicks in the view don't select anything, so
 select both sides first. To bridge another pair, press **Q**, select the next
 pair, and pick **Bridge** again.
 
+## Sides of different sizes
+
+The two sides don't need the same number of edges. With one segment, the
+points of the smaller side fan out to the larger one, so a few of the new
+polygons are triangles. With more segments, every ring of new points has the
+larger side's count, and the triangles all sit in the row next to the
+smaller side, so the rest of the bridge stays quads.
+
+## Chains
+
+With three or more sections, **Continuous Bridges** (on) joins each
+section to the next, making one tube through all of them. Turn it off to
+join them two at a time instead: the first to the second, the third to the
+fourth, and so on. **Close Bridges** also joins the last section back to the
+first, closing the ring.
+
 ## Properties
 
 | Name | What it does | Default |
@@ -27,10 +45,19 @@ pair, and pick **Bridge** again.
 | **Segments** | How many rows of polygons across the bridge. | 0 |
 | **Twist** | Turns the bridge along its length. | 0 |
 | **Mode** | The bridge's path between the two sides. | Curve |
-| **Remove Polygons** | Deletes the two selected polygons, so the bridge opens into them. | On |
+| **Remove Polygons** | Deletes the selected polygons, so the bridge opens into them. | On |
 | **Flip Polygons** | Turns the new polygons to face the other way. | Off |
 | **Reverse Direction** | Joins the two sides the other way round. | Off |
 | **Tension** | How far the curve bulges between the sides. | 100% |
+| **Auto Connection** | Kept for scripts; it doesn't change the bridge. | On |
+| **Continuous Bridges** | Joins every section to the next one. Off joins them two at a time. | On |
+| **Close Bridges** | Also joins the last section back to the first. Needs **Continuous Bridges**. | Off |
+
+**Remove Polygons**, **Flip Polygons** and **Reverse Direction** are greyed
+in Edge mode: an edge bridge always faces the same way as the polygons it
+joins. **Use Guide Curve**, the profile options (**Profile**, **Inset**,
+**Reverse Inset**, **Reverse Profile**, **Keep Aspect**), **Automatic**,
+**Steps** and **Make UVs** are greyed, with the reason in their tooltip.
 
 **Reset Attributes** puts every value back to its starting value.
 

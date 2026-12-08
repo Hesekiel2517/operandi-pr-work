@@ -4,16 +4,19 @@
 //! rot.X/Y/Z (the item's stored Euler angles; a bare value is radians, the
 //! map's rule for angles, `deg`/`°` keep their unit) and scl.X/Y/Z (a
 //! Texture Locator's Size). Provisional: the map's own channel list isn't
-//! on hand.
+//! on hand. shearXY/XZ/YZ are the item's lean (item_shear.rs; a plain
+//! number, SHEAR-Q01).
 use crate::Result;
 use crate::scene::Transform;
 
 /// Every channel name, in the order a report lists them.
-pub const CHANNELS: [&str; 9] = [
-    "pos.X", "pos.Y", "pos.Z", "rot.X", "rot.Y", "rot.Z", "scl.X", "scl.Y", "scl.Z",
+pub const CHANNELS: [&str; 12] = [
+    "pos.X", "pos.Y", "pos.Z", "rot.X", "rot.Y", "rot.Z", "scl.X", "scl.Y", "scl.Z", "shearXY",
+    "shearXZ", "shearYZ",
 ];
 
-/// (part 0 = pos, 1 = rot, 2 = scl; axis 0..3) for a channel name, any case.
+/// (part 0 = pos, 1 = rot, 2 = scl, 3 = shear; axis 0..3) for a channel
+/// name, any case.
 fn parse(name: &str) -> Result<(usize, usize)> {
     let k = CHANNELS
         .iter()
@@ -30,7 +33,7 @@ fn parse(name: &str) -> Result<(usize, usize)> {
 /// The channel's value (rotation in radians).
 pub fn get(t: &Transform, name: &str) -> Result<f64> {
     let (part, axis) = parse(name)?;
-    Ok([t.translation, t.rotation, t.scale][part][axis])
+    Ok([t.translation, t.rotation, t.scale, t.shear][part][axis])
 }
 
 /// Set the channel from its command-line text.
@@ -50,7 +53,8 @@ pub fn set(t: &mut Transform, name: &str, value: &str) -> Result<()> {
     match part {
         0 => t.translation[axis] = v,
         1 => t.rotation[axis] = v,
-        _ => t.scale[axis] = v,
+        2 => t.scale[axis] = v,
+        _ => t.shear[axis] = v,
     }
     Ok(())
 }
@@ -70,6 +74,13 @@ mod tests {
         assert!((t.rotation.y - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         set(&mut t, "rot.X", "1").unwrap();
         assert_eq!(get(&t, "rot.X").unwrap(), 1., "a bare angle is radians");
+        set(&mut t, "shearxz", "0.5").unwrap();
+        assert_eq!(t.shear, glam::DVec3::new(0., 0.5, 0.));
+        assert_eq!(get(&t, "shearXZ").unwrap(), 0.5);
+        assert_eq!(
+            crate::item_shear::CHANNELS,
+            [CHANNELS[9], CHANNELS[10], CHANNELS[11]]
+        );
         assert!(set(&mut t, "size.X", "1").is_err());
         assert!(set(&mut t, "pos.X", "far").is_err());
     }

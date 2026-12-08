@@ -7,9 +7,9 @@
 //! why, ticks, native keys, order, separators and submenus, in several
 //! app states. `OPERANDI_BLESS_MENUS=1` rewrites them (only for a change
 //! that is meant, listed in docs/SPECIFICATION_QUESTIONS.md).
-use super::*;
 use crate::app_menu::{Entry, Menu, same_shape};
 use crate::form::command_form::{Control, Form, FormRef, Style};
+use crate::*;
 
 fn find_menu(a: &Operandi, ctx: &Context, id: &str) -> Menu {
     a.menu_model(ctx)
@@ -357,7 +357,13 @@ pub(crate) fn snapshot(id: &str) -> String {
             a.painting.hide_menus = true;
             a
         };
-        let menu = find_menu(&a, &ctx, id);
+        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        let mut menu = find_menu(&a, &ctx, id);
+        // Animate > Dynamics shows only in a physics build; it is checked
+        // in physics_ui_tests.rs.
+        #[cfg(feature = "physics")]
+        menu.entries
+            .retain(|e| !matches!(e, Entry::Submenu(s) if s.id == "menu.animate.dynamics"));
         out.push_str(&format!("## {state}: {}\n", menu.title));
         snapshot_entries(&menu.entries, 0, &mut out);
     }
@@ -475,7 +481,7 @@ fn file_export_lists_every_format() {
         .collect();
     let want: Vec<String> = operandi_core::interchange::ExportFormat::ALL
         .into_iter()
-        .map(crate::file_commands::export_line)
+        .map(crate::files::file_commands::export_line)
         .collect();
     assert_eq!(lines, want);
 }

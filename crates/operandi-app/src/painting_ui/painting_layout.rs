@@ -12,9 +12,9 @@
 //! - The brush preset strip runs along the bottom of the 3D view while the
 //!   set shows: one thumbnail per saved brush preset; a left-click applies
 //!   it (`operandi.paint.applyPreset`).
-use super::*;
 use crate::painting::word;
 use crate::toolbox::{Category, ToolSet};
+use crate::*;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler};
 use operandi_core::paint_tips::TipChoice;

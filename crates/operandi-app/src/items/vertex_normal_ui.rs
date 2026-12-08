@@ -8,10 +8,10 @@
 //! option-row layout (UIC-87, UIC-100): labels on the left, checkboxes with
 //! their name beside the box. The Cage tab (VN-11) is not built yet; it
 //! says so in place (UIC-117).
-use super::*;
 use crate::command_handlers::{Commands, on_words};
 use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::command_runtime::Call;
 use operandi_core::vertex_normals::{
     EdgeKind, HardenMode, NormalCommand, NormalOptions, NormalRequest, SelectMode, ToggleMaps,
@@ -19,11 +19,11 @@ use operandi_core::vertex_normals::{
 use serde::{Deserialize, Serialize};
 
 /// The palette's hash (palettes/vertex-normal-tools.json).
-pub(super) const PALETTE: &str = "vertexNormalTools";
+pub(crate) const PALETTE: &str = "vertexNormalTools";
 
 /// The palette's tabs (VN-0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Tab {
+pub(crate) enum Tab {
     #[default]
     Smoothing,
     Tools,
@@ -33,7 +33,7 @@ pub(super) enum Tab {
 /// The VN-6 Options as saved (vertex-normal-preferences.json).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(super) struct VertexNormalPreferences {
+pub(crate) struct VertexNormalPreferences {
     pub options: NormalOptions,
 }
 impl PrefsFile for VertexNormalPreferences {
@@ -45,7 +45,7 @@ impl PrefsFile for VertexNormalPreferences {
 
 /// The palette's state: its tab, the tool rows' choices and the options.
 #[derive(Clone, Debug)]
-pub(super) struct VnState {
+pub(crate) struct VnState {
     pub tab: Tab,
     pub prefs: VertexNormalPreferences,
     pub loaded: bool,
@@ -87,7 +87,7 @@ impl Default for VnState {
 
 impl Operandi {
     /// The VN-6 options, loaded from the preference file the first time.
-    pub(super) fn normal_options(&mut self) -> NormalOptions {
+    pub(crate) fn normal_options(&mut self) -> NormalOptions {
         if !self.vertex_normal_tools.loaded {
             self.vertex_normal_tools.loaded = true;
             self.vertex_normal_tools.prefs = VertexNormalPreferences::load(
@@ -123,7 +123,7 @@ impl Operandi {
     }
 
     /// Runs one request with the current options as one undo step.
-    pub(super) fn run_normal_request(&mut self, request: NormalRequest) {
+    pub(crate) fn run_normal_request(&mut self, request: NormalRequest) {
         let options = self.normal_options();
         let label = request.label();
         if self.run_ok(Command::VertexNormals(Box::new(NormalCommand {
@@ -135,7 +135,7 @@ impl Operandi {
     }
 
     /// The palette's body (PanelKind::VertexNormalTools).
-    pub(super) fn vertex_normal_panel(&mut self, ui: &mut Ui) {
+    pub(crate) fn vertex_normal_panel(&mut self, ui: &mut Ui) {
         let mut options = self.normal_options();
         let tab = &mut self.vertex_normal_tools.tab;
         ui.horizontal(|ui| {
@@ -485,7 +485,7 @@ fn select_mode(rest: &str) -> SelectMode {
     }
 }
 
-pub(super) fn register(r: &mut Commands) {
+pub(crate) fn register(r: &mut Commands) {
     on_words(r, &["vertex normal tools..."], |a, _| {
         a.toggle_palette(PALETTE)
     });

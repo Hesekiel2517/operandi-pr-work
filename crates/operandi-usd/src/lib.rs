@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 pub mod anim_usd;
 #[cfg(all(test, feature = "usd"))]
 mod anim_usd_tests;
+pub mod conformance;
+#[cfg(all(test, feature = "usd"))]
+mod conformance_tests;
 pub mod curves;
 #[cfg(all(test, feature = "usd"))]
 mod curves_tests;
@@ -40,6 +43,7 @@ pub mod import_skel;
 #[cfg(test)]
 mod import_tests;
 pub mod import_variants;
+pub mod kind;
 pub mod lights;
 pub mod materials;
 pub mod materialx_graph_out;
@@ -51,6 +55,10 @@ pub mod mesh_lights;
 mod mesh_lights_tests;
 #[cfg(all(test, feature = "usd"))]
 mod node_graph_usd_tests;
+#[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
+pub mod override_layer;
+#[cfg(all(test, feature = "usd-reader-rs"))]
+mod override_layer_tests;
 #[cfg(all(test, feature = "usd"))]
 mod patch_export_tests;
 pub mod plan;
@@ -60,6 +68,20 @@ mod plan_tests;
 pub mod point_instancer;
 #[cfg(all(test, feature = "usd"))]
 mod point_instancer_tests;
+#[cfg(feature = "usd-reader-rs")]
+pub mod read_rs;
+#[cfg(feature = "usd-reader-rs")]
+mod read_rs_origin;
+#[cfg(all(test, feature = "usd-reader-rs"))]
+mod read_rs_origin_tests;
+#[cfg(all(test, feature = "usd-reader-rs"))]
+mod read_rs_tests;
+#[cfg(feature = "usd-reader-rs")]
+pub mod read_rs_variants;
+#[cfg(all(test, feature = "usd-reader-rs"))]
+mod read_rs_variants_tests;
+#[cfg(test)]
+mod reference_usd_tests;
 pub mod render_usd;
 #[cfg(all(test, feature = "usd"))]
 mod render_usd_tests;
@@ -79,6 +101,12 @@ mod tree_network_tests;
 mod untested_rows_tests;
 
 pub use plan::{Plan, plan};
+
+/// True when this build can read USD files: the Rust reader is built in,
+/// or the C++ library is ready.
+pub fn can_import() -> bool {
+    cfg!(feature = "usd-reader-rs") || available()
+}
 
 /// True when this build can write USD files.
 pub fn available() -> bool {
@@ -112,28 +140,69 @@ pub fn import(
     path: &Path,
     options: &interchange::UsdImportOptions,
 ) -> Result<interchange::Imported> {
-    #[cfg(feature = "usd")]
+    #[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
     {
-        let stage = ffi::read(path)?;
+        // Payloads left out: only the Rust reader can (read_rs_variants.rs).
+        #[cfg(feature = "usd-reader-rs")]
+        if !options.load_payloads {
+            let how = read_rs_variants::Composed {
+                load_none: true,
+                ..Default::default()
+            };
+            return read_rs_variants::import_with(path, &how, options);
+        }
+        let stage = read_stage(path)?;
         import::build(&stage, path, options, &FileAssets)
     }
-    #[cfg(not(feature = "usd"))]
+    #[cfg(not(any(feature = "usd", feature = "usd-reader-rs")))]
     {
         let _ = (path, options);
         Err("This build of Operandi doesn't include USD support".into())
     }
 }
 
-/// Pictures on disk and inside .usdz packages, through OpenUSD.
-#[cfg(feature = "usd")]
+/// Which reader import uses: the pure-Rust one (`usd-reader-rs`) when it is
+/// the only one built in, or when OPERANDI_USD_READER=rust picks it over
+/// the C++ bridge's.
+#[cfg(feature = "usd-reader-rs")]
+fn rust_reader() -> bool {
+    !cfg!(feature = "usd") || std::env::var("OPERANDI_USD_READER").is_ok_and(|v| v == "rust")
+}
+
+/// Reads `path` with the reader this build uses.
+#[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
+pub fn read_stage(path: &Path) -> Result<stage::StageData> {
+    #[cfg(feature = "usd-reader-rs")]
+    if rust_reader() {
+        return read_rs::read(path);
+    }
+    #[cfg(feature = "usd")]
+    {
+        ffi::read(path)
+    }
+    #[cfg(not(feature = "usd"))]
+    unreachable!("rust_reader() is always true without the C++ bridge")
+}
+
+/// Pictures on disk and inside .usdz packages.
+#[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
 struct FileAssets;
-#[cfg(feature = "usd")]
+#[cfg(any(feature = "usd", feature = "usd-reader-rs"))]
 impl import::Assets for FileAssets {
     fn image_size(&self, path: &Path) -> Option<(u32, u32)> {
         image::image_dimensions(path).ok()
     }
     fn copy_packaged(&self, resolved: &str, destination: &Path) -> Result<()> {
-        ffi::copy_asset(resolved, destination)
+        #[cfg(feature = "usd-reader-rs")]
+        if rust_reader() {
+            return read_rs::copy_asset(resolved, destination);
+        }
+        #[cfg(feature = "usd")]
+        {
+            ffi::copy_asset(resolved, destination)
+        }
+        #[cfg(not(feature = "usd"))]
+        unreachable!("rust_reader() is always true without the C++ bridge")
     }
 }
 
@@ -150,17 +219,50 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
         return Err(format!("{} isn't a USD format", format.label()));
     }
     interchange::refuse_scene_file(path)?;
-    let plan = plan(scene, &interchange::io_options())?;
-    if plan.polygons == 0 && plan.curves == 0 {
+    let mut plan = plan(scene, &interchange::io_options())?;
+    relative_references(&mut plan.prims, path.parent().unwrap_or(Path::new("")));
+    let references = scene.items.iter().any(|i| i.reference.is_some());
+    if plan.polygons == 0 && plan.curves == 0 && !references {
         return Err("Nothing to export: no item has polygons or curves".into());
     }
     let mut notes = plan.notes.clone();
-    write_file(path, &plan, format, scene, &mut notes)?;
+    write_file(path, &mut plan, format, scene, &mut notes)?;
     Ok(ExportReport {
         items: plan.items,
         polygons: plan.polygons,
         notes,
     })
+}
+
+/// Reference arcs to files below the exported file's folder become
+/// relative ("./props/chair.usda"), so the two can move together; others
+/// keep their full path.
+fn relative_references(prims: &mut [plan::XformPrim], folder: &Path) {
+    for prim in prims {
+        if let Some(file) = &mut prim.reference
+            && let Some(rel) = relative_asset(Path::new(file), folder)
+        {
+            *file = rel;
+        }
+        relative_references(&mut prim.children, folder);
+    }
+}
+
+/// `file` as "./a/b.usda" when it is below `folder`.
+pub(crate) fn relative_asset(file: &Path, folder: &Path) -> Option<String> {
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    // The file's folder, not the file, is resolved: a file not written yet
+    // can't be, and its folder may be reached through a link.
+    let file = match (file.parent(), file.file_name()) {
+        (Some(parent), Some(name)) => canonical(parent).join(name),
+        _ => canonical(file),
+    };
+    let rel = file.strip_prefix(canonical(folder)).ok()?.to_path_buf();
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| format!("./{}", parts.join("/")))
 }
 
 /// The temporary `export` writes first: hidden, same folder, and keeping
@@ -295,25 +397,105 @@ fn copy_images(
     Ok(files)
 }
 
-/// Saves the baked environment as `environment.hdr` in `folder` and
-/// returns its asset path.
+/// Copies the photometric lights' IES files into `folder` and points the
+/// lights at them by `prefix` + file name, so the export doesn't name
+/// files on this computer (issue #226). A .usdz (`usdz`) can't hold .ies
+/// files: there the lights keep their shaping without the profile, with a
+/// note.
+#[cfg_attr(not(feature = "usd"), allow(dead_code))]
+fn copy_ies_files(
+    plan: &mut Plan,
+    folder: &Path,
+    prefix: &str,
+    usdz: bool,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    fn each_light(
+        prims: &mut [plan::XformPrim],
+        f: &mut dyn FnMut(&mut lights::LightPrim) -> Result<()>,
+    ) -> Result<()> {
+        for prim in prims {
+            if let Some(light) = prim.light.as_mut()
+                && !light.ies_file.is_empty()
+            {
+                f(light)?;
+            }
+            each_light(&mut prim.children, f)?;
+        }
+        Ok(())
+    }
+    let mut copied: std::collections::BTreeMap<String, String> = Default::default();
+    let mut taken = std::collections::BTreeSet::new();
+    let mut left_out = Vec::new();
+    each_light(&mut plan.prims, &mut |light| {
+        let source = Path::new(&light.ies_file).to_path_buf();
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "light.ies".into());
+        if usdz || !source.is_file() {
+            left_out.push(name);
+            light.ies_file.clear();
+            return Ok(());
+        }
+        if let Some(asset) = copied.get(&light.ies_file) {
+            light.ies_file = asset.clone();
+            return Ok(());
+        }
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name.as_str(), "ies"));
+        let mut file = name.clone();
+        let mut n = 2;
+        while !taken.insert(file.to_ascii_lowercase()) {
+            file = format!("{stem}_{n}.{ext}");
+            n += 1;
+        }
+        std::fs::create_dir_all(folder)
+            .map_err(|e| format!("Cannot make {}: {e}", folder.display()))?;
+        let target = folder.join(&file);
+        std::fs::copy(&source, &target)
+            .map_err(|e| format!("Cannot copy {}: {e}", source.display()))?;
+        let asset = format!("{prefix}{file}");
+        copied.insert(std::mem::replace(&mut light.ies_file, asset.clone()), asset);
+        Ok(())
+    })?;
+    if !left_out.is_empty() {
+        notes.push(format!(
+            "IES profile(s) left out ({}): {}",
+            if usdz {
+                "USDZ packages can't hold .ies files"
+            } else {
+                "file missing"
+            },
+            left_out.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// Saves the baked environment in `folder` and returns its asset path:
+/// `environment.hdr`, or `environment.exr` for a .usdz (`usdz`), whose
+/// packages take EXR but not .hdr.
 #[cfg(feature = "usd")]
-fn write_dome(plan: &Plan, folder: &Path, prefix: &str) -> Result<Option<String>> {
+fn write_dome(plan: &Plan, folder: &Path, prefix: &str, usdz: bool) -> Result<Option<String>> {
     let Some(picture) = plan.dome.as_ref().and_then(|(d, _)| d.dome.as_ref()) else {
         return Ok(None);
     };
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("Cannot make {}: {e}", folder.display()))?;
-    let file = folder.join("environment.hdr");
-    std::fs::write(&file, lights::hdr_bytes(picture))
-        .map_err(|e| format!("Cannot write {}: {e}", file.display()))?;
-    Ok(Some(format!("{prefix}environment.hdr")))
+    let (name, bytes) = if usdz {
+        ("environment.exr", lights::exr_bytes(picture)?)
+    } else {
+        ("environment.hdr", lights::hdr_bytes(picture))
+    };
+    let file = folder.join(name);
+    std::fs::write(&file, bytes).map_err(|e| format!("Cannot write {}: {e}", file.display()))?;
+    Ok(Some(format!("{prefix}{name}")))
 }
 
 #[cfg(feature = "usd")]
 fn write_file(
     path: &Path,
-    plan: &Plan,
+    plan: &mut Plan,
     format: ExportFormat,
     scene: &Scene,
     notes: &mut Vec<String>,
@@ -344,12 +526,8 @@ fn write_file(
                 true,
                 notes,
             )?;
-            let dome = write_dome(plan, &build.join("textures"), "textures/")?;
-            if dome.is_some() {
-                notes.push(
-                    "The environment picture is .hdr, which some USDZ viewers don't read".into(),
-                );
-            }
+            let dome = write_dome(plan, &build.join("textures"), "textures/", true)?;
+            copy_ies_files(plan, &build.join("textures"), "textures/", true, notes)?;
             let layer = build.join("scene.usdc");
             ffi::write(&layer, plan, false, &files, dome.as_deref())?;
             ffi::package_usdz(&layer, &temp)?;
@@ -376,7 +554,8 @@ fn write_file(
         false,
         notes,
     )?;
-    let dome = write_dome(plan, &folder, &format!("./{stem}_textures/"))?;
+    let dome = write_dome(plan, &folder, &format!("./{stem}_textures/"), false)?;
+    copy_ies_files(plan, &folder, &format!("./{stem}_textures/"), false, notes)?;
     let text = format == ExportFormat::Usda;
     let result = ffi::write(&temp, plan, text, &files, dome.as_deref()).and_then(|()| {
         std::fs::rename(&temp, path).map_err(|e| format!("Cannot replace {}: {e}", path.display()))
@@ -390,7 +569,7 @@ fn write_file(
 #[cfg(not(feature = "usd"))]
 fn write_file(
     path: &Path,
-    _plan: &Plan,
+    _plan: &mut Plan,
     format: ExportFormat,
     _scene: &Scene,
     _notes: &mut Vec<String>,

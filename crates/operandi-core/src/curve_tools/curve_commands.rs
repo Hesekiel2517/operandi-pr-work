@@ -392,7 +392,7 @@ impl crate::Editor {
         let mut selected = if self.scene.selection.mode == crate::Mode::Polygon {
             self.scene.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         if selected.is_empty() {
             selected = (0..mesh.faces.len() as u32)
@@ -403,7 +403,7 @@ impl crate::Editor {
         let faces = if self.scene.selection.mode == crate::Mode::Polygon {
             curves
         } else {
-            self.scene.selection.faces.clone()
+            self.scene.selection.faces.to_vec()
         };
         self.publish_polygon_edit(item, out, "Align Winding", faces)
     }

@@ -72,6 +72,8 @@ impl InputDevice {
 pub const UNRESTRICTED_ROTATION_LABEL: &str = "Free Orbit";
 pub const UNRESTRICTED_ROTATION_TIP: &str = "Orbit up and down without stopping at straight up or down: keep going over the top and all the way round";
 pub const UNRESTRICTED_CURSOR_LABEL: &str = "Free Cursor";
+pub const ORBIT_MOMENTUM_LABEL: &str = "Orbit Momentum";
+pub const ORBIT_MOMENTUM_TIP: &str = "Let go of an Alt+Cmd orbit while the mouse still moves and the view keeps turning, slowing to a stop; any click or key stops it";
 pub const UNRESTRICTED_CURSOR_TIP: &str = "While dragging in a view, the pointer jumps to the opposite edge when it reaches one, so the drag never runs out of room";
 
 pub const WHEEL_ACCELERATION_RANGE: std::ops::RangeInclusive<u32> = 10..=1000;
@@ -137,6 +139,10 @@ pub struct NavigationOptions {
     /// edge comes back in at the opposite edge and the drag carries on, so
     /// it never runs out of room. Default off.
     pub unrestricted_cursor: bool,
+    /// Orbit Momentum (Leo, 2026-12-06; orbit_throw.rs): an Alt+Cmd orbit
+    /// drag let go while the pointer still moves keeps turning the view
+    /// and slows to a stop. Default on.
+    pub orbit_momentum: bool,
 }
 impl Default for NavigationOptions {
     fn default() -> Self {
@@ -159,6 +165,7 @@ impl Default for NavigationOptions {
             input_device: InputDevice::Mouse,
             unrestricted_rotation: false,
             unrestricted_cursor: false,
+            orbit_momentum: true,
         }
     }
 }
@@ -266,9 +273,35 @@ impl NavigationOptions {
     }
 }
 
-impl super::Operandi {
+/// Remapping's Free Orbit, Orbit Momentum and Free Cursor rows.
+fn free_navigation_rows(ui: &mut egui::Ui, n: &mut NavigationOptions, d: &NavigationOptions) {
+    use crate::form::rows;
+    rows::check_d(
+        ui,
+        UNRESTRICTED_ROTATION_LABEL,
+        &mut n.unrestricted_rotation,
+        d.unrestricted_rotation,
+        UNRESTRICTED_ROTATION_TIP,
+    );
+    rows::check_d(
+        ui,
+        ORBIT_MOMENTUM_LABEL,
+        &mut n.orbit_momentum,
+        d.orbit_momentum,
+        ORBIT_MOMENTUM_TIP,
+    );
+    rows::check_d(
+        ui,
+        UNRESTRICTED_CURSOR_LABEL,
+        &mut n.unrestricted_cursor,
+        d.unrestricted_cursor,
+        UNRESTRICTED_CURSOR_TIP,
+    );
+}
+
+impl crate::Operandi {
     /// Preferences > Input > Remapping.
-    pub(super) fn remapping_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn remapping_page(&mut self, ui: &mut egui::Ui) {
         let before = self.input_preferences;
         let n = &mut self.input_preferences.options;
         let d = NavigationOptions::default();
@@ -360,20 +393,7 @@ impl super::Operandi {
                 d.dialogs_under_mouse,
                 "Dialogs open at the pointer instead of mid-window",
             );
-            rows::check_d(
-                ui,
-                UNRESTRICTED_ROTATION_LABEL,
-                &mut n.unrestricted_rotation,
-                d.unrestricted_rotation,
-                UNRESTRICTED_ROTATION_TIP,
-            );
-            rows::check_d(
-                ui,
-                UNRESTRICTED_CURSOR_LABEL,
-                &mut n.unrestricted_cursor,
-                d.unrestricted_cursor,
-                UNRESTRICTED_CURSOR_TIP,
-            );
+            free_navigation_rows(ui, n, &d);
             rows::check_d(
                 ui,
                 "Trackball Rotation",

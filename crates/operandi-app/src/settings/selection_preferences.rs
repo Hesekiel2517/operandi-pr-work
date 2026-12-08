@@ -277,10 +277,10 @@ fn mode_label(mode: Mode) -> &'static str {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Preferences > Input > Selection (with the selection rows from
     /// Defaults > Application and Display > OpenGL).
-    pub(super) fn selection_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn selection_page(&mut self, ui: &mut egui::Ui) {
         let before = self.selection_preferences;
         let partial_before = self.lasso_partial;
         let s = &mut self.selection_preferences;
@@ -471,7 +471,7 @@ impl super::Operandi {
     /// Drawn radii of a point and a selected point in this view: those of
     /// Preferences' Selection page, or the view's own Point Size (Active
     /// Meshes, Independent Point Size).
-    pub(super) fn point_radii(&self) -> [f32; 2] {
+    pub(crate) fn point_radii(&self) -> [f32; 2] {
         let d = &self.display.settings.drawing;
         let p = &self.selection_preferences;
         if !d.independent_point_size {
@@ -480,7 +480,7 @@ impl super::Operandi {
         let r = d.point_size.clamp(1., 20.) * 2.5 / 3.;
         [r, r * p.selected_point_scale]
     }
-    pub(super) fn rollovers_on(&self) -> bool {
+    pub(crate) fn rollovers_on(&self) -> bool {
         self.selection_preferences.rollovers != Rollovers::None
             && self.display.settings.drawing.shows_rollovers()
             && !self.brush_hides_selection()
@@ -490,14 +490,14 @@ impl super::Operandi {
     }
     /// Show Selections as the views draw it now: the selected tint,
     /// outline, edges and points. Off while a brush hides it.
-    pub(super) fn shows_selections(&self) -> bool {
+    pub(crate) fn shows_selections(&self) -> bool {
         self.display.settings.drawing.selections && !self.brush_hides_selection()
     }
     /// Painting builds: whether element highlighting is hidden now (the
     /// rule is [`brush_hides_selection`]). The wire and the brush ring
     /// always draw.
     #[cfg(feature = "painting")]
-    pub(super) fn brush_hides_selection(&self) -> bool {
+    pub(crate) fn brush_hides_selection(&self) -> bool {
         brush_hides_selection(BrushInUse {
             paint_tool: self.painting.brush.tool.is_some(),
             limited_by_selection: self.sculpt.brush.is_some(),
@@ -505,13 +505,13 @@ impl super::Operandi {
         })
     }
     #[cfg(not(feature = "painting"))]
-    pub(super) fn brush_hides_selection(&self) -> bool {
+    pub(crate) fn brush_hides_selection(&self) -> bool {
         false
     }
     /// Painting builds: Texture Locators don't draw while a paint tool or
     /// sculpt brush is the tool in use, unless Show Texture Locators while
     /// Painting is on.
-    pub(super) fn brush_hides_locators(&self) -> bool {
+    pub(crate) fn brush_hides_locators(&self) -> bool {
         #[cfg(feature = "painting")]
         return (self.painting.brush.tool.is_some() || self.sculpt.brush.is_some())
             && !self.editor.session.has_active_task()
@@ -521,7 +521,7 @@ impl super::Operandi {
     }
     /// What the pointer at `p` pre-highlights, if anything.
     #[cfg(test)]
-    pub(super) fn rollover_at(
+    pub(crate) fn rollover_at(
         &self,
         p: eframe::egui::Pos2,
         r: eframe::egui::Rect,
@@ -531,11 +531,11 @@ impl super::Operandi {
             .flatten()
     }
     /// The reach of a click on a point or edge.
-    pub(super) fn pick_radius(&self) -> f32 {
+    pub(crate) fn pick_radius(&self) -> f32 {
         self.selection_preferences.pick_radius()
     }
     /// Apply what only takes effect at launch.
-    pub(super) fn apply_launch_selection(&mut self) {
+    pub(crate) fn apply_launch_selection(&mut self) {
         let mode = self.selection_preferences.initial_mode;
         self.lasso_partial = self.selection_preferences.lasso_partial;
         if self.path.is_none() && self.editor.scene.selection.mode != mode {

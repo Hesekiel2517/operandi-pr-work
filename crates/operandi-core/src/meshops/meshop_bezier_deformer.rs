@@ -3,8 +3,9 @@
 //! mesh's Bezier curves (Curve Index counts only those).
 //!
 //! Provisional (MOQ-68): values and defaults are Operandi's own; with no
-//! Bezier curves the step passes the mesh through.
-use crate::meshop_curve_deform_common::{CurvePath, curves_of, pick};
+//! Bezier curves the step passes the mesh through. Curve Item works as
+//! on the Spline Deformer (it counts that item's Bezier curves).
+use crate::meshop_curve_deform_common::followed;
 use crate::meshop_deformer_common::FOLDER;
 use crate::meshop_spline_deformer::{SplineDeformerOp, along, fields};
 use crate::meshop_types::{OpContext, OpDef, SelElement, Typed, TypedOp};
@@ -21,16 +22,14 @@ pub struct BezierDeformerOp(pub SplineDeformerOp);
 impl TypedOp for BezierDeformerOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let o = &self.0;
-        let curves = curves_of(ctx.input, |k| k == CurveKind::Bezier);
-        let Some(f) = pick(&curves, o.index, "Bezier Deformer")? else {
-            return Ok(ctx.input.clone());
-        };
-        let Some(path) = CurvePath::of(ctx.input, f) else {
+        let keep = |k| k == CurveKind::Bezier;
+        let Some(f) = followed(ctx, o.curve_item, o.index, keep, "Bezier Deformer")? else {
             return Ok(ctx.input.clone());
         };
         along(
             ctx,
-            &path,
+            &f.path,
+            &f.fixed,
             o.axis,
             o.start,
             o.scale,

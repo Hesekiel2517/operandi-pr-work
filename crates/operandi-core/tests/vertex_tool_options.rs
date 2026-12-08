@@ -37,7 +37,7 @@ fn editor(points: Vec<u32>) -> Editor {
     e.scene.active_mut().unwrap().mesh = grid().into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = points;
+    e.scene.selection.vertices = points.into();
     e
 }
 fn mesh(e: &Editor) -> Mesh {
@@ -169,8 +169,11 @@ fn slide_distance_is_a_length_along_the_edge() {
     let (m, sel) = slide(0.4, true, true).unwrap();
     assert!(near(m.vertices[5], DVec3::new(1.4, 1., 0.)));
     assert_eq!(sel, vec![5]);
-    // Provisional: a Distance may not pass the neighbouring point.
-    assert!(slide(1.5, true, true).is_err());
+    // ES-05 / FOM-Q03: with Stop off a Distance passes the neighbouring
+    // point (1, 1) -> (2, 1) and carries on; nothing merges.
+    let (m, sel) = slide(1.5, true, true).unwrap();
+    assert!(near(m.vertices[5], DVec3::new(2.5, 1., 0.)));
+    assert_eq!((m.vertices.len(), sel), (16, vec![5]));
 }
 
 #[test]

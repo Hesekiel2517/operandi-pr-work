@@ -1,0 +1,32 @@
+# `slicing/`: slices, booleans, Dicer and Drill (core)
+
+Cutting tools: Loop Slice, Edge Slice, Polygon Slice, Axis Slice, Path
+Slice (Pen, Primitive and Curve Slice share one cutter), Booleans
+(through Manifold), Dicer, Solid and Axis Drill, and Edge Slice's support
+edges.
+
+## Start here
+
+- `slice.rs`: Loop, Edge and Polygon Slice. The shared cutting engine is
+  `geometry/slice_cut.rs`.
+- `path_slice.rs`: one Slice cutter shared by the path slices.
+- `axis_slice.rs`: straight cuts along planes.
+- `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
+- `drill.rs`: Solid Drill and Axis Drill.
+- `dicer.rs`: cut a closed mesh into closed pieces.
+- `support_edges.rs`: Edge Slice's Add Support Edges.
+
+## Testing
+
+`tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`,
+`axis_slice_cases.rs`, `booleans.rs`, `drills.rs`, `dicer.rs`.
+
+## Gotchas
+
+- Cuts that would leave a hole inside a polygon must split it into
+  ordinary polygons (no keyholes).
+- Manifold needs closed, well-formed input. Check what happens with open
+  meshes before changing `boolean.rs`.
+- The first build in a new worktree can fail in `manifold-csg-sys` with
+  "cmake configure failed"; delete its build output and build again
+  (AGENTS.md "Git").

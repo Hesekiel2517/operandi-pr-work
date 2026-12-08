@@ -1,3 +1,4 @@
+use crate::selections::shared_list::SharedList;
 use crate::{Mesh, Mode, Result};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,12 @@ pub struct Transform {
     /// [`Transform::set_rotation_order`]. Native version 43.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<RotationOrder>,
+    /// The item's lean (item_shear.rs): XY, XZ and YZ, where XY is how far
+    /// the item's Y axis leans toward its X per unit of Y. Zero for an item
+    /// that isn't skewed. The matrix is move · turn · shear · scale.
+    /// Native version 82.
+    #[serde(default, skip_serializing_if = "crate::item_shear::is_none")]
+    pub shear: DVec3,
 }
 impl Default for Transform {
     fn default() -> Self {
@@ -26,6 +33,7 @@ impl Default for Transform {
             scale: DVec3::ONE,
             zxy: false,
             order: None,
+            shear: DVec3::ZERO,
         }
     }
 }
@@ -133,7 +141,17 @@ impl Transform {
         self.rotation_order().angles(q)
     }
     pub fn matrix(&self) -> DMat4 {
-        DMat4::from_scale_rotation_translation(self.scale, self.rotation_quat(), self.translation)
+        self.matrix_turned(self.rotation_quat())
+    }
+    /// The matrix with `rotation` in place of the item's own (a target or
+    /// a Physical Sun turns it): move · `rotation` · shear · scale.
+    pub fn matrix_turned(&self, rotation: glam::DQuat) -> DMat4 {
+        if self.shear == DVec3::ZERO {
+            return DMat4::from_scale_rotation_translation(self.scale, rotation, self.translation);
+        }
+        DMat4::from_translation(self.translation)
+            * DMat4::from_quat(rotation)
+            * DMat4::from_mat3(crate::item_shear::shape(self.shear, self.scale))
     }
     /// The rotation the angles make in this transform's order.
     pub fn rotation_quat(&self) -> glam::DQuat {
@@ -156,9 +174,84 @@ impl Transform {
                 >= 2
     }
 }
+/// One item of the scene: a handle on its data (`ItemData`), shared with
+/// every copy of the scene until one of them changes the item (huge-scene
+/// D2b). Reads go straight through; the first change through a shared
+/// handle gives it data of its own. So changing one item in a scene of
+/// 100,000 copies one item, and an undo step keeps one, where both used
+/// to copy them all.
+#[derive(Clone, Debug)]
+pub struct Item(std::sync::Arc<ItemData>);
+
+impl Item {
+    /// True when both are the same data: a copy neither side has changed.
+    pub fn same(a: &Self, b: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&a.0, &b.0)
+    }
+    /// `ItemData::is_locked` and `ItemData::is_joint`, for callers that
+    /// pass them as functions over items (`is_some_and(Item::is_locked)`).
+    pub fn is_locked(&self) -> bool {
+        self.0.is_locked()
+    }
+    pub fn is_joint(&self) -> bool {
+        self.0.is_joint()
+    }
+    /// The data's allocation: an identity for as long as some handle
+    /// keeps it alive.
+    pub fn addr(&self) -> usize {
+        std::sync::Arc::as_ptr(&self.0) as usize
+    }
+    /// The data, for this handle alone: its own when nothing shares it,
+    /// else a copy.
+    pub fn into_data(self) -> ItemData {
+        std::sync::Arc::unwrap_or_clone(self.0)
+    }
+    /// A handle on a copy of the data that shares nothing with this one.
+    /// A copied mesh slot leaves its lazily opened mesh behind
+    /// (mesh_slot.rs), which a copied handle doesn't.
+    pub fn deep_copy(&self) -> Self {
+        ItemData::clone(self).into()
+    }
+}
+impl From<ItemData> for Item {
+    fn from(data: ItemData) -> Self {
+        Self(std::sync::Arc::new(data))
+    }
+}
+impl std::ops::Deref for Item {
+    type Target = ItemData;
+    fn deref(&self) -> &ItemData {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Item {
+    fn deref_mut(&mut self) -> &mut ItemData {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+impl PartialEq for Item {
+    fn eq(&self, other: &Self) -> bool {
+        Self::same(self, other) || *self.0 == *other.0
+    }
+}
+impl Serialize for Item {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for Item {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        ItemData::deserialize(deserializer).map(Self::from)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Item {
+pub struct ItemData {
     pub id: u64,
     pub name: String,
     /// The Items-list eye. Off with `hides_children` set is "all off": the
@@ -255,20 +348,29 @@ pub struct Item {
     /// `mesh` holds now and every level's detail. Native version 64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multires: Option<crate::Shared<crate::multires::Multires>>,
+    /// Where the item came from when it was imported from USD
+    /// (usd_origin.rs); `None` for items made in Operandi and for copies.
+    /// Native version 83.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd_origin: Option<Box<crate::usd_origin::UsdOrigin>>,
+    /// The file a Reference item links (reference_item.rs); its contents
+    /// show under it but aren't saved. Native version 84.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Box<crate::item_reference::Reference>>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     pub item: Option<u64>,
     pub mode: Mode,
-    pub vertices: Vec<u32>,
-    pub edges: Vec<(u32, u32)>,
-    pub faces: Vec<u32>,
+    pub vertices: SharedList<u32>,
+    pub edges: SharedList<(u32, u32)>,
+    pub faces: SharedList<u32>,
     /// More selected items after `item`, in the order they were added
     /// (Ctrl/Shift-click in the Scenes list). Merge uses them; `item` stays
     /// the one every other tool works on.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub also: Vec<u64>,
+    #[serde(default, skip_serializing_if = "SharedList::is_empty")]
+    pub also: SharedList<u64>,
     /// A polygon tag selection mode (Material, Part, Selection Set) is on:
     /// `mode` is Polygon and clicks select whole tagged regions
     /// (tag_selection.rs). Not saved: a reopened scene is in Polygon mode
@@ -280,6 +382,16 @@ pub struct Selection {
     /// polygons here. `item`'s stay in the fields above. Native version 29.
     #[serde(default, skip_serializing_if = "crate::multi_active::no_others")]
     pub others: crate::multi_active::OtherComponents,
+    /// Components picked on a Mesh Stack's geometry (MSS-30..32,
+    /// mesh_stack_selection.rs): `item`'s selection while it shows its
+    /// stack's result. Not saved: a reopened scene starts without it
+    /// (provisional).
+    #[serde(skip)]
+    pub on_stack: Option<Box<crate::meshops::mesh_stack_selection::StackSelection>>,
+    /// Points picked as single UV copies in a UV view (#758,
+    /// uv_copy_selection.rs). Not saved (provisional).
+    #[serde(skip)]
+    pub uv_copies: Option<Box<crate::selections::uv_copy_selection::UvCopyPick>>,
 }
 /// How many world units one unit of an item's own space is, for turning
 /// world distances into the item's units. Uniform scale is assumed (the X
@@ -313,8 +425,15 @@ impl Selection {
 #[serde(deny_unknown_fields)]
 pub struct Workplane {
     pub fixed: bool,
+    /// The major plane (0 XZ, 1 YZ, 2 XY) the plane lies in, or the one
+    /// nearest it when `rotation` turns it off the major planes.
     pub plane: u8,
     pub center: DVec3,
+    /// A fixed plane aligned onto a slanted selection: the turn from the
+    /// ground's axes to its own (workplane_frame.rs). `None` for a plane on
+    /// `plane` itself. Native version 95.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<glam::DQuat>,
 }
 impl Default for Workplane {
     fn default() -> Self {
@@ -322,6 +441,7 @@ impl Default for Workplane {
             fixed: false,
             plane: 0,
             center: DVec3::ZERO,
+            rotation: None,
         }
     }
 }
@@ -333,11 +453,16 @@ impl Default for Workplane {
 /// in some tools) only to be safe, and 1,000,000 items with empty meshes
 /// take about 1 GB (scene-budget, 2026-11-20).
 pub const MAX_SCENE_ITEMS: usize = 1_000_000;
+/// The longest item name a scene may hold, in bytes (1 MiB): far past any
+/// real name, short of what would make a scene file unreadable.
+const ITEM_NAME_MOST: usize = 1_048_576;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
-    pub items: Vec<Item>,
+    /// Stamped, so caches can tell at once that nothing changed
+    /// (stamped_items.rs, huge-scene B4).
+    pub items: crate::scene_items::stamped_items::StampedItems,
     pub next_id: u64,
     pub selection: Selection,
     pub workplane: Workplane,
@@ -422,11 +547,22 @@ pub struct Scene {
     /// Where each item is in `items`, remembered (`item_index`). Not saved.
     #[serde(skip)]
     pub index: crate::scene_index::ItemIndex,
+    /// The simulated world placement of physics bodies at the current
+    /// time (physics_runtime.rs): `world_matrix` shows them in place of
+    /// their own transform, which stays their setup pose. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub physics_poses: crate::physics_items::PhysicsPoses,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
     #[serde(skip)]
     pub material_pins: crate::materialx::saved::Pins,
+    /// An imported LXO's records Operandi has no item for (plug-in
+    /// materials and settings), kept for kits (lxo/kept.rs). Saved only
+    /// when there are any.
+    #[serde(default, skip_serializing_if = "crate::kept_records::Kept::is_empty")]
+    pub lxo_kept: crate::kept_records::Kept,
 }
 fn unit_draw_size() -> f64 {
     1.
@@ -442,7 +578,7 @@ fn is_default_smoothing(s: &crate::shading::SmoothingSettings) -> bool {
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            items: vec![],
+            items: Default::default(),
             next_id: 1,
             selection: Selection::default(),
             workplane: Workplane::default(),
@@ -464,7 +600,9 @@ impl Default for Scene {
             selection_items: Default::default(),
             last_mesh: Default::default(),
             index: Default::default(),
+            physics_poses: Default::default(),
             material_pins: Default::default(),
+            lxo_kept: Default::default(),
         }
     }
 }
@@ -485,8 +623,10 @@ impl Scene {
             .find(|i| Some(i.id) == self.selection.item)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
-        let id = self.selection.item;
-        self.items.iter_mut().find(|i| Some(i.id) == id)
+        // Found by reading, then borrowed alone: the item list notes
+        // which item was touched (stamped_items.rs).
+        let id = self.selection.item?;
+        self.item_mut(id)
     }
     pub fn new_mesh(&mut self) -> Result<()> {
         // "Mesh", then "Mesh (2)", "Mesh (3)" … (spec new-mesh NM06).
@@ -520,7 +660,7 @@ impl Scene {
         if d.auto_item_masks {
             self.shader_tree.add_item_mask(id, &name)?;
         }
-        self.items.push(Item {
+        self.items.push(crate::Item::from(ItemData {
             id,
             name,
             visible: true,
@@ -547,7 +687,9 @@ impl Scene {
             replicator: None,
             falloff: None,
             multires: None,
-        });
+            usd_origin: None,
+            reference: None,
+        }));
         self.selection = Selection {
             item: Some(id),
             mode: self.selection.mode,
@@ -677,82 +819,14 @@ impl Scene {
         self.shader_tree.validate()?;
         let mut ids = BTreeSet::new();
         for i in &self.items {
-            if i.id == 0 || i.id >= self.next_id || !ids.insert(i.id) || i.name.len() > 1_048_576 {
+            if i.id == 0
+                || i.id >= self.next_id
+                || !ids.insert(i.id)
+                || i.name.len() > ITEM_NAME_MOST
+            {
                 return Err("Invalid item identity or name".into());
             }
-            if let Some(stack) = &i.mesh_stack {
-                stack.validate()?;
-            }
-            if let Some(m) = &i.multires {
-                crate::multires::validate(m)?;
-            }
-            if let Some(rep) = &i.replicator {
-                rep.validate()?;
-                if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
-                    return Err("An Instancer holds no mesh or Mesh Stack".into());
-                }
-            }
-            if let Some(volume) = &i.volume {
-                volume.validate()?;
-                if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
-                    return Err("A VDB Volume holds no mesh or Mesh Stack".into());
-                }
-            }
-            if let Some(splats) = &i.splats {
-                splats.validate()?;
-                if !i.mesh.vertices.is_empty() {
-                    return Err("A Gaussian Splats item holds no mesh".into());
-                }
-                // Its stack holds deformers only (splat_stack.rs, GS-Q2).
-                if i.mesh_stack.as_ref().is_some_and(|s| {
-                    s.ops
-                        .iter()
-                        .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
-                }) {
-                    return Err(crate::splat_stack::NOT_A_DEFORMER.into());
-                }
-            }
-            if let Some(kit) = &i.kit {
-                kit.validate()?;
-                if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
-                    return Err("A kit item holds no mesh or Mesh Stack".into());
-                }
-            }
-            if !i.transform.translation.is_finite()
-                || !i.transform.rotation.is_finite()
-                || !i.transform.scale.is_finite()
-                || i.transform.scale.abs().min_element() <= 1e-8
-                || i.transform.scale.abs().max_element() > 1e8
-                || i.transform.translation.abs().max_element() > 1e9
-                || i.transform.rotation.abs().max_element() > 1e9
-            {
-                *finite_transform_range = i.transform.translation.is_finite()
-                    && i.transform.rotation.is_finite()
-                    && i.transform.scale.is_finite();
-                return Err("Invalid item transform".into());
-            }
-            i.mesh.validate()?;
-            let world_matrix = self.world_matrix(i.id)?;
-            // The farthest point from the origin bounds every world point
-            // (remembered per mesh allocation), so a drag frame skips placing
-            // each point unless the bound comes near the budget.
-            let reach = i.mesh.shared().reach();
-            let within = (0..3).all(|row| {
-                let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
-                let far = linear * reach + world_matrix.col(3)[row].abs();
-                far.is_finite() && far <= 1e9 * (1. - 1e-9)
-            });
-            if !within
-                && i.mesh.vertices.iter().any(|&p| {
-                    let world = world_matrix.transform_point3(p);
-                    !world.is_finite() || world.abs().max_element() > 1e9
-                })
-            {
-                return Err(
-                    "Item transform exceeds the finite world-coordinate budget (1,000,000 km)"
-                        .into(),
-                );
-            }
+            self.validate_item(i, finite_transform_range)?;
         }
         for i in &self.items {
             self.world_matrix(i.id)?;
@@ -764,25 +838,181 @@ impl Scene {
         for i in &self.items {
             i.common.validate()?;
         }
-        if self.workplane.plane > 2 || !self.workplane.center.is_finite() {
+        if !self.workplane.is_valid() {
             return Err("Invalid workplane".into());
         }
+        self.validate_selection()
+    }
+    /// The checks of `validate` that read one item and what places it in
+    /// the world.
+    fn validate_item(&self, i: &Item, finite_transform_range: &mut bool) -> Result<()> {
+        if let Some(stack) = &i.mesh_stack {
+            stack.validate()?;
+        }
+        if let Some(m) = &i.multires {
+            crate::multires::validate(m)?;
+        }
+        if let Some(rep) = &i.replicator {
+            rep.validate()?;
+            if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
+                return Err("An Instancer holds no mesh or Mesh Stack".into());
+            }
+        }
+        if let Some(volume) = &i.volume {
+            volume.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A VDB Volume holds no mesh".into());
+            }
+            // Its stack holds deformers only (volume_stack.rs, VDB-Q2).
+            if i.mesh_stack.as_ref().is_some_and(|s| {
+                s.ops
+                    .iter()
+                    .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
+            }) {
+                return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(splats) = &i.splats {
+            splats.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A Gaussian Splats item holds no mesh".into());
+            }
+            // Its stack holds deformers only (splat_stack.rs, GS-Q2).
+            if i.mesh_stack.as_ref().is_some_and(|s| {
+                s.ops
+                    .iter()
+                    .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
+            }) {
+                return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(kit) = &i.kit {
+            kit.validate()?;
+            if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() {
+                return Err("A kit item holds no mesh or Mesh Stack".into());
+            }
+        }
+        if !i.transform.translation.is_finite()
+            || !i.transform.rotation.is_finite()
+            || !i.transform.scale.is_finite()
+            || !i.transform.shear.is_finite()
+            || i.transform.shear.abs().max_element() > 1e8
+            || i.transform.scale.abs().min_element() <= 1e-8
+            || i.transform.scale.abs().max_element() > 1e8
+            || i.transform.translation.abs().max_element() > 1e9
+            || i.transform.rotation.abs().max_element() > 1e9
+        {
+            *finite_transform_range = i.transform.translation.is_finite()
+                && i.transform.rotation.is_finite()
+                && i.transform.scale.is_finite()
+                && i.transform.shear.is_finite();
+            return Err("Invalid item transform".into());
+        }
+        i.mesh.validate()?;
+        let world_matrix = self.world_matrix(i.id)?;
+        // The farthest point from the origin bounds every world point
+        // (remembered per mesh allocation), so a drag frame skips placing
+        // each point unless the bound comes near the budget.
+        let reach = i.mesh.reach();
+        let within = (0..3).all(|row| {
+            let linear: f64 = (0..3).map(|c| world_matrix.col(c)[row].abs()).sum();
+            let far = linear * reach + world_matrix.col(3)[row].abs();
+            far.is_finite() && far <= 1e9 * (1. - 1e-9)
+        });
+        if !within
+            && i.mesh.vertices.iter().any(|&p| {
+                let world = world_matrix.transform_point3(p);
+                !world.is_finite() || world.abs().max_element() > 1e9
+            })
+        {
+            return Err(
+                "Item transform exceeds the finite world-coordinate budget (1,000,000 km)".into(),
+            );
+        }
+        Ok(())
+    }
+    /// The checks of `validate` on the component selections.
+    fn validate_selection(&self) -> Result<()> {
         if let Some(id) = self.selection.item {
             let item = self.item(id).ok_or("Invalid selected item")?;
-            crate::multi_active::check_components(
-                &item.mesh,
-                &self.selection.vertices,
-                &self.selection.edges,
-                &self.selection.faces,
-            )?;
+            // (Nothing selected: nothing to check, and a packed mesh
+            // stays packed.)
+            let none = self.selection.vertices.is_empty()
+                && self.selection.edges.is_empty()
+                && self.selection.faces.is_empty();
+            if !none {
+                crate::multi_active::check_selected(
+                    item.mesh.shared(),
+                    &self.selection.vertices,
+                    &self.selection.edges,
+                    &self.selection.faces,
+                )?;
+            }
         } else if !self.selection.vertices.is_empty()
             || !self.selection.edges.is_empty()
             || !self.selection.faces.is_empty()
         {
             return Err("Components without an item".into());
         }
-        self.validate_other_components()?;
+        self.validate_other_components()
+    }
+    /// `validate`, for a scene that came from `valid`, a scene that
+    /// passed (huge-scene D5). When the item list names the items touched
+    /// since (stamped_items.rs), only their names or meshes changed and
+    /// nothing else did but the selection, only those items and the
+    /// selection are checked: no other check reads a name or a mesh.
+    /// Anything else, and any error, goes to the whole check, which also
+    /// words the error. With 100,000 items the whole check is 85 ms on
+    /// every command, a click included.
+    pub(crate) fn validate_after(&self, valid: &Scene) -> Result<()> {
+        let Some(touched) = self.only_names_and_meshes_changed_since(valid) else {
+            return self.validate();
+        };
+        let mut finite = false;
+        let passed = touched
+            .iter()
+            .try_for_each(|&k| self.validate_item(&self.items[k as usize], &mut finite))
+            .and_then(|()| self.validate_selection());
+        if passed.is_err() {
+            return self.validate();
+        }
+        // The cross-check (D4): debug builds, so every test run, hold the
+        // short answer against the whole check.
+        debug_assert!(
+            self.validate().is_ok(),
+            "the short validation passed a scene the whole one refuses"
+        );
         Ok(())
+    }
+    /// The indexes of the items touched since `valid`, when this scene
+    /// differs from it in no more than those items' names and meshes and
+    /// the selection. Items of a kind that other checks hold to "no mesh"
+    /// (backdrop, camera, light, locator, environment) don't count, nor
+    /// does a name too long to pass.
+    fn only_names_and_meshes_changed_since(&self, valid: &Scene) -> Option<&[u32]> {
+        let touched = self.items.changed_since(&valid.items)?;
+        // Compared as whole scenes, so a field added to `Scene` later is
+        // covered without anyone remembering this function.
+        let mut same_rest = valid.clone();
+        same_rest.items = self.items.clone();
+        same_rest.selection = self.selection.clone();
+        if same_rest != *self {
+            return None;
+        }
+        let plain = touched.iter().all(|&k| {
+            let (was, now) = (&valid.items[k as usize], &self.items[k as usize]);
+            let mut same_rest = was.clone();
+            same_rest.name.clone_from(&now.name);
+            same_rest.mesh = now.mesh.clone();
+            same_rest == *now
+                && now.name.len() <= ITEM_NAME_MOST
+                && now.backdrop.is_none()
+                && now.camera.is_none()
+                && now.light.is_none()
+                && now.locator.is_none()
+                && now.environment.is_none()
+        });
+        plain.then_some(touched)
     }
 }
 
@@ -945,6 +1175,21 @@ impl Scene {
         }
         Ok(mesh)
     }
+    /// Moves item `copy` to just after `source` in the item order, so a copy
+    /// shows right under its original in the Items list (the tester,
+    /// 2026-11-27). Nothing moves if either
+    /// is missing.
+    pub fn place_after(&mut self, source: u64, copy: u64) {
+        if source == copy || self.item(source).is_none() {
+            return;
+        }
+        let Some(from) = self.item_index(copy) else {
+            return;
+        };
+        let item = self.items.remove(from);
+        let at = self.item_index(source).map_or(self.items.len(), |i| i + 1);
+        self.items.insert(at, item);
+    }
     /// `world_matrix`, `aim_depth` levels deep into targets being looked
     /// up (item_target.rs bounds it so targets aiming at each other end).
     /// Where item `id` is in `items` (remembered, so a view asking for
@@ -955,6 +1200,35 @@ impl Scene {
     /// Item `id`, found through `item_index`.
     pub fn item(&self, id: u64) -> Option<&Item> {
         self.item_index(id).map(|i| &self.items[i])
+    }
+    /// The items that may differ from the item they were in `old`, an
+    /// earlier copy of this scene: each with its index and that old item.
+    /// Items `old` doesn't have are left out. For the checks that hold
+    /// every command's result against the scene before it: an item both
+    /// scenes share is the same item, so it needs no look, and a list
+    /// that knows which items were touched (stamped_items.rs) names them
+    /// without a walk (huge-scene D7).
+    pub fn items_changed_from<'a>(
+        &'a self,
+        old: &'a Scene,
+    ) -> impl Iterator<Item = (usize, &'a Item, &'a Item)> + 'a {
+        let (touched, rest) = match self.items.changed_since(&old.items) {
+            Some(touched) => (touched, 0..0),
+            None => (&[][..], 0..self.items.len()),
+        };
+        touched
+            .iter()
+            .map(|&index| index as usize)
+            .chain(rest)
+            .filter_map(move |index| {
+                let item = self.items.get(index)?;
+                let before = match old.items.get(index) {
+                    Some(before) if Item::same(before, item) => return None,
+                    Some(before) if before.id == item.id => before,
+                    _ => old.item(item.id)?,
+                };
+                (!Item::same(before, item)).then_some((index, item, before))
+            })
     }
     /// Item `id` to change, found through `item_index`.
     pub fn item_mut(&mut self, id: u64) -> Option<&mut Item> {
@@ -1020,17 +1294,26 @@ impl Scene {
             next = item.parent;
         }
         let mut matrix = DMat4::IDENTITY;
+        // Checked once, so a scene with nothing simulated (nearly every
+        // one) pays one length test per call, not a lookup per ancestor.
+        let simulated = !self.physics_poses.is_empty();
         for item in chain.iter().rev() {
+            // A simulated body is where the solver put it; its children
+            // follow it.
+            if simulated && let Some(world) = self.physics_poses.get(item.id) {
+                matrix = world;
+                continue;
+            }
             matrix *= self.local_matrix(item);
             // A target or a Physical Sun turns the item in world space
             // (LP-04, LP-SUN-01); its children follow.
             if let Some(rotation) = self.driven_rotation(item, matrix, aim_depth) {
                 let position = matrix.w_axis.truncate();
-                matrix = DMat4::from_scale_rotation_translation(
-                    item.transform.scale,
-                    rotation,
-                    position,
-                );
+                matrix = Transform {
+                    translation: position,
+                    ..item.transform.clone()
+                }
+                .matrix_turned(rotation);
             }
         }
         if !matrix.is_finite() {
@@ -1040,8 +1323,9 @@ impl Scene {
     }
     /// SEL-IT-01..03. Refuses a missing item, itself or a descendant as
     /// parent. Keeping the position decomposes the new local matrix into
-    /// translation, rotation (in the item's rotation order) and scale; shear
-    /// from a non-uniformly scaled parent can't be kept and is refused.
+    /// translation, rotation (in the item's rotation order) and scale; the
+    /// lean a non-uniformly scaled parent leaves goes into the item's shear
+    /// (item_shear.rs).
     pub fn set_parent(
         &mut self,
         item: u64,
@@ -1095,8 +1379,14 @@ impl Scene {
                     .iter()
                     .fold(1., |a: f64, &b| a.max(b)),
             ) {
-                self.items[index] = previous;
-                return Err("Keeping the position here would need shear; parent without keeping the position".into());
+                // The plain channels can't hold it: the item leans.
+                let Some(leaning) = crate::item_shear::from_matrix(local, &previous.transform)
+                else {
+                    self.items[index] = previous;
+                    return Err("Keeping the position here isn't possible: the item would be squashed flat; parent without keeping the position".into());
+                };
+                self.items[index].transform = leaning;
+                return Ok(());
             }
             self.items[index].transform = transform;
         }
@@ -1237,7 +1527,7 @@ impl Scene {
     }
     /// An item and all its descendants, root first, ready to go into
     /// another scene: the root is unparented with its world transform
-    /// (its local one when that would need shear).
+    /// (its local one under a parent with no inverse).
     pub fn branch(&self, root: u64) -> Result<Vec<Item>> {
         if !self.item(root).is_some() {
             return Err("Missing item".into());
@@ -1308,5 +1598,158 @@ mod range_classification_tests {
             scene.validate_for_import(),
             Err(SceneValidationError::Other(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod validate_after_tests {
+    use super::*;
+
+    /// Three plain meshes, valid, with a fresh trail.
+    fn scene() -> Scene {
+        let mut scene = Scene::default();
+        for _ in 0..3 {
+            scene.new_mesh().unwrap();
+            let k = scene.items.len() - 1;
+            scene.items[k].mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+        }
+        scene.validate().unwrap();
+        scene.items.rebase();
+        scene
+    }
+
+    #[test]
+    fn names_meshes_and_the_selection_take_the_short_check() {
+        let valid = scene();
+        let mut next = valid.clone();
+        assert_eq!(
+            next.only_names_and_meshes_changed_since(&valid),
+            Some(&[][..])
+        );
+        next.items[1].name = "Renamed".into();
+        next.items[2].mesh = Mesh::box_mesh(DVec3::ONE, DVec3::ONE, 2).unwrap().into();
+        next.selection.item = Some(next.items[2].id);
+        next.selection.faces = vec![0].into();
+        assert_eq!(
+            next.only_names_and_meshes_changed_since(&valid),
+            Some(&[1, 2][..])
+        );
+        next.validate_after(&valid).unwrap();
+    }
+
+    #[test]
+    fn the_short_check_refuses_what_the_whole_one_refuses() {
+        let valid = scene();
+        // A broken mesh on a touched item.
+        let mut next = valid.clone();
+        let mut broken = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        broken.vertices[0].x = f64::NAN;
+        next.items[0].mesh = broken.into();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        assert_eq!(next.validate_after(&valid), next.validate());
+        assert!(next.validate().is_err());
+        // A selection the mesh doesn't have.
+        let mut next = valid.clone();
+        next.selection.item = Some(next.items[0].id);
+        next.selection.faces = vec![1_000].into();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        assert_eq!(next.validate_after(&valid), next.validate());
+        assert!(next.validate().is_err());
+        // A name too long to pass goes to the whole check.
+        let mut next = valid.clone();
+        next.items[0].name = "x".repeat(ITEM_NAME_MOST + 1);
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        assert!(next.validate_after(&valid).is_err());
+    }
+
+    #[test]
+    fn anything_else_takes_the_whole_check() {
+        let valid = scene();
+        // An item's place in the world: its children's would follow.
+        let mut next = valid.clone();
+        next.items[0].transform.translation.x = 2.;
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        next.validate_after(&valid).unwrap();
+        next.items[0].transform.translation.x = f64::NAN;
+        assert!(next.validate_after(&valid).is_err());
+        // A parent.
+        let mut next = valid.clone();
+        next.items[1].parent = Some(next.items[0].id);
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        // Something of the scene's own.
+        let mut next = valid.clone();
+        next.item_draw_size = f64::NAN;
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        assert!(next.validate_after(&valid).is_err());
+        // A borrow of every item, a new item, or another base: no trail.
+        let mut next = valid.clone();
+        for item in &mut next.items {
+            item.visible = true;
+        }
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        let mut next = valid.clone();
+        next.new_mesh().unwrap();
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_none());
+        let mut later = valid.clone();
+        later.items[0].name = "First".into();
+        let mut next = later.clone();
+        next.items[1].name = "Second".into();
+        assert!(next.only_names_and_meshes_changed_since(&later).is_none());
+        assert!(next.only_names_and_meshes_changed_since(&valid).is_some());
+        // A camera holds no mesh; that rule lives in another check.
+        let mut with_camera = valid.clone();
+        with_camera.items[0].mesh = Mesh::default().into();
+        with_camera.items[0].camera = Some(Default::default());
+        with_camera.items.rebase();
+        let mut next = with_camera.clone();
+        next.items[0].name = "Camera".into();
+        assert!(
+            next.only_names_and_meshes_changed_since(&with_camera)
+                .is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+mod items_changed_from_tests {
+    use super::*;
+
+    fn three() -> Scene {
+        let mut scene = Scene::default();
+        for _ in 0..3 {
+            scene.new_mesh().unwrap();
+        }
+        scene
+    }
+    fn changed(scene: &Scene, old: &Scene) -> Vec<usize> {
+        scene.items_changed_from(old).map(|(i, ..)| i).collect()
+    }
+
+    #[test]
+    fn only_the_items_that_were_touched_are_named() {
+        let old = three();
+        let mut scene = old.clone();
+        assert!(changed(&scene, &old).is_empty(), "a copy");
+        // With a trail (stamped_items.rs) and without one.
+        for trail in [true, false] {
+            let mut scene = old.clone();
+            if trail {
+                scene.items.rebase();
+            }
+            scene.items[1].name = "Renamed".into();
+            let named: Vec<_> = scene.items_changed_from(&old).collect();
+            assert_eq!(named.len(), 1);
+            let (index, item, before) = named[0];
+            assert_eq!((index, item.id, before.id), (1, old.items[1].id, item.id));
+            assert_ne!(item.name, before.name);
+        }
+        // A list in another order pairs items by id; new items are left out.
+        scene.items.reverse();
+        scene.items[0].name = "Last".into();
+        scene.new_mesh().unwrap();
+        let named: Vec<_> = scene.items_changed_from(&old).collect();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].1.id, named[0].2.id);
+        assert_eq!(named[0].2.id, old.items[2].id);
     }
 }

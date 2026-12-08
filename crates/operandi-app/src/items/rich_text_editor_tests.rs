@@ -1,6 +1,6 @@
 //! #160 / #161: the Rich Text op's text editor window and font rows.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
 
 fn rich_text() -> (Operandi, OpRef) {

@@ -34,3 +34,11 @@ Contributions to these files come in under their file's licence
   decisions); about ten times faster on big islands.
 - Cancellation and progress reporting from Blender's job system are left
   out.
+
+## Working on this crate
+
+- Entry point: `src/lib.rs` (its header explains the API).
+- Used by: core's [`uv/`](../operandi-core/src/uv/README.md) (Unwrap, Pack, Relax).
+- Tests: `scripts/check-fast.sh` runs them when this crate changed.
+  Don't narrow a run to `-p operandi-uv` (AGENTS.md "Checks").
+- Keep each file's "adapted from" header and licence when you change it.

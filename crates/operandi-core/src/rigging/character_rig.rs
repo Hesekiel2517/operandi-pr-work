@@ -231,6 +231,29 @@ pub struct CharacterRig {
     /// The Controllers group under the root, once controllers exist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controllers_group: Option<u64>,
+    /// The spline spine's own items (ACS3 port phase 2 step 2,
+    /// acs3_spline_spine.rs): outputs, deformed points and their pins.
+    /// Never shown. Native 80.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spine_rig: Vec<Part>,
+    /// The meshes assigned to the rig to be bound (ACS-41, ACS3 bind
+    /// meshes; acs3_bind.rs), in the order assigned. Native 86.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bind_meshes: Vec<u64>,
+    /// Rigid meshes and bind proxies following one joint each (ACS-41;
+    /// acs3_attach.rs). Native 86.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::rigging::acs3_attach::Attachment>,
+    /// ACS-13 resolutions, and the one shown (`None`: every mesh shows).
+    /// Native 86.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolutions: Vec<crate::rigging::acs3_attach::Resolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    /// Retargeting (acs3_retarget.rs, ACS3 port phase 3): the source
+    /// skeleton and its links. Native 87.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retarget: Option<crate::rigging::acs3_retarget::Retarget>,
 }
 
 fn yes() -> bool {
@@ -256,6 +279,7 @@ impl CharacterRig {
             .iter()
             .chain(&self.joints)
             .chain(&self.controllers)
+            .chain(&self.spine_rig)
             .find(|p| p.item == item)
             .map(|p| p.role.as_str())
     }
@@ -826,6 +850,12 @@ pub fn add_biped(
         joints: Vec::new(),
         controllers: Vec::new(),
         controllers_group: None,
+        spine_rig: Vec::new(),
+        bind_meshes: Vec::new(),
+        attachments: Vec::new(),
+        resolutions: Vec::new(),
+        resolution: None,
+        retarget: None,
     });
     Ok(root)
 }
@@ -897,6 +927,8 @@ pub fn sync(scene: &mut Scene, before: &Scene) {
         c.guides.retain(|p| exists(scene, p.item));
         c.joints.retain(|p| exists(scene, p.item));
         c.controllers.retain(|p| exists(scene, p.item));
+        c.bind_meshes.retain(|m| exists(scene, *m));
+        crate::rigging::acs3_attach::sync(c, &|id| exists(scene, id));
         if c.controllers_group.is_some_and(|g| !exists(scene, g)) {
             c.controllers_group = None;
         }
@@ -949,14 +981,25 @@ pub fn keep_contexts(left: &Scene, restored: &mut Scene) {
 /// rig's own guides and joints are affected; meshes always show.
 pub fn hidden_by_context(scene: &Scene, id: u64) -> bool {
     scene.animation.rig.characters.iter().any(|c| {
+        crate::rigging::acs3_attach::hidden_by_resolution(c, id) ||
         (!c.context.shows_guides() && c.guides.iter().any(|p| p.item == id))
             || (!c.context.shows_skeleton() && c.joints.iter().any(|p| p.item == id))
             // Controllers show in Animate only; there they stand in for
             // the joints (ACS3's Animate context shows its controllers).
             || (c.context != RigContext::Animate && c.controllers.iter().any(|p| p.item == id))
+            // In Animate a limb shows its IK or its FK controllers, by its
+            // switch (acs3_ikfk.rs).
+            || (c.context == RigContext::Animate && crate::acs3_ikfk::off_mode(scene, c, id))
+            // A neck's or finger's panel can hide its own controllers
+            // (ACS3's IndControllersVisible, acs3_panels.rs).
+            || (c.context == RigContext::Animate
+                && crate::rigging::acs3_panels::hides(scene, c, id))
             || (c.context == RigContext::Animate
                 && !c.controllers.is_empty()
                 && c.joints.iter().any(|p| p.item == id))
+            // The spline spine's helpers never show (ACS3 keeps them in
+            // its hidden Rig folder).
+            || c.spine_rig.iter().any(|p| p.item == id)
     })
 }
 

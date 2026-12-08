@@ -21,7 +21,12 @@ pub struct UnifyRequest {
     pub expected: Option<UnifyTarget>,
 }
 
-fn equal_rows<T: PartialEq>(rows: &[Vec<T>], a: usize, b: usize, correspondence: &[usize]) -> bool {
+fn equal_rows<T: PartialEq, R: std::ops::Deref<Target = [T]>>(
+    rows: &[R],
+    a: usize,
+    b: usize,
+    correspondence: &[usize],
+) -> bool {
     correspondence
         .iter()
         .enumerate()

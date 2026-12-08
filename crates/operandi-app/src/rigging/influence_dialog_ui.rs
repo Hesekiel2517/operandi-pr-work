@@ -3,8 +3,8 @@
 //! `operandi.skin.fillByDistance` line, one undo step (UIC-96); Cancel
 //! changes nothing. The Rig tab's Fill by Distance button and the Skin
 //! list's influence menu open it.
-use super::*;
 use crate::command_handlers::Commands;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 
 const TITLE: &str = "Fill by Distance";
@@ -51,7 +51,7 @@ pub(crate) fn register(r: &mut Commands) {
 
 impl Operandi {
     /// Opens the dialog; `target` as in [`fill_line`].
-    pub(super) fn open_fill_by_distance(&mut self, target: &str) {
+    pub(crate) fn open_fill_by_distance(&mut self, target: &str) {
         if !crate::anim_switch::enabled() {
             self.status = "Animation is off (OPERANDI_ANIMATION=0 in the environment)".into();
             return;
@@ -63,7 +63,7 @@ impl Operandi {
         self.skeleton.fill = Some((self.form_dialog(TITLE, rows()), target.to_owned()));
     }
 
-    pub(super) fn fill_by_distance_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn fill_by_distance_dialog(&mut self, ctx: &Context) {
         let Some((mut dialog, target)) = self.skeleton.fill.take() else {
             return;
         };

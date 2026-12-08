@@ -46,43 +46,11 @@ pub struct UndoAutosavePreferences {
     /// between sessions.
     #[serde(default)]
     pub rig_compensation: bool,
-    /// Experimental: Python scripting (preview), the scripting switch's
-    /// preference (python_switch.rs).
-    #[serde(default)]
-    pub python_preview: bool,
-}
-/// An Experimental switch's row. When the environment variable forces the
-/// switch, the box shows the forced state, greyed in place with its reason
-/// (UIC-92, UIC-117); the saved preference is left alone.
-#[allow(clippy::too_many_arguments)]
-fn switch_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut bool,
-    default: bool,
-    forced: Option<bool>,
-    env: &str,
-    tip: &str,
-) {
-    use crate::form::rows;
-    use crate::unavailable::Gate;
-    match forced {
-        None => {
-            rows::check_d(ui, label, value, default, tip);
-        }
-        Some(on) => {
-            let why = format!(
-                "{env}={} in the environment turns this {}; start Operandi without it to use \
-                 the preference",
-                u8::from(on),
-                if on { "on" } else { "off" }
-            );
-            ui.gated_ui(Some(&why), |ui| {
-                let mut shown = on;
-                rows::check_d(ui, label, &mut shown, default, tip);
-            });
-        }
-    }
+    /// The old Experimental > Python scripting (preview) preference.
+    /// Python scripting is always on now (Jason, 2026-11-30): read so
+    /// older files load (`deny_unknown_fields`), never written or used.
+    #[serde(default, skip_serializing)]
+    python_preview: bool,
 }
 impl Default for UndoAutosavePreferences {
     fn default() -> Self {
@@ -400,10 +368,10 @@ impl Autosave {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// One frame of undo settings and the auto-save timer, including the
     /// countdown shown over the 3D view.
-    pub(super) fn autosave_frame(&mut self, ctx: &Context) {
+    pub(crate) fn autosave_frame(&mut self, ctx: &Context) {
         self.editor.history.settings = self.undo_autosave.history();
         if self
             .autosave
@@ -435,7 +403,7 @@ impl super::Operandi {
     }
     /// An auto-save finished. A failure shows a dialog the first time, then
     /// only the status line until an auto-save succeeds.
-    pub(super) fn autosave_result(&mut self, result: Result<PathBuf, String>) {
+    pub(crate) fn autosave_result(&mut self, result: Result<PathBuf, String>) {
         match result {
             Ok(path) => {
                 self.status = format!("Auto-saved {}", path.display());
@@ -484,7 +452,7 @@ impl super::Operandi {
             })
             .inner
     }
-    pub(super) fn start_backup(&mut self) {
+    pub(crate) fn start_backup(&mut self) {
         let scene = self.editor.scene.clone();
         let dir = self
             .undo_autosave
@@ -503,7 +471,7 @@ impl super::Operandi {
         }));
     }
     /// On quit: let a backup in progress finish, then delete old backups.
-    pub(super) fn autosave_quit(&mut self) {
+    pub(crate) fn autosave_quit(&mut self) {
         if let Some(job) = self.autosave.job.take() {
             let _ = job.join();
         }
@@ -512,7 +480,7 @@ impl super::Operandi {
             .backup_dir(self.environment.paths().data_root());
         remove_old_backups(&dir, SystemTime::now());
     }
-    pub(super) fn save_undo_autosave(&mut self) {
+    pub(crate) fn save_undo_autosave(&mut self) {
         if let Err(error) = self
             .undo_autosave
             .save(&self.environment.paths().undo_autosave())
@@ -520,13 +488,13 @@ impl super::Operandi {
             self.status = format!("Preference changed; could not save it: {error}");
         }
     }
-    pub(super) fn set_backup_dir(&mut self, dir: PathBuf) {
+    pub(crate) fn set_backup_dir(&mut self, dir: PathBuf) {
         self.undo_autosave.backup_dir = Some(dir);
         self.save_undo_autosave();
     }
 
     /// Preferences > Defaults > Application.
-    pub(super) fn application_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn application_page(&mut self, ui: &mut egui::Ui) {
         let before = self.undo_autosave.clone();
         let p = &mut self.undo_autosave;
         use crate::form::{Unit, rows};
@@ -566,20 +534,7 @@ impl super::Operandi {
             ui,
             "A lower Max Undo Level drops the oldest steps when the next step is recorded.",
         );
-        rows::section(ui, "Experimental", false, |ui| {
-            switch_row(
-                ui,
-                "Python scripting (preview)",
-                &mut p.python_preview,
-                d.python_preview,
-                crate::python_switch::forced(),
-                crate::python_switch::ENV,
-                "Show the Script Console and System > Run Script…, and let scripts and the \
-                 MCP bridge's python_run run. OPERANDI_PYTHON=1 or 0 in the environment wins",
-            );
-        });
         if self.undo_autosave != before {
-            crate::python_switch::set_preference(self.undo_autosave.python_preview);
             self.save_undo_autosave();
         }
         ui.add_space(8.);
@@ -590,7 +545,7 @@ impl super::Operandi {
         self.online_preferences_ui(ui);
     }
     /// Preferences > Defaults > Auto-Save.
-    pub(super) fn autosave_page(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn autosave_page(&mut self, ui: &mut egui::Ui) {
         let before = self.undo_autosave.clone();
         let default_dir = self
             .undo_autosave
@@ -704,22 +659,25 @@ mod tests {
         }
     }
 
-    /// Animation is always on (anim_switch.rs): a file saved with the old
-    /// Experimental > Animation box off still loads, keeps its other
-    /// settings, and drops the old field when saved again.
+    /// Animation and Python scripting are always on (anim_switch.rs;
+    /// Jason, 2026-11-30): a file saved with the old Experimental >
+    /// Animation or Python scripting (preview) box still loads, keeps its
+    /// other settings, and drops the old fields when saved again.
     #[test]
-    fn an_old_animation_preference_loads_and_is_dropped() {
+    fn old_experimental_preferences_load_and_are_dropped() {
         let root = temp_dir("undo-autosave-old-anim");
         let path = root.join("undo-autosave.json");
         let mut old = serde_json::to_value(UndoAutosavePreferences::default()).unwrap();
         old["max_undo_level"] = 250.into();
         old["animation_preview"] = false.into();
+        old["python_preview"] = true.into();
         fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
         let p = UndoAutosavePreferences::load(&path);
         assert_eq!(p.max_undo_level, 250, "the file loaded");
         p.save(&path).unwrap();
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("animation_preview").is_none());
+        assert!(saved.get("python_preview").is_none());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -968,12 +926,14 @@ mod tests {
         let dir = temp_dir("autosave-big");
         let mut scene = Scene::default();
         scene.new_mesh().unwrap();
-        scene.items[0].mesh = uv_grid(700).into();
+        // Big enough to pass 64 MiB with its lists as raw blocks (about
+        // 125 bytes a UV-mapped quad).
+        scene.items[0].mesh = uv_grid(800).into();
         let path = write_backup(&dir, "Big", 5, &scene, None).unwrap();
         let size = fs::metadata(&path).unwrap().len();
         assert!(size > 64 << 20, "{size} bytes");
         let back = persistence::load(&path).unwrap();
-        assert_eq!(back.items[0].mesh.faces.len(), 490_000);
+        assert_eq!(back.items[0].mesh.faces.len(), 640_000);
         assert_eq!(back, scene);
         fs::remove_dir_all(dir).unwrap();
     }

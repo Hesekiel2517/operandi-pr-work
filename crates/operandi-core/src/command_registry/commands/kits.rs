@@ -7,10 +7,20 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.kit.list", Files, "Lists the kits in the Kits folder: id, version, on or off, and what each adds or why it can't load. Not undoable.")
         .operandi()
         .ui(),
-    script("operandi.kit.install", Files, "Installs the kit in a .zip or kit folder (path:) into the Kits folder, left off; replace:true installs over the same kit. Not undoable.")
+    script("operandi.kit.install", Files, "Installs the kit in a .opkit package, .zip or kit folder (path:) into the Kits folder, left off; replace:true installs over the same kit. With no path it asks for a package and shows what the kit adds first (Install Kit…). Not undoable.")
         .operandi()
-        .args(&[arg("path", ArgType::Path, N), opt("replace", BOOL, N, Some("false"))])
+        .args(&[opt("path", ArgType::Path, N, None), opt("replace", BOOL, N, Some("false"))])
         .example("operandi.kit.install path:/nonexistent/off_import-1.0.0.zip")
+        .side_effect(),
+    script("operandi.kit.get", Files, "Downloads the newest release of a renderer kit Operandi knows (id:, such as arnold) for this computer from its GitHub releases, checks its SHA-256 and shows the Install Kit dialog; install:true installs it and turns it on without asking. Gets only the kit: the renderer itself (Arnold) comes from its maker. Not undoable.")
+        .operandi()
+        .args(&[arg("id", TEXT, N), opt("install", BOOL, N, Some("false"))])
+        .example("operandi.kit.get id:arnold")
+        .side_effect(),
+    script("operandi.kit.libraryFolder", Files, "Sets the folder of a library a renderer kit needs you to install yourself (pref:, such as arnold_folder for Arnold): path:<folder>, or auto:true to find it in the usual install places again. With neither it asks for the folder. Saved in Preferences > Rendering; the kits load again. Not undoable.")
+        .operandi()
+        .args(&[arg("pref", TEXT, N), opt("path", ArgType::Path, N, None), opt("auto", BOOL, N, Some("false"))])
+        .example("operandi.kit.libraryFolder pref:arnold_folder auto:true")
         .side_effect(),
     script("operandi.kit.enable", Files, "Turns a kit on (id:). A kit can run programs on this computer: only turn on kits you trust. Its file types join File > Import. Not undoable.")
         .operandi()
@@ -42,6 +52,30 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.kit.check path:/nonexistent/reference_kit"),
+    script("operandi.kit.remove", Files, "Removes a kit (id:): turns it off, deletes its folder from the Kits folder and forgets it in kits.toml. Not undoable.")
+        .operandi()
+        .args(&[arg("id", TEXT, N)])
+        .example("operandi.kit.remove id:off_import")
+        .side_effect(),
+    script("operandi.kit.manager", Files, "Shows or hides the Kit Manager window (System > Kits…): every kit, on or off, what it adds, Install, Remove, Reload.")
+        .operandi()
+        .ui(),
+    script("operandi.kit.panelSet", Files, "Sets a value of a kit's panel (panel:<kit>.<panel> key: value:); key:status sets its status line.")
+        .operandi()
+        .args(&[arg("panel", TEXT, N), arg("key", TEXT, N), opt("value", TEXT, N, Some(""))])
+        .example("operandi.kit.panelSet panel:command_macro.pair key:status value:Done")
+        .quiet(),
+    script("operandi.kit.panelGet", Files, "Reads a kit panel's values as JSON (panel:<kit>.<panel>, key: for one value; status is its status line).")
+        .on_editor(
+            "Read a kit panel's values (docs/KITS.md, [[panel]]): with key, that value as JSON; without, every value and the status.",
+            &[jreq("panel", "string", "The panel, <kit id>.<panel id>."), jopt("key", "string", "One value's key, or status.")],
+            crate::kit_panel::run,
+        )
+        .args(&[arg("panel", TEXT, N), opt("key", TEXT, N, None)])
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.kit.panelGet panel:command_macro.pair key:status"),
     script("operandi.kit.openFolder", Files, "Shows the Kits folder in the file browser (making it if needed). Not undoable.")
         .operandi()
         .ui(),

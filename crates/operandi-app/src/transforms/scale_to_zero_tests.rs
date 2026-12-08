@@ -1,7 +1,7 @@
 //! GitHub #24: the Scale tool's handles reach 0% (they stopped at 0.1%),
 //! and a drag that starts at 0 can grow again.
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
@@ -15,7 +15,7 @@ fn delta(a: &Operandi) -> DVec3 {
 fn scale_handles_reach_zero_and_grow_back() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let original = a.editor.scene.active().unwrap().mesh.clone();
     a.activate(Tool::Scale);
     let start = pos2(400., 300.);
@@ -40,8 +40,9 @@ fn scale_handles_reach_zero_and_grow_back() {
         Tool::Scale,
         rect(),
     );
+    let grown = 50. * crate::viewport::FREE_SCALE_PER_PX;
     assert!(
-        (delta(&a) - DVec3::splat(0.5)).abs().max_element() < 1e-9,
+        (delta(&a) - DVec3::splat(grown)).abs().max_element() < 1e-9,
         "{}",
         delta(&a)
     );

@@ -1,6 +1,6 @@
 //! Edit tab and the Slice tools' viewport gestures (toolbox-panels-2026-11-06).
-use super::tests::{draw, key, pointer};
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::*;
 
 /// A 2 x 2 grid of unit quads in XZ, seen from the top.
 fn grid_app(ctx: &Context) -> Operandi {
@@ -17,7 +17,7 @@ fn grid_app(ctx: &Context) -> Operandi {
         for i in 0..2u32 {
             let v = j * 3 + i;
             mesh.faces
-                .push(super::tests::face(vec![v, v + 3, v + 4, v + 1]));
+                .push(crate::tests::face(vec![v, v + 3, v + 4, v + 1]));
         }
     }
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
@@ -104,7 +104,7 @@ fn loop_slice_bar_drag_moves_the_slice_as_one_undo_step() {
     let mut a = grid_app(&ctx);
     a.run(Command::Mode(Mode::Edge));
     // Edge (0,0)-(1,0): its ring is the column x = 0..1.
-    a.editor.scene.selection.edges = vec![(0, 1)];
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
     draw(&mut a, &ctx, size, vec![]);
     a.activate(Tool::LoopSlice);
     assert_eq!(faces(&a), 6, "{}", a.status);

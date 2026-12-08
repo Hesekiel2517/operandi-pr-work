@@ -18,6 +18,14 @@ fn number_key(code: u16, pressed: bool) -> Option<NumberKey> {
             pressed,
         });
     }
+    // kVK_ANSI_Slash and kVK_ANSI_KeypadDivide (FK-4).
+    if code == 0x2c || code == 0x4b {
+        return Some(NumberKey {
+            digit: crate::input::SLASH_DIGIT,
+            keypad: code == 0x4b,
+            pressed,
+        });
+    }
     let main = [0x1d, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1a, 0x1c, 0x19];
     let keypad = [0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5b, 0x5c];
     main.iter()
@@ -302,5 +310,10 @@ mod tests {
             assert!(!a.keypad && b.keypad);
         }
         assert!(super::number_key(0xffff, true).is_none());
+        let slash = super::number_key(0x2c, true).unwrap();
+        let divide = super::number_key(0x4b, true).unwrap();
+        assert_eq!(slash.digit, crate::input::SLASH_DIGIT);
+        assert_eq!(divide.digit, slash.digit);
+        assert!(!slash.keypad && divide.keypad);
     }
 }

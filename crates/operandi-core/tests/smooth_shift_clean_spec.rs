@@ -116,3 +116,24 @@ fn sharp_split_moves_offset() {
         .count();
     assert_eq!(lifted, 4, "top face points should sit at y 0.6");
 }
+
+/// BF-07 (TH11): Thicken with its Thicken box off drops the original
+/// polygons, as Smooth Shift does: the tool started as Thicken (its
+/// preset row) and run as a script would, configure then apply.
+#[test]
+#[cfg(operandi_specs)]
+fn bf07_thicken_tool_with_thicken_off_drops_the_originals() {
+    let c = cases(SPEC).into_iter().find(|c| c["id"] == "TH11").unwrap();
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = mesh(&c["input"]).into();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    e.scene.selection.faces = indices(&c["selection"]["polygons"]).into();
+    e.dispatch(Command::Activate(Tool::Thicken)).unwrap();
+    e.dispatch(Command::ConfigureSmoothShift(params(&c["settings"])))
+        .unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    let out = &e.scene.active().unwrap().mesh;
+    same_mesh(out, &c["expected"], tolerance(&c)).unwrap();
+}

@@ -6,14 +6,14 @@
 //! nothing; the second runs the whole-selection command once.
 //! UIC-243: the gesture only turns into existing selection commands
 //! (`Command::Selection`), so it shares their symmetry and multi-mesh rules.
-use super::*;
+use crate::*;
 use viewport::EDGE_DOUBLE_CLICK_DISTANCE;
 
 impl Operandi {
     /// Remembers a Shift-only press that missed every component, as a
     /// possible first press of an empty-space Shift+double-click. Any
     /// other press forgets it.
-    pub(super) fn note_empty_shift_press(
+    pub(crate) fn note_empty_shift_press(
         &mut self,
         hit: bool,
         mods: Modifiers,
@@ -28,7 +28,7 @@ impl Operandi {
     /// The second press of a Shift+double-click on empty space: grows the
     /// selection and returns the gesture. Any other press (including one
     /// that lands on a component) falls through to ordinary picking.
-    pub(super) fn empty_expand_double_click(
+    pub(crate) fn empty_expand_double_click(
         &mut self,
         pos: Pos2,
         r: Rect,

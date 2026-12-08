@@ -24,8 +24,12 @@
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/ar/resolvedPath.h>
 #include <pxr/usd/ar/resolver.h>
+#include <pxr/usd/pcp/layerStack.h>
+#include <pxr/usd/pcp/node.h>
+#include <pxr/usd/pcp/primIndex.h>
 #include <pxr/usd/sdf/assetPath.h>
 #include <pxr/usd/sdf/layerUtils.h>
+#include <pxr/usd/sdf/primSpec.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usd/variantSets.h>
@@ -736,6 +740,121 @@ std::string graph_json(const UsdShadeMaterial &material)
   return ",\"graph\":" + s + ",\"graph_terminal\":" + json_string(terminal);
 }
 
+/* ---- An imported item's USD origin (USD_DIRECTION.md step 3, #227) ----
+ * The same rules as read_rs_origin.rs: the arcs between the opened file and
+ * the prim's defining spec (the weakest `def` not reached through an inherit
+ * or a specialize), outermost first, then a sublayer arc when that spec sits
+ * in a sublayer of its layer stack. */
+
+/* A layer identifier relative to the opened file's folder when below it. */
+static std::string portable(const std::string &id, const std::string &root_dir)
+{
+  if (!root_dir.empty() && TfStringStartsWith(id, root_dir)) {
+    return "./" + id.substr(root_dir.size());
+  }
+  return id;
+}
+
+static std::string stack_root(const PcpNodeRef &n)
+{
+  const PcpLayerStackPtr &stack = n.GetLayerStack();
+  if (!stack || !stack->GetIdentifier().rootLayer) {
+    return "";
+  }
+  return stack->GetIdentifier().rootLayer->GetIdentifier();
+}
+
+/* The last {set=selection} in a path's text. */
+static bool last_selection(const std::string &path, std::string *set, std::string *sel)
+{
+  const size_t open = path.rfind('{');
+  if (open == std::string::npos) {
+    return false;
+  }
+  const size_t close = path.find('}', open);
+  const size_t eq = path.find('=', open);
+  if (close == std::string::npos || eq == std::string::npos || eq > close) {
+    return false;
+  }
+  *set = path.substr(open + 1, eq - open - 1);
+  *sel = path.substr(eq + 1, close - eq - 1);
+  return true;
+}
+
+static std::string arcs_json(const UsdStageRefPtr &stage, const UsdPrim &prim)
+{
+  const std::string root_layer = stage->GetRootLayer()->GetIdentifier();
+  const std::string root_dir = TfGetPathName(root_layer);
+  const PcpPrimIndex &index = prim.GetPrimIndex();
+  const SdfPrimSpecHandleVector stack = prim.GetPrimStack();
+  std::vector<SdfPrimSpecHandle> order;
+  for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+    if ((*it)->GetSpecifier() == SdfSpecifierDef) {
+      order.push_back(*it);
+    }
+  }
+  for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+    if ((*it)->GetSpecifier() != SdfSpecifierDef) {
+      order.push_back(*it);
+    }
+  }
+  for (const SdfPrimSpecHandle &spec : order) {
+    PcpNodeRef node = index.GetNodeProvidingSpec(spec);
+    if (!node) {
+      continue;
+    }
+    std::vector<PcpNodeRef> chain;
+    bool through_class = false;
+    for (PcpNodeRef n = node; n; n = n.GetParentNode()) {
+      const PcpArcType t = n.GetArcType();
+      if (t == PcpArcTypeInherit || t == PcpArcTypeSpecialize) {
+        through_class = true;
+        break;
+      }
+      chain.push_back(n);
+    }
+    if (through_class) {
+      continue;
+    }
+    std::reverse(chain.begin(), chain.end());
+    std::string out;
+    for (const PcpNodeRef &n : chain) {
+      const PcpArcType t = n.GetArcType();
+      if (t == PcpArcTypeReference || t == PcpArcTypePayload) {
+        const std::string layer = stack_root(n);
+        const std::string asset = layer == root_layer ? "" : portable(layer, root_dir);
+        const PcpNodeRef parent = n.GetParentNode();
+        const size_t parent_depth =
+            parent ? parent.GetPath().StripAllVariantSelections().GetPathElementCount() : 0;
+        const size_t at = size_t(n.GetNamespaceDepth());
+        SdfPath target = n.GetPath().StripAllVariantSelections();
+        for (size_t i = at; i < parent_depth && !target.IsAbsoluteRootPath(); i++) {
+          target = target.GetParentPath();
+        }
+        out += std::string(out.empty() ? "" : ",") + "{\"kind\":" +
+               json_string(t == PcpArcTypePayload ? "payload" : "reference") +
+               ",\"asset\":" + json_string(asset) + ",\"prim\":" +
+               json_string(target.GetString()) + "}";
+      }
+      else if (t == PcpArcTypeVariant) {
+        std::string set, sel;
+        if (last_selection(n.GetPath().GetString(), &set, &sel)) {
+          out += std::string(out.empty() ? "" : ",") + "{\"kind\":\"variant\",\"set\":" +
+                 json_string(set) + ",\"selection\":" + json_string(sel) + "}";
+        }
+      }
+    }
+    const std::string layer = spec->GetLayer()->GetIdentifier();
+    const std::string root = stack_root(chain.back());
+    if (!root.empty() && layer != root) {
+      out += std::string(out.empty() ? "" : ",") + "{\"kind\":\"sublayer\",\"layer\":" +
+             json_string(portable(layer, root_dir)) + "}";
+    }
+    return out.empty() ? "" : ",\"arcs\":[" + out + "]";
+  }
+  return "";
+}
+
 struct Walker {
   UsdStageRefPtr stage;
   Out out;
@@ -1189,6 +1308,8 @@ struct Walker {
     if (prim.HasAuthoredPayloads()) {
       s += ",\"payload\":true";
     }
+    /* How composition brought the prim in (the item's USD origin). */
+    s += arcs_json(stage, prim);
     s += operandi_custom(prim);
     UsdGeomXformable xf(prim);
     if (xf) {

@@ -1,7 +1,7 @@
 //! Bounded Unify options and count acknowledgment share the core transaction.
 //! Both use the shared form dialog (UIC-80..99).
-use super::*;
-pub(super) struct UnifyDialog {
+use crate::*;
+pub(crate) struct UnifyDialog {
     target: UnifyTarget,
     form: form::Dialog,
 }
@@ -14,7 +14,7 @@ fn rows() -> Vec<form::Row> {
     ]
 }
 impl Operandi {
-    pub(super) fn open_unify(&mut self) {
+    pub(crate) fn open_unify(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Unify".into();
             return;
@@ -29,7 +29,7 @@ impl Operandi {
             Err(e) => self.status = e,
         }
     }
-    pub(super) fn execute_unify(&mut self, force: bool, expected: Option<UnifyTarget>) {
+    pub(crate) fn execute_unify(&mut self, force: bool, expected: Option<UnifyTarget>) {
         if self.has_modal() {
             self.status = "Close the open dialog before Unify".into();
             return;
@@ -51,7 +51,7 @@ impl Operandi {
             self.unify_count = Some(before.saturating_sub(after));
         }
     }
-    pub(super) fn unify_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn unify_dialog(&mut self, ctx: &Context) {
         if let Some(mut dialog) = self.unify.take() {
             if self.has_modal() {
                 self.status = "Unify canceled; nothing changed".into();

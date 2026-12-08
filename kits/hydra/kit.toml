@@ -22,9 +22,14 @@ homepage = "https://github.com/operandi3d/operandi/tree/main/kits/hydra"
 name = "storm"
 label = "Storm (Hydra)"
 discover = true
+# The helper runs live sessions: the Storm shading mode and the Preview
+# window draw with it.
+live = true
 timeout_seconds = 3600
 cancel_grace_seconds = 5
 
-# Mac only for now; Windows and Linux come with step H5.
+# Apple silicon Macs, x86_64 Linux and x64 Windows.
 [renderer.helper]
+linux-x86_64 = "bin/linux-x86_64/operandi-hydra"
 macos-aarch64 = "bin/macos-aarch64/operandi-hydra"
+windows-x86_64 = "bin/windows-x86_64/operandi-hydra.exe"

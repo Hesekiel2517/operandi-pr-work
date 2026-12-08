@@ -2,13 +2,13 @@
 //! monkey sessions on a box with a live patch beside it, so a command that
 //! meets a patch polygon keeps undo, redo and save/reopen agreeing and the
 //! mesh valid.
-use super::command_contract_tests::{Broken, KNOWN, SLOW, Setup, Verdict, check, commands, judge};
-use super::*;
+use crate::command_contract_tests::{Broken, KNOWN, SLOW, Setup, Verdict, check, commands, judge};
+use crate::*;
 use operandi_core::PolygonRepresentation;
 
 /// Adds four curves and a live patch on their corners to the box's mesh,
 /// beside the box, and selects the patch polygon in Polygon mode.
-pub(super) fn add_live_patch(a: &mut Operandi) {
+pub(crate) fn add_live_patch(a: &mut Operandi) {
     let corners = [
         DVec3::new(2., 0., -1.),
         DVec3::new(4., 0., -1.),
@@ -56,7 +56,7 @@ pub(super) fn add_live_patch(a: &mut Operandi) {
     let selection = &mut a.editor.scene.selection;
     selection.edges.clear();
     selection.vertices.clear();
-    selection.faces = vec![patch];
+    selection.faces = vec![patch].into();
 }
 
 /// Known failures on the patch setup, the same ones the box setups list in
@@ -137,10 +137,10 @@ fn every_command_keeps_the_contract_on_a_live_patch() {
 /// Seeded random sessions starting from the patch setup.
 #[test]
 fn monkey_sessions_on_a_live_patch_keep_the_scene_sound() {
-    let lines = super::monkey_tests::lines();
+    let lines = crate::monkey_tests::lines();
     let failures: Vec<String> = (1..=12u64)
         .filter_map(|seed| {
-            super::monkey_tests::session_in(Some(Setup::Patch), seed, 60, &lines).err()
+            crate::monkey_tests::session_in(Some(Setup::Patch), seed, 60, &lines).err()
         })
         .collect();
     assert!(

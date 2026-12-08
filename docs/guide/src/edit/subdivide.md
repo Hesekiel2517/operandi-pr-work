@@ -36,6 +36,10 @@ With nothing selected, they work on the whole mesh. In Edge mode **D** is **Edge
 
 Loop works on triangles only. If the selection holds any other polygon, nothing changes and the status bar says so: use **Triple** first. With Loop, the UVs are split straight and edge weights are kept but not used. In a script: `poly.subdivide loop`.
 
+## Big results
+
+Each pass makes about four times as many polygons. When the result would take more than half of the memory that is free right now, Subdivide asks first; **OK** goes ahead and **Cancel** changes nothing. It still asks when the result needs more than is free: your computer makes room by compressing and moving things aside, so it may slow down for a while, but it works. Only a result bigger than all of your computer's memory is refused, and the status bar gives the numbers.
+
 ## Related
 
 - [Edit tab](index.md)

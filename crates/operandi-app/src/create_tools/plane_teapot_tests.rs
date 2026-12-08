@@ -1,8 +1,8 @@
 //! Missing tools group 2 (specifications/missing-tools-g2): Plane Item on
 //! the Text button's Shift-click (MT5-04), and the Teapot tool and Teapot
 //! Item from the command line and Item ▸ Primitive (MT6-08).
-use super::toolbox_form_tests::click_line;
-use super::*;
+use crate::toolbox_form_tests::click_line;
+use crate::*;
 
 #[test]
 fn shift_click_on_text_adds_a_plane_item() {
@@ -12,7 +12,7 @@ fn shift_click_on_text_adds_a_plane_item() {
     a.run(Command::NewMesh);
     let first = a.editor.scene.active().unwrap().id;
     a.category = toolbox::Category::Create;
-    super::tests::draw(&mut a, &ctx, vec2(1440., 1400.), vec![]);
+    crate::tests::draw(&mut a, &ctx, vec2(1440., 1400.), vec![]);
     click_line(&mut a, &ctx, "Text", Modifiers::SHIFT);
     let item = a.editor.scene.active().unwrap();
     assert_eq!(item.name, "Plane", "{}", a.status);
@@ -22,6 +22,40 @@ fn shift_click_on_text_adds_a_plane_item() {
         a.editor.session.shape.is_none(),
         "no tool, no drag (MT5-01)"
     );
+}
+
+/// While Shift is held the Text button turns into a Plane: its Shift
+/// variant wears the studio's plane icon, not the Text icon.
+#[test]
+fn the_text_buttons_shift_face_is_a_plane() {
+    use crate::form::command_form::{Control, FormRef, Variant};
+    let a = Operandi::empty();
+    fn find(controls: &[Control]) -> Option<&Control> {
+        controls.iter().find_map(|c| {
+            if c.command.as_deref() == Some("Text") {
+                Some(c)
+            } else {
+                match &c.form {
+                    Some(FormRef::Inline(f)) => find(&f.controls),
+                    _ => None,
+                }
+            }
+        })
+    }
+    let form = a.forms.get(toolbox_form::CREATE_FORM).unwrap();
+    let text = find(&form.controls).expect("the Create tab's Text button");
+    match &text.variants.shift {
+        Some(Variant::Shown { line, icon, .. }) => {
+            assert_eq!(line, "Plane Item");
+            assert_eq!(icons::Icon::from_slug(icon), Some(icons::Icon::PrimPlane));
+            assert_eq!(
+                crate::rendered_icons::slug(icons::Icon::PrimPlane),
+                Some("prim-plane"),
+                "drawn from the studio render"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

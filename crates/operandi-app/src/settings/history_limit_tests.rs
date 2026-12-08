@@ -3,15 +3,15 @@
 //! that asked "did that record a step?" by comparing lengths got the wrong
 //! answer in a normal session (Astra P4-003, P4-004). It asks the history's
 //! mark now (`Editor::history_mark`, `recorded_since`, `steps_since`).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 /// A box in Polygon mode with one polygon selected and a full history of
 /// `limit` steps.
 fn full_history(limit: usize) -> Operandi {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.editor.history.settings.max_undo_level = limit;
     while a.editor.history.undo.len() < limit {
         a.execute("poly.flip");

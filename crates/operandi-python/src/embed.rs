@@ -357,6 +357,8 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
+    m.add_function(wrap_pyfunction!(put_items, m)?)?;
+    m.add_function(wrap_pyfunction!(kit_post, m)?)?;
     Ok(())
 }
 
@@ -386,8 +388,18 @@ fn write(text: &str, error: bool) {
                 text: text.into(),
                 error,
             }));
+        } else {
+            // A kit's own thread, outside any job (kit_jobs.rs).
+            crate::kit_jobs::print(text, error);
         }
     });
+}
+
+/// `kit_post(kit, label)`: a kit's function waits in the Python half;
+/// queue the job that runs it (any thread may call this).
+#[pyfunction]
+fn kit_post(kit: &str, label: &str) {
+    crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label));
 }
 
 type MeshAnswer = (bool, Py<PyAny>, Py<PyAny>, Py<PyAny>);
@@ -478,4 +490,333 @@ fn mesh_set(
         },
     )?;
     Ok(text_reply(reply))
+}
+
+/// One `operandi.put_items` entry, from its dict.
+fn item_put_of(
+    py: Python<'_>,
+    n: usize,
+    d: &Bound<'_, pyo3::types::PyDict>,
+) -> PyResult<operandi_core::item_put::ItemPut> {
+    use operandi_core::item_put::{ItemPut, PutKind, PutParent, PutRef};
+    use pyo3::exceptions::PyValueError;
+    const KEYS: [&str; 18] = [
+        "item",
+        "instance_of",
+        "instance_of_entry",
+        "mesh_from",
+        "mesh_from_entry",
+        "rotation",
+        "scale",
+        "kind",
+        "name",
+        "parent",
+        "parent_entry",
+        "points",
+        "polygons",
+        "material",
+        "tags",
+        "visible",
+        "weld",
+        "position",
+    ];
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !KEYS.contains(&k.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "entry {n}: unknown key {k:?} (use {})",
+                KEYS.join(", ")
+            )));
+        }
+    }
+    let get = |k: &str| -> PyResult<Option<Bound<'_, PyAny>>> {
+        Ok(d.get_item(k)?.filter(|v| !v.is_none()))
+    };
+    let kind = match get("kind")?.map(|v| v.extract::<String>()).transpose()? {
+        None => PutKind::Mesh,
+        Some(k) if k == "mesh" => PutKind::Mesh,
+        Some(k) if k == "group" => PutKind::Group,
+        Some(k) => {
+            return Err(PyValueError::new_err(format!(
+                "entry {n}: kind is \"mesh\" or \"group\", not {k:?}"
+            )));
+        }
+    };
+    let parent = match (get("parent")?, get("parent_entry")?) {
+        (Some(_), Some(_)) => {
+            return Err(PyValueError::new_err(format!(
+                "entry {n}: give parent or parent_entry, not both"
+            )));
+        }
+        (Some(p), None) => Some(if p.extract::<String>().is_ok_and(|s| s == "root") {
+            PutParent::Root
+        } else {
+            PutParent::Item(p.extract()?)
+        }),
+        (None, Some(k)) => Some(PutParent::Entry(k.extract()?)),
+        (None, None) => None,
+    };
+    let mut normals = None;
+    let mut hard_edges = None;
+    let mut position = None;
+    let mut group_tag = None;
+    let mesh = match get("points")? {
+        Some(_) if get("weld")?.is_some() => {
+            return Err(PyValueError::new_err(format!(
+                "entry {n}: give points or weld, not both"
+            )));
+        }
+        None if get("weld")?.is_some() => {
+            let w = get("weld")?.expect("checked");
+            let w = w
+                .cast::<pyo3::types::PyDict>()
+                .map_err(|_| PyValueError::new_err(format!("entry {n}: weld is a dict")))?;
+            let buf = |k: &str| -> PyResult<Option<Bound<'_, PyAny>>> {
+                Ok(w.get_item(k)?.filter(|v| !v.is_none()))
+            };
+            let f32s = |k: &str| -> PyResult<Vec<f32>> {
+                match buf(k)? {
+                    None => Ok(Vec::new()),
+                    Some(v) => match PyBuffer::<f32>::get(&v) {
+                        Ok(b) => b.to_vec(py),
+                        Err(_) => v.extract(),
+                    },
+                }
+            };
+            let i32s = |k: &str| -> PyResult<Vec<i32>> {
+                match buf(k)? {
+                    None => Ok(Vec::new()),
+                    Some(v) => match PyBuffer::<i32>::get(&v) {
+                        Ok(b) => b.to_vec(py),
+                        Err(_) => v.extract(),
+                    },
+                }
+            };
+            let scale = buf("scale")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(1.0);
+            let z_up = buf("z_up_to_y_up")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(false);
+            let center = buf("center")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(false);
+            const WELD_KEYS: [&str; 10] = [
+                "groups_tag",
+                "positions",
+                "indices",
+                "faces",
+                "normals",
+                "groups",
+                "hard_angle",
+                "scale",
+                "z_up_to_y_up",
+                "center",
+            ];
+            for k in w.keys() {
+                let k: String = k.extract()?;
+                if !WELD_KEYS.contains(&k.as_str()) {
+                    return Err(PyValueError::new_err(format!(
+                        "entry {n}: unknown weld key {k:?} (use {})",
+                        WELD_KEYS.join(", ")
+                    )));
+                }
+            }
+            let hard_angle = buf("hard_angle")?.map(|v| v.extract()).transpose()?;
+            let groups_tag: Option<String> = buf("groups_tag")?.map(|v| v.extract()).transpose()?;
+            let (positions, indices, faces) =
+                (f32s("positions")?, i32s("indices")?, i32s("faces")?);
+            let (normal_values, groups) = (f32s("normals")?, i32s("groups")?);
+            let welded = operandi_core::script_mesh::weld(&operandi_core::script_mesh::WeldInput {
+                positions: &positions,
+                indices: &indices,
+                faces: &faces,
+                normals: &normal_values,
+                groups: &groups,
+                hard_angle,
+                scale,
+                z_up_to_y_up: z_up,
+                center,
+            })
+            .map_err(|e| PyValueError::new_err(format!("entry {n}: {e}")))?;
+            // Nothing left to draw: the item stays as it was.
+            if welded.mesh.polygons.is_empty() {
+                None
+            } else {
+                normals = welded.corner_normals;
+                hard_edges = Some(welded.hard_edges);
+                position = welded.center;
+                if let Some(tag) = groups_tag {
+                    // No CAD faces given: an old tag would be wrong now.
+                    let text = if groups.is_empty() {
+                        String::new()
+                    } else {
+                        operandi_core::polygon_groups::encode(&welded.polygon_groups)
+                    };
+                    group_tag = Some((tag, text));
+                }
+                Some(welded.mesh)
+            }
+        }
+        Some(points) => Some(operandi_core::script_mesh::MeshData {
+            points: points_of(py, &points)?,
+            polygons: get("polygons")?
+                .map(|p| p.extract::<Vec<Vec<u32>>>())
+                .transpose()?
+                .unwrap_or_default(),
+        }),
+        None if get("polygons")?.is_some() => {
+            return Err(PyValueError::new_err(format!(
+                "entry {n}: polygons need points"
+            )));
+        }
+        None => None,
+    };
+    let tags = match get("tags")? {
+        Some(t) => {
+            let mut tags: Vec<(String, String)> = t
+                .extract::<std::collections::BTreeMap<String, String>>()?
+                .into_iter()
+                .collect();
+            tags.sort();
+            tags
+        }
+        None => Vec::new(),
+    };
+    let mut tags = tags;
+    if let Some((kind, value)) = group_tag {
+        tags.retain(|(k, _)| *k != kind);
+        tags.push((kind, value));
+    }
+    Ok(ItemPut {
+        item: get("item")?.map(|v| v.extract()).transpose()?,
+        kind,
+        name: get("name")?.map(|v| v.extract()).transpose()?,
+        parent,
+        mesh,
+        normals,
+        hard_edges,
+        position: match get("position")? {
+            Some(p) => Some(p.extract()?),
+            None => position,
+        },
+        material: get("material")?.map(|v| v.extract()).transpose()?,
+        tags,
+        visible: get("visible")?.map(|v| v.extract()).transpose()?,
+        rotation: get("rotation")?.map(|v| v.extract()).transpose()?,
+        scale: get("scale")?.map(|v| v.extract()).transpose()?,
+        instance_of: match (get("instance_of")?, get("instance_of_entry")?) {
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err(format!(
+                    "entry {n}: give instance_of or instance_of_entry, not both"
+                )));
+            }
+            (Some(i), None) => Some(PutRef::Item(i.extract()?)),
+            (None, Some(k)) => Some(PutRef::Entry(k.extract()?)),
+            (None, None) => None,
+        },
+        mesh_from: match (get("mesh_from")?, get("mesh_from_entry")?) {
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err(format!(
+                    "entry {n}: give mesh_from or mesh_from_entry, not both"
+                )));
+            }
+            (Some(i), None) => Some(PutRef::Item(i.extract()?)),
+            (None, Some(k)) => Some(PutRef::Entry(k.extract()?)),
+            (None, None) => None,
+        },
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (label, entries, instances=false))]
+fn put_items(
+    py: Python<'_>,
+    label: String,
+    entries: Vec<Bound<'_, pyo3::types::PyDict>>,
+    instances: bool,
+) -> PyResult<(bool, Option<String>)> {
+    let mut puts = entries
+        .iter()
+        .enumerate()
+        .map(|(n, d)| item_put_of(py, n, d))
+        .collect::<PyResult<Vec<_>>>()?;
+    if instances {
+        operandi_core::item_put::find_instances(&mut puts);
+    }
+    // Built and checked here, on the script's thread: the app's turn only
+    // puts them in the scene.
+    let prepared = operandi_core::item_put::PreparedPuts::new(puts)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    Ok(text_reply(call_host(
+        py,
+        Request::PutItems(label, prepared),
+    )?))
+}
+
+/// Computes a kit's mesh operation (kit_meshop.rs) on the calling thread:
+/// the kit's function gets plain data and returns a mesh. It holds the
+/// GIL only while it runs; the Python thread is waiting on its host
+/// whenever the app evaluates, so this never waits on itself.
+pub(crate) fn run_meshop(
+    call: &operandi_core::kit_meshop::KitOpCall,
+) -> Result<operandi_core::script_mesh::MeshData, String> {
+    ensure()?;
+    Python::attach(|py| {
+        let run = || -> PyResult<operandi_core::script_mesh::MeshData> {
+            let module = py
+                .import("sys")?
+                .getattr("modules")?
+                .get_item(&call.kit)
+                .map_err(|_| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!(
+                        "the kit {} isn't running",
+                        call.kit
+                    ))
+                })?;
+            let function = module.getattr(call.function.as_str())?;
+            let mesh_dict =
+                |m: &operandi_core::script_mesh::MeshData| -> PyResult<Bound<'_, PyDict>> {
+                    let d = PyDict::new(py);
+                    let points: Vec<(f64, f64, f64)> =
+                        m.points.iter().map(|p| (p[0], p[1], p[2])).collect();
+                    d.set_item("points", points)?;
+                    d.set_item("polygons", m.polygons.clone())?;
+                    Ok(d)
+                };
+            let mesh = mesh_dict(&call.mesh)?;
+            mesh.set_item("selection", call.selection.clone())?;
+            let links = pyo3::types::PyList::empty(py);
+            for (id, name, m) in &call.links {
+                let d = mesh_dict(m)?;
+                d.set_item("item", *id)?;
+                d.set_item("name", name)?;
+                links.append(d)?;
+            }
+            mesh.set_item("links", links)?;
+            let values = py
+                .import("json")?
+                .call_method1("loads", (call.values.to_string(),))?;
+            let out = function.call1((mesh, values, call.time))?;
+            let points: Vec<Vec<f64>> = out.get_item("points")?.extract()?;
+            let polygons: Vec<Vec<u32>> = out.get_item("polygons")?.extract()?;
+            let points = points
+                .into_iter()
+                .map(|p| match p.as_slice() {
+                    [x, y, z] => Ok([*x, *y, *z]),
+                    _ => Err(pyo3::exceptions::PyValueError::new_err(
+                        "each point is (x, y, z)",
+                    )),
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(operandi_core::script_mesh::MeshData { points, polygons })
+        };
+        run().map_err(|e| {
+            let tb = traceback(py, &e);
+            tb.trim_end().lines().last().unwrap_or("failed").to_owned()
+        })
+    })
 }

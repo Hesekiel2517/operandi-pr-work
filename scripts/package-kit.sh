@@ -1,15 +1,16 @@
 #!/bin/sh
-# Packs a kit folder into the zip people install with
-# `operandi.kit.install path:<zip>` (docs/KITS.md, "Packaging").
+# Packs a kit folder into the package people install by opening it in
+# Operandi (double-click, drop on the window, System > Install Kit…) or with
+# `operandi.kit.install path:<package>` (docs/KITS.md, "Packaging").
 #
 #   scripts/package-kit.sh <kit folder> [output folder]
 #
 # Runs the kit's own build-kit.sh first when it has one (to build its
 # helper), checks kit.toml names an id and version, and writes
-# <id>-<version>-<os>-<arch>.zip (default output: development/kits/). The
-# zip holds the kit at its top; bin/ holds only this machine's helper, so
-# build one zip per platform. Leaves out build folders and dot files
-# (inside bin/ only caches and Finder files).
+# <id>-<version>-<os>-<arch>.opkit (default output: development/kits/). An
+# .opkit is a zip with the kit at its top; bin/ holds only this machine's
+# helper, so build one package per platform. Leaves out build folders and
+# dot files (inside bin/ only caches and Finder files).
 set -eu
 [ $# -ge 1 ] || { echo "usage: $0 <kit folder> [output folder]" >&2; exit 2; }
 KIT=$(cd "$1" && pwd)
@@ -29,7 +30,7 @@ os=$(uname -s); arch=$(uname -m)
 case "$os" in Darwin) os=macos ;; Linux) os=linux ;; *) os=windows ;; esac
 case "$arch" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; esac
 mkdir -p "$OUT"
-ZIP="$OUT/$ID-$VERSION-$os-$arch.zip"
+ZIP="$OUT/$ID-$VERSION-$os-$arch.opkit"
 rm -f "$ZIP"
 (cd "$KIT" && zip -q -r -X "$ZIP" . \
     -x '.*' -x '*/.*' -x 'bin/*' -x 'target/*' -x '*/target/*' -x 'helper/Cargo.lock')

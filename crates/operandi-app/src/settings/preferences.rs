@@ -19,6 +19,8 @@ pub enum NavigationPreset {
     Blender,
     /// Alt with the left, middle or right button.
     Maya,
+    /// The user's own mouse map (G8, mouse_map.rs).
+    Custom(crate::settings::mouse_map::MouseMap),
 }
 impl NavigationPreset {
     pub const ALL: [Self; 3] = [Self::Operandi, Self::Blender, Self::Maya];
@@ -27,11 +29,13 @@ impl NavigationPreset {
             Self::Operandi => "Operandi (native)",
             Self::Blender => "Blender style",
             Self::Maya => "Maya style",
+            Self::Custom(_) => "Custom",
         }
     }
     /// Gesture rows for the Preferences window: (action, chord).
-    pub fn chords(self) -> [(&'static str, &'static str); 3] {
-        match self {
+    pub fn chords(self) -> Vec<(&'static str, String)> {
+        let fixed: [(&'static str, &'static str); 3] = match self {
+            Self::Custom(map) => return map.chords(),
             Self::Operandi => [
                 ("Orbit", "Alt + Left drag"),
                 ("Pan", "Alt + Shift + Left drag"),
@@ -47,6 +51,22 @@ impl NavigationPreset {
                 ("Pan", "Alt + Middle drag"),
                 ("Zoom", "Alt + Right drag"),
             ],
+        };
+        let mut rows = fixed.map(|(a, c)| (a, c.to_owned())).to_vec();
+        // Alt+Cmd orbits with momentum (orbit_throw.rs); Cmd is macOS only.
+        if self == Self::Operandi && cfg!(target_os = "macos") {
+            rows.insert(1, ("Orbit with Momentum", "Alt + Cmd + Left drag".into()));
+        }
+        rows
+    }
+
+    /// The Custom map that starts as this preset (G8).
+    pub fn as_custom(self) -> Self {
+        match self {
+            Self::Custom(_) => self,
+            preset => Self::Custom(crate::settings::mouse_map::MouseMap::from_preset(|b, m| {
+                preset.navigation(b, m)
+            })),
         }
     }
     /// One line naming this preset's gestures (View > Navigation Help).
@@ -106,6 +126,7 @@ impl NavigationPreset {
                 _ => None,
             },
             Self::Maya => None,
+            Self::Custom(map) => map.navigation(button, mods),
         }
     }
 }
@@ -137,6 +158,10 @@ pub struct InputPreferences {
     /// (trackball_offer.rs). Files from before it load it unshown.
     #[serde(default)]
     pub trackball_offered: bool,
+    /// Input > Mouse Actions (G8, mouse_actions.rs); missing in files
+    /// saved before it existed, which load the factory chords.
+    #[serde(default)]
+    pub mouse_actions: crate::settings::mouse_actions::MouseActions,
 }
 fn key_toggles_default() -> bool {
     true
@@ -152,6 +177,7 @@ impl Default for InputPreferences {
             pen_pressure_size: false,
             key_toggles: true,
             trackball_offered: false,
+            mouse_actions: Default::default(),
         }
     }
 }
@@ -278,14 +304,14 @@ pub struct PreferencesUi {
     pub confirm_reset: bool,
 }
 
-impl super::Operandi {
-    pub(super) fn open_preferences(&mut self) {
+impl crate::Operandi {
+    pub(crate) fn open_preferences(&mut self) {
         self.show_preferences = true;
         self.preferences_ui.schemes = None;
         self.preferences_ui.color_status = None;
     }
     /// Settings apply and save as they change; Close or Escape dismisses.
-    pub(super) fn preferences_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn preferences_window(&mut self, ctx: &egui::Context) {
         if !self.show_preferences {
             return;
         }
@@ -410,14 +436,26 @@ impl super::Operandi {
             self.preferences_ui.save_name = None;
         }
     }
-    /// Returns true when Input Map… was pressed.
+    /// Returns true when Input Map… was pressed. Scrolls: with Mouse
+    /// Actions it is taller than a small window.
     fn input_page(&mut self, ui: &mut egui::Ui) -> bool {
+        egui::ScrollArea::vertical()
+            .id_salt("preferences-input")
+            .max_height(ui.available_height())
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.input_page_rows(ui))
+            .inner
+    }
+    fn input_page_rows(&mut self, ui: &mut egui::Ui) -> bool {
         use crate::form::rows;
         let before = self.input_preferences.navigation;
         let mut open_map = false;
         rows::section(ui, "Input", false, |ui| {
+            // G8: Custom starts from the preset in use.
+            let custom = self.input_preferences.navigation.as_custom();
             let presets: Vec<_> = NavigationPreset::ALL
                 .iter()
+                .chain([&custom])
                 .map(|&p| (p, p.label()))
                 .collect();
             rows::choice_d(
@@ -428,9 +466,13 @@ impl super::Operandi {
                 &presets,
                 "Which mouse chords orbit, pan and zoom the views",
             );
-            // The chosen preset's chords, read-only.
-            for (action, chord) in self.input_preferences.navigation.chords() {
-                rows::value(ui, action, chord);
+            // The chosen preset's chords: read-only, or edited for Custom.
+            if let NavigationPreset::Custom(map) = &mut self.input_preferences.navigation {
+                crate::settings::mouse_map::edit_rows(ui, map);
+            } else {
+                for (action, chord) in self.input_preferences.navigation.chords() {
+                    rows::value(ui, action, &chord);
+                }
             }
             rows::value(ui, "Zoom", "Scroll wheel");
             open_map = rows::button(ui, "Input Map…")
@@ -469,6 +511,15 @@ impl super::Operandi {
                 &mut self.input_preferences.pen_pressure_size,
                 false,
                 "Sculpt brushes get smaller as you press lighter. Pressure always sets strength",
+            );
+        });
+        let navigation = self.input_preferences.navigation;
+        // Folded until opened: most people never change these (UIC-107).
+        rows::section(ui, "Mouse Actions", true, |ui| {
+            crate::settings::mouse_actions::edit_rows(
+                ui,
+                &mut self.input_preferences.mouse_actions,
+                navigation,
             );
         });
         rows::section(ui, "Keys", false, |ui| {
@@ -766,7 +817,7 @@ impl super::Operandi {
         self.status = message;
     }
 
-    pub(super) fn import_color_scheme(&mut self, source: &std::path::Path) {
+    pub(crate) fn import_color_scheme(&mut self, source: &std::path::Path) {
         let paths = self.environment.paths();
         let message = match color_theme::import_scheme(source, &paths.color_schemes()) {
             Ok((scheme, colors, count)) => {
@@ -787,7 +838,7 @@ impl super::Operandi {
         self.color_status(message);
     }
 
-    pub(super) fn export_color_scheme(&mut self, mut path: std::path::PathBuf) {
+    pub(crate) fn export_color_scheme(&mut self, mut path: std::path::PathBuf) {
         if path.extension().is_none() {
             path.set_extension("json");
         }
@@ -807,10 +858,28 @@ impl PreferencesUi {
     }
 }
 
-impl super::Operandi {
+impl crate::Operandi {
     /// Put one page's preferences back to factory values, apply and save
     /// them. Pages that share a file keep the other pages' values.
-    pub(super) fn reset_page(&mut self, page: Page) {
+    /// Preferences > Rendering back to factory values, the renderer
+    /// library folders to Automatic included; the saves' results.
+    fn reset_rendering_page(
+        &mut self,
+        paths: &crate::app_environment::AppPaths,
+    ) -> Vec<std::io::Result<()>> {
+        self.render_preferences = Default::default();
+        let mut results = vec![self.render_preferences.save(&paths.render_preferences())];
+        let folder_before = self.render.prefs.recent_frames_folder.clone();
+        self.render.prefs = Default::default();
+        results.push(self.render.prefs.save(&paths.image_viewer_preferences()));
+        if folder_before.is_some() {
+            self.load_render_history();
+        }
+        results.push(self.reset_kit_library_folders());
+        results
+    }
+
+    pub(crate) fn reset_page(&mut self, page: Page) {
         let paths = self.environment.paths().clone();
         let mut errors = Vec::new();
         let mut note = |r: std::io::Result<()>| {
@@ -965,13 +1034,8 @@ impl super::Operandi {
                 note(self.file_io_preferences.save(&paths.file_io_preferences()));
             }
             Page::Rendering => {
-                self.render_preferences = Default::default();
-                note(self.render_preferences.save(&paths.render_preferences()));
-                let folder_before = self.render.prefs.recent_frames_folder.clone();
-                self.render.prefs = Default::default();
-                note(self.render.prefs.save(&paths.image_viewer_preferences()));
-                if folder_before.is_some() {
-                    self.load_render_history();
+                for r in self.reset_rendering_page(&paths) {
+                    note(r);
                 }
             }
             Page::Ui => {
@@ -989,7 +1053,7 @@ impl super::Operandi {
     }
     /// Every page back to factory values (Edit > Reset Preferences…). The
     /// input map, saved colour schemes and viewport presets are kept.
-    pub(super) fn reset_all_preferences(&mut self) {
+    pub(crate) fn reset_all_preferences(&mut self) {
         for page in Page::ALL {
             self.reset_page(page);
         }
@@ -1016,7 +1080,7 @@ impl super::Operandi {
         self.clear_fields();
     }
     /// Reset Preferences… confirmation.
-    pub(super) fn reset_preferences_dialog(&mut self, ctx: &egui::Context) {
+    pub(crate) fn reset_preferences_dialog(&mut self, ctx: &egui::Context) {
         if !self.preferences_ui.confirm_reset {
             return;
         }

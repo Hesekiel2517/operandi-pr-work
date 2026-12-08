@@ -1192,10 +1192,21 @@ pub fn stand_in_manifest(report: &PortReport) -> crate::kit_manifest::KitManifes
             authors: Vec::new(),
             description: String::new(),
             homepage: None,
+            notice: None,
+            min_operandi: None,
         },
         importers: Vec::new(),
         commands: Vec::new(),
+        python: None,
+        permissions: Default::default(),
+        meshops: Vec::new(),
+        menus: Vec::new(),
+        panels: Vec::new(),
+        views: Vec::new(),
         renderers: Vec::new(),
+        hydra: None,
+        items: Vec::new(),
+        materials: Vec::new(),
     }
 }
 

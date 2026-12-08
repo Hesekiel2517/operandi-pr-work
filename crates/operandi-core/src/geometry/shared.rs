@@ -78,9 +78,14 @@ impl<T> Shared<T> {
     pub fn same(a: &Self, b: &Self) -> bool {
         Arc::ptr_eq(&a.0, &b.0)
     }
+    /// A private scratch buffer may reuse the payload when all readers let go.
+    pub(crate) fn is_unique(&self) -> bool {
+        Arc::strong_count(&self.0) == 1
+    }
     /// The allocation's address: an identity while the handle is alive
-    /// (undo_memory.rs counts each allocation once).
-    pub(crate) fn addr(&self) -> usize {
+    /// (undo_memory.rs counts each allocation once; the viewport finds the
+    /// items that share one mesh by it).
+    pub fn addr(&self) -> usize {
         Arc::as_ptr(&self.0) as *const () as usize
     }
     /// Runs `check` unless it already passed for this exact allocation.

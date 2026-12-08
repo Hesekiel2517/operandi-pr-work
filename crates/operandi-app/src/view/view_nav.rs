@@ -20,10 +20,20 @@ const TURN_SPEED: f64 = 0.6;
 pub enum Motion {
     /// NAV-13 turntable.
     Turn { last: Instant },
+    /// Orbit Momentum (orbit_throw.rs): a thrown orbit turning on and
+    /// slowing down. `at` is where the drag let go, `velocity` the pointer
+    /// speed it stands for (points per second), `last` the frame time it
+    /// was last advanced, `view` the view it turns.
+    Coast {
+        at: Pos2,
+        velocity: Vec2,
+        last: f64,
+        view: u32,
+    },
 }
 
 impl Operandi {
-    pub(super) fn nav_rect(&self) -> Rect {
+    pub(crate) fn nav_rect(&self) -> Rect {
         let r = self.viewport_rect;
         if r.is_finite() && r.is_positive() {
             r
@@ -37,7 +47,7 @@ impl Operandi {
     /// at the view centre as the wheel does (fix-stuck-zoom): the eye and
     /// the orbit centre both close in, so the keys never stall 3 cm from an
     /// orbit centre hidden inside or behind the model.
-    pub(super) fn zoom_step(&mut self, zoom_in: bool) {
+    pub(crate) fn zoom_step(&mut self, zoom_in: bool) {
         if self.uv_view_zoom_step(zoom_in) {
             return;
         }
@@ -58,7 +68,7 @@ impl Operandi {
     /// drag zoom, the Zoom In/Out keys and the 3D mouse, so every zoom
     /// follows one rule. Symmetry plays no part: the pick sees the drawn
     /// surface only.
-    pub(super) fn zoom_toward_surface(&mut self, p: Pos2, r: Rect, factor: f64) -> bool {
+    pub(crate) fn zoom_toward_surface(&mut self, p: Pos2, r: Rect, factor: f64) -> bool {
         self.zoom_surface_point(p, r)
             .is_some_and(|hit| self.camera.dolly_toward(hit, factor))
     }
@@ -77,7 +87,7 @@ impl Operandi {
     /// in other views or with the option off (ZP-04): the distance to the
     /// orbit centre changes, Wheel Zoom at Mouse Cursor keeping the
     /// pointer's spot on the plane through the orbit centre in place.
-    pub(super) fn wheel_zoom(&mut self, hover: Option<Pos2>, scroll: f32, r: Rect) {
+    pub(crate) fn wheel_zoom(&mut self, hover: Option<Pos2>, scroll: f32, r: Rect) {
         let options = self.input_preferences.options;
         let factor = options.wheel_zoom_factor(scroll);
         let aim = if options.wheel_zoom_at_cursor {
@@ -101,7 +111,7 @@ impl Operandi {
     /// Zoom to Surface: the surface point under `p` that a perspective
     /// zoom moves toward. `None` with the option off, in other views,
     /// or over empty space. One pick on the cached surface per zoom step.
-    pub(super) fn zoom_surface_point(&self, p: Pos2, r: Rect) -> Option<DVec3> {
+    pub(crate) fn zoom_surface_point(&self, p: Pos2, r: Rect) -> Option<DVec3> {
         if !self.input_preferences.options.zoom_to_surface
             || self.camera.view != View::Perspective
             || !r.contains(p)
@@ -116,7 +126,7 @@ impl Operandi {
 
     /// NAV-12: the surface point under the pointer becomes the orbit
     /// centre; the zoom stays (the eye moves with the target).
-    pub(super) fn recentre(&mut self) {
+    pub(crate) fn recentre(&mut self) {
         let r = self.nav_rect();
         let Some(p) = self.nav_pointer.filter(|p| r.contains(*p)) else {
             self.status = "Re-centre: point at the view".into();
@@ -132,7 +142,7 @@ impl Operandi {
     }
 
     /// NAV-13: start or stop the turntable.
-    pub(super) fn toggle_turn(&mut self) {
+    pub(crate) fn toggle_turn(&mut self) {
         self.view_motion = match self.view_motion {
             Some(Motion::Turn { .. }) => None,
             _ => Some(Motion::Turn {
@@ -143,7 +153,7 @@ impl Operandi {
 
     /// NAV-14. Says what happened: a plain orbit never tilts the view, so
     /// most of the time it is already level and nothing visibly changes.
-    pub(super) fn turn_upright(&mut self) {
+    pub(crate) fn turn_upright(&mut self) {
         let tilted =
             matches!(self.camera.view, View::Perspective | View::Orthographic)
                 && self.camera.roll.rem_euclid(std::f64::consts::TAU).min(
@@ -159,7 +169,7 @@ impl Operandi {
 
     /// NAV-17/18: face the selection along its average normal; `fit` also
     /// frames it (Fit and Align Selected).
-    pub(super) fn align_selected(&mut self, fit: bool) {
+    pub(crate) fn align_selected(&mut self, fit: bool) {
         let Some(normal) = self.selection_normal() else {
             self.status = "Align Selected: select polygons, edges or points first".into();
             return;
@@ -210,7 +220,7 @@ impl Operandi {
     }
 
     /// A navigation drag step. NAV-06 zooms about where the drag started.
-    pub(super) fn navigate_gesture(
+    pub(crate) fn navigate_gesture(
         &mut self,
         kind: NavigationKind,
         start: Pos2,
@@ -237,7 +247,7 @@ impl Operandi {
     }
 
     /// Release of a navigation drag: NAV-07 box zoom acts now.
-    pub(super) fn navigation_release(
+    pub(crate) fn navigation_release(
         &mut self,
         kind: NavigationKind,
         start: Pos2,
@@ -250,7 +260,7 @@ impl Operandi {
     }
 
     /// NAV-07: the dragged box fills the view.
-    pub(super) fn box_zoom(&mut self, rect: Rect, r: Rect) {
+    pub(crate) fn box_zoom(&mut self, rect: Rect, r: Rect) {
         if rect.width() < 4. || rect.height() < 4. {
             return;
         }
@@ -266,23 +276,44 @@ impl Operandi {
     }
 
     /// Advance a turning view; any click or Esc stops it [OP].
-    pub(super) fn tick_view_motion(&mut self, ctx: &Context) {
+    pub(crate) fn tick_view_motion(&mut self, ctx: &Context) {
         self.nav_pointer = ctx.pointer_hover_pos().or(self.nav_pointer);
         let Some(motion) = self.view_motion else {
             return;
         };
-        let (clicked, escape) = ctx.input(|i| {
+        let (clicked, escape, key, time) = ctx.input(|i| {
             (
                 i.pointer.any_pressed(),
                 i.key_pressed(Key::Escape) && i.modifiers == Modifiers::NONE,
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
+                i.time,
             )
         });
         if clicked || escape {
             self.view_motion = None;
             return;
         }
+        let last = match motion {
+            Motion::Turn { last } => last,
+            Motion::Coast {
+                at,
+                velocity,
+                last,
+                view,
+            } => {
+                // Any key stops a thrown view too: a key that switches or
+                // frames the view shouldn't be undone by the turn going on.
+                if key || !self.coast(at, velocity, last, view, time) {
+                    self.view_motion = None;
+                } else {
+                    ctx.request_repaint();
+                }
+                return;
+            }
+        };
         let now = Instant::now();
-        let Motion::Turn { last } = motion;
         let dt = now.duration_since(last).as_secs_f64().min(0.1);
         self.camera.free();
         self.camera.yaw -= TURN_SPEED * dt;

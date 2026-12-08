@@ -1,8 +1,8 @@
 //! Item mode's silhouette outline (UIC-316) and picking what Item mode
 //! draws (a MeshBlend Item has no mesh of its own).
-use super::tests::{box_app, draw};
-use super::*;
 use crate::selection_preferences::{ItemHighlight, SelectionPreferences};
+use crate::tests::{box_app, draw};
+use crate::*;
 
 fn view_rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
@@ -57,9 +57,13 @@ fn item_mode_picks_a_meshblend_on_its_shown_surface() {
     a.editor.mesh_stack.wait();
     assert_eq!(a.pick_component(at, r), Some((blend, Component::Item)));
     assert_eq!(a.whole_item_rollover(blend), Some(blend));
-    // Component modes still pick the document's meshes (AR-04).
+    // Component modes pick the active mesh with a stack on its result
+    // (MSS-30/31): a polygon of the blend's shown surface.
     a.run(Command::Mode(Mode::Polygon));
-    assert_eq!(a.pick_component(at, r), None);
+    assert!(matches!(
+        a.pick_component(at, r),
+        Some((id, Component::Polygon(_))) if id == blend
+    ));
 }
 
 /// Read back from the graphics card: with Item Highlight Outline a

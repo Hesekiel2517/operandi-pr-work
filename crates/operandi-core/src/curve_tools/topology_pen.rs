@@ -963,7 +963,7 @@ impl Editor {
                     return Err("Topology Pen: nothing moved".into());
                 }
                 let keep = self.scene.selection.vertices.clone();
-                self.publish_vertex_edit(id, mesh, &label, keep)
+                self.publish_vertex_edit(id, mesh, &label, keep.to_vec())
             }
         }
     }
@@ -1037,7 +1037,8 @@ impl Editor {
             return Err("Split: those points aren't on the same polygon".into());
         }
         let keep_mode = self.scene.selection.mode;
-        let keep_vertices = std::mem::replace(&mut self.scene.selection.vertices, vec![a, b]);
+        let keep_vertices =
+            std::mem::replace(&mut self.scene.selection.vertices, vec![a, b].into());
         self.scene.selection.mode = Mode::Vertex;
         let faces_before = mesh.faces.len();
         let done = self.split_polygon();

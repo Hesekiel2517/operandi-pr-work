@@ -1,8 +1,8 @@
 //! Forum report 2026-11-28: with Cube and Cylinder the base could be drawn
 //! but the second drag (the depth handle, or a drag anywhere) did nothing.
 //! These drive real frames, the way the pointer does.
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -83,6 +83,7 @@ fn cylinder_second_drag_gives_the_base_depth() {
 fn cylinder_drawn_on_a_side_plane_keeps_facing_it() {
     let (mut a, ctx) = setup(Tool::Cylinder);
     a.editor.scene.workplane = operandi_core::scene::Workplane {
+        rotation: None,
         fixed: true,
         plane: 2,
         center: DVec3::ZERO,

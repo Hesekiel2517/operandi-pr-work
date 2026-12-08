@@ -1,0 +1,50 @@
+//! Operandi's physics (stage 0: rigid bodies on Rapier).
+//!
+//! This crate knows nothing of Operandi's scene. Core turns the scene into
+//! a plain-data [`SimSetup`], hands it over to a [`Simulation`], and turns
+//! the answers ([`FrameState`], [`DebugDraw`], [`CacheStatus`]) back into
+//! poses and overlays. See README.md for the calls and the stage plan.
+//!
+//! All names are provisional until the Dynamics behaviour spec lands.
+
+pub mod bake;
+mod cache;
+mod collider_mesh;
+mod debug_draw;
+mod error;
+pub mod fit;
+pub mod opsim;
+mod rapier_solver;
+mod results;
+pub mod runner;
+mod setup;
+mod shape_cache;
+mod simulation;
+pub mod solver;
+mod usd_samples;
+
+pub use error::{PhysicsError, Result};
+pub use results::{
+    BodyState, CacheStatus, Contact, DebugArrow, DebugDraw, DebugDrawOptions, DebugKind, DebugLine,
+    DebugPoint, FrameState, FrameStatus, Outcome, Progress,
+};
+pub use setup::{
+    BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, FrameRate,
+    IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverSettings, Vec3, Velocity,
+};
+pub use simulation::{FrameView, Simulation};
+
+#[cfg(test)]
+mod opsim_tests;
+#[cfg(test)]
+mod output_tests;
+#[cfg(test)]
+mod setup_tests;
+#[cfg(test)]
+mod simulation_tests;
+#[cfg(test)]
+mod speed_probe;
+#[cfg(test)]
+mod stage1_tests;
+#[cfg(test)]
+mod test_scenes;

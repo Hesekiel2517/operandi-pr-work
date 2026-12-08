@@ -2,7 +2,7 @@
 # Rendering with Storm (Hydra)
 
 **Storm (Hydra)** is a second renderer that comes with Operandi on the
-Mac. It draws a frame in a second or two, with real materials and
+Mac and on Linux (x86_64), and builds for Windows (x64) too. It draws a frame in a second or two, with real materials and
 environment lighting, so it suits quick material and lighting checks.
 Cycles stays the renderer for final pictures.
 
@@ -32,6 +32,132 @@ kit, each with "(Hydra)" after its name. Storm is always there. A
 renderer that is installed but can't run on this computer shows as
 "(not available on this computer)".
 
+## Arnold
+
+**Arnold** can render through the Hydra kit too. Arnold isn't
+part of Operandi, and Operandi never ships it: you install Arnold from
+Arnold's maker, and a small separate kit, the **Arnold kit**, connects it. Once
+both are in place, **Arnold (Hydra)** appears in the **Renderer** choice
+and renders with F9 and **Render Range**, with Arnold's own settings
+under **Renderer Settings** (samples, ray depths and so on). Without an
+Arnold licence its pictures carry a watermark.
+
+1. **Install Arnold.** From Arnold's download site, with a free account
+   there, download the **Arnold SDK** for your
+   computer (Arnold 7.5, for example `Arnold-7.5.4.2-darwin.tgz`), then
+   unpack it somewhere it can stay, such as
+   `~/Developer/Arnold-7.5.4.2-darwin`. If you already have Arnold
+   installed as part of another application, that works too.
+2. **Install the Arnold kit.** In **Preferences > Rendering > Renderer
+   Libraries**, click **Get Arnold Kit…**, or download the kit's `.opkit`
+   for your computer from the kit's releases
+   (github.com/operandi3d/operandi-kit-arnold) and open it in Operandi.
+   Choose **Install and Turn On**.
+3. **Check the Arnold folder.** **Preferences > Rendering > Renderer
+   Libraries > Arnold Folder** shows where Operandi found Arnold and its
+   version. Operandi looks in the usual places (the Arnold installer's
+   folders, and `Arnold-*` folders in your home and
+   `~/Developer` folders). If Arnold is somewhere else, click
+   **Choose...** and pick the folder that has `bin` in it; **Automatic**
+   goes back to searching.
+
+What the note under **Arnold Folder** tells you:
+
+- **"Arnold 7.5.4.2, found automatically"**: all set.
+- **"Arnold wasn't found"**: Operandi found no Arnold. Install it, or
+  choose its folder. Until then **Arnold (Hydra)** isn't offered.
+- **"… has no bin/libai.dylib"** (`libai.so` on Linux, `ai.dll` on
+  Windows): the chosen folder isn't Arnold's. Pick the folder above
+  `bin`.
+- **"This is Arnold 7.4…; the Arnold kit was built for Arnold 7.5"**:
+  another Arnold version. It may work; if Arnold (Hydra) fails, install
+  the version the kit names, or a newer kit.
+
+`operandi.kit.libraryFolder pref:arnold_folder path:<folder>` sets the
+folder from a script (`auto:true` goes back to searching). Turning the
+Arnold kit off (`operandi.kit.disable id:arnold`) takes **Arnold
+(Hydra)** out of the **Renderer** choice.
+
+What to expect:
+
+- Press F9 and the Render window shows Arnold's picture filling in,
+  sharper every half second, until it's done. Storm finishes in one
+  pass, so its picture simply appears.
+- Each render starts by checking for an Arnold licence. Without one,
+  that takes about ten seconds, then Arnold renders with a watermark.
+- USD's simple shapes (a Cube prim in an imported file) don't draw in
+  Arnold; Operandi's own meshes do.
+- The 3D view's live mode (**Display > Storm**) stays Storm only.
+  Arnold's first live picture works, but it doesn't follow the camera
+  yet.
+
+## 3Delight
+
+**3Delight** can render through the Hydra kit as well. Like Arnold, it
+isn't part of Operandi: you install 3Delight from its maker, and a small
+separate kit, the **3Delight kit**, connects it. 3Delight's free licence
+renders on up to 12 processor cores and allows commercial work. Once
+both are in place, **3Delight (Hydra)** appears in the **Renderer**
+choice and renders with F9 and **Render Range**, with 3Delight's own
+settings under **Renderer Settings** (Pixel Samples, Shading Samples,
+ray depths and so on).
+
+1. **Install 3Delight.** Download 3Delight for your computer from
+   3delight.com (3Delight 2.9) and run its installer. On the Mac it goes
+   to `/Applications/3Delight`.
+2. **Install the 3Delight kit.** In **Preferences > Rendering > Renderer
+   Libraries**, click **Get 3Delight Kit…**, or download the kit's
+   `.opkit` for your computer from the kit's releases
+   (github.com/operandi3d/operandi-kit-3delight) and open it in
+   Operandi. Choose **Install and Turn On**. (The kit's files are named
+   `delight-…`: a kit's name can't start with a digit.)
+3. **Check the 3Delight folder.** **Preferences > Rendering > Renderer
+   Libraries > 3Delight Folder** shows where Operandi found 3Delight and
+   its version, for example "3Delight 2.9.220, found automatically".
+   Operandi looks in the usual install places (`/Applications/3Delight`
+   on the Mac, `/opt/3delight-*` on Linux, `C:\Program Files\3Delight`
+   on Windows). If 3Delight is somewhere else, click **Choose...** and
+   pick the folder that has `lib` in it (`bin` on Windows); **Automatic**
+   goes back to searching.
+
+The note under **3Delight Folder** reads like Arnold's: "wasn't found",
+"has no lib/lib3delight.dylib" (`lib3delight.so` on Linux,
+`bin\3Delight.dll` on Windows) when the chosen folder isn't 3Delight's,
+or a warning when it isn't the 3Delight 2.9 the kit was built for.
+
+The free licence also runs **one 3Delight render at a time** on a
+computer: while another program (or a second Operandi) is rendering
+with 3Delight, a render comes back empty. Materials with image maps
+reach 3Delight as MaterialX, maps included (Storm's preview-surface
+fallback, below, is for Storm only). The render window's **Statistics**
+name the renderer and its kit under **Device**; Operandi doesn't know
+whether a kit renderer uses the processor or the graphics card
+(3Delight and Arnold use the processor), so it doesn't say.
+`operandi.kit.libraryFolder pref:delight_folder path:<folder>` sets the
+folder from a script, and `operandi.kit.disable id:delight` takes
+**3Delight (Hydra)** out of the **Renderer** choice.
+
+What to expect:
+
+- **Known issue:** 3Delight currently renders materials too shiny (a
+  bug in 3Delight's MaterialX shaders that ignores how reflective a
+  surface should be). It will look right once 3Delight's makers fix
+  it. The install and **Turn On Kit** dialogs
+  show the same note. Cycles shows the materials as they are.
+  3Delight's **Simple Lighting** row (under **Renderer Settings**)
+  hides the shine and renders faster, but only because it leaves out
+  reflections altogether: a metal turns black. Use it to check colours
+  and image maps, not for final pictures.
+- Materials render from their OpenPBR values, through 3Delight's own
+  MaterialX shaders; image maps and light strengths match Cycles.
+- **Samples** on the Render item set 3Delight's shading samples (its
+  samples per pixel) and the Final Color output's **Denoising** row turns
+  3Delight's denoiser on or off, unless you change 3Delight's own rows
+  under **Renderer Settings**.
+- A scene with no lights renders by its environment alone, as in
+  Cycles (3Delight's own camera light is off).
+- The 3D view's live mode (**Display > Storm**) stays Storm only.
+
 ## Storm's settings
 
 With a Hydra renderer chosen, a **Renderer Settings** section appears
@@ -57,7 +183,7 @@ them from a script.
 |---|---|
 | Meshes, UVs, smoothing | As Cycles gets them. Both sides of every polygon are drawn. |
 | Materials | From each material's OpenPBR values, as MaterialX (with image maps, as USD's preview surface; see below): colours, roughness, metalness, coat, emission, opacity, and image maps with their UV set, repeat, rotation and wrap. |
-| Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles, without shadows on the Mac (see below). |
+| Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
 | The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. |
@@ -75,17 +201,18 @@ render's notes instead of guessing. Things to expect there:
   whose network Operandi can't turn into layers): Storm draws the
   graph's plain values and image maps; an input that is computed some
   other way (a noise, say) is left at its default.
-- **Materials with image maps** are drawn through USD's preview surface
-  rather than MaterialX in this version: colour, roughness, metalness,
+- **Materials with image maps** are drawn by Storm through USD's preview
+  surface rather than MaterialX in this version (other renderers get
+  MaterialX): colour, roughness, metalness,
   coat, emission, opacity and normal maps all show, but OpenPBR's other
   lobes (sheen, subsurface, thin film) don't.
 - **No shadows on the Mac**: Storm lights every surface a light faces,
   whatever stands in between, and the render's notes say "Storm can't
   draw shadows on macOS yet". Storm's shadow maps don't draw with the
   Mac's Metal graphics in this version of OpenUSD; use Cycles for
-  shadows. On Windows and Linux, once Storm ships there, directional
-  lights cast shadows (other lights still don't). We'll check the Mac
-  again when Operandi updates its OpenUSD.
+  shadows. On Linux, directional lights cast shadows (other lights
+  still don't). We'll check the Mac again when Operandi updates its
+  OpenUSD.
 - **Glass and transmission** are rough: Storm has no refraction.
 - **Mesh lights** glow but don't light other surfaces.
 - **Depth of field, motion blur and panorama cameras** aren't drawn.
@@ -104,8 +231,35 @@ Outputs:
 | **Shading Normal**, **Geometric Normal** | The world-space normal of the surface Storm drew. |
 | **Segment ID** | Each item's segment colour. |
 
-Other Render Outputs are left out, with a note naming them. The Render
-Preview keeps using Cycles.
+Other Render Outputs are left out, with a note naming them.
+
+## Storm in the Preview
+
+With **Storm (Hydra)** (or another Hydra renderer, such as Arnold) chosen
+as the Render item's renderer, the **Preview** window (**F8**) draws with
+it too, so the Preview shows what **F9** will render. Press Play as
+usual. Storm's picture is ready almost at once and the status reads
+**Finished**; a path tracer such as Arnold refines while the status reads
+**Rendering**. The status bar names the renderer.
+
+- Edits, the Preview's camera popup, navigating in the picture and the
+  window's size all update the picture as they do with Cycles, without
+  starting the renderer again.
+- **Pause** holds the renderer where it is (Arnold keeps its samples);
+  pressing the button again carries on. With the picture **Finished**,
+  the button draws it again from the start.
+- **F9** pauses the Preview while the final render runs and carries on
+  after.
+- Options that only Cycles reads (Shadows, Global Illumination,
+  Reflections, Refractions, the thread choice) and the Preview Settings'
+  Samples, Noise Threshold and Denoise grey out with "Used by Cycles".
+  The renderer's own settings (Render item > **Renderer Settings**)
+  apply instead.
+- A scene with no lights is lit from the camera, as in the Storm shading
+  mode below (F9 would render it black).
+- Not yet: film offset, panoramic cameras and depth of field in the
+  Preview (F9 has them), and pictures past 8 bits per colour (Save Image
+  saves what you see).
 
 ## Storm in the viewport
 
@@ -147,8 +301,9 @@ shows Wireframe. The choice isn't saved with the scene or the layout.
 `operandi.view.hydra on:true` (or `on:false`; bare toggles) does the
 same from a script for the active view.
 
-Storm in the viewport is on the Mac only for now; on other computers,
-or with the Hydra kit turned off, the Display menu doesn't list it.
+Storm in the viewport works on the Mac and on Linux, and on Windows where
+the kit is installed; with the Hydra kit turned off, or where Storm can't
+run, the Display menu doesn't list it.
 
 ## Turning it off
 
@@ -158,8 +313,22 @@ you turn it off. To turn it off, run `operandi.kit.disable id:hydra`;
 shows it as "on, bundled". A scene set to Storm then says so when you
 press F9, and you can pick Cycles instead.
 
-On Windows and Linux the choice shows **Storm (Hydra) (not available on
-this computer)** for now.
+On Windows, Storm draws with OpenGL 4.5 on the graphics card (Vulkan if
+OpenGL can't start). The Windows download carries the kit in the
+**kits** folder beside `Operandi.exe`; keep that folder next to it, or
+the choice shows **Storm (Hydra) (not available on this computer)**. A
+computer with no graphics driver (Microsoft Basic Display
+Adapter, as in many virtual machines) can't run Storm, and the error
+says so.
+
+On Linux, Storm draws with OpenGL on the graphics card without a window,
+so it also works over SSH or with no desktop running. It needs Mesa's
+(or your driver's) EGL and OpenGL 4.5, and your user must be allowed to
+use the graphics card: on most distributions that means being in the
+`render` group. If Storm can't start, the render's error (or the view's
+"Storm stopped" note) says which of these is missing. The Linux
+download (the AppImage) carries the kit inside it; there is nothing
+extra to install.
 
 ## For kit authors: seeing what Storm got
 

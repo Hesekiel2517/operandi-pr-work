@@ -1,10 +1,10 @@
 //! Select tab of the toolbox: rows, a working command and placeholders.
 //! The tab is a form (`toolbox.select.json`); tests find its buttons by
 //! their command lines.
-use super::tests::{box_app, draw, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
 use crate::form::command_form::{self as cf, FormRef};
+use crate::tests::{box_app, draw, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 
 /// Click the centre of the Select tab's button running `line`.
 fn click(a: &mut Operandi, ctx: &Context, size: Vec2, line: &str) {
@@ -91,7 +91,7 @@ fn selection_tool_rows_run_their_commands() {
     let top: Vec<u32> = (0..a.editor.scene.active().unwrap().mesh.vertices.len() as u32)
         .filter(|&v| a.editor.scene.active().unwrap().mesh.vertices[v as usize].y > 0.)
         .collect();
-    a.editor.scene.selection.vertices = vec![top[0], *top.last().unwrap()];
+    a.editor.scene.selection.vertices = vec![top[0], *top.last().unwrap()].into();
     let undo = a.editor.history.undo.len();
     click(&mut a, &ctx, size, "Shortest Path");
     assert!(a.editor.scene.selection.vertices.len() >= 3, "{}", a.status);
@@ -106,7 +106,7 @@ fn selection_tool_rows_run_their_commands() {
     assert_eq!(a.editor.scene.selection.edges.len(), 12, "{}", a.status);
     // Coplanar Polygons Tool: live from the start polygon; Cancel undoes.
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     let before = a.editor.scene.selection.clone();
     click(&mut a, &ctx, size, "Coplanar Polygons Tool");
     assert!(a.select_dialog.is_some(), "{}", a.status);
@@ -126,7 +126,7 @@ fn selection_tool_rows_run_their_commands() {
     assert!(!a.selection_preferences.lazy_selection);
     // Conditional Loop needs an edge.
     a.editor.scene.selection.mode = Mode::Edge;
-    a.editor.scene.selection.edges = vec![a.editor.scene.active().unwrap().mesh.edges()[0]];
+    a.editor.scene.selection.edges = vec![a.editor.scene.active().unwrap().mesh.edges()[0]].into();
     click(&mut a, &ctx, size, "Conditional Loop");
     assert!(!a.editor.scene.selection.edges.is_empty(), "{}", a.status);
     assert_eq!(a.category, toolbox::Category::Select);
@@ -196,7 +196,7 @@ fn ring_and_close_loop_buttons_act_on_their_selection() {
     let mut a = select_tab_app(&ctx, size);
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
     a.editor.scene.selection.mode = Mode::Edge;
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     click(&mut a, &ctx, size, "Ring");
     assert_eq!(a.editor.scene.selection.edges.len(), 4);
     // Close Loop needs a loop that splits the mesh unevenly: on a box with
@@ -252,11 +252,11 @@ fn ring_and_close_loop_buttons_act_on_their_selection() {
         .unwrap();
     let faces = vec![top_row[0], neighbour];
     a.editor.scene.selection.mode = Mode::Edge;
-    a.editor.scene.selection.edges = vec![ring_edge];
+    a.editor.scene.selection.edges = vec![ring_edge].into();
     click(&mut a, &ctx, size, "Loop");
     assert_eq!(a.editor.scene.selection.edges.len(), 4, "{}", a.status);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = faces;
+    a.editor.scene.selection.faces = faces.into();
     draw(&mut a, &ctx, size, vec![]);
     click(&mut a, &ctx, size, "Close Loop");
     assert_eq!(a.editor.scene.selection.faces.len(), 5, "{}", a.status);
@@ -317,7 +317,7 @@ fn grow_button_works_on_a_sphere() {
         .find(|&f| mesh.faces[f].vertices.len() == 4)
         .unwrap() as u32;
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![quad];
+    a.editor.scene.selection.faces = vec![quad].into();
     // PF-01: every polygon sharing a point with it.
     let sharing = {
         let mesh = &a.editor.scene.active().unwrap().mesh;
@@ -359,7 +359,7 @@ fn next_and_previous_loop_rows_step_a_band() {
         })
         .unwrap() as u32;
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![quad];
+    a.editor.scene.selection.faces = vec![quad].into();
     click(&mut a, &ctx, size, "Loop");
     let band = a.editor.scene.selection.faces.clone();
     assert!(band.len() >= 12, "{band:?}");
@@ -374,14 +374,14 @@ fn next_and_previous_loop_rows_step_a_band() {
     sorted.sort_unstable();
     assert_eq!(back, sorted);
     // Keyboard defaults: Right = Next, Left = Previous.
-    draw(&mut a, &ctx, size, vec![super::tests::key(Key::ArrowRight)]);
+    draw(&mut a, &ctx, size, vec![crate::tests::key(Key::ArrowRight)]);
     draw(&mut a, &ctx, size, vec![]);
     let mut keyed = a.editor.scene.selection.faces.clone();
     keyed.sort_unstable();
     let mut sorted_next = next.clone();
     sorted_next.sort_unstable();
     assert_eq!(keyed, sorted_next, "{}", a.status);
-    draw(&mut a, &ctx, size, vec![super::tests::key(Key::ArrowLeft)]);
+    draw(&mut a, &ctx, size, vec![crate::tests::key(Key::ArrowLeft)]);
     draw(&mut a, &ctx, size, vec![]);
     let mut keyed = a.editor.scene.selection.faces.clone();
     keyed.sort_unstable();
@@ -393,8 +393,9 @@ fn next_and_previous_loop_rows_step_a_band() {
     assert!(a.status.contains("Select a loop first"), "{}", a.status);
 }
 
-/// UIC-223: the rows grey from their commands' answers, not UI logic: a
-/// live tool greys every selection row; Symmetrical also needs Symmetry.
+/// UIC-223: the rows grey from their commands' answers, not UI logic.
+/// UIC-307: a live tool greys none of them. Select Symmetrical needs
+/// Symmetry on.
 #[test]
 fn rows_grey_from_their_commands() {
     let mut a = box_app();
@@ -408,18 +409,28 @@ fn rows_grey_from_their_commands() {
         a.line_state("Select Symmetrical").unwrap().unavailable,
         None
     );
-    a.activate(Tool::Move);
-    for line in [
-        "Select All",
-        "Ring",
-        "Convert to Polygons",
-        "Select Symmetrical",
-    ] {
-        assert_eq!(
-            a.line_state(line).unwrap().unavailable.as_deref(),
-            Some(crate::unavailable::TOOL_ACTIVE),
-            "{line}"
-        );
+    // UIC-307 (replaces Jason 2026-11-21, when Lock and Hide waited for
+    // Drop and tools other than the transforms greyed every row): with any
+    // tool on, the selection operations, Lock and Hide stay lit; the tool
+    // settles and comes back around the ones it can't follow.
+    a.editor.scene.selection.mode = operandi_core::Mode::Polygon;
+    a.editor.scene.selection.faces = vec![0].into();
+    for tool in [Tool::Move, Tool::Bevel] {
+        a.activate(tool);
+        assert!(a.editor.session.live.is_some());
+        for line in [
+            "Select All",
+            "Ring",
+            "Convert to Polygons",
+            "Select Less",
+            "Hide Selected",
+            "Lock Selected",
+            "Select Symmetrical",
+        ] {
+            let state = a.line_state(line).unwrap();
+            assert_eq!(state.unavailable, None, "{line} with {tool:?}");
+        }
+        a.run(Command::Drop);
     }
 }
 
@@ -447,18 +458,33 @@ fn convert_flyout_runs_its_line() {
     let size = vec2(1440., 1600.);
     let mut a = select_tab_app(&ctx, size);
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![0];
+    a.editor.scene.selection.faces = vec![0].into();
     click(&mut a, &ctx, size, "menu:Convert");
     draw(&mut a, &ctx, size, vec![]);
     click(&mut a, &ctx, size, "Convert to Edges");
     assert_eq!(a.editor.scene.selection.mode, Mode::Edge, "{}", a.status);
     assert_eq!(a.editor.scene.selection.edges.len(), 4);
-    // With a tool live the flyout is greyed with the commands' reason.
+    // With Move live the flyout still works and the tool stays on
+    // (UIC-307, Jason 2026-11-21).
     a.activate(Tool::Move);
     draw(&mut a, &ctx, size, vec![]);
     let at = button_by_line(&a, "menu:Convert").center();
     click_at(&mut a, &ctx, size, at);
-    assert!(!a.form_rects.contains_key("Convert to Vertices"));
+    draw(&mut a, &ctx, size, vec![]);
+    click(&mut a, &ctx, size, "Convert to Polygons");
+    assert_eq!(a.editor.scene.selection.mode, Mode::Polygon, "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+    // The same with any other tool (UIC-307): the flyout opens.
+    a.run(Command::Drop);
+    a.activate(Tool::Bevel);
+    draw(&mut a, &ctx, size, vec![]);
+    let at = button_by_line(&a, "menu:Convert").center();
+    click_at(&mut a, &ctx, size, at);
+    draw(&mut a, &ctx, size, vec![]);
+    assert!(a.form_rects.contains_key("Convert to Vertices"));
 }
 
 /// A tooltip's `{shortcut}` follows the editable input map.
@@ -526,7 +552,7 @@ fn selection_set_rows_grey_with_the_commands_reasons() {
         let why = reason(&a, line).unwrap_or_default();
         assert!(why.starts_with("This mesh has no"), "{line}: {why}");
     }
-    a.editor.scene.selection.faces = vec![2];
+    a.editor.scene.selection.faces = vec![2].into();
     assert_eq!(reason(&a, "select.editSet"), None);
     a.execute("select.editSet Front");
     for line in SET_LINES {
@@ -562,7 +588,7 @@ fn selection_set_rows_open_their_dialogs() {
         let ctx = Context::default();
         let mut a = select_tab_app(&ctx, size);
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![2];
+        a.editor.scene.selection.faces = vec![2].into();
         a.execute("select.editSet Front");
         draw(&mut a, &ctx, size, vec![]);
         click(&mut a, &ctx, size, line);

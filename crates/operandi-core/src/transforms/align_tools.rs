@@ -400,7 +400,7 @@ impl Editor {
         let centre = selected.iter().map(|&v| wp(v)).sum::<DVec3>() / selected.len() as f64;
         let n_target = t.normal.normalize();
         let local_n = average_normal(&mesh, &self.scene.selection, &selected);
-        let n_source = world.transform_vector3(local_n).normalize_or_zero();
+        let n_source = crate::item_shear::normal_in_world(world, local_n).normalize_or_zero();
         let turn = if o.align && n_source != DVec3::ZERO {
             glam::DQuat::from_rotation_arc(n_source, -n_target)
         } else {
@@ -444,6 +444,6 @@ impl Editor {
         let out = crate::edge_commands::rebuild(&mesh, vertices, faces, &copies, "Tack")?;
         out.validate()?;
         let keep = self.scene.selection.faces.clone();
-        self.publish_polygon_edit(item, out, "Tack", keep)
+        self.publish_polygon_edit(item, out, "Tack", keep.to_vec())
     }
 }

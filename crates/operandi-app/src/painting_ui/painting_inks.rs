@@ -11,9 +11,9 @@
 //! - Image Ink's widget shows after a click in the view; its handles drag
 //!   (left button), and E/R/D/F turn and size it while it shows
 //!   (`operandi.paint.inkWidget`).
-use super::*;
 use crate::painting::word;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::brush_engine::TipShape;
 use operandi_core::command_registry::{self as table, Area, ArgType, Unit};
 use operandi_core::command_runtime::{Call, CommandState, HostHandler};
@@ -663,7 +663,7 @@ impl Operandi {
             && s.mode == operandi_core::Mode::Polygon
             && s.item == Some(item)
             && !s.faces.is_empty())
-        .then(|| s.faces.clone())
+        .then(|| s.faces.to_vec())
     }
 
     /// The widget and Projection Ink's picture over the view.

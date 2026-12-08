@@ -1,6 +1,6 @@
 //! Original PM acceptance fixtures. These exercise egui event routing and the
 //! real preview/history/persistence services; they are not native-input tests.
-use super::*;
+use crate::*;
 
 fn frame(
     a: &mut Operandi,

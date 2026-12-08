@@ -41,8 +41,10 @@ use std::sync::{Arc, Mutex};
 pub struct Resolved {
     /// Where the handle sits and how its arrows point (world). The primary
     /// frame, or under Local the frame of the cluster holding the
-    /// last-selected element (AC-75). In Item mode the primary item's
-    /// frame.
+    /// last-selected element (AC-75); when that cluster is across the
+    /// Symmetry plane from the primary side, the mirror image of its
+    /// twin's frame (S-09), which is left-handed. In Item mode the primary
+    /// item's frame.
     pub handle: ActionFrame,
     /// The primary side under Symmetry (Positive or Negative, never
     /// Plane); `None` with Symmetry off or not applying (Item mode,
@@ -100,6 +102,13 @@ pub struct Target {
     /// The side of the Symmetry plane it starts on; `None` with Symmetry
     /// off.
     pub side: Option<Side>,
+    /// Its mirror partner (the point at its mirror position), found when
+    /// the request asks for partners ([`PivotRequest::partners`]) and its
+    /// falloff weight is read across the plane
+    /// ([`MirrorMap::reads_across`]): a falloff that reads a vertex map
+    /// then takes the partner's value. `None` otherwise, and when no point
+    /// sits at its mirror position (it then reads its own value, ACR-Q42).
+    pub partner: Option<u32>,
 }
 
 impl Resolved {
@@ -123,6 +132,11 @@ pub struct PivotRequest<'a> {
     /// the tool (world space). It is used unmirrored and its side becomes
     /// the primary side.
     pub placed: Option<DVec3>,
+    /// Whether to find the mirror partners of the points whose falloff
+    /// weight is read across the plane ([`Target::partner`]): asked for
+    /// when the falloff reads a vertex map. Finding them reads the whole
+    /// mesh once, so it is left out otherwise.
+    pub partners: bool,
 }
 
 /// Whether a centre rule takes its centre from the selection (ACS-01
@@ -294,8 +308,10 @@ impl PivotRequest<'_> {
             }
         };
         let basis = if self.context.axis == AxisOrientation::Selection {
-            // S-02: the + side's points; with a placed centre, the side it
-            // was placed on (provisional, ACR-Q03). None there gives World.
+            // S-02: what is selected on the + side (a polygon or edge
+            // lying across the plane counts whole, ACR-Q45); with a placed
+            // centre, the side it was placed on (provisional, ACR-Q03).
+            // Nothing there gives World.
             let side = match self.placed {
                 Some(at) => side_of_world(self.scene, symmetry, at),
                 None => Side::Positive,
@@ -444,12 +460,37 @@ impl PivotRequest<'_> {
             // Several meshes share one frame and each mirrors in its own
             // space (MAM-Q09).
             let map = MirrorMap::new(scene, id, self.symmetry, primary.center)?;
+            // Section 6: a vertex-map falloff gives a point whose weight is
+            // read across the plane its mirror partner's value. Found once
+            // here, for the base scene.
+            let across: Vec<u32> = if self.partners {
+                points
+                    .iter()
+                    .copied()
+                    .filter(|&v| {
+                        let p = item.mesh.vertices[v as usize];
+                        map.reads_across(map.symmetry.side(p, map.tolerance))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let partners: std::collections::BTreeMap<u32, u32> = if across.is_empty() {
+                Default::default()
+            } else {
+                crate::symmetry::partners_of(&item.mesh, map.symmetry, &across)
+                    .into_iter()
+                    .zip(&across)
+                    .filter_map(|(partner, &v)| Some((v, partner?)))
+                    .collect()
+            };
             let target = |v: u32| {
                 let p = item.mesh.vertices[v as usize];
                 Target {
                     point: v,
                     role: map.role(p),
                     side: map.symmetry.side(p, map.tolerance),
+                    partner: partners.get(&v).copied(),
                 }
             };
             let groups = if local_centres {
@@ -490,10 +531,19 @@ impl PivotRequest<'_> {
                 }
                 // AC-75 / AC-Q2: the one handle sits on the cluster holding
                 // the last-selected element and shows that cluster's frame.
+                // S-09: on the other side of the Symmetry plane that is
+                // the mirror image of its twin's frame (a reflection, so
+                // left-handed), and its arrows point the way the values
+                // move that cluster (was ACR-Q25).
                 if scene.selection.item == Some(id)
-                    && let Some(&cluster) = last.and_then(|v| clusters.of.get(&v))
+                    && let Some(v) = last
+                    && let Some(&cluster) = clusters.of.get(&v)
                 {
-                    resolved.handle = groups[cluster].frame;
+                    let group = &groups[cluster];
+                    resolved.handle = match item.mesh.vertices.get(v as usize) {
+                        Some(&p) if map.role(p) == Role::Other => map.mirror_frame(group.twin),
+                        _ => group.frame,
+                    };
                 }
                 groups
             } else {
@@ -530,6 +580,11 @@ pub fn item_pivot_frame(context: ActionContext, scene: &Scene) -> Option<Result<
             None => DMat4::IDENTITY,
         };
         let axes = |m: DMat4| {
+            // A leaning item (item_shear.rs) shows its square axes: X as
+            // it is, Y made square to it, as in Item mode.
+            if crate::item_shear::leans(m) {
+                return crate::item_pivots::own_axes(m);
+            }
             let l = DMat3::from_mat4(m);
             DMat3::from_cols(
                 l.x_axis.normalize_or(DVec3::X),
@@ -545,7 +600,7 @@ pub fn item_pivot_frame(context: ActionContext, scene: &Scene) -> Option<Result<
         let basis = match context.axis {
             crate::AxisOrientation::Parent => axes(parent),
             crate::AxisOrientation::Item => axes(world),
-            other => other.basis().unwrap_or(DMat3::IDENTITY),
+            other => other.basis_in(scene).unwrap_or(DMat3::IDENTITY),
         };
         Ok(ActionFrame { center, basis })
     })())
@@ -665,22 +720,39 @@ impl MirrorMap {
             }
         }
     }
-    /// ACS-13: where a point's falloff weight is read (item space): every
-    /// point reads it at its + side position (a − side point at its mirror
-    /// position), so the fade on the two sides is mirror images. Measured
-    /// for both primary sides (FAL-B2-04: with the centre on the plane, so
-    /// − primary, a − point still reads at its + mirror); ACS-13's hand
-    /// check had the handle on +, where this is "the mirror position" for
-    /// the other side.
+    /// The side of the plane the falloff is read on (AC-RULES v6 section
+    /// 6, ACS-13): a point on this side, or on the plane, takes its weight
+    /// where it is; a point on the other side takes it at its mirror
+    /// position, so the fade on the two sides is mirror images.
+    ///
+    /// Always the + side, whichever side is primary: FAL-B2-04 recorded a
+    /// − side point, selected alone (so − is primary), still reading the
+    /// falloff at its + mirror. The sheet's wording ("a point on the
+    /// non-primary side takes its weight at its mirror position") would
+    /// be `self.primary` here; the two agree whenever the + side is
+    /// primary, as it was in ACS-13's hand check. Decided (Jason,
+    /// 2026-12-01), ACR-Q41.
+    pub fn falloff_side(&self) -> Side {
+        Side::Positive
+    }
+    /// Whether a point on `side` reads its falloff weight across the plane
+    /// (at its mirror position, and from its mirror partner where the
+    /// falloff reads a vertex map).
+    pub fn reads_across(&self, side: Option<Side>) -> bool {
+        side == Some(other(self.falloff_side()))
+    }
+    /// Where a point's falloff weight is read (item space); see
+    /// [`Self::falloff_side`].
     pub fn falloff_sample(&self, p: DVec3) -> DVec3 {
         self.falloff_sample_on(self.symmetry.side(p, self.tolerance), p)
     }
     /// [`Self::falloff_sample`] for a point whose side is already known (a
     /// [`Target`]'s).
     pub fn falloff_sample_on(&self, side: Option<Side>, p: DVec3) -> DVec3 {
-        match side {
-            Some(Side::Negative) => self.symmetry.mirror(p),
-            _ => p,
+        if self.reads_across(side) {
+            self.symmetry.mirror(p)
+        } else {
+            p
         }
     }
 }
@@ -705,6 +777,8 @@ struct Cached {
     /// The falloff, when it reaches past the selection: its settings then
     /// choose which points move (FO-45/47/48).
     reaching: Option<crate::ActiveFalloff>,
+    /// Whether mirror partners were asked for (a vertex-map falloff).
+    partners: bool,
     /// The base scene's selection, and each moved mesh with its world
     /// matrix (the same allocation is the same mesh).
     selection: Selection,
@@ -732,6 +806,7 @@ impl Cached {
             && self.frame == frame
             && self.placed == request.placed
             && self.reaching == *reaching
+            && self.partners == request.partners
             && self.selection == scene.selection
             && self.meshes.iter().all(|(id, mesh, world)| {
                 scene
@@ -787,13 +862,17 @@ impl crate::Editor {
         ) {
             return None;
         }
+        let falloff = self.active_falloff();
         let request = PivotRequest {
             placed: live.placed_centre,
+            // A vertex-map falloff reads a mirror partner's value for the
+            // points read across the Symmetry plane.
+            partners: falloff.as_ref().is_some_and(|f| f.reads_map()),
             ..self.pivot_request(&live.base, live.tool)
         };
         // A falloff that reaches past the selection also moves the points
         // its own settings choose (FO-45/47/48).
-        let reaching = self.active_falloff().filter(|f| f.reaches());
+        let reaching = falloff.filter(|f| f.reaches());
         if let Some(cached) = live
             .pivots
             .get()
@@ -814,6 +893,7 @@ impl crate::Editor {
                 frame,
                 placed: request.placed,
                 reaching: reaching.clone(),
+                partners: request.partners,
                 selection: live.base.selection.clone(),
                 items: resolved
                     .item_targets
@@ -859,6 +939,7 @@ impl crate::Editor {
             context: self.action_context,
             symmetry: self.active_symmetry(),
             placed: None,
+            partners: false,
         }
     }
 

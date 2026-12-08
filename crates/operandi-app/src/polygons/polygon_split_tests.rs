@@ -1,7 +1,7 @@
 //! Synthetic panel, command and keyboard routes; native interaction is separate.
-use super::tests::{draw, key, pointer};
-use super::toolbox_form_tests::button_by_line;
-use super::*;
+use crate::tests::{draw, key, pointer};
+use crate::toolbox_form_tests::button_by_line;
+use crate::*;
 use glam::DVec2;
 use operandi_core::Mesh;
 fn fixture() -> Operandi {
@@ -27,7 +27,7 @@ fn fixture() -> Operandi {
     };
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
     a.editor.scene.selection.mode = Mode::Vertex;
-    a.editor.scene.selection.vertices = vec![0, 2];
+    a.editor.scene.selection.vertices = vec![0, 2].into();
     a.category = toolbox::Category::Polygon;
     a
 }
@@ -170,7 +170,7 @@ fn split_ngon_and_successive_cuts_across_polygons() {
         (1., -1.7),
     ];
     let mut a = plate(&hex, &[&[0, 1, 2, 3, 4, 5]]);
-    a.editor.scene.selection.vertices = vec![0, 3];
+    a.editor.scene.selection.vertices = vec![0, 3].into();
     a.execute("poly.split");
     assert_eq!(a.status, "Ready");
     let mesh = &a.editor.scene.active().unwrap().mesh;
@@ -180,7 +180,7 @@ fn split_ngon_and_successive_cuts_across_polygons() {
     // Two quads side by side (0-1-4-3, 1-2-5-4): vertices 0, 4, 2 cut both.
     let grid = [(0., 0.), (1., 0.), (2., 0.), (0., 1.), (1., 1.), (2., 1.)];
     let mut b = plate(&grid, &[&[0, 1, 4, 3], &[1, 2, 5, 4]]);
-    b.editor.scene.selection.vertices = vec![3, 1, 5];
+    b.editor.scene.selection.vertices = vec![3, 1, 5].into();
     b.execute("poly.split");
     assert_eq!(b.status, "Ready");
     let mesh = &b.editor.scene.active().unwrap().mesh;
@@ -199,7 +199,7 @@ fn split_refuses_a_cut_outside_a_concave_polygon() {
     // Arrow shape: the chord between corners 1 and 3 passes outside at 2.
     let arrow = [(0., 0.), (2., 0.), (1., 0.5), (2., 1.), (0., 1.)];
     let mut a = plate(&arrow, &[&[0, 1, 2, 3, 4]]);
-    a.editor.scene.selection.vertices = vec![1, 3];
+    a.editor.scene.selection.vertices = vec![1, 3].into();
     let before = a.editor.scene.clone();
     a.execute("poly.split");
     assert!(a.status.ends_with("nothing changed"), "{}", a.status);

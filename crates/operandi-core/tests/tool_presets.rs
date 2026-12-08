@@ -25,6 +25,7 @@ fn live(e: &Editor) -> Parameters {
 }
 fn mine() -> Falloff {
     RadialFalloff {
+        solid_core: 0.,
         center: DVec3::new(5., 0., 0.),
         size: DVec3::splat(0.25),
         shape: FalloffShape::EaseIn,
@@ -73,7 +74,7 @@ fn tp10_unnamed_slots_keep_the_users_layer() {
 fn tp12_flex_gives_back_centre_axis_and_falloff() {
     let mut e = column();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1, 2];
+    e.scene.selection.faces = vec![1, 2].into();
     let user = ActionContext {
         center: CenterMode::Origin,
         axis: AxisOrientation::World,
@@ -126,7 +127,7 @@ fn tp14_a_change_while_open_applies_and_is_undone_on_drop() {
 fn tp15_reset_under_thicken_gives_thickens_values() {
     let mut e = column();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![1];
+    e.scene.selection.faces = vec![1].into();
     e.dispatch(Command::Activate(Tool::Thicken)).unwrap();
     e.dispatch(Command::ConfigureSmoothShift(SmoothShiftParameters {
         offset: 0.3,

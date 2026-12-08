@@ -11,7 +11,7 @@
 //! Copyright (c) 2026 Leonard Billeke. Licensed under the MIT licence; the
 //! full text is in `LICENSES/MIT-GSplatKit.txt`.
 
-use super::splat_filter::{HashGrid, insert_nearest};
+use crate::splat_filter::{HashGrid, insert_nearest};
 use glam::{DMat3, DVec3, Quat, Vec3};
 
 /// Each target's `k` drivers and their normalised weights.

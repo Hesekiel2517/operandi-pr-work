@@ -1,8 +1,8 @@
 //! Animation in the app (BEHAVIOR-TIME-KEYS, BEHAVIOR-TIMELINE): the
 //! Items-mode keys, the status light, playback, the timeline strip, the
 //! Animate layout, and per-document keys and undo.
-use super::*;
 use crate::tests::{box_app, draw, draw_held};
+use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);
@@ -99,10 +99,12 @@ fn playback_advances_and_stops_with_one_history_line() {
     let ctx = Context::default();
     let (mut a, _) = items_app();
     a.execute("operandi.time.settings realTime:false");
+    let start = a.editor.scene.time.current_frame();
     a.execute("operandi.time.play");
     frames(&mut a, &ctx, 5);
+    // Playback can leave redraws free under load. The clock tests cover pacing.
     let f = a.editor.scene.time.current_frame();
-    assert!(f >= 3, "played to {f}");
+    assert!(f > start, "playback stayed at frame {f}");
     a.execute("operandi.time.play");
     frames(&mut a, &ctx, 2);
     let stopped = a.editor.scene.time.current_frame();
@@ -616,7 +618,7 @@ fn graph_editor_speed_probe() {
             }
         }
     }
-    a.editor.scene.selection.also = ids.clone();
+    a.editor.scene.selection.also = ids.clone().into();
     a.graph.open = true;
     frames(&mut a, &ctx, 3);
     let shown = a.graph.graph_rect.is_some();
@@ -677,4 +679,264 @@ fn cmd_c_and_cmd_v_over_properties_copy_and_paste_channels() {
         "{}",
         a.status
     );
+}
+
+/// Presses on `from`'s label and drags to each of `to` in turn, then lets go.
+fn sweep_labels(a: &mut Operandi, ctx: &Context, from: Pos2, to: &[Pos2], modifiers: Modifiers) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers,
+    };
+    let _ = draw_held(a, ctx, SIZE, vec![Event::PointerMoved(from)], modifiers);
+    let _ = draw_held(a, ctx, SIZE, vec![button(from, true)], modifiers);
+    for &p in to {
+        // In small steps, as a real drag sends them.
+        for t in [0.5, 1.] {
+            let at = from + (p - from) * t;
+            let _ = draw_held(a, ctx, SIZE, vec![Event::PointerMoved(at)], modifiers);
+        }
+    }
+    let end = *to.last().unwrap_or(&from);
+    let _ = draw_held(a, ctx, SIZE, vec![button(end, false)], modifiers);
+    frames(a, ctx, 2);
+}
+
+/// #133 follow-up (Leo): press a channel label in Item Transform and drag
+/// over the rows: the rows from the press to the pointer are selected,
+/// dragging back lets go of the rows left, a drag from a selected label
+/// sweeps once it reaches another row, and Cmd adds to the selection.
+#[test]
+fn dragging_over_channel_labels_selects_the_rows_passed() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let (mut a, id) = items_app();
+    crate::ui_inventory::take_rects();
+    frames(&mut a, &ctx, 3);
+    let rects = crate::ui_inventory::take_rects();
+    let at = |n: &str| {
+        rects
+            .get(&format!("channel {id}:{n}"))
+            .unwrap_or_else(|| panic!("{n}: {:?}", rects.keys()))
+            .center()
+    };
+    let names = |a: &Operandi| {
+        let mut v: Vec<String> = a
+            .editor
+            .anim
+            .selected_channels
+            .iter()
+            .map(|k| k.channel.clone())
+            .collect();
+        v.sort();
+        v
+    };
+    sweep_labels(&mut a, &ctx, at("pos.X"), &[at("pos.Z")], Modifiers::NONE);
+    assert_eq!(names(&a), ["pos.X", "pos.Y", "pos.Z"], "{}", a.status);
+    // From the selected Position X down to Rotation X, then back to Y.
+    sweep_labels(
+        &mut a,
+        &ctx,
+        at("pos.X"),
+        &[at("rot.X"), at("pos.Y")],
+        Modifiers::NONE,
+    );
+    assert_eq!(names(&a), ["pos.X", "pos.Y"]);
+    // Cmd adds the Scale rows to it.
+    sweep_labels(
+        &mut a,
+        &ctx,
+        at("scl.X"),
+        &[at("scl.Z"), at("scl.Y")],
+        Modifiers::COMMAND,
+    );
+    assert_eq!(names(&a), ["pos.X", "pos.Y", "scl.X", "scl.Y"]);
+}
+
+/// #133 (Leo): after the first channel, clicks on the other Item Transform
+/// labels did nothing (the "Y" and "Z" labels shared one widget id). Click,
+/// Shift-click, Cmd-click and a drag each change the selection.
+#[test]
+fn clicks_on_every_item_transform_label_select_channels() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let (mut a, id) = items_app();
+    crate::ui_inventory::take_rects();
+    frames(&mut a, &ctx, 3);
+    let rects = crate::ui_inventory::take_rects();
+    let at = |n: &str| {
+        rects
+            .get(&format!("channel {id}:{n}"))
+            .unwrap_or_else(|| panic!("{n}: {:?}", rects.keys()))
+            .center()
+    };
+    let names = |a: &Operandi| {
+        let mut v: Vec<String> = a
+            .editor
+            .anim
+            .selected_channels
+            .iter()
+            .map(|k| k.channel.clone())
+            .collect();
+        v.sort();
+        v
+    };
+    let click = |a: &mut Operandi, p: Pos2, modifiers: Modifiers| {
+        let button = |pressed| Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let _ = draw_held(a, &ctx, SIZE, vec![Event::PointerMoved(p)], modifiers);
+        let _ = draw_held(a, &ctx, SIZE, vec![button(true)], modifiers);
+        let _ = draw_held(a, &ctx, SIZE, vec![button(false)], modifiers);
+        frames(a, &ctx, 2);
+    };
+    click(&mut a, at("pos.X"), Modifiers::NONE);
+    assert_eq!(names(&a), ["pos.X"], "{}", a.status);
+    click(&mut a, at("pos.Z"), Modifiers::SHIFT);
+    assert_eq!(names(&a), ["pos.X", "pos.Y", "pos.Z"], "{}", a.status);
+    click(&mut a, at("pos.Y"), Modifiers::COMMAND);
+    assert_eq!(names(&a), ["pos.X", "pos.Z"], "{}", a.status);
+    click(&mut a, at("pos.Y"), Modifiers::NONE);
+    assert_eq!(names(&a), ["pos.Y"], "{}", a.status);
+    sweep_labels(&mut a, &ctx, at("pos.X"), &[at("pos.Z")], Modifiers::NONE);
+    assert_eq!(names(&a), ["pos.X", "pos.Y", "pos.Z"], "{}", a.status);
+}
+
+/// #705: Playblast's Camera, Size and Format are dropdowns, Frame Numbers
+/// a checkbox and Folder has Browse… under it; OK turns the choices into
+/// the command's argument values.
+#[test]
+fn playblast_dialog_offers_dropdowns_and_builds_its_line() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    a.execute("item.add camera");
+    let cam = a.editor.scene.render_camera().expect("a render camera");
+    frames(&mut a, &ctx, 1);
+    a.execute("operandi.anim.dialog kind:playblast");
+    let d = a.anim_ui.dialog.as_mut().expect("the dialog");
+    let form = d.form.as_mut().unwrap();
+    let kind = |key: &str| {
+        form.rows
+            .iter()
+            .find(|r| r.key == key)
+            .unwrap_or_else(|| panic!("{key}"))
+            .kind
+            .clone()
+    };
+    let form::Kind::Choice(cameras) = kind("camera") else {
+        panic!("Camera is a dropdown")
+    };
+    assert_eq!(cameras[0], "Active View");
+    assert!(cameras[1].starts_with("Render Camera"), "{cameras:?}");
+    assert_eq!(cameras.len(), 3, "the view, the render camera, the camera");
+    assert!(matches!(kind("scale"), form::Kind::Choice(_)));
+    assert!(matches!(kind("format"), form::Kind::Choice(_)));
+    assert_eq!(kind("burnIn"), form::Kind::Check);
+    assert_eq!(kind("browse"), form::Kind::Button);
+    let keys: Vec<&str> = form.rows.iter().map(|r| r.key.as_str()).collect();
+    let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+    assert_eq!(
+        at("browse"),
+        at("folder") + 1,
+        "UIC-116: right under Folder"
+    );
+    // The defaults: the view, full size, an .mp4.
+    let line = d.command_line();
+    assert!(
+        line.contains(" camera:view") && line.contains(" scale:1") && line.contains(" format:mp4"),
+        "{line}"
+    );
+    assert!(
+        line.contains(" burnIn:false") && line.contains(" step:1"),
+        "{line}"
+    );
+    assert!(!line.contains("browse"), "{line}");
+    let form = d.form.as_mut().unwrap();
+    form.values.set("camera", form::Value::Choice(2));
+    form.values.set("scale", form::Value::Choice(1));
+    form.values.set("format", form::Value::Choice(2));
+    form.values.set("burnIn", form::Value::Bool(true));
+    let line = d.command_line();
+    assert!(line.contains(&format!(" camera:{cam}")), "{line}");
+    assert!(line.contains(" scale:0.5"), "{line}");
+    assert!(line.contains(" format:images"), "{line}");
+    assert!(line.contains(" burnIn:true"), "{line}");
+    // The built line is one the command takes.
+    let dir = std::env::temp_dir().join(format!("operandi-pb-dialog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let form = d.form.as_mut().unwrap();
+    form.values
+        .set("folder", form::Value::Text(dir.display().to_string()));
+    let line = d.command_line();
+    a.anim_ui.dialog = None;
+    a.execute(&line.replace(" burnIn:true", " burnIn:true open:false"));
+    frames(&mut a, &ctx, 1);
+    let job = a
+        .anim_ui
+        .job
+        .as_ref()
+        .unwrap_or_else(|| panic!("{line}: {}", a.status));
+    assert!(job.burn_in);
+    a.execute("operandi.render.cancelRange");
+    frames(&mut a, &ctx, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #705: the folder chosen in Browse…'s panel goes into the Folder field.
+#[test]
+fn playblast_browse_fills_the_folder() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    frames(&mut a, &ctx, 1);
+    a.execute("operandi.anim.dialog kind:playblast");
+    let answer: crate::file_chooser::HeldAnswer = Default::default();
+    a.held_panel = Some(answer.clone());
+    a.choose(
+        crate::file_chooser::Choose::Folder {
+            folder: std::env::temp_dir(),
+            title: "Choose the output folder",
+        },
+        crate::file_chooser::Purpose::AnimFolder,
+    );
+    *answer.borrow_mut() = Some(Some(PathBuf::from("/tmp/Shots")));
+    a.poll_choice(&ctx);
+    let d = a.anim_ui.dialog.as_ref().expect("the dialog stays open");
+    assert_eq!(d.form.as_ref().unwrap().values.text("folder"), "/tmp/Shots");
+    assert!(d.command_line().contains(" folder:/tmp/Shots"));
+}
+
+/// #706: while a playblast records, posing its frames doesn't count as a
+/// scrub, so every frame draws the way the recorded ones do and the view
+/// holds still instead of flipping between two ways of drawing.
+#[test]
+fn playblast_frames_are_not_drawn_as_a_scrub() {
+    let ctx = Context::default();
+    let (mut a, _) = items_app();
+    frames(&mut a, &ctx, 1);
+    // A scrub outside a playblast still counts.
+    a.execute("operandi.time.set frame:5");
+    frames(&mut a, &ctx, 1);
+    assert!(a.anim_ui.time_moved, "a time change is a scrub");
+    let dir = std::env::temp_dir().join(format!("operandi-pb-still-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    a.execute(&format!(
+        "operandi.view.playblast start:0 end:6 format:images open:false folder:{{{}}}",
+        dir.display()
+    ));
+    for _ in 0..8 {
+        frames(&mut a, &ctx, 1);
+        assert!(a.playblasting(), "{}", a.status);
+        assert!(
+            !a.anim_ui.time_moved,
+            "frame {}",
+            a.editor.scene.time.current_frame()
+        );
+    }
+    a.execute("operandi.render.cancelRange");
+    frames(&mut a, &ctx, 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -37,7 +37,7 @@ pub(crate) fn append_grid_cap_on(mesh: &mut Mesh, ring: &[u32], center: DVec3) {
     }
     let inner = |i: usize| inner_start + (i % n) as u32;
     for i in 0..n {
-        mesh.faces.push(super::cone::cone_face(vec![
+        mesh.faces.push(crate::cone::cone_face(vec![
             ring[(phase + i) % n],
             inner(i),
             inner(i + 1),
@@ -114,7 +114,7 @@ pub(crate) fn append_grid_cap_on(mesh: &mut Mesh, ring: &[u32], center: DVec3) {
                 grid[at(i, j + 1)],
                 grid[at(i, j)],
             ];
-            mesh.faces.push(super::cone::cone_face(
+            mesh.faces.push(crate::cone::cone_face(
                 cell.into_iter().filter(|&v| v != MISSING).collect(),
             ));
         }

@@ -11,21 +11,22 @@
 //! the reference's pointer behaviour wasn't measured). One undo step.
 //! Tool audit Tier 1 adds the placement options (Split at the Middle, Both
 //! Sides, Absolute Distance, Preserve Curvature, Show Position/Distance) as
-//! Tool Properties while a tool is armed. Not built yet: repositioning the
-//! active one with later clicks, Keep Quads, and Split/Cap Sections/Gap
-//! (greyed). The tab is drawn from its form, `assets/forms/toolbox.edge.json`
+//! Tool Properties while a tool is armed. Add Loop's Split, Cap Sections
+//! and Gap reuse Loop Slice's engine (AL-Q02); its Keep Quads is a
+//! measured no-op (AL-Q01).
+//! Not built yet: repositioning the active one with later clicks. The tab is drawn from its form, `assets/forms/toolbox.edge.json`
 //! (layouts stage 3 batch 4); its Add Loop / Add Point rows run the
 //! `Add Loop` / `Add Point` commands.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
+use crate::*;
 use operandi_core::EdgeInsertOptions;
 
 /// Tool properties of Add Loop or Add Point. `position` is the percent of
 /// the last placement (AL-06: a click replaces it) and the default for
 /// `edge.addLoop` / `edge.addPoint`.
 /// The armed Add Loop / Add Point's Tool Properties.
-pub(super) struct EdgeInsertFields;
+pub(crate) struct EdgeInsertFields;
 
 impl ToolFields for EdgeInsertFields {
     type P = InsertSettings;
@@ -175,12 +176,7 @@ impl ToolFields for EdgeInsertFields {
                 .tip("Show the distance from the edge's start point while placing"),
             );
         if is_loop {
-            let later = "Not built yet: its behaviour needs measuring first (tool audit Tier 1)";
-            f.separator()
-                .unbuilt("Keep Quads", "off", later)
-                .unbuilt("Split", "off", later)
-                .unbuilt("Cap Sections", "off", later)
-                .unbuilt("Gap", "0 m", later);
+            add_loop_split_fields(&mut f, o);
         }
         f.note("Click an edge to add; hold and drag to slide it. Ctrl: middle.");
         f
@@ -192,13 +188,67 @@ impl ToolFields for EdgeInsertFields {
     }
 }
 
+/// Add Loop's Keep Quads, Split, Cap Sections and Gap: Split, Cap Sections
+/// and Gap are Loop Slice's, made by its engine (AL-Q02); Keep Quads
+/// changes nothing on Add Loop (AL-Q01). Cap
+/// Sections and Gap are greyed in place without Split (UIC-92).
+fn add_loop_split_fields(f: &mut ToolForm<InsertSettings>, o: &EdgeInsertOptions) {
+    const USED_WITH_SPLIT: &str = "Used with Split on";
+    f.separator()
+        .field(
+            tf::check(
+                "insert_keep_quads",
+                "Keep Quads",
+                |p: &InsertSettings| p.options.keep_quads,
+                |p, on| p.options.keep_quads = on,
+            )
+            .tip("Keeps quads where a cut turns a corner; Add Loop's loops run straight, so nothing changes"),
+        )
+        .field(
+            tf::check(
+                "insert_split",
+                "Split",
+                |p: &InsertSettings| p.options.split,
+                |p, on| p.options.split = on,
+            )
+            .tip("The mesh comes apart along the new loop"),
+        )
+        .field(
+            tf::check(
+                "insert_cap_sections",
+                "Cap Sections",
+                |p: &InsertSettings| p.options.cap_sections,
+                |p, on| p.options.cap_sections = on,
+            )
+            .tip("Close each side of a loop that runs all the way round with one polygon")
+            .enabled_if(o.split, USED_WITH_SPLIT),
+        )
+        .field(
+            tf::number(
+                "insert_gap",
+                "Gap",
+                Unit::Distance,
+                |p: &InsertSettings| p.options.gap,
+                |p, v| {
+                    if !v.is_finite() || v < 0. {
+                        return Err("Gap must be zero or more".into());
+                    }
+                    p.options.gap = v;
+                    Ok(())
+                },
+            )
+            .tip("Open a gap this wide along the loop, centred on it")
+            .enabled_if(o.split, USED_WITH_SPLIT),
+        );
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct InsertSettings {
-    pub(super) position: f64,
-    pub(super) middle: bool,
-    pub(super) show_position: bool,
-    pub(super) show_distance: bool,
-    pub(super) options: EdgeInsertOptions,
+pub(crate) struct InsertSettings {
+    pub(crate) position: f64,
+    pub(crate) middle: bool,
+    pub(crate) show_position: bool,
+    pub(crate) show_distance: bool,
+    pub(crate) options: EdgeInsertOptions,
 }
 impl Default for InsertSettings {
     fn default() -> Self {
@@ -225,12 +275,12 @@ impl InsertSettings {
 
 /// The armed click tool of the Edge panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EdgeClick {
+pub(crate) enum EdgeClick {
     AddLoop,
     AddPoint,
 }
 impl EdgeClick {
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::AddLoop => "Add Loop",
             Self::AddPoint => "Add Point",
@@ -246,7 +296,7 @@ impl EdgeClick {
 
 /// Input-map action of an Edge command row (distinct from Polygon actions
 /// that share a label, such as Remove and Collapse).
-pub(super) fn edge_action(command: EdgeCommand) -> &'static str {
+pub(crate) fn edge_action(command: EdgeCommand) -> &'static str {
     match command {
         EdgeCommand::Subdivide => "Edge Subdivide",
         EdgeCommand::Collapse => "Edge Collapse",
@@ -260,7 +310,7 @@ pub(super) fn edge_action(command: EdgeCommand) -> &'static str {
 impl Operandi {
     /// `tool.attr edge.bevel|edge.chamfer <attribute> <value|?>`: the same
     /// properties as the panel, on the active Edge Bevel / Edge Chamfer.
-    pub(super) fn edge_bevel_property(&mut self, bevel: bool, attr: &str, value: &str) {
+    pub(crate) fn edge_bevel_property(&mut self, bevel: bool, attr: &str, value: &str) {
         use operandi_core::{EdgeBevelMode, EdgeBevelShape, EdgeEnd};
         let tool = if bevel {
             Tool::EdgeBevel
@@ -283,7 +333,6 @@ impl Operandi {
                 "shape" => format!("{:?}", o.shape).to_ascii_lowercase(),
                 "depth" => format!("{} %", p.chamfer.depth),
                 "parallel" => (o.parallel as u8).to_string(),
-                "loopslide" => (o.loop_slide as u8).to_string(),
                 "miteringstyle" | "cornerpattern" => match o.corner {
                     operandi_core::CornerPattern::NoMitering => "neutral".into(),
                     operandi_core::CornerPattern::Balanced => "default".into(),
@@ -359,7 +408,9 @@ impl Operandi {
                 // Script units: 0–1, or a value with % (map percent).
                 "depth" => p.chamfer.depth = operandi_core::command_names::script_percent(value)?,
                 "parallel" if !bevel => o.parallel = flag()?,
-                "loopslide" if bevel => o.loop_slide = flag()?,
+                // Loop Slide was removed (Jason, 2026-12-03): old scripts
+                // that set it still run, and the bevel keeps its width.
+                "loopslide" if bevel => _ = flag()?,
                 // Mitering Style (Corner Pattern until 2026-11-25; the old
                 // attribute and value names still work).
                 "miteringstyle" | "cornerpattern" if bevel => {
@@ -431,7 +482,7 @@ impl Operandi {
     }
 
     /// Run an Edge command row (panel, shortcut and `edge.<verb>`).
-    pub(super) fn run_edge_command(&mut self, command: EdgeCommand) {
+    pub(crate) fn run_edge_command(&mut self, command: EdgeCommand) {
         let succeeded = self.run_ok(Command::EdgeCommand(command));
         if succeeded {
             self.status = format!("{} done", command.label());
@@ -439,7 +490,7 @@ impl Operandi {
     }
 
     /// Arm or disarm an Edge click tool (panel row and `tool.set`).
-    pub(super) fn toggle_edge_click(&mut self, tool: EdgeClick) {
+    pub(crate) fn toggle_edge_click(&mut self, tool: EdgeClick) {
         if self.edge_click == Some(tool) {
             self.edge_click = None;
             self.status = format!("{} off", tool.label());
@@ -458,7 +509,7 @@ impl Operandi {
 
     /// Nearest visible edge of the active item under `p`, with the pointer's
     /// position along it (0..1 from the first point).
-    pub(super) fn pick_edge_parameter(&self, p: Pos2, r: Rect) -> Option<(u32, u32, f64)> {
+    pub(crate) fn pick_edge_parameter(&self, p: Pos2, r: Rect) -> Option<(u32, u32, f64)> {
         let item = self
             .editor
             .scene
@@ -508,7 +559,7 @@ impl Operandi {
     /// click was consumed.
     /// Click with an armed Add Loop / Add Point. Returns whether the click
     /// was taken, and the slide gesture to keep while the button is held.
-    pub(super) fn edge_click_at(
+    pub(crate) fn edge_click_at(
         &mut self,
         p: Pos2,
         r: Rect,
@@ -560,14 +611,14 @@ impl Operandi {
         Some([project(a)?, project(b)?])
     }
 
-    pub(super) fn insert_settings(&self, tool: EdgeClick) -> &InsertSettings {
+    pub(crate) fn insert_settings(&self, tool: EdgeClick) -> &InsertSettings {
         match tool {
             EdgeClick::AddLoop => &self.add_loop_settings,
             EdgeClick::AddPoint => &self.add_point_settings,
         }
     }
 
-    pub(super) fn insert_settings_mut(&mut self, tool: EdgeClick) -> &mut InsertSettings {
+    pub(crate) fn insert_settings_mut(&mut self, tool: EdgeClick) -> &mut InsertSettings {
         match tool {
             EdgeClick::AddLoop => &mut self.add_loop_settings,
             EdgeClick::AddPoint => &mut self.add_point_settings,
@@ -607,7 +658,7 @@ impl Operandi {
 
     /// Viewport readout for a placement: Show Position (percent) and/or Show
     /// Distance (metres from the edge's start point `a`).
-    pub(super) fn insert_readout(&self, tool: EdgeClick, a: u32, b: u32, t: f64) -> String {
+    pub(crate) fn insert_readout(&self, tool: EdgeClick, a: u32, b: u32, t: f64) -> String {
         let settings = self.insert_settings(tool);
         let mut parts = Vec::new();
         if settings.show_position {
@@ -626,7 +677,7 @@ impl Operandi {
 
     /// Slide the loop just added: undo it and add it again at the pointer's
     /// place along the edge, so the whole gesture stays one undo step.
-    pub(super) fn edge_insert_slide(
+    pub(crate) fn edge_insert_slide(
         &mut self,
         tool: EdgeClick,
         a: u32,
@@ -669,7 +720,7 @@ impl Operandi {
 
     /// `edge.addLoop` / `edge.addPoint [position:<0–1 or %>]` on the selected
     /// edges of the active mesh (Edge mode).
-    pub(super) fn edge_insert_command(&mut self, tool: EdgeClick, args: &[String]) {
+    pub(crate) fn edge_insert_command(&mut self, tool: EdgeClick, args: &[String]) {
         let settings = self.insert_settings(tool).clone();
         let mut percent = if settings.middle {
             50.
@@ -735,6 +786,6 @@ impl Operandi {
 /// AL-02/03, AL-PHY-01/02: the click and slide land on 0.5% steps (74.5%,
 /// 43.5%, 25.5% were measured), kept off the edge ends. Provisional: one
 /// measured sample at another zoom rounded to 1% instead (AL-Q02).
-pub(super) fn position_step(t: f64) -> f64 {
+pub(crate) fn position_step(t: f64) -> f64 {
     ((t * 200.).round() / 200.).clamp(0.01, 0.99)
 }

@@ -288,7 +288,7 @@ pub fn run_stack(
 
 /// The refusal for a step a splat stack doesn't take.
 pub const NOT_A_DEFORMER: &str =
-    "Gaussian Splats take only deformers and Falloff steps in their stack";
+    "Gaussian Splats and VDB Volumes take only deformers and Falloff steps in their stack";
 
 /// The hash grid cell for binding splats to `rest`: about the points'
 /// spacing.

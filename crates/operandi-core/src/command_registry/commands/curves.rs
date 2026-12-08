@@ -9,6 +9,11 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("poly.makeCurveClosed", Modeling, "Makes a closed Curve through the selected vertices, in selection order (CC-01).")
         .headless("Make a closed Curve through the selected vertices in selection order; Polygon mode with the curve selected after.", &[])
         .undo().operandi(),
+    // KD-01: the two above by name, for their keys (Ctrl+P, Shift+O).
+    action("Make Closed Curve", Modeling, "Makes a closed Curve through the selected vertices, in selection order (poly.makeCurveClosed).")
+        .undo().operandi(),
+    action("Make Open Curve", Modeling, "Makes an open Curve through the selected vertices, in selection order (poly.makeCurveOpen).")
+        .undo().operandi(),
     script("poly.makeCurveFill", Modeling, "Adds a flat Curve Fill polygon to each selected closed curve, keeping the curve (CC-10).")
         .headless("Add a Curve Fill polygon to each selected closed curve.", &[])
         .undo().operandi(),

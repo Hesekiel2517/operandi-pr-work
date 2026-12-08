@@ -108,7 +108,8 @@ pub(crate) fn copy_name(base: &str, taken: &mut BTreeSet<String>) -> String {
 }
 
 /// A transform from a world matrix under `parent_world`, keeping a
-/// negative scale (instances can't re-make their mesh).
+/// negative scale (instances can't re-make their mesh) and a lean
+/// (item_shear.rs).
 pub(crate) fn local_transform(parent_world: DMat4, world: DMat4) -> Result<crate::Transform> {
     let local = parent_world.inverse() * world;
     // A mirroring matrix: split off a mirror on X (where the plain Mirror
@@ -124,21 +125,24 @@ pub(crate) fn local_transform(parent_world: DMat4, world: DMat4) -> Result<crate
         return Err("The copy's transform isn't finite".into());
     }
     let [x, y, z] = crate::scene::RotationOrder::Xyz.angles(rotation).to_array();
-    Ok(crate::Transform {
+    let plain = crate::Transform {
         translation,
         rotation: DVec3::new(x, y, z),
         scale,
         zxy: false,
         order: None,
-    })
+        shear: glam::DVec3::ZERO,
+    };
+    Ok(crate::item_shear::or_leaning(plain, local))
 }
 
 /// A fresh copy of `item` with id `id`: an instance of `mesh_source` or an
 /// ordinary copy.
-fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> Item {
+fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
     let mut copy = item.clone();
     copy.id = id;
     copy.source_id = None;
+    copy.usd_origin = None;
     copy.source_display_name = None;
     if instance_of.is_some() {
         copy.instance_of = instance_of;
@@ -395,6 +399,7 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64) -> Result<usize> 
     let mut ids = Ids(scene.next_id.max(next_item_id));
     let first = ids.0;
     for &id in &sources {
+        let start = ids.0;
         place_items(
             scene,
             id,
@@ -404,6 +409,15 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64) -> Result<usize> 
             true,
             &mut ids,
         )?;
+        // Right under the original in the list (the tester, 2026-11-27).
+        for made in (start..ids.0).rev() {
+            if scene
+                .item(made)
+                .is_some_and(|i| i.parent == scene.item(id).and_then(|s| s.parent))
+            {
+                scene.place_after(id, made);
+            }
+        }
     }
     scene.next_id = ids.0;
     let made: Vec<u64> = (first..ids.0).collect();

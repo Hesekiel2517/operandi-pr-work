@@ -1,11 +1,11 @@
 //! Constrain to Background in the app (SPEC-BACKGROUND-CONSTRAINT,
 //! BEHAVIOR-MESH-CONSTRAINT): the Mesh Constraint button and popover, its
 //! Tool Properties rows, Esc, saved settings, and the view a press notes.
-use super::tests::{draw, key, pointer};
-use super::*;
 use crate::background_ui::{BackgroundFields, PopoverFields};
 use crate::prefs_file::PrefsFile;
+use crate::tests::{draw, key, pointer};
 use crate::tool_form::ToolFields;
+use crate::*;
 use operandi_core::background_constraint::{BackgroundConstraint, GeometryConstraint};
 
 const SIZE: Vec2 = vec2(1440., 900.);
@@ -206,9 +206,9 @@ const WIDE: Vec2 = vec2(2600., 900.);
 
 /// Click at `at` with `held` down, then draw a settled frame.
 fn click(a: &mut Operandi, ctx: &Context, at: Pos2, held: Modifiers) -> egui::FullOutput {
-    super::tests::draw_held(a, ctx, WIDE, vec![Event::PointerMoved(at)], held);
-    super::tests::draw_held(a, ctx, WIDE, vec![pointer(at, true, held)], held);
-    super::tests::draw_held(a, ctx, WIDE, vec![pointer(at, false, held)], held);
+    crate::tests::draw_held(a, ctx, WIDE, vec![Event::PointerMoved(at)], held);
+    crate::tests::draw_held(a, ctx, WIDE, vec![pointer(at, true, held)], held);
+    crate::tests::draw_held(a, ctx, WIDE, vec![pointer(at, false, held)], held);
     draw(a, ctx, WIDE, vec![])
 }
 
@@ -423,7 +423,7 @@ fn mc08_a_snapped_point_ends_on_the_background() {
     a.camera.distance = 6.;
     draw(&mut a, &ctx, SIZE, vec![]);
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.activate(Tool::Move);
     a.toggle_snapping();
     a.toggle_background_constraint();

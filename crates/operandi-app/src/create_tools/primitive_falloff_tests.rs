@@ -2,8 +2,8 @@
 //! falloff's handles can be dragged and the falloff switched without the
 //! tool dropping; the Falloff section starts folded and greys its rows with
 //! a reason when no usable falloff is on (UIC-105/106, UIC-117).
-use super::*;
 use crate::tool_form::{Item, ToolFields};
+use crate::*;
 use operandi_core::{LinearFalloff, SelectionFalloff};
 
 fn rect() -> Rect {

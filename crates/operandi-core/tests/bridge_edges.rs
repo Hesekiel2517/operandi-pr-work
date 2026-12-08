@@ -94,7 +94,7 @@ fn editor(m: Mesh, edges: Vec<(u32, u32)>) -> Editor {
     e.scene.active_mut().unwrap().mesh = m.into();
     e.synchronize_identities().unwrap();
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = edges;
+    e.scene.selection.edges = edges.into();
     e
 }
 
@@ -104,6 +104,7 @@ fn two_border_edges_bridge_under_any_work_plane_action_center_and_falloff() {
     // Bottom-view work plane, Selection action center and a linear
     // falloff: none of them stops Bridge any more.
     e.scene.workplane = scene::Workplane {
+        rotation: None,
         fixed: true,
         plane: 1,
         center: DVec3::new(0., -2., 0.),
@@ -277,18 +278,20 @@ fn loops_bridge_and_twist_turns_the_pairing() {
 fn refusals_leave_the_scene_as_it_was() {
     let m = gap_runs();
     let p = BridgeParameters::default();
-    // One run, unequal runs, a shared point, a branch.
+    // One run, a shared point, a branch.
     assert!(edge_bridge(&m, &[(2, 5), (5, 8)], p).is_err());
-    assert!(edge_bridge(&m, &[(2, 5), (5, 8), (9, 12)], p).is_err());
     assert!(edge_bridge(&m, &[(2, 5), (5, 8), (4, 5), (9, 12)], p).is_err());
-    let mut e = editor(m, vec![(2, 5), (9, 12), (12, 15)]);
+    // Unequal runs fan out at the shorter one (BR2-06).
+    let (fanned, _) = edge_bridge(&m, &[(2, 5), (5, 8), (9, 12)], p).unwrap();
+    fanned.validate().unwrap();
+    let mut e = editor(m, vec![(2, 5), (5, 8), (4, 5), (9, 12)]);
     e.dispatch(Command::ArmBridge).unwrap();
     let before = e.scene.clone();
     assert!(e.bridge_eligibility().is_ok());
     assert!(e.dispatch(Command::Apply).is_err());
     assert_eq!(e.scene, before);
     // A single edge is greyed with a reason.
-    e.scene.selection.edges = vec![(2, 5)];
+    e.scene.selection.edges = vec![(2, 5)].into();
     assert!(e.bridge_eligibility().is_err());
 }
 

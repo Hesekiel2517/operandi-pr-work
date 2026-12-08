@@ -5,7 +5,7 @@
 //! (UIC-80..99); OK runs one command, one undo step (UIC-96); values are
 //! remembered (UIC-95). With `name:value` arguments the command runs at
 //! once without the dialog.
-use super::*;
+use crate::*;
 use operandi_core::FalloffShape;
 use operandi_core::auto_part::{AutoPartOptions, AutoPartSpace};
 use operandi_core::heat_weight::HeatWeightOptions;
@@ -14,7 +14,7 @@ use select_tools_ui::parse_form_args;
 
 /// Which kit dialog is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum KitDialogKind {
+pub(crate) enum KitDialogKind {
     HeatWeight,
     AutoPart,
     Skeleton,
@@ -92,7 +92,7 @@ impl KitDialogKind {
 }
 
 /// The open kit dialog.
-pub(super) struct KitDialog {
+pub(crate) struct KitDialog {
     kind: KitDialogKind,
     form: form::Dialog,
 }
@@ -144,7 +144,7 @@ fn skeleton_options(v: &form::Values) -> SkeletonOptions {
 impl Operandi {
     /// The menu entry or command line: with arguments it runs at once,
     /// bare it opens the dialog with the last values.
-    pub(super) fn kit_dialog_line(&mut self, kind: KitDialogKind, rest: &str) {
+    pub(crate) fn kit_dialog_line(&mut self, kind: KitDialogKind, rest: &str) {
         if self.kit_dialog.is_some() {
             return;
         }
@@ -212,7 +212,7 @@ impl Operandi {
     }
 
     /// The open dialog, once per frame.
-    pub(super) fn kit_dialogs(&mut self, ctx: &Context) {
+    pub(crate) fn kit_dialogs(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.kit_dialog.take() else {
             return;
         };

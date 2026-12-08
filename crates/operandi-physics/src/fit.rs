@@ -1,0 +1,73 @@
+//! Automatic collision shapes: a mesh that is really a box or a sphere
+//! (a subdivided cube, a UV sphere) collides as that primitive instead of
+//! as a hull over every point, which is far faster for many bodies.
+//!
+//! Ported from aisPhysics (`solver_bullet.py`, `_primitive_from_verts`)
+//! under the MIT licence; its copyright and permission notice is in
+//! LICENSES/MIT-aisPhysics.txt.
+
+use crate::setup::{ColliderShape, Pose, Vec3};
+
+/// How far points may stray from a perfect box or sphere, as a share of
+/// the shape's largest half size (aisPhysics' default, 2 %).
+pub const DEFAULT_FIT_TOLERANCE: f32 = 0.02;
+/// Below this a half size or radius counts as zero, metres.
+const TINY: f32 = 1.0e-9;
+/// A box or sphere needs at least this many points to be recognised.
+const MIN_POINTS: usize = 4;
+
+/// The best shape for a moving body made of `points` (in the item's
+/// space): a box when every point lies on the faces of the points'
+/// axis-aligned bounding box, a sphere when every point is about as far
+/// from their centre, else the convex hull. The pose places the shape's
+/// centre in the item's space.
+pub fn auto_shape(points: &[Vec3], tolerance: f32) -> (ColliderShape, Pose) {
+    fit_primitive(points, tolerance).unwrap_or_else(|| {
+        let hull = ColliderShape::ConvexHull {
+            points: points.to_vec(),
+        };
+        (hull, Pose::IDENTITY)
+    })
+}
+
+/// A box or sphere matching the points within `tolerance`, or `None`.
+pub fn fit_primitive(points: &[Vec3], tolerance: f32) -> Option<(ColliderShape, Pose)> {
+    if points.len() < MIN_POINTS || points.iter().flatten().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for p in points {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    let centre: Vec3 = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
+    let half: Vec3 = std::array::from_fn(|i| (hi[i] - lo[i]) * 0.5);
+    let scale = half.iter().copied().fold(TINY, f32::max);
+    let limit = tolerance * scale;
+
+    // Box: each point is on one of the faces (subdivided boxes qualify,
+    // spheres don't: most of their points sit off the faces).
+    let on_a_face = |p: &Vec3| (0..3).any(|i| ((p[i] - centre[i]).abs() - half[i]).abs() < limit);
+    if half.iter().all(|&h| h > limit) && points.iter().all(on_a_face) {
+        let shape = ColliderShape::Box { half_extents: half };
+        return Some((shape, Pose::at(centre)));
+    }
+
+    // Sphere: every point about as far from the points' mean.
+    let n = points.len() as f32;
+    let mean: Vec3 = std::array::from_fn(|i| points.iter().map(|p| p[i]).sum::<f32>() / n);
+    let distances: Vec<f32> = points.iter().map(|p| distance(*p, mean)).collect();
+    let radius = distances.iter().sum::<f32>() / n;
+    let variance = distances.iter().map(|d| (d - radius).powi(2)).sum::<f32>() / n;
+    if radius > TINY && variance.sqrt() / radius < tolerance {
+        return Some((ColliderShape::Sphere { radius }, Pose::at(mean)));
+    }
+    None
+}
+
+fn distance(a: Vec3, b: Vec3) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}

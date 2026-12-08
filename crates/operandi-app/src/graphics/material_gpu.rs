@@ -53,9 +53,8 @@ pub fn bindings() -> String {
 }
 
 /// The scene bind group layout's material entries.
-/// `vertex`: the vertex stage reads them too (the fill's displacement,
-/// VM-Q11); the patch pipelines leave them to the fragment stage, which
-/// keeps their vertex stage under Metal's 16 buffers.
+/// `vertex`: the vertex stage reads them too (the fill's and the
+/// patches' displacement, VM-Q11).
 pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let stages = if vertex {
         wgpu::ShaderStages::VERTEX_FRAGMENT
@@ -95,6 +94,7 @@ pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
 }
 
 pub struct MaterialGpu {
+    snapshot: Option<Arc<GpuMaterials>>,
     /// The `GpuMaterials` generation applied (0: none).
     generation: u64,
     params: wgpu::Buffer,
@@ -180,6 +180,7 @@ impl MaterialGpu {
             .collect();
         let blank = upload(device, queue, &ImageData::unreadable());
         Self {
+            snapshot: None,
             generation: 0,
             params: storage(device, "Operandi material parameters", &param_bytes(&[])),
             instances: storage(device, "Operandi material instances", &[0; 16]),
@@ -378,6 +379,34 @@ impl MaterialGpu {
         }
     }
 
+    /// The bindings and generated shader stay live while a slider changes
+    /// fixed-size rows. Compare against what this device actually drew, so
+    /// dropped frames, undo and multiple views need no special treatment.
+    fn patch_material_rows(
+        &self,
+        queue: &wgpu::Queue,
+        old: &GpuMaterials,
+        new: &GpuMaterials,
+    ) -> bool {
+        if old.source != new.source
+            || old.instances != new.instances
+            || old.shadow != new.shadow
+            || old.painted != new.painted
+            || old.params.len() != new.params.len()
+            || old.clear.len() != new.clear.len()
+            || !old
+                .images
+                .iter()
+                .map(|im| im.key)
+                .eq(new.images.iter().map(|im| im.key))
+        {
+            return false;
+        }
+        write_changed_rows(queue, &self.clear, 0, &old.clear, &new.clear);
+        write_changed_rows(queue, &self.params, LUT_ROWS, &old.params, &new.params);
+        true
+    }
+
     /// Bring the GPU side up to `materials`. Returns true when the scene
     /// bind group must be rebuilt (buffers or textures changed). `compile`
     /// makes the fill pipeline for a generated module.
@@ -385,7 +414,7 @@ impl MaterialGpu {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        materials: Option<&GpuMaterials>,
+        materials: Option<&Arc<GpuMaterials>>,
         compile: &dyn Fn(&str) -> Option<FillSet>,
         spawn: &dyn Fn(String) -> std::sync::mpsc::Receiver<Option<FillSet>>,
     ) -> bool {
@@ -394,6 +423,12 @@ impl MaterialGpu {
             return false;
         }
         self.generation = generation;
+        let previous = std::mem::replace(&mut self.snapshot, materials.cloned());
+        if let Some((old, new)) = previous.as_deref().zip(materials)
+            && self.patch_material_rows(queue, old, new)
+        {
+            return false;
+        }
         let Some(m) = materials else {
             self.current = None;
             self.pending = None;
@@ -429,6 +464,12 @@ impl MaterialGpu {
                 let entry = self.pipelines.remove(k);
                 self.pipelines.push(entry);
                 self.pipelines.last().map(|(_, p)| p.clone())
+            }
+            // Constants including uniform diffuse fills need only the existing
+            // plain pipeline. Its shader reads the same parameter rows.
+            None if m.plain_shader => {
+                self.pending = None;
+                None
             }
             // Already on its way: keep waiting for it.
             None if self.pending.as_ref().is_some_and(|(s, _)| *s == m.source) => None,
@@ -537,6 +578,27 @@ impl MaterialGpu {
             }
         }));
         out
+    }
+}
+
+/// Upload only the rows whose contents changed. A diffuse move normally
+/// writes one vec4 shared by every mesh with that tag.
+fn write_changed_rows(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    first: usize,
+    old: &[[f32; 4]],
+    new: &[[f32; 4]],
+) {
+    for (i, (old, new)) in old.iter().zip(new).enumerate() {
+        if old != new {
+            let bytes = new.map(f32::to_le_bytes);
+            queue.write_buffer(
+                buffer,
+                ((first + i) * size_of::<[f32; 4]>()) as u64,
+                bytes.as_flattened(),
+            );
+        }
     }
 }
 

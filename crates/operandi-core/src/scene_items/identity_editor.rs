@@ -114,6 +114,29 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        // The item list's trail starts over with each outermost command:
+        // what the command touches is then known against the scene as it
+        // was here, which is the one its undo step starts from and the one
+        // the identities last saw (stamped_items.rs, huge-scene D3).
+        if self.session.dispatch_depth == 0 {
+            self.scene.items.rebase();
+        }
+        let result = self.dispatch_transaction_yielding(cmd, report);
+        // #542: a command that took the selection off a mesh lets go of
+        // its picked Mesh Stack op (meshop_row_leave.rs).
+        self.leave_op_row_of_deselected_mesh();
+        // HS-11: what the command read-opened of a packed mesh goes back,
+        // also when it failed and in the undo steps that share the items.
+        if self.session.dispatch_depth == 0 {
+            self.shed_open_copies();
+        }
+        result
+    }
+    fn dispatch_transaction_yielding(
+        &mut self,
+        cmd: Command,
+        report: &mut Option<crate::history_completion::HistoryReport>,
+    ) -> Result<()> {
         // UIC-307: a top-level command an open tool would refuse settles
         // the tool, runs, and starts the tool again (tool_yield.rs).
         if self.session.dispatch_depth == 0

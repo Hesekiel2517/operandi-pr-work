@@ -1,7 +1,7 @@
 //! The crash-recovery journal forces each write to disk (~100 ms on macOS),
 //! so it must not write every frame of a drag (Jason, 2026-11-01).
-use super::tests::{draw, pointer};
-use super::*;
+use crate::tests::{draw, pointer};
+use crate::*;
 use std::time::{Duration, Instant};
 
 /// Runs the journal as if the interval had passed, after any write
@@ -173,4 +173,80 @@ fn a_failing_recovery_copy_shows_its_dialog_once_until_a_write_succeeds() {
     a.journal_result(Ok(()));
     a.journal_result(Err("disk full".into()));
     assert!(a.file_error.is_some(), "shown again after a success");
+}
+
+/// Close Scene doesn't wait for a recovery write still running (minutes
+/// for a scene of tens of millions of polygons): the write finishes in the
+/// background, its file goes, and nothing of the closed scene is kept as
+/// journaled.
+#[test]
+fn close_scene_does_not_wait_for_a_running_journal_write() {
+    let (mut a, _ctx, _) = sphere_with_move();
+    a.run(Command::Cancel);
+    let path = a.journal_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let scene = a.editor.scene.clone();
+    let slow = Duration::from_millis(400);
+    let write_to = path.clone();
+    a.journal_job = Some(std::thread::spawn(move || {
+        std::thread::sleep(slow);
+        persistence::save(&write_to, &scene).map(|()| Some(scene))
+    }));
+    let started = Instant::now();
+    a.close_active_scene();
+    assert!(started.elapsed() < slow / 2, "{:?}", started.elapsed());
+    assert!(a.journal_job.is_some(), "the write is still collected");
+    a.finish_journal();
+    assert!(!path.exists(), "the closed scene's journal is gone");
+    assert!(a.journaled.is_none() && !a.journal_error_shown);
+}
+
+/// Quit doesn't wait for a recovery write still encoding (minutes for a
+/// scene of tens of millions of polygons): the write is called off and
+/// never puts a file on disk (journal_gate.rs).
+#[test]
+fn quit_calls_off_a_journal_write_still_encoding() {
+    let (mut a, _ctx, _) = sphere_with_move();
+    a.run(Command::Cancel);
+    let path = a.journal_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let scene = a.editor.scene.clone();
+    let encoding = Duration::from_millis(400);
+    let gate = files::journal_gate::JournalGate::default();
+    a.scenes.journal_gate = gate.clone();
+    let (write_to, done) = (path.clone(), std::sync::mpsc::channel());
+    let (finished, wait_for_it) = done;
+    a.journal_job = Some(std::thread::spawn(move || {
+        std::thread::sleep(encoding);
+        let written = gate.start_writing();
+        if written {
+            persistence::save(&write_to, &scene)?;
+        }
+        let _ = finished.send(written);
+        Ok(written.then_some(scene))
+    }));
+    let started = Instant::now();
+    a.continue_quit();
+    assert!(a.allow_close);
+    assert!(started.elapsed() < encoding / 2, "{:?}", started.elapsed());
+    let written = wait_for_it.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(!written, "called off");
+    assert!(!path.exists(), "no recovery offered next time");
+}
+
+/// A recovery write already writing its file when quit comes is finished,
+/// then deleted, so no temporary or journal file is left behind.
+#[test]
+fn quit_finishes_a_journal_write_already_writing_then_deletes_it() {
+    let (mut a, ctx, _) = sphere_with_move();
+    a.run(Command::Cancel);
+    a.run(Command::NewMesh);
+    journal_due_now(&mut a, &ctx);
+    // Let the write reach its file before quitting.
+    while !a.journal_job.as_ref().unwrap().is_finished() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    a.continue_quit();
+    assert!(a.journal_job.is_none());
+    assert!(!a.journal_path().exists());
 }

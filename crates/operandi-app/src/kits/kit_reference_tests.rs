@@ -1,7 +1,7 @@
 //! Reference-style kits in the app (kits phase 2, step 2; docs/KITS.md
 //! "Reference-style kits"): installed, listed, turned on (adds nothing)
 //! and checked, typed and over the MCP bridge. The kits are hand-written.
-use super::*;
+use crate::*;
 use std::path::{Path, PathBuf};
 
 fn temp(tag: &str) -> PathBuf {

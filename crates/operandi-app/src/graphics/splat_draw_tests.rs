@@ -1,8 +1,8 @@
 //! Gaussian Splats draw in the viewport (splat_gpu.rs), a mesh in front
 //! hides them (the shader tests the scene's depth), and the cleanup hides
 //! splats without touching the file.
-use super::*;
 use crate::camera::View;
+use crate::*;
 use operandi_core::channels::{self, Target};
 use operandi_core::item_list::AddItemKind;
 
@@ -73,7 +73,7 @@ fn capture() -> std::path::PathBuf {
 /// The Top view's picture of a floor at `y`, with or without the splat
 /// grid at the origin; `hide` sets Hide Below Opacity to 100 %.
 fn picture(y: f64, splats: bool, hide: bool) -> Option<Vec<u8>> {
-    let state = super::performance_tests::headless_gpu()?;
+    let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = Operandi::empty();
@@ -105,7 +105,7 @@ fn picture(y: f64, splats: bool, hide: bool) -> Option<Vec<u8>> {
     a.camera.target = DVec3::ZERO;
     a.camera.distance = 3.;
     for _ in 0..3 {
-        super::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
+        crate::tests::draw(&mut a, &ctx, vec2(600., 400.), vec![]);
     }
     let views = a.viewport_gpu.as_ref().unwrap().read_views();
     views

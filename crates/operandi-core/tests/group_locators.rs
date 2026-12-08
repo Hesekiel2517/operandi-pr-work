@@ -10,8 +10,8 @@
 //!    its local transform exactly; the locator takes the first selected
 //!    item's list place and ends up the only selection; one undo step.
 //! 4. With mixed parents the locator is top level at the origin and every
-//!    child keeps its world placement; a child that would need shear
-//!    refuses the whole command and leaves the scene alone.
+//!    child keeps its world placement; a child that leans there takes a
+//!    shear (item_shear.rs).
 //! 5. No selection is an error with no undo step.
 //! 6. Component tools refuse a Group Locator with the no-geometry message;
 //!    Move switches to Item mode for it.
@@ -214,7 +214,7 @@ fn mixed_parents_keep_world_positions() {
 }
 
 #[test]
-fn mixed_parents_needing_shear_refuse_the_whole_command() {
+fn mixed_parents_keep_a_leaning_child_in_place() {
     let mut e = Editor::default();
     let p = cube_at(&mut e, "P", DVec3::ZERO);
     {
@@ -240,10 +240,17 @@ fn mixed_parents_needing_shear_refuse_the_whole_command() {
     e.scene.toggle_item(a);
     let before = e.scene.clone();
     let steps = e.history.undo.len();
-    let err = e.dispatch(Command::ParentToGroupLocator).unwrap_err();
-    assert!(err.contains("shear"), "{err}");
+    let a_world = before.world_matrix(a).unwrap();
+    // A is turned inside an unevenly scaled parent: at the root it leans.
+    // (Refused before items could hold a lean.)
+    e.dispatch(Command::ParentToGroupLocator).unwrap();
+    let locator = e.scene.selection.item.unwrap();
+    assert_eq!(item(&e, a).parent, Some(locator));
+    assert!(e.scene.world_matrix(a).unwrap().abs_diff_eq(a_world, 1e-9));
+    assert!(item(&e, a).transform.shear.x.abs() > 0.1);
+    assert_eq!(e.history.undo.len(), steps + 1);
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene, before);
-    assert_eq!(e.history.undo.len(), steps);
 }
 
 #[test]
@@ -468,7 +475,7 @@ fn delete_with_children_multi_selection_is_one_step() {
 }
 
 #[test]
-fn delete_with_children_needing_shear_keeps_the_local_transform() {
+fn delete_keeps_a_leaning_child_in_place() {
     let mut e = Editor::default();
     let p = cube_at(&mut e, "P", DVec3::ZERO);
     e.scene
@@ -486,21 +493,17 @@ fn delete_with_children_needing_shear_keeps_the_local_transform() {
         keep_position: false,
     })
     .unwrap();
-    let local = item(&e, c).transform.clone();
+    let world = e.scene.world_matrix(c).unwrap();
     let mut scene = e.scene.clone();
-    let sheared = scene
+    let unplaced = scene
         .delete_items(&[p], item_delete::ChildrenOnDelete::MoveToRoot)
         .unwrap();
-    assert_eq!(sheared, vec!["C".to_string()]);
-    assert!(
-        item_delete::sheared_note(&sheared)
-            .unwrap()
-            .contains("shear")
-    );
-    assert_eq!(
-        scene.items.iter().find(|i| i.id == c).unwrap().transform,
-        local
-    );
+    // The child's lean under its unevenly scaled parent goes into its
+    // shear (item_shear.rs), so it stays where it was.
+    assert!(unplaced.is_empty());
+    assert!(scene.world_matrix(c).unwrap().abs_diff_eq(world, 1e-9));
+    assert!(scene.item(c).unwrap().transform.shear.x.abs() > 0.1);
+    scene.validate().unwrap();
 }
 
 #[test]

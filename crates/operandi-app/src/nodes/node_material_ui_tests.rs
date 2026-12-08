@@ -160,7 +160,7 @@ fn a_materialx_graph_layer_shows_its_nodes() {
     let (preset, _) =
         operandi_core::materialx::import::preset(&doc, None, &dir, &|_| Some((2, 2))).unwrap();
     let graph = &preset.scene.shader_tree.node_graphs.graphs[0];
-    let view = super::node_material_ui::materialx_view_for_tests(graph)
+    let view = crate::node_material_ui::materialx_view_for_tests(graph)
         .expect("a MaterialX graph")
         .unwrap();
     let names: Vec<&str> = view

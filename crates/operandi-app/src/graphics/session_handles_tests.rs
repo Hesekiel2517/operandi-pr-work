@@ -1,8 +1,8 @@
 //! #37: move arrows and radius squares on a drawn Cone, Ellipsoid, Torus,
 //! Capsule and Text.
-use super::tests::box_app;
-use super::*;
 use crate::session_handles::SessionShape;
+use crate::tests::box_app;
+use crate::*;
 use operandi_core::shapes::ShapeParameters;
 
 fn rect() -> Rect {

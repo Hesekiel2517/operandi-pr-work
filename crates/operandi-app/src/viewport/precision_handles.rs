@@ -358,7 +358,8 @@ impl Operandi {
                 let Some(to) = across.try_normalize() else {
                     return;
                 };
-                let mut angle = rest.cross(to).dot(axis).atan2(rest.dot(to)).to_degrees();
+                let mut angle = rest.cross(to).dot(axis).atan2(rest.dot(to)).to_degrees()
+                    * self.handle_handedness();
                 if self.handle_constrain {
                     angle = self.handle_preferences.round_to_snap_angle(angle);
                 }

@@ -172,7 +172,11 @@ pub(super) fn label(ui: &mut Ui, rect: Rect, text: &str, tooltip: &str) -> Respo
         rect.center().y - galley.size().y / 2.,
     );
     let shown = Rect::from_min_size(at, galley.size());
-    let response = ui.interact(shown, ui.id().with(("label", text)), Sense::hover());
+    // #133: `unique_id`, not `id`: the Item Transform rows each sit in their
+    // own `ui.horizontal`, whose children share `ui.id()`, so the "Y" and
+    // "Z" labels of Position, Rotation and Scale were one widget and only
+    // the last drawn took clicks.
+    let response = ui.interact(shown, ui.unique_id().with(("label", text)), Sense::hover());
     ui.painter().galley(at, galley, text_colour(ui));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, enabled, text));
@@ -221,7 +225,7 @@ pub(super) fn field(
             text_field(ui, rect, id, row, suggestions, text, fields)
         }
         (Kind::Colour, Value::Colour(rgb)) => colour(ui, rect, rgb),
-        (Kind::Button, _) => button(ui, rect, id, &row.label),
+        (Kind::Button, _) => button(ui, rect, id, &row.label, row.icon),
         (Kind::Message, _) => message(ui, rect, &row.label),
         _ => {
             // A value of the wrong kind; `check_rows` refuses these, so
@@ -319,7 +323,7 @@ fn number(
     }
     // The mini-slider arrows (UIC-90).
     let drag = ui
-        .interact(arrows, id.with("scrub"), Sense::drag())
+        .interact(arrows, id.with("scrub"), Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeHorizontal);
     let colour = if drag.dragged() {
         theme::text()
@@ -361,6 +365,20 @@ fn number(
     }
     if drag.drag_stopped() {
         fields.scrub = None;
+    }
+    // UIC-53: a click on the right arrow steps up, on the left arrow down
+    // (whole numbers by one, other values by ten drag steps; ten times that
+    // with Shift). A factor shown as a percentage steps in percent.
+    let click_kind = match unit.scrub() {
+        crate::scrub::Kind::Scalar if unit.scrub_scale() != 1. => crate::scrub::Kind::Percent,
+        kind => kind,
+    };
+    if let Some(step) = crate::scrub::click_step(&drag, click_kind, ui.input(|i| i.modifiers)) {
+        let v = (*value + step * unit.scrub_scale()).clamp(min, max);
+        if v != *value {
+            *value = v;
+            changed = true;
+        }
     }
     // Min/max labels (an approved change to UIC-90); the row made room.
     if let Some(limits) = super::range_labels::shown(min, max) {
@@ -459,12 +477,14 @@ fn check(ui: &mut Ui, rect: Rect, id: Id, text: &str, on: &mut bool, mixed: bool
             Stroke::new(1.8f32, theme::on_orange()),
         ));
     }
-    let (galley, _) = fitted(
+    let (galley, cut) = fitted(
         ui,
         text,
         (rect.width() - CHECK - CHECK_GAP).max(0.),
         text_colour(ui),
     );
+    // UIC-115/319: cut text shows in full in the tooltip.
+    crate::ui_text::note_cut(&response, cut.then_some(text));
     let at = pos2(
         boxed.right() + CHECK_GAP,
         rect.center().y - galley.size().y / 2.,
@@ -783,9 +803,30 @@ fn colour(ui: &mut Ui, rect: Rect, rgb: &mut [f64; 3]) -> Out {
 }
 
 /// UIC-116: a button the full width of the field column.
-fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str) -> Out {
+fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str, icon: Option<crate::icons::Icon>) -> Out {
     let response = ui.interact(rect, id, Sense::click());
-    paint_button(ui, rect, &response, text, None, false);
+    let Some(icon) = icon else {
+        paint_button(ui, rect, &response, text, None, false);
+        let changed = response.clicked();
+        return Out { response, changed };
+    };
+    // The icon sits square at the left inside the button, the text after
+    // it, still left-aligned (UIC-116, UIC-314).
+    let side = rect.height() - 4.;
+    let at = Rect::from_min_size(
+        pos2(rect.left() + INSET, rect.center().y - side / 2.),
+        vec2(side, side),
+    );
+    paint_button(ui, rect, &response, "", None, false);
+    // paint_text_only starts the text INSET + 1 in: 3 px after the icon.
+    let after = Rect::from_min_max(pos2(at.right() + 3. - INSET - 1., rect.top()), rect.max);
+    paint_text_only(ui, after, &response, text);
+    let at = crate::icons::snap_to_pixels(at, ui.ctx().pixels_per_point());
+    if ui.is_enabled() && response.enabled() {
+        crate::icons::paint(ui, at, icon);
+    } else {
+        crate::icons::paint_faded(ui, at, icon);
+    }
     let changed = response.clicked();
     Out { response, changed }
 }
@@ -809,6 +850,33 @@ pub(super) fn button_width_for(ui: &Ui, text: &str, hint: Option<&str>) -> f32 {
     needed.ceil()
 }
 
+/// How long a clicked button keeps its pressed colour (seconds): a quick
+/// click presses and lets go within one frame, and a button whose command
+/// takes a moment would otherwise never show it was hit.
+const CLICK_FLASH: f64 = 0.15;
+
+/// Whether the button was clicked less than [`CLICK_FLASH`] ago (a click
+/// starts the flash and asks for the frame that ends it).
+fn just_clicked(ui: &Ui, response: &Response) -> bool {
+    let key = response.id.with("clicked-at");
+    let now = ui.input(|i| i.time);
+    if response.clicked() {
+        ui.data_mut(|d| d.insert_temp(key, now));
+    }
+    let Some(at) = ui.data(|d| d.get_temp::<f64>(key)) else {
+        return false;
+    };
+    let left = CLICK_FLASH - (now - at);
+    if left > 0. {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(left));
+        true
+    } else {
+        ui.data_mut(|d| d.remove::<f64>(key));
+        false
+    }
+}
+
 pub(super) fn paint_button(
     ui: &Ui,
     rect: Rect,
@@ -817,10 +885,24 @@ pub(super) fn paint_button(
     hint: Option<&str>,
     default: bool,
 ) {
+    paint_button_lit(ui, rect, response, text, hint, default, false);
+}
+
+/// `paint_button`, outlined and labelled in the accent colour while `lit`
+/// (an active toggle, UIC-23).
+pub(super) fn paint_button_lit(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    text: &str,
+    hint: Option<&str>,
+    default: bool,
+    lit: bool,
+) {
     let enabled = ui.is_enabled() && response.enabled();
     let fill = if !enabled {
         theme::control().gamma_multiply(0.7)
-    } else if response.is_pointer_button_down_on() {
+    } else if response.is_pointer_button_down_on() || just_clicked(ui, response) {
         theme::pressed()
     } else if response.hovered() {
         theme::hover()
@@ -829,7 +911,9 @@ pub(super) fn paint_button(
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
-    let edge = if default && enabled {
+    let edge = if lit && enabled {
+        theme::chrome::active()
+    } else if default && enabled {
         theme::hover_outline()
     } else {
         theme::border()
@@ -840,10 +924,12 @@ pub(super) fn paint_button(
         Stroke::new(1.0f32, edge),
         StrokeKind::Inside,
     );
-    let color = if enabled {
-        theme::text()
-    } else {
+    let color = if !enabled {
         theme::disabled_text()
+    } else if lit {
+        theme::chrome::active()
+    } else {
+        theme::text()
     };
     let font = body(ui);
     painter.text(
@@ -862,6 +948,25 @@ pub(super) fn paint_button(
             theme::disabled_text(),
         );
     }
+    let label = text.to_owned();
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, &label));
+}
+
+/// A button's text alone, as `paint_button` places it in `rect`.
+fn paint_text_only(ui: &Ui, rect: Rect, response: &Response, text: &str) {
+    let enabled = ui.is_enabled() && response.enabled();
+    let color = if enabled {
+        theme::text()
+    } else {
+        theme::disabled_text()
+    };
+    ui.painter().text(
+        pos2(rect.left() + INSET + 1., rect.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        body(ui),
+        color,
+    );
     let label = text.to_owned();
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, &label));
 }
@@ -914,5 +1019,49 @@ pub(super) fn natural_width(ui: &Ui, row: &Row) -> f32 {
             .min(super::layout::dialog::MAX_MESSAGE)
             .ceil(),
         _ => 0.,
+    }
+}
+
+#[cfg(test)]
+mod click_flash_tests {
+    use super::*;
+    use eframe::egui::{Context, Event, PointerButton, RawInput};
+
+    #[test]
+    fn a_clicked_button_shows_it_was_hit_for_a_moment() {
+        let ctx = Context::default();
+        let rect = Rect::from_min_size(pos2(10., 10.), vec2(80., 20.));
+        let at = rect.center();
+        let press = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let frame = |time: f64, events: Vec<Event>| {
+            let mut flashed = false;
+            let mut clicked = false;
+            let _ = ctx.run(
+                RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                        let r = ui.interact(rect, ui.id().with("b"), Sense::click());
+                        clicked = r.clicked();
+                        flashed = just_clicked(ui, &r);
+                    });
+                },
+            );
+            (clicked, flashed)
+        };
+        frame(0.0, vec![Event::PointerMoved(at)]);
+        // Pressed and let go between two frames: no frame sees it down.
+        frame(0.02, vec![press(true)]);
+        assert_eq!(frame(0.04, vec![press(false)]), (true, true));
+        assert_eq!(frame(0.10, vec![]), (false, true), "still showing");
+        assert_eq!(frame(0.30, vec![]), (false, false), "over");
     }
 }

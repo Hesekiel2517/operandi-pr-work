@@ -17,6 +17,7 @@ fn native_v2_hierarchy_sparse_maps_labels_provenance_and_source_guard() {
         scale: DVec3::new(-2., 0.5, 3.),
         zxy: true,
         order: None,
+        shear: glam::DVec3::ZERO,
     };
     scene.new_mesh().unwrap();
     scene.active_mut().unwrap().parent = Some(1);

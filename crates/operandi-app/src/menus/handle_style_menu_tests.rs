@@ -1,9 +1,9 @@
 //! MN-01: View > Tool Handles > Draw Style. The menu runs
 //! `tool.handleStyle`, ticks the current style, saves the preference, and
 //! Invisible hides the handles while hauling still drives the tool.
-use super::tests::{draw, pointer};
-use super::*;
 use crate::handle_preferences::{HandleDetail, HandlePreferences};
+use crate::tests::{draw, pointer};
+use crate::*;
 
 /// 3×3 quads in z = 0 facing +z; point `r * 4 + c` at (c, r, 0).
 fn grid() -> operandi_core::Mesh {
@@ -122,7 +122,7 @@ fn invisible_hides_handles_but_hauling_still_moves() {
     a.editor.scene.active_mut().unwrap().mesh = grid().into();
     a.camera.view = View::Front;
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![4];
+    a.editor.scene.selection.faces = vec![4].into();
     a.editor.history.undo.clear();
     draw(&mut a, &ctx, size, vec![]);
     a.execute(LINES[0]);

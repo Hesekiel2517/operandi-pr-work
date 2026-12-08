@@ -34,8 +34,16 @@ pub(crate) fn mac_chord_text(binding: &str) -> String {
             .iter()
             .any(|p| names.iter().any(|n| p.eq_ignore_ascii_case(n)))
     };
+    // Custom modifier keys (G13) come first, by name: "D+⇧W".
+    const STANDARD: [&str; 8] = [
+        "Ctrl", "Control", "Alt", "Option", "Opt", "Shift", "Cmd", "Command",
+    ];
+    let mut out: String = parts
+        .iter()
+        .filter(|p| !p.is_empty() && !STANDARD.iter().any(|n| p.eq_ignore_ascii_case(n)))
+        .map(|p| format!("{p}+"))
+        .collect();
     // Apple's order: Control, Option, Shift, Command.
-    let mut out = String::new();
     if has(&["Ctrl", "Control"]) {
         out.push('⌃');
     }

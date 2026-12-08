@@ -4,12 +4,12 @@
 //! UIC-96); the values are remembered for next time (UIC-95).
 //! `sculpt.relaxMesh iter:<n> constrain:<bool>` runs it without the dialog
 //! (DP-22).
-use super::*;
+use crate::*;
 use operandi_core::RelaxMeshOptions;
 
 /// The open Relax Mesh dialog.
-pub(super) struct RelaxMeshDialog {
-    pub(super) form: form::Dialog,
+pub(crate) struct RelaxMeshDialog {
+    pub(crate) form: form::Dialog,
 }
 
 impl RelaxMeshDialog {
@@ -28,7 +28,7 @@ impl RelaxMeshDialog {
         .collect()
     }
 
-    pub(super) fn options(&self) -> RelaxMeshOptions {
+    pub(crate) fn options(&self) -> RelaxMeshOptions {
         let v = &self.form.values;
         RelaxMeshOptions {
             iterations: v.number("iterations").round().max(0.) as u32,
@@ -38,7 +38,7 @@ impl RelaxMeshDialog {
 }
 
 /// `sculpt.relaxMesh` arguments over the remembered options.
-pub(super) fn parse_relax_mesh(
+pub(crate) fn parse_relax_mesh(
     base: RelaxMeshOptions,
     args: &str,
 ) -> std::result::Result<RelaxMeshOptions, String> {
@@ -63,7 +63,7 @@ pub(super) fn parse_relax_mesh(
 
 impl Operandi {
     /// Relax Mesh... opens its dialog (the toolbox row, the command line).
-    pub(super) fn open_relax_mesh(&mut self) {
+    pub(crate) fn open_relax_mesh(&mut self) {
         if self.relax_mesh.is_some() {
             return;
         }
@@ -82,7 +82,7 @@ impl Operandi {
     }
 
     /// `sculpt.relaxMesh` with arguments runs at once; bare, the dialog.
-    pub(super) fn relax_mesh_line(&mut self, rest: &str) {
+    pub(crate) fn relax_mesh_line(&mut self, rest: &str) {
         if rest.trim().is_empty() {
             self.open_relax_mesh();
             return;
@@ -115,7 +115,7 @@ impl Operandi {
     }
 
     /// The dialog, once per frame.
-    pub(super) fn relax_mesh_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn relax_mesh_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.relax_mesh.take() else {
             return;
         };

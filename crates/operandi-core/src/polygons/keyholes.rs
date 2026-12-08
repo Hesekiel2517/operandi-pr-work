@@ -56,9 +56,55 @@ impl KeyholeSplit {
     }
 }
 
+/// Polygons with at most this many corners are checked for a repeated
+/// point pair by pair, without building a set: nearly every polygon of
+/// an imported scan is a triangle or quad, and a set per polygon was a
+/// fifth of importing one.
+const PAIRWISE_MOST: usize = 16;
+/// From this many polygons on, the keyhole scan runs on every core.
+const PARALLEL_SCAN: usize = 1 << 15;
+
 /// Does this polygon repeat a point (a keyhole, or a broken polygon)?
 pub fn repeats_a_point(face: &Face) -> bool {
-    face.vertices.iter().collect::<BTreeSet<_>>().len() != face.vertices.len()
+    repeats(&face.vertices)
+}
+
+/// Does this list hold some value twice?
+pub(crate) fn repeats(values: &[u32]) -> bool {
+    if values.len() <= PAIRWISE_MOST {
+        values
+            .iter()
+            .enumerate()
+            .any(|(i, v)| values[i + 1..].contains(v))
+    } else {
+        values.iter().collect::<BTreeSet<_>>().len() != values.len()
+    }
+}
+
+/// The polygons `split_keyholes` would split: non-line polygons that
+/// repeat a point, in order.
+fn keyholes(mesh: &Mesh) -> Vec<usize> {
+    let keyhole = |&f: &usize| !mesh.is_polyline(f) && repeats_a_point(&mesh.faces[f]);
+    if mesh.faces.len() >= PARALLEL_SCAN {
+        use rayon::prelude::*;
+        (0..mesh.faces.len())
+            .into_par_iter()
+            .filter(keyhole)
+            .collect()
+    } else {
+        (0..mesh.faces.len()).filter(keyhole).collect()
+    }
+}
+
+/// Does the mesh hold a polygon `split_keyholes` would split?
+pub fn has_keyholes(mesh: &Mesh) -> bool {
+    let keyhole = |f: usize| !mesh.is_polyline(f) && repeats_a_point(&mesh.faces[f]);
+    if mesh.faces.len() >= PARALLEL_SCAN {
+        use rayon::prelude::*;
+        (0..mesh.faces.len()).into_par_iter().any(keyhole)
+    } else {
+        (0..mesh.faces.len()).any(keyhole)
+    }
 }
 
 /// Split every non-line polygon that repeats a point into ordinary polygons.
@@ -66,9 +112,7 @@ pub fn repeats_a_point(face: &Face) -> bool {
 /// the mesh unchanged (and an empty report) when there is none.
 pub fn split_keyholes(mesh: &Mesh) -> Result<(Mesh, KeyholeSplit)> {
     let mut report = KeyholeSplit::default();
-    let targets: Vec<usize> = (0..mesh.faces.len())
-        .filter(|&f| !mesh.is_polyline(f) && repeats_a_point(&mesh.faces[f]))
-        .collect();
+    let targets = keyholes(mesh);
     if targets.is_empty() {
         return Ok((mesh.clone(), report));
     }

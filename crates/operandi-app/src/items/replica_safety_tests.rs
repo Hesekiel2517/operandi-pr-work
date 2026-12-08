@@ -2,15 +2,15 @@
 //! (no panic, valid meshes, one undo step, undo/redo and save/reopen agree)
 //! and seeded random sessions, on a box with a Replicator of it, the
 //! Replicator selected.
-use super::command_contract_tests::{SLOW, close_result_windows, commands, differences, saved};
-use super::*;
+use crate::command_contract_tests::{SLOW, close_result_windows, commands, differences, saved};
+use crate::*;
 use operandi_core::persistence;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// A box, a Replica Array of it (two copies) and the Replicator selected
 /// in Item mode.
 fn replica_app() -> Operandi {
-    let mut a = super::tests::box_app();
+    let mut a = crate::tests::box_app();
     a.run(Command::Mode(operandi_core::Mode::Item));
     a.activate(operandi_core::Tool::Array);
     let mut p = a.editor.session.live.as_ref().unwrap().params.clone();

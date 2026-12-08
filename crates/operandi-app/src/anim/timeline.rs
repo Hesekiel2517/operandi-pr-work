@@ -11,10 +11,10 @@
 //! [OP, provisional] The strip is a bottom panel the bottom bar's clock
 //! button (and the Animate layout) opens, not yet a dockable panel kind
 //! (UIC-190..195): see SPECIFICATION_QUESTIONS TL-Q01.
-use super::*;
 use crate::form::status::key_red;
 use crate::icons::Icon;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::animation::{self, AutoKey, ChannelKey, EndBehavior, MarkerShape, TimeDisplay};
 use operandi_core::time_tick::Tick;
 
@@ -24,6 +24,8 @@ const RANGE_H: f32 = 9.;
 const MARKER_H: f32 = 16.;
 const BUTTONS_H: f32 = 26.;
 const ROW_H: f32 = 16.;
+/// How far either side of a marker a click or drag still grabs it (px).
+const MARKER_HIT_MARGIN: f32 = 6.;
 /// Heights the strip grows through (TL-02).
 const SHORT: f32 = RULER_H + RANGE_H + BUTTONS_H + 10.;
 const WITH_MARKERS: f32 = SHORT + MARKER_H + 6.;
@@ -180,7 +182,7 @@ fn fmt(f: f64) -> String {
 
 impl Operandi {
     /// The bottom bar's clock button (TK-70).
-    pub(super) fn timeline_toggle_button(&mut self, ui: &mut Ui) {
+    pub(crate) fn timeline_toggle_button(&mut self, ui: &mut Ui) {
         if !crate::anim_switch::enabled() {
             return;
         }
@@ -193,7 +195,7 @@ impl Operandi {
     }
 
     /// The strip, as a bottom panel above the bottom bar.
-    pub(super) fn timeline_panel(&mut self, ctx: &Context) {
+    pub(crate) fn timeline_panel(&mut self, ctx: &Context) {
         if !self.timeline.open || !crate::anim_switch::enabled() {
             self.timeline.rect = Rect::NOTHING;
             return;
@@ -282,6 +284,8 @@ impl Operandi {
             self.marker_row(ui, r, scale);
         }
         self.ruler(ui, ruler, scale);
+        let bars = self.editor.physics_cache_bars();
+        crate::physics_cache_bar::paint_cache_bars(&painter, ruler, &bars, |f| scale.x(f));
         self.range_bar(ui, range, scale);
         if let Some(r) = track_rect {
             self.track_rows(ui, r, scale);
@@ -597,8 +601,11 @@ impl Operandi {
             return;
         }
         let p = response.interact_pointer_pos();
+        // A drag grabs what was under the pointer when the button went
+        // down, not where it is once it has moved far enough to count as
+        // a drag (egui's threshold, several pixels).
         if response.drag_started()
-            && let Some(p) = p
+            && let Some(p) = press_origin(ui).or(p)
         {
             let f = scale.f(p.x);
             self.timeline.drag = Some(if (p.x - xa).abs() < 6. {
@@ -645,6 +652,34 @@ impl Operandi {
     // ------------------------------------------------------------ markers
 
     fn marker_row(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let (shown, hit) = self.draw_markers(ui, rect, scale);
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
+        let response = ui.interact(
+            band,
+            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
+            Sense::click_and_drag(),
+        );
+        if let Some((id, _)) = hit
+            && let Some(m) = shown.iter().find(|m| m.id == id)
+            && !m.label.is_empty()
+        {
+            response.clone().on_hover_text(m.label.clone());
+        }
+        let p = response.interact_pointer_pos();
+        self.marker_drags(ui, &response, scale, &shown, hit);
+        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+        self.marker_menu(&response, at, &shown, hit);
+    }
+
+    /// TL-50/51: the marker row's markers drawn; returns the markers shown
+    /// and the one under the pointer (with its hit box).
+    fn draw_markers(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        scale: Scale,
+    ) -> (Vec<animation::Marker>, Option<(u64, Rect)>) {
         let rate = self.editor.scene.time.rate;
         let painter = ui.painter_at(rect);
         // TL-51: where the next marker goes.
@@ -729,8 +764,7 @@ impl Operandi {
                     );
                 }
             }
-            let r =
-                Rect::from_min_max(pos2(xa - 6., rect.min.y), pos2(xb.max(xa) + 6., rect.max.y));
+            let r = hit_box(xa, xb, rect);
             if m.show_label && !m.label.is_empty() {
                 painter.text(
                     c + vec2(7., 0.),
@@ -744,18 +778,19 @@ impl Operandi {
                 hit = Some((m.id, r));
             }
         }
-        let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
-        let response = ui.interact(
-            band,
-            crate::tree_list::copy_id(ui.ctx(), "timeline-markers"),
-            Sense::click_and_drag(),
-        );
-        if let Some((id, _)) = hit
-            && let Some(m) = shown.iter().find(|m| m.id == id)
-            && !m.label.is_empty()
-        {
-            response.clone().on_hover_text(m.label.clone());
-        }
+        (shown, hit)
+    }
+
+    /// TL-50..53: clicks and drags on the marker row.
+    fn marker_drags(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        scale: Scale,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let p = response.interact_pointer_pos();
         let shift = ui.input(|i| i.modifiers.shift);
         if response.clicked() {
@@ -774,8 +809,17 @@ impl Operandi {
                 fmt(scale.f(p.x).round())
             ));
         }
+        // The marker grabbed is the one under the press point (see
+        // range_bar).
+        let origin = press_origin(ui).or(p);
+        let grabbed = origin.and_then(|o| {
+            shown
+                .iter()
+                .find(|m| marker_hit_box(m, rate, scale, response.rect).contains(o))
+                .map(|m| m.id)
+        });
         if response.drag_started()
-            && let (Some(p), Some((id, _))) = (p, hit)
+            && let (Some(p), Some(id)) = (origin, grabbed)
         {
             let f = scale.f(p.x);
             if response.dragged_by(PointerButton::Secondary) {
@@ -828,7 +872,17 @@ impl Operandi {
                 _ => {}
             }
         }
-        let at = p.or(pointer).map(|p| scale.f(p.x).round()).unwrap_or(0.);
+    }
+
+    /// TL-54: the marker row's right-click menu at frame `at`.
+    fn marker_menu(
+        &mut self,
+        response: &Response,
+        at: f64,
+        shown: &[animation::Marker],
+        hit: Option<(u64, Rect)>,
+    ) {
+        let rate = self.editor.scene.time.rate;
         let target = hit
             .map(|(id, _)| id)
             .or_else(|| self.editor.anim.selected_markers.iter().next().copied())
@@ -1022,6 +1076,13 @@ impl Operandi {
     }
 
     fn track_rows(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
+        let handles = self.draw_tracks(ui, rect, scale);
+        self.track_input(ui, rect, scale, &handles);
+    }
+
+    /// TL-40..43: the track rows drawn (labels, keys, the box and the
+    /// drag's readout); returns the key handles: (row, frame, keys).
+    fn draw_tracks(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) -> Vec<Handle> {
         let rate = self.editor.scene.time.rate;
         let rows = self.track_list();
         let painter = ui.painter_at(rect);
@@ -1168,6 +1229,13 @@ impl Operandi {
                 );
             }
         }
+        handles
+    }
+
+    /// TL-41..45: clicks and drags on the track rows.
+    fn track_input(&mut self, ui: &mut Ui, rect: Rect, scale: Scale, handles: &[Handle]) {
+        let rate = self.editor.scene.time.rate;
+        let selected = self.editor.live_selected_keys();
         let band = Rect::from_min_max(
             pos2(scale.x0 - 6., rect.min.y),
             pos2(scale.x1 + 6., rect.max.y),
@@ -1228,8 +1296,9 @@ impl Operandi {
             self.execute(line);
             self.execute("operandi.time.keyTime reset:true");
         }
+        // A drag starts at the press point (see range_bar).
         if response.drag_started()
-            && let Some(p) = pointer
+            && let Some(p) = press_origin(ui).or(pointer)
         {
             if response.dragged_by(PointerButton::Secondary) && shift {
                 self.timeline.drag = Some(Drag::Scale {
@@ -1425,7 +1494,7 @@ impl Operandi {
         ui.checkbox(&mut self.timeline.by_type, "Group by Channel Type");
     }
 
-    pub(super) fn timeline_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn timeline_dialog(&mut self, ctx: &Context) {
         let Some(mut d) = self.timeline.dialog.take() else {
             return;
         };
@@ -1469,7 +1538,7 @@ impl Operandi {
     }
 
     /// A one-value dialog (UIC-80): OK runs `line` with `{}` replaced.
-    pub(super) fn open_value_dialog(
+    pub(crate) fn open_value_dialog(
         &mut self,
         title: &'static str,
         label: &'static str,
@@ -1836,21 +1905,49 @@ impl Operandi {
             );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let r = ui.button("⚙").on_hover_text("Time settings (TK-03)");
-            egui::Popup::menu(&r)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| self.time_settings(ui));
+            self.time_settings_button(ui)
         });
     }
 
+    /// TK-03: the gear button and its settings popover.
+    fn time_settings_button(&mut self, ui: &mut Ui) {
+        let r = ui.button("⚙").on_hover_text("Time settings (TK-03)");
+        // egui keeps one remembered popup at a time, and each dropdown
+        // inside is one: kept there, the popover closed as a dropdown
+        // opened (#215). It keeps its own open flag instead, and a
+        // click outside closes it unless a dropdown was open to take
+        // that click.
+        let id = r.id.with("time-settings");
+        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        if r.clicked() {
+            open = !open;
+        }
+        let dropdown_open = egui::Popup::is_any_open(ui.ctx());
+        let shown = egui::Popup::menu(&r)
+            .id(id)
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .show(|ui| self.time_settings(ui));
+        if let Some(shown) = shown
+            && !dropdown_open
+            && !r.clicked()
+            && shown.response.clicked_elsewhere()
+        {
+            open = false;
+        }
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
+
     /// TK-03: the settings popover; changes apply live (UIC-182).
-    pub(super) fn time_settings(&mut self, ui: &mut Ui) {
+    pub(crate) fn time_settings(&mut self, ui: &mut Ui) {
         let s = &self.editor.scene;
         let rate = s.time.rate;
         let settings = s.animation.settings.clone();
         let (r0, r1) = animation::current_range(s);
         let f = |t: Tick| animation::frames(rate, t);
         let mut lines: Vec<String> = Vec::new();
+        // Range field edits, with the drag gesture they fold into.
+        let mut range_edits: Vec<(String, Option<u64>)> = Vec::new();
         egui::Grid::new("time-settings")
             .num_columns(2)
             .show(ui, |ui| {
@@ -1914,15 +2011,7 @@ impl Operandi {
                     ("Current End", "rangeEnd", f(r1)),
                 ] {
                     ui.label(label);
-                    let mut v = value;
-                    let r = ui.add(
-                        crate::numeric_tab::DragValue::new(&mut v)
-                            .speed(0.5)
-                            .max_decimals(0),
-                    );
-                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        lines.push(format!("operandi.time.settings {key}:{}", fmt(v.round())));
-                    }
+                    time_range_field(ui, key, value, &mut range_edits);
                     ui.end_row();
                 }
                 ui.label("Auto Key");
@@ -1979,6 +2068,12 @@ impl Operandi {
         for line in lines {
             self.execute(&line);
         }
+        for (line, gesture) in range_edits {
+            let outer = self.editor.history.undo_fold;
+            self.editor.history.undo_fold = gesture.or(outer);
+            self.execute(&line);
+            self.editor.history.undo_fold = outer;
+        }
     }
 }
 
@@ -1993,4 +2088,93 @@ fn diamond(painter: &egui::Painter, c: Pos2, r: f32, fill: egui::Color32, stroke
         fill,
         stroke,
     ));
+}
+
+/// A Time Settings range field (#215). UIC-182: live while dragged, the
+/// whole drag one undo step. The field reads the scene each frame, so a
+/// drag that waited for its end never added up; the drag's own unrounded
+/// value is held between frames, so a slow drag adds up too.
+fn time_range_field(
+    ui: &mut Ui,
+    key: &str,
+    value: f64,
+    range_edits: &mut Vec<(String, Option<u64>)>,
+) {
+    let drag_id = ui.id().with(("time-range-drag", key));
+    let held: Option<(u64, f64)> = ui
+        .data(|d| d.get_temp(drag_id))
+        .filter(|_| ui.input(|i| i.pointer.any_down()));
+    let mut v = held.map_or(value, |(_, at)| at);
+    let r = ui.add(
+        crate::numeric_tab::DragValue::new(&mut v)
+            .speed(0.5)
+            .max_decimals(0),
+    );
+    if r.dragged() {
+        let gesture = held.map_or_else(crate::colour_field::next_gesture, |h| h.0);
+        ui.data_mut(|d| d.insert_temp(drag_id, (gesture, v)));
+        if v.round() != value {
+            range_edits.push((
+                format!("operandi.time.settings {key}:{}", fmt(v.round())),
+                Some(gesture),
+            ));
+        }
+    } else {
+        if held.is_some() {
+            ui.data_mut(|d| d.remove::<(u64, f64)>(drag_id));
+        }
+        if r.changed() && v.round() != value {
+            range_edits.push((
+                format!("operandi.time.settings {key}:{}", fmt(v.round())),
+                None,
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+impl Operandi {
+    /// Tests: where frame `frame` sits across the strip, and the middle
+    /// of the marker row, the range bar and the first track row (the
+    /// tall strip's layout in `timeline_ui`).
+    pub(crate) fn timeline_test_points(&self, frame: f64) -> (f32, [f32; 3]) {
+        let full = self.timeline.rect;
+        let scale = self.timeline_scale(full.min.x + LABEL_W, full.max.x - 10.);
+        let top = full.min.y + 6.;
+        (
+            scale.x(frame),
+            [
+                top + MARKER_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H / 2.,
+                top + MARKER_H + RULER_H + RANGE_H + 1. + ROW_H / 2.,
+            ],
+        )
+    }
+}
+
+/// Where the primary or any button went down this press, if it did.
+fn press_origin(ui: &Ui) -> Option<Pos2> {
+    ui.input(|i| i.pointer.press_origin())
+}
+
+/// TL-50: a marker's hit box in the marker row: its span plus a margin.
+fn hit_box(xa: f32, xb: f32, row: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(xa - MARKER_HIT_MARGIN, row.min.y),
+        pos2(xb.max(xa) + MARKER_HIT_MARGIN, row.max.y),
+    )
+}
+
+/// A marker's hit box at rest (no drag offset), for the press point.
+fn marker_hit_box(
+    m: &animation::Marker,
+    rate: operandi_core::time_tick::FrameRate,
+    scale: Scale,
+    row: Rect,
+) -> Rect {
+    let (xa, xb) = (
+        scale.x(animation::frames(rate, m.time)),
+        scale.x(animation::frames(rate, m.end())),
+    );
+    hit_box(xa, xb, row)
 }

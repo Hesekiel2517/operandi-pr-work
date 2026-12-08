@@ -162,6 +162,11 @@ impl Editor {
             }
             scene.items.retain(|i| i.id != id);
         }
+        // The merged mesh is new geometry, no longer one USD prim
+        // (USD_DIRECTION.md: merges have no origin).
+        if let Some(item) = scene.item_mut(survivor) {
+            item.usd_origin = None;
+        }
         scene.select_item(Some(survivor));
         self.scene = scene;
         if let Err(e) = self
@@ -232,6 +237,7 @@ impl Editor {
             item.mesh = piece.into();
             item.elements = piece_state(&template.elements, &piece_points, &piece_faces);
             item.source_id = None;
+            item.usd_origin = None;
             item.source_display_name = None;
             // Placed right after the original in the list.
             let at = scene.item_index(id).unwrap_or(0) + 1 + new_ids.len();

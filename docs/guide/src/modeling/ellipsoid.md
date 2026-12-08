@@ -11,6 +11,8 @@
 2. Click **Ellipsoid** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the ellipsoid's base flat on the
    **Work Plane**, centred on where you press.
+   While you drag, a shaded yellow circle on the plane shows the radius
+   you are drawing.
 4. Press on the dot in the middle of the flat base and drag up to give it its height.
 5. Fine-tune it: drag its handles, or type values in **Tool Properties**.
 6. Press **Q** (or **Esc**), or click **Ellipsoid** again, to drop the tool
@@ -51,6 +53,8 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 | **Make UVs** | Gives the shape a UV layout in the **Texture** UV map, for textures. | On |
 | **Distortion Compensation** | Keeps UV tiles in proportion to the polygons' sizes. | Off |
 | **Gaps %** | Space left round the UV layout. | 0 |
+| **Flip Plane** | Which side of the work plane a drawn ellipsoid grows to. Typed values aren't affected. | Off |
+| **Hole Size** | Kept for scripts; it doesn't change the ellipsoid. | 2 |
 | **Min**, **Max** | The lowest and highest corner. | from Position and Radius |
 | **UV Map** | Which UV map gets the layout. | Texture |
 | **Numeric Symmetry** | Makes the shape symmetric along X, Y or Z. | Off |

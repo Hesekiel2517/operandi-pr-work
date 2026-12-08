@@ -17,11 +17,17 @@
 //! - The Root controller sits on the ground under the character, as the
 //!   preset's `Root_Main (Ctrl)` does.
 //!
-//! PROVISIONAL (ACSF-Q08 in docs/SPECIFICATION_QUESTIONS.md): shape sizes
-//! are ours (fractions of the reference size); ACS3's spine is driven by
-//! Upper and Lower controllers through a spline, not an FK chain, and its
-//! shoulders aim at a target; here both are plain FK until the IK and
-//! spline steps. IK, stretch, panel and switcher controllers come later.
+//! - The spine's Lower and Upper controllers (`Spine_Lower (Ctrl)` at
+//!   Vertebra 1, turned like the hips bone; `Spine_Upper (Ctrl)` at the
+//!   chest), with the Hips under Lower and boxes of the preset's sizes;
+//!   the vertebra and chest controllers are ACS3's Tweaks, which ride on
+//!   the spline spine (`acs3_spline_spine.rs`, phase 2 step 2).
+//!
+//! PROVISIONAL (ACSF-Q08 in docs/SPECIFICATION_QUESTIONS.md): other shape
+//! sizes are ours (fractions of the reference size); ACS3's shoulders aim
+//! at a target; here they are plain FK. The IK (acs3_ik.rs), stretch
+//! (acs3_stretch.rs) and panel (acs3_panels.rs) controllers are made by
+//! their own modules after these.
 use crate::character_rig::{CharacterRig, Part, Side, add_locator, world_pos};
 use crate::locator::LocatorKind;
 use crate::rig::{Piece, clean};
@@ -41,6 +47,15 @@ pub enum Shape {
     Box,
     /// A wire sphere, `size.x` the radius.
     Sphere,
+    /// A cylinder along the local Z (ACS3's stretch controllers): `size.x`
+    /// the radius, `size.z` the height.
+    Cylinder,
+    /// A flat rectangle in the local XY plane (ACS3's target controllers),
+    /// `size.x` by `size.y` across.
+    Plane,
+    /// A pyramid pointing along the local Z (ACS3's EyesController),
+    /// `size.x` the half base, `size.z` the height.
+    Pyramid,
 }
 
 /// How one controller is drawn: shape, size and offset in the
@@ -76,8 +91,8 @@ const fn sphere(r: f64) -> Look {
     }
 }
 
-/// One planned controller: the joint role it drives (also its own role),
-/// its name, its parent controller and its look.
+/// One planned controller: its role (the role of the joint it drives,
+/// when it drives one), its name, its parent controller and its look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControllerPlan {
     pub role: String,
@@ -87,7 +102,25 @@ pub struct ControllerPlan {
     /// On the ground under the rig root, square to the root (the Root
     /// controller); otherwise at its joint, turned like it.
     pub ground: bool,
+    /// Placed at joint `.0`, turned like joint `.1`, driving no joint
+    /// itself (the spine's Lower and Upper controllers).
+    pub at: Option<(String, String)>,
+    /// A spline spine Tweak: its parent is the spine's own output item
+    /// (acs3_spline_spine.rs), not a controller.
+    pub on_spine: bool,
 }
+
+impl ControllerPlan {
+    /// Whether it drives the joint of its own role.
+    pub fn drives(&self) -> bool {
+        self.at.is_none()
+    }
+}
+
+/// The spine's Lower controller (ACS3 `Spine_Lower (Ctrl)`).
+pub const LOWER: &str = "spine.C.lower";
+/// The spine's Upper controller (ACS3 `Spine_Upper (Ctrl)`).
+pub const UPPER: &str = "spine.C.upper";
 
 fn role(module: &str, side: Side, piece: &str) -> String {
     format!("{module}.{}.{piece}", side.token())
@@ -115,6 +148,8 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
             parent: parent.map(str::to_string),
             look,
             ground: false,
+            at: None,
+            on_spine: false,
         });
         role
     };
@@ -125,26 +160,41 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
         None,
         cube(0.2, 0.008, 0.165, 0.),
     );
+    // ACS3's spine: Lower and Upper drive the spline, the Hips hang
+    // under Lower, and each vertebra and the chest has a Tweak riding on
+    // the spline (boxes of the preset's sizes, halved for its reference
+    // size 2).
+    let lower = push(
+        LOWER.into(),
+        ctrl_name(c, "Spine", "Lower"),
+        Some(&root),
+        cube(0.1736, 0.1085, 0.0407, 0.),
+    );
+    let upper = push(
+        UPPER.into(),
+        ctrl_name(c, "Spine", "Upper"),
+        Some(&root),
+        cube(0.1899, 0.1356, 0.1418, 0.),
+    );
     let hips = push(
         role("spine", c, "root"),
         ctrl_name(c, "Spine", "Hips"),
-        Some(&root),
+        Some(&lower),
         circle(0.09),
     );
-    let mut last = hips.clone();
     for i in 1..=o.spine {
-        last = push(
+        push(
             acs3_biped::vertebra_role(i),
             ctrl_name(c, "Spine", &format!("Vertebra{i}_Tweak")),
-            Some(&last),
+            Some(&lower),
             circle(0.08),
         );
     }
     let chest = push(
         role("spine", c, "chest"),
-        ctrl_name(c, "Spine", "Upper"),
-        Some(&last),
-        cube(0.19, 0.06, 0.14, 0.),
+        ctrl_name(c, "Spine", "Chest_Tweak"),
+        Some(&upper),
+        circle(0.09),
     );
     let mut last = chest.clone();
     for i in 1..=o.neck {
@@ -245,13 +295,44 @@ pub fn plan(rig: &CharacterRig) -> Vec<ControllerPlan> {
         );
     }
     out[0].ground = true;
-    out.retain(|p| rig.joint(&p.role).is_some());
+    let v1 = acs3_biped::vertebra_role(1);
+    for p in &mut out {
+        if p.role == LOWER {
+            p.at = Some((v1.clone(), role("spine", c, "root")));
+        } else if p.role == UPPER {
+            p.at = Some((role("spine", c, "chest"), role("spine", c, "chest")));
+        } else if p.role == role("spine", c, "chest")
+            || acs3_biped::serial_vertebra(&p.role).is_some()
+            || p.role == v1
+        {
+            p.on_spine = true;
+        }
+    }
+    out.retain(|p| match &p.at {
+        Some((a, b)) => rig.joint(a).is_some() && rig.joint(b).is_some(),
+        None => rig.joint(&p.role).is_some(),
+    });
     out
 }
 
 /// The look of the controller with `role` (None if the template has no
 /// such controller).
 pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
+    if crate::acs3_ik::is_ik_role(role) {
+        return crate::acs3_ik::look(role);
+    }
+    if crate::rigging::acs3_stretch::is_role(role) {
+        return crate::rigging::acs3_stretch::look(role);
+    }
+    if crate::rigging::acs3_panels::is_role(role) {
+        return crate::rigging::acs3_panels::look(role);
+    }
+    if crate::rigging::acs3_aim::is_role(role) {
+        return crate::rigging::acs3_aim::look(role);
+    }
+    if crate::rigging::acs3_base::is_role(role) {
+        return Some(crate::rigging::acs3_base::look());
+    }
     plan(rig)
         .into_iter()
         .find(|p| p.role == role)
@@ -265,6 +346,9 @@ pub fn look(rig: &CharacterRig, role: &str) -> Option<Look> {
 /// are deleted. Run at the end of Build Skeleton, in Setup.
 pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
     let rig = scene.character_rig(root).ok_or("No such rig")?.clone();
+    // Space switchers back on Default before anything is placed (step 6).
+    crate::rigging::acs3_spaces::reset(scene, root)?;
+    let before: Vec<String> = rig.controllers.iter().map(|p| p.role.clone()).collect();
     let plan = plan(&rig);
     let group = match rig.controllers_group.filter(|g| scene.item(*g).is_some()) {
         Some(g) => g,
@@ -274,21 +358,46 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
         }
     };
     let root_world = scene.world_matrix(root)?;
-    // Every joint's rest matrix before any controller moves.
-    let rest: Vec<(String, u64, DMat4)> = plan
+    // Every joint's rest matrix before any controller moves (the joints
+    // the plan drives or places a controller at).
+    let rest: Vec<(String, u64, DMat4)> = rig
+        .joints
         .iter()
-        .filter_map(|p| {
-            let j = rig.joint(&p.role)?;
-            Some((p.role.clone(), j, scene.world_matrix(j).ok()?))
-        })
+        .filter_map(|j| Some((j.role.clone(), j.item, scene.world_matrix(j.item).ok()?)))
         .collect();
     let rest_of = |role: &str| rest.iter().find(|r| r.0 == role).map(|r| (r.1, r.2));
     let mut made: Vec<Part> = Vec::new();
     for p in &plan {
-        let Some((joint, jw)) = rest_of(&p.role) else {
-            continue;
+        let (joint, jw) = match &p.at {
+            Some((at, turn)) => {
+                let (Some((_, a)), Some((_, t))) = (rest_of(at), rest_of(turn)) else {
+                    continue;
+                };
+                let (_, q, _) = t.to_scale_rotation_translation();
+                (
+                    None,
+                    DMat4::from_rotation_translation(q, a.w_axis.truncate()),
+                )
+            }
+            None => match rest_of(&p.role) {
+                Some((j, m)) => (Some(j), m),
+                None => continue,
+            },
         };
+        let existing = rig
+            .controller(&p.role)
+            .filter(|id| scene.item(*id).is_some());
         let parent = match &p.parent {
+            // A Tweak already on the spline spine stays there (its
+            // parent is the spine's output item; acs3_spline_spine
+            // places it).
+            _ if p.on_spine
+                && existing
+                    .and_then(|id| scene.item(id)?.parent)
+                    .is_some_and(|q| rig.spine_rig.iter().any(|s| s.item == q)) =>
+            {
+                existing.and_then(|id| scene.item(id)?.parent)
+            }
             Some(r) => made.iter().find(|q| &q.role == r).map(|q| q.item),
             None => Some(group),
         };
@@ -299,10 +408,7 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
             let (_, q, t) = jw.to_scale_rotation_translation();
             DMat4::from_rotation_translation(q, t)
         };
-        let id = match rig
-            .controller(&p.role)
-            .filter(|id| scene.item(*id).is_some())
-        {
+        let id = match existing {
             Some(id) => {
                 if scene.item(id).and_then(|i| i.parent) != parent {
                     scene.set_parent(id, parent, true)?;
@@ -327,27 +433,54 @@ pub fn build(scene: &mut Scene, root: u64) -> Result<()> {
             role: p.role.clone(),
             item: id,
         });
-        follow(scene, joint, id, world.inverse() * jw)?;
+        if let Some(joint) = joint {
+            follow(scene, joint, id, world.inverse() * jw)?;
+        }
     }
     // Controllers the plan no longer has (fewer vertebrae, say).
     let stale: Vec<u64> = rig
         .controllers
         .iter()
         .filter(|p| !made.iter().any(|m| m.role == p.role))
+        .filter(|p| !built_elsewhere(&p.role))
         .map(|p| p.item)
         .filter(|id| scene.item(*id).is_some())
         .collect();
     if !stale.is_empty() {
         scene.delete_items(&stale, crate::item_delete::ChildrenOnDelete::MoveToRoot)?;
     }
+    // The IK, stretch and panel controllers are their own modules' to
+    // keep (they run after this).
+    made.extend(
+        rig.controllers
+            .iter()
+            .filter(|p| built_elsewhere(&p.role))
+            .cloned(),
+    );
     let c = scene.character_rig_mut(root).expect("checked");
     c.controllers = made;
     c.controllers_group = Some(group);
-    Ok(())
+    crate::rigging::acs3_base::build(scene, root)?;
+    crate::acs3_spline_spine::build(scene, root)?;
+    crate::acs3_ik::build(scene, root)?;
+    crate::rigging::acs3_stretch::build(scene, root)?;
+    crate::rigging::acs3_panels::build(scene, root)?;
+    crate::rigging::acs3_aim::build(scene, root)?;
+    crate::rigging::acs3_spaces::build(scene, root, &before)
+}
+
+/// Controllers another module makes and keeps (IK, stretch, panels,
+/// aim targets, the Base): they drive no joint of their own role.
+pub fn built_elsewhere(role: &str) -> bool {
+    crate::acs3_ik::is_ik_role(role)
+        || crate::rigging::acs3_stretch::is_role(role)
+        || crate::rigging::acs3_panels::is_role(role)
+        || crate::rigging::acs3_aim::is_role(role)
+        || crate::rigging::acs3_base::is_role(role)
 }
 
 /// Gives item `id` world matrix `world` (rotation and place; unit scale).
-fn set_world(scene: &mut Scene, id: u64, world: DMat4) -> Result<()> {
+pub(crate) fn set_world(scene: &mut Scene, id: u64, world: DMat4) -> Result<()> {
     let parent = scene
         .item(id)
         .and_then(|i| i.parent)
@@ -387,6 +520,16 @@ fn follow(scene: &mut Scene, joint: u64, ctrl: u64, offset: DMat4) -> Result<()>
 /// The drawn lines of controller `id`'s shape (world space), or empty if
 /// it isn't one of a rig's controllers.
 pub fn shape_lines(scene: &Scene, id: u64) -> Vec<[DVec3; 2]> {
+    posed_shape_lines(scene, id, &crate::rig_eval::RigResult::default())
+}
+
+/// `shape_lines` where the rig puts the controller (`posed`, one
+/// evaluation for all of them): the spine's Tweaks ride on the spline.
+pub fn posed_shape_lines(
+    scene: &Scene,
+    id: u64,
+    posed: &crate::rig_eval::RigResult,
+) -> Vec<[DVec3; 2]> {
     let Some(rig) = scene.character_rig_of(id) else {
         return Vec::new();
     };
@@ -398,7 +541,12 @@ pub fn shape_lines(scene: &Scene, id: u64) -> Vec<[DVec3; 2]> {
     else {
         return Vec::new();
     };
-    let (Some(look), Ok(world)) = (look(rig, &role), scene.world_matrix(id)) else {
+    let world = posed
+        .world
+        .get(&id)
+        .copied()
+        .map_or_else(|| scene.world_matrix(id), Ok);
+    let (Some(look), Ok(world)) = (look(rig, &role), world) else {
         return Vec::new();
     };
     lines(world, look, rig.reference_size)
@@ -425,6 +573,34 @@ pub fn lines(world: DMat4, look: Look, size: f64) -> Vec<[DVec3; 2]> {
             let mut out = ring(DVec3::X, DVec3::Y, s.x);
             out.extend(ring(DVec3::Y, DVec3::Z, s.x));
             out.extend(ring(DVec3::Z, DVec3::X, s.x));
+            out
+        }
+        Shape::Cylinder => {
+            let h = DVec3::Z * (s.z / 2.);
+            let shift = |lines: Vec<[DVec3; 2]>, by: DVec3| -> Vec<[DVec3; 2]> {
+                // The rings are drawn through `p`, so move them by a
+                // world offset along the controller's Z.
+                let by = world.transform_vector3(by);
+                lines.into_iter().map(|[a, b]| [a + by, b + by]).collect()
+            };
+            let mut out = shift(ring(DVec3::X, DVec3::Y, s.x), h);
+            out.extend(shift(ring(DVec3::X, DVec3::Y, s.x), -h));
+            for side in [DVec3::X, DVec3::Y, -DVec3::X, -DVec3::Y] {
+                let r = side * s.x;
+                out.push([p(r - h), p(r + h)]);
+            }
+            out
+        }
+        Shape::Plane => {
+            let (x, y) = (DVec3::X * (s.x / 2.), DVec3::Y * (s.y / 2.));
+            let c = [x + y, -x + y, -x - y, x - y];
+            (0..4).map(|i| [p(c[i]), p(c[(i + 1) % 4])]).collect()
+        }
+        Shape::Pyramid => {
+            let (x, y, tip) = (DVec3::X * s.x, DVec3::Y * s.x, DVec3::Z * s.z);
+            let c = [x + y, -x + y, -x - y, x - y];
+            let mut out: Vec<[DVec3; 2]> = (0..4).map(|i| [p(c[i]), p(c[(i + 1) % 4])]).collect();
+            out.extend(c.iter().map(|&v| [p(v), p(tip)]));
             out
         }
         Shape::Box => {

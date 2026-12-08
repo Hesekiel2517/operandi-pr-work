@@ -688,31 +688,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             }
             let mut failure: Option<(u64, BindFailure)> = None;
             let result = e.anim_step("Bind", |e| {
-                for &m in &meshes {
-                    let bones = bones(&e.scene, m, root, o.segments)?;
-                    let mesh = e.scene.item(m).expect("checked").mesh.open().clone();
-                    let w = match weights(&mesh, &bones, &o) {
-                        Ok(w) => w,
-                        Err(f) => {
-                            let message = f.message.clone();
-                            failure = Some((m, f));
-                            return Err(message);
-                        }
-                    };
-                    bind_mesh(&mut e.scene, m, &bones, w, &o)?;
-                }
+                bind_all(&mut e.scene, &meshes, root, &o, &mut failure)?;
                 Ok(true)
             });
             if let Err(message) = result {
-                // SK-21: nothing changes, but the bad points are selected.
-                if let Some((m, f)) = failure
-                    && !f.points.is_empty()
-                {
-                    let s = &mut e.scene;
-                    s.select_item(Some(m));
-                    s.selection.mode = Mode::Vertex;
-                    s.selection.vertices = f.points;
-                }
+                select_failure(&mut e.scene, failure);
                 return Err(message);
             }
             Ok(None)
@@ -724,21 +704,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             }
             e.anim_step("Unbind", |e| {
                 for &m in &meshes {
-                    let (op, v) = skin_op(&e.scene, m)?;
-                    let item = e.scene.item_mut(m).expect("checked");
-                    if let Some(stack) = item.mesh_stack.as_mut() {
-                        stack.ops.retain(|o| o.id != op);
-                        if stack.ops.is_empty() {
-                            item.mesh_stack = None;
-                        }
-                    }
-                    if !keep {
-                        let mut mesh = item.mesh.open().clone();
-                        for map in &v.maps {
-                            mesh.attributes.point_weights.remove(map);
-                        }
-                        item.mesh = mesh.into();
-                    }
+                    remove_skin(&mut e.scene, m, keep)?;
                 }
                 Ok(true)
             })?;
@@ -795,6 +761,64 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         }
         _ => Err(format!("Unknown bind command {name}")),
     }
+}
+
+/// SK-23 Bind of each of `meshes` to the skeleton from joint `root`,
+/// inside the caller's undo step. A weights failure (SK-21) is kept in
+/// `failure` for [`select_failure`] once the step has rolled back.
+pub fn bind_all(
+    scene: &mut Scene,
+    meshes: &[u64],
+    root: u64,
+    o: &BindOptions,
+    failure: &mut Option<(u64, BindFailure)>,
+) -> Result<()> {
+    for &m in meshes {
+        let bones = bones(scene, m, root, o.segments)?;
+        let mesh = scene.item(m).ok_or("No mesh")?.mesh.open().clone();
+        let w = match weights(&mesh, &bones, o) {
+            Ok(w) => w,
+            Err(f) => {
+                let message = f.message.clone();
+                *failure = Some((m, f));
+                return Err(message);
+            }
+        };
+        bind_mesh(scene, m, &bones, w, o)?;
+    }
+    Ok(())
+}
+
+/// SK-21: a failed Bind changes nothing, but the bad points are selected.
+pub fn select_failure(scene: &mut Scene, failure: Option<(u64, BindFailure)>) {
+    if let Some((m, f)) = failure
+        && !f.points.is_empty()
+    {
+        scene.select_item(Some(m));
+        scene.selection.mode = Mode::Vertex;
+        scene.selection.vertices = f.points.into();
+    }
+}
+
+/// SK-24 Unbind: takes the skin piece out of mesh `m`'s stack; without
+/// `keep_maps` the skin's weight maps go too.
+pub fn remove_skin(scene: &mut Scene, m: u64, keep_maps: bool) -> Result<()> {
+    let (op, v) = skin_op(scene, m)?;
+    let item = scene.item_mut(m).ok_or("No mesh")?;
+    if let Some(stack) = item.mesh_stack.as_mut() {
+        stack.ops.retain(|o| o.id != op);
+        if stack.ops.is_empty() {
+            item.mesh_stack = None;
+        }
+    }
+    if !keep_maps {
+        let mut mesh = item.mesh.open().clone();
+        for map in &v.maps {
+            mesh.attributes.point_weights.remove(map);
+        }
+        item.mesh = mesh.into();
+    }
+    Ok(())
 }
 
 /// SK-23: the maps, the skin piece at the bottom of the stack, and setup

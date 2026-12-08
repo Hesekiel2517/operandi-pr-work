@@ -1,10 +1,10 @@
 //! SST-1 shared panel and text transport. Geometry/lifecycle remain in core.
-use super::*;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, MenuEntry, ToolFields, ToolForm};
+use crate::*;
 
 /// Smooth Shift / Thicken's Tool Properties (SST-1).
-pub(super) struct SurfaceFields;
+pub(crate) struct SurfaceFields;
 
 fn surface(app: &Operandi) -> Option<&Live> {
     app.editor

@@ -8,9 +8,9 @@
 //! shows the named material's current settings (its Shader Tree Material
 //! when it has one), so none is remembered
 //! between openings (the material is the memory).
-use super::*;
+use crate::*;
 use operandi_core::{Material, MaterialKind};
-pub(super) struct SetMaterialDialog {
+pub(crate) struct SetMaterialDialog {
     target: MaterialTarget,
     form: form::Dialog,
     /// The name whose stored settings the rows last showed, so editing the
@@ -23,11 +23,11 @@ pub(super) struct SetMaterialDialog {
 }
 impl SetMaterialDialog {
     /// The Name field's text.
-    pub(super) fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         self.form.values.text("name").to_owned()
     }
     /// The settings the rows show.
-    pub(super) fn material(&self) -> Material {
+    pub(crate) fn material(&self) -> Material {
         let v = &self.form.values;
         Material {
             kind: MaterialKind::ALL[v.choice("type").min(MaterialKind::ALL.len() - 1)],
@@ -40,7 +40,7 @@ impl SetMaterialDialog {
         }
     }
     /// Shows `material`'s settings in the rows.
-    pub(super) fn show_material(&mut self, material: &Material) {
+    pub(crate) fn show_material(&mut self, material: &Material) {
         use form::Value;
         let v = &mut self.form.values;
         let kind = MaterialKind::ALL
@@ -78,7 +78,7 @@ fn rows(name: &str, names: Vec<String>) -> Vec<form::Row> {
     .collect()
 }
 impl Operandi {
-    pub(super) fn open_set_material(&mut self) {
+    pub(crate) fn open_set_material(&mut self) {
         if self.has_modal() {
             self.status = "Close the open dialog before Set Material".into();
             return;
@@ -112,7 +112,7 @@ impl Operandi {
         }
     }
     /// Assign by name only (`poly.setMaterial {Name}`): stored settings stay.
-    pub(super) fn assign_material(
+    pub(crate) fn assign_material(
         &mut self,
         name: String,
         expected: Option<MaterialTarget>,
@@ -135,7 +135,7 @@ impl Operandi {
             material,
         }))
     }
-    pub(super) fn set_material_dialog(&mut self, ctx: &Context) {
+    pub(crate) fn set_material_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.set_material.take() else {
             return;
         };

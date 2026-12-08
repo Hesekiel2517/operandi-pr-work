@@ -6,23 +6,23 @@
 //! so a short window still shows a little of both areas.
 
 /// Tool Properties' share of the panel body when nothing is saved.
-pub(super) const DEFAULT_FRACTION: f32 = 0.4;
+pub(crate) const DEFAULT_FRACTION: f32 = 0.4;
 /// When a tool becomes active, Tool Properties grows to at least this
 /// share of the panel body; a larger share is left alone.
-pub(super) const TAKE_OVER_FRACTION: f32 = 0.5;
+pub(crate) const TAKE_OVER_FRACTION: f32 = 0.5;
 /// The tool list never gets shorter than this (points) while there is room.
-pub(super) const LIST_MIN_HEIGHT: f32 = 96.;
+pub(crate) const LIST_MIN_HEIGHT: f32 = 96.;
 /// Tool Properties (header included) never gets shorter than this.
-pub(super) const PROPS_MIN_HEIGHT: f32 = 72.;
+pub(crate) const PROPS_MIN_HEIGHT: f32 = 72.;
 /// The divider's drawn height, the same as the Scenes/Properties divider.
-pub(super) const DIVIDER_HEIGHT: f32 = 4.;
+pub(crate) const DIVIDER_HEIGHT: f32 = 4.;
 
 /// Tool Properties' height in a body `total` points tall for a stored
 /// `fraction`, with the tool list at least `list_min` tall (the toolbox
 /// passes the length its tab strip needs, never below `LIST_MIN_HEIGHT`).
 /// Both areas keep their minimums while they fit; a body too short for
 /// both splits it evenly.
-pub(super) fn props_height(total: f32, fraction: f32, list_min: f32) -> f32 {
+pub(crate) fn props_height(total: f32, fraction: f32, list_min: f32) -> f32 {
     let total = total.max(0.);
     let low = PROPS_MIN_HEIGHT.min(total / 2.);
     let list_min = list_min.max(LIST_MIN_HEIGHT);
@@ -38,7 +38,7 @@ pub(super) fn props_height(total: f32, fraction: f32, list_min: f32) -> f32 {
 
 /// The fraction after dragging the divider `dy` points (down is positive)
 /// from `start`, clamped so both areas keep their minimums.
-pub(super) fn dragged(start: f32, dy: f32, total: f32, list_min: f32) -> f32 {
+pub(crate) fn dragged(start: f32, dy: f32, total: f32, list_min: f32) -> f32 {
     if total <= 0. {
         return start;
     }
@@ -46,12 +46,12 @@ pub(super) fn dragged(start: f32, dy: f32, total: f32, list_min: f32) -> f32 {
 }
 
 /// The take-over rule: below `TAKE_OVER_FRACTION` grows to it, above stays.
-pub(super) fn take_over(fraction: f32) -> f32 {
+pub(crate) fn take_over(fraction: f32) -> f32 {
     fraction.max(TAKE_OVER_FRACTION)
 }
 
 /// A saved fraction, or the default when missing or damaged.
-pub(super) fn restored(saved: Option<f64>) -> f32 {
+pub(crate) fn restored(saved: Option<f64>) -> f32 {
     saved
         .filter(|f| f.is_finite())
         .map_or(DEFAULT_FRACTION, |f| (f as f32).clamp(0., 1.))
@@ -60,7 +60,7 @@ pub(super) fn restored(saved: Option<f64>) -> f32 {
 /// True when `active` names a tool that wasn't the active one last time
 /// this ran (`seen`), which is when the take-over applies. Dropping the
 /// tool (`None`) only forgets it, so activating it again counts.
-pub(super) fn activated(seen: &mut Option<&'static str>, active: Option<&'static str>) -> bool {
+pub(crate) fn activated(seen: &mut Option<&'static str>, active: Option<&'static str>) -> bool {
     let fresh = active.is_some() && active != *seen;
     *seen = active;
     fresh

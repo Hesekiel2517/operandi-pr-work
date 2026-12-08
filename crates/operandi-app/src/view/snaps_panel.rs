@@ -8,14 +8,14 @@
 //! pressing one turns global snapping on (left on afterwards, Q2 guess),
 //! starts its tool with the preset's options, and pressing it again drops
 //! the tool. Leaving the preset's tool puts the action centre back.
-use super::*;
 use crate::handle_preferences::HandleDetail;
 use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::{TweakConnect, TweakMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SnapPreset {
+pub(crate) enum SnapPreset {
     DragSnap,
     DragSnapRigid,
     PlanarRotateSnap,
@@ -25,7 +25,7 @@ pub(super) enum SnapPreset {
 }
 
 impl SnapPreset {
-    pub(super) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::DragSnap,
         Self::DragSnapRigid,
         Self::PlanarRotateSnap,
@@ -33,7 +33,7 @@ impl SnapPreset {
         Self::ScaleAbsolute,
         Self::SizeAbsolute,
     ];
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::DragSnap => "Drag Snap",
             Self::DragSnapRigid => "Drag Snap Rigid",
@@ -44,7 +44,7 @@ impl SnapPreset {
         }
     }
     /// Batch 14 icons (§3: icon and label).
-    pub(super) fn icon(self) -> crate::icons::Icon {
+    pub(crate) fn icon(self) -> crate::icons::Icon {
         use crate::icons::Icon;
         match self {
             Self::DragSnap => Icon::DragSnap,
@@ -56,7 +56,7 @@ impl SnapPreset {
         }
     }
     /// The `tool.set` id (§6).
-    pub(super) fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Self::DragSnap => "SnapDrag",
             Self::DragSnapRigid => "SnapDragRigid",
@@ -67,7 +67,7 @@ impl SnapPreset {
         }
     }
     /// Tooltips (§3).
-    pub(super) fn tip(self) -> &'static str {
+    pub(crate) fn tip(self) -> &'static str {
         match self {
             Self::DragSnap => "Drag any vertex, edge or polygon onto another to snap it there",
             Self::DragSnapRigid => {
@@ -84,14 +84,14 @@ impl SnapPreset {
         }
     }
     /// The tool the preset runs.
-    pub(super) fn tool(self) -> Tool {
+    pub(crate) fn tool(self) -> Tool {
         match self {
             Self::DragSnap | Self::DragSnapRigid => Tool::Tweak,
             Self::PlanarRotateSnap | Self::PlanarRotateSnapAxis => Tool::Rotate,
             Self::ScaleAbsolute | Self::SizeAbsolute => Tool::Scale,
         }
     }
-    pub(super) fn named(id: &str) -> Option<Self> {
+    pub(crate) fn named(id: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|p| p.id().eq_ignore_ascii_case(id) || p.label().eq_ignore_ascii_case(id))
@@ -100,13 +100,13 @@ impl SnapPreset {
 
 impl Operandi {
     /// The Snaps and Precision button and menu item: open or close (§2).
-    pub(super) fn toggle_snaps_panel(&mut self) {
+    pub(crate) fn toggle_snaps_panel(&mut self) {
         self.snaps_open = !self.snaps_open;
     }
 
     /// The preset whose tool is running, if any. Forgets a preset whose
     /// tool was dropped or replaced, and puts the action centre back.
-    pub(super) fn settle_snap_preset(&mut self) {
+    pub(crate) fn settle_snap_preset(&mut self) {
         let Some((preset, _)) = self.snap_preset else {
             return;
         };
@@ -132,7 +132,7 @@ impl Operandi {
 
     /// A preset button (§3, Q2): again on the running preset drops it;
     /// otherwise snapping on and the preset's tool with its settings.
-    pub(super) fn activate_snap_preset(&mut self, preset: SnapPreset) {
+    pub(crate) fn activate_snap_preset(&mut self, preset: SnapPreset) {
         if self.snap_preset.is_some_and(|(p, _)| p == preset)
             && self
                 .editor
@@ -215,7 +215,7 @@ impl Operandi {
 
     /// The preset's centre click: the element under the pointer (Auto
     /// Center, Q3), its centre and its normal as the axes' Z.
-    pub(super) fn place_preset_center(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn place_preset_center(&mut self, pos: Pos2, r: Rect) {
         // The click stays armed until it lands on an element.
         let Some(pick) = self.tweak_pick_in(pos, r, TweakMode::AutoCenter) else {
             self.status = "Nothing under the pointer to centre on".into();
@@ -234,10 +234,12 @@ impl Operandi {
             .sum::<DVec3>()
             / points.len().max(1) as f64;
         let at = if at.is_finite() { at } else { pick.at };
-        let normal = matrix
-            .transform_vector3(element_normal(&item.mesh, pick.grab.element))
-            .try_normalize()
-            .unwrap_or(DVec3::Y);
+        let normal = operandi_core::item_shear::normal_in_world(
+            matrix,
+            element_normal(&item.mesh, pick.grab.element),
+        )
+        .try_normalize()
+        .unwrap_or(DVec3::Y);
         let axis = operandi_core::PickedFrame::from_z(normal)
             .map_or(AxisOrientation::World, AxisOrientation::Element);
         let context = ActionContext {
@@ -261,7 +263,7 @@ impl Operandi {
 
     /// Advanced Handles (§5, Q5 guess): a one-way set of the selected
     /// tool's handle style; greyed once it is Advanced.
-    pub(super) fn set_handle_style(&mut self, style: Option<HandleDetail>) {
+    pub(crate) fn set_handle_style(&mut self, style: Option<HandleDetail>) {
         let style = style.unwrap_or_default();
         if self.handle_preferences.selected == style {
             return;
@@ -277,7 +279,7 @@ impl Operandi {
     }
 
     /// `tool.handleStyle invisible|basic|advanced|default` (§6).
-    pub(super) fn command_handle_style(&mut self, args: &[String]) {
+    pub(crate) fn command_handle_style(&mut self, args: &[String]) {
         let names = ["invisible", "basic", "advanced", "default"];
         let pick = match args {
             [one] => operandi_core::command_args::choice(
@@ -295,7 +297,7 @@ impl Operandi {
 
     /// `tool.set <preset id>` for the six presets (§6); `false` when `id`
     /// isn't one.
-    pub(super) fn tool_set_snap_preset(&mut self, id: &str, on: bool) -> bool {
+    pub(crate) fn tool_set_snap_preset(&mut self, id: &str, on: bool) -> bool {
         let Some(preset) = SnapPreset::named(id) else {
             return false;
         };
@@ -306,7 +308,7 @@ impl Operandi {
         true
     }
 
-    pub(super) fn snaps_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn snaps_window(&mut self, ctx: &egui::Context) {
         self.settle_snap_preset();
         if !self.snaps_open {
             return;
@@ -381,7 +383,7 @@ impl Operandi {
 
 /// An element's normal in its mesh: a polygon's own, an edge's or a
 /// point's the average of the polygons around it (Element action center).
-pub(super) fn element_normal(
+pub(crate) fn element_normal(
     mesh: &operandi_core::Mesh,
     element: operandi_core::TweakElement,
 ) -> DVec3 {

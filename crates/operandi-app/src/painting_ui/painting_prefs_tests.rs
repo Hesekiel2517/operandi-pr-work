@@ -1,7 +1,7 @@
 //! Painting stage 6: Preferences > Images & Painting and Default Tools
 //! (PNT-214), the Images list's details and the Image Viewer (PNT-216).
-use super::*;
 use crate::tests::draw;
+use crate::*;
 use std::sync::Arc;
 
 const SIZE: egui::Vec2 = egui::vec2(1400., 900.);

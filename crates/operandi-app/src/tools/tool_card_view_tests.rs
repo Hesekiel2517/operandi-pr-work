@@ -345,7 +345,7 @@ fn slice_and_duplicate_tools_draw_no_move_gizmo() {
                 .unwrap()
                 .into();
         a.editor.scene.selection.mode = Mode::Polygon;
-        a.editor.scene.selection.faces = vec![1];
+        a.editor.scene.selection.faces = vec![1].into();
         a.camera.view = View::Front;
         a.activate(tool);
         draw(&mut a, &ctx, size, vec![]);

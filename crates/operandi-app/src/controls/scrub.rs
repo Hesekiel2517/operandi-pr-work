@@ -155,6 +155,9 @@ pub(crate) struct Scrub {
     pub(crate) cancelled: bool,
     /// A detent holding the value (UIC-54, `detents.rs`).
     pub(crate) held: Option<crate::detents::Held>,
+    /// A linked X/Y/Z group's other rows and their texts when the drag
+    /// began (UIC-56, #218), put back if Escape cancels it.
+    pub(crate) linked_start: Vec<(String, String)>,
 }
 
 impl Scrub {
@@ -168,6 +171,7 @@ impl Scrub {
             accepted: 0.,
             cancelled: false,
             held: None,
+            linked_start: Vec::new(),
         }
     }
 
@@ -241,7 +245,7 @@ pub(crate) fn split(cell: Rect) -> (Rect, Rect) {
 }
 
 /// Space between the handle and its text field.
-const GAP: f32 = 2.;
+pub(crate) const GAP: f32 = 2.;
 
 /// Draws the handle for field `key` in `rect` and returns its response
 /// (drag- and click-sensed, with a horizontal-resize cursor).

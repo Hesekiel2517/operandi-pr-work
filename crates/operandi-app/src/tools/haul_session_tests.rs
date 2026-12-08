@@ -3,8 +3,8 @@
 //! Tube, as Sphere and Cylinder already do through the drag layer (UIC-76).
 //! Sideways is Sides (Arc: Segments), up is Segments; right and up are
 //! more; the drag is one undo step.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 use operandi_core::haul::{self, Session, feel};
 
 const SIZE: Vec2 = vec2(1440., 900.);

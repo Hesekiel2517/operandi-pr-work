@@ -4,17 +4,17 @@
 //! then its copier section (DS-03), as field lists for the shared form
 //! (UIC-110..117). Viewport gestures and handles are in
 //! `duplicate_view.rs`; geometry in `operandi_core::duplicate`.
-use super::*;
 use crate::form::Unit;
 use crate::live_fields::{check, pick};
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::{Circle, Copies, MirrorMode, UvsAround};
 
 type Form = ToolForm<Parameters>;
 
 impl Operandi {
     /// Tool Properties of the Duplicate tools.
-    pub(super) fn duplicate_form(&self, tool: Tool, p: &Parameters, f: &mut Form) {
+    pub(crate) fn duplicate_form(&self, tool: Tool, p: &Parameters, f: &mut Form) {
         let item_mode = self.editor.scene.selection.mode == Mode::Item;
         let d = &p.duplicate;
         match tool {
@@ -99,13 +99,17 @@ impl Operandi {
             let rows = crate::duplicate_item_rows::item_rows(get, get_mut, instancing, item_mode);
             f.section("Item", false, rows);
         }
-        // DS-31: Apply makes the copies without a click in the view.
+        // TPN-09 (was DS-31): Apply makes the copies once without a click
+        // in the view and the tool stays ready; a click starts it, and
+        // from then on Apply is greyed (TPN-04, UIC-117).
         f.buttons(vec![
-            tf::Button::change("Apply", |p: &mut Parameters| p.duplicate.placed = true)
-                .tip("Make the copies with these values (or click in the view)")
+            tf::Button::command("Apply", Command::Apply)
+                .tip(
+                    "Make the copies once with these values; click in the view to adjust them live",
+                )
                 .enabled_if(
                     !d.placed,
-                    "The copies are made; values now update them live",
+                    "Apply works before the first click; values now update these copies live",
                 ),
         ]);
         let live = self.editor.session.live.as_ref();
@@ -439,6 +443,15 @@ fn clone_rows() -> Vec<tf::Item<Parameters>> {
         |p, a, v| p.duplicate.clone.rotate[a] = v,
         true,
         "",
+    );
+    f.field(
+        check(
+            "clone_between",
+            "Between",
+            |p| p.duplicate.clone.between,
+            |p, on| p.duplicate.clone.between = on,
+        )
+        .tip("Offset, Scale and Rotate reach the last clone; the clones in between share them out"),
     );
     to_items(f)
 }

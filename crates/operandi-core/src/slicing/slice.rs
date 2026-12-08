@@ -123,6 +123,11 @@ pub struct LoopSlice {
     /// The rings to cut: an edge of each, in the session's base mesh.
     /// Set from the selection at activation or by clicking an edge.
     pub rings: Vec<(u32, u32)>,
+    /// Add Loop's Absolute Distance: when not empty, every ring edge is
+    /// sliced at these distances (mesh units) instead of `positions`, each
+    /// measured from the edge's start side, or from its far end when its
+    /// flag is set. Kept 1 %..99 % along the edge, as Add Loop does.
+    pub distances: Vec<(f64, bool)>,
 }
 impl Default for LoopSlice {
     fn default() -> Self {
@@ -146,6 +151,7 @@ impl Default for LoopSlice {
             gap: 0.,
             profile: crate::ProfilePick::default(),
             rings: Vec::new(),
+            distances: Vec::new(),
         }
     }
 }
@@ -331,6 +337,35 @@ pub enum OffsetSide {
     Below,
 }
 
+/// Polygon Slice's Axis (SL-04): the direction the slice plane contains,
+/// so a cut is the Start→End line seen looking down it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaneSliceAxis {
+    X,
+    #[default]
+    Y,
+    Z,
+    /// Polygon Slice's own Vector X/Y/Z.
+    Custom,
+}
+impl PlaneSliceAxis {
+    /// The axis for an up direction: X, Y or Z when it runs along one
+    /// (either way), Custom otherwise.
+    pub fn of(up: DVec3) -> Self {
+        let u = up.normalize_or_zero();
+        let along = |a: DVec3| u.dot(a).abs() > 1. - 1e-9;
+        if along(DVec3::X) {
+            Self::X
+        } else if along(DVec3::Y) {
+            Self::Y
+        } else if along(DVec3::Z) {
+            Self::Z
+        } else {
+            Self::Custom
+        }
+    }
+}
+
 /// One Polygon Slice cut: the drawn line, in world space, and the work
 /// plane's normal at the time. The cutting plane holds the line and stands
 /// perpendicular to the work plane.
@@ -364,6 +399,11 @@ pub struct PolygonSlice {
     pub gap: f64,
     pub offset_side: OffsetSide,
     pub infinite: bool,
+    /// Axis (SL-04, default Y): the direction new typed cuts' planes
+    /// contain. A cut drawn in a view takes the view's work plane axis.
+    pub axis: PlaneSliceAxis,
+    /// Vector X/Y/Z (SL-04, default 0, 1, 0): Axis Custom's direction.
+    pub vector: DVec3,
     /// Set by the viewport while a Fast Slice drag is held: the current cut
     /// is drawn but not made yet.
     pub held: bool,
@@ -382,7 +422,30 @@ impl Default for PolygonSlice {
             gap: 0.,
             offset_side: OffsetSide::Center,
             infinite: false,
+            axis: PlaneSliceAxis::Y,
+            vector: DVec3::Y,
             held: false,
+        }
+    }
+}
+impl PolygonSlice {
+    /// Axis's direction: X, Y or Z, or Vector for Custom (SL-04).
+    pub fn axis_direction(&self) -> DVec3 {
+        match self.axis {
+            PlaneSliceAxis::X => DVec3::X,
+            PlaneSliceAxis::Y => DVec3::Y,
+            PlaneSliceAxis::Z => DVec3::Z,
+            PlaneSliceAxis::Custom => self.vector,
+        }
+    }
+    /// Set Axis (or Vector) and turn the current cut's plane to contain
+    /// the new direction, as typing Axis does in the panel.
+    pub fn set_axis(&mut self, axis: PlaneSliceAxis, vector: DVec3) {
+        self.axis = axis;
+        self.vector = vector;
+        let up = self.axis_direction();
+        if let Some(cut) = self.cuts.last_mut() {
+            cut.up = up;
         }
     }
 }
@@ -411,6 +474,16 @@ impl SliceParameters {
         p.loop_slice.current = 0;
         p.edge_slice.points.clear();
         p.edge_slice.closed = false;
+        // TPN-10: the last cut's line and plane are where the next
+        // session starts, so Apply before a drag repeats that cut.
+        if let Some(last) = p.polygon_slice.cuts.last().copied() {
+            p.polygon_slice.start = last.start;
+            p.polygon_slice.end = last.end;
+            p.polygon_slice.axis = PlaneSliceAxis::of(last.up);
+            if p.polygon_slice.axis == PlaneSliceAxis::Custom {
+                p.polygon_slice.vector = last.up;
+            }
+        }
         p.polygon_slice.cuts.clear();
         p.polygon_slice.held = false;
         p.pen_slice.points.clear();
@@ -837,6 +910,34 @@ fn profile_places(points: &[crate::ProfilePoint]) -> Vec<LoopPlace> {
         .collect()
 }
 
+/// Add Loop's Absolute Distance keeps each slice at least this far (as a
+/// fraction of the edge) from the edge's ends, like its click's 1 % steps.
+const DISTANCE_END_MARGIN: f64 = 0.01;
+
+/// The slices across one ring edge `width` long: the picked profile's
+/// loops, Add Loop's absolute distances, or `positions`.
+fn edge_places(o: &LoopSlice, width: f64) -> Vec<LoopPlace> {
+    if let Some(points) = o.profile.lay(width, o.inset) {
+        return profile_places(&points);
+    }
+    let place = |t: f64| LoopPlace {
+        t,
+        x: t,
+        depth: o.inset,
+    };
+    if o.distances.is_empty() {
+        return o.positions.iter().map(|&t| place(t)).collect();
+    }
+    let width = width.max(f64::MIN_POSITIVE);
+    o.distances
+        .iter()
+        .map(|&(d, from_end)| {
+            let t = if from_end { 1. - d / width } else { d / width };
+            place(t.clamp(DISTANCE_END_MARGIN, 1. - DISTANCE_END_MARGIN))
+        })
+        .collect()
+}
+
 /// A ring's cuts: for each ring edge and loop, the cut on the slice's low
 /// side and (with Split) on its high side.
 struct RingCuts {
@@ -1032,18 +1133,7 @@ pub(crate) fn loop_slice_cut(
                 .normalize_or_zero();
             let (pp, pq) = (mesh.vertices[p as usize], mesh.vertices[q as usize]);
             let width = pp.distance(pq);
-            let places: Vec<LoopPlace> = match o.profile.lay(width, o.inset) {
-                Some(points) => profile_places(&points),
-                None => o
-                    .positions
-                    .iter()
-                    .map(|&t| LoopPlace {
-                        t,
-                        x: t,
-                        depth: o.inset,
-                    })
-                    .collect(),
-            };
+            let places = edge_places(o, width);
             loops = places.len();
             let closed_end = faces.len() > cut_by[e];
             // Gap: each side moves half of it along the edge (LS-33,
@@ -1120,16 +1210,8 @@ pub(crate) fn loop_slice_cut(
     if cuts.is_empty() {
         return Ok((mesh.clone(), Vec::new(), Vec::new()));
     }
-    if o.keep_quads
-        && let Some(allowed) = &allowed
-    {
-        chords.extend(keep_quads_chords(
-            mesh,
-            &point_faces,
-            &cuts,
-            &rings,
-            allowed,
-        ));
+    if let (true, Some(within)) = (o.keep_quads, &allowed) {
+        chords.extend(keep_quads_chords(mesh, &point_faces, &cuts, &rings, within));
     }
     let r = cut(mesh, &cuts, &[], &chords)?;
     let (mut out, mut pieces) = (r.mesh, r.pieces);
@@ -1655,6 +1737,8 @@ pub(crate) fn plane_cut(
     let mut cuts: Vec<EdgeCut> = Vec::new();
     let mut chords: Vec<Chord> = Vec::new();
     let mut on_plane: Vec<u32> = Vec::new();
+    // Where a segment stops inside a polygon (SL-04): new lone points.
+    let mut ends: Vec<DVec3> = Vec::new();
     for &fi in considered {
         if mesh.is_polyline(fi) {
             continue;
@@ -1708,10 +1792,19 @@ pub(crate) fn plane_cut(
         }
         crossings.sort_by(|x, y| x.0.total_cmp(&y.0));
         for pair in crossings.as_chunks::<2>().0 {
-            // Infinite off: only where the drawn segment reaches (PS-Q1:
-            // the segment's extent along the line, provisional).
-            if !infinite && (pair[1].0 < -eps || pair[0].0 > length + eps) {
-                continue;
+            // Infinite off (SL-04): a polygon the drawn segment crosses
+            // completely is split; one it stops inside only gains points
+            // where the segment ends; one it misses is left alone.
+            if !infinite {
+                let (from, to) = ((pair[0].0, pair[0].2), (pair[1].0, pair[1].2));
+                match segment_reach(from.0, to.0, length, eps) {
+                    Reach::Misses => continue,
+                    Reach::StopsInside => {
+                        ends.extend(segment_ends(from, to, length));
+                        continue;
+                    }
+                    Reach::Crosses => {}
+                }
             }
             for c in pair {
                 if let Node::Point(v) = c.1 {
@@ -1751,13 +1844,46 @@ pub(crate) fn plane_cut(
         }
     }
     if chords.is_empty() {
-        return Ok(((mesh.clone(), Vec::new(), Vec::new()), Vec::new()));
+        let mut out = mesh.clone();
+        out.vertices.extend(ends);
+        return Ok(((out, Vec::new(), Vec::new()), Vec::new()));
     }
-    let r = cut(mesh, &kept, &[], &chords)?;
+    let mut r = cut(mesh, &kept, &[], &chords)?;
+    r.mesh.vertices.extend(ends);
     on_plane.extend(r.cut_points.iter().copied());
     on_plane.sort_unstable();
     on_plane.dedup();
     Ok(((r.mesh, r.new_edges, r.pieces), on_plane))
+}
+
+/// How a drawn segment, from 0 to `length` along its line, meets one
+/// polygon's chord running from `a` to `b` along the same line.
+#[derive(PartialEq)]
+enum Reach {
+    Misses,
+    StopsInside,
+    Crosses,
+}
+
+fn segment_reach(a: f64, b: f64, length: f64, eps: f64) -> Reach {
+    if b < -eps || a > length + eps {
+        Reach::Misses
+    } else if a < -eps || b > length + eps {
+        Reach::StopsInside
+    } else {
+        Reach::Crosses
+    }
+}
+
+/// The segment's ends (at 0 and `length` along the line) that fall inside
+/// the chord from `a` to `b`, each given by its place along the line and
+/// its point (SL-04: where the cut ends inside a polygon).
+fn segment_ends(a: (f64, DVec3), b: (f64, DVec3), length: f64) -> Vec<DVec3> {
+    [0., length]
+        .into_iter()
+        .filter(|&t| t > a.0 && t < b.0)
+        .map(|t| a.1.lerp(b.1, (t - a.0) / (b.0 - a.0)))
+        .collect()
 }
 
 /// Split: give the polygons on the plane's positive side their own copies
@@ -1954,13 +2080,16 @@ pub fn polygon_slice_geometry(
             continue;
         }
         let normal = normal.normalize();
+        // SL-04: the line counts as seen looking down the axis, so its
+        // part along the axis doesn't lengthen the cut.
+        let seen = line - up * (line.dot(up) / up.length_squared());
         let before = out.faces.len();
         let ((mesh, edges, pieces), on_plane) = plane_cut(
             &out,
             start,
             normal,
-            line.normalize(),
-            line.length(),
+            seen.normalize(),
+            seen.length(),
             o.infinite,
             &considered,
         )?;
@@ -2098,6 +2227,129 @@ fn mirrored_edge_slice(
     })
 }
 
+/// `preview` for the tools that cut along a drawn path (Pen, Curve and
+/// Primitive Slice). `selected_faces`: the polygons selected in Polygon
+/// mode, else none.
+fn preview_path_slice(
+    tool: Tool,
+    scene: &mut Scene,
+    p: &SliceParameters,
+    symmetry: crate::Symmetry,
+    selected_faces: &[u32],
+) -> Result<()> {
+    let item = scene.active().ok_or("Select a mesh to slice")?;
+    let mode = scene.selection.mode;
+    let (paths, cutter, action, held) = match tool {
+        Tool::PenSlice => {
+            let o = &p.pen_slice;
+            (o.paths(), &o.cutter, o.plane_normal, false)
+        }
+        Tool::CurveSlice => {
+            let o = &p.curve_slice;
+            (o.paths(), &o.cutter, o.plane_normal, false)
+        }
+        _ => {
+            let o = &p.primitive_slice;
+            let action = o.place.map_or(DVec3::Y, |s| s.normal);
+            (o.paths(), &o.cutter, action, o.lazy_apply && o.held)
+        }
+    };
+    if held {
+        // Lazy Apply: the shape is drawn while the drag is held;
+        // the cut comes on release.
+        return Ok(());
+    }
+    let direction = cutter
+        .direction(action)
+        .ok_or("The Custom axis needs a direction")?;
+    let world = scene.world_matrix(item.id)?;
+    let mut r =
+        crate::path_slice::path_cut(&item.mesh, world, &paths, direction, cutter, selected_faces)?;
+    // SYM3-10 / class D: the mirrored path cuts the other side, in
+    // the mirrored direction, unless it lands on the drawn path.
+    if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
+        let tolerance = crate::symmetry_sides::world_tolerance(&item.mesh, world);
+        let mirrored: Vec<crate::path_slice::CutPath> = paths
+            .iter()
+            .map(|c| crate::path_slice::CutPath {
+                points: c.points.iter().map(|&q| m.point(q)).collect(),
+                closed: c.closed,
+            })
+            .collect();
+        let flat = |v: &[crate::path_slice::CutPath]| -> Vec<DVec3> {
+            v.iter().flat_map(|c| c.points.iter().copied()).collect()
+        };
+        if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&mirrored), tolerance) {
+            let faces = if selected_faces.is_empty() {
+                Vec::new()
+            } else {
+                r.selected.clone()
+            };
+            r = crate::path_slice::path_cut(
+                &r.mesh,
+                world,
+                &mirrored,
+                m.vector(direction),
+                cutter,
+                &faces,
+            )?;
+        }
+    }
+    scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
+    if mode == Mode::Polygon {
+        scene.selection.faces = r.selected.into();
+    }
+    keep_valid_selection(scene);
+    Ok(())
+}
+
+/// `preview` for Axis Slice. `selected_faces` as in `preview_path_slice`.
+fn preview_axis_slice(
+    scene: &mut Scene,
+    p: &SliceParameters,
+    symmetry: crate::Symmetry,
+    selected_faces: &[u32],
+) -> Result<()> {
+    let item = scene.active().ok_or("Select a mesh to slice")?;
+    let mode = scene.selection.mode;
+    let world = scene.world_matrix(item.id)?;
+    let (mut mesh, _, mut pieces) =
+        crate::axis_slice::axis_slice_geometry(&item.mesh, world, &p.axis_slice, selected_faces)?;
+    // SYM3-10 / class D: an Offset across the plane is cut once more
+    // with the Offset mirrored, so the cuts come in mirror pairs
+    // (provisional: assumes the box is centred on the plane, as it
+    // is for a symmetric selection).
+    if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
+        let o = &p.axis_slice;
+        let offset = m.vector(o.offset);
+        if !o.hold && offset.distance(o.offset) > 1e-12 {
+            let mut faces = selected_faces.to_vec();
+            if !faces.is_empty() {
+                faces.extend(&pieces);
+            }
+            let second = crate::AxisSlice {
+                offset,
+                ..o.as_ref().clone()
+            };
+            let (after, _, more) =
+                crate::axis_slice::axis_slice_geometry(&mesh, world, &second, &faces)?;
+            mesh = after;
+            pieces.extend(more);
+        }
+    }
+    scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
+    // The selected polygons' pieces stay selected (provisional).
+    if mode == Mode::Polygon && !selected_faces.is_empty() {
+        let mut faces = selected_faces.to_vec();
+        faces.extend(pieces);
+        faces.sort_unstable();
+        faces.dedup();
+        scene.selection.faces = faces.into();
+    }
+    keep_valid_selection(scene);
+    Ok(())
+}
+
 /// The live preview of a Slice tool: cut the base scene's active mesh.
 pub(crate) fn preview(
     tool: Tool,
@@ -2110,7 +2362,7 @@ pub(crate) fn preview(
     let selected_faces = if mode == Mode::Polygon {
         scene.selection.faces.clone()
     } else {
-        Vec::new()
+        Default::default()
     };
     match tool {
         Tool::LoopSlice => {
@@ -2125,8 +2377,8 @@ pub(crate) fn preview(
             keep_valid_selection(scene);
             if p.loop_slice.select_new && !edges.is_empty() {
                 match mode {
-                    Mode::Edge => scene.selection.edges = edges,
-                    Mode::Polygon => scene.selection.faces = pieces,
+                    Mode::Edge => scene.selection.edges = edges.into(),
+                    Mode::Polygon => scene.selection.faces = pieces.into(),
                     _ => {}
                 }
             }
@@ -2164,115 +2416,9 @@ pub(crate) fn preview(
             keep_valid_selection(scene);
         }
         Tool::PenSlice | Tool::CurveSlice | Tool::PrimitiveSlice => {
-            let (paths, cutter, action, held) = match tool {
-                Tool::PenSlice => {
-                    let o = &p.pen_slice;
-                    (o.paths(), &o.cutter, o.plane_normal, false)
-                }
-                Tool::CurveSlice => {
-                    let o = &p.curve_slice;
-                    (o.paths(), &o.cutter, o.plane_normal, false)
-                }
-                _ => {
-                    let o = &p.primitive_slice;
-                    let action = o.place.map_or(DVec3::Y, |s| s.normal);
-                    (o.paths(), &o.cutter, action, o.lazy_apply && o.held)
-                }
-            };
-            if held {
-                // Lazy Apply: the shape is drawn while the drag is held;
-                // the cut comes on release.
-                return Ok(());
-            }
-            let direction = cutter
-                .direction(action)
-                .ok_or("The Custom axis needs a direction")?;
-            let world = scene.world_matrix(item.id)?;
-            let mut r = crate::path_slice::path_cut(
-                &item.mesh,
-                world,
-                &paths,
-                direction,
-                cutter,
-                &selected_faces,
-            )?;
-            // SYM3-10 / class D: the mirrored path cuts the other side, in
-            // the mirrored direction, unless it lands on the drawn path.
-            if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
-                let tolerance = crate::symmetry_sides::world_tolerance(&item.mesh, world);
-                let mirrored: Vec<crate::path_slice::CutPath> = paths
-                    .iter()
-                    .map(|c| crate::path_slice::CutPath {
-                        points: c.points.iter().map(|&q| m.point(q)).collect(),
-                        closed: c.closed,
-                    })
-                    .collect();
-                let flat = |v: &[crate::path_slice::CutPath]| -> Vec<DVec3> {
-                    v.iter().flat_map(|c| c.points.iter().copied()).collect()
-                };
-                if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&mirrored), tolerance) {
-                    let faces = if selected_faces.is_empty() {
-                        Vec::new()
-                    } else {
-                        r.selected.clone()
-                    };
-                    r = crate::path_slice::path_cut(
-                        &r.mesh,
-                        world,
-                        &mirrored,
-                        m.vector(direction),
-                        cutter,
-                        &faces,
-                    )?;
-                }
-            }
-            scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
-            if mode == Mode::Polygon {
-                scene.selection.faces = r.selected;
-            }
-            keep_valid_selection(scene);
+            preview_path_slice(tool, scene, p, symmetry, &selected_faces)?;
         }
-        Tool::AxisSlice => {
-            let world = scene.world_matrix(item.id)?;
-            let (mut mesh, _, mut pieces) = crate::axis_slice::axis_slice_geometry(
-                &item.mesh,
-                world,
-                &p.axis_slice,
-                &selected_faces,
-            )?;
-            // SYM3-10 / class D: an Offset across the plane is cut once more
-            // with the Offset mirrored, so the cuts come in mirror pairs
-            // (provisional: assumes the box is centred on the plane, as it
-            // is for a symmetric selection).
-            if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
-                let o = &p.axis_slice;
-                let offset = m.vector(o.offset);
-                if !o.hold && offset.distance(o.offset) > 1e-12 {
-                    let mut faces = selected_faces.clone();
-                    if !faces.is_empty() {
-                        faces.extend(&pieces);
-                    }
-                    let second = crate::AxisSlice {
-                        offset,
-                        ..o.as_ref().clone()
-                    };
-                    let (after, _, more) =
-                        crate::axis_slice::axis_slice_geometry(&mesh, world, &second, &faces)?;
-                    mesh = after;
-                    pieces.extend(more);
-                }
-            }
-            scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
-            // The selected polygons' pieces stay selected (provisional).
-            if mode == Mode::Polygon && !selected_faces.is_empty() {
-                let mut faces = selected_faces.clone();
-                faces.extend(pieces);
-                faces.sort_unstable();
-                faces.dedup();
-                scene.selection.faces = faces;
-            }
-            keep_valid_selection(scene);
-        }
+        Tool::AxisSlice => preview_axis_slice(scene, p, symmetry, &selected_faces)?,
         _ => return Err("Not a Slice tool".into()),
     }
     Ok(())

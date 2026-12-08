@@ -13,7 +13,7 @@
 //! keeps just that, and builds the lists the first time anything dereferences
 //! it, exactly as `bootstrap` would have. Checks that only need the scope, the
 //! highest ID or "does it still fit this mesh" answer from the block.
-use super::identity::{CornerId, EdgeId, FaceId, IdentityScope, MeshIdentity, VertexId};
+use crate::identity::{CornerId, EdgeId, FaceId, IdentityScope, MeshIdentity, VertexId};
 use crate::{Mesh, Result, Shared};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};

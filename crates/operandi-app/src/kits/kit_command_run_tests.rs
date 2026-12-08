@@ -1,7 +1,7 @@
 //! Kit commands in the app (kit API 2, docs/KITS.md "Kit commands"): the
 //! example kit `command_macro` installed, turned on, run every way, and
 //! turned off.
-use super::*;
+use crate::*;
 use std::path::{Path, PathBuf};
 
 fn temp(tag: &str) -> PathBuf {

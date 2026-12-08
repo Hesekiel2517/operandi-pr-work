@@ -3,20 +3,20 @@
 //! and their Instance versions, so both use one form (UIC-110..117).
 //! Bounding Box and Source's other choices are left out until built
 //! (UIC-117). Geometry in `operandi_core::duplicate_items`.
-use super::*;
 use crate::live_fields::{check, pick};
 use crate::tool_form as tf;
+use crate::*;
 use operandi_core::Copies;
 use operandi_core::duplicate_copier::Copier;
 use operandi_core::duplicate_items::ParentMode;
 
 type Form = tf::ToolForm<Parameters>;
-pub(super) type CopiesGet = fn(&Parameters) -> &Copies;
-pub(super) type CopiesGetMut = fn(&mut Parameters) -> &mut Copies;
+pub(crate) type CopiesGet = fn(&Parameters) -> &Copies;
+pub(crate) type CopiesGetMut = fn(&mut Parameters) -> &mut Copies;
 
 /// The Item section's rows. `item_mode`: the selection is in Item mode,
 /// where the plain tools make item copies too.
-pub(super) fn item_rows(
+pub(crate) fn item_rows(
     get: CopiesGet,
     get_mut: CopiesGetMut,
     instancing: bool,

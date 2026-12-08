@@ -18,17 +18,17 @@ pointer, so you can push a whole area around in one stroke.
 | --- | --- | --- |
 | **Sculpt Mode** | What the brush sculpts. Operandi sculpts mesh points, so the image and curve choices are greyed. | Automatic |
 | **Move Mode** | **Normal**: points follow the pointer. **Slide**: they slide along the surface instead of lifting off it. | Normal |
-| **Move Back Faces** | Also grabs the points inside the brush that face away from you, so the far side of the model moves with the near side. | Off |
 | **Offset Amount** | How closely the grabbed points follow the pointer. | 100 % |
-| **Smooth Amount** | How strongly Shift smooths instead of moving. | 50 % |
+| **Smooth Amount** | Not used by Shift smoothing, which always works at the Smooth brush's full strength. | 50 % |
 | **Rigid UVs** | Greyed: Operandi's brushes don't move UVs yet. | Off |
 | **Lock Borders**, **Lock Corners** | Keep points on open edges, or only border corners, from moving. The same switches as in the Sculpt tab. | Off, On |
 
 ## Tips
 
-- With **Move Back Faces** off, Move only grabs the side of the model you
-  can see. On a thin shape with a big brush, that can pull the front away
-  from the back. Turn **Move Back Faces** on to move both sides together.
+- Move grabs every point inside the brush, including the side of the model
+  facing away from you, so a thin shape moves as one piece. Points further
+  from the brush centre (measured through the model, not across the screen)
+  move less, so the far side follows a little behind the near side.
 - Symmetry works with Move too: the mirrored side moves the same way.
 
 ## Related

@@ -1,8 +1,8 @@
 //! SPEC-DRAW-POINT-MODE (Add / Insert / Edit / Delete on the draw tools,
 //! Pen and Tube) and SPEC-DRAG-SNAP-POINTS (draw-tool points snap while
 //! dragged), through viewport clicks in the Front view (work plane XY).
-use super::*;
 use crate::draw_tools::{DrawKind, DrawMode};
+use crate::*;
 use operandi_core::curves::{self, CurveKind, bezier_anchors, bezier_points};
 use operandi_core::{CurveEdit, PolygonRepresentation};
 
@@ -89,6 +89,7 @@ fn add_curve(a: &mut Operandi, points: Vec<DVec3>, closed: bool, kind: CurveKind
             points,
             closed,
             kind,
+            fill: Default::default(),
             label: "Test curve".into(),
         }))),
         "{}",
@@ -100,7 +101,7 @@ fn add_curve(a: &mut Operandi, points: Vec<DVec3>, closed: bool, kind: CurveKind
 /// 0 current), then switch to `mode`.
 fn edit_curve(a: &mut Operandi, ctx: &Context, face: u32, kind: DrawKind, mode: DrawMode) {
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![face];
+    a.editor.scene.selection.faces = vec![face].into();
     a.editor.history.undo.clear();
     a.activate_draw(kind);
     let t = a.draw.as_mut().expect("draw tool on");

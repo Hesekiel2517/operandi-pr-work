@@ -1,6 +1,6 @@
 //! Drag-to-scrub on Tool Properties numeric fields (scrub.rs).
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -22,13 +22,13 @@ fn frame(a: &mut Operandi, ctx: &Context, events: Vec<Event>, modifiers: Modifie
 }
 
 fn button(pos: Pos2, pressed: bool) -> Event {
-    super::tests::pointer(pos, pressed, Modifiers::NONE)
+    crate::tests::pointer(pos, pressed, Modifiers::NONE)
 }
 
 /// Where `key`'s scrub handle is: the mini-slider arrows just right of its
 /// text (UIC-53).
 fn handle_at(a: &Operandi, key: &str) -> Pos2 {
-    super::tests::arrows_rect(a, key).center()
+    crate::tests::arrows_rect(a, key).center()
 }
 
 /// Press on `key`'s handle and move far enough to start the drag; returns
@@ -81,7 +81,7 @@ fn move_offset_scrubs_live_and_each_drag_undoes_alone() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let before_y = top_y(&a);
     let history = a.editor.history.undo.len();
@@ -131,7 +131,7 @@ fn a_click_on_the_handle_changes_nothing() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let before = a.editor.scene.clone();
     let history = a.editor.history.undo.len();
@@ -147,7 +147,7 @@ fn shift_and_option_change_the_step() {
     let ctx = Context::default();
     let mut a = box_app();
     a.editor.scene.selection.mode = Mode::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Move);
     let at = start_scrub(&mut a, &ctx, "delta0");
     move_to(&mut a, &ctx, at + vec2(3., 0.), Modifiers::SHIFT);
@@ -163,7 +163,7 @@ fn shift_and_option_change_the_step() {
 fn escape_puts_the_value_back() {
     let ctx = Context::default();
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),
@@ -176,7 +176,7 @@ fn escape_puts_the_value_back() {
     frame(
         &mut a,
         &ctx,
-        vec![super::tests::key(Key::Escape)],
+        vec![crate::tests::key(Key::Escape)],
         Modifiers::NONE,
     );
     assert_eq!(
@@ -199,7 +199,7 @@ fn escape_puts_the_value_back() {
 fn counts_step_whole_numbers_and_stop_at_the_limit() {
     let ctx = Context::default();
     let mut a = box_app();
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),
@@ -258,4 +258,45 @@ fn counts_step_whole_numbers_and_stop_at_the_limit() {
         a.status,
         a.editor.session.live.as_ref().map(|l| l.tool)
     );
+}
+
+#[test]
+fn falloff_field_scrub_records_one_step_and_can_be_cancelled() {
+    const END_X: &str = "falloff0_end0";
+    const FIRST_MOVE: Vec2 = vec2(32., 0.);
+    const SECOND_MOVE: Vec2 = vec2(64., 0.);
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::SpatialFalloff(Some(
+        operandi_core::LinearFalloff::default().into(),
+    )));
+    let before = a.editor.spatial_falloff;
+    let mark = a.editor.history_mark();
+    let at = start_scrub(&mut a, &ctx, END_X);
+    for offset in [FIRST_MOVE, SECOND_MOVE] {
+        move_to(&mut a, &ctx, at + offset, Modifiers::NONE);
+        assert!(!a.editor.recorded_since(mark));
+    }
+    release(&mut a, &ctx, at + SECOND_MOVE);
+    let after = a.editor.spatial_falloff;
+    assert_ne!(after, before);
+    assert_eq!(a.editor.steps_since(mark), 1);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.spatial_falloff, before);
+    a.run(Command::Redo);
+    assert_eq!(a.editor.spatial_falloff, after);
+
+    let mark = a.editor.history_mark();
+    let at = start_scrub(&mut a, &ctx, END_X);
+    move_to(&mut a, &ctx, at + FIRST_MOVE, Modifiers::NONE);
+    assert_ne!(a.editor.spatial_falloff, after);
+    frame(
+        &mut a,
+        &ctx,
+        vec![crate::tests::key(Key::Escape)],
+        Modifiers::NONE,
+    );
+    release(&mut a, &ctx, at + FIRST_MOVE);
+    assert_eq!(a.editor.spatial_falloff, after);
+    assert!(!a.editor.recorded_since(mark));
 }

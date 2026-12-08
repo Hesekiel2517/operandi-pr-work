@@ -11,8 +11,8 @@
 //! The timeline's Channel Set menu picks the current set and makes,
 //! fills and empties sets (CP-10/20/22); a row's ⋯ menu moves or removes
 //! it (CP-23, provisional: no drag-to-reorder yet).
-use super::*;
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::animation::ChannelKey;
 
 /// Why Add/Remove Selected Channels are greyed.
@@ -79,7 +79,7 @@ impl Operandi {
 
     /// Draws the panel over the active 3D view; returns where (so the view
     /// doesn't take clicks there).
-    pub(super) fn channel_panel(&mut self, ctx: &Context) -> Option<Rect> {
+    pub(crate) fn channel_panel(&mut self, ctx: &Context) -> Option<Rect> {
         if !crate::anim_switch::enabled() {
             return None;
         }
@@ -198,7 +198,7 @@ impl Operandi {
     }
 
     /// The timeline's Channel Set menu (CP-10/20/22/30/34).
-    pub(super) fn channel_set_menu(&mut self, ui: &mut Ui) {
+    pub(crate) fn channel_set_menu(&mut self, ui: &mut Ui) {
         if !crate::anim_switch::enabled() {
             return;
         }

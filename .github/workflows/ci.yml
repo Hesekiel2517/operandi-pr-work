@@ -1,19 +1,21 @@
 # Runs the same checks AGENTS.md asks for (fmt, clippy, tests) on every
-# pull request and every push to main, on macOS and Linux.
+# pull request and every push to main, on macOS, Linux and Windows.
 #
 # Cycles is NOT built here: operandi-cycles only links it with the `cycles`
 # feature, which nothing turns on by default, so tests run without it.
 #
-# Minutes: the repo is private, so GitHub's machines count against the
-# account's Actions allowance, and macOS minutes count 10x. So both jobs
-# run on Jason's own machines (self-hosted runners, see docs/CI.md), which
-# cost no minutes and keep their build folder between runs. While a runner
-# is off, its job waits in the queue and runs when it's turned back on. A
-# manual run can pick GitHub's Mac or Linux machine instead.
+# Machines (2026-12-08): the repo is public, so GitHub's machines cost no
+# minutes. macOS and Windows run on GitHub's machines. The macOS job used
+# to run on Jason's Mac, where it queued behind the Mac merge check on the
+# same machine (an hour on #812). Linux runs on Jason's Linux box for his
+# own pushes (warm build folder) and on GitHub's for everyone else's, so
+# other people's code never runs on his machines. A manual run can pick
+# GitHub's Linux machine instead.
 #
-# Self-hosted runners are only safe while the repo is private: on a public
-# repo, anyone's pull request could run code on those machines. Switch both
-# jobs back to GitHub's machines before going public (public repos run free).
+# Which jobs gate a merge (docs/CI.md, AGENTS.md "Merge it"): the Mac merge
+# check covers macOS, so the cloud macOS, Linux and Windows jobs are
+# advisory: a train lands without waiting for them. Windows is new and
+# starts advisory until its known test failures are fixed.
 #
 # Pushes to other branches don't run CI, except merge trains
 # (`merge-train/...`, scripts/merge-train.sh) so a train has a cloud result
@@ -30,10 +32,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      github_mac:
-        description: "Run the macOS job on GitHub's Mac (uses 10x minutes) instead of the self-hosted one"
-        type: boolean
-        default: false
       github_linux:
         description: "Run the Linux job on GitHub's Linux machine instead of the self-hosted one"
         type: boolean
@@ -62,15 +60,14 @@ jobs:
       fail-fast: false
       matrix:
         name: [macOS, Linux]
-    # Jason's machines (his Mac, his Linux box) only for runs Jason started
-    # himself (his pushes and PRs, github.actor stays the original pusher
-    # even on a re-run), unless a manual run ticked github_mac / github_linux.
-    # Anyone else's push or PR runs on GitHub's machines, so other people's
-    # code never runs on Jason's.
-    runs-on: ${{ matrix.name == 'Linux' && ((inputs.github_linux || github.actor != github.repository_owner) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]')) || ((inputs.github_mac || github.actor != github.repository_owner) && 'macos-latest' || fromJSON('["self-hosted", "macOS", "ARM64"]')) }}
+    # Jason's Linux box only for runs Jason started himself (his pushes and
+    # PRs; github.actor stays the original pusher even on a re-run), unless
+    # a manual run ticked github_linux. Everything else runs on GitHub's
+    # machines, so other people's code never runs on Jason's.
+    runs-on: ${{ matrix.name == 'Linux' && ((inputs.github_linux || github.actor != github.repository_owner) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]')) || 'macos-latest' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # GitHub's Linux machine starts with about 14 GB free, and the test
       # build no longer fits ("No space left on device"). Remove preinstalled
@@ -100,12 +97,38 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --check
 
+      # Python scripting is a default feature (always on, 2026-11-30): link
+      # the same pinned CPython the app bundles (scripts/fetch-python.sh),
+      # not whatever Python the runner has. Linux finds its libpython
+      # through LD_LIBRARY_PATH (the Mac library names its own path).
+      - name: Fetch the bundled Python
+        run: scripts/fetch-python.sh
+
+      - name: Python settings
+        run: |
+          echo "PYO3_CONFIG_FILE=$PWD/development/python/pyo3-config.txt" >> "$GITHUB_ENV"
+          echo "OPERANDI_PYTHON_BUILD_HOME=$PWD/development/python/python" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            echo "LD_LIBRARY_PATH=$PWD/development/python/python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          fi
+
       # Who uses whom between the area folders (docs/AREA_DEPENDENCIES.md).
       # Strict: a new link against the flow inside a dependency cycle fails
       # the run (CONTRIBUTING.md, step 5, says what to do about one).
       - name: Area dependencies
         if: runner.os == 'Linux'
         run: python3 scripts/area-deps.py --self-test && python3 scripts/area-deps.py --check --strict --no-report
+
+      # Function size (CONTRIBUTING.md, "Code style"): no function over 150
+      # code lines, and the allowlisted giants may only shrink. Main's copy
+      # of the allowlist is fetched so the check also fails when a branch
+      # adds or raises an allowlist line. Everyone's pull request runs it.
+      - name: Function size
+        if: runner.os == 'Linux'
+        run: |
+          git fetch --no-tags --depth=1 origin main || echo "note: couldn't fetch main"
+          python3 scripts/function-size.py --self-test
+          python3 scripts/function-size.py --check --base FETCH_HEAD
 
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -118,42 +141,53 @@ jobs:
           OPERANDI_TEST_GPU: ${{ runner.os == 'Linux' && runner.environment == 'self-hosted' && 'off' || '' }}
         run: cargo test --locked --workspace
 
-  # Python scripting, which used to be the Mac merge check's second test
-  # run (2026-11-29). The same pinned CPython the app bundles
-  # (scripts/fetch-python.sh), on GitHub's Mac, so it's macOS and the same
-  # interpreter. Not with USD: the merge check never ran Python with USD on
-  # either (all three extras in one build stop Python starting, see
-  # merge-check.sh), and USD's libraries are only built on Jason's Mac.
-  python:
-    name: macOS + Python
-    # Always GitHub's Mac: the repo is public, so it's free, and a
-    # self-hosted runner would run anyone's pull request on Jason's Mac.
-    runs-on: macos-latest
-    timeout-minutes: 60
+  # Windows on GitHub's machine, with the features the Windows release
+  # builds (scripts/build-release.sh): painting, no Python (no pinned
+  # CPython for Windows yet), no Cycles or USD. Advisory for now
+  # (continue-on-error): some tests are known to fail on Windows at main;
+  # it becomes a gate once they're fixed or marked. No GPU, so GPU tests
+  # skip as on Linux.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPERANDI_TEST_GPU: "off"
+      PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@v7
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install && rustup show active-toolchain
-
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
-          key: python
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --no-default-features --features operandi-app/painting -- -D warnings
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast --no-default-features --features operandi-app/painting
 
-      - name: Fetch the bundled Python
-        run: scripts/fetch-python.sh
-
-      - name: Python settings
+  # Issue #226: the committed sample exports (fixtures/usd/conformance) pass
+  # OpenUSD's validators and the extent rule, checked with pip's usd-core
+  # (a newer OpenUSD than the app's, built by Pixar) off the Mac. The Mac's
+  # merge check validates fresh exports with Operandi's own OpenUSD and
+  # fails when these copies are out of date. Same machine choice as the
+  # Linux check job.
+  usd-conformance:
+    name: USD conformance
+    runs-on: ${{ (inputs.github_linux || github.actor != github.repository_owner) && 'ubuntu-latest' || fromJSON('["self-hosted", "Linux", "X64"]') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: OpenUSD for Python (usd-core)
         run: |
-          echo "PYO3_CONFIG_FILE=$PWD/development/python/pyo3-config.txt" >> "$GITHUB_ENV"
-          echo "OPERANDI_PYTHON_BUILD_HOME=$PWD/development/python/python" >> "$GITHUB_ENV"
-
-      - name: Clippy (python)
-        run: cargo clippy --locked --workspace --all-targets --features operandi-app/python -- -D warnings
-
-      - name: Test (python)
-        env:
-          OPERANDI_TEST_FEATURES: operandi-app/python
-        run: scripts/test-all.sh
+          python -m venv "$RUNNER_TEMP/usd"
+          "$RUNNER_TEMP/usd/bin/pip" install --quiet usd-core==26.11
+      - name: Validate the sample exports
+        run: '"$RUNNER_TEMP/usd/bin/python" scripts/usd-conformance-check.py fixtures/usd/conformance/*.usda'

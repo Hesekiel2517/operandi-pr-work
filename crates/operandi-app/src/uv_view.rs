@@ -16,16 +16,33 @@
 //! mesh's UVs are drawn; G (centre on the cursor) is left to Edge Slice; the
 //! overlap tint marks whole overlapping triangles.
 use super::*;
-use crate::unavailable::Gate;
 use glam::DVec2;
+use operandi_core::Component;
+use operandi_core::click_select::ClickHow;
 use operandi_core::uv_maps::UvMapEdit;
 use operandi_core::uv_tools::target_uv_map;
-use std::collections::HashMap;
 
+#[cfg(test)]
+mod drag_cache_tests;
+#[cfg(test)]
+mod seam_tests;
+#[cfg(test)]
+pub(crate) mod speed_tests;
 mod tools;
+mod uv_cache;
+mod uv_context_menu;
+mod uv_copy_pick;
+mod uv_gpu;
+#[cfg(test)]
+pub(crate) use uv_gpu::UPLOAD_BYTES;
+mod uv_layers;
+mod uv_partners;
+mod uv_patch;
 
-/// Discontinuous (seam) edges: pale lavender (spec §4).
-const SEAM: Color32 = Color32::from_rgb(153, 153, 255);
+use uv_partners::{PickSides, UvMark};
+
+/// Existing UV seam tolerance, in UV units.
+const UV_SEAM_TOLERANCE: f64 = 1e-6;
 /// Overlap tint (spec §4: red).
 const OVERLAP: Color32 = Color32::from_rgba_premultiplied(140, 20, 20, 110);
 /// Flipped tint (UVT-110: yellow).
@@ -65,6 +82,10 @@ const SMALL: [f32; 3] = [0.85, 0.15, 0.12];
 const LARGE: [f32; 3] = [0.15, 0.30, 0.90];
 /// Spec §4 starting zoom: 300 screen points per UV unit (UV-Q14).
 pub(super) const START_ZOOM: f64 = 300.;
+/// Past this zoom (points per UV unit) the UV view draws its polygons as
+/// shapes rather than on the graphics card: a point is then under 1e-5 of
+/// a UV unit, near where 32-bit floats stop telling UVs apart on screen.
+const UV_GPU_MAX_ZOOM: f64 = 1.0e5;
 
 /// One view's UV state.
 #[derive(Clone, Debug)]
@@ -95,6 +116,9 @@ pub(super) struct UvView {
     /// Box Transform's box as last worked out (corners, pivot), for
     /// painting.
     pub(super) box_now: Option<([DVec2; 4], DVec2)>,
+    edge_picks: std::rc::Rc<std::cell::RefCell<PickSides>>,
+    /// This frame's click is the second of a double-click (#754).
+    double_click: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -214,6 +238,8 @@ impl Default for UvView {
             tweak_hover: None,
             tweak_clicked: None,
             box_now: None,
+            edge_picks: Default::default(),
+            double_click: false,
         }
     }
 }
@@ -252,6 +278,23 @@ pub(super) struct UvGeometry {
     pub polygons: Vec<(u32, Vec<u32>, Vec<DVec2>)>,
     /// Discontinuous edges, as UV segments.
     pub seams: Vec<(DVec2, DVec2)>,
+    /// Every edge of the map once, as UV segments: a side two polygons
+    /// share with the same UVs once, a seam side once per polygon. It
+    /// draws the same wireframe as every polygon's outline, with half the
+    /// lines.
+    pub wire: Vec<(DVec2, DVec2)>,
+    /// Each mesh edge's first segment in the sorted wire.
+    wire_starts: Vec<((u32, u32), usize)>,
+    /// First segment of each discontinuous edge in the seam layer.
+    seam_starts: Vec<((u32, u32), usize)>,
+}
+
+fn uv_positions_match(a: DVec2, b: DVec2) -> bool {
+    (a - b).abs().max_element() <= UV_SEAM_TOLERANCE
+}
+
+fn uv_segment_visible(lo: DVec2, hi: DVec2, a: DVec2, b: DVec2) -> bool {
+    a.max(b).cmpge(lo).all() && a.min(b).cmple(hi).all()
 }
 
 /// The polygons of `mesh` with UVs in `map` at every corner: (polygon,
@@ -288,38 +331,54 @@ pub(crate) fn polygon_distortion(mesh: &operandi_core::Mesh, map: &str) -> Vec<O
     out
 }
 
-/// The polygons of `mesh` that have UVs in `map`, and its seam segments.
+/// The polygons of `mesh` that have UVs in `map`, its seam segments and
+/// its wire.
 pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
     let polygons = uv_polygons(mesh, map);
-    let mut edges: HashMap<(u32, u32), Vec<(DVec2, DVec2)>> = HashMap::new();
+    // Every polygon side, keyed by its edge (low point, high point) with
+    // its UVs in that direction; sorted, a side's users sit together. (A
+    // hash map of edges cost a quarter second on a 490k-quad map.)
+    let mut sides: Vec<((u32, u32), DVec2, DVec2)> =
+        Vec::with_capacity(polygons.iter().map(|p| p.1.len()).sum());
     for (_, vertices, uv) in &polygons {
         let n = uv.len();
         for i in 0..n {
             let (a, b) = (vertices[i], vertices[(i + 1) % n]);
             let (ua, ub) = (uv[i], uv[(i + 1) % n]);
-            let (key, pair) = if a < b {
-                ((a, b), (ua, ub))
+            sides.push(if a < b {
+                ((a, b), ua, ub)
             } else {
-                ((b, a), (ub, ua))
-            };
-            edges.entry(key).or_default().push(pair);
+                ((b, a), ub, ua)
+            });
         }
     }
-    let close = |a: DVec2, b: DVec2| (a - b).abs().max_element() <= 1e-6;
-    let mut seams = Vec::new();
-    for uses in edges.values() {
-        if uses.len() < 2 {
-            continue;
-        }
+    // Stable, so an edge's users keep polygon order (the first is drawn).
+    sides.sort_by_key(|s| s.0);
+    let (mut seams, mut wire) = (Vec::new(), Vec::with_capacity(sides.len() / 2 + 1));
+    let mut wire_starts = Vec::with_capacity(wire.capacity());
+    let mut seam_starts = Vec::new();
+    for uses in sides.chunk_by(|x, y| x.0 == y.0) {
         let first = uses[0];
-        if uses
-            .iter()
-            .any(|u| !close(u.0, first.0) || !close(u.1, first.1))
-        {
-            seams.extend(uses.iter().copied());
+        wire_starts.push((first.0, wire.len()));
+        let seam = uses.len() >= 2
+            && uses
+                .iter()
+                .any(|u| !uv_positions_match(u.1, first.1) || !uv_positions_match(u.2, first.2));
+        if seam {
+            seam_starts.push((first.0, seams.len()));
+            seams.extend(uses.iter().map(|u| (u.1, u.2)));
+            wire.extend(uses.iter().map(|u| (u.1, u.2)));
+        } else {
+            wire.push((first.1, first.2));
         }
     }
-    UvGeometry { polygons, seams }
+    UvGeometry {
+        polygons,
+        seams,
+        wire,
+        wire_starts,
+        seam_starts,
+    }
 }
 
 /// Fan triangles of a polygon's UVs.
@@ -352,8 +411,108 @@ fn tri_overlap(a: &[DVec2; 3], b: &[DVec2; 3]) -> bool {
     !apart(a, b) && !apart(b, a)
 }
 
-/// Polygons whose UVs overlap another polygon's (UVV-02), by triangles,
-/// found through a grid of buckets.
+/// Most triangles in one leaf of the Overlap search's tree.
+const OVERLAP_LEAF: usize = 8;
+
+/// A box tree over triangles' UV bounds for the Overlap search: each node
+/// splits its triangles in half at the median along its longer side, so
+/// it adapts to where the UVs are. (A grid over the map's bounds didn't:
+/// a bought model's map had 90 % of its 970k triangles in one cell, with a
+/// few islands hundreds of units away, and the search took minutes.)
+struct BoxTree {
+    nodes: Vec<BoxNode>,
+    /// Triangle indices; a leaf holds `order[start..start + count]`.
+    order: Vec<u32>,
+}
+
+struct BoxNode {
+    lo: DVec2,
+    hi: DVec2,
+    start: u32,
+    count: u32,
+    /// The first of the two children (at `left` and `left + 1`); 0 for a
+    /// leaf.
+    left: u32,
+}
+
+impl BoxTree {
+    fn new(boxes: &[(DVec2, DVec2)]) -> Self {
+        let mut tree = Self {
+            nodes: Vec::with_capacity(2 * boxes.len() / OVERLAP_LEAF + 1),
+            order: (0..boxes.len() as u32).collect(),
+        };
+        tree.nodes.push(BoxNode {
+            lo: DVec2::ZERO,
+            hi: DVec2::ZERO,
+            start: 0,
+            count: boxes.len() as u32,
+            left: 0,
+        });
+        let mut todo = vec![0usize];
+        while let Some(at) = todo.pop() {
+            let (start, count) = (tree.nodes[at].start as usize, tree.nodes[at].count as usize);
+            let items = &mut tree.order[start..start + count];
+            let (lo, hi) = items.iter().fold(
+                (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)),
+                |(a, b), &i| (a.min(boxes[i as usize].0), b.max(boxes[i as usize].1)),
+            );
+            tree.nodes[at].lo = lo;
+            tree.nodes[at].hi = hi;
+            if count <= OVERLAP_LEAF {
+                continue;
+            }
+            let centre = |i: u32| boxes[i as usize].0 + boxes[i as usize].1;
+            let (clo, chi) = items.iter().fold(
+                (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)),
+                |(a, b), &i| (a.min(centre(i)), b.max(centre(i))),
+            );
+            let axis = usize::from(chi.y - clo.y > chi.x - clo.x);
+            let half = count / 2;
+            items
+                .select_nth_unstable_by(half, |&a, &b| centre(a)[axis].total_cmp(&centre(b)[axis]));
+            let left = tree.nodes.len();
+            tree.nodes[at].left = left as u32;
+            for (s, c) in [(start, half), (start + half, count - half)] {
+                tree.nodes.push(BoxNode {
+                    lo,
+                    hi,
+                    start: s as u32,
+                    count: c as u32,
+                    left: 0,
+                });
+            }
+            todo.extend([left, left + 1]);
+        }
+        tree
+    }
+
+    /// The first triangle whose box meets `lo..hi` and passes `test`.
+    fn find(&self, lo: DVec2, hi: DVec2, mut test: impl FnMut(usize) -> bool) -> Option<usize> {
+        let mut todo = vec![0usize];
+        while let Some(at) = todo.pop() {
+            let n = &self.nodes[at];
+            if !(n.lo.x < hi.x && lo.x < n.hi.x && n.lo.y < hi.y && lo.y < n.hi.y) {
+                continue;
+            }
+            if n.left == 0 {
+                let items = &self.order[n.start as usize..(n.start + n.count) as usize];
+                if let Some(&i) = items.iter().find(|&&i| test(i as usize)) {
+                    return Some(i as usize);
+                }
+            } else {
+                todo.extend([n.left as usize, n.left as usize + 1]);
+            }
+        }
+        None
+    }
+}
+
+/// Polygons whose UVs overlap another polygon's (UVV-02), by triangles.
+///
+/// Each polygon not yet known to overlap looks through the triangles whose
+/// bounds meet its own (`BoxTree`) and stops at the first overlap. Stacked
+/// UVs (many islands on the same spot, common on bought models) then cost
+/// one test each rather than one per pair.
 pub(super) fn overlapping(polygons: &[(u32, Vec<u32>, Vec<DVec2>)]) -> Vec<bool> {
     let tris: Vec<(usize, [DVec2; 3])> = polygons
         .iter()
@@ -364,46 +523,25 @@ pub(super) fn overlapping(polygons: &[(u32, Vec<u32>, Vec<DVec2>)]) -> Vec<bool>
     if tris.is_empty() {
         return out;
     }
-    let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
-    for (_, t) in &tris {
-        for p in t {
-            lo = lo.min(*p);
-            hi = hi.max(*p);
+    let boxes: Vec<(DVec2, DVec2)> = tris
+        .iter()
+        .map(|(_, t)| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2])))
+        .collect();
+    let tree = BoxTree::new(&boxes);
+    for a in 0..tris.len() {
+        let pa = tris[a].0;
+        if out[pa] {
+            continue;
         }
-    }
-    let n = ((tris.len() as f64).sqrt().ceil() as usize).clamp(1, 256);
-    let size = (hi - lo).max(DVec2::splat(1e-12));
-    let cell = |p: DVec2| {
-        let c = ((p - lo) / size * n as f64).floor();
-        ((c.x as usize).min(n - 1), (c.y as usize).min(n - 1))
-    };
-    let mut grid: Vec<Vec<usize>> = vec![Vec::new(); n * n];
-    for (i, (_, t)) in tris.iter().enumerate() {
-        let (mut tl, mut th) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
-        tl = tl.max(lo);
-        th = th.min(hi);
-        let (a, b) = (cell(tl), cell(th));
-        for y in a.1..=b.1 {
-            for x in a.0..=b.0 {
-                grid[y * n + x].push(i);
-            }
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
-    for bucket in &grid {
-        for (j, &a) in bucket.iter().enumerate() {
-            for &b in &bucket[j + 1..] {
-                let (pa, pb) = (tris[a].0, tris[b].0);
-                if pa == pb || (out[pa] && out[pb]) || !seen.insert((a.min(b), a.max(b))) {
-                    continue;
-                }
-                // Polygons sharing a point with the same UV (neighbours)
-                // only touch along edges, which the strict test ignores.
-                if tri_overlap(&tris[a].1, &tris[b].1) {
-                    out[pa] = true;
-                    out[pb] = true;
-                }
-            }
+        let (lo, hi) = boxes[a];
+        let hit = tree.find(lo, hi, |b| {
+            // Polygons sharing a point with the same UV (neighbours) only
+            // touch along edges, which the strict test ignores.
+            tris[b].0 != pa && tri_overlap(&tris[a].1, &tris[b].1)
+        });
+        if let Some(b) = hit {
+            out[pa] = true;
+            out[tris[b].0] = true;
         }
     }
     out
@@ -468,7 +606,6 @@ fn point_in_polygon(p: DVec2, poly: &[DVec2]) -> bool {
 
 /// Whether `c` is in the selection.
 fn component_selected(sel: &operandi_core::Selection, c: operandi_core::Component) -> bool {
-    use operandi_core::Component;
     match c {
         Component::Vertex(v) => sel.vertices.contains(&v),
         Component::Edge(a, b) => sel
@@ -530,7 +667,14 @@ impl Operandi {
             return Some(space.map.clone());
         }
         let mesh = &self.editor.scene.active()?.mesh;
-        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, None))
+        let relax_map = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .filter(|live| live.tool == Tool::UvRelax)
+            .and_then(|live| live.params.uv_relax.uv_map.as_deref());
+        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, relax_map))
     }
 
     /// A/Shift+A in a UV view: frame all UVs or the selection's. Returns
@@ -547,17 +691,24 @@ impl Operandi {
         let Some(map) = self.uv_view_map(&uv) else {
             return true;
         };
-        let geometry = uv_geometry(&item.mesh, &map);
+        let data = uv_cache::uv_data(item, &map);
+        let geometry = &data.geometry;
         let sel = &self.editor.scene.selection;
         let faces: std::collections::BTreeSet<u32> = sel.faces.iter().copied().collect();
         let points: std::collections::BTreeSet<u32> = sel.vertices.iter().copied().collect();
         let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
+        let picks = sel.uv_copy_picks();
         for (f, verts, uvs) in &geometry.polygons {
-            for (p, q) in verts.iter().zip(uvs) {
+            for (k, (p, q)) in verts.iter().zip(uvs).enumerate() {
                 let take = !selection
                     || match sel.mode {
                         Mode::Polygon => faces.contains(f),
-                        Mode::Vertex => points.contains(p),
+                        Mode::Vertex => {
+                            points.contains(p)
+                                && operandi_core::uv_copy_selection::corner_picked(
+                                    picks, *p, *f, k as u32,
+                                )
+                        }
                         Mode::Edge => sel.edges.iter().any(|&(a, b)| a == *p || b == *p),
                         Mode::Item => true,
                     };
@@ -604,6 +755,10 @@ impl Operandi {
         let strip = self.uv_editor_strip_width(view);
         let size = vec2((whole.width() - strip).max(1.), whole.height());
         let (r, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        crate::input_devices::key_dispatch::note_uv_view_rect(
+            ui.ctx(),
+            r.intersect(ui.clip_rect()),
+        );
         let mut uv = self.uv_views.get(&view).cloned().unwrap_or_default();
         uv.rect = r;
         if !self.is_uv_editor(view) {
@@ -611,14 +766,41 @@ impl Operandi {
         }
         if active {
             self.viewport_rect = r;
-            self.uv_view_input(ui, &response, r, &mut uv);
+            uv.double_click = response.double_clicked();
+            self.uv_view_input_with_falloff_history(ui, &response, r, &mut uv);
+            self.uv_context_menu(ui, &response, &uv);
         }
         let painter = ui.painter_at(r);
-        self.paint_uv_view(&painter, r, &uv);
+        self.paint_uv_view(&painter, view, r, &uv);
         self.uv_view_header(ui, r, &mut uv);
         self.uv_views.insert(view, uv);
         if strip > 0. {
             self.uv_editor_strip(ui, whole);
+        }
+    }
+
+    fn uv_view_input_with_falloff_history(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        r: Rect,
+        uv: &mut UvView,
+    ) {
+        let sizing = matches!(uv.drag, Some(Drag::SoftSize { .. }));
+        if sizing && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            uv.drag = None;
+            if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+            }
+            return;
+        }
+        self.uv_view_input(ui, response, r, uv);
+        if sizing && uv.drag.is_none() {
+            if response.drag_stopped() {
+                self.editor.finish_falloff_edit();
+            } else if let Err(error) = self.editor.cancel_falloff_edit() {
+                self.status = error;
+            }
         }
     }
 
@@ -995,7 +1177,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .is_some_and(|i| !i.mesh.uv_maps.is_empty());
+            .is_some_and(|i| !i.mesh.read().as_read().uv_map_names().is_empty());
         match (in_uv && has_map, live.params.uv.is_some()) {
             (true, false) => {
                 let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
@@ -1171,12 +1353,12 @@ impl Operandi {
                 scale_by(&mut out, DVec2::new(1., ratio(1)))
             }
             (Tool::Scale | Tool::Transform, Handle::ScaleAll) => {
-                let (u, v) = (a - centre, b - centre);
-                let k = if u.length() < 1e-9 {
-                    1.
-                } else {
-                    v.length() / u.length()
-                };
+                // #753: as the 3D views' centre handle (handle_drag.rs):
+                // right or up enlarges, left or down shrinks, at a steady
+                // rate. A ratio of distances from the pivot blew up, since
+                // the press on the centre square is next to the pivot.
+                let pixels = ((p.x - start.x) - (p.y - start.y)) as f64;
+                let k = 1. + pixels * crate::viewport::FREE_SCALE_PER_PX;
                 scale_by(&mut out, DVec2::splat(k));
             }
             (Tool::Scale, _) => {
@@ -1190,10 +1372,11 @@ impl Operandi {
     }
 
     /// The component under `p` in the UV view, in the selection mode.
-    fn uv_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<operandi_core::Component> {
+    fn uv_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<(Component, u32)> {
         let item = self.editor.scene.active()?;
         let map = self.uv_view_map(uv)?;
-        let geometry = uv_geometry(&item.mesh, &map);
+        let data = uv_cache::uv_data(item, &map);
+        let geometry = &data.geometry;
         let at = uv.to_uv(r, p);
         match self.editor.scene.selection.mode {
             Mode::Polygon | Mode::Item => geometry
@@ -1201,61 +1384,112 @@ impl Operandi {
                 .iter()
                 .rev()
                 .find(|(_, _, uvs)| point_in_polygon(at, uvs))
-                .map(|(f, _, _)| operandi_core::Component::Polygon(*f)),
+                .map(|&(f, _, _)| (Component::Polygon(f), f)),
             Mode::Vertex => geometry
                 .polygons
                 .iter()
-                .flat_map(|(_, v, q)| v.iter().zip(q))
-                .map(|(&v, &q)| (v, (uv.to_screen(r, q) - p).length()))
-                .filter(|(_, d)| *d <= 10.)
+                .flat_map(|(f, v, q)| v.iter().zip(q).map(move |(&v, &q)| (*f, v, q)))
+                .map(|(f, v, q)| ((Component::Vertex(v), f), (uv.to_screen(r, q) - p).length()))
+                .filter(|(_, d)| *d <= uv_copy_pick::POINT_PICK_PX)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(v, _)| operandi_core::Component::Vertex(v)),
+                .map(|(hit, _)| hit),
             Mode::Edge => geometry
                 .polygons
                 .iter()
-                .flat_map(|(_, v, q)| {
+                .flat_map(|(f, v, q)| {
                     (0..v.len()).map(move |i| {
                         let j = (i + 1) % v.len();
-                        (v[i], v[j], q[i], q[j])
+                        (*f, v[i], v[j], q[i], q[j])
                     })
                 })
-                .map(|(a, b, qa, qb)| {
+                .map(|(f, a, b, qa, qb)| {
                     (
-                        (a.min(b), a.max(b)),
+                        (Component::Edge(a.min(b), a.max(b)), f),
                         segment_distance(p, uv.to_screen(r, qa), uv.to_screen(r, qb)),
                     )
                 })
                 .filter(|(_, d)| *d <= 8.)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|((a, b), _)| operandi_core::Component::Edge(a, b)),
+                .map(|(hit, _)| hit),
         }
     }
 
     /// A click in a UV view selects the component under it (Shift adds,
-    /// Ctrl removes), shared with the 3D views.
+    /// Ctrl removes), shared with the 3D views. The second click of a
+    /// double-click on a component then selects its UV island (#754).
     fn uv_view_click(&mut self, r: Rect, uv: &UvView, p: Pos2, mods: egui::Modifiers) {
         let Some(item) = self.editor.scene.active() else {
             return;
         };
         let id = item.id;
-        if self.uv_view_map(uv).is_none() {
+        let Some(map) = self.uv_view_map(uv) else {
             self.status = "This mesh has no UV map; UV Unwrap or New Map makes one".into();
             return;
-        }
+        };
         if self.editor.scene.selection.mode == Mode::Item {
             self.status = "Pick Vertices, Edges or Polygons to select in the UV view".into();
             return;
         }
-        let hit = self.uv_hit(r, uv, p);
         let (add, remove) = (mods.shift, mods.ctrl || mods.command);
+        let how = ClickHow::from_keys(add, remove);
+        if self.editor.scene.selection.mode == Mode::Vertex
+            && let Some(hit) = self.uv_copy_hit(r, uv, p)
+        {
+            // UVP-01: a point pick here takes the UV copy under the pointer.
+            self.run(Command::BeginSelection);
+            self.select_uv_copy(id, hit, how);
+            self.run(Command::EndSelection { cancel: false });
+            if uv.double_click && !remove {
+                self.uv_island_double_click();
+            }
+            return;
+        }
+        let hit = self.uv_hit(r, uv, p);
         self.run(Command::BeginSelection);
         // The one selection-click path (AR-23), as in the 3D views.
+        let before = (self.editor.scene.selection.mode == Mode::Edge)
+            .then(|| self.editor.scene.selection.clone());
         self.click_select(operandi_core::click_select::Click {
-            hit: hit.map(|hit| (id, hit)),
-            how: operandi_core::click_select::ClickHow::from_keys(add, remove),
+            hit: hit.map(|(hit, _)| (id, hit)),
+            how,
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
+        if let Some(before) = before {
+            uv.edge_picks
+                .borrow_mut()
+                .record(map, &before, &self.editor.scene.selection, how, hit);
+        }
+        if uv.double_click && hit.is_some() && !remove {
+            self.uv_island_double_click();
+        }
+    }
+
+    /// #754: a double-click on a point, edge or polygon selects every
+    /// component of its UV island, as Select Connected does in a UV view
+    /// (UVV-04). The first click was an ordinary click and its own undo
+    /// step; the island is one more "Select Connected" step. With Shift
+    /// both clicks add, so the island joins the selection.
+    fn uv_island_double_click(&mut self) {
+        // `run` turns Select Connected into Select UV Islands on the map
+        // this view shows.
+        if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
+            // UIC-160: report the result of the command the gesture ran.
+            let s = &self.editor.scene.selection;
+            self.status = format!(
+                "Select Connected: {} selected {:?}",
+                s.component_count(),
+                s.mode
+            );
+        }
+    }
+
+    /// The UV copy under `p` in the UV view (Vertex mode).
+    fn uv_copy_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<uv_copy_pick::CopyHit> {
+        let item = self.editor.scene.active()?;
+        let map = self.uv_view_map(uv)?;
+        let data = uv_cache::uv_data(item, &map);
+        uv_copy_pick::copy_at(&data.geometry.polygons, p, |q| uv.to_screen(r, q))
     }
 
     /// One step of paint selection: the component under `p` joins the
@@ -1267,14 +1501,36 @@ impl Operandi {
         let Some(id) = self.editor.scene.active().map(|i| i.id) else {
             return;
         };
-        if let Some(hit) = self.uv_hit(r, uv, p) {
+        if self.editor.scene.selection.mode == Mode::Vertex {
+            if let Some(hit) = self.uv_copy_hit(r, uv, p)
+                && uv_copy_pick::copy_selected(&self.editor.scene.selection, &hit) == remove
+            {
+                let how = ClickHow::from_keys(true, remove);
+                self.select_uv_copy(id, hit, how);
+            }
+            return;
+        }
+        if let Some((hit, face)) = self.uv_hit(r, uv, p) {
             let selected = component_selected(&self.editor.scene.selection, hit);
             if selected == remove {
+                let before = (self.editor.scene.selection.mode == Mode::Edge)
+                    .then(|| self.editor.scene.selection.clone());
+                let edge_map = before.as_ref().and_then(|_| self.uv_view_map(uv));
+                let how = ClickHow::from_keys(true, remove);
                 self.click_select(operandi_core::click_select::Click {
                     hit: Some((id, hit)),
-                    how: operandi_core::click_select::ClickHow::from_keys(true, remove),
+                    how,
                     over_skipped_mesh: false,
                 });
+                if let (Some(before), Some(map)) = (before, edge_map) {
+                    uv.edge_picks.borrow_mut().record(
+                        map,
+                        &before,
+                        &self.editor.scene.selection,
+                        how,
+                        [(hit, face)],
+                    );
+                }
             }
         }
     }
@@ -1294,31 +1550,31 @@ impl Operandi {
         let Some(map) = self.uv_view_map(uv) else {
             return;
         };
-        let geometry = uv_geometry(&item.mesh, &map);
+        let data = uv_cache::uv_data(item, &map);
+        let geometry = &data.geometry;
         let screen = |q: &[DVec2]| q.iter().map(|&p| uv.to_screen(r, p)).collect::<Vec<Pos2>>();
-        let mut hits: Vec<operandi_core::Component> = Vec::new();
+        let mut hits = Vec::new();
         match self.editor.scene.selection.mode {
             Mode::Polygon => {
                 for (f, _, q) in &geometry.polygons {
                     if lasso::eligible(&region, &screen(q), false) {
-                        hits.push(operandi_core::Component::Polygon(*f));
+                        hits.push((Component::Polygon(*f), *f));
                     }
                 }
             }
             Mode::Vertex => {
-                let mut seen = std::collections::BTreeSet::new();
-                for (_, v, q) in &geometry.polygons {
-                    for (p, w) in v.iter().zip(q) {
-                        if !seen.contains(p) && lasso::contains(&region, uv.to_screen(r, *w)) {
-                            seen.insert(*p);
-                            hits.push(operandi_core::Component::Vertex(*p));
-                        }
-                    }
-                }
+                // UVP-07: the lasso takes the UV copies inside it.
+                let copies = uv_copy_pick::copies_inside(
+                    &geometry.polygons,
+                    |q| uv.to_screen(r, q),
+                    |dot| lasso::contains(&region, dot),
+                );
+                self.uv_lasso_copies(id, copies, mods);
+                return;
             }
             Mode::Edge => {
                 let mut seen = std::collections::BTreeSet::new();
-                for (_, v, q) in &geometry.polygons {
+                for (f, v, q) in &geometry.polygons {
                     for i in 0..v.len() {
                         let j = (i + 1) % v.len();
                         let key = (v[i].min(v[j]), v[i].max(v[j]));
@@ -1326,7 +1582,7 @@ impl Operandi {
                             && lasso::eligible(&region, &screen(&[q[i], q[j]]), false)
                         {
                             seen.insert(key);
-                            hits.push(operandi_core::Component::Edge(key.0, key.1));
+                            hits.push((Component::Edge(key.0, key.1), *f));
                         }
                     }
                 }
@@ -1337,21 +1593,99 @@ impl Operandi {
             }
         }
         let remove = mods.ctrl || mods.command;
+        let how = ClickHow::from_keys(mods.shift, remove);
+        let before = (self.editor.scene.selection.mode == Mode::Edge)
+            .then(|| self.editor.scene.selection.clone());
         self.run(Command::BeginSelection);
-        if !mods.shift && !remove {
+        if how == ClickHow::Replace {
             self.run(Command::ClearSelection);
         }
-        for hit in hits {
+        for &(hit, _) in &hits {
             self.click_select(operandi_core::click_select::Click {
                 hit: Some((id, hit)),
-                how: operandi_core::click_select::ClickHow::from_keys(true, remove),
+                how: ClickHow::from_keys(true, remove),
                 over_skipped_mesh: false,
             });
         }
         self.run(Command::EndSelection { cancel: false });
+        if let Some(before) = before {
+            uv.edge_picks.borrow_mut().record(
+                map,
+                &before,
+                &self.editor.scene.selection,
+                how,
+                hits,
+            );
+        }
     }
 
-    fn paint_uv_view(&self, painter: &egui::Painter, r: Rect, uv: &UvView) {
+    /// A UV view lasso in Vertex mode: Shift adds, Ctrl removes, plain
+    /// starts over (UVP-07).
+    fn uv_lasso_copies(
+        &mut self,
+        id: u64,
+        copies: Vec<uv_copy_pick::CopyHit>,
+        mods: egui::Modifiers,
+    ) {
+        let remove = mods.ctrl || mods.command;
+        self.run(Command::BeginSelection);
+        if !mods.shift && !remove {
+            self.run(Command::ClearSelection);
+        }
+        let how = ClickHow::from_keys(true, remove);
+        for hit in copies {
+            self.select_uv_copy(id, hit, how);
+        }
+        self.run(Command::EndSelection { cancel: false });
+    }
+
+    fn paint_uv_view(&self, painter: &egui::Painter, view: u32, r: Rect, uv: &UvView) {
+        self.paint_uv_grid(painter, r, uv);
+        let Some(item) = self.editor.scene.active() else {
+            return;
+        };
+        let Some(map) = self.uv_view_map(uv) else {
+            painter.text(
+                r.center_top() + vec2(0., 40.),
+                Align2::CENTER_TOP,
+                "No UV map: UV Unwrap makes one",
+                FontId::proportional(11.),
+                theme::viewport::label().gamma_multiply(0.8),
+            );
+            return;
+        };
+        let data = uv_cache::uv_data(item, &map);
+        if let Some(format) = self.uv_gpu_format(uv) {
+            let sel = &self.editor.scene.selection;
+            let paint = uv_gpu::UvPaint {
+                view,
+                rect: r,
+                center: uv.center,
+                zoom: uv.zoom,
+                format,
+                layers: uv_layers::layers(&data, &item.mesh, uv, sel),
+            };
+            painter.add(egui_wgpu::Callback::new_paint_callback(r, paint));
+        } else {
+            self.paint_uv_polygons(painter, r, uv, &item.mesh, &data);
+            self.paint_uv_selection(painter, r, uv, &data);
+        }
+        self.paint_uv_overlays(painter, r, uv, &data);
+    }
+
+    /// The colour format to draw the UV view's polygons on the graphics
+    /// card with, or `None` to draw them as shapes: without a card (tests,
+    /// the software fallback), or zoomed in so far that the card's 32-bit
+    /// floats would make the lines shake (and few polygons are in view).
+    fn uv_gpu_format(&self, uv: &UvView) -> Option<egui_wgpu::wgpu::TextureFormat> {
+        (uv.zoom <= UV_GPU_MAX_ZOOM)
+            .then(|| self.viewport_gpu.as_ref().map(|g| g.state.target_format))
+            .flatten()
+    }
+
+    /// The UV view's backdrop: background, the 0-1 tile, Checker, the
+    /// paint image, grid, axes, labels and tile numbers.
+    fn paint_uv_grid(&self, painter: &egui::Painter, r: Rect, uv: &UvView) {
         use theme::viewport as palette;
         painter.rect_filled(r, 0., palette::background());
         let tile = Rect::from_two_pos(uv.to_screen(r, DVec2::ZERO), uv.to_screen(r, DVec2::ONE));
@@ -1439,25 +1773,25 @@ impl Operandi {
                 );
             }
         }
-        let _ = tile;
+    }
 
-        let Some(item) = self.editor.scene.active() else {
-            return;
-        };
-        let Some(map) = self.uv_view_map(uv) else {
-            painter.text(
-                r.center_top() + vec2(0., 40.),
-                Align2::CENTER_TOP,
-                "No UV map: UV Unwrap makes one",
-                font,
-                label,
-            );
-            return;
-        };
-        let geometry = uv_geometry(&item.mesh, &map);
+    /// The UV polygons: overlay and selection fills, wireframe and seams,
+    /// drawn as shapes (the graphics card draws them when there is one,
+    /// uv_layers.rs). Only polygons in view are drawn.
+    fn paint_uv_polygons(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        uv: &UvView,
+        mesh: &operandi_core::Mesh,
+        data: &uv_cache::UvData,
+    ) {
+        use theme::viewport as palette;
         let sel = &self.editor.scene.selection;
-        let mode = sel.mode;
-        let faces: std::collections::BTreeSet<u32> = sel.faces.iter().copied().collect();
+        let polygons = &data.geometry.polygons;
+        let (lo, hi) = (uv.to_uv(r, r.left_bottom()), uv.to_uv(r, r.right_top()));
+        let visible: Vec<usize> = data.visible(lo, hi).collect();
+        let faces: std::collections::HashSet<u32> = sel.faces.iter().copied().collect();
         let screen = |q: &[DVec2]| q.iter().map(|&p| uv.to_screen(r, p)).collect::<Vec<Pos2>>();
         let fill = |pts: Vec<Pos2>, colour: Color32| {
             // Polygons may be concave: fill as a fan of triangles.
@@ -1470,89 +1804,104 @@ impl Operandi {
             }
             painter.add(mesh);
         };
-        if uv.show_distortion {
-            let colours = distortion_colours(&item.mesh, &geometry.polygons);
-            for ((_, _, q), c) in geometry.polygons.iter().zip(colours) {
-                fill(screen(q), c);
-            }
-        }
-        if mode == Mode::Polygon {
-            for (f, _, q) in &geometry.polygons {
-                if faces.contains(f) {
-                    fill(screen(q), palette::selection_fill());
+        let tint = |colour: &dyn Fn(usize) -> Option<Color32>| {
+            for &k in &visible {
+                if let Some(c) = colour(k) {
+                    fill(screen(&polygons[k].2), c);
                 }
             }
+        };
+        if uv.show_distortion {
+            let colours = data.distortion(mesh);
+            tint(&|k| Some(colours[k]));
+        }
+        if sel.mode == Mode::Polygon {
+            tint(&|k| faces.contains(&polygons[k].0).then(palette::selection_fill));
         }
         if uv.show_overlap {
-            for ((_, _, q), over) in geometry
-                .polygons
-                .iter()
-                .zip(overlapping(&geometry.polygons))
-            {
-                if over {
-                    fill(screen(q), OVERLAP);
-                }
-            }
+            let over = data.overlap();
+            tint(&|k| over[k].then_some(OVERLAP));
         }
         // UVT-110: flipped (clockwise) UV polygons, yellow; it blends with
         // the red overlap tint.
         if uv.show_flipped {
-            for (_, _, q) in &geometry.polygons {
-                let area: f64 = (0..q.len())
-                    .map(|i| q[i].perp_dot(q[(i + 1) % q.len()]))
-                    .sum();
-                if area < 0. {
-                    fill(screen(q), FLIPPED);
-                }
-            }
+            let flipped = data.flipped();
+            tint(&|k| flipped[k].then_some(FLIPPED));
         }
+        let in_view = |a: DVec2, b: DVec2| uv_segment_visible(lo, hi, a, b);
         let wire = Stroke::new(1.0_f32, palette::wireframe());
-        for (_, _, q) in &geometry.polygons {
-            let mut pts = screen(q);
-            pts.push(pts[0]);
-            painter.add(egui::Shape::line(pts, wire));
+        for &(a, b) in data.geometry.wire.iter().filter(|(a, b)| in_view(*a, *b)) {
+            painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], wire);
         }
-        let seam = Stroke::new(1.5_f32, SEAM);
-        for (a, b) in &geometry.seams {
-            painter.line_segment([uv.to_screen(r, *a), uv.to_screen(r, *b)], seam);
+        let seam = Stroke::new(uv_layers::SEAM_WIDTH, palette::uv_discontinuity());
+        for &(a, b) in data.geometry.seams.iter().filter(|(a, b)| in_view(*a, *b)) {
+            painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], seam);
         }
-        let selected = palette::selection();
-        match mode {
-            Mode::Edge => {
-                let edges: std::collections::BTreeSet<(u32, u32)> = sel
-                    .edges
-                    .iter()
-                    .map(|&(a, b)| (a.min(b), a.max(b)))
-                    .collect();
-                for (_, v, q) in &geometry.polygons {
-                    for i in 0..v.len() {
-                        let j = (i + 1) % v.len();
-                        if edges.contains(&(v[i].min(v[j]), v[i].max(v[j]))) {
-                            painter.line_segment(
-                                [uv.to_screen(r, q[i]), uv.to_screen(r, q[j])],
-                                Stroke::new(2.5_f32, selected),
-                            );
-                        }
-                    }
+    }
+
+    /// The selected edges (Edge mode) or points (Vertex mode), drawn as
+    /// shapes when the GPU layer is unavailable.
+    fn paint_uv_selection(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        uv: &UvView,
+        data: &uv_cache::UvData,
+    ) {
+        use theme::viewport as palette;
+        use uv_layers::{POINT_RADIUS, SELECTED_EDGE_WIDTH, SELECTED_POINT_RADIUS};
+        let sel = &self.editor.scene.selection;
+        let (lo, hi) = (uv.to_uv(r, r.left_bottom()), uv.to_uv(r, r.right_top()));
+        let points = if sel.mode == Mode::Vertex {
+            let points = data.point_copies();
+            let (seam, wire) = (palette::uv_discontinuity(), palette::wireframe());
+            for k in data.visible(lo, hi) {
+                let (_, vertices, coords) = &data.geometry.polygons[k];
+                for (&p, &coord) in vertices.iter().zip(coords) {
+                    let colour = if uv_partners::points_for(points, p).len() > 1 {
+                        seam
+                    } else {
+                        wire
+                    };
+                    painter.circle_filled(uv.to_screen(r, coord), POINT_RADIUS, colour);
                 }
             }
-            Mode::Vertex => {
-                let points: std::collections::BTreeSet<u32> =
-                    sel.vertices.iter().copied().collect();
-                for (_, v, q) in &geometry.polygons {
-                    for (p, w) in v.iter().zip(q) {
-                        let s = uv.to_screen(r, *w);
-                        let c = if points.contains(p) {
-                            selected
-                        } else {
-                            palette::wireframe()
-                        };
-                        painter.circle_filled(s, if points.contains(p) { 3.5 } else { 2. }, c);
-                    }
+            points
+        } else {
+            &[]
+        };
+
+        let picks = uv.edge_picks.borrow();
+        let picks = picks.active(&data.key.map, sel);
+        let (selected, partner) = (palette::selection(), palette::uv_seam_partner());
+        uv_partners::selection_marks(&data.geometry, points, sel, picks, |mark, paired| {
+            let colour = if paired { partner } else { selected };
+            match mark {
+                UvMark::Point(p) if uv_segment_visible(lo, hi, p, p) => {
+                    painter.circle_filled(uv.to_screen(r, p), SELECTED_POINT_RADIUS, colour);
                 }
+                UvMark::Edge((a, b)) if uv_segment_visible(lo, hi, a, b) => {
+                    painter.line_segment(
+                        [uv.to_screen(r, a), uv.to_screen(r, b)],
+                        Stroke::new(SELECTED_EDGE_WIDTH, colour),
+                    );
+                }
+                _ => {}
             }
-            _ => {}
-        }
+        });
+    }
+
+    /// What is drawn over the UVs: lasso, UV Symmetry line, coverage,
+    /// tool handles and brushes.
+    fn paint_uv_overlays(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        uv: &UvView,
+        data: &uv_cache::UvData,
+    ) {
+        use theme::viewport as palette;
+        let label = palette::label().gamma_multiply(0.8);
         if let Some(Drag::Lasso { path }) = &uv.drag {
             let mut outline = lasso::outline(self.lasso_style, path);
             if let Some(&first) = outline.first() {
@@ -1582,7 +1931,7 @@ impl Operandi {
         // UVT-111: the tile's coverage, lower right, worked out again
         // when no edit is running.
         if uv.drag.is_none() || uv.coverage.get().is_none() {
-            uv.coverage.set(Some(coverage(&geometry.polygons)));
+            uv.coverage.set(Some(data.coverage()));
         }
         if let Some(c) = uv.coverage.get() {
             painter.text(
@@ -1605,7 +1954,14 @@ impl Operandi {
             painter.circle_stroke(
                 h,
                 b.size,
-                Stroke::new(1.5_f32, if b.sew { palette::selection() } else { SEAM }),
+                Stroke::new(
+                    1.5_f32,
+                    if b.sew {
+                        palette::selection()
+                    } else {
+                        palette::uv_discontinuity()
+                    },
+                ),
             );
         }
     }
@@ -1785,20 +2141,14 @@ impl Operandi {
                 let title = format!("UV: {}", shown.as_deref().unwrap_or("(none)"));
                 // UVS-1 section 4: the map button picks the mesh's selected
                 // map (the same as the UV Maps list) or makes a new one.
-                let idle = self.editor.session.live.is_none();
+                // UIC-307: the map list works with a tool on.
                 let mut pick: Option<UvMapEdit> = None;
                 egui::ComboBox::from_id_salt(("uv-map", self.drawing_view))
                     .selected_text(title)
                     .show_ui(ui, |ui| {
                         for m in &maps {
                             if ui
-                                .gated(
-                                    crate::unavailable::unless(
-                                        idle,
-                                        crate::unavailable::TOOL_ACTIVE,
-                                    ),
-                                    egui::Button::selectable(shown.as_deref() == Some(m), m),
-                                )
+                                .add(egui::Button::selectable(shown.as_deref() == Some(m), m))
                                 .clicked()
                             {
                                 pick = Some(UvMapEdit::Select(m.clone()));
@@ -1808,10 +2158,7 @@ impl Operandi {
                             ui.separator();
                         }
                         if ui
-                            .gated(
-                                crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
-                                egui::Button::new("New Map"),
-                            )
+                            .add(egui::Button::new("New Map"))
                             .on_hover_text("A new, empty UV map; it becomes the selected map")
                             .clicked()
                         {

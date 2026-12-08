@@ -2,8 +2,8 @@
 //! report 2026-11-06, spec drag-creation-2026-11-06): no Ctrl gives a flat
 //! base centred on the press; the centre handle then gives height; Ctrl
 //! keeps the uniform drag.
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 use operandi_core::shapes::ShapeParameters;
 
 fn rect() -> Rect {

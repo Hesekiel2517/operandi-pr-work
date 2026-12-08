@@ -27,7 +27,7 @@ extern "C" {
  * or function signature below changes, and bump OU_ABI_VERSION in
  * src/ffi.rs to match. The Rust side compares it, and every struct's size,
  * with the library it loaded before the first call. */
-#define OU_ABI_VERSION 11
+#define OU_ABI_VERSION 12
 
 /* Rotation orders, named like USD's rotate ops: OU_ROTATE_ZYX turns about
  * Z first, then Y, then X. */
@@ -288,6 +288,10 @@ OU_API int ou_stage_set_time(OuStage *stage, double fps, double start, double en
  *                  "values": [...]}]}.
  * An Xform written with no ops (the identity) gets translate, rotate and
  * scale ops first. */
+/* Adds a reference to `asset` (a USD file; its default prim) on the prim at
+ * `path`: a Reference item (ABI 12). The prim's customData
+ * operandi:reference = true marks it for the import. */
+OU_API int ou_add_reference(OuStage *stage, const char *path, const char *asset, char *error, size_t error_len);
 OU_API int ou_set_samples(OuStage *stage, const char *path, const char *json, char *error, size_t error_len);
 OU_API int ou_define_xform(OuStage *stage,
                            const char *parent,
@@ -467,6 +471,24 @@ OU_API void ou_string_free(char *text);
 /* The local-to-world matrix of the prim at `path`, row-major in USD's
  * row-vector convention. */
 OU_API int ou_world_matrix(OuStage *stage, const char *path, double out[16]);
+
+/* Conformance (operandi_usd_check.cpp, ABI 12, issue #226).
+ *
+ * ou_validate opens the USD file at `path` and runs OpenUSD's validation
+ * framework over it (the validators `usdchecker` uses; USDZ packaging rules
+ * only for .usdz), plus Operandi's own "operandi:ExtentChecker" (every
+ * Boundable prim has the extent OpenUSD computes, over time too). Returns
+ * a JSON array of findings, each
+ * {"validator","type":"error"|"warning"|"info","message","sites":[paths]},
+ * to free with ou_string_free; NULL and `error` when the file can't be
+ * opened. ou_set_kind writes the model kind ("assembly", "group",
+ * "component"...) of the prim at `path`. */
+OU_API char *ou_validate(const char *path, char *error, size_t error_len);
+OU_API int ou_set_kind(OuStage *stage, const char *path, const char *kind, char *error, size_t error_len);
+/* Gives every Boundable prim without an extent the one OpenUSD computes
+ * (point instancers, lights, skel roots), with a sample at each time its
+ * inputs change. Call it last, before ou_stage_save. */
+OU_API int ou_author_extents(OuStage *stage, char *error, size_t error_len);
 
 /* Reading (import).
  *

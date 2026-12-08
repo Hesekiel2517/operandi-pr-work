@@ -45,17 +45,71 @@ fn edge_and_vertex_ops_pick_their_own_kind() {
     assert!(!edges.is_empty() && edges.len() < 12);
     let points = picks(random, &cube(), SelElement::Point);
     assert!(points.iter().all(|&p| p < 8));
-    // An Edge op's Select by Index names edges, out of range named so.
-    let e = resolve(
+    // An Edge op's Select by Index names edges; numbers past the 12th
+    // are skipped, not an error (MSS-44).
+    let edges = resolve(
         &[SelOp::new(SelKind::Index {
-            index: "20".into(),
+            index: "3,20".into(),
             made_on: None,
         })],
         &cube(),
         SelElement::Edge,
     )
-    .unwrap_err();
-    assert!(e.contains("12 edges"), "{e}");
+    .unwrap()
+    .unwrap();
+    assert_eq!(edges, vec![3]);
+}
+
+/// MSS-44: numbers past the end of the mesh below are skipped with a note
+/// on the row, not a red error; the op still runs on the rest, and with
+/// none left it picks nothing and leaves the mesh as it is (MSS-15).
+#[test]
+fn numbers_past_the_end_are_skipped_with_a_note() {
+    let (mut e, id) = with_base(cube());
+    e.dispatch(Command::MeshOpCreate("poly.bevel.item".into()))
+        .unwrap();
+    let r = last_op(&e, id);
+    let index = |text: &str| {
+        SelOp::new(SelKind::Index {
+            index: text.into(),
+            made_on: None,
+        })
+    };
+    let run = |e: &mut Editor, text: &str| {
+        e.dispatch(Command::MeshOpSelOp {
+            op: r,
+            edit: SelOpEdit::Set(0, index(text)),
+        })
+        .unwrap();
+        e.mesh_stack
+            .current(&e.scene, e.scene.item(id).unwrap())
+            .unwrap()
+    };
+    e.dispatch(Command::MeshOpSelOp {
+        op: r,
+        edit: SelOpEdit::Add(index("0")),
+    })
+    .unwrap();
+    let only_first = run(&mut e, "0").mesh.faces.len();
+    let out = run(&mut e, "0,40");
+    let OpStatus::Noted(notes) = &out.statuses[0] else {
+        panic!("{:?}", out.statuses)
+    };
+    assert!(
+        notes[0].text.contains("names number 40"),
+        "{}",
+        notes[0].text
+    );
+    assert!(notes[0].text.contains("6 polygons"), "{}", notes[0].text);
+    assert!(!notes[0].problem, "a note, not an error");
+    assert_eq!(out.mesh.faces.len(), only_first, "polygon 0 still ran");
+    // Only numbers past the end: nothing picked, the mesh as it was.
+    let out = run(&mut e, "40-45");
+    assert_eq!(out.mesh.faces.len(), 6);
+    let OpStatus::Noted(notes) = &out.statuses[0] else {
+        panic!("{:?}", out.statuses)
+    };
+    assert!(!notes[0].problem);
 }
 
 #[test]
@@ -130,7 +184,7 @@ fn an_edge_op_captures_the_selected_edges_and_bevels_only_them() {
     let edges = e.scene.item(id).unwrap().mesh.edges();
     e.scene.selection.mode = Mode::Edge;
     e.scene.selection.item = Some(id);
-    e.scene.selection.edges = vec![edges[0], edges[5]];
+    e.scene.selection.edges = vec![edges[0], edges[5]].into();
     e.dispatch(Command::MeshOpCreate("edge.bevel.item".into()))
         .unwrap();
     let r = last_op(&e, id);
@@ -164,7 +218,7 @@ fn numbers_on_a_changed_mesh_say_so_on_the_row() {
     let (mut e, id) = with_base(cube());
     e.scene.selection.mode = Mode::Polygon;
     e.scene.selection.item = Some(id);
-    e.scene.selection.faces = vec![0];
+    e.scene.selection.faces = vec![0].into();
     e.dispatch(Command::MeshOpCreate("poly.bevel.item".into()))
         .unwrap();
     let r = last_op(&e, id);
@@ -267,7 +321,7 @@ fn a_vertex_op_captures_points_from_vertex_mode() {
     let (mut e, id) = with_base(cube());
     e.scene.selection.mode = Mode::Vertex;
     e.scene.selection.item = Some(id);
-    e.scene.selection.vertices = vec![3, 1];
+    e.scene.selection.vertices = vec![3, 1].into();
     e.dispatch(Command::MeshOpCreate("vert.bevel.item".into()))
         .unwrap();
     let stack = e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap();

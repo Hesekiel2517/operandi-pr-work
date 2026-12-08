@@ -64,10 +64,12 @@
     },
     {
       "command": "Make",
+      "compactIcon": "vertex-make-polygon",
       "tooltip": "Make · fill the four-corner opening from two selected adjacent boundary edges · poly.make auto{binding}"
     },
     {
       "command": "Set Position",
+      "compactIcon": "edge-set-position",
       "label": "Set Position...",
       "noShortcut": true,
       "tooltip": "Set Position... · vert.set{binding}"
@@ -79,51 +81,61 @@
     },
     {
       "command": "Triple Fan",
+      "compactIcon": "poly-triple-fan",
       "label": "Triple Fan",
       "tooltip": "Triple Fan · split the selected polygons into triangles that all meet at the selected vertex{binding}"
     },
     {
       "command": "Flip",
+      "compactIcon": "poly-flip",
       "look": "natural",
       "tooltip": "Reverse selected polygon winding · {binding}"
     },
     {
       "command": "Flip It",
+      "compactIcon": "poly-flip-it",
       "label": "Flip It...",
       "tooltip": "Flip It... · Mirror the selected polygons across an axis through the selection's centre, facing out · flip it{binding}"
     },
     {
       "command": "Flip It Origin",
+      "compactIcon": "poly-flip-it-origin",
       "label": "Flip It Origin...",
       "tooltip": "Flip It Origin... · Mirror the selected polygons across an axis through the world origin, facing out · flip it origin{binding}"
     },
     {
       "command": "Polygon Merge",
+      "compactIcon": "poly-merge",
       "label": "Merge",
       "noShortcut": true,
       "tooltip": "Merge · join the selected adjacent coplanar polygons into one · poly.merge{binding}"
     },
     {
       "command": "Remove",
+      "compactIcon": "poly-remove",
       "tooltip": "Remove · delete the selected polygons, keeping all vertices · poly.remove{binding}"
     },
     {
       "command": "Polygon Collapse",
+      "compactIcon": "poly-collapse",
       "label": "Collapse",
       "tooltip": "Collapse · replace the selected quad by one point at the mean of its corners · poly.collapse{binding}"
     },
     {
       "command": "Collapse Selection",
+      "compactIcon": "poly-collapse-selection",
       "label": "Collapse Selection",
       "tooltip": "Collapse Selection · replace the selected polygons with triangles around one new point at the middle of their outline{binding}"
     },
     {
       "command": "Spin Quad",
+      "compactIcon": "poly-spin-quad",
       "look": "natural",
       "tooltip": "Spin Quad · rotate the shared edge of two selected quads · poly.spinQuads{binding}"
     },
     {
       "command": "Unify",
+      "compactIcon": "poly-unify",
       "label": "Unify...",
       "look": "natural",
       "tooltip": "Unify... · remove supported duplicate polygons · poly.unify{binding}"
@@ -147,11 +159,13 @@
     },
     {
       "command": "Split",
+      "compactIcon": "polygon-split",
       "look": "natural",
       "tooltip": "Split · connect selected opposite quad vertices · poly.split{binding}"
     },
     {
       "command": "Quadruple",
+      "compactIcon": "poly-quadruple",
       "look": "natural",
       "tooltip": "Quadruple · turn a two-row polygon into a row of quads · poly.quadruple{binding}"
     },
@@ -163,18 +177,21 @@
     },
     {
       "command": "Polygon Align",
+      "compactIcon": "poly-align",
       "label": "Align",
       "look": "natural",
       "tooltip": "Align · orient two selected adjacent quads consistently · poly.align{binding}"
     },
     {
       "command": "Set Part",
+      "compactIcon": "tag-part",
       "label": "Set Part...",
       "noShortcut": true,
       "tooltip": "Set Part... · give the selected polygons a part name (all of them when none are selected) · poly.setPart{binding}"
     },
     {
       "command": "Set Material",
+      "compactIcon": "tag-material",
       "label": "Set Material...",
       "noShortcut": true,
       "tooltip": "Set Material...{binding} · assign a material to the selected polygons (all of them when none are selected) · poly.setMaterial\n{variants}",

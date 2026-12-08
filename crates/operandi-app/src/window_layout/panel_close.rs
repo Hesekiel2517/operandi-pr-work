@@ -17,7 +17,7 @@
 //! Panels ask while they draw, when the dock tree is out of `views`, so a
 //! close is queued (`DotState::close_panels`) and done once the frame's
 //! windows have drawn.
-use super::Operandi;
+use crate::Operandi;
 use crate::floating::Panel;
 use crate::panel_registry::{self, PanelKind};
 use eframe::egui::{self, Align2, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};

@@ -1,10 +1,10 @@
 //! Online libraries in the preset browser (A34), with a fake network:
 //! off by default and silent, on through Preferences, catalogue to tiles,
 //! download on use, offline from the cache, commands and the MCP tool.
-use super::*;
 use crate::online_library::{Fetch, OnlinePreferences};
 use crate::prefs_file::PrefsFile;
 use crate::preset_browser::Target;
+use crate::*;
 use operandi_core::preset::library::EntryKind;
 use operandi_core::preset::online::{self, AssetKind, SourceId};
 use std::sync::{Arc, Mutex};

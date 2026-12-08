@@ -47,3 +47,37 @@ run = ["mesh.new", "item.name {name}"]
 name = "name"
 type = "text"
 label = "Name"
+
+# -- UI (kit API 2, KIT-4): an entry in the Kits menu and a panel -----------
+# Menu entries and panel buttons run the kit's own commands (above) or
+# Operandi commands. A panel button adds the panel's values for the
+# arguments its command takes (here first and second).
+
+[[menu]]
+path = "Command Macro/Add Pair"
+command = "command_macro.pair"
+
+[[menu]]
+path = "Command Macro/Pair Panel"
+command = "layout.window hash:kit.command_macro.pair"
+separator_before = true
+
+[[panel]]
+id = "pair"
+label = "Mesh Pair"
+
+[[panel.field]]
+key = "first"
+label = "First Name"
+kind = "text"
+default = "Left"
+
+[[panel.field]]
+key = "second"
+label = "Second Name"
+kind = "text"
+default = "Right"
+
+[[panel.button]]
+label = "Add Pair"
+command = "command_macro.pair"

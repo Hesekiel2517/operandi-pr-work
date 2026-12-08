@@ -8,7 +8,7 @@ fn editor() -> Editor {
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
     e.scene.selection.mode = Mode::Polygon;
-    e.scene.selection.faces = vec![0, 1];
+    e.scene.selection.faces = vec![0, 1].into();
     e.synchronize_identities().unwrap();
     e
 }

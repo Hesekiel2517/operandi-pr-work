@@ -71,6 +71,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Capsule Reset", "Arc Reset", "Tube Reset", "Text Reset", "Teapot Reset"]).undo(),
     action("Bevel", Tools, "Starts Bevel.")
         .modo("tool.set poly.bevel on").tool(),
+    // KD-01: Shift+B, the polygon Bevel whatever the selection mode.
+    action("Polygon Bevel", Tools, "Starts the polygon Bevel in any selection mode.")
+        .operandi().tool(),
     // Twist Bevel (twist-bevel-2026-11-15): the spec's own id, a plain
     // modelling-tool name rather than an operandi.* one.
     action("Twist Bevel", Tools, "Starts Twist Bevel: bevel polygons out into a tube that can taper, twist and bend.")

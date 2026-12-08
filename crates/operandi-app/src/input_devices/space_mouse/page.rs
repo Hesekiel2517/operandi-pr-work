@@ -1,7 +1,9 @@
 //! Preferences > Input > 3D Mouse. Row edits run `pref.value
 //! spaceMouse.<field>` (UIC-164), which saves; rows share one label edge
 //! (UIC-111) and show their status circle against the default (UIC-110).
-use super::prefs::{AxisLock, DEAD_ZONE_RANGE, MAX_BUTTONS, SPEED_RANGE, SpaceMousePreferences};
+use super::prefs::{
+    AxisLock, DEAD_ZONE_RANGE, MAX_BUTTONS, SPEED_RANGE, SpaceMousePreferences, ZoomWith,
+};
 use crate::Operandi;
 use crate::theme;
 use crate::unavailable::{Gate, unless};
@@ -14,10 +16,25 @@ impl Operandi {
     pub(crate) fn space_mouse_page(&mut self, ui: &mut egui::Ui) {
         use crate::form::{Unit, rows};
         let status = self.space_mouse.status();
+        // What the cap sends right now, so a motion that never arrives
+        // shows as a number that stays at 0.
+        let live = self
+            .space_mouse
+            .device
+            .is_some()
+            .then(|| super::live_input(self.space_mouse.state.axes));
         let p = &mut self.space_mouse.prefs;
         let d = SpaceMousePreferences::default();
         rows::section(ui, "3D Mouse", false, |ui| {
             rows::value(ui, "Device", &status);
+            if let Some((pushes, turns)) = &live {
+                rows::value(ui, "Cap Pushes", pushes).on_hover_text(
+                    "How far the cap is pushed right now, from -100 to 100. \
+                     If one stays at 0 while you push, the device isn't sending it",
+                );
+                rows::value(ui, "Cap Turns", turns)
+                    .on_hover_text("How far the cap is turned right now, from -100 to 100");
+            }
             rows::check_d(
                 ui,
                 "Enabled",
@@ -53,6 +70,17 @@ impl Operandi {
                     &locks,
                     "Which of the cap's motions move the view",
                 );
+                let zooms: Vec<_> = ZoomWith::ALL.iter().map(|&x| (x, x.label())).collect();
+                rows::choice_d(
+                    ui,
+                    "Zoom With",
+                    &mut p.zoom_with,
+                    &d.zoom_with,
+                    &zooms,
+                    "Which push zooms Perspective and Orthographic views; the other pans \
+                     up and down. Top, Front and the other fixed views always zoom with \
+                     Lift/Press",
+                );
                 rows::check_d(
                     ui,
                     "Roll with Sideways Tilt",
@@ -85,10 +113,12 @@ impl Operandi {
         rows::note(
             ui,
             "Twist and tilt the cap to orbit, push it sideways or lift it to pan, push it \
-             away or pull it toward you to zoom. The view under the pointer moves. \
+             away or pull it toward you to zoom (Zoom With swaps lifting and pushing \
+             away). The view under the pointer moves. \
              Each button presses the shortcut set here; press a puck button to pick its \
              row. With 3DxWare installed Operandi takes the buttons itself, so 3DxWare's \
-             own button settings don't apply inside Operandi.",
+             own button settings don't apply inside Operandi. On Windows Operandi \
+             reads the device directly, so none of 3DxWare's settings apply here.",
         );
     }
 
@@ -105,11 +135,6 @@ impl Operandi {
             use crate::input_map_editor::Captured;
             match captured {
                 Some(Captured::Cancel) => m.recording = None,
-                Some(Captured::Reserved) => {
-                    self.status =
-                        "Plain Space is reserved for navigation; press another key or add a modifier"
-                            .into();
-                }
                 Some(Captured::Chord(chord)) => {
                     m.prefs.buttons.0[button] = chord;
                     m.recording = None;

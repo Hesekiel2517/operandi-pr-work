@@ -229,7 +229,7 @@ impl WorldTargets {
             );
         }
         Self {
-            items: scene.items.clone(),
+            items: scene.items.to_vec(),
             spans,
             points,
             pivots,
@@ -489,7 +489,21 @@ impl Grid {
 
     /// Points within `radius` of `at` on screen, nearest first; equal
     /// distances keep their order.
+    #[cfg(test)]
     pub fn near(&self, at: Pos2, radius: f32) -> Vec<Candidate> {
+        let mut out = self.within(at, radius);
+        out.sort_by(|a, b| {
+            a.distance
+                .total_cmp(&b.distance)
+                .then(a.index.cmp(&b.index))
+        });
+        out
+    }
+
+    /// Points within `radius` of `at` on screen, in no order
+    /// (`SnapService::nearest` takes the nearest of every kind's from one
+    /// heap; sorting each kind's first cost as much again).
+    pub fn within(&self, at: Pos2, radius: f32) -> Vec<Candidate> {
         let mut out = Vec::new();
         if radius.is_nan() || radius < 0. || !at.x.is_finite() || !at.y.is_finite() {
             return out;
@@ -519,11 +533,6 @@ impl Grid {
         if !self.cells.rect().contains_rect(reach) {
             take(self.starts[self.cells.count()] as usize..self.entries.len());
         }
-        out.sort_by(|a, b| {
-            a.distance
-                .total_cmp(&b.distance)
-                .then(a.index.cmp(&b.index))
-        });
         out
     }
 }
@@ -659,12 +668,43 @@ pub struct SnapService {
     grid_builds: Cell<u64>,
 }
 
+/// A found target in a heap that gives the nearest first: by distance,
+/// then kind, then index, then the order found in (`.1`), as a stable
+/// sort of them would (`SnapService::nearest`).
+struct Nearest(Found, usize);
+impl Nearest {
+    fn before(&self, other: &Self) -> std::cmp::Ordering {
+        let (a, b) = (&self.0, &other.0);
+        a.0.total_cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+            .then(self.1.cmp(&other.1))
+    }
+}
+impl PartialEq for Nearest {
+    fn eq(&self, other: &Self) -> bool {
+        self.before(other).is_eq()
+    }
+}
+impl Eq for Nearest {}
+impl PartialOrd for Nearest {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Nearest {
+    /// Reversed: the heap's greatest is the nearest.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other.before(self)
+    }
+}
+
 impl SnapService {
     /// The targets of `scene`, gathered again only when its items
     /// changed.
     pub fn world(&self, scene: &Scene) -> Rc<WorldTargets> {
         if let Some(world) = &*self.world.borrow()
-            && world.items == scene.items
+            && world.items == *scene.items
             && world.guides == scene.guides.snapping()
         {
             return world.clone();
@@ -720,14 +760,14 @@ impl SnapService {
     /// handles use it, because their targets are the scene from before the
     /// drag (`live.base`), which the picking surface doesn't cover; they
     /// hide by the cage, not the smooth surface (provisional, unchanged).
-    pub fn cage(&self, scene: &Scene) -> Arc<Surface> {
+    pub fn cage(&self, scene: &Scene, parts: &crate::picking::SurfaceCache) -> Arc<Surface> {
         if let Some((items, surface)) = &*self.cage.borrow()
-            && *items == scene.items
+            && *items == *scene.items
         {
             return surface.clone();
         }
-        let surface = Arc::new(Surface::with_smooth(scene, None));
-        *self.cage.borrow_mut() = Some((scene.items.clone(), surface.clone()));
+        let surface = Arc::new(parts.cage(scene));
+        *self.cage.borrow_mut() = Some((scene.items.to_vec(), surface.clone()));
         surface
     }
     /// How many times a point grid was built (tests: a drag builds one).
@@ -759,7 +799,7 @@ impl SnapService {
                 PointList::EdgeCenter => world.edge_centers(),
                 PointList::PolygonCenter => &world.polygon_centers().0,
             };
-            for c in self.point_grid(world, list, projector).near(at, radius) {
+            for c in self.point_grid(world, list, projector).within(at, radius) {
                 let h = hit(points[c.index], c.screen, c.distance);
                 found.push((c.distance, kind, c.index, h, owner(c.index), false));
             }
@@ -832,7 +872,15 @@ impl SnapService {
                 }
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        // Nearest first (then by kind, then by index), taken one at a time
+        // from a heap: a dense mesh puts a hundred thousand targets inside
+        // the range, the loop below reads the first few, and sorting them
+        // all was most of a drag frame with snapping on (2026-12-02).
+        let mut found: std::collections::BinaryHeap<Nearest> = found
+            .into_iter()
+            .enumerate()
+            .map(|(n, f)| Nearest(f, n))
+            .collect();
         let counts = |f: &Found| {
             let (_, kind, _, h, owner, always) = f;
             let deep = query.max_depth.is_some_and(|limit| {
@@ -850,7 +898,7 @@ impl SnapService {
         // of a more specific type.
         let mut best: Option<Found> = None;
         let mut anchor = f32::INFINITY;
-        for f in found {
+        while let Some(Nearest(f, _)) = found.pop() {
             if f.0 > anchor + snap_kinds::TIE_PX {
                 break;
             }

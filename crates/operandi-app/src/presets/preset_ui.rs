@@ -5,7 +5,7 @@
 //! nothing) and `Command::LoadPreset` (one undo step).
 //!
 //! Labels that open a file panel end in "…" (UIC-03).
-use super::*;
+use crate::*;
 use operandi_core::preset::{PresetKind, PresetSource};
 use operandi_core::shader_tree::{NodeId, NodeKind};
 
@@ -25,7 +25,7 @@ pub(crate) const COMMANDS: [(&str, &str); 2] = [
 impl Operandi {
     /// The material group a material preset loads into: the most recently
     /// selected Shading row that is a Material Group.
-    pub(super) fn preset_target_group(&self) -> Option<NodeId> {
+    pub(crate) fn preset_target_group(&self) -> Option<NodeId> {
         let tree = &self.editor.scene.shader_tree;
         self.shading
             .selected
@@ -37,7 +37,7 @@ impl Operandi {
 
     /// The material or material group selected in the Shading panel, if
     /// any (the most recently selected).
-    pub(super) fn selected_material_row(&self) -> Option<NodeId> {
+    pub(crate) fn selected_material_row(&self) -> Option<NodeId> {
         let tree = &self.editor.scene.shader_tree;
         self.shading.selected.iter().rev().copied().find(|&id| {
             matches!(
@@ -51,7 +51,7 @@ impl Operandi {
     /// the Shading tab is in front with a material or material group
     /// selected there, else the selected items. Provisional (PB-Q4): the
     /// shader tree keeps its selection while hidden, so the tab decides.
-    pub(super) fn item_preset_source(&self) -> PresetSource {
+    pub(crate) fn item_preset_source(&self) -> PresetSource {
         if self.shading_tab()
             && let Some(id) = self.selected_material_row()
         {
@@ -61,7 +61,7 @@ impl Operandi {
     }
 
     /// A file name to suggest for a preset of `source`.
-    pub(super) fn preset_file_name(&self, source: PresetSource) -> String {
+    pub(crate) fn preset_file_name(&self, source: PresetSource) -> String {
         let scene = &self.editor.scene;
         let name = match source {
             PresetSource::Material(id) => scene.shader_tree.get(id).map(|n| n.name.clone()),
@@ -93,7 +93,7 @@ impl Operandi {
     /// A `preset.saveAs` line from the menu, with `mtlx:true` when the
     /// Preset Browser gear toggle is on.
     #[cfg(test)] // bare preset.saveAs follows the gear itself now
-    pub(super) fn preset_save_line(&self, line: &str) -> String {
+    pub(crate) fn preset_save_line(&self, line: &str) -> String {
         if self.preset_browser.write_materialx {
             format!("{line} mtlx:true")
         } else {
@@ -102,12 +102,12 @@ impl Operandi {
     }
 
     /// Panel buttons: the gear toggle decides the .mtlx beside it.
-    pub(super) fn request_save_preset(&mut self, source: PresetSource) {
+    pub(crate) fn request_save_preset(&mut self, source: PresetSource) {
         self.request_save_preset_mtlx(source, self.preset_browser.write_materialx);
     }
 
     /// `preset.saveAs` without a filename; `mtlx` is its `mtlx:` argument.
-    pub(super) fn request_save_preset_mtlx(&mut self, source: PresetSource, mtlx: bool) {
+    pub(crate) fn request_save_preset_mtlx(&mut self, source: PresetSource, mtlx: bool) {
         if self.has_modal() || self.choosing.is_some() {
             return;
         }
@@ -145,7 +145,7 @@ impl Operandi {
 
     /// Write the preset chosen in the save panel.
     /// `mtlx` also writes a .mtlx beside a material preset (MX-05).
-    pub(super) fn save_preset_to(&mut self, path: PathBuf, source: PresetSource, mtlx: bool) {
+    pub(crate) fn save_preset_to(&mut self, path: PathBuf, source: PresetSource, mtlx: bool) {
         // The panel normally adds the extension; a typed name may not have it.
         let ext = operandi_core::preset::extension_for(source.kind());
         let path = if path
@@ -173,7 +173,7 @@ impl Operandi {
 
     /// File > Load Preset… (PB-50) and the material group's Presets >
     /// Load… (PB-51, with `group`).
-    pub(super) fn request_load_preset(&mut self, group: Option<NodeId>) {
+    pub(crate) fn request_load_preset(&mut self, group: Option<NodeId>) {
         if self.has_modal() || self.choosing.is_some() {
             return;
         }
@@ -192,7 +192,7 @@ impl Operandi {
     /// Load the preset at `path`: one undo step, or nothing with a message.
     /// `copy_files`: the preset's pictures are copied into the active
     /// project first (project_files.rs); `preset.do` lines don't.
-    pub(super) fn load_preset_from(
+    pub(crate) fn load_preset_from(
         &mut self,
         path: PathBuf,
         group: Option<NodeId>,
@@ -222,31 +222,41 @@ impl Operandi {
     }
 
     /// `preset.save` and `preset.load` typed or sent as commands.
-    pub(super) fn preset_canonical(&mut self, text: &str) -> bool {
+    /// The commands other areas handle in their own files, tried before
+    /// the preset ones; whether one of them took `text`.
+    fn other_canonical(&mut self, text: &str, args: &[String]) -> bool {
+        // The preset browser's commands (preset_browser.rs).
+        if self.preset_browser_canonical(text) {
+            return true;
+        }
+        // MaterialX import and export (materialx_ui.rs).
+        if self.materialx_canonical(args) {
+            return true;
+        }
+        // USD import with options (usd_import_dialog.rs).
+        if self.usd_canonical(args) {
+            return true;
+        }
+        // OBJ import with options (obj_import_dialog.rs).
+        if self.obj_canonical(args) {
+            return true;
+        }
+        // Load Image… on an environment (environment_ui.rs).
+        if self.environment_canonical(args) {
+            return true;
+        }
+        // Browse… on an Image Map layer (shading_panel.rs).
+        self.texture_load_image_canonical(args)
+    }
+
+    pub(crate) fn preset_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
             return false;
         };
         let Some(first) = args.first().map(|a| a.to_ascii_lowercase()) else {
             return false;
         };
-        // The preset browser's commands (preset_browser.rs).
-        if self.preset_browser_canonical(text) {
-            return true;
-        }
-        // MaterialX import and export (materialx_ui.rs).
-        if self.materialx_canonical(&args) {
-            return true;
-        }
-        // USD import with options (usd_import_dialog.rs).
-        if self.usd_canonical(&args) {
-            return true;
-        }
-        // Load Image… on an environment (environment_ui.rs).
-        if self.environment_canonical(&args) {
-            return true;
-        }
-        // Browse… on an Image Map layer (shading_panel.rs).
-        if self.texture_load_image_canonical(&args) {
+        if self.other_canonical(text, &args) {
             return true;
         }
         if first == "help" && args.len() == 2 {

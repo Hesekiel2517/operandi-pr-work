@@ -35,6 +35,36 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "python")]
 mod embed;
+pub mod kit_jobs;
+#[cfg(feature = "python")]
+mod meshop;
+
+/// Makes this build's Python the engine Python Mesh Ops run on
+/// (operandi-core `meshop_python.rs`). Without the `python` feature it
+/// does nothing and the ops say Python isn't in this build. Safe to call
+/// more than once; the interpreter itself starts with the first run.
+pub fn install_meshop_engine() {
+    #[cfg(feature = "python")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            operandi_core::meshop_python::install_engine(std::sync::Arc::new(meshop::Engine));
+        });
+    }
+}
+
+/// The app's start-up for Python Mesh Ops: the engine and the
+/// installation's approval key in `data_root` (so approvals last between
+/// sessions). A key that can't be kept is logged; approvals then last
+/// until Operandi quits.
+pub fn setup_meshops(data_root: &std::path::Path) {
+    install_meshop_engine();
+    if let Err(e) =
+        operandi_core::meshop_python::use_trust_key_file(&data_root.join("python_meshop.key"))
+    {
+        eprintln!("Python Mesh Op approvals won't last after quitting: {e}");
+    }
+}
 
 /// What a finished script left.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,6 +103,8 @@ pub enum Request {
         points: Vec<[f64; 3]>,
         polygons: Option<Vec<Vec<u32>>>,
     },
+    /// `operandi.put_items`: many items as one undo step (item_put.rs).
+    PutItems(String, operandi_core::item_put::PreparedPuts),
 }
 
 /// The answer to a [`Request`].
@@ -240,6 +272,8 @@ pub struct Source {
     /// Shown in tracebacks (a file path, or `<console>`).
     pub name: String,
     pub console: bool,
+    /// The undo label instead of "Script <file>" (a kit's job).
+    pub label: Option<String>,
 }
 
 impl Source {
@@ -248,6 +282,16 @@ impl Source {
             code: code.into(),
             name: name.into(),
             console: false,
+            label: None,
+        }
+    }
+    /// A kit's job (kit API 2): `label` names its undo step.
+    pub fn kit(code: impl Into<String>, kit: &str, label: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            name: format!("<kit {kit}>"),
+            console: false,
+            label: Some(label.into()),
         }
     }
     pub fn console(code: impl Into<String>) -> Self {
@@ -255,6 +299,7 @@ impl Source {
             code: code.into(),
             name: "<console>".into(),
             console: true,
+            label: None,
         }
     }
 }
@@ -272,12 +317,17 @@ pub struct Script {
     start: Option<u64>,
     /// The undo label for the whole script (UIC-227).
     label: String,
+    /// A kit's job: even one step takes `label`.
+    kit: bool,
     done: Option<Outcome>,
 }
 
 /// The undo label of a script: the file's name, or the console line.
 #[cfg_attr(not(feature = "python"), allow(dead_code))]
 fn label_of(source: &Source) -> String {
+    if let Some(label) = &source.label {
+        return label.clone();
+    }
     if source.console {
         let line: String = source
             .code
@@ -303,6 +353,7 @@ impl Script {
         #[cfg(feature = "python")]
         {
             let label = label_of(&source);
+            let kit = source.label.is_some();
             let (msgs, replies) = embed::start(source)?;
             Ok(Script {
                 msgs,
@@ -312,6 +363,7 @@ impl Script {
                 groups: Vec::new(),
                 start: None,
                 label,
+                kit,
                 done: None,
             })
         }
@@ -376,8 +428,10 @@ impl Script {
                 // UIC-227: the script is one undo step. One step already
                 // (a single command or group) keeps its own name.
                 let e = host.editor();
+                // A kit's job always carries the kit's label.
+                let least = if self.kit { 0 } else { 1 };
                 if let Some(mark) = self.start
-                    && e.steps_since(mark) > 1
+                    && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
                 }
@@ -438,6 +492,12 @@ impl Script {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },
+            Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
+                Ok(ids) => Reply::Text(Some(
+                    ids.iter().map(u64::to_string).collect::<Vec<_>>().join(" "),
+                )),
+                Err(e) => Reply::Failed(e),
+            },
         }
     }
 }
@@ -470,6 +530,8 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
     }
 }
 
+#[cfg(all(test, feature = "python"))]
+mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;
 

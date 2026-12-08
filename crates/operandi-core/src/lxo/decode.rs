@@ -159,7 +159,10 @@ fn one<'a>(chunks: &'a [Chunk<'a>], id: [u8; 4], required: bool) -> Result<Optio
     }
     Ok(first)
 }
-pub fn decode<'a>(chunks: &[Chunk<'a>], c: &mut Control<'_>) -> Result<Raw<'a>> {
+/// The file's header records: version, encoding, producer, channel names
+/// and tags. Returns the empty `Raw` and whether the file is a legacy
+/// format (LEG-01).
+fn header<'a>(chunks: &[Chunk<'a>], c: &mut Control<'_>) -> Result<(Raw<'a>, bool)> {
     let vrsn = one(chunks, *b"VRSN", true)?.unwrap();
     let mut r = Reader::new(vrsn.data, vrsn.offset);
     let version = (r.u32()?, r.u32()?);
@@ -268,572 +271,567 @@ pub fn decode<'a>(chunks: &[Chunk<'a>], c: &mut Control<'_>) -> Result<Raw<'a>> 
     if let Some(note) = encoding_note {
         raw.report.omit(note);
     }
-    for ch in chunks {
-        c.check("inventory")?;
-        c.at = Some((ch.id, ch.offset));
-        let mut r = Reader::new(ch.data, ch.offset);
-        match &ch.id {
-            b"VRSN" | b"ENCO" | b"APPV" | b"CHNM" | b"TAGS" => {}
-            // LEG-11: cached simulation and item index data, not modelling.
-            b"STAG" | b"DATA" | b"BAKE" | b"VVEC" | b"3GRP" | b"3SRF" | b"VRTS" if legacy => {
-                raw.report.omit(format!(
-                    "{} cache/information chunk",
-                    String::from_utf8_lossy(&ch.id)
-                ))
+    Ok((raw, legacy))
+}
+
+/// What has been seen so far in one ITEM, to refuse repeats.
+#[derive(Default)]
+struct ItemSeen {
+    single: BTreeSet<[u8; 4]>,
+    gradient_names: BTreeSet<String>,
+    tag_keys: BTreeSet<[u8; 4]>,
+}
+
+/// One ITEM chunk.
+fn decode_item(
+    raw: &mut Raw<'_>,
+    r: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+) -> Result<()> {
+    // The same item count as the other Modo reader (phase1).
+    if raw.items.len() >= 4 * crate::MAX_SCENE_ITEMS {
+        return Err(r.error("resource_limit", "Item count limit"));
+    }
+    let kind = r.string(c)?;
+    let name = r.name(c)?;
+    let id = r.u32()?;
+    let mut item = Item {
+        id,
+        kind,
+        name,
+        visible_name: None,
+        channels: BTreeMap::new(),
+        links: vec![],
+        gradients: vec![],
+        unsupported: vec![],
+        has_layer: false,
+        tags: Vec::new(),
+    };
+    // OLD-04: an item of a kind Operandi doesn't know (plug-in
+    // data, rigs) is never imported; only its links are read,
+    // since a link onto a mesh can still refuse that mesh
+    // (LEG-10). Its records aren't counted as metadata.
+    let foreign = legacy
+        && !super::convert::MODELED.contains(&item.kind.as_str())
+        && !super::convert::NONMODEL.contains(&item.kind.as_str());
+    if foreign {
+        return foreign_item(raw, r, item, c);
+    }
+    let mut seen = ItemSeen::default();
+    for sub in r.chunks(true, c)? {
+        item_record(raw, &mut item, &sub, c, legacy, &mut seen)?;
+    }
+    if let Some(first) = raw.items.get_mut(&id) {
+        // Older formats and mesh presets can write the same item
+        // twice; the records are one item (LEG-OLD-03).
+        if legacy && first.kind == item.kind && first.name == item.name {
+            merge_repeated_item(first, item);
+            raw.report.omit("repeated item records merged");
+            return Ok(());
+        }
+        return Err(r.error(
+            "duplicate_item_id",
+            &format!(
+                "ITEM IDs must be unique ({} '{}' and {} '{}')",
+                first.kind, first.name, item.kind, item.name
+            ),
+        ));
+    }
+    raw.items.insert(id, item);
+    Ok(())
+}
+
+/// An item of a kind Operandi doesn't know: only its links are read.
+fn foreign_item(
+    raw: &mut Raw<'_>,
+    r: &mut Reader<'_>,
+    mut item: Item,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    let id = item.id;
+    for sub in r.chunks_uncounted(c)? {
+        if sub.id != *b"LINK" {
+            continue;
+        }
+        let mut s = Reader::new(sub.data, sub.offset);
+        let graph = s.string(c)?;
+        let target = s.u32()?;
+        let ordinal = s.u32()? as i32;
+        s.end()?;
+        if target > i32::MAX as u32 {
+            raw.report.omit("links with no usable target, left out");
+            continue;
+        }
+        item.links.push((graph, target, ordinal));
+    }
+    match raw.items.get_mut(&id) {
+        Some(first) if first.kind == item.kind && first.name == item.name => {
+            merge_repeated_item(first, item);
+            raw.report.omit("repeated item records merged");
+        }
+        Some(first) => {
+            return Err(r.error(
+                "duplicate_item_id",
+                &format!(
+                    "ITEM IDs must be unique ({} '{}' and {} '{}')",
+                    first.kind, first.name, item.kind, item.name
+                ),
+            ));
+        }
+        None => {
+            raw.items.insert(id, item);
+        }
+    }
+    Ok(())
+}
+
+/// One record inside an ITEM.
+fn item_record(
+    raw: &mut Raw<'_>,
+    item: &mut Item,
+    sub: &Chunk<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+    seen: &mut ItemSeen,
+) -> Result<()> {
+    let id = item.id;
+    let (single, gradient_names) = (&mut seen.single, &mut seen.gradient_names);
+    let mut s = Reader::new(sub.data, sub.offset);
+    match &sub.id {
+        b"UNIQ" | b"UIDX" | b"VNAM" | b"LAYR" | b"BBOX" => {
+            if !single.insert(sub.id) {
+                return Err(s.error("duplicate_item_metadata", "Repeated ITEM metadata"));
             }
-            b"IASS" if ch.data.is_empty() => {}
-            b"AANI" if ch.data == [0x41, 0x41, 0x53, 0x45, 0, 10, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] => {
-            }
-            // Format 4.x: sub-scene, assembly and reference records point at
-            // other files Operandi doesn't open; left out with a note.
-            b"IASS" | b"AANI" | b"REFS" | b"SUBS" | b"XREF" if legacy => raw.report.omit(format!(
-                "{} sub-scene/reference record(s) not imported (other files aren't opened)",
-                String::from_utf8_lossy(&ch.id)
-            )),
-            b"IASS" | b"AANI" | b"REFS" => {
-                return Err(r.error(
-                    "unsupported_external_or_assembly_state",
-                    "Unverified global dependency/action profile; no external resolution",
-                ));
-            }
-            b"PRVW" => raw.report.omit(format!(
-                "preview, unparsed declared payload {} bytes",
-                ch.data.len()
-            )),
-            b"LAYR" => {
-                if raw.layers.len() >= crate::MAX_SCENE_ITEMS {
-                    return Err(r.error("resource_limit", "Mesh layer count"));
+            match &sub.id {
+                b"UNIQ" => {
+                    s.string(c)?;
                 }
-                raw.layers.push(vec![*ch]);
+                b"VNAM" => item.visible_name = Some(s.name(c)?),
+                b"UIDX" => {
+                    s.u32()?;
+                }
+                b"LAYR" => {
+                    s.take(12)?;
+                    item.has_layer = true;
+                }
+                _ => {
+                    s.take(24)?;
+                    raw.report.omit("cached item bounds");
+                }
             }
-            b"PNTS" | b"POLS" | b"VMAP" | b"VMAD" | b"VMED" | b"VMPA" | b"PTAG" | b"BBOX" => {
-                raw.layers
-                    .last_mut()
-                    .ok_or_else(|| r.error("missing_geometry_scope", "Geometry without LAYR"))?
-                    .push(*ch);
+            s.end()?;
+        }
+        b"LINK" => {
+            let graph = s.string(c)?;
+            let target = s.u32()?;
+            let ordinal = s.u32()? as i32;
+            if target > i32::MAX as u32 && !legacy {
+                return Err(s.error("invalid_item_reference", "Negative/unsupported LINK target"));
             }
+            s.end()?;
+            if target > i32::MAX as u32 {
+                // Format 4.x writes links whose target is
+                // no item (e.g. 0xFFFFFFFF); they connect
+                // nothing, so leave them out with a count.
+                raw.report.omit("links with no usable target, left out");
+                return Ok(());
+            }
+            item.links.push((graph, target, ordinal));
+        }
+        b"CHAN" | b"CHNL" if sub.id == *b"CHAN" || legacy => {
+            item_channel(raw, item, sub, &mut s, c, legacy)?
+        }
+        b"CHNV" => item_channel_vector(raw, item, sub, &mut s, c, legacy)?,
+        b"ITAG" => item_tag(raw, item, sub, &mut s, c, legacy, &mut seen.tag_keys)?,
+        b"CHNS" => {
+            let name = s.string(c)?;
+            let value = Value::Text(s.string(c)?);
+            s.end()?;
+            if matches!(
+                item.kind.as_str(),
+                "mesh" | "translation" | "rotation" | "scale" | "transform" | "meshInst"
+            ) {
+                item.unsupported
+                    .push(format!("unsupported modeling ITEM.CHNS {name}"));
+            }
+            if legacy {
+                insert_legacy(item, name, value);
+            } else {
+                insert(&mut item.channels, name, value, sub.offset)?;
+            }
+        }
+        b"GRAD" => {
+            let name = s.string(c)?;
+            let gradient = gradient(&mut s, name, false)?;
+            c.charge(256)?;
+            if !gradient_names.insert(gradient.name.clone()) {
+                return Err(s.error("duplicate_gradient", "Repeated ITEM gradient channel"));
+            }
+            raw.envelope_references.push(EnvelopeReference {
+                record: "ITEM.GRAD",
+                owner: id,
+                action: None,
+                channel: gradient.name.clone(),
+                envelope: gradient.envelope,
+                offset: sub.offset,
+            });
+            item.gradients.push(gradient);
+        }
+        // Format 4.x: unknown item records (packages, rig and
+        // display data) don't change geometry; left out.
+        _ if legacy => raw.report.omit(format!(
+            "ITEM.{} records not imported",
+            String::from_utf8_lossy(&sub.id)
+        )),
+        _ => {
+            raw.unknown_item_records.insert(sub.id);
+            item.unsupported.push(format!(
+                "{} unparsed, declared payload {} bytes",
+                String::from_utf8_lossy(&sub.id),
+                sub.data.len()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// ITEM.CHAN (and the older CHNL): one channel value.
+fn item_channel(
+    raw: &mut Raw<'_>,
+    item: &mut Item,
+    sub: &Chunk<'_>,
+    s: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+) -> Result<()> {
+    let id = item.id;
+    // CHNL (older formats) names the channel in place
+    // of a CHNM index; the rest is CHAN's layout.
+    let key = if sub.id == *b"CHNL" {
+        s.string(c)?
+    } else {
+        named(&raw.names, s.vx()?, sub.offset, c)?
+    };
+    let kind = s.u16()?;
+    let v = value(s, kind, c)?;
+    s.end()?;
+    if matches!(kind, 17..=19) {
+        // LEG-08: an envelope-driven channel refuses
+        // only its own dependency group.
+        if legacy {
+            item.unsupported.push(format!("animated channel {key}"));
+            return Ok(());
+        }
+        return Err(s.error(
+            "unknown_reference_semantics",
+            "Associated ITEM.CHAN requires reviewed action resolution",
+        ));
+    }
+    if key == "size" {
+        c.charge(128)?;
+        raw.sizes.push(super::metadata::Size {
+            owner: id,
+            action: None,
+            kind,
+            bits: match &v {
+                Value::Float(value) => Some((*value as f32).to_bits()),
+                _ => None,
+            },
+            offset: sub.offset,
+        });
+    }
+    if legacy {
+        insert_legacy(item, key, v);
+    } else {
+        insert(&mut item.channels, key, v, sub.offset)?;
+    }
+    Ok(())
+}
+
+/// ITEM.CHNV: a vector of channel values.
+fn item_channel_vector(
+    raw: &mut Raw<'_>,
+    item: &mut Item,
+    sub: &Chunk<'_>,
+    s: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+) -> Result<()> {
+    let base = s.string(c)?;
+    let kind = s.u16()?;
+    let n = s.u16()?;
+    if legacy && (!matches!(kind, 1..=3 | 33..=35) || n > 4) {
+        // A vector type Operandi can't read: the
+        // item's channel is unknown, so only its
+        // group is refused.
+        item.unsupported
+            .push(format!("unreadable channel vector {base} (type {kind:#x})"));
+        raw.report.omit("unreadable channel vectors left out");
+        return Ok(());
+    }
+    if !matches!(kind, 1..=3 | 33..=35) {
+        return Err(s.error(
+            "unknown_reference_semantics",
+            "Unadmitted CHNV type prevents reference closure",
+        ));
+    }
+    if n > 4 {
+        return Err(s.error("unsupported_channel_vector", "Vector component count"));
+    }
+    for _ in 0..n {
+        let component = s.string(c)?;
+        let v = value(s, kind, c).map_err(|mut e| {
+            if e.category == "nonfinite_modeling_value"
+                && matches!(component.as_str(), "X" | "Y" | "Z")
+                && matches!(
+                    (item.kind.as_str(), base.as_str()),
+                    ("translation", "pos") | ("rotation", "rot") | ("scale", "scl")
+                )
+            {
+                e.category = "nonfinite_transform";
+            }
+            e
+        })?;
+        let key = format!("{base}.{component}");
+        if legacy {
+            insert_legacy(item, key, v);
+        } else {
+            insert(&mut item.channels, key, v, sub.offset)?;
+        }
+    }
+    s.end()?;
+    Ok(())
+}
+
+/// ITEM.ITAG: one tag.
+fn item_tag(
+    raw: &mut Raw<'_>,
+    item: &mut Item,
+    sub: &Chunk<'_>,
+    s: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+    tag_keys: &mut BTreeSet<[u8; 4]>,
+) -> Result<()> {
+    c.check("item tag decoding")?;
+    let id = s.id()?;
+    let value = s.string(c)?;
+    // LEG-OLD-05 (provisional): mesh presets mark
+    // their items with PRST/PPRT; information only.
+    if legacy && s.done() && matches!(&id, b"PRST" | b"PPRT") {
+        raw.report.omit("preset item tags not imported");
+        return Ok(());
+    }
+    if !s.done() || !super::metadata::tag_allowed(&item.kind, id, &value) {
+        // Format 4.x: an unknown tag only matters on
+        // an item Operandi imports.
+        if legacy {
+            item.unsupported
+                .push(format!("ITAG {}", String::from_utf8_lossy(&id)));
+            return Ok(());
+        }
+        return Err(s.error(
+            "unsupported_itag_profile",
+            "Unadmitted owner/tag/value or trailing bytes prevent reference closure",
+        ));
+    }
+    if !tag_keys.insert(id) {
+        return Err(s.error("duplicate_item_tag", "Repeated owner/tag ID4"));
+    }
+    c.charge(192)?;
+    item.tags.push(super::metadata::Tag {
+        id,
+        value,
+        offset: sub.offset,
+    });
+    Ok(())
+}
+
+/// One ACTN chunk.
+fn decode_action(
+    raw: &mut Raw<'_>,
+    r: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+) -> Result<()> {
+    let name = r.string(c)?;
+    let kind = r.string(c)?;
+    let id = r.u32()?;
+    let mut action = Action {
+        id,
+        name,
+        kind,
+        parent: None,
+        values: vec![],
+        gradients: vec![],
+        strings: vec![],
+        owners: BTreeSet::new(),
+    };
+    let mut owner = None;
+    let mut gradient_keys = BTreeSet::new();
+    let mut string_keys = BTreeSet::new();
+    for sub in r.chunks(true, c)? {
+        let mut s = Reader::new(sub.data, sub.offset);
+        match &sub.id {
             b"ITEM" => {
-                // The same item count as the other Modo reader (phase1).
-                if raw.items.len() >= 4 * crate::MAX_SCENE_ITEMS {
-                    return Err(r.error("resource_limit", "Item count limit"));
-                }
-                let kind = r.string(c)?;
-                let name = r.name(c)?;
-                let id = r.u32()?;
-                let mut item = Item {
-                    id,
-                    kind,
-                    name,
-                    visible_name: None,
-                    channels: BTreeMap::new(),
-                    links: vec![],
-                    gradients: vec![],
-                    unsupported: vec![],
-                    has_layer: false,
-                    tags: Vec::new(),
-                };
-                // OLD-04: an item of a kind Operandi doesn't know (plug-in
-                // data, rigs) is never imported; only its links are read,
-                // since a link onto a mesh can still refuse that mesh
-                // (LEG-10). Its records aren't counted as metadata.
-                let foreign = legacy
-                    && !super::convert::MODELED.contains(&item.kind.as_str())
-                    && !super::convert::NONMODEL.contains(&item.kind.as_str());
-                if foreign {
-                    for sub in r.chunks_uncounted(c)? {
-                        if sub.id != *b"LINK" {
-                            continue;
-                        }
-                        let mut s = Reader::new(sub.data, sub.offset);
-                        let graph = s.string(c)?;
-                        let target = s.u32()?;
-                        let ordinal = s.u32()? as i32;
-                        s.end()?;
-                        if target > i32::MAX as u32 {
-                            raw.report.omit("links with no usable target, left out");
-                            continue;
-                        }
-                        item.links.push((graph, target, ordinal));
-                    }
-                    match raw.items.get_mut(&id) {
-                        Some(first) if first.kind == item.kind && first.name == item.name => {
-                            merge_repeated_item(first, item);
-                            raw.report.omit("repeated item records merged");
-                        }
-                        Some(first) => {
-                            return Err(r.error(
-                                "duplicate_item_id",
-                                &format!(
-                                    "ITEM IDs must be unique ({} '{}' and {} '{}')",
-                                    first.kind, first.name, item.kind, item.name
-                                ),
-                            ));
-                        }
-                        None => {
-                            raw.items.insert(id, item);
-                        }
-                    }
+                let selected = s.u32()?;
+                action.owners.insert(selected);
+                owner = Some(selected);
+                s.end()?;
+            }
+            b"PRNT" => {
+                let parent = s.u32()?;
+                if legacy && action.parent.is_some() {
+                    // Keep the first parent.
+                    raw.report.omit("repeated action parents (first kept)");
                     continue;
                 }
-                let mut single = BTreeSet::new();
-                let mut gradient_names = BTreeSet::new();
-                let mut tag_keys = BTreeSet::new();
-                for sub in r.chunks(true, c)? {
-                    let mut s = Reader::new(sub.data, sub.offset);
-                    match &sub.id {
-                        b"UNIQ" | b"UIDX" | b"VNAM" | b"LAYR" | b"BBOX" => {
-                            if !single.insert(sub.id) {
-                                return Err(
-                                    s.error("duplicate_item_metadata", "Repeated ITEM metadata")
-                                );
-                            }
-                            match &sub.id {
-                                b"UNIQ" => {
-                                    s.string(c)?;
-                                }
-                                b"VNAM" => item.visible_name = Some(s.name(c)?),
-                                b"UIDX" => {
-                                    s.u32()?;
-                                }
-                                b"LAYR" => {
-                                    s.take(12)?;
-                                    item.has_layer = true;
-                                }
-                                _ => {
-                                    s.take(24)?;
-                                    raw.report.omit("cached item bounds");
-                                }
-                            }
-                            s.end()?;
-                        }
-                        b"LINK" => {
-                            let graph = s.string(c)?;
-                            let target = s.u32()?;
-                            let ordinal = s.u32()? as i32;
-                            if target > i32::MAX as u32 && !legacy {
-                                return Err(s.error(
-                                    "invalid_item_reference",
-                                    "Negative/unsupported LINK target",
-                                ));
-                            }
-                            s.end()?;
-                            if target > i32::MAX as u32 {
-                                // Format 4.x writes links whose target is
-                                // no item (e.g. 0xFFFFFFFF); they connect
-                                // nothing, so leave them out with a count.
-                                raw.report.omit("links with no usable target, left out");
-                                continue;
-                            }
-                            item.links.push((graph, target, ordinal));
-                        }
-                        b"CHAN" | b"CHNL" if sub.id == *b"CHAN" || legacy => {
-                            // CHNL (older formats) names the channel in place
-                            // of a CHNM index; the rest is CHAN's layout.
-                            let key = if sub.id == *b"CHNL" {
-                                s.string(c)?
-                            } else {
-                                named(&raw.names, s.vx()?, sub.offset, c)?
-                            };
-                            let kind = s.u16()?;
-                            let v = value(&mut s, kind, c)?;
-                            s.end()?;
-                            if matches!(kind, 17..=19) {
-                                // LEG-08: an envelope-driven channel refuses
-                                // only its own dependency group.
-                                if legacy {
-                                    item.unsupported.push(format!("animated channel {key}"));
-                                    continue;
-                                }
-                                return Err(s.error(
-                                    "unknown_reference_semantics",
-                                    "Associated ITEM.CHAN requires reviewed action resolution",
-                                ));
-                            }
-                            if key == "size" {
-                                c.charge(128)?;
-                                raw.sizes.push(super::metadata::Size {
-                                    owner: id,
-                                    action: None,
-                                    kind,
-                                    bits: match &v {
-                                        Value::Float(value) => Some((*value as f32).to_bits()),
-                                        _ => None,
-                                    },
-                                    offset: sub.offset,
-                                });
-                            }
-                            if legacy {
-                                insert_legacy(&mut item, key, v);
-                            } else {
-                                insert(&mut item.channels, key, v, sub.offset)?;
-                            }
-                        }
-                        b"CHNV" => {
-                            let base = s.string(c)?;
-                            let kind = s.u16()?;
-                            let n = s.u16()?;
-                            if legacy && (!matches!(kind, 1..=3 | 33..=35) || n > 4) {
-                                // A vector type Operandi can't read: the
-                                // item's channel is unknown, so only its
-                                // group is refused.
-                                item.unsupported.push(format!(
-                                    "unreadable channel vector {base} (type {kind:#x})"
-                                ));
-                                raw.report.omit("unreadable channel vectors left out");
-                                continue;
-                            }
-                            if !matches!(kind, 1..=3 | 33..=35) {
-                                return Err(s.error(
-                                    "unknown_reference_semantics",
-                                    "Unadmitted CHNV type prevents reference closure",
-                                ));
-                            }
-                            if n > 4 {
-                                return Err(s.error(
-                                    "unsupported_channel_vector",
-                                    "Vector component count",
-                                ));
-                            }
-                            for _ in 0..n {
-                                let component = s.string(c)?;
-                                let v = value(&mut s, kind, c).map_err(|mut e| {
-                                    if e.category == "nonfinite_modeling_value"
-                                        && matches!(component.as_str(), "X" | "Y" | "Z")
-                                        && matches!(
-                                            (item.kind.as_str(), base.as_str()),
-                                            ("translation", "pos")
-                                                | ("rotation", "rot")
-                                                | ("scale", "scl")
-                                        )
-                                    {
-                                        e.category = "nonfinite_transform";
-                                    }
-                                    e
-                                })?;
-                                let key = format!("{base}.{component}");
-                                if legacy {
-                                    insert_legacy(&mut item, key, v);
-                                } else {
-                                    insert(&mut item.channels, key, v, sub.offset)?;
-                                }
-                            }
-                            s.end()?;
-                        }
-                        b"ITAG" => {
-                            c.check("item tag decoding")?;
-                            let id = s.id()?;
-                            let value = s.string(c)?;
-                            // LEG-OLD-05 (provisional): mesh presets mark
-                            // their items with PRST/PPRT; information only.
-                            if legacy && s.done() && matches!(&id, b"PRST" | b"PPRT") {
-                                raw.report.omit("preset item tags not imported");
-                                continue;
-                            }
-                            if !s.done() || !super::metadata::tag_allowed(&item.kind, id, &value) {
-                                // Format 4.x: an unknown tag only matters on
-                                // an item Operandi imports.
-                                if legacy {
-                                    item.unsupported
-                                        .push(format!("ITAG {}", String::from_utf8_lossy(&id)));
-                                    continue;
-                                }
-                                return Err(s.error("unsupported_itag_profile", "Unadmitted owner/tag/value or trailing bytes prevent reference closure"));
-                            }
-                            if !tag_keys.insert(id) {
-                                return Err(s.error("duplicate_item_tag", "Repeated owner/tag ID4"));
-                            }
-                            c.charge(192)?;
-                            item.tags.push(super::metadata::Tag {
-                                id,
-                                value,
-                                offset: sub.offset,
-                            });
-                        }
-                        b"CHNS" => {
-                            let name = s.string(c)?;
-                            let value = Value::Text(s.string(c)?);
-                            s.end()?;
-                            if matches!(
-                                item.kind.as_str(),
-                                "mesh"
-                                    | "translation"
-                                    | "rotation"
-                                    | "scale"
-                                    | "transform"
-                                    | "meshInst"
-                            ) {
-                                item.unsupported
-                                    .push(format!("unsupported modeling ITEM.CHNS {name}"));
-                            }
-                            if legacy {
-                                insert_legacy(&mut item, name, value);
-                            } else {
-                                insert(&mut item.channels, name, value, sub.offset)?;
-                            }
-                        }
-                        b"GRAD" => {
-                            let name = s.string(c)?;
-                            let gradient = gradient(&mut s, name, false)?;
-                            c.charge(256)?;
-                            if !gradient_names.insert(gradient.name.clone()) {
-                                return Err(s.error(
-                                    "duplicate_gradient",
-                                    "Repeated ITEM gradient channel",
-                                ));
-                            }
-                            raw.envelope_references.push(EnvelopeReference {
-                                record: "ITEM.GRAD",
-                                owner: id,
-                                action: None,
-                                channel: gradient.name.clone(),
-                                envelope: gradient.envelope,
-                                offset: sub.offset,
-                            });
-                            item.gradients.push(gradient);
-                        }
-                        // Format 4.x: unknown item records (packages, rig and
-                        // display data) don't change geometry; left out.
-                        _ if legacy => raw.report.omit(format!(
-                            "ITEM.{} records not imported",
-                            String::from_utf8_lossy(&sub.id)
-                        )),
-                        _ => {
-                            raw.unknown_item_records.insert(sub.id);
-                            item.unsupported.push(format!(
-                                "{} unparsed, declared payload {} bytes",
-                                String::from_utf8_lossy(&sub.id),
-                                sub.data.len()
-                            ));
-                        }
-                    }
+                if action.parent.replace(parent).is_some() {
+                    return Err(s.error("duplicate_action_parent", "Repeated action PRNT"));
                 }
-                if let Some(first) = raw.items.get_mut(&id) {
-                    // Older formats and mesh presets can write the same item
-                    // twice; the records are one item (LEG-OLD-03).
-                    if legacy && first.kind == item.kind && first.name == item.name {
-                        merge_repeated_item(first, item);
-                        raw.report.omit("repeated item records merged");
-                        continue;
-                    }
-                    return Err(r.error(
-                        "duplicate_item_id",
-                        &format!(
-                            "ITEM IDs must be unique ({} '{}' and {} '{}')",
-                            first.kind, first.name, item.kind, item.name
-                        ),
-                    ));
-                }
-                raw.items.insert(id, item);
+                s.end()?;
             }
-            b"ENVL" => {
-                let id = r.vx()?;
-                let body = &ch.data[r.pos..];
-                r.u32()?;
-                if raw.envelopes.insert(id, body).is_some() {
-                    return Err(r.error("duplicate_envelope_id", "Repeated envelope ID"));
+            b"CHAN" => action_channel(raw, &mut action, &sub, &mut s, c, legacy, owner)?,
+            b"GRAD" => {
+                let owner = owner
+                    .ok_or_else(|| s.error("missing_action_owner", "ACTN.GRAD before ITEM"))?;
+                let name = named(&raw.names, s.vx()?, sub.offset, c)?;
+                let g = gradient(&mut s, name, true)?;
+                c.charge(256)?;
+                if !gradient_keys.insert((owner, g.name.clone())) {
+                    return Err(s.error("duplicate_gradient", "Repeated ACTN gradient channel"));
                 }
-                r.chunks(true, c)?;
+                raw.envelope_references.push(EnvelopeReference {
+                    record: "ACTN.GRAD",
+                    owner,
+                    action: Some(id),
+                    channel: g.name.clone(),
+                    envelope: g.envelope,
+                    offset: sub.offset,
+                });
+                action.gradients.push((owner, g));
             }
-            b"ACTN" => {
-                let name = r.string(c)?;
-                let kind = r.string(c)?;
-                let id = r.u32()?;
-                let mut action = Action {
-                    id,
+            b"CHNS" => {
+                let owner = owner
+                    .ok_or_else(|| s.error("missing_action_owner", "ACTN.CHNS before ITEM"))?;
+                let legacy_name = s.string(c)?;
+                let name = named(&raw.names, s.vx()?, sub.offset, c)?;
+                let value = s.string(c)?;
+                let profile = legacy_name.is_empty() && s.done();
+                s.take(s.data.len() - s.pos)?;
+                c.charge(256)?;
+                if !string_keys.insert((owner, name.clone())) {
+                    return Err(s.error("duplicate_action_channel", "Repeated ACTN string channel"));
+                }
+                action.strings.push(ActionString {
+                    owner,
                     name,
-                    kind,
-                    parent: None,
-                    values: vec![],
-                    gradients: vec![],
-                    strings: vec![],
-                    owners: BTreeSet::new(),
-                };
-                let mut owner = None;
-                let mut gradient_keys = BTreeSet::new();
-                let mut string_keys = BTreeSet::new();
-                for sub in r.chunks(true, c)? {
-                    let mut s = Reader::new(sub.data, sub.offset);
-                    match &sub.id {
-                        b"ITEM" => {
-                            let selected = s.u32()?;
-                            action.owners.insert(selected);
-                            owner = Some(selected);
-                            s.end()?;
-                        }
-                        b"PRNT" => {
-                            let parent = s.u32()?;
-                            if legacy && action.parent.is_some() {
-                                // Keep the first parent.
-                                raw.report.omit("repeated action parents (first kept)");
-                                continue;
-                            }
-                            if action.parent.replace(parent).is_some() {
-                                return Err(
-                                    s.error("duplicate_action_parent", "Repeated action PRNT")
-                                );
-                            }
-                            s.end()?;
-                        }
-                        b"CHAN" => {
-                            let key = named(&raw.names, s.vx()?, sub.offset, c)?;
-                            let kind = s.u16()?;
-                            // LEG-08: flagged and unflagged types are the same.
-                            let kind = if legacy && matches!(kind, 0x21..=0x23 | 0x31..=0x33) {
-                                kind - 0x20
-                            } else {
-                                kind
-                            };
-                            let env = s.vx()?;
-                            if legacy
-                                && (!matches!(kind, 1..=3 | 17..=19)
-                                    || matches!(kind, 1..=3) && env != 0)
-                            {
-                                let owner = owner.ok_or_else(|| {
-                                    s.error("missing_action_owner", "ACTN.CHAN before ITEM")
-                                })?;
-                                raw.unreadable.push((
-                                    owner,
-                                    format!("unreadable action value {key} (type {kind:#x})"),
-                                ));
-                                continue;
-                            }
-                            if !matches!(kind, 1..=3 | 17..=19) {
-                                return Err(s.error(
-                                    "unsupported_channel_encoding",
-                                    "Unadmitted ACTN channel type prevents reference closure",
-                                ));
-                            }
-                            if matches!(kind, 1..=3) && env != 0 {
-                                return Err(s.error(
-                                    "unsupported_static_envelope_field",
-                                    "Static ACTN.CHAN requires the observed zero field",
-                                ));
-                            }
-                            let v = value(&mut s, kind, c)?;
-                            s.end()?;
-                            if matches!(kind, 17..=19) {
-                                c.charge(key.len() + 128)?;
-                                raw.envelope_references.push(EnvelopeReference {
-                                    record: "ACTN.CHAN",
-                                    owner: owner.ok_or_else(|| {
-                                        s.error("missing_action_owner", "ACTN.CHAN before ITEM")
-                                    })?,
-                                    action: Some(id),
-                                    channel: key.clone(),
-                                    envelope: env,
-                                    offset: sub.offset,
-                                });
-                            } else {
-                                raw.static_envelope_fields += 1;
-                            }
-                            if key == "size" {
-                                c.charge(128)?;
-                                raw.sizes.push(super::metadata::Size {
-                                    owner: owner.ok_or_else(|| {
-                                        s.error("missing_action_owner", "Size before ITEM")
-                                    })?,
-                                    action: Some(id),
-                                    kind,
-                                    bits: match &v {
-                                        Value::Float(value) => Some((*value as f32).to_bits()),
-                                        _ => None,
-                                    },
-                                    offset: sub.offset,
-                                });
-                            }
-                            action.values.push((
-                                owner.ok_or_else(|| {
-                                    s.error("missing_action_owner", "ACTN.CHAN before ITEM")
-                                })?,
-                                key,
-                                kind,
-                                env,
-                                v,
-                            ));
-                        }
-                        b"GRAD" => {
-                            let owner = owner.ok_or_else(|| {
-                                s.error("missing_action_owner", "ACTN.GRAD before ITEM")
-                            })?;
-                            let name = named(&raw.names, s.vx()?, sub.offset, c)?;
-                            let g = gradient(&mut s, name, true)?;
-                            c.charge(256)?;
-                            if !gradient_keys.insert((owner, g.name.clone())) {
-                                return Err(s.error(
-                                    "duplicate_gradient",
-                                    "Repeated ACTN gradient channel",
-                                ));
-                            }
-                            raw.envelope_references.push(EnvelopeReference {
-                                record: "ACTN.GRAD",
-                                owner,
-                                action: Some(id),
-                                channel: g.name.clone(),
-                                envelope: g.envelope,
-                                offset: sub.offset,
-                            });
-                            action.gradients.push((owner, g));
-                        }
-                        b"CHNS" => {
-                            let owner = owner.ok_or_else(|| {
-                                s.error("missing_action_owner", "ACTN.CHNS before ITEM")
-                            })?;
-                            let legacy_name = s.string(c)?;
-                            let name = named(&raw.names, s.vx()?, sub.offset, c)?;
-                            let value = s.string(c)?;
-                            let profile = legacy_name.is_empty() && s.done();
-                            s.take(s.data.len() - s.pos)?;
-                            c.charge(256)?;
-                            if !string_keys.insert((owner, name.clone())) {
-                                return Err(s.error(
-                                    "duplicate_action_channel",
-                                    "Repeated ACTN string channel",
-                                ));
-                            }
-                            action.strings.push(ActionString {
-                                owner,
-                                name,
-                                value,
-                                profile,
-                            });
-                        }
-                        _ if legacy => raw.report.omit(format!(
-                            "ACTN.{} records not imported",
-                            String::from_utf8_lossy(&sub.id)
-                        )),
-                        _ => {
-                            return Err(s.error(
-                                "unknown_action_state",
-                                &format!(
-                                    "ACTN.{} has unclassified dependencies",
-                                    String::from_utf8_lossy(&sub.id)
-                                ),
-                            ));
-                        }
-                    }
-                }
-                raw.actions.push(action);
+                    value,
+                    profile,
+                });
             }
-            // Format 4.x: anything else top-level is left out with a note.
             _ if legacy => raw.report.omit(format!(
-                "{} chunk not imported",
-                String::from_utf8_lossy(&ch.id)
+                "ACTN.{} records not imported",
+                String::from_utf8_lossy(&sub.id)
             )),
             _ => {
-                return Err(r.error(
-                    "unknown_dependencies",
+                return Err(s.error(
+                    "unknown_action_state",
                     &format!(
-                        "Top-level {} has unknown ownership",
-                        String::from_utf8_lossy(&ch.id)
+                        "ACTN.{} has unclassified dependencies",
+                        String::from_utf8_lossy(&sub.id)
                     ),
                 ));
             }
         }
     }
-    c.check("reference resolution")?;
-    if legacy {
-        drop_references_to_missing_items(&mut raw);
+    raw.actions.push(action);
+    Ok(())
+}
+
+/// ACTN.CHAN: one channel value of the action's current item.
+fn action_channel(
+    raw: &mut Raw<'_>,
+    action: &mut Action,
+    sub: &Chunk<'_>,
+    s: &mut Reader<'_>,
+    c: &mut Control<'_>,
+    legacy: bool,
+    owner: Option<u32>,
+) -> Result<()> {
+    let id = action.id;
+    let key = named(&raw.names, s.vx()?, sub.offset, c)?;
+    let kind = s.u16()?;
+    // LEG-08: flagged and unflagged types are the same.
+    let kind = if legacy && matches!(kind, 0x21..=0x23 | 0x31..=0x33) {
+        kind - 0x20
+    } else {
+        kind
+    };
+    let env = s.vx()?;
+    if legacy && (!matches!(kind, 1..=3 | 17..=19) || matches!(kind, 1..=3) && env != 0) {
+        let owner =
+            owner.ok_or_else(|| s.error("missing_action_owner", "ACTN.CHAN before ITEM"))?;
+        raw.unreadable.push((
+            owner,
+            format!("unreadable action value {key} (type {kind:#x})"),
+        ));
+        return Ok(());
     }
+    if !matches!(kind, 1..=3 | 17..=19) {
+        return Err(s.error(
+            "unsupported_channel_encoding",
+            "Unadmitted ACTN channel type prevents reference closure",
+        ));
+    }
+    if matches!(kind, 1..=3) && env != 0 {
+        return Err(s.error(
+            "unsupported_static_envelope_field",
+            "Static ACTN.CHAN requires the observed zero field",
+        ));
+    }
+    let v = value(s, kind, c)?;
+    s.end()?;
+    if matches!(kind, 17..=19) {
+        c.charge(key.len() + 128)?;
+        raw.envelope_references.push(EnvelopeReference {
+            record: "ACTN.CHAN",
+            owner: owner.ok_or_else(|| s.error("missing_action_owner", "ACTN.CHAN before ITEM"))?,
+            action: Some(id),
+            channel: key.clone(),
+            envelope: env,
+            offset: sub.offset,
+        });
+    } else {
+        raw.static_envelope_fields += 1;
+    }
+    if key == "size" {
+        c.charge(128)?;
+        raw.sizes.push(super::metadata::Size {
+            owner: owner.ok_or_else(|| s.error("missing_action_owner", "Size before ITEM"))?,
+            action: Some(id),
+            kind,
+            bits: match &v {
+                Value::Float(value) => Some((*value as f32).to_bits()),
+                _ => None,
+            },
+            offset: sub.offset,
+        });
+    }
+    action.values.push((
+        owner.ok_or_else(|| s.error("missing_action_owner", "ACTN.CHAN before ITEM"))?,
+        key,
+        kind,
+        env,
+        v,
+    ));
+    Ok(())
+}
+
+/// Every reference between actions, items and envelopes points at
+/// something in the file.
+fn check_references(raw: &Raw<'_>) -> Result<()> {
     let mut aids = BTreeSet::new();
     for a in &raw.actions {
         if !aids.insert(a.id) {
@@ -903,6 +901,87 @@ pub fn decode<'a>(chunks: &[Chunk<'a>], c: &mut Control<'_>) -> Result<Raw<'a>> 
             }
         }
     }
+    Ok(())
+}
+
+pub fn decode<'a>(chunks: &[Chunk<'a>], c: &mut Control<'_>) -> Result<Raw<'a>> {
+    let (mut raw, legacy) = header(chunks, c)?;
+    for ch in chunks {
+        c.check("inventory")?;
+        c.at = Some((ch.id, ch.offset));
+        let mut r = Reader::new(ch.data, ch.offset);
+        match &ch.id {
+            b"VRSN" | b"ENCO" | b"APPV" | b"CHNM" | b"TAGS" => {}
+            // LEG-11: cached simulation and item index data, not modelling.
+            b"STAG" | b"DATA" | b"BAKE" | b"VVEC" | b"3GRP" | b"3SRF" | b"VRTS" if legacy => {
+                raw.report.omit(format!(
+                    "{} cache/information chunk",
+                    String::from_utf8_lossy(&ch.id)
+                ))
+            }
+            b"IASS" if ch.data.is_empty() => {}
+            b"AANI" if ch.data == [0x41, 0x41, 0x53, 0x45, 0, 10, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] => {
+            }
+            // Format 4.x: sub-scene, assembly and reference records point at
+            // other files Operandi doesn't open; left out with a note.
+            b"IASS" | b"AANI" | b"REFS" | b"SUBS" | b"XREF" if legacy => raw.report.omit(format!(
+                "{} sub-scene/reference record(s) not imported (other files aren't opened)",
+                String::from_utf8_lossy(&ch.id)
+            )),
+            b"IASS" | b"AANI" | b"REFS" => {
+                return Err(r.error(
+                    "unsupported_external_or_assembly_state",
+                    "Unverified global dependency/action profile; no external resolution",
+                ));
+            }
+            b"PRVW" => raw.report.omit(format!(
+                "preview, unparsed declared payload {} bytes",
+                ch.data.len()
+            )),
+            b"LAYR" => {
+                if raw.layers.len() >= crate::MAX_SCENE_ITEMS {
+                    return Err(r.error("resource_limit", "Mesh layer count"));
+                }
+                raw.layers.push(vec![*ch]);
+            }
+            b"PNTS" | b"POLS" | b"VMAP" | b"VMAD" | b"VMED" | b"VMPA" | b"PTAG" | b"BBOX" => {
+                raw.layers
+                    .last_mut()
+                    .ok_or_else(|| r.error("missing_geometry_scope", "Geometry without LAYR"))?
+                    .push(*ch);
+            }
+            b"ITEM" => decode_item(&mut raw, &mut r, c, legacy)?,
+            b"ENVL" => {
+                let id = r.vx()?;
+                let body = &ch.data[r.pos..];
+                r.u32()?;
+                if raw.envelopes.insert(id, body).is_some() {
+                    return Err(r.error("duplicate_envelope_id", "Repeated envelope ID"));
+                }
+                r.chunks(true, c)?;
+            }
+            b"ACTN" => decode_action(&mut raw, &mut r, c, legacy)?,
+            // Format 4.x: anything else top-level is left out with a note.
+            _ if legacy => raw.report.omit(format!(
+                "{} chunk not imported",
+                String::from_utf8_lossy(&ch.id)
+            )),
+            _ => {
+                return Err(r.error(
+                    "unknown_dependencies",
+                    &format!(
+                        "Top-level {} has unknown ownership",
+                        String::from_utf8_lossy(&ch.id)
+                    ),
+                ));
+            }
+        }
+    }
+    c.check("reference resolution")?;
+    if legacy {
+        drop_references_to_missing_items(&mut raw);
+    }
+    check_references(&raw)?;
     Ok(raw)
 }
 

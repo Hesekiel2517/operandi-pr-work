@@ -2,9 +2,9 @@
 //! The T-numbers are the spec's acceptance cases. T9 (Cmd+Tab is the
 //! system's) and T13 (Tab in a dialog) need the real OS / are covered by
 //! the dialog tests; T12 (Tab between number fields) by numeric_tab_tests.
-use super::tests::{box_app, draw, pointer};
-use super::*;
+use crate::tests::{box_app, draw, pointer};
 use crate::toolbox::{Category, ToolSet};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -135,7 +135,7 @@ fn the_active_tool_stays_and_a_tool_properties_field_keeps_focus() {
     theme::install(&ctx);
     let mut a = box_app();
     a.category = Category::Polygon;
-    a.editor.scene.selection.faces = vec![5];
+    a.editor.scene.selection.faces = vec![5].into();
     a.activate(Tool::Bevel);
     a.run(Command::Preview(
         a.editor.session.live.as_ref().unwrap().params.clone(),

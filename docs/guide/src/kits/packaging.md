@@ -16,7 +16,7 @@ Installed kits live in the **Kits** folder inside Operandi's data folder
 (`operandi.kit.openFolder` shows it). Nothing in a kit runs until the
 user turns it on.
 
-## Making the zip
+## Making the package
 
 ```bash
 scripts/package-kit.sh <kit folder> [output folder]
@@ -24,7 +24,7 @@ scripts/package-kit.sh <kit folder> [output folder]
 
 It runs the kit's `build-kit.sh` if there is one (to build the helper),
 checks that `kit.toml` names an id and a version, and zips the folder as
-`<id>-<version>-<os>-<arch>.zip` (default output folder:
+`<id>-<version>-<os>-<arch>.opkit` (default output folder:
 `development/kits/`). Dot files, `target/` folders and `helper/Cargo.lock`
 are left out. The zip holds only this machine's helper, so build one zip
 per platform, on that platform or with a cross-compiler.
@@ -33,7 +33,17 @@ The kit can sit at the top of the zip or inside one folder; both install.
 You can also zip it by hand, as long as `kit.toml` ends up at the top or
 one folder down.
 
-Users install with `operandi.kit.install path:{<zip>}`; `replace:true`
+An `.opkit` is a plain zip with another name. On macOS Operandi owns the
+type (`org.operandi3d.opkit`), so people install a package by
+double-clicking it, dropping it on Operandi's window, or with **System >
+Install Kit…**. Each opens the install dialog: the kit's name, version,
+authors, licence, description and what it adds, and whether it replaces
+an installed version. **Install and Turn On** is the trust step;
+**Install Only** leaves it off. A package Operandi can't use (a broken
+`kit.toml`, a newer `api_version`) says why and nothing is installed.
+`.zip` files and kit folders install the same way.
+
+Scripts install with `operandi.kit.install path:{<package>}`; `replace:true`
 installs over an older version. Operandi marks the declared helpers
 runnable when it installs, and every other file keeps the executable bits
 it has in the zip or the folder (so a helper can start a bundled
@@ -53,7 +63,9 @@ Finder files (`.DS_Store`, `._*`) are left out.
 - **Where to publish**: a release on your own GitHub repository or
   website, one zip per platform. There is no in-app kit list yet.
 - **Versions**: bump `version` with every release; users see it in
-  `operandi.kit.list`. Keep `api_version` at the lowest that works.
+  `operandi.kit.list`. Keep `api_version` at the lowest that works, and set
+  `min_operandi` when the kit needs something from a later Operandi
+  release ([kit.toml reference](manifest.md#which-operandi-min_operandi)).
 
 ## Licences
 

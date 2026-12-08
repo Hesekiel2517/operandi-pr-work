@@ -2,8 +2,8 @@
 //! (GitHub #26), as the create tools do (UIC-76): with the op's row
 //! selected and no tool on, sideways is Sides (the Cube: Segments X), up is
 //! Segments (the Cube: Segments Z); the drag is one undo step.
-use super::tests::draw;
-use super::*;
+use crate::tests::draw;
+use crate::*;
 use operandi_core::haul::{self, feel};
 
 const SIZE: Vec2 = vec2(1440., 900.);

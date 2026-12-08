@@ -1,8 +1,8 @@
 //! Painting stage 2 in the app (painting_brush.rs): the paint tools'
 //! commands and toolbox, a stroke through the viewport's press, drag and
 //! release, sizing, Auto Scale and the status line.
-use super::*;
 use crate::form::command_form::{Control, FormRef};
+use crate::*;
 use operandi_core::paint_stroke::{PaintBlend, PaintTool};
 use std::sync::Arc;
 
@@ -681,4 +681,24 @@ fn typing_in_the_text_tip_field_keeps_every_key_and_commits_on_enter() {
     );
     a.execute(&lines[0]);
     assert_eq!(a.painting.brush.tips.text.text, "Hey");
+}
+
+#[test]
+fn the_brush_presets_menu_lists_a_preset_as_soon_as_it_is_saved() {
+    // The list is kept between frames: saving must still show at once.
+    let data = std::env::temp_dir().join(format!("operandi-brush-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let mut a = Operandi::empty_at(data.clone());
+    assert!(crate::painting_brush::preset_names(&a).is_empty());
+    a.execute("operandi.paint.savePreset name:Dots");
+    assert_eq!(
+        crate::painting_brush::preset_names(&a),
+        ["Dots"],
+        "{}",
+        a.status
+    );
+    a.execute("operandi.paint.savePreset name:Arcs");
+    assert_eq!(crate::painting_brush::preset_names(&a), ["Arcs", "Dots"]);
+    let _ = std::fs::remove_dir_all(&data);
 }

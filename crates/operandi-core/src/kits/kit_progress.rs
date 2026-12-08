@@ -14,7 +14,6 @@ use std::path::Path;
 use std::process::Child;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 /// What a running import last said about itself.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -57,6 +56,20 @@ impl ImportWatch {
         if let Ok(mut p) = self.progress.lock() {
             *p = progress;
         }
+    }
+}
+
+/// A built-in import running behind the same progress window reports
+/// to the watch too (interchange/import_steps.rs).
+impl crate::interchange::Progress for ImportWatch {
+    fn report(&self, fraction: f32, text: &str) {
+        self.set(ImportProgress {
+            fraction: Some(fraction),
+            text: text.to_owned(),
+        });
+    }
+    fn canceled(&self) -> bool {
+        self.is_canceled()
     }
 }
 
@@ -111,7 +124,8 @@ pub(crate) fn report(watch: &ImportWatch, lines: &[String]) {
 }
 
 /// How long a helper gets to finish after being asked to stop.
-const GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Stops a helper: SIGTERM to its process group (its own worker
 /// processes go too), then SIGKILL if it's still there after a moment.
@@ -119,16 +133,8 @@ const GRACE: Duration = Duration::from_secs(2);
 pub(crate) fn stop(child: &mut Child) {
     #[cfg(unix)]
     {
-        // The helper was started as the leader of its own group, so the
-        // negative id names the group. `kill` is a POSIX utility; no
-        // unsafe code needed.
-        let _ = std::process::Command::new("kill")
-            .arg("-TERM")
-            .arg(format!("-{}", child.id()))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        use std::time::{Duration, Instant};
+        signal_group("-TERM", child.id());
         let asked = Instant::now();
         while asked.elapsed() < GRACE {
             if let Ok(Some(_)) = child.try_wait() {
@@ -136,13 +142,26 @@ pub(crate) fn stop(child: &mut Child) {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        let _ = std::process::Command::new("kill")
-            .arg("-KILL")
-            .arg(format!("-{}", child.id()))
-            .status();
+        signal_group("-KILL", child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Sends `signal` to the process group `leader` leads. The helper was
+/// started as the leader of its own group, so the negative id names the
+/// group. `kill` is a POSIX utility; no unsafe code needed. The `--`
+/// matters: without it procps-ng's `kill` (Linux) reads `-<id>` as an
+/// option, signals nothing and still exits 0, so the helper's workers
+/// outlived Cancel there.
+#[cfg(unix)]
+fn signal_group(signal: &str, leader: u32) {
+    let _ = std::process::Command::new("kill")
+        .args([signal, "--", &format!("-{leader}")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 #[cfg(test)]

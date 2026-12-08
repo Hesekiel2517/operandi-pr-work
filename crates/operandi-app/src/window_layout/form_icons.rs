@@ -13,9 +13,9 @@
 //!   when the control has none) on the control. Esc or a right-click stops;
 //!   the Form Editor's own lines still run. The pointer is the system's
 //!   pointing hand while picking, as for Pick to Add.
-use super::*;
 use crate::form::command_form::{Control, Form, Style};
 use crate::workbench::{bound, index_arg, word};
+use crate::*;
 use std::path::Path;
 
 /// The icons folder inside the data folder's Layouts folder.

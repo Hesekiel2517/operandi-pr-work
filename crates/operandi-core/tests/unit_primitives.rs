@@ -17,7 +17,7 @@ fn fixture() -> Editor {
         "seam".into(),
         vec![vec![Some(DVec2::new(0.25, 0.75)); 4]; 6],
     );
-    e.scene.selection.faces = vec![0, 2];
+    e.scene.selection.faces = vec![0, 2].into();
     e.scene.workplane.center = DVec3::new(21., -13., 8.);
     e
 }
@@ -152,7 +152,7 @@ fn pm_t14_t15_new_mesh_and_geometry_are_one_action_with_existing_naming_selectio
         .unwrap();
         assert_eq!(
             &e.scene.items[..before.scene.items.len()],
-            &before.scene.items
+            &before.scene.items[..]
         );
         let item = e.scene.active().unwrap();
         assert_eq!(item.transform, Default::default());

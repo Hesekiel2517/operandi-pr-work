@@ -8,7 +8,7 @@
 //! `camera_light_ui::draw_locators`, through the surface item for World
 //! Coordinates off (PD-Q07). `transform.channel` (core command_exec)
 //! types the same edits (UIC-160..163, PD-Q12).
-use super::*;
+use crate::*;
 
 /// What the host memo is keyed on: the locator and the editor's edit
 /// counters (an edit that could change which surface uses it).
@@ -17,7 +17,7 @@ pub(crate) type HostKey = (u64, u64, usize, usize);
 impl Operandi {
     /// The locator of the one texture layer selected in the Shading panel
     /// (PD-Q01: with several texture layers selected, none).
-    pub(super) fn shading_layer_locator(&self) -> Option<u64> {
+    pub(crate) fn shading_layer_locator(&self) -> Option<u64> {
         let scene = &self.editor.scene;
         let tree = scene.shading_tree();
         let mut textures = self.shading.selected.iter().filter(|&&id| {
@@ -54,7 +54,7 @@ impl Operandi {
 
     /// The locator's matrix for drawing its gizmo: through its host for
     /// World Coordinates off (PD-Q07, was TL-Q20's limitation).
-    pub(super) fn locator_render_matrix(&self, locator: u64) -> Option<glam::DMat4> {
+    pub(crate) fn locator_render_matrix(&self, locator: u64) -> Option<glam::DMat4> {
         let host = self
             .editor
             .scene
@@ -73,7 +73,7 @@ impl Operandi {
     /// sticks. Items mode only (spec): in a component mode the tools act on
     /// the mesh and the item selection is left alone (the plane still
     /// draws).
-    pub(super) fn sync_layer_locator(&mut self) {
+    pub(crate) fn sync_layer_locator(&mut self) {
         let now = self.shading_layer_locator();
         if now == self.layer_seen {
             return;

@@ -7,12 +7,12 @@
 //! pick the rule table's other groupings (UVT-50..53), and Ctrl/Cmd+click
 //! opens the rule's dialog first (UVT-08; a build guess for all but Fit).
 //! They are text rows until their icons are drawn and approved (UIC-22).
-use super::*;
 use crate::toolbox::row_height;
 use crate::tree_list::{
     self, Cell, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::tool_preset;
 use operandi_core::uv_edit::{
     AlignTo, Click, FitOptions, Grouping, IslandOp, IslandRule, RuleKind, UvAxis, gaps_to_pixels,
@@ -34,7 +34,7 @@ const ALIGN_VALUES: [AlignTo; 4] = [
 
 /// How an E7 button was clicked: `operandi.uv.preset`'s `click`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum IslandClick {
+pub(crate) enum IslandClick {
     Plain,
     Shift,
     Alt,
@@ -43,7 +43,7 @@ pub(super) enum IslandClick {
 }
 
 impl IslandClick {
-    pub(super) fn named(word: &str) -> Option<Self> {
+    pub(crate) fn named(word: &str) -> Option<Self> {
         match word.to_ascii_lowercase().as_str() {
             "plain" | "" => Some(Self::Plain),
             "shift" => Some(Self::Shift),
@@ -55,7 +55,7 @@ impl IslandClick {
 }
 
 /// The E7 buttons, in toolbox order: (preset id, row of two or one).
-pub(super) const ISLAND_ROWS: &[&[&str]] = &[
+pub(crate) const ISLAND_ROWS: &[&[&str]] = &[
     &["uv.fitUVs"],
     &["uv.flipU", "uv.flipV"],
     &["uv.mirrorU", "uv.mirrorV"],
@@ -76,7 +76,7 @@ fn axis_of(i: usize) -> UvAxis {
 
 /// The dialog rows of one rule (UVE-1 sections 3, 5, 6; UVT-50..53), filled
 /// from the remembered values and the clicked button's axis.
-pub(super) fn island_rows(
+pub(crate) fn island_rows(
     kind: RuleKind,
     axis: UvAxis,
     to: Option<AlignTo>,
@@ -152,7 +152,7 @@ pub(super) fn island_rows(
 }
 
 /// The run a rule's dialog values make.
-pub(super) fn island_op(kind: RuleKind, v: &form::Values) -> IslandOp {
+pub(crate) fn island_op(kind: RuleKind, v: &form::Values) -> IslandOp {
     match kind {
         RuleKind::Fit => {
             let gaps = if v.bool("gaps_by_pixel") {
@@ -207,7 +207,7 @@ pub(super) fn island_op(kind: RuleKind, v: &form::Values) -> IslandOp {
 /// Keys of the UV Maps list: the map's place in the mesh's (sorted) list.
 type MapKey = usize;
 
-pub(super) fn uv_maps_spec() -> TreeSpec {
+pub(crate) fn uv_maps_spec() -> TreeSpec {
     TreeSpec {
         id: "uv-maps-tree",
         columns: vec![Column::name()],
@@ -224,7 +224,7 @@ struct MapHooks<'a> {
 
 impl TreeHooks<MapKey> for MapHooks<'_> {
     fn has_row_menu(&self, _key: MapKey) -> bool {
-        self.app.editor.session.live.is_none()
+        true
     }
     fn row_menu(&mut self, ui: &mut Ui, key: MapKey, rename: &mut dyn FnMut()) {
         self.app.menu_owned_input = true;
@@ -250,7 +250,7 @@ impl TreeHooks<MapKey> for MapHooks<'_> {
                 crate::unavailable::unless(copied, "Copy a UV map first"),
                 Button::new("Paste"),
             )
-            .on_hover_text("Replace this map's values with the copied map's")
+            .on_hover_text("Paste the copied map's values into this map: all of them, or only the selected polygons', points' or edges'")
             .clicked()
         {
             self.app.run(Command::UvMap(UvMapEdit::Paste(name.clone())));
@@ -280,8 +280,7 @@ impl TreeHooks<MapKey> for MapHooks<'_> {
 
 impl Operandi {
     /// The E7 rows of the Edit tab's UV group.
-    pub(super) fn uv_island_buttons(&mut self, ui: &mut Ui) {
-        let idle = self.editor.session.live.is_none();
+    pub(crate) fn uv_island_buttons(&mut self, ui: &mut Ui) {
         for row in ISLAND_ROWS {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.;
@@ -291,8 +290,9 @@ impl Operandi {
                     let Some(preset) = tool_preset::row(id) else {
                         continue;
                     };
-                    let b = ui.gated(
-                        crate::unavailable::unless(idle, crate::unavailable::TOOL_ACTIVE),
+                    // UIC-307: lit with a tool on; core settles the tool
+                    // and starts it again around the edit.
+                    let b = ui.add(
                         Button::new(preset.label.as_str()).min_size(vec2(width, row_height())),
                     );
                     self.toolbox_rects.insert(preset.label.clone(), b.rect);
@@ -308,7 +308,7 @@ impl Operandi {
 
     /// A click on an E7 button: Ctrl/Cmd opens its dialog (UVT-08), Shift
     /// and Alt pick the other groupings.
-    pub(super) fn island_click(&mut self, id: &str, mods: egui::Modifiers) {
+    pub(crate) fn island_click(&mut self, id: &str, mods: egui::Modifiers) {
         let click = if mods.command || mods.ctrl {
             IslandClick::Options
         } else if mods.shift {
@@ -322,7 +322,7 @@ impl Operandi {
     }
 
     /// `operandi.uv.preset <id> <click>`: what a click on an E7 button does.
-    pub(super) fn island_run(&mut self, id: &str, click: IslandClick) {
+    pub(crate) fn island_run(&mut self, id: &str, click: IslandClick) {
         let Some(row) = tool_preset::row(id) else {
             self.status = format!("No UV button called {id}");
             return;
@@ -349,7 +349,7 @@ impl Operandi {
     }
 
     /// Ctrl/Cmd+click on an E7 button: the rule's dialog.
-    pub(super) fn open_island_dialog(&mut self, kind: RuleKind, axis: UvAxis, to: Option<AlignTo>) {
+    pub(crate) fn open_island_dialog(&mut self, kind: RuleKind, axis: UvAxis, to: Option<AlignTo>) {
         if self.uv_dialog.is_some() {
             return;
         }
@@ -371,7 +371,7 @@ impl Operandi {
     }
 
     /// OK in an E7 dialog: run it and remember the dialog-only values.
-    pub(super) fn island_dialog_ok(
+    pub(crate) fn island_dialog_ok(
         &mut self,
         kind: RuleKind,
         values: &form::Values,
@@ -400,8 +400,7 @@ impl Operandi {
     /// the one the UV view and UV tools use); Ctrl/Shift pick several for
     /// Delete; rename in place (UIC-39) or from the right-click menu, which
     /// also has Copy, Paste and Delete.
-    pub(super) fn uv_maps_section(&mut self, ui: &mut Ui, _area: Rect) {
-        let idle = self.editor.session.live.is_none();
+    pub(crate) fn uv_maps_section(&mut self, ui: &mut Ui, _area: Rect) {
         let mut state = std::mem::take(&mut self.uv_maps_tree);
         let (names, current) = match self.editor.scene.active() {
             Some(i) => (
@@ -416,14 +415,7 @@ impl Operandi {
             if side == tree_list::Side::Left {
                 new_map = ui
                     .gated(
-                        crate::unavailable::unless(
-                            idle && has_mesh,
-                            if has_mesh {
-                                crate::unavailable::TOOL_ACTIVE
-                            } else {
-                                "Select a mesh first"
-                            },
-                        ),
+                        crate::unavailable::unless(has_mesh, "Select a mesh first"),
                         Button::new("New Map"),
                     )
                     .on_hover_text(
@@ -450,7 +442,7 @@ impl Operandi {
                 } else {
                     Selected::No
                 };
-                row.renamable = idle;
+                row.renamable = true;
                 row.tip = Some(format!("UV map {name}"));
                 row.cells = vec![Cell::Empty];
                 row

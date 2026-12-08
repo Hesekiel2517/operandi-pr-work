@@ -13,8 +13,8 @@
 //! like Edit Gradient, not as its own OS window (UIC-183); the kit's
 //! editor was a formatted (WYSIWYG) view, this one edits the Markdown
 //! source with buttons for the marks.
-use super::*;
 use crate::unavailable::Gate as _;
+use crate::*;
 use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::typeop_markup::{self as markup, Wrap};
 use std::ops::Range;
@@ -104,7 +104,7 @@ impl Operandi {
         self.run(Command::MeshOpSet { op, values });
     }
 
-    pub(super) fn text_editor_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn text_editor_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.text_editor.take() else {
             return;
         };

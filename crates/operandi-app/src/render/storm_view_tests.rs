@@ -42,6 +42,8 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
         cache_dir: dir.join("cache"),
+        env: Vec::new(),
+        live: true,
     }
 }
 
@@ -195,11 +197,19 @@ fn a_stopped_storm_helper_shows_why_and_restarts() {
 /// its helper is built (`scripts/build-hydra-helper.sh`).
 fn hydra_kit() -> Option<Vec<KitRenderer>> {
     let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
-    if !(cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && kits
-            .join("hydra/bin/macos-aarch64/operandi-hydra")
-            .is_file())
-    {
+    // Where the helper builds: Apple silicon Macs, x86_64 Linux and x64
+    // Windows.
+    let platform = cfg!(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ));
+    let helper = kits.join(format!(
+        "hydra/bin/{}/operandi-hydra{}",
+        operandi_core::kit_manifest::this_platform(),
+        std::env::consts::EXE_SUFFIX
+    ));
+    if !(platform && helper.is_file()) {
         eprintln!("skipped: the Hydra helper isn't built (scripts/build-hydra-helper.sh)");
         return None;
     }

@@ -1,7 +1,7 @@
 //! Falloff batch 6 (falloff spec 2026-11-15): Path points clicked and
 //! dragged in the view (FO-53), Curvature's section (FO-51).
-use super::tests::{box_app, draw};
-use super::*;
+use crate::tests::{box_app, draw};
+use crate::*;
 use operandi_core::{CurvatureFalloff, PathFalloff};
 
 const SIZE: Vec2 = vec2(1440., 900.);

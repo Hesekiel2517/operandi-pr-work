@@ -2,18 +2,18 @@
 //! a dialog (UIC-80..99, UIC-03), and OK runs the cut once
 //! (`operandi_core::dicer`). Values are remembered for next time
 //! (UIC-95).
-use super::*;
+use crate::*;
 use operandi_core::dicer::DicerOptions;
 
 /// Which cut the open dialog is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CutKind {
+pub(crate) enum CutKind {
     Dicer,
 }
 
-pub(super) struct CutDialog {
-    pub(super) kind: CutKind,
-    pub(super) form: form::Dialog,
+pub(crate) struct CutDialog {
+    pub(crate) kind: CutKind,
+    pub(crate) form: form::Dialog,
 }
 
 fn dicer_rows() -> Vec<form::Row> {
@@ -41,7 +41,7 @@ fn dicer_rows() -> Vec<form::Row> {
 }
 
 impl Operandi {
-    pub(super) fn open_cut_dialog(&mut self, kind: CutKind) {
+    pub(crate) fn open_cut_dialog(&mut self, kind: CutKind) {
         if self.cut_dialog.is_some() {
             return;
         }
@@ -61,7 +61,7 @@ impl Operandi {
         });
     }
 
-    pub(super) fn cut_dialog_frame(&mut self, ctx: &Context) {
+    pub(crate) fn cut_dialog_frame(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.cut_dialog.take() else {
             return;
         };

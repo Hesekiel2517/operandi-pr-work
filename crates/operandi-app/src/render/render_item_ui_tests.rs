@@ -2,10 +2,10 @@
 //! selects it and shows its Frame and Settings tabs; a field drag is one
 //! undo step; a layer click leaves it; Final Color's Denoising is the
 //! render's denoise switch.
-use super::tests::{box_app, draw, pointer};
-use super::*;
 use crate::render_item_ui::{FRAME_TAB, SETTINGS_TAB, TABS};
 use crate::shading_panel::ShaderKey;
+use crate::tests::{box_app, draw, pointer};
+use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 
@@ -297,6 +297,8 @@ fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
         timeout: std::time::Duration::from_secs(1),
         cancel_grace: std::time::Duration::from_secs(1),
         cache_dir: std::env::temp_dir(),
+        env: Vec::new(),
+        live: false,
     };
     let _turn = crate::render_kit_tests::TABLE
         .lock()

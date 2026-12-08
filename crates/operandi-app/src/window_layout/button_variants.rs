@@ -11,20 +11,20 @@
 //! the resolved action, so they are correct for free. Cmd is never a
 //! variant key (MB-Q6), and a held set with no exact variant shows the base
 //! (MB-Q3: extra keys cancel out).
-use super::*;
+use crate::*;
 
 /// Shift, Ctrl and Alt (Option on macOS). Cmd is not a member on purpose.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct Mods(u8);
+pub(crate) struct Mods(u8);
 
 impl Mods {
-    pub(super) const NONE: Self = Self(0);
-    pub(super) const SHIFT: Self = Self(1);
-    pub(super) const CTRL: Self = Self(2);
-    pub(super) const ALT: Self = Self(4);
+    pub(crate) const NONE: Self = Self(0);
+    pub(crate) const SHIFT: Self = Self(1);
+    pub(crate) const CTRL: Self = Self(2);
+    pub(crate) const ALT: Self = Self(4);
 
     /// The physical Control key counts as Ctrl on macOS too; Cmd is ignored.
-    pub(super) fn from_egui(m: Modifiers) -> Self {
+    pub(crate) fn from_egui(m: Modifiers) -> Self {
         let mut mods = Self::NONE;
         if m.shift {
             mods = mods.with(Self::SHIFT);
@@ -37,7 +37,7 @@ impl Mods {
         }
         mods
     }
-    pub(super) const fn with(self, other: Self) -> Self {
+    pub(crate) const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
     const fn without(self, other: Self) -> Self {
@@ -47,7 +47,7 @@ impl Mods {
         Self(self.0 & other.0)
     }
     /// Tooltip name, e.g. "Shift+Option" on macOS, "Shift+Alt" elsewhere.
-    pub(super) fn label(self) -> String {
+    pub(crate) fn label(self) -> String {
         let alt = if cfg!(target_os = "macos") {
             "Option"
         } else {
@@ -69,14 +69,14 @@ impl Mods {
 /// A button that carries variants. The key is also its accessibility and
 /// test name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum ButtonId {
+pub(crate) enum ButtonId {
     Vertices,
     Edges,
     Polygons,
 }
 
 impl ButtonId {
-    pub(super) fn base(self) -> ButtonAction {
+    pub(crate) fn base(self) -> ButtonAction {
         match self {
             Self::Vertices => ButtonAction::Mode(Mode::Vertex),
             Self::Edges => ButtonAction::Mode(Mode::Edge),
@@ -87,7 +87,7 @@ impl ButtonId {
 
 /// What a button (or one of its variants) does when clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ButtonAction {
+pub(crate) enum ButtonAction {
     /// Switch component mode (clicking the active mode goes back to Items).
     Mode(Mode),
     Selection(SelectionOperation),
@@ -106,7 +106,7 @@ impl ButtonAction {
     }
     /// Input-map action whose binding is the shortcut hint. A variant's
     /// action has its own (usually none), so the base hint disappears.
-    pub(super) fn shortcut_action(self) -> Option<&'static str> {
+    pub(crate) fn shortcut_action(self) -> Option<&'static str> {
         match self {
             Self::Mode(_) => Some(self.label()),
             Self::Selection(op) => Some(op.label()),
@@ -140,7 +140,7 @@ impl ButtonAction {
 
 /// One entry of a button's table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Variant {
+pub(crate) struct Variant {
     pub mods: Mods,
     pub action: ButtonAction,
     /// None keeps the base label.
@@ -210,7 +210,7 @@ fn overrides(button: ButtonId) -> Overrides {
 
 /// The button's whole variant table, sorted by keys (Shift, Ctrl, Alt, then
 /// pairs), at most one variant per key set.
-pub(super) fn variants(button: ButtonId) -> Vec<Variant> {
+pub(crate) fn variants(button: ButtonId) -> Vec<Variant> {
     let own = overrides(button);
     let mut table: BTreeMap<Mods, Variant> = BTreeMap::new();
     for template in Template::ALL {
@@ -229,14 +229,14 @@ pub(super) fn variants(button: ButtonId) -> Vec<Variant> {
 
 /// What a button shows for a given held key set.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Shown {
+pub(crate) struct Shown {
     pub action: ButtonAction,
     pub label: &'static str,
     /// The keys of the variant shown; None for the base.
     pub variant: Option<Mods>,
 }
 
-pub(super) fn resolve(button: ButtonId, held: Mods) -> Shown {
+pub(crate) fn resolve(button: ButtonId, held: Mods) -> Shown {
     let base = button.base();
     variants(button)
         .into_iter()
@@ -254,7 +254,7 @@ pub(super) fn resolve(button: ButtonId, held: Mods) -> Shown {
 }
 
 /// MB-Q7 (Operandi addition): one line listing the hidden variants.
-pub(super) fn variant_line(button: ButtonId) -> String {
+pub(crate) fn variant_line(button: ButtonId) -> String {
     let base = button.base().label();
     variants(button)
         .iter()
@@ -265,7 +265,7 @@ pub(super) fn variant_line(button: ButtonId) -> String {
 
 /// App-wide modifier state for variant buttons.
 #[derive(Debug, Default)]
-pub(super) struct State {
+pub(crate) struct State {
     /// Keys the buttons react to this frame.
     held: Mods,
     /// Keys reported held when the window lost focus. They are ignored until
@@ -282,7 +282,7 @@ pub(super) struct State {
 impl State {
     /// Once per frame, before any button is drawn. Works whatever has
     /// keyboard focus, text fields included (MB-15).
-    pub(super) fn update(&mut self, ctx: &Context) {
+    pub(crate) fn update(&mut self, ctx: &Context) {
         let (raw, focused, lost) = ctx.input(|i| {
             (
                 Mods::from_egui(i.modifiers),
@@ -301,12 +301,12 @@ impl State {
             self.press = None;
         }
     }
-    pub(super) fn held(&self) -> Mods {
+    pub(crate) fn held(&self) -> Mods {
         self.held
     }
     /// The variant keys of a primary press on `rect` this frame, stale keys
     /// left out (MB-09/10: what is shown at press is what runs).
-    pub(super) fn press_on(&self, ui: &Ui, rect: Rect) -> Option<Mods> {
+    pub(crate) fn press_on(&self, ui: &Ui, rect: Rect) -> Option<Mods> {
         ui.input(|i| {
             i.events.iter().find_map(|e| match e {
                 Event::PointerButton {
@@ -323,7 +323,7 @@ impl State {
 
 /// Fit `text` into `width`, ending in an ellipsis when it is cut, so a
 /// longer variant label never widens its button.
-pub(super) fn fit_label(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
+pub(crate) fn fit_label(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
     let measure = |s: &str| {
         ui.painter()
             .layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE)
@@ -346,12 +346,12 @@ pub(super) fn fit_label(ui: &Ui, text: &str, font: &FontId, width: f32) -> Strin
 
 impl Operandi {
     /// What `button` shows right now.
-    pub(super) fn shown(&self, button: ButtonId) -> Shown {
+    pub(crate) fn shown(&self, button: ButtonId) -> Shown {
         resolve(button, self.button_variants.held())
     }
     /// Lit while the resolved action's mode or dialog is current. A variant
     /// with no on/off state is never lit (MB-06).
-    pub(super) fn action_active(&self, action: ButtonAction) -> bool {
+    pub(crate) fn action_active(&self, action: ButtonAction) -> bool {
         match action {
             // A tag selection mode is Polygon mode inside, but only its
             // own button lights (the modes are exclusive).
@@ -361,29 +361,27 @@ impl Operandi {
             ButtonAction::Selection(_) => false,
         }
     }
-    pub(super) fn action_enabled(&self, action: ButtonAction) -> bool {
+    pub(crate) fn action_enabled(&self, action: ButtonAction) -> bool {
         self.action_unavailable(action).is_none()
     }
     /// Why a button action is greyed now (`None` = it can run).
-    pub(super) fn action_unavailable(&self, action: ButtonAction) -> Option<&'static str> {
-        use crate::unavailable::{TOOL_ACTIVE, first, unless};
-        let idle = unless(self.editor.session.live.is_none(), TOOL_ACTIVE);
+    pub(crate) fn action_unavailable(&self, action: ButtonAction) -> Option<&'static str> {
+        use crate::unavailable::unless;
+        // UIC-307: a live tool greys none of these; the selection command
+        // settles the tool's work and starts it again.
         match action {
             ButtonAction::Selection(
                 SelectionOperation::Boundary | SelectionOperation::BoundaryAdd,
-            ) => first([
-                idle,
-                unless(
-                    self.editor.scene.selection.mode == Mode::Polygon,
-                    "Switch to Polygons mode first",
-                ),
-            ]),
-            ButtonAction::Selection(_) => idle,
+            ) => unless(
+                self.editor.scene.selection.mode == Mode::Polygon,
+                "Switch to Polygons mode first",
+            ),
+            ButtonAction::Selection(_) => None,
             ButtonAction::Mode(_) => None,
         }
     }
     /// Tooltip of what's shown, plus the variant list.
-    pub(super) fn variant_tooltip(&self, button: ButtonId) -> String {
+    pub(crate) fn variant_tooltip(&self, button: ButtonId) -> String {
         let shown = self.shown(button);
         let line = format!(
             "{}{} · {}\n{}",
@@ -398,7 +396,7 @@ impl Operandi {
     /// captures the keys at mouse press and, on click, runs what was shown
     /// then. The modifier is consumed by the choice; the action never sees
     /// it as a second meaning.
-    pub(super) fn variant_click(&mut self, ui: &Ui, button: ButtonId, response: &Response) {
+    pub(crate) fn variant_click(&mut self, ui: &Ui, button: ButtonId, response: &Response) {
         let rect = response.rect;
         self.button_variants.rects.insert(button, rect);
         if let Some(mods) = self.button_variants.press_on(ui, rect) {
@@ -416,7 +414,7 @@ impl Operandi {
             self.run_button_action(action);
         }
     }
-    pub(super) fn run_button_action(&mut self, action: ButtonAction) {
+    pub(crate) fn run_button_action(&mut self, action: ButtonAction) {
         match action {
             ButtonAction::Mode(mode) => {
                 let mode = if self.editor.scene.selection.mode == mode {

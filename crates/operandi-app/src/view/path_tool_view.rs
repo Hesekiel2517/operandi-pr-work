@@ -6,9 +6,9 @@
 //! one being changed, else on the work plane, and go through the snapping
 //! layer. Every change is a `Command::Preview`, so each press-to-release
 //! is one tweak while the tool is on, and Drop records one undo step.
-use super::*;
 use crate::duplicate_view::DupDrag;
 use crate::path_tool_panel::{PathMode, lens};
+use crate::*;
 use operandi_core::curve_fit;
 use operandi_core::curves::{bezier_anchors, bezier_points};
 use operandi_core::path_tools::{PathKind, PathTool};
@@ -144,6 +144,26 @@ impl Operandi {
         Some(self.snap_point(at, None, r).unwrap_or(at))
     }
 
+    /// EC-33 (answers EC-Q1): with no path yet, the first click in empty
+    /// space takes a curve selected with the polygons, else one in a
+    /// background mesh, as the path (Curve, Bezier and B-Spline kinds;
+    /// Pen paths are clicked out point by point). Reads the tool's base
+    /// scene, so the preview never feeds back. Whether one was taken.
+    fn take_existing_curve(&self, t: &mut PathTool) -> bool {
+        if !t.curve.points.is_empty() || !t.curve.kind.uses_steps() {
+            return false;
+        }
+        let base = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .map_or(&self.editor.scene, |l| &l.base);
+        operandi_core::path_tools::from_curve::click_curve(base).is_some_and(|c| {
+            operandi_core::path_tools::from_curve::copy_shape(&mut t.curve, &c).is_ok()
+        })
+    }
+
     /// The path point under `pos`, if any.
     fn path_hit(&self, t: &PathTool, pos: Pos2, r: Rect) -> Option<usize> {
         t.curve
@@ -157,7 +177,7 @@ impl Operandi {
     }
 
     /// A primary press with a path tool live.
-    pub(super) fn path_tool_press(
+    pub(crate) fn path_tool_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -190,6 +210,11 @@ impl Operandi {
             }
             (_, Some(index)) => Some(DupDrag::PathPoint { index }),
             (PathMode::Edit, None) => None,
+            (PathMode::Add, None) if self.take_existing_curve(get_mut(&mut p)) => {
+                // EC-33: the click loaded a curve and adds no point.
+                self.slice_publish(p);
+                None
+            }
             (PathMode::Add, None) => {
                 let Some(at) = self.path_point(pos, r) else {
                     self.status =
@@ -205,7 +230,7 @@ impl Operandi {
     }
 
     /// Pointer moved while a path drag is held.
-    pub(super) fn path_tool_drag(&mut self, drag: &DupDrag, pos: Pos2, r: Rect) {
+    pub(crate) fn path_tool_drag(&mut self, drag: &DupDrag, pos: Pos2, r: Rect) {
         let Some(tool) = self.path_tool() else {
             return;
         };
@@ -251,7 +276,7 @@ impl Operandi {
     }
 
     /// Release of a path drag: a Sketch stroke becomes the path.
-    pub(super) fn path_tool_release(&mut self, drag: &DupDrag, r: Rect) {
+    pub(crate) fn path_tool_release(&mut self, drag: &DupDrag, r: Rect) {
         let DupDrag::PathStroke { points } = drag else {
             return;
         };
@@ -275,7 +300,7 @@ impl Operandi {
     }
 
     /// The path and its points over the view.
-    pub(super) fn draw_path_tool(&self, painter: &egui::Painter, r: Rect) {
+    pub(crate) fn draw_path_tool(&self, painter: &egui::Painter, r: Rect) {
         let Some(tool) = self.path_tool() else {
             return;
         };

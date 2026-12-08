@@ -7,11 +7,11 @@
 //! UI rules followed: checkbox rows with no left label (UIC-87), dropdowns
 //! for choices (UIC-113), a tooltip on every control (UIC-04/119), and
 //! read-only roots grey their write actions with a note (UIC-117).
-use super::*;
 use crate::online_library::{Outcome, Then, key_of, size_label};
 use crate::preset_browser::Target;
 use crate::tree_list::{Cell, RowIcon, Selected, TreeRow};
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::preset::library::Entry;
 use operandi_core::preset::online::{self, Asset, AssetKind, SourceId};
 use std::collections::HashMap;
@@ -111,7 +111,7 @@ pub(crate) fn entry_menu(ui: &mut egui::Ui, entry: &Entry, want: &mut Option<Wan
 impl Operandi {
     /// Per frame: the browser's online roots follow the preferences; a
     /// shown browser keeps catalogues fresh; finished work lands.
-    pub(super) fn tick_online_library(&mut self, ctx: &Context, shown: bool) {
+    pub(crate) fn tick_online_library(&mut self, ctx: &Context, shown: bool) {
         self.preset_browser.set_online_roots(self.online.roots());
         if shown {
             self.online.keep_fresh();
@@ -144,7 +144,7 @@ impl Operandi {
 
     /// Load an online asset (PB-30/PB-110 routes): its cached download at
     /// the Download Resolution, or download it and load it when it lands.
-    pub(super) fn online_load(&mut self, entry: &Entry, target: Target) -> bool {
+    pub(crate) fn online_load(&mut self, entry: &Entry, target: Target) -> bool {
         let Some(asset) = entry.online.clone() else {
             return false;
         };
@@ -153,7 +153,7 @@ impl Operandi {
     }
 
     /// Load `asset` at about `want_k` (cached), or start its download.
-    pub(super) fn online_get(&mut self, asset: &Asset, want_k: u32, then: Then) -> bool {
+    pub(crate) fn online_get(&mut self, asset: &Asset, want_k: u32, then: Then) -> bool {
         if !self.online.prefs.enabled(asset.source) {
             self.status = format!(
                 "{} is off; turn it on in Preferences > Defaults > Application > Online Libraries",
@@ -190,7 +190,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn run_online_want(&mut self, want: Want) {
+    pub(crate) fn run_online_want(&mut self, want: Want) {
         match want {
             Want::Load(entry) => {
                 self.browser_load(&entry, Target::Default);
@@ -219,7 +219,7 @@ impl Operandi {
 
     /// The online roots' rows in the browser's tree, after the Basics:
     /// read-only, no remove toggle, no drag.
-    pub(super) fn online_root_rows(
+    pub(crate) fn online_root_rows(
         &mut self,
         rows: &mut Vec<TreeRow<u64>>,
         keys: &mut HashMap<u64, (PathBuf, bool)>,
@@ -263,7 +263,7 @@ impl Operandi {
     /// terms ask: near its content, never implying endorsement), when the
     /// catalogue was fetched and Refresh Catalogue. Returns true when
     /// there's no catalogue yet and it said why (nothing else to draw).
-    pub(super) fn online_contents_header(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(crate) fn online_contents_header(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(folder) = self.preset_browser.folder.clone() else {
             return false;
         };
@@ -323,7 +323,7 @@ impl Operandi {
 
     /// An online tile: ask for its thumbnail, and say on the picture what
     /// is cached ("2K") or how far a download is.
-    pub(super) fn online_tile_badge(&mut self, ui: &egui::Ui, entry: &Entry, picture: egui::Rect) {
+    pub(crate) fn online_tile_badge(&mut self, ui: &egui::Ui, entry: &Entry, picture: egui::Rect) {
         let Some(asset) = &entry.online else {
             return;
         };
@@ -355,7 +355,7 @@ impl Operandi {
 
     /// An online tile's tooltip lines: licence, authors, source and what's
     /// cached.
-    pub(super) fn online_tip(&self, entry: &Entry) -> Option<String> {
+    pub(crate) fn online_tip(&self, entry: &Entry) -> Option<String> {
         let asset = entry.online.as_ref()?;
         let mut tip = String::new();
         if !asset.category.is_empty() {
@@ -394,7 +394,7 @@ impl Operandi {
     }
 
     /// Preferences > Defaults > Application > Online Libraries.
-    pub(super) fn online_preferences_ui(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn online_preferences_ui(&mut self, ui: &mut egui::Ui) {
         use crate::form::rows;
         let d = crate::online_library::OnlinePreferences::default();
         let before = self.online.prefs.clone();
@@ -494,7 +494,7 @@ impl Operandi {
     }
 
     /// The Application page's Reset: every library off, defaults back.
-    pub(super) fn reset_online_preferences(&mut self) -> std::io::Result<()> {
+    pub(crate) fn reset_online_preferences(&mut self) -> std::io::Result<()> {
         self.online.prefs = Default::default();
         self.online
             .prefs
@@ -502,7 +502,7 @@ impl Operandi {
     }
 
     /// `operandi.online.refresh|download|clearCache`.
-    pub(super) fn online_command(&mut self, name: &str, rest: &str) {
+    pub(crate) fn online_command(&mut self, name: &str, rest: &str) {
         self.status = match self.online_command_result(name, rest) {
             Ok(m) | Err(m) => m,
         };
@@ -606,7 +606,7 @@ impl Operandi {
 
 impl Operandi {
     /// The MCP bridge's `online_library` tool (running app only).
-    pub(super) fn mcp_online_library(
+    pub(crate) fn mcp_online_library(
         &mut self,
         args: &serde_json::Value,
     ) -> std::result::Result<serde_json::Value, String> {

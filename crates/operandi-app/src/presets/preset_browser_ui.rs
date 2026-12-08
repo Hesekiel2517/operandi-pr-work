@@ -13,12 +13,12 @@
 //! and a note (UIC-117); with no pack installed the contents offer "Get the
 //! free Operandi Library…" and "Locate Library Folder…" (UIC-03: both open
 //! something else, so both carry "…").
-use super::*;
 use crate::preset_browser::{Ask, Drag, READ_ONLY_NOTE, SaveMenu, Target, ViewMode};
 use crate::tree_list::{
     Cell, Column, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
 };
 use crate::unavailable::Gate;
+use crate::*;
 use operandi_core::preset::library::{Bucket, Entry, EntryKind, ResolutionChoice, SortBy};
 use operandi_core::preset::{PresetKind, PresetSource};
 use std::collections::HashMap;
@@ -94,7 +94,7 @@ fn paint_view_icon(ui: &Ui, rect: Rect, mode: ViewMode, color: Color32) {
     }
 }
 
-pub(super) fn key_of(path: &Path) -> u64 {
+pub(crate) fn key_of(path: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = operandi_core::fxhash::FxHasher::default();
     path.hash(&mut h);
@@ -407,7 +407,7 @@ fn entry_menu(ui: &mut Ui, entry: &Entry, wants: &mut Wants, cycles: bool, read_
 impl Operandi {
     /// Per frame, from `compose`: the window, drags and the browser's
     /// questions.
-    pub(super) fn preset_browser_frame(&mut self, ctx: &Context) {
+    pub(crate) fn preset_browser_frame(&mut self, ctx: &Context) {
         self.tick_preset_browser(ctx);
         if std::mem::take(&mut self.preset_browser.popover_toggle) {
             self.toggle_preset_browser_under_pointer(ctx);
@@ -475,7 +475,7 @@ impl Operandi {
     }
 
     /// The panel body: shared by the window and a panel slot.
-    pub(super) fn preset_browser_body(&mut self, ui: &mut Ui, in_window: bool) {
+    pub(crate) fn preset_browser_body(&mut self, ui: &mut Ui, in_window: bool) {
         let mut wants = Wants::default();
         let full = ui.available_rect_before_wrap();
         self.preset_browser.body_rect = Some((full, in_window));
@@ -800,7 +800,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn folder_rows(
+    pub(crate) fn folder_rows(
         &mut self,
         folder: &Path,
         depth: usize,
@@ -1120,7 +1120,7 @@ impl Operandi {
     /// An entry's tooltip: its name and kind, then its pack's licence,
     /// credit and source when it's in a library pack (F1), or the Basics
     /// note.
-    pub(super) fn entry_tip(&self, entry: &Entry) -> String {
+    pub(crate) fn entry_tip(&self, entry: &Entry) -> String {
         let mut tip = format!("{} · {}", entry.name, entry.kind_label());
         if let Some(note) = entry.unsupported_note() {
             tip += &format!("\n{note}");
@@ -1400,7 +1400,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn highlighted_entry(&self) -> Option<Entry> {
+    pub(crate) fn highlighted_entry(&self) -> Option<Entry> {
         let h = self.preset_browser.highlight.as_ref()?;
         self.preset_browser
             .shown()
@@ -1408,7 +1408,7 @@ impl Operandi {
             .find(|e| &e.path == h)
     }
 
-    pub(super) fn move_highlight(&mut self, step: isize) {
+    pub(crate) fn move_highlight(&mut self, step: isize) {
         let shown = self.preset_browser.shown();
         if shown.is_empty() {
             return;
@@ -1479,7 +1479,7 @@ impl Operandi {
 
     /// Ends a drag out of the browser without dropping: the highlight goes
     /// and the scene is as it was.
-    pub(super) fn cancel_browser_drag(&mut self) {
+    pub(crate) fn cancel_browser_drag(&mut self) {
         self.preset_browser.drag = None;
         self.preset_browser.drop_hover = None;
         self.preset_browser.tree_drop = None;
@@ -1907,7 +1907,7 @@ impl Operandi {
     }
 
     /// Store `picture` (cropped square, small) as `path`'s thumbnail.
-    pub(super) fn set_entry_thumbnail(&mut self, path: &Path, picture: image::DynamicImage) {
+    pub(crate) fn set_entry_thumbnail(&mut self, path: &Path, picture: image::DynamicImage) {
         let side = picture.width().min(picture.height());
         let square = picture.crop_imm(
             (picture.width() - side) / 2,

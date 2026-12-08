@@ -4,7 +4,7 @@
 //!
 //! Their rows are field lists for the shared Tool Properties form
 //! (`live_fields.rs`).
-use super::*;
+use crate::*;
 use operandi_core::{AxisSliceMode, PathCutter, PrimitiveShape, SliceAxis, SliceOperation};
 
 /// Why the boolean options are greyed.
@@ -12,7 +12,7 @@ const BOOLEAN_LATER: &str = "Boolean operation types come with the Booleans work
 
 impl Operandi {
     /// Tool Properties of the wave 2 and 3 tools.
-    pub(super) fn path_slice_form(&self, tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
+    pub(crate) fn path_slice_form(&self, tool: Tool, p: &Parameters, f: &mut ToolForm<Parameters>) {
         match tool {
             Tool::PenSlice => {
                 let o = &p.slice.pen_slice;
@@ -573,7 +573,7 @@ fn axis_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     .note("Numbers start at 0, so nothing is cut yet: raise Number X, Y or Z (click or drag its arrows). Works on the selected polygons (all when none are selected). Drag in the view to slide the cuts (Offset).");
 }
 
-pub(super) fn whole(
+pub(crate) fn whole(
     value: f64,
     low: f64,
     high: f64,

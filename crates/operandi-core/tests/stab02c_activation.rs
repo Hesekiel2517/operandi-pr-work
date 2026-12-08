@@ -40,9 +40,10 @@ fn act_c01_falloff_precedes_cone_refusal_and_same_live_toggle() {
             ..Default::default()
         }));
         let before = e.clone();
-        // Move works with a falloff since the falloff spec; Extrude doesn't.
+        // Move works with a falloff since the falloff spec; Smart Inset
+        // doesn't (Extrude does since falloff-more-tools).
         assert_eq!(
-            e.dispatch(Command::Activate(Tool::Extrude)).unwrap_err(),
+            e.dispatch(Command::Activate(Tool::SmartInset)).unwrap_err(),
             operandi_core::tool_card::falloff_refusal()
         );
         assert_preserved(&e, &before);

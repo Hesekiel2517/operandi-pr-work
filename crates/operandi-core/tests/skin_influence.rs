@@ -136,7 +136,7 @@ fn mu61_add_influence_joins_the_skin_with_an_empty_map_once() {
     let steps = a.e.history.undo.len();
     // The items first, then the bound mesh.
     a.e.scene.select_item(Some(mesh));
-    a.e.scene.selection.also = vec![bump];
+    a.e.scene.selection.also = vec![bump].into();
     ok(&mut a.e, "operandi.skin.addInfluence");
     assert_eq!(a.e.history.undo.len(), steps + 1);
     let v = skin(&a);

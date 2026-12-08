@@ -10,7 +10,7 @@
 //! own kit command table (`Editor::added_commands`, core's
 //! `kit_commands`) for the MCP bridge and headless scripts: per app, so
 //! two apps in one process (tests) never see each other's kits.
-use super::*;
+use crate::*;
 use operandi_core::command_runtime::{Call, Origin};
 use operandi_core::kit_commands::{self, KitCommand};
 use operandi_core::kit_folder::{FoundKit, KitState};
@@ -38,7 +38,7 @@ impl Operandi {
     /// Puts the commands of the kits that are on in the registry (and
     /// core's table), taking out those of kits now off. Returns problems
     /// for the status line.
-    pub(super) fn load_kit_commands(
+    pub(crate) fn load_kit_commands(
         &mut self,
         found: &[FoundKit],
         state: &KitState,
@@ -81,7 +81,7 @@ impl Operandi {
     }
 
     /// The registered kit command named `name` (any case).
-    pub(super) fn kit_command_named(&self, name: &str) -> Option<Arc<KitCommand>> {
+    pub(crate) fn kit_command_named(&self, name: &str) -> Option<Arc<KitCommand>> {
         self.kits
             .commands
             .iter()
@@ -90,7 +90,7 @@ impl Operandi {
     }
 
     /// Runs `line` when it names a kit command; `false` when it doesn't.
-    pub(super) fn run_kit_line(&mut self, line: &str) -> bool {
+    pub(crate) fn run_kit_line(&mut self, line: &str) -> bool {
         let commands = self.commands.clone();
         let Some((command, rest)) = commands.find_line(line) else {
             return false;
@@ -151,7 +151,7 @@ impl Operandi {
 
     /// `help`'s text for a command: the registry's, and the kit it came
     /// from (UIC-160).
-    pub(super) fn describe_command(
+    pub(crate) fn describe_command(
         &self,
         command: &operandi_core::command_runtime::Registered<Operandi>,
     ) -> String {
@@ -172,7 +172,7 @@ impl Operandi {
 
     /// `command.list`'s name for an entry: a kit's command is marked with
     /// the kit's name.
-    pub(super) fn listed_name(&self, entry: &operandi_core::command_registry::Entry) -> String {
+    pub(crate) fn listed_name(&self, entry: &operandi_core::command_registry::Entry) -> String {
         match self.kit_command_named(entry.name) {
             Some(kit) => format!("{} (kit {})", entry.name, kit.kit_name),
             None => entry.name.to_owned(),

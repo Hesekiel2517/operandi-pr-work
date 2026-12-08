@@ -1,8 +1,8 @@
 //! Tool audit Tier 1: Add Loop / Add Point tool properties in the viewport
 //! and command line. Geometry rules are tested in operandi-core
 //! (tests/add_loop_slide_options.rs).
-use super::tests::box_app;
-use super::*;
+use crate::tests::box_app;
+use crate::*;
 
 fn rect() -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
@@ -62,6 +62,35 @@ fn both_sides_click_and_slide_stay_one_undo_step() {
     assert_eq!(points(&a), before + 8);
     assert_eq!(a.editor.history.undo.len(), undo + 1);
     assert!(a.status.contains("30%"), "{}", a.status);
+}
+
+#[test]
+fn split_with_caps_click_and_slide_make_two_closed_boxes_in_one_step() {
+    // AL-Q02: Add Loop's Split and Cap Sections, from the panel settings.
+    let (mut a, _, [pa, pb]) = armed(edge_panel::EdgeClick::AddLoop);
+    a.add_loop_settings.options.split = true;
+    a.add_loop_settings.options.cap_sections = true;
+    let before = points(&a);
+    let undo = a.editor.history.undo.len();
+    let (_, slide) = a.edge_click_at(pa.lerp(pb, 0.25), rect(), false);
+    // The loop's four points are doubled, and each side gets a cap.
+    assert_eq!(points(&a), before + 8, "{}", a.status);
+    let faces = || a.editor.scene.active().unwrap().mesh.faces.len();
+    assert_eq!(faces(), 12);
+    let Some(input::GestureKind::EdgeInsert {
+        tool,
+        a: x,
+        b: y,
+        ends,
+    }) = slide
+    else {
+        panic!("no slide gesture: {}", a.status);
+    };
+    a.edge_insert_slide(tool, x, y, ends, ends[0].0.lerp(ends[1].0, 0.6));
+    assert_eq!(points(&a), before + 8);
+    assert_eq!(a.editor.history.undo.len(), undo + 1);
+    let mesh = a.editor.scene.active().unwrap().mesh.to_owned_value();
+    assert!(mesh.edge_counts().values().all(|&n| n == 2));
 }
 
 #[test]
@@ -126,7 +155,7 @@ fn add_loop_command_uses_the_tool_properties() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Edge));
     let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
-    a.editor.scene.selection.edges = vec![edge];
+    a.editor.scene.selection.edges = vec![edge].into();
     a.add_loop_settings.options.both_sides = true;
     a.add_loop_settings.position = 25.;
     let before = points(&a);
@@ -139,7 +168,7 @@ fn add_loop_command_uses_the_tool_properties() {
 fn slide_stop_negative_and_loop_slide_reach_the_tool() {
     let mut a = box_app();
     a.run(Command::Mode(Mode::Vertex));
-    a.editor.scene.selection.vertices = vec![0];
+    a.editor.scene.selection.vertices = vec![0].into();
     a.activate(Tool::VertexSlide);
     let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
     p.slide_extras.loop_slide = false;

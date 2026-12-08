@@ -3,7 +3,7 @@
 //! overlays. Geometry and tool state live in `operandi_core::path_slice`
 //! and `axis_slice`; every change goes through `Command::Preview`, so a
 //! press-to-release is one tweak and Drop records one step (PS-16, AX-14).
-use super::*;
+use crate::*;
 use operandi_core::{PrimitiveShape, ShapePlace};
 use slice_view::GRAB;
 
@@ -119,7 +119,7 @@ impl Operandi {
         self.snap_path_point(at, None, &own, &path, lock, r)
     }
 
-    pub(super) fn path_slice_press(
+    pub(crate) fn path_slice_press(
         &mut self,
         tool: Tool,
         mut p: Parameters,
@@ -239,12 +239,12 @@ impl Operandi {
         let faces = if live.base.selection.mode == Mode::Polygon {
             live.base.selection.faces.clone()
         } else {
-            Vec::new()
+            Default::default()
         };
         operandi_core::axis_slice_bounds(&item.mesh, world, &faces)
     }
 
-    pub(super) fn path_slice_drag(&mut self, drag: &PathDrag, pos: Pos2, r: Rect, mods: Modifiers) {
+    pub(crate) fn path_slice_drag(&mut self, drag: &PathDrag, pos: Pos2, r: Rect, mods: Modifiers) {
         let Some(tool) = self.slice_tool() else {
             return;
         };
@@ -352,7 +352,7 @@ impl Operandi {
     }
 
     /// The drag ended: Lazy Apply cuts now.
-    pub(super) fn path_slice_release(&mut self, drag: &PathDrag) {
+    pub(crate) fn path_slice_release(&mut self, drag: &PathDrag) {
         if matches!(drag, PathDrag::Shape { .. })
             && let Some(mut p) = self.slice_params()
             && p.slice.primitive_slice.held
@@ -363,7 +363,7 @@ impl Operandi {
     }
 
     /// Remove Last Point (Pen and Curve Slice's Tool Properties button).
-    pub(super) fn path_slice_remove_last(&mut self, tool: Tool) {
+    pub(crate) fn path_slice_remove_last(&mut self, tool: Tool) {
         let Some(mut p) = self.slice_params() else {
             return;
         };
@@ -403,7 +403,7 @@ impl Operandi {
         }
     }
 
-    pub(super) fn draw_path_slice(
+    pub(crate) fn draw_path_slice(
         &self,
         painter: &egui::Painter,
         r: Rect,

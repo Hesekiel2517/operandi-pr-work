@@ -1,0 +1,292 @@
+//! Align the work plane to the selection (Work Plane spec WP-20..28): the
+//! plane is fixed through the selection and turned to face it.
+use glam::{DMat3, DQuat, DVec3};
+use operandi_core::workplane_fit::{fit_workplane, nearest_major_plane};
+use operandi_core::workplane_frame::major_frame;
+use operandi_core::*;
+
+/// The spec's measured box: 1 x 2 x 3 m around (5, 1, 2), as the active
+/// mesh, in `mode`.
+fn box_editor(mode: Mode) -> Editor {
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.active_mut().unwrap().mesh =
+        cube_geometry(DVec3::new(5., 1., 2.), DVec3::new(1., 2., 3.))
+            .unwrap()
+            .into();
+    e.synchronize_identities().unwrap();
+    e.scene.selection.mode = mode;
+    e
+}
+
+fn mesh(e: &Editor) -> &Mesh {
+    &e.scene.active().unwrap().mesh
+}
+
+/// The box's polygon facing `normal`.
+fn face_facing(e: &Editor, normal: DVec3) -> u32 {
+    (0..mesh(e).faces.len())
+        .find(|&f| mesh(e).normal(f).dot(normal) > 0.99)
+        .unwrap() as u32
+}
+
+fn point(e: &Editor, v: u32) -> DVec3 {
+    mesh(e).vertices[v as usize]
+}
+
+fn close(a: DVec3, b: DVec3) -> bool {
+    a.distance(b) < 1e-9
+}
+
+/// A right-handed set of unit axes.
+fn assert_frame(f: DMat3) {
+    for a in [f.x_axis, f.y_axis, f.z_axis] {
+        assert!((a.length() - 1.).abs() < 1e-9, "unit axes {f}");
+    }
+    assert!((f.determinant() - 1.).abs() < 1e-9, "right-handed {f}");
+}
+
+#[test]
+fn wp20_one_polygon_its_centre_its_normal_z_along_its_longest_edge() {
+    for normal in [
+        DVec3::X,
+        -DVec3::X,
+        DVec3::Y,
+        -DVec3::Y,
+        DVec3::Z,
+        -DVec3::Z,
+    ] {
+        let mut e = box_editor(Mode::Polygon);
+        let f = face_facing(&e, normal);
+        e.scene.selection.faces = vec![f].into();
+        let w = fit_workplane(&e.scene, 0);
+        assert!(w.fixed);
+        let frame = w.frame();
+        assert_frame(frame);
+        let expected = DVec3::new(5., 1., 2.) + normal * DVec3::new(0.5, 1., 1.5);
+        assert!(
+            close(w.center, expected),
+            "centre {} for {normal}",
+            w.center
+        );
+        assert!(
+            close(frame.y_axis, normal),
+            "normal {} for {normal}",
+            frame.y_axis
+        );
+        // The face's longest side: Z (3 m) unless the face is across Z, then Y (2 m).
+        let long = if normal.z != 0. { DVec3::Y } else { DVec3::Z };
+        assert!(
+            frame.z_axis.dot(long).abs() > 1. - 1e-9,
+            "Z {} for {normal}",
+            frame.z_axis
+        );
+        // A major-plane face needs no stored turn (older builds read it).
+        assert_eq!(w.rotation.is_some(), frame != major_frame(w.plane));
+    }
+}
+
+#[test]
+fn wp21_several_polygons_average_centres_and_normals() {
+    let mut e = box_editor(Mode::Polygon);
+    let (top, side) = (face_facing(&e, DVec3::Y), face_facing(&e, DVec3::X));
+    e.scene.selection.faces = vec![top, side].into();
+    let w = fit_workplane(&e.scene, 0);
+    let centres = (DVec3::new(5., 2., 2.) + DVec3::new(5.5, 1., 2.)) / 2.;
+    assert!(close(w.center, centres), "{}", w.center);
+    assert!(close(w.normal(), DVec3::new(1., 1., 0.).normalize()));
+    assert!(w.rotation.is_some(), "a slanted plane keeps its turn");
+    assert_eq!(w.plane, 0, "nearest major plane, ties to the ground");
+    assert_frame(w.frame());
+
+    // All six faces cancel: the major plane facing the view (WP-Q4).
+    e.scene.selection.faces = (0..6).collect::<Vec<u32>>().into();
+    let w = fit_workplane(&e.scene, 2);
+    assert!(close(w.center, DVec3::new(5., 1., 2.)));
+    assert_eq!((w.plane, w.rotation), (2, None));
+}
+
+#[test]
+fn wp22_one_point_moves_only_the_centre() {
+    let mut e = box_editor(Mode::Vertex);
+    let turned =
+        Workplane::fixed_with_frame(DVec3::ONE, DMat3::from_quat(DQuat::from_rotation_x(0.3)));
+    e.scene.workplane = turned.clone();
+    e.scene.selection.vertices = vec![3].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, point(&e, 3)));
+    assert!(w.frame().abs_diff_eq(turned.frame(), 1e-9));
+}
+
+#[test]
+fn wp23_three_points_centre_on_the_first_plane_through_all() {
+    let mut e = box_editor(Mode::Vertex);
+    let top = mesh(&e).faces[face_facing(&e, DVec3::Y) as usize]
+        .vertices
+        .clone();
+    e.scene.selection.vertices = vec![top[1], top[2], top[3]].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, point(&e, top[1])));
+    assert!(close(w.normal(), DVec3::Y), "{}", w.normal());
+    // A slanted triangle: three corners cut off the box's corner.
+    let corner = (0..8u32)
+        .find(|&v| close(point(&e, v), DVec3::new(5.5, 2., 3.5)))
+        .unwrap();
+    let neighbours: Vec<u32> = (0..8u32)
+        .filter(|&v| {
+            (point(&e, v) - point(&e, corner))
+                .abs()
+                .cmpgt(DVec3::splat(1e-9))
+                .bitmask()
+                .count_ones()
+                == 1
+        })
+        .collect();
+    assert_eq!(neighbours.len(), 3);
+    e.scene.selection.vertices = neighbours.clone().into();
+    let w = fit_workplane(&e.scene, 0);
+    let n = w.normal();
+    for v in &neighbours {
+        assert!(
+            (point(&e, *v) - w.center).dot(n).abs() < 1e-9,
+            "every point on the plane"
+        );
+    }
+    assert!(n.dot(DVec3::ONE) > 0., "faces out of the box");
+    assert_frame(w.frame());
+}
+
+#[test]
+fn wp24_four_points_their_middle_and_best_fit_plane() {
+    let mut e = box_editor(Mode::Vertex);
+    let side = mesh(&e).faces[face_facing(&e, -DVec3::Z) as usize]
+        .vertices
+        .clone();
+    e.scene.selection.vertices = side.clone().into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, DVec3::new(5., 1., 0.5)), "{}", w.center);
+    assert!(close(w.normal(), -DVec3::Z), "{}", w.normal());
+}
+
+#[test]
+fn wp25_two_points_centre_on_the_first_z_along_the_line() {
+    let mut e = box_editor(Mode::Vertex);
+    let top = mesh(&e).faces[face_facing(&e, DVec3::Y) as usize]
+        .vertices
+        .clone();
+    e.scene.selection.vertices = vec![top[0], top[2]].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, point(&e, top[0])));
+    let line = (point(&e, top[2]) - point(&e, top[0])).normalize();
+    assert!(close(w.frame().z_axis, line));
+    assert!(
+        close(w.normal(), DVec3::Y),
+        "a level line keeps the plane level"
+    );
+    assert_frame(w.frame());
+}
+
+#[test]
+fn wp26_edges_midpoint_shared_corner_or_average() {
+    let mut e = box_editor(Mode::Edge);
+    let top = mesh(&e).faces[face_facing(&e, DVec3::Y) as usize]
+        .vertices
+        .clone();
+    let (a, b, c, d) = (top[0], top[1], top[2], top[3]);
+    e.scene.selection.edges = vec![(a, b)].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, (point(&e, a) + point(&e, b)) / 2.));
+    assert!(close(
+        w.frame().z_axis.abs(),
+        (point(&e, b) - point(&e, a)).normalize().abs()
+    ));
+
+    e.scene.selection.edges = vec![(a, b), (b, c)].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, point(&e, b)), "the shared corner");
+    assert!(close(w.normal(), DVec3::Y));
+
+    e.scene.selection.edges = vec![(a, b), (b, c), (c, d)].into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, DVec3::new(5., 2., 2.)), "{}", w.center);
+    assert!(close(w.normal(), DVec3::Y));
+}
+
+#[test]
+fn wp27_nothing_selected_uses_the_visible_polygons() {
+    let e = box_editor(Mode::Polygon);
+    let w = fit_workplane(&e.scene, 1);
+    assert!(w.fixed, "WP-13: still fixes a plane");
+    assert!(close(w.center, DVec3::new(5., 1., 2.)));
+    assert_eq!(
+        (w.plane, w.rotation),
+        (1, None),
+        "cancelled: the view's plane"
+    );
+
+    // No mesh at all: the view's plane through the origin.
+    let mut e = Editor::default();
+    e.scene.selection.mode = Mode::Vertex;
+    let w = fit_workplane(&e.scene, 2);
+    assert!(w.fixed);
+    assert_eq!((w.plane, w.center, w.rotation), (2, DVec3::ZERO, None));
+}
+
+#[test]
+fn wp28_items_take_the_first_items_position_and_axes() {
+    let mut e = box_editor(Mode::Item);
+    let id = e.scene.selection.item.unwrap();
+    let item = e.scene.item_mut(id).unwrap();
+    item.transform.translation = DVec3::new(3., 4., 5.);
+    item.transform.rotation = DVec3::new(0., 40f64.to_radians(), 0.);
+    item.transform.scale = DVec3::new(2., 3., 4.);
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, DVec3::new(3., 4., 5.)));
+    let expected = DMat3::from_rotation_y(40f64.to_radians());
+    assert!(w.frame().abs_diff_eq(expected, 1e-9), "{}", w.frame());
+}
+
+#[test]
+fn a_turned_plane_is_accepted_saved_and_reopened() {
+    let mut e = box_editor(Mode::Polygon);
+    let (top, side) = (face_facing(&e, DVec3::Y), face_facing(&e, DVec3::X));
+    e.scene.selection.faces = vec![top, side].into();
+    let w = fit_workplane(&e.scene, 0);
+    e.dispatch(Command::Workplane(w.clone())).unwrap();
+    assert_eq!(e.scene.workplane, w);
+    // An undo step (Jason, 2026-12-06).
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.workplane, Workplane::default());
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene.workplane, w);
+
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 95);
+    let again = persistence::decode(&bytes).unwrap();
+    assert!(again.workplane.frame().abs_diff_eq(w.frame(), 1e-12));
+
+    // A plane on a major plane keeps the older number.
+    e.scene.workplane = Workplane::fixed_with_frame(DVec3::ONE, major_frame(1));
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(doc["version"].as_u64().unwrap() < 95);
+}
+
+#[test]
+fn a_damaged_turn_is_refused() {
+    let mut e = Editor::default();
+    let mut bad = Workplane::fixed_with_frame(DVec3::ZERO, DMat3::from_rotation_x(0.4));
+    bad.rotation = Some(DQuat::from_xyzw(0., 0., 0., 2.));
+    assert!(e.dispatch(Command::Workplane(bad)).is_err());
+    assert_eq!(e.scene.workplane, Workplane::default());
+}
+
+#[test]
+fn a_slanted_normal_takes_the_nearest_major_plane() {
+    assert_eq!(nearest_major_plane(DVec3::new(0.2, 0.3, 0.9)), 2);
+    assert_eq!(nearest_major_plane(DVec3::new(-0.8, 0.5, 0.1)), 1);
+    assert_eq!(nearest_major_plane(DVec3::new(0.1, -0.7, 0.6)), 0);
+    assert_eq!(nearest_major_plane(DVec3::ZERO), 0);
+    assert_eq!(nearest_major_plane(DVec3::NAN), 0);
+}

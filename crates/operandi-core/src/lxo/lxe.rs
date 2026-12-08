@@ -78,7 +78,21 @@ struct Item {
     color: Option<crate::EditorColor>,
 }
 
-fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
+/// Where a chunk belongs in LXE-IMP-04's order: tables, geometry, items,
+/// setup. `None` for a chunk the profile doesn't list.
+fn rank(id: &[u8; 4]) -> Option<u8> {
+    match id {
+        b"CHNM" | b"TAGS" => Some(0),
+        b"LAYR" | b"PNTS" | b"VMAP" | b"POLS" | b"VMAD" | b"PTAG" => Some(1),
+        b"ITEM" => Some(2),
+        b"ACTN" => Some(3),
+        _ => None,
+    }
+}
+
+/// LXE-IMP-01 and LXE-IMP-04: the header, and only the listed chunks in
+/// their order. Returns the producer's name.
+fn header(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<String> {
     // LXE-IMP-01 header: VRSN (16,0), APPV (17,4001,1,any), ENCO 2, first and once.
     require(chunks.len() >= 3)?;
     let ids: Vec<&[u8; 4]> = chunks.iter().map(|ch| &ch.id).collect();
@@ -102,13 +116,6 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     let mut r = Reader::new(chunks[2].data, chunks[2].offset);
     require(shape(r.u32())? == 2 && r.done())?;
     // Only the listed chunks, in LXE-IMP-04 order: tables, geometry, items, setup.
-    let rank = |id: &[u8; 4]| match id {
-        b"CHNM" | b"TAGS" => Some(0),
-        b"LAYR" | b"PNTS" | b"VMAP" | b"POLS" | b"VMAD" | b"PTAG" => Some(1),
-        b"ITEM" => Some(2),
-        b"ACTN" => Some(3),
-        _ => None,
-    };
     let mut last = 0;
     for ch in &chunks[3..] {
         let rank = rank(&ch.id).ok_or(Fail::NotProfile)?;
@@ -117,12 +124,13 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     }
     let count = |id: &[u8; 4]| chunks.iter().filter(|ch| &ch.id == id).count();
     require(count(b"CHNM") <= 1 && count(b"TAGS") <= 1 && count(b"ACTN") <= 1)?;
-    let mut report = Report {
-        producer: format!("{producer} (Operandi LXO export profile)"),
-        ..Default::default()
-    };
+    Ok(producer)
+}
 
-    // Geometry groups (LXE-04 to LXE-08).
+/// Geometry groups (LXE-04 to LXE-08): the channel names and each layer's
+/// mesh data.
+fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<String>, Vec<Layer>)> {
+    let count = |id: &[u8; 4]| chunks.iter().filter(|ch| &ch.id == id).count();
     let mut names: Vec<String> = Vec::new();
     let mut tags: Vec<String> = Vec::new();
     let mut layers: Vec<Layer> = Vec::new();
@@ -202,8 +210,11 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
             "TAGS without polygon tags",
         );
     }
+    Ok((names, layers))
+}
 
-    // Items (LXE-09 to LXE-11).
+/// Items (LXE-09 to LXE-11), by their file id.
+fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, Item>> {
     let mut items: BTreeMap<u32, Item> = BTreeMap::new();
     let mut renders = 0;
     for ch in chunks.iter().filter(|ch| &ch.id == b"ITEM") {
@@ -281,8 +292,16 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
             return refuse(ch, "duplicate_item_id", "Repeated ITEM id");
         }
     }
+    Ok(items)
+}
 
-    // Setup channels (LXE-12, LXE-IMP-02): the only source of values.
+/// Setup channels (LXE-12, LXE-IMP-02): the only source of values.
+fn setup_values(
+    chunks: &[Chunk<'_>],
+    c: &mut Control<'_>,
+    items: &BTreeMap<u32, Item>,
+    names: &[String],
+) -> Step<BTreeMap<u32, BTreeMap<String, Value>>> {
     let mut values: BTreeMap<u32, BTreeMap<String, Value>> = BTreeMap::new();
     if let Some(ch) = chunks.iter().find(|ch| &ch.id == b"ACTN") {
         let mut r = Reader::new(ch.data, ch.offset);
@@ -367,9 +386,19 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
             }
         }
     }
+    Ok(values)
+}
 
-    // Build the scene in layer order (LXE-O-12 shows names in layer order).
-    let mut scene = Scene::default();
+/// Builds the meshes in layer order (LXE-O-12 shows names in layer order).
+/// Returns each file item's id in the scene.
+fn build_meshes(
+    layers: Vec<Layer>,
+    items: &BTreeMap<u32, Item>,
+    values: &BTreeMap<u32, BTreeMap<String, Value>>,
+    c: &mut Control<'_>,
+    scene: &mut Scene,
+    report: &mut Report,
+) -> Step<BTreeMap<u32, u64>> {
     let mut scene_id: BTreeMap<u32, u64> = BTreeMap::new();
     let owners: BTreeSet<u32> = layers.iter().map(|l| l.item).collect();
     if owners.len() != layers.len()
@@ -408,11 +437,12 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
         mesh.attributes.extrude_edge_uses = crate::interchange::edge_exceptions(&mesh);
         mesh.validate()
             .map_err(|e| Error::new("invalid_mesh", 0, &format!("{}: {e}", item.name)))?;
+        // Named as the file names it, without a free-name scan of every
+        // item made so far (huge-scene B1).
         scene
-            .new_mesh()
+            .new_mesh_named(Some(item.name.clone()))
             .map_err(|e| Error::new("resource_limit", 0, &e))?;
         let new = scene.items.last_mut().unwrap();
-        new.name = item.name.clone();
         new.common.editor_color = item.color;
         new.transform.zxy = true;
         new.visible = match values.get(&layer.item).and_then(|v| v.get("visible")) {
@@ -438,8 +468,18 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
         new.mesh = mesh.into();
         scene_id.insert(layer.item, new.id);
     }
+    Ok(scene_id)
+}
+
+/// Parents and the transform items' values (LXE-IMP-03).
+fn place_items(
+    items: &BTreeMap<u32, Item>,
+    values: &BTreeMap<u32, BTreeMap<String, Value>>,
+    scene_id: &BTreeMap<u32, u64>,
+    scene: &mut Scene,
+) -> Step<()> {
     let mut stacks: BTreeSet<(u32, u32)> = BTreeSet::new();
-    for (id, item) in &items {
+    for (id, item) in items {
         if let Some(parent) = item.parent {
             let parent = *scene_id.get(&parent).ok_or_else(|| {
                 Error::new(
@@ -511,6 +551,21 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
             _ => target.transform.translation = axis("pos", 0.0)?,
         }
     }
+    Ok(())
+}
+
+fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
+    let producer = header(chunks, c)?;
+    let mut report = Report {
+        producer: format!("{producer} (Operandi LXO export profile)"),
+        ..Default::default()
+    };
+    let (names, layers) = geometry_groups(chunks, c)?;
+    let items = read_items(chunks, c)?;
+    let values = setup_values(chunks, c, &items, &names)?;
+    let mut scene = Scene::default();
+    let scene_id = build_meshes(layers, &items, &values, c, &mut scene, &mut report)?;
+    place_items(&items, &values, &scene_id, &mut scene)?;
     // Labels for the result dialog.
     let mut materials = BTreeSet::new();
     let mut parts = BTreeSet::new();

@@ -2,8 +2,8 @@
 //! point it extends (`Operandi::placement_center`): a Solid Sketch leg
 //! drawn in Front and continued in Left stays off the centre line, and so
 //! does a curve. Perspective and the first point keep the work plane.
-use super::*;
 use crate::draw_tools::{DrawKind, DrawMode};
+use crate::*;
 use operandi_core::CurveEdit;
 use operandi_core::SketchEdit;
 use operandi_core::curves::CurveKind;
@@ -215,10 +215,11 @@ fn curve_point_clicked_in_left_view_keeps_the_current_point_x() {
             start_control: false,
             end_control: false,
         },
+        fill: Default::default(),
         label: "Test curve".into(),
     }))));
     let face = a.editor.scene.active().unwrap().mesh.faces.len() as u32 - 1;
-    a.editor.scene.selection.faces = vec![face];
+    a.editor.scene.selection.faces = vec![face].into();
     a.activate_draw(DrawKind::Curve);
     {
         let t = a.draw.as_mut().unwrap();

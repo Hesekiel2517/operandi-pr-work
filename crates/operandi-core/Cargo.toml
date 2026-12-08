@@ -7,6 +7,8 @@ license = "GPL-3.0-or-later"
 autotests = false
 
 [dependencies]
+# Rigid-body physics (physics/), behind the `physics` feature.
+operandi-physics = { path = "../operandi-physics", optional = true }
 # The one safe file writer (fsync, then rename; Astra P9-003).
 operandi-files = { path = "../operandi-files" }
 base64 = "0.22"
@@ -39,6 +41,9 @@ rayon = "1.12"
 # MaterialX reading (materialx/doc.rs); MIT OR Apache-2.0.
 roxmltree = "0.21"
 ttf-parser = "0.25"
+# SVG import as curves (interchange/svg_read.rs); Apache-2.0 OR MIT, already in the
+# tree through the app's resvg. No text shaping: text isn't imported yet.
+usvg = { version = "=0.48.1", default-features = false, features = ["svgz"] }
 rustybuzz = "0.20"
 epaint_default_fonts = "0.33"
 earcut = "0.4"
@@ -67,6 +72,12 @@ operandi-paint = { path = "../operandi-paint", optional = true }
 # scene and the image commands. Off by default: release and tester builds
 # never carry it. The app's own `painting` feature turns it on.
 painting = ["dep:operandi-paint"]
+# Rigid-body physics (physics handoff spec): the scene adapter, the
+# simulation runtime and Bake to Keys link the operandi-physics crate. The
+# scene data (bodies, Dynamics Solvers) loads and saves without it. The
+# app's own `physics` feature turns it on; it is off by default (see
+# crates/operandi-app/Cargo.toml).
+physics = ["dep:operandi-physics"]
 
 # All of tests/*.rs is one test program (see tests/all.rs); these keep
 # their own because they count something process-wide (see OWN_PROGRAM there).

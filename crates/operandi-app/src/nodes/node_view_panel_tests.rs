@@ -1,9 +1,9 @@
 //! The Node View as a docked panel (node_material_ui.rs, panel_docking.rs):
 //! Show as Nodes docks it under the views, it saves with the layout and
 //! reopens after a restart, and it follows the Shader Tree's selection.
-use super::*;
 use crate::layouts_tests::{data_root, frames, launch};
 use crate::panel_registry::PanelKind;
+use crate::*;
 use egui_tiles::{Container, LinearDir, Tile};
 use operandi_core::shader_tree::{NewLayer, NodeId, NodeKind, ShaderTreeEdit};
 

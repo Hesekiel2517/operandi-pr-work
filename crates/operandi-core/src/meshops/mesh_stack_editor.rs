@@ -61,16 +61,42 @@ pub struct OpRow {
 pub const DIRECT_EDIT_REFUSED: &str =
     "This mesh has a Mesh Stack: use Edit Base Mesh to edit its Base Mesh, or Freeze the stack";
 
+/// Group edits name the group itself, never a group inside it.
+pub(crate) const NESTED_GROUP_EDIT: &str = "A group's rows are edited through that group";
+/// Why a group can't take a row (MSS-81).
+pub(crate) const GROUP_LOOP: &str =
+    "A selection group can't hold itself, directly or through another group";
+
 /// One change to an op's selection ops.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelOpEdit {
     Add(SelOp),
+    /// Link selection item `id`, already in the scene, on top with a new
+    /// row's settings (MSS-20/21: Existing in the Add browser).
+    Link(u64),
     /// Replace the `n`th (bottom = 0).
     Set(usize, SelOp),
     Remove(usize),
     /// Move the `n`th to position `to` (bottom = 0); the order matters for
     /// Subtract and Multiply (#19).
     Move(usize, usize),
+    /// The same edit on selection group `id`'s own rows (MSS-80..82),
+    /// made through the op it shows under. Not nested.
+    InGroup(u64, Box<SelOpEdit>),
+    /// Wraps rows `rows` (bottom = 0) of a list (the op's own rows when
+    /// `None`, else group `Some(id)`'s) in a new group, in place
+    /// (meshop_group_rows.rs).
+    Group(Option<u64>, Vec<usize>),
+    /// Puts group row `n` of a list back as the group's own rows, in place.
+    Ungroup(Option<u64>, usize),
+    /// Moves rows `rows` of list `from` to before row `at` of list `to`
+    /// (as `to` is now; its length = on top), keeping their order.
+    Transfer {
+        from: Option<u64>,
+        rows: Vec<usize>,
+        to: Option<u64>,
+        at: usize,
+    },
 }
 
 impl Editor {
@@ -85,8 +111,8 @@ impl Editor {
         }
         let mesh = &self.scene.item(item)?.mesh;
         let mut picked: Vec<u32> = match (element, sel.mode) {
-            (SelElement::Polygon, Mode::Polygon) => sel.faces.clone(),
-            (SelElement::Point, Mode::Vertex) => sel.vertices.clone(),
+            (SelElement::Polygon, Mode::Polygon) => sel.faces.to_vec(),
+            (SelElement::Point, Mode::Vertex) => sel.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
                 let edges = mesh.edges();
                 sel.edges
@@ -101,13 +127,13 @@ impl Editor {
         picked.dedup();
         Some((picked, element.count(mesh) as u32))
     }
-    fn stack_item(&self, item: u64) -> Result<&crate::Item> {
+    pub(crate) fn stack_item(&self, item: u64) -> Result<&crate::Item> {
         self.scene
             .item(item)
             .filter(|i| i.takes_mesh_stack())
             .ok_or_else(|| "That mesh item doesn't exist".to_string())
     }
-    fn op_index(&self, r: OpRef) -> Result<usize> {
+    pub(crate) fn op_index(&self, r: OpRef) -> Result<usize> {
         self.stack_item(r.item)?
             .mesh_stack
             .as_ref()
@@ -147,14 +173,21 @@ impl Editor {
     /// mesh or nothing in its stack is selected), and selects it.
     pub(crate) fn meshop_create(&mut self, type_id: &str) -> Result<()> {
         self.require_idle()?;
+        // #320: a MeshBlend op on its own mesh has no sources and blanks
+        // that mesh. Add Operator ▸ MeshBlend makes a MeshBlend Item from
+        // the selected meshes instead, the same as MeshBlend ▸ New.
+        if type_id == crate::meshblend::MESHBLEND_OP {
+            return self.meshblend_new();
+        }
         let kind = OpKind::new(type_id)?;
         let item = self
             .scene
             .active()
             .filter(|i| i.takes_mesh_stack())
             .ok_or("Select a mesh item to add a mesh operation to")?;
-        // GS-Q2: a splat stack takes deformers only (splat_stack.rs).
-        if item.is_splats() && !crate::splat_stack::takes_op(type_id) {
+        // GS-Q2, VDB-Q2: splat and volume stacks take deformers only
+        // (splat_stack.rs, volume_stack.rs).
+        if item.deformers_only() && !crate::splat_stack::takes_op(type_id) {
             return Err(crate::splat_stack::NOT_A_DEFORMER.into());
         }
         let id = item.id;
@@ -169,16 +202,31 @@ impl Editor {
             None => len,
         };
         // MO-20 auto-capture: the components selected on the mesh become a
-        // Select by Index. They number the Base Mesh, so they're captured
-        // only when the op's input is the Base Mesh (provisional, MOQ-01).
-        // #19: in the kind the op picks (polygons, edges or points), from
-        // the matching selection mode.
+        // Select by Index. #19: in the kind the op picks (polygons, edges or
+        // points), from the matching selection mode.
         let element = kind
             .def()
             .map_or(SelElement::Polygon, |d| d.selection_element());
-        let captured = (kind.takes_selection() && at == 0)
-            .then(|| self.picked_on(id, element))
-            .flatten()
+        // MSS-40/41: a selection made on the stack's geometry is captured
+        // when it was made at the level the new op reads (its input), and
+        // then cleared (MSS-42). A Base Mesh selection (Edit Base Mesh, or a
+        // mesh without a stack yet) numbers the Base Mesh, so it's captured
+        // only when the op's input is the Base Mesh (MOQ-01).
+        let on_stack = self.stack_level(id).is_some();
+        let mut note = None;
+        let picked = if !kind.takes_selection() {
+            None
+        } else if on_stack {
+            self.picked_on_stack(id, element, at).unwrap_or_else(|n| {
+                note = Some(n);
+                None
+            })
+        } else if at == 0 {
+            self.picked_on(id, element)
+        } else {
+            None
+        };
+        let captured = picked
             .filter(|(p, _)| !p.is_empty())
             .map(|(polygons, made_on)| SelKind::Index {
                 index: SelectByIndex {
@@ -216,6 +264,9 @@ impl Editor {
         };
         let label = format!("Add {}", kind.label());
         let before = self.scene.clone();
+        if captured.is_some() && on_stack {
+            self.scene.selection.on_stack = None;
+        }
         // MSS-01: the captured numbers are a Select by Index item of their
         // own, linked as the op's bottom row.
         let selection: Vec<SelLink> = captured
@@ -242,6 +293,9 @@ impl Editor {
             op: Some(op),
         });
         self.record(label, before);
+        if let Some(note) = note {
+            self.stack_selection_note = Some(note.into());
+        }
         Ok(())
     }
 
@@ -362,7 +416,80 @@ impl Editor {
             }
         }
         self.meshop_row = row;
+        // MSS-94: picking an op row doesn't pick its selection rows.
+        self.sel_row = None;
+        // MSS-107: the Base Mesh row is Edit Base Mesh; picking an op
+        // row of that mesh leaves it.
+        if let Some(OpRow { item, op: Some(_) }) = row {
+            self.leave_base_edit(item);
+        }
         Ok(())
+    }
+
+    /// Ends Edit Base Mesh on `item` when it is on: another row of its
+    /// list was picked (MSS-107).
+    fn leave_base_edit(&mut self, item: u64) {
+        if self.base_edit == Some(item) {
+            self.base_edit = None;
+        }
+    }
+
+    /// Picks selection row `row` (op, row) of the Mesh Operations list,
+    /// alone or with its op (MSS-94); `None` lets go of it. List state
+    /// like [`Self::meshop_row`]: no undo step.
+    pub fn meshop_select_row(&mut self, row: Option<(OpRef, usize)>, with_op: bool) -> Result<()> {
+        if let Some((r, n)) = row {
+            let i = self.op_index(r)?;
+            let rows = self
+                .stack_item(r.item)?
+                .mesh_stack
+                .as_ref()
+                .map_or(0, |s| s.ops[i].selection.len());
+            if n >= rows {
+                return Err("That selection row doesn't exist".into());
+            }
+            self.meshop_row = with_op.then_some(OpRow {
+                item: r.item,
+                op: Some(r.op),
+            });
+            self.leave_base_edit(r.item);
+        }
+        self.sel_row = row;
+        Ok(())
+    }
+
+    /// MSS-90..92: what the picked selection row shows: the combined
+    /// result of its op's rows from the bottom up to and including it,
+    /// numbered on the op's input (the level it selects on), as (mesh,
+    /// kind, elements). A result that is the whole mesh (no row counts,
+    /// MSS-12/13) shows nothing (*provisional*, MSS-Q15).
+    pub fn sel_row_result(&self) -> Option<(u64, SelElement, Vec<u32>)> {
+        let (r, n) = self.picked_sel_row()?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        let element = op
+            .kind
+            .def()
+            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let level = self.stack_level(r.item)?;
+        // #731: with the lower ops' named groups, as the stack resolves
+        // the rows, or Select by Previous Operation finds none.
+        let mesh = self.stack_level_mesh_with_groups(r.item, level)?;
+        let picked = crate::meshop_selection::resolve(&rows, &mesh, element).ok()?;
+        Some((r.item, element, picked.unwrap_or_default()))
+    }
+
+    /// The selection row picked in the list while it still exists.
+    pub fn picked_sel_row(&self) -> Option<(OpRef, usize)> {
+        let (r, n) = self.sel_row?;
+        let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let op = &stack.ops[stack.index_of(r.op)?];
+        (n < op.selection.len()).then_some((r, n))
     }
 
     /// `selop.selection mode:<set|clear|add|remove> item:<op>` (MO-53,
@@ -387,14 +514,36 @@ impl Editor {
             .kind
             .def()
             .map_or(SelElement::Polygon, |d| d.selection_element());
-        let row = op.selection.iter().position(|l| {
+        let is_index = |l: &crate::meshop_selection_items::SelLink| {
             l.view(&self.scene.selection_items)
                 .is_some_and(|v| matches!(v.kind, SelKind::Index { .. }))
-        });
-        let (picked, made_on) = self.picked_on(r.item, element).unwrap_or_default();
+        };
+        // MSS-97: the picked Select by Index row; scripts with none picked
+        // edit the op's bottom-most one (MSS-Q04).
+        let row = match self.picked_sel_row() {
+            Some((p, n)) if p == r && is_index(&op.selection[n]) => Some(n),
+            _ => op.selection.iter().position(is_index),
+        };
+        // MSS-43: on the stack's geometry, the selection made at the op's
+        // input (the row below it); in Edit Base Mesh, the Base Mesh's.
+        let (picked, made_on) = if self.stack_level(r.item).is_some() {
+            match self.picked_on_stack(r.item, element, i) {
+                Ok(p) => p.unwrap_or_default(),
+                Err(_) if edit == IndexEdit::Clear => Default::default(),
+                Err(_) => {
+                    return Err(format!(
+                        "Those {} were selected on another row: select them with the row below \
+                         this operation selected",
+                        element.plural()
+                    ));
+                }
+            }
+        } else {
+            self.picked_on(r.item, element).unwrap_or_default()
+        };
         if edit != IndexEdit::Clear && picked.is_empty() {
             return Err(format!(
-                "Select {} on the Base Mesh first (Edit Base Mesh)",
+                "Select {} first, with the row below this operation selected (or in Edit Base Mesh)",
                 element.plural()
             ));
         }
@@ -472,6 +621,12 @@ impl Editor {
     /// (MSS-22). A Select by Previous Operation must name an op lower in
     /// the same stack (PG-02).
     pub(crate) fn meshop_selop(&mut self, r: OpRef, edit: SelOpEdit) -> Result<()> {
+        if let SelOpEdit::InGroup(group, inner) = edit {
+            return self.meshop_group_selop(r, group, *inner);
+        }
+        if edit.moves_rows() {
+            return self.meshop_sel_rows(r, edit);
+        }
         self.require_idle()?;
         let i = self.op_index(r)?;
         let stack = self
@@ -497,10 +652,23 @@ impl Editor {
                     *falloff = self.primitive_weights();
                 }
                 let label = format!("Add {}", s.kind.label());
-                let id = self.scene.selection_items.add(s.kind.clone());
+                let id = self.scene.selection_items.add(s.kind.clone().stored());
                 self.stack_mut(r.item).ops[i]
                     .selection
                     .push(SelLink::with_settings(id, &s));
+                label
+            }
+            SelOpEdit::Link(id) => {
+                let shared = self
+                    .scene
+                    .selection_items
+                    .get(id)
+                    .ok_or("That selection item doesn't exist")?;
+                crate::meshop_selection_items::check_on(&stack.ops, i, &shared.kind)?;
+                let label = format!("Link {}", shared.name);
+                // A new row's settings for its kind (MSS-10).
+                let row = SelLink::with_settings(id, &SelOp::new(shared.kind.clone()));
+                self.stack_mut(r.item).ops[i].selection.push(row);
                 label
             }
             SelOpEdit::Set(n, s) => {
@@ -511,6 +679,11 @@ impl Editor {
                     .ok_or("That selection operation's item is gone")?;
                 if current == s {
                     return Ok(());
+                }
+                if let SelKind::Group { rows, .. } = &s.kind
+                    && self.scene.selection_items.would_loop(link.item, rows)
+                {
+                    return Err(GROUP_LOOP.into());
                 }
                 // The kind check for every op sharing the item.
                 if link.legacy.is_none() {
@@ -529,12 +702,14 @@ impl Editor {
                 link.enable = s.enable;
                 link.invert = s.invert;
                 link.blend = s.blend;
+                link.convert = s.convert;
+                link.tight = s.tight;
                 match link.legacy.as_deref_mut() {
-                    Some(k) => *k = s.kind,
+                    Some(k) => *k = s.kind.stored(),
                     None => {
                         let id = link.item;
                         if let Some(item) = self.scene.selection_items.get_mut(id) {
-                            item.kind = s.kind;
+                            item.kind = s.kind.stored();
                         }
                     }
                 }
@@ -547,6 +722,10 @@ impl Editor {
                 self.stack_mut(r.item).ops[i].selection.remove(n);
                 "Remove Selection Operation".into()
             }
+            SelOpEdit::InGroup(..)
+            | SelOpEdit::Group(..)
+            | SelOpEdit::Ungroup(..)
+            | SelOpEdit::Transfer { .. } => return Err(NESTED_GROUP_EDIT.into()),
             SelOpEdit::Move(n, to) => {
                 if n >= rows || to >= rows {
                     return Err(missing());
@@ -577,13 +756,13 @@ impl Editor {
             ops: stack.ops[..=i].to_vec(),
             next_id: stack.next_id,
         };
-        let probe = crate::Item {
+        let probe = crate::ItemData {
             mesh_stack: Some(below),
-            ..item.clone()
+            ..crate::ItemData::clone(&item)
         };
         let evaluated = self
             .mesh_stack
-            .current(&self.scene, &probe)
+            .current(&self.scene, &crate::Item::from(probe))
             .ok_or("Freeze couldn't evaluate the stack")?;
         if let Some((n, reason)) =
             evaluated
@@ -617,20 +796,20 @@ impl Editor {
             self.scene.next_id += 1;
             let taken = |n: &str| self.scene.items.iter().any(|i| i.name == n);
             let name = crate::user_defaults::free_name(&item.name, taken);
-            let copy = crate::Item {
+            let copy = crate::ItemData {
                 id,
                 name,
                 mesh: evaluated.mesh.clone().into(),
                 mesh_stack: rest,
                 elements: Default::default(),
                 source_id: None,
-                ..item.clone()
+                ..crate::ItemData::clone(&item)
             };
             let at = self
                 .scene
                 .item_index(r.item)
                 .map_or(self.scene.items.len(), |p| p + 1);
-            self.scene.items.insert(at, copy);
+            self.scene.items.insert(at, crate::Item::from(copy));
             self.scene.selection = crate::Selection {
                 item: Some(id),
                 mode: self.scene.selection.mode,
@@ -693,10 +872,19 @@ impl Editor {
             }
             self.base_edit = Some(item);
             self.meshop_row = Some(OpRow { item, op: None });
-            if self.scene.selection.item != Some(item) {
+            self.sel_row = None;
+            // MSS-106: Edit Base Mesh turns the stack's Ghosted view on.
+            self.ghost_off.remove(&item);
+            // MSS-107: it leaves a component mode on, so the user can
+            // select and model straight away.
+            let mode = match self.scene.selection.mode {
+                crate::Mode::Item => crate::Mode::Polygon,
+                m => m,
+            };
+            if self.scene.selection.item != Some(item) || mode != self.scene.selection.mode {
                 self.scene.selection = crate::Selection {
                     item: Some(item),
-                    mode: self.scene.selection.mode,
+                    mode,
                     ..Default::default()
                 };
             }
@@ -731,10 +919,7 @@ impl Editor {
         stack_command: bool,
     ) -> Result<()> {
         if !stack_command {
-            for item in &self.scene.items {
-                let Some(old) = initial.item(item.id) else {
-                    continue;
-                };
+            for (_, item, old) in self.scene.items_changed_from(initial) {
                 let procedural = item.mesh_stack.is_some() || old.mesh_stack.is_some();
                 if procedural
                     && self.base_edit != Some(item.id)
@@ -793,6 +978,8 @@ impl Editor {
             }
             s.others.remove(&id);
         }
+        // MSS-32: the selection on a stack's geometry.
+        self.settle_stack_selection();
     }
 }
 
@@ -823,6 +1010,10 @@ pub(crate) fn script_command(
                 .ok_or_else(|| format!("{key} must be an op, written op:<item>:<op>")),
         }
     };
+    // Selection and falloff rows (mesh_stack_row_scripts.rs).
+    if let Some(cmd) = crate::meshops::mesh_stack_row_scripts::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
     Ok(Some(match name {
         "meshop.create" => {
             // mode, category and applyDefaultPreset are accepted, not
@@ -907,6 +1098,12 @@ pub(crate) fn script_command(
             );
             Command::MeshOpSet { op, values }
         }
+        "cable.simulate" => {
+            crate::meshop_cable_sim::simulate_command(e, op_or_selected("deformer")?)?
+        }
+        "cable.assignSlots" => {
+            crate::meshop_cable_geometry::assign_slots_command(e, op_or_selected("deformer")?)?
+        }
         // Registry rev 3: the menu's Mirror and Array (a Clone Effector
         // with its generator).
         "mirror.clone.create" => Command::MeshOpCreate("mirror.clone.item".into()),
@@ -919,154 +1116,6 @@ pub(crate) fn script_command(
             },
             on: opt_bool(a, "select")?.unwrap_or(true),
         },
-        // Tool Chain falloffs (meshop_tool_chain.rs), Operandi's own names.
-        "meshop.falloffAdd" => {
-            use crate::meshop_tool_chain::{FalloffEdit, FalloffKind};
-            let word = req_str(a, "type")?;
-            let kind = FalloffKind::parse(word).ok_or_else(|| {
-                format!("“{word}” isn't a falloff type: use linear, radial, cylinder or noise")
-            })?;
-            Command::MeshOpFalloff(Box::new(FalloffEdit::Add {
-                op: op_or_selected("op")?,
-                kind,
-            }))
-        }
-        "meshop.falloffLink" => {
-            Command::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Link {
-                op: op_or_selected("op")?,
-                falloff: opt_u64(a, "falloff")?.ok_or("falloff is required")?,
-            }))
-        }
-        "meshop.falloffUnlink" => {
-            Command::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Unlink {
-                op: op_or_selected("op")?,
-                falloff: opt_u64(a, "falloff")?.ok_or("falloff is required")?,
-            }))
-        }
-        "meshop.falloffLinkSet" => {
-            use crate::meshop_tool_chain::FalloffBlend;
-            let blend = match a.get("blend").filter(|v| !v.is_null()) {
-                None => None,
-                Some(v) => {
-                    let word = v.as_str().ok_or("blend must be a word")?;
-                    Some(FalloffBlend::parse(word).ok_or_else(|| {
-                        format!(
-                            "“{word}” isn't a blend: use {}",
-                            FalloffBlend::ALL.map(|b| b.word()).join(", ")
-                        )
-                    })?)
-                }
-            };
-            Command::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::SetRow {
-                op: op_or_selected("op")?,
-                falloff: opt_u64(a, "falloff")?.ok_or("falloff is required")?,
-                enable: opt_bool(a, "enable")?,
-                invert: opt_bool(a, "invert")?,
-                blend,
-            }))
-        }
-        "meshop.falloffMove" => {
-            Command::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Move {
-                op: op_or_selected("op")?,
-                falloff: opt_u64(a, "falloff")?.ok_or("falloff is required")?,
-                position: opt_u64(a, "position")?.ok_or("position is required")? as usize,
-            }))
-        }
-        "meshop.falloffSet" => {
-            let falloff = opt_u64(a, "falloff")?.ok_or("falloff is required")?;
-            let layers = a
-                .get("layers")
-                .filter(|v| !v.is_null())
-                .ok_or("layers is required")?;
-            // The command line gives JSON as text.
-            let layers = match layers {
-                serde_json::Value::String(t) => {
-                    serde_json::from_str(t).map_err(|e| format!("layers: {e}"))?
-                }
-                v => v.clone(),
-            };
-            Command::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Set {
-                falloff,
-                layers: serde_json::from_value(layers).map_err(|e| format!("layers: {e}"))?,
-            }))
-        }
-        "selop.indexcreate" => Command::MeshOpIndex {
-            op: selected_op()?,
-            edit: IndexEdit::Set,
-        },
-        "selop.selection" => {
-            let mode = match a.get("mode") {
-                None | Some(serde_json::Value::Null) => "set".to_string(),
-                Some(v) => v.as_str().map_or_else(|| v.to_string(), str::to_owned),
-            };
-            Command::MeshOpIndex {
-                op: op_or_selected("item")?,
-                edit: IndexEdit::parse(&mode)
-                    .ok_or("mode must be set, clear, add or remove (0 to 3)")?,
-            }
-        }
-        "selop.create" => {
-            let type_id = req_str(a, "type")?;
-            let kind = SelKind::menu()
-                .into_iter()
-                .map(|(_, k)| k)
-                .find(|k| {
-                    serde_json::to_value(k)
-                        .ok()
-                        .and_then(|v| v["type"].as_str().map(str::to_owned))
-                        .as_deref()
-                        == Some(type_id)
-                })
-                .ok_or_else(|| format!("“{type_id}” isn't a selection operation"))?;
-            Command::MeshOpSelOp {
-                op: op_or_selected("item")?,
-                edit: SelOpEdit::Add(SelOp::new(kind)),
-            }
-        }
-        "selop.edit" => {
-            let op = op_or_selected("item")?;
-            let n = opt_u64(a, "index")?.ok_or("index is required")? as usize;
-            if opt_bool(a, "remove")?.unwrap_or(false) {
-                Command::MeshOpSelOp {
-                    op,
-                    edit: SelOpEdit::Remove(n),
-                }
-            } else if let Some(to) = opt_u64(a, "position")? {
-                // #19: `selop.edit index:<n> position:<m>` reorders.
-                Command::MeshOpSelOp {
-                    op,
-                    edit: SelOpEdit::Move(n, to as usize),
-                }
-            } else {
-                let item = e
-                    .scene
-                    .item(op.item)
-                    .ok_or("That mesh item doesn't exist")?;
-                let current = item
-                    .mesh_stack
-                    .as_ref()
-                    .and_then(|s| s.index_of(op.op).map(|i| &s.ops[i]))
-                    .and_then(|o| o.selection.get(n))
-                    .and_then(|l| l.view(&e.scene.selection_items))
-                    .ok_or("That selection operation doesn't exist")?;
-                let mut v = serde_json::to_value(&current).map_err(|e| e.to_string())?;
-                let changes = a
-                    .get("values")
-                    .and_then(|v| v.as_object())
-                    .ok_or("values must be an object of selection-op values")?;
-                for (k, x) in changes {
-                    if k == "type" || v.get(k).is_none() {
-                        return Err(format!("The selection operation has no value “{k}”"));
-                    }
-                    v[k] = x.clone();
-                }
-                let next: SelOp = serde_json::from_value(v).map_err(|e| e.to_string())?;
-                Command::MeshOpSelOp {
-                    op,
-                    edit: SelOpEdit::Set(n, next),
-                }
-            }
-        }
         _ => {
             let _ = opt_str;
             return Ok(None);
@@ -1295,7 +1344,7 @@ mod tests {
             .unwrap()
             .into();
         e.scene.selection.mode = Mode::Polygon;
-        e.scene.selection.faces = vec![3, 1];
+        e.scene.selection.faces = vec![3, 1].into();
         create(&mut e, "pmodel.triangulate.item");
         let item = &e.scene.items[0];
         let op = &item.mesh_stack.as_ref().unwrap().ops[0];

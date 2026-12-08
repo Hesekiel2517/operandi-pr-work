@@ -4,7 +4,7 @@
 //!
 //! `OPERANDI_CAPTURE_DIR=<new> [OPERANDI_CAPTURE_COMPARE=<old>] cargo test
 //! --release -p operandi-app picture_capture -- --ignored --nocapture`
-use super::*;
+use crate::*;
 
 /// `n` x `n` quads on a wave, smooth shaded.
 fn wavy(n: u32) -> operandi_core::Mesh {
@@ -41,7 +41,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("polygon_selected", |a| {
             a.run(Command::Mode(Mode::Polygon));
             let mid = (24 / 2) * 24 + 24 / 2;
-            a.editor.scene.selection.faces = vec![mid, mid + 1, mid + 24, 30, 31];
+            a.editor.scene.selection.faces = vec![mid, mid + 1, mid + 24, 30, 31].into();
         }),
         ("polygon_none", |a| a.run(Command::Mode(Mode::Polygon))),
         ("item_selected", |a| a.run(Command::Mode(Mode::Item))),
@@ -52,12 +52,12 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("vertex_selected", |a| {
             a.run(Command::Mode(Mode::Vertex));
             let p = (24 / 2) * 25 + 24 / 2;
-            a.editor.scene.selection.vertices = vec![p, p + 1, p + 25, 3];
+            a.editor.scene.selection.vertices = vec![p, p + 1, p + 25, 3].into();
         }),
         ("edge_selected", |a| {
             a.run(Command::Mode(Mode::Edge));
             let p = (24 / 2) * 25 + 24 / 2;
-            a.editor.scene.selection.edges = vec![(p, p + 1), (p, p + 25)];
+            a.editor.scene.selection.edges = vec![(p, p + 1), (p, p + 25)].into();
         }),
         ("subdivided_polygon", |a| {
             a.run(Command::ToggleSubdivision(
@@ -65,7 +65,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             ));
             a.run(Command::Mode(Mode::Polygon));
             let mid = (24 / 2) * 24 + 24 / 2;
-            a.editor.scene.selection.faces = vec![mid, mid + 1];
+            a.editor.scene.selection.faces = vec![mid, mid + 1].into();
         }),
         ("many_items", |a| {
             // 48 small grids around the first, every third selected.
@@ -82,7 +82,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             }
             let chosen: Vec<u64> = ids.iter().copied().step_by(3).collect();
             a.editor.scene.selection.item = Some(chosen[0]);
-            a.editor.scene.selection.also = chosen[1..].to_vec();
+            a.editor.scene.selection.also = chosen[1..].to_vec().into();
         }),
         ("subdivided_item", |a| {
             a.run(Command::ToggleSubdivision(
@@ -118,7 +118,7 @@ fn picture_capture() {
             ("persp", crate::camera::View::Perspective),
             ("top", crate::camera::View::Top),
         ] {
-            let state = super::performance_tests::headless_gpu().expect("graphics device");
+            let state = crate::performance_tests::headless_gpu().expect("graphics device");
             let mut a = Operandi::empty();
             a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
             // The wire fade (2026-11-13) is a new look; compare without it.
@@ -133,7 +133,7 @@ fn picture_capture() {
                 a.camera.pitch -= 0.3;
             }
             for _ in 0..3 {
-                super::tests::draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
+                crate::tests::draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
             }
             for (v, size, rgba) in a.viewport_gpu.as_ref().unwrap().read_views() {
                 let file = format!("{name}_{view_name}_{v}.rgba");

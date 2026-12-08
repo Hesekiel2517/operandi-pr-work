@@ -401,10 +401,213 @@
       "tooltip": "Build the bind skeleton on the guides, or move it onto them; bound meshes keep their weights (ACS-32) · operandi.acs.build"
     },
     {
+      "command": "operandi.acs.ikfk to:toggle",
+      "label": "Switch IK/FK",
+      "icon": "ik-fk-switch",
+      "tooltip": "Switch the selected controller's arm or leg between IK and FK, matching the pose so it doesn't jump (ACS3) · operandi.acs.ikfk"
+    },
+    {
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "operandi.acs.spaceSet space:world",
+            "label": "Space: World",
+            "icon": "action-world",
+            "tooltip": "The selected controller follows the world from now on, without moving (ACS3 space switching) · operandi.acs.spaceSet space:world"
+          },
+          {
+            "command": "operandi.acs.spaceSet space:default",
+            "label": "Space: Default",
+            "icon": "parent-group-locator",
+            "tooltip": "The selected controller follows its Default parent again, without moving · operandi.acs.spaceSet space:default"
+          },
+          {
+            "command": "operandi.acs.spaceAdd",
+            "label": "Add Space",
+            "icon": "add-parent",
+            "tooltip": "Select a controller, then the item it should follow: it follows that item from now on, without moving · operandi.acs.spaceAdd"
+          },
+          {
+            "command": "operandi.acs.spaceRemove",
+            "label": "Remove Space",
+            "icon": "remove-dynamic-parent",
+            "tooltip": "Remove the added space the selected controller follows now; it goes back to Default · operandi.acs.spaceRemove"
+          },
+          {
+            "command": "operandi.acs.spaceAnimated on:toggle",
+            "label": "Animated Space",
+            "icon": "add-parent",
+            "tooltip": "Key the selected controller's space switches, so a switch only applies from its frame on · operandi.acs.spaceAnimated"
+          },
+          {
+            "command": "operandi.acs.animSpace space:toggle",
+            "label": "Dynamic Space",
+            "icon": "add-parent",
+            "tooltip": "Turn the selected controller's space between Fixed (follows its parent) and Dynamic (can switch spaces); rig setup · operandi.acs.animSpace"
+          },
+          {
+            "command": "operandi.acs.spaceDefault",
+            "label": "Set Default Space",
+            "icon": "parent-group-locator",
+            "tooltip": "Select a controller, then an item: that item becomes the controller's Default space; rig setup · operandi.acs.spaceDefault"
+          }
+        ]
+      },
+      "id": "rig-auto-rig-spaces"
+    },
+    {
+      "widget": "acs.spaceField"
+    },
+    {
       "command": "operandi.acs.bind",
       "label": "Bind to Rig",
       "icon": "skin-mesh",
-      "tooltip": "Bind the selected meshes to the rig's skeleton (Heat), in the Form context (ACS-41) · operandi.acs.bind"
+      "tooltip": "Bind the selected meshes (or, with none selected, the rig's bind meshes not yet bound) to the rig's skeleton (Heat), in the Form context (ACS-41) · operandi.acs.bind"
+    },
+    {
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "operandi.acs.meshAssign",
+            "label": "Assign Bind Meshes",
+            "icon": "context-meshes",
+            "tooltip": "Put the selected meshes on the rig's list of bind meshes, to bind later (ACS-41) · Shift+click: Unassign · operandi.acs.meshAssign",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.meshUnassign autoUnbind:true",
+                "label": "Unassign Bind Meshes",
+                "tooltip": "Take the selected meshes off the rig's bind meshes, unbinding them first (maps kept) · operandi.acs.meshUnassign"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.unbind",
+            "label": "Unbind from Rig",
+            "icon": "unbind",
+            "tooltip": "Remove the rig's skin from the selected meshes; their weight maps stay, so Bind from Maps can bind them again · operandi.acs.unbind"
+          },
+          {
+            "command": "operandi.acs.bindFromMap",
+            "label": "Bind from Maps",
+            "icon": "add-joints-to-bind",
+            "tooltip": "Bind the selected meshes with the weight maps they already have: each joint takes the map named like it (ACS-42) · Shift+click: Bind Map… (pick each joint's map) · operandi.acs.bindFromMap",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.bindMapDialog",
+                "label": "Bind Map…",
+                "tooltip": "Pick which of the selected mesh's weight maps each joint binds to, then bind (ACS3) · operandi.acs.bindMapDialog"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.bindCopy",
+            "label": "Copy Bind",
+            "icon": "copy",
+            "tooltip": "Select a bound mesh and other meshes: they get its bind, for the joints whose maps they have · Shift+click: Transfer Bind · operandi.acs.bindCopy",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.bindTransfer",
+                "label": "Transfer Bind",
+                "tooltip": "Select a bound mesh and other meshes: its weights are sampled onto them, then they get its bind · operandi.acs.bindTransfer"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.mirrorWeights from:right",
+            "label": "Mirror Weights Right to Left",
+            "icon": "mirror-weights",
+            "tooltip": "Rebuild the left side's weights as the mirror of the right, across the rig's centre (ACS-43) · Shift+click: left to right · Alt+click: match points by topology · operandi.acs.mirrorWeights",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.mirrorWeights from:left",
+                "label": "Mirror Weights Left to Right",
+                "tooltip": "Rebuild the right side's weights as the mirror of the left, across the rig's centre (ACS-43) · operandi.acs.mirrorWeights from:left"
+              },
+              "alt": {
+                "line": "operandi.acs.mirrorWeights from:right symmetry:topology",
+                "label": "Mirror Weights by Topology",
+                "tooltip": "Rebuild the left side's weights as the mirror of the right, pairing points through the mesh's connectivity, for a posed or uneven mesh (ACS3 topology symmetry) · operandi.acs.mirrorWeights symmetry:topology"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.optimize",
+            "label": "Optimize Bind",
+            "icon": "isolate-weights",
+            "tooltip": "Take joints with no weight out of the selected bound meshes' skins (all bound meshes when none is selected); the maps stay · operandi.acs.optimize"
+          },
+          {
+            "command": "operandi.acs.selectDeforming",
+            "label": "Select Deforming Joints",
+            "icon": "select-connected",
+            "tooltip": "Select the rig's joints that move the selected mesh · operandi.acs.selectDeforming"
+          }
+        ]
+      },
+      "id": "rig-auto-rig-bind"
+    },
+    {
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "operandi.acs.rigidAttach",
+            "label": "Attach Rigid Meshes",
+            "icon": "constrain-transform",
+            "tooltip": "Select the meshes, then the joint: the meshes follow the joint rigidly, without weights (ACS3) · Shift+click: Detach · operandi.acs.rigidAttach",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.detach",
+                "label": "Detach from Rig",
+                "tooltip": "The selected items stop following the rig and stay where they are · operandi.acs.detach"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.mergeRigid",
+            "label": "Merge Rigid Meshes",
+            "icon": "skin-mesh",
+            "tooltip": "Merge the selected rigid meshes (all of the rig's when none is selected) into the bound mesh, each weighted fully to its joint; the rigid meshes are deleted (ACS3) · operandi.acs.mergeRigid"
+          },
+          {
+            "command": "operandi.acs.proxyAutoSetup",
+            "label": "Bind Proxies",
+            "icon": "split-weights",
+            "tooltip": "Cut each bound mesh into one rigid piece per joint by its weights, in a new Proxy resolution (ACS-13) · operandi.acs.proxyAutoSetup"
+          },
+          {
+            "command": "operandi.acs.boxProxyAutoSetup",
+            "label": "Box Proxies",
+            "icon": "cube",
+            "tooltip": "A box along each bone, attached to its joint, in a new Box Proxy resolution (ACS-13) · operandi.acs.boxProxyAutoSetup"
+          },
+          {
+            "command": "operandi.acs.resolutionSet name:Default",
+            "label": "Show Default Resolution",
+            "icon": "context-meshes",
+            "tooltip": "Show the bind meshes and hide the proxies (ACS-13) · Shift+click: Show Proxies · operandi.acs.resolutionSet",
+            "variants": {
+              "shift": {
+                "line": "operandi.acs.resolutionSet name:Proxy",
+                "label": "Show Proxy Resolution",
+                "tooltip": "Show the bind proxies and hide the bind meshes (ACS-13) · operandi.acs.resolutionSet"
+              }
+            }
+          },
+          {
+            "command": "operandi.acs.resolutionSet",
+            "label": "Show All Resolutions",
+            "icon": "vertex-show",
+            "tooltip": "Show every resolution's meshes at once (ACS-13) · operandi.acs.resolutionSet"
+          }
+        ]
+      },
+      "id": "rig-auto-rig-attach"
+    },
+    {
+      "widget": "acs.resolutionField"
     },
     {
       "form": {
@@ -485,6 +688,81 @@
         ]
       },
       "id": "rig-auto-rig-options"
+    },
+    {
+      "divider": "Retarget",
+      "id": "rig-retarget"
+    },
+    {
+      "command": "operandi.acs.retargetInit",
+      "label": "Initialize Retargeting",
+      "tooltip": "Select the source skeleton's root (a BVH or another rig's joints), then click: links the rig's controllers to its joints by name. After Auto Character System 3 by Lukasz Pazera (MIT) · operandi.acs.retargetInit"
+    },
+    {
+      "command": "operandi.acs.retargetAutoLink",
+      "label": "Auto Link",
+      "tooltip": "Link the controllers to the source joints again by their names · operandi.acs.retargetAutoLink"
+    },
+    {
+      "command": "operandi.acs.retargetBake",
+      "label": "Bake Retargeting",
+      "tooltip": "Key every linked controller on every frame of the current range so the rig follows the source, the hands and feet reaching where the source's go; arms and legs switch to FK · Shift+click: turns only · operandi.acs.retargetBake",
+      "variants": {
+        "shift": {
+          "line": "operandi.acs.retargetBake solve:rotations",
+          "label": "Bake Retargeting (Turns Only)",
+          "tooltip": "Bake with each controller taking only its source joint's turn; the hands and feet aren't moved to reach the source's · operandi.acs.retargetBake"
+        }
+      }
+    },
+    {
+      "command": "operandi.acs.retargetReduceKeys",
+      "label": "Reduce Keys",
+      "tooltip": "Remove baked keys the curves don't need (within about 0.1 degree) · operandi.acs.retargetReduceKeys"
+    },
+    {
+      "command": "operandi.acs.retargetClearLinks",
+      "label": "Clear Links",
+      "tooltip": "Unlink every controller; the source skeleton stays picked · operandi.acs.retargetClearLinks"
+    },
+    {
+      "command": "operandi.acs.retargetMapSaveDialog",
+      "label": "Save Retarget Map…",
+      "tooltip": "Save the links as a map file, to reuse on another source with the same joint names · operandi.acs.retargetMapSaveDialog"
+    },
+    {
+      "command": "operandi.acs.retargetMapLoadDialog",
+      "label": "Load Retarget Map…",
+      "tooltip": "Link the controllers from a map file, matching the source joints by name · operandi.acs.retargetMapLoadDialog"
+    },
+    {
+      "command": "operandi.acs.retargetCleanUp",
+      "label": "Clean Up Retargeting",
+      "tooltip": "Forget the source skeleton and links; baked keys stay · operandi.acs.retargetCleanUp"
+    },
+    {
+      "divider": "Rig Presets",
+      "id": "rig-presets"
+    },
+    {
+      "command": "operandi.acs.presetSaveDialog kind:guide",
+      "label": "Save Guide Preset…",
+      "tooltip": "Save where the rig's guides are, to fit another rig the same way · operandi.acs.presetSaveDialog kind:guide"
+    },
+    {
+      "command": "operandi.acs.presetSaveDialog kind:pose",
+      "label": "Save Pose Preset…",
+      "tooltip": "Save the selected controllers' pose (all of them when none is selected) · operandi.acs.presetSaveDialog kind:pose"
+    },
+    {
+      "command": "operandi.acs.presetSaveDialog kind:action",
+      "label": "Save Action Preset…",
+      "tooltip": "Save the controllers' animation curves · operandi.acs.presetSaveDialog kind:action"
+    },
+    {
+      "command": "operandi.acs.presetLoadDialog",
+      "label": "Load Preset…",
+      "tooltip": "Load a guide, pose or action preset onto the rig. A one-sided pose lands on the side you've selected, mirrored · operandi.acs.presetLoadDialog"
     },
     {
       "divider": "Muscles",

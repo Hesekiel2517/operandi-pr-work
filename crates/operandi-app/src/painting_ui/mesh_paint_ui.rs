@@ -5,15 +5,21 @@
 //! command (one undo step, MP-16; operandi-core mesh_paint.rs places and
 //! copies).
 //!
+//! The copies show while the press is held (#265): every change to the
+//! gesture shows the scene the release would make (`mesh_paint_show`),
+//! from the scene before the press, which the gesture keeps. Nothing is
+//! recorded until the release, which puts that scene back and runs the
+//! command, so the step is the same copies the preview showed.
+//!
 //! Paint modes (MP-03..08): Slide (press, drag to slide, release; Ctrl
 //! first: the drag sizes it), Strokes (copies scattered in the brush
 //! circle along the stroke), Drop / Drop (no Scale) (click; drag scales and
 //! turns it about the normal), Linear (A to B), Array (a rectangle's grid)
 //! and Radial (a ring from the centre out to the drag point). Shift snaps
 //! Linear and Radial to 45° steps and makes Array's rectangle square.
-use super::*;
 use crate::create_utility::{Utility, UtilityDrag};
 use crate::tool_form::{self as tf, ToolForm};
+use crate::*;
 use operandi_core::duplicate_items::ParentMode;
 use operandi_core::mesh_paint::{
     GeometrySource, MeshPaintSettings, MeshPaintStroke, PaintEffect, PaintMode, PaintParameter,
@@ -22,7 +28,7 @@ use operandi_core::mesh_paint::{
 
 /// A Mesh Paint gesture in progress.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Gesture {
+pub(crate) struct Gesture {
     /// Where the press was, on screen.
     pub start: Pos2,
     /// The pointer now.
@@ -34,6 +40,10 @@ pub(super) struct Gesture {
     pub points: Vec<PaintPoint>,
     pub last_dab: Option<Pos2>,
     pub seed: u64,
+    /// The scene from before the press while the stroke's copies are
+    /// shown in the editor (#265). Rays hit this, not the shown copies, so
+    /// a stroke never paints onto its own copies.
+    pub base: Option<operandi_core::Scene>,
 }
 
 /// A fresh seed per stroke; it is stored in the command, so undo, redo and
@@ -52,11 +62,57 @@ impl Operandi {
         }
     }
 
+    /// The scene being painted on: the one from before the press while the
+    /// stroke's copies are shown.
+    fn mesh_paint_scene(&self) -> &operandi_core::Scene {
+        self.mesh_paint.base.as_ref().unwrap_or(&self.editor.scene)
+    }
+
     /// The target's surface under `pos` (MP-02): point and normal.
     fn mesh_paint_hit(&self, pos: Pos2, r: Rect) -> Option<(DVec3, DVec3)> {
-        let target = self.editor.scene.active()?.id;
+        let scene = self.mesh_paint_scene();
+        let target = scene.active()?.id;
         let (origin, dir) = self.camera.ray(pos, r);
-        self.editor.scene.surface_hit(target, origin, dir)
+        scene.surface_hit(target, origin, dir)
+    }
+
+    /// #265: show what the release would place now. The editor's scene
+    /// becomes the scene from before the press plus the stroke's copies;
+    /// nothing is recorded.
+    fn mesh_paint_show(&mut self, r: Rect) {
+        let Some(s) = self.mesh_paint_settings() else {
+            return;
+        };
+        let stroke = self.mesh_paint_stroke(&s, &self.mesh_paint, r);
+        let base = match self.mesh_paint.base.take() {
+            Some(base) => base,
+            None => self.editor.scene.clone(),
+        };
+        self.editor.scene = base.clone();
+        if let Some(stroke) = stroke
+            && let Ok(Some(shown)) = self.editor.mesh_paint_preview(&stroke)
+        {
+            self.editor.scene = shown;
+        }
+        self.mesh_paint.base = Some(base);
+    }
+
+    /// Put back the scene from before the press, if the stroke's copies are
+    /// showing. Every command does this first (`run_ok`), so nothing ever
+    /// runs on or records the preview; the next drag shows it again.
+    pub(crate) fn mesh_paint_set_aside(&mut self) {
+        if let Some(base) = self.mesh_paint.base.take() {
+            self.editor.scene = base;
+        }
+    }
+
+    /// The press ended some other way (focus lost, a dialog): like a
+    /// sculpt or paint stroke, the stroke keeps what it painted.
+    pub(crate) fn finish_mesh_paint_stroke(&mut self) {
+        if self.mesh_paint.seed != 0 {
+            let r = self.viewport_rect;
+            self.mesh_paint_release(r);
+        }
     }
 
     /// The brush radius in world units at `at` (Adaptive size).
@@ -68,7 +124,7 @@ impl Operandi {
     }
 
     /// A press with Mesh Paint on.
-    pub(super) fn mesh_paint_press(
+    pub(crate) fn mesh_paint_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -89,33 +145,45 @@ impl Operandi {
             points: Vec::new(),
             last_dab: None,
             seed: seed(),
+            base: None,
         };
         if s.mode == PaintMode::Strokes {
             self.mesh_paint_dab(pos, r);
         }
+        // #265: the copy shows from the press (Slide: where it lands).
+        self.mesh_paint_show(r);
         input::GestureKind::Utility(UtilityDrag::MeshPaint)
     }
 
-    pub(super) fn mesh_paint_drag(&mut self, pos: Pos2, r: Rect) {
+    pub(crate) fn mesh_paint_drag(&mut self, pos: Pos2, r: Rect) {
+        let moved = self.mesh_paint.at != pos;
         self.mesh_paint.at = pos;
-        if self.mesh_paint_settings().map(|s| s.mode) == Some(PaintMode::Strokes) {
-            self.mesh_paint_dab(pos, r);
+        let changed = if self.mesh_paint_settings().map(|s| s.mode) == Some(PaintMode::Strokes) {
+            // Strokes: only a new dab changes what is placed.
+            self.mesh_paint_dab(pos, r)
+        } else {
+            moved
+        };
+        // A command set the copies aside: show them again.
+        if changed || self.mesh_paint.base.is_none() {
+            self.mesh_paint_show(r);
         }
     }
 
     /// Strokes (MP-04): once the pointer has gone a brush radius, scatter
     /// copies at random in the brush circle (Brush Density: up to one per
     /// 10 % per dab, a reading); each point's falloff is 1 at the centre,
-    /// 0 at the edge; the heading is the stroke's direction.
-    fn mesh_paint_dab(&mut self, pos: Pos2, r: Rect) {
+    /// 0 at the edge; the heading is the stroke's direction. True when it
+    /// dabbed.
+    fn mesh_paint_dab(&mut self, pos: Pos2, r: Rect) -> bool {
         let Some(s) = self.mesh_paint_settings() else {
-            return;
+            return false;
         };
         let radius = s.brush_size.max(1.) as f32;
         if let Some(last) = self.mesh_paint.last_dab
             && last.distance(pos) < radius
         {
-            return;
+            return false;
         }
         let heading = self.mesh_paint.last_dab.and_then(|last| {
             let a = self.mesh_paint_hit(last, r)?.0;
@@ -137,14 +205,46 @@ impl Operandi {
                 self.mesh_paint.points.push(pt);
             }
         }
+        true
     }
 
-    /// Release: the click or stroke becomes one command.
-    pub(super) fn mesh_paint_release(&mut self, r: Rect) {
+    /// Release: the click or stroke becomes one command, run on the scene
+    /// from before the press (the preview set aside first).
+    pub(crate) fn mesh_paint_release(&mut self, r: Rect) {
+        self.mesh_paint_set_aside();
         let Some(s) = self.mesh_paint_settings() else {
+            self.mesh_paint = Gesture::default();
             return;
         };
         let g = std::mem::take(&mut self.mesh_paint);
+        let Some(stroke) = self.mesh_paint_stroke(&s, &g, r) else {
+            self.status = "Mesh Paint: paint on the selected mesh's surface".into();
+            return;
+        };
+        let count = stroke.points.len();
+        if self.run_ok(Command::MeshPaint(Box::new(stroke))) {
+            self.status = format!(
+                "{}: {count} placed",
+                if s.replicas {
+                    "Mesh Paint Instancer"
+                } else if s.instances {
+                    "Mesh Paint Instance"
+                } else {
+                    "Mesh Paint"
+                }
+            );
+        }
+    }
+
+    /// What gesture `g` places in its paint mode, as the command's stroke;
+    /// `None` when none of its points is on the target.
+    fn mesh_paint_stroke(
+        &self,
+        s: &MeshPaintSettings,
+        g: &Gesture,
+        r: Rect,
+    ) -> Option<MeshPaintStroke> {
+        let s = *s;
         let (from, to) = (g.start, g.at);
         let screen_points: Vec<(Pos2, Option<Vec2>)> = match s.mode {
             PaintMode::Strokes => Vec::new(),
@@ -212,7 +312,7 @@ impl Operandi {
                     .collect()
             }
         };
-        let mut points = g.points;
+        let mut points = g.points.clone();
         for (at, along) in screen_points {
             let Some((p, n)) = self.mesh_paint_hit(at, r) else {
                 continue;
@@ -244,34 +344,21 @@ impl Operandi {
             points.push(pt);
         }
         if points.is_empty() {
-            self.status = "Mesh Paint: paint on the selected mesh's surface".into();
-            return;
+            return None;
         }
         let (_, _, up, _) = self.camera.basis();
         let brush_world = self.brush_world(&s, from, points[0].position, r);
-        let count = points.len();
-        if self.run_ok(Command::MeshPaint(Box::new(MeshPaintStroke {
+        Some(MeshPaintStroke {
             settings: s,
             points,
             seed: g.seed,
             view_up: up,
             brush_world,
-        }))) {
-            self.status = format!(
-                "{}: {count} placed",
-                if s.replicas {
-                    "Mesh Paint Instancer"
-                } else if s.instances {
-                    "Mesh Paint Instance"
-                } else {
-                    "Mesh Paint"
-                }
-            );
-        }
+        })
     }
 
     /// The brush circle (Strokes) or the gesture's line, rectangle or ring.
-    pub(super) fn draw_mesh_paint(&self, painter: &egui::Painter, hover: Option<Pos2>, _r: Rect) {
+    pub(crate) fn draw_mesh_paint(&self, painter: &egui::Painter, hover: Option<Pos2>, _r: Rect) {
         let Some(s) = self.mesh_paint_settings() else {
             return;
         };
@@ -311,7 +398,7 @@ fn snap45(from: Pos2, to: Pos2) -> Pos2 {
 }
 
 /// Mesh Paint's Tool Properties (the spec's settings).
-pub(super) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
     fn read(u: &Utility) -> MeshPaintSettings {
         match u {
             Utility::MeshPaint(s) => *s,

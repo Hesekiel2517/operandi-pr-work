@@ -108,7 +108,7 @@ fn loop_slice_cuts_the_selected_edges_ring_and_drop_is_one_step() {
     // A 3x3 grid; edge (0,0)-(1,0) runs along X, its ring crosses the
     // column of polygons i = 0 along Z.
     let mut e = editor(grid(3), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     let before = e.scene.clone();
     let steps = e.history.undo.len();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
@@ -150,7 +150,7 @@ fn loop_slice_cuts_the_selected_edges_ring_and_drop_is_one_step() {
 fn loop_slice_from_two_neighbouring_polygons_and_symmetry() {
     let mut e = editor(grid(3), Mode::Polygon);
     // Polygons (0,0) and (0,1) share the edge from (0,1) to (1,1).
-    e.scene.selection.faces = vec![0, 3];
+    e.scene.selection.faces = vec![0, 3].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     assert_eq!(params(&e).slice.loop_slice.rings, vec![(4, 5)]);
     let mut p = params(&e);
@@ -191,7 +191,7 @@ fn loop_slice_without_a_ring_changes_nothing_and_cancel_restores() {
 #[test]
 fn slice_selected_keeps_inside_the_selection_and_ngons_continue_when_asked() {
     let mut e = editor(grid(3), Mode::Polygon);
-    e.scene.selection.faces = vec![0, 3];
+    e.scene.selection.faces = vec![0, 3].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     let mut p = params(&e);
     p.slice.loop_slice.slice_selected = true;
@@ -223,7 +223,7 @@ fn slice_selected_keeps_inside_the_selection_and_ngons_continue_when_asked() {
     m.faces.push(face(vec![6, 8, 9, 7]));
     for ngon in [false, true] {
         let mut e = editor(m.clone(), Mode::Edge);
-        e.scene.selection.edges = vec![(0, 1)];
+        e.scene.selection.edges = vec![(0, 1)].into();
         e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
         let mut p = params(&e);
         p.slice.loop_slice.slice_ngon = ngon;
@@ -249,7 +249,7 @@ fn preserve_curvature_follows_a_bent_ring() {
     }
     for curved in [false, true] {
         let mut e = editor(m.clone(), Mode::Edge);
-        e.scene.selection.edges = vec![(2, 4)];
+        e.scene.selection.edges = vec![(2, 4)].into();
         e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
         let mut p = params(&e);
         p.slice.loop_slice.preserve_curvature = curved;
@@ -528,10 +528,21 @@ fn polygon_slice_cuts_with_a_plane_and_infinite_off_keeps_to_the_line() {
     let mut e = editor(grid(4), Mode::Polygon);
     e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
     let mut p = params(&e);
-    // The line only covers x = 0..2 at z = 1.5: two polygons of the row.
-    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, 0.2, 1.8)];
+    // The line crosses x = 0..2 at z = 1.5 completely: two polygons of
+    // the row split.
+    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, -0.5, 2.)];
     preview(&mut e, p.clone());
     assert_eq!(mesh(&e).faces.len(), 16 + 2);
+    // SL-04: a line that stops inside polygons doesn't split them; they
+    // only gain points where it ends.
+    p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, 0.2, 1.8)];
+    preview(&mut e, p.clone());
+    assert_eq!(
+        (mesh(&e).faces.len(), mesh(&e).vertices.len()),
+        (16, 25 + 2)
+    );
+    assert!(has_point(mesh(&e), DVec3::new(0.2, 0., 1.5)));
+    assert!(has_point(mesh(&e), DVec3::new(1.8, 0., 1.5)));
     p.slice.polygon_slice.infinite = true;
     preview(&mut e, p.clone());
     assert_eq!(mesh(&e).faces.len(), 16 + 4);
@@ -541,7 +552,7 @@ fn polygon_slice_cuts_with_a_plane_and_infinite_off_keeps_to_the_line() {
     e.dispatch(Command::Cancel).unwrap();
     // Selected polygons only.
     let mut e = editor(grid(4), Mode::Polygon);
-    e.scene.selection.faces = vec![4, 5];
+    e.scene.selection.faces = vec![4, 5].into();
     e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
     let mut p = params(&e);
     p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, -1., 5.)];
@@ -611,7 +622,7 @@ fn fast_slice_waits_for_the_release() {
 #[test]
 fn options_carry_to_the_next_session_but_cuts_do_not() {
     let mut e = editor(grid(2), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     let mut p = params(&e);
     p.slice.loop_slice.set_count(2);
@@ -627,7 +638,7 @@ fn options_carry_to_the_next_session_but_cuts_do_not() {
 #[test]
 fn sliced_mesh_saves_and_reopens() {
     let mut e = editor(grid(2), Mode::Edge);
-    e.scene.selection.edges = vec![(0, 1)];
+    e.scene.selection.edges = vec![(0, 1)].into();
     e.dispatch(Command::Activate(Tool::LoopSlice)).unwrap();
     let p = params(&e);
     preview(&mut e, p);

@@ -2,11 +2,11 @@
 //! PartActionCenter kit; core in `part_action_center.rs`): each part turns
 //! and scales about a spot on its own box. The submenu picks the spot and
 //! what a part is; the choice is kept while Part stays the centre.
-use super::*;
+use crate::*;
 use operandi_core::{PartBox, PartCenter, PartSource};
 
 impl Operandi {
-    pub(super) fn part_center_menu(&mut self, ui: &mut Ui, current: ActionContext) {
+    pub(crate) fn part_center_menu(&mut self, ui: &mut Ui, current: ActionContext) {
         let chosen = match current.center {
             CenterMode::Part(part) => Some(part),
             _ => None,

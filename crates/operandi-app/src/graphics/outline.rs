@@ -1,6 +1,6 @@
 //! Render-only shared-edge ownership and screen-space stroke tessellation.
 //! Mesh identity, not coincident world position, determines a shared edge.
-use super::{camera::Camera, camera::View, gpu::Vertex};
+use crate::{camera::Camera, camera::View, gpu::Vertex};
 use eframe::egui::*;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};

@@ -3,8 +3,8 @@
 //! so undo, scripts and the bridge agree; a press that drags folds its
 //! moves into the click's one step (SK-19, UIC-161). Its options sit in a
 //! small floating window (UIC-183), hidden with the animation switch.
-use super::*;
 use crate::command_handlers::Commands;
+use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 use operandi_core::skeleton;
 
@@ -43,6 +43,8 @@ pub(crate) struct SkeletonTool {
     pub(crate) current: Option<u64>,
     /// The open Bind dialog (bind_dialog_ui.rs).
     pub(crate) bind: Option<form::Dialog>,
+    /// The open Bind Map dialog (bind_map_dialog_ui.rs).
+    pub(crate) bind_map: Option<crate::rigging::bind_map_dialog_ui::BindMapDialog>,
     /// The open Fill by Distance dialog and the mesh and influence it is
     /// for, if the Skin list's menu named them (influence_dialog_ui.rs).
     pub(crate) fill: Option<(form::Dialog, String)>,
@@ -68,6 +70,7 @@ impl Default for SkeletonTool {
             preserve: false,
             current: None,
             bind: None,
+            bind_map: None,
             fill: None,
             seen: None,
         }
@@ -151,7 +154,7 @@ fn xyz(p: DVec3) -> String {
 }
 
 impl Operandi {
-    pub(super) fn skeleton_active(&self) -> bool {
+    pub(crate) fn skeleton_active(&self) -> bool {
         self.skeleton.on && crate::anim_switch::enabled()
     }
 
@@ -221,7 +224,7 @@ impl Operandi {
     }
 
     /// A primary press with the Skeleton tool: what the press starts.
-    pub(super) fn skeleton_press(
+    pub(crate) fn skeleton_press(
         &mut self,
         pos: Pos2,
         r: Rect,
@@ -311,7 +314,7 @@ impl Operandi {
 
     /// Dragging places the joint (SK-10) or moves it (SK-12 Edit), in the
     /// plane facing the view at its depth.
-    pub(super) fn skeleton_drag(&mut self, d: &SkelDrag, start: Pos2, pos: Pos2, r: Rect) {
+    pub(crate) fn skeleton_drag(&mut self, d: &SkelDrag, start: Pos2, pos: Pos2, r: Rect) {
         if pos.distance(start) < 2. || self.editor.scene.item(d.joint).is_none() {
             return;
         }
@@ -370,7 +373,7 @@ impl Operandi {
     }
 
     /// The press's steps become one (SK-19).
-    pub(super) fn skeleton_release(&mut self, d: &SkelDrag) {
+    pub(crate) fn skeleton_release(&mut self, d: &SkelDrag) {
         operandi_core::command_exec::fold_steps(&mut self.editor, d.mark, d.label);
     }
 
@@ -394,7 +397,7 @@ impl Operandi {
 
     /// SK-40: selecting a bound joint selects its weight map, so the
     /// Vertex Map Tools paint it and Vertex Map shading shows it.
-    pub(super) fn joint_selects_its_map(&mut self) {
+    pub(crate) fn joint_selects_its_map(&mut self) {
         let now = self.editor.scene.selection.item;
         if now == self.skeleton.seen {
             return;
@@ -409,8 +412,9 @@ impl Operandi {
     }
 
     /// The Skeleton tool's options (SK-12..16), while it is on.
-    pub(super) fn skeleton_window(&mut self, ctx: &Context) {
+    pub(crate) fn skeleton_window(&mut self, ctx: &Context) {
         self.bind_dialog(ctx);
+        self.bind_map_dialog(ctx);
         self.fill_by_distance_dialog(ctx);
         self.joint_selects_its_map();
         self.pose_window(ctx);

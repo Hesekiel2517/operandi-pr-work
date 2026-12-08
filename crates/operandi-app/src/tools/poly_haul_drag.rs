@@ -3,12 +3,12 @@
 //! Split, Tear, Slide and Remove act on the element under the pointer when
 //! the drag starts. Drag gains are provisional (only the result shapes were
 //! specified).
-use super::*;
+use crate::*;
 use operandi_core::{HaulTarget, PolyHaulMode};
 
 /// What a Poly Haul drag started on.
 #[derive(Clone)]
-pub(super) struct HaulDrag {
+pub(crate) struct HaulDrag {
     pub mode: PolyHaulMode,
     pub start_offset: f64,
     pub target: HaulTarget,
@@ -20,7 +20,7 @@ pub(super) struct HaulDrag {
 }
 
 impl Operandi {
-    pub(super) fn begin_poly_haul(&mut self, l: &Live, pos: Pos2, r: Rect) -> input::GestureKind {
+    pub(crate) fn begin_poly_haul(&mut self, l: &Live, pos: Pos2, r: Rect) -> input::GestureKind {
         let mode = l.params.poly_haul_mode;
         let mut drag = HaulDrag {
             mode,
@@ -105,7 +105,7 @@ impl Operandi {
     }
 
     /// One frame of a Poly Haul drag.
-    pub(super) fn poly_haul_drag(&mut self, drag: &HaulDrag, start: Pos2, pos: Pos2, r: Rect) {
+    pub(crate) fn poly_haul_drag(&mut self, drag: &HaulDrag, start: Pos2, pos: Pos2, r: Rect) {
         let gain = self.camera.distance / (r.height() as f64 * 0.9);
         let mut amount = self
             .editor
