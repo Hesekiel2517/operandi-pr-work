@@ -158,6 +158,22 @@ You also confirm two things:
 If your employer has rights to what you write, check with them before you
 contribute.
 
+## Working on Windows
+
+A few things that trip up a first pull request from Windows:
+
+- **Install the GitHub CLI** (`winget install GitHub.cli`, then
+  `gh auth login`). Without it, you or your AI agent can't open or update
+  a pull request from the command line. You'd have to use the website.
+- **The checks read files as UTF-8.** `scripts/function-size.py` (and
+  the split-when-touched check) used to misread files under Windows' own
+  text encoding and flag functions nobody had touched. That's fixed. If an
+  older checkout still does it, set `PYTHONUTF8=1` for the run.
+- **Your first pull requests wait for CI.** GitHub holds the checks on a
+  newcomer's pull request from a fork ("action required", no results)
+  until a maintainer approves the run. Nothing is wrong. Say in the pull
+  request which checks you ran yourself, and we'll start CI.
+
 ## Making a change
 
 1. For anything bigger than a small fix, open an issue yourself (or pick
