@@ -309,6 +309,32 @@ fn freeze_writes_the_simulated_shape_and_ends_the_cloth() {
     assert_eq!(e.scene.item(sheet).unwrap().mesh.vertices, rest);
 }
 
+/// Freeze depends on the scene and the frame, not on a loaded cache: the
+/// same scene reopened without its cache freezes to the same shape
+/// (review of #862).
+#[test]
+fn freeze_without_a_cache_simulates_to_the_same_shape() {
+    let mut e = Editor::default();
+    let sheet = curtain(&mut e);
+    ok(&mut e, "operandi.physics.simulate frame:12");
+    go_to(&mut e, 12);
+    let simulated = shown(&e, sheet);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut fresh = Editor {
+        scene: persistence::decode(&bytes).unwrap(),
+        ..Editor::default()
+    };
+    go_to(&mut fresh, 12);
+    ok(
+        &mut fresh,
+        &format!("operandi.physics.cloth.freeze item:{sheet}"),
+    );
+    let frozen = &fresh.scene.item(sheet).unwrap().mesh.vertices;
+    for (a, b) in frozen.iter().zip(&simulated) {
+        assert!(a.distance(*b) < 1e-9, "{a} not {b}");
+    }
+}
+
 #[test]
 fn cloth_saves_reopens_and_keeps_its_cache() {
     let mut e = Editor::default();

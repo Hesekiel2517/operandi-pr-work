@@ -23,10 +23,11 @@ use std::collections::BTreeMap;
 use glam::{DMat4, DVec3};
 use serde_json::{Map, Value};
 
+use crate::physics::physics_shatter_look::{Look, faces_of};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, vector};
 use crate::physics_constraints::ConstraintType;
 use crate::physics_items::{PhysicsBody, PhysicsData};
-use crate::{Command, Editor, Face, Mesh, Result, Scene};
+use crate::{Command, Editor, Mesh, Result, Scene};
 
 type Args = Map<String, Value>;
 
@@ -44,6 +45,12 @@ pub const INSIDE_MATERIAL: &str = "Shatter Inside";
 pub const BOND_NAME: &str = "Bond";
 /// Points this close to a cut's plane lie on it, metres.
 const ON_PLANE: f64 = 1.0e-6;
+/// Random tries per piece to place its seed inside the mesh: a thin or
+/// hollow mesh refuses most, and past this Shatter makes fewer pieces.
+const SEED_TRIES: u32 = 200;
+/// Two seeds closer than this share of the mesh's size are one seed (their
+/// half-way plane would be undefined).
+const SEED_GAP: f64 = 1.0e-6;
 
 /// Where the seeds of the pieces go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,8 +131,8 @@ impl Default for ShatterOptions {
 #[derive(Clone, Debug)]
 pub struct Piece {
     pub points: Vec<DVec3>,
-    /// Triangles, each with its material tag.
-    pub triangles: Vec<([u32; 3], String)>,
+    /// Triangles, each with the face data of the polygon it came from.
+    pub triangles: Vec<([u32; 3], Look)>,
     pub cell: usize,
     pub volume: f64,
 }
@@ -200,8 +207,8 @@ pub fn shatter_mesh(mesh: &Mesh, world: DMat4, o: &ShatterOptions) -> Result<Sha
     crate::physics::physics_shatter_levels::break_again(out, o)
 }
 
-/// The mesh's polygons as world-space triangles with their material.
-fn triangles_of(mesh: &Mesh, world: DMat4) -> Result<Vec<([DVec3; 3], String)>> {
+/// The mesh's polygons as world-space triangles with their face data.
+fn triangles_of(mesh: &Mesh, world: DMat4) -> Result<Vec<([DVec3; 3], Look)>> {
     let tris = crate::static_mesh::triangulated(mesh)?;
     let mut out = Vec::with_capacity(tris.faces.len());
     for (f, face) in tris.faces.iter().enumerate() {
@@ -213,7 +220,7 @@ fn triangles_of(mesh: &Mesh, world: DMat4) -> Result<Vec<([DVec3; 3], String)>> 
             .iter()
             .map(|&v| world.transform_point3(tris.vertices[v as usize]))
             .collect::<Vec<_>>();
-        out.push(([p[0], p[1], p[2]], face.material.clone()));
+        out.push(([p[0], p[1], p[2]], Look::of_face(&tris, f)));
     }
     if out.is_empty() {
         return Err("Shatter needs a mesh with polygons".into());
@@ -223,7 +230,7 @@ fn triangles_of(mesh: &Mesh, world: DMat4) -> Result<Vec<([DVec3; 3], String)>> 
 
 /// The triangles as one Manifold solid, each source triangle its own run
 /// so pieces keep their outside faces' materials.
-fn solid_of(soup: &[([DVec3; 3], String)]) -> Result<manifold_csg::Manifold> {
+fn solid_of(soup: &[([DVec3; 3], Look)]) -> Result<manifold_csg::Manifold> {
     // Weld equal points so Manifold sees a closed surface.
     let mut index: BTreeMap<[u64; 3], u32> = BTreeMap::new();
     let mut pos: Vec<f64> = Vec::new();
@@ -256,7 +263,7 @@ const RUN_BASE: u32 = 1 << 30;
 
 /// Whether `p` is inside the triangles (a ray along +X crosses them an
 /// odd number of times).
-fn inside(soup: &[([DVec3; 3], String)], p: DVec3) -> bool {
+fn inside(soup: &[([DVec3; 3], Look)], p: DVec3) -> bool {
     let mut crossings = 0;
     for ([a, b, c], _) in soup {
         // The ray p + t·X meets the triangle's plane where the YZ
@@ -279,7 +286,7 @@ fn inside(soup: &[([DVec3; 3], String)], p: DVec3) -> bool {
 }
 
 /// The seeds: `o.pieces` points inside the mesh, placed by the pattern.
-fn seeds(soup: &[([DVec3; 3], String)], o: &ShatterOptions) -> Vec<DVec3> {
+fn seeds(soup: &[([DVec3; 3], Look)], o: &ShatterOptions) -> Vec<DVec3> {
     let (lo, hi) = soup.iter().flat_map(|(t, _)| t.iter()).fold(
         (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
         |(lo, hi), p| (lo.min(*p), hi.max(*p)),
@@ -291,7 +298,7 @@ fn seeds(soup: &[([DVec3; 3], String)], o: &ShatterOptions) -> Vec<DVec3> {
     let mut random = Random(u64::from(o.seed));
     let mut out = Vec::with_capacity(o.pieces as usize);
     let mut tries = 0;
-    while out.len() < o.pieces as usize && tries < o.pieces * 200 {
+    while out.len() < o.pieces as usize && tries < o.pieces * SEED_TRIES {
         tries += 1;
         let p = match o.pattern {
             ShatterPattern::Uniform => {
@@ -306,7 +313,7 @@ fn seeds(soup: &[([DVec3; 3], String)], o: &ShatterOptions) -> Vec<DVec3> {
                 impact + along * reach * random.next().powi(3)
             }
         };
-        if inside(soup, p) && out.iter().all(|q: &DVec3| q.distance(p) > reach * 1.0e-6) {
+        if inside(soup, p) && out.iter().all(|q: &DVec3| q.distance(p) > reach * SEED_GAP) {
             out.push(p);
         }
     }
@@ -363,10 +370,10 @@ pub(crate) fn plane(a: DVec3, b: DVec3) -> (DVec3, f64) {
 }
 
 /// An island of cell `cell` as a piece: its triangles keep their source
-/// polygon's material; faces on a cut plane get the inside material.
+/// polygon's face data; faces on a cut plane get the inside material.
 fn piece_of(
     island: &manifold_csg::Manifold,
-    soup: &[([DVec3; 3], String)],
+    soup: &[([DVec3; 3], Look)],
     seeds: &[DVec3],
     cell: usize,
     volume: f64,
@@ -386,16 +393,13 @@ fn piece_of(
         let (from, to) = (starts[r] as usize, starts[r + 1] as usize);
         for t in verts[from..to].chunks(3) {
             let tri = [t[0] as u32, t[1] as u32, t[2] as u32];
-            let source = id
-                .checked_sub(RUN_BASE)
-                .and_then(|s| soup.get(s as usize))
-                .map(|(_, m)| m.clone());
-            let cut = on_a_cut(&tri.map(|v| points[v as usize]), seeds, cell);
-            let material = match source {
-                Some(m) if !cut => m,
-                _ => INSIDE_MATERIAL.to_string(),
+            let at = tri.map(|v| points[v as usize]);
+            let source = id.checked_sub(RUN_BASE).and_then(|s| soup.get(s as usize));
+            let look = match source {
+                Some((corners, look)) if !on_a_cut(&at, seeds, cell) => look.on(corners, at),
+                _ => Look::inside(),
             };
-            triangles.push((tri, material));
+            triangles.push((tri, look));
         }
     }
     Piece {
@@ -481,21 +485,11 @@ pub(crate) fn overlap(a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> bool {
 /// A piece as a mesh centred on its own middle, and that middle.
 pub(crate) fn piece_mesh(piece: &Piece) -> (Mesh, DVec3) {
     let centre = piece.points.iter().copied().sum::<DVec3>() / piece.points.len().max(1) as f64;
-    let faces = piece
-        .triangles
-        .iter()
-        .map(|(t, m)| Face {
-            vertices: t.to_vec(),
-            uv: None,
-            material: m.clone(),
-            smooth: false,
-            part: None,
-            material_label: None,
-        })
-        .collect::<Vec<_>>();
+    let (faces, uv_maps) = faces_of(&piece.triangles);
     let mesh = Mesh {
         vertices: piece.points.iter().map(|p| *p - centre).collect(),
         faces: faces.into(),
+        uv_maps: uv_maps.into(),
         ..Default::default()
     };
     (mesh, centre)

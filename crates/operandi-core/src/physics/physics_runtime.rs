@@ -266,7 +266,12 @@ fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
             continue;
         }
         let frame = frame.min(end) as i32;
-        if step && run.sim.cache_status().at(frame) != FrameStatus::Valid {
+        if step
+            && run
+                .sim
+                .frame(frame)
+                .is_none_or(|f| f.status != FrameStatus::Valid)
+        {
             // A failed step leaves the frame missing; it shows its setup.
             let _ = run.sim.advance_to(frame, &AtomicBool::new(false), |_| {});
         }
@@ -591,7 +596,11 @@ impl Editor {
         state.runs.values().all(|run| {
             let s = &run.sim.setup().settings;
             let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
-            frame <= start || run.sim.cache_status().at(frame.min(end) as i32) == FrameStatus::Valid
+            // One frame's status, not the whole range's: play asks every
+            // frame, and building the range each time made it quadratic.
+            frame <= start
+                || (run.sim.frame(frame.min(end) as i32))
+                    .is_some_and(|f| f.status == FrameStatus::Valid)
         })
     }
 

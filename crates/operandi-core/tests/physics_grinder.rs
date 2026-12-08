@@ -3,7 +3,9 @@
 //! with crumbs) down between them. The rollers crack the block's bonds,
 //! pieces come out below the rollers, and crumbs fly where it cracks.
 //! `grinder_scene` builds it; the ignored `write_grinder_fixture` saves
-//! it as fixtures/physics-grinder.opscene to open in the app.
+//! it as development/physics-grinder.opscene (git-ignored) to open in the
+//! app. The tests build the scene in code, so no scene file is kept in
+//! git (review of #862).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::animation::ChannelKey;
@@ -212,12 +214,12 @@ fn the_rollers_crush_the_block_and_crumbs_fly() {
 /// Saves the scene for the app: `cargo test --locked --workspace
 /// --features operandi-app/physics -- write_grinder_fixture --ignored`.
 #[test]
-#[ignore = "writes fixtures/physics-grinder.opscene"]
+#[ignore = "writes development/physics-grinder.opscene"]
 fn write_grinder_fixture() {
     let e = grinder_scene(TURNS, GRIND_FORCE);
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/physics-grinder.opscene");
-    persistence::save(&path, &e.scene).unwrap();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../development");
+    std::fs::create_dir_all(&folder).unwrap();
+    persistence::save(&folder.join("physics-grinder.opscene"), &e.scene).unwrap();
 }
 
 /// The fastest any piece moves (m/s) while it is still above the floor.

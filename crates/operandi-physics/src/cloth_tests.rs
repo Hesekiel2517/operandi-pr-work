@@ -359,3 +359,24 @@ fn the_same_cloth_gives_the_same_frames_and_a_resume_matches() {
         assert_eq!(a, cloth(&loaded, f), "frame {f} after a resume");
     }
 }
+
+/// A cache whose cloth has fewer points than the setup (damaged) is
+/// refused on resume, not a panic on the pins (review of #862).
+#[test]
+fn a_damaged_cloth_cache_is_refused_on_resume() {
+    let setup = scene(curtain(), SECOND);
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    half.advance_to(10, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    let mut damaged = Simulation::new(setup).unwrap();
+    damaged.cache = half.cache.clone();
+    for f in damaged.cache.frames.values_mut() {
+        for c in &mut f.solved.state.cloths {
+            c.positions.truncate(3);
+            c.velocities.truncate(3);
+        }
+    }
+    let done = damaged.advance_to(SECOND, &AtomicBool::new(false), |_| {});
+    let error = done.expect_err("a damaged cache is refused").to_string();
+    assert!(error.contains("doesn't match"), "{error}");
+}

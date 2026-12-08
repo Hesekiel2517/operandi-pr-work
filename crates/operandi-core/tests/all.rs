@@ -812,6 +812,8 @@ mod physics_shatter_crumbs;
 mod physics_shatter_hit;
 #[path = "physics_shatter_levels.rs"]
 mod physics_shatter_levels;
+#[path = "physics_shatter_look.rs"]
+mod physics_shatter_look;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
 #[path = "pick_order.rs"]

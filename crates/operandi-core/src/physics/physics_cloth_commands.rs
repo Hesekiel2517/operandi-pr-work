@@ -162,14 +162,18 @@ impl Editor {
         Ok(items)
     }
 
-    /// Freeze Simulation on cloth: the shown points become the mesh's own,
-    /// and the meshes stop being cloth. One undo step.
+    /// Freeze Simulation on cloth: the points simulated at the current
+    /// frame become the mesh's own, and the meshes stop being cloth. One
+    /// undo step. Uses the cache when it holds the frame, else simulates
+    /// (physics_simulated_now.rs).
     fn physics_freeze_cloth(&mut self, items: Vec<u64>) -> Result<()> {
         let items = self.cloths_among(items)?;
+        let shows = |s: &crate::Scene| items.iter().all(|&id| s.cloth_points.get(id).is_some());
+        let simulated = self.physics_simulated_now(shows)?;
         let mut frozen = Vec::new();
         for &id in &items {
             let item = self.scene.item(id).expect("checked");
-            let Some(points) = self.scene.cloth_points.get(id) else {
+            let Some(points) = simulated.cloth_points.get(id) else {
                 continue;
             };
             if points.len() != item.mesh.vertices.len() {
@@ -177,6 +181,7 @@ impl Editor {
             }
             frozen.push((id, local_points(points, self.scene.world_matrix(id)?)));
         }
+        drop(simulated);
         if frozen.is_empty() {
             return Err("Simulate the cloth first: nothing is simulated at this frame".into());
         }

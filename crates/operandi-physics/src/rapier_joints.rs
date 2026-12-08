@@ -28,6 +28,10 @@ const MOTOR_DAMPING: f32 = 1.0e6;
 #[derive(Clone, Debug)]
 pub(crate) struct JointSlot {
     pub id: ConstraintId,
+    /// The bodies the constraint names: a joint follows a piece that
+    /// breaks off its compound onto a body of its own ([`rehang_joints`]).
+    pub body_a: BodyId,
+    pub body_b: Option<BodyId>,
     pub handle: ImpulseJointHandle,
     /// Body A (Rapier's second body) and the joint's anchor on it.
     pub body: RigidBodyHandle,
@@ -68,6 +72,8 @@ pub(crate) fn insert_joints(
         let anchor = rapier_pose(pose_a).inverse() * rapier_pose(c.frame);
         slots.push(JointSlot {
             id: c.id,
+            body_a: c.body_a,
+            body_b: c.body_b,
             handle,
             body: handle_a,
             anchor: anchor.translation,
@@ -180,6 +186,44 @@ pub(crate) fn break_overloaded(world: &mut PhysicsWorld, slots: &[JointSlot]) {
         if lin.length() > slot.break_force || torque > slot.break_torque {
             world.remove_impulse_joint(slot.handle);
         }
+    }
+}
+
+/// After bonds broke: a joint on a piece that moved onto a body of its
+/// own moves with it, its frames carried into the new body, so a hinge on
+/// a piece that breaks off still holds that piece (review of #862).
+/// `handle_of` gives a body's handle now.
+pub(crate) fn rehang_joints(
+    world: &mut PhysicsWorld,
+    slots: &mut [JointSlot],
+    handle_of: impl Fn(BodyId) -> Option<RigidBodyHandle>,
+) {
+    for slot in slots {
+        let Some(joint) = world.impulse_joints.get(slot.handle) else {
+            continue; // broken
+        };
+        // Rapier's first body is B (or the world anchor), its second A.
+        let (old_b, old_a) = (joint.body1(), joint.body2());
+        let new_a = handle_of(slot.body_a).unwrap_or(old_a);
+        let new_b = slot.body_b.and_then(&handle_of).unwrap_or(old_b);
+        if (new_a, new_b) == (old_a, old_b) {
+            continue;
+        }
+        // At the split both bodies are where the pieces were: a frame on
+        // the old body is this one on the new.
+        let carry = |from: RigidBodyHandle, to: RigidBodyHandle| {
+            Some(world.bodies.get(to)?.position().inverse() * *world.bodies.get(from)?.position())
+        };
+        let (Some(into_a), Some(into_b)) = (carry(old_a, new_a), carry(old_b, new_b)) else {
+            continue;
+        };
+        let mut data = joint.data;
+        data.local_frame1 = into_b * data.local_frame1;
+        data.local_frame2 = into_a * data.local_frame2;
+        world.remove_impulse_joint(slot.handle);
+        slot.handle = world.insert_impulse_joint(new_b, new_a, data);
+        slot.anchor = into_a.transform_point(slot.anchor);
+        slot.body = new_a;
     }
 }
 

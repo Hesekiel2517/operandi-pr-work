@@ -1,7 +1,7 @@
 //! One particle system's frame on the graphics card (physics stage 7).
 //!
-//! The CPU emits every particle the frame would, ignoring the system's
-//! limit; the card moves, collides and ages them all, each from the
+//! The CPU emits the particles the frame would (at most the system's
+//! limit per substep, the most it can take); the card moves, collides and ages them all, each from the
 //! substep it is born in; then the CPU applies the limit in emission
 //! order (a particle refused there never touched anything) and puts hits
 //! and deaths in the order the CPU path makes them: substep by substep,
@@ -32,7 +32,11 @@ impl ParticleWorld {
             return false;
         };
         let s = &self.systems[si];
-        // Everything the frame emits, unlimited, and the substep of each.
+        // What the frame emits and the substep of each. Within a substep
+        // the CPU takes the first ones that fit under the limit (deaths
+        // free slots only at its end), so no more than the limit per
+        // substep can be taken: the rest are counted but never built, so
+        // a huge burst under a small limit costs nothing (review of #862).
         let mut fresh = ParticleFrame {
             system: s.id,
             next_id: p.next_id,
@@ -40,12 +44,14 @@ impl ParticleWorld {
             ..ParticleFrame::default()
         };
         let mut births: Vec<u32> = Vec::new();
+        let cap = s.max_particles as usize;
         for k in 0..self.substeps {
             let t0 = k as f32 / self.substeps as f32;
+            let room = fresh.len().saturating_add(cap);
             if k == 0 {
-                self.emit_events(si, &mut fresh, frame, impacts, last_hits, usize::MAX);
+                self.emit_events(si, &mut fresh, frame, impacts, last_hits, room);
             }
-            self.emit_timed(si, &mut fresh, frame, t0, h, k == 0, usize::MAX);
+            self.emit_timed(si, &mut fresh, frame, t0, h, k == 0, room);
             births.resize(fresh.len(), k);
         }
         let old = p.len();

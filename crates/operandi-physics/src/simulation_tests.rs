@@ -341,3 +341,28 @@ fn a_simulation_can_move_to_another_thread() {
     fn needs_send<T: Send>() {}
     needs_send::<Simulation>();
 }
+
+/// A checkpoint the solver can't read (one an older build wrote, whose
+/// snapshot holds less) is passed over: stepping goes on from the one
+/// before it, or from the start, to the same frames (review of #862).
+#[test]
+fn an_unreadable_checkpoint_resumes_from_an_earlier_one() {
+    let whole = run(falling_cubes(2, 40), 40);
+    let mut sim = run(falling_cubes(2, 40), 40);
+    let start = sim.setup().settings.frame_start;
+    for (&f, snapshot) in sim.cache.checkpoints.iter_mut() {
+        if f != start {
+            *snapshot = vec![1, 2, 3];
+        }
+    }
+    sim.cache.frames.retain(|&f, _| f < 25);
+    let cache = sim.cache.clone();
+    let mut sim = Simulation::new(falling_cubes(2, 40)).unwrap();
+    sim.cache = cache;
+    sim.advance_to(40, &no_cancel(), |_| {}).unwrap();
+    assert_eq!(states(&sim, 40), states(&whole, 40));
+    let start_only: Vec<i32> = (sim.cache.checkpoints.keys().copied())
+        .filter(|&f| f <= 20)
+        .collect();
+    assert_eq!(start_only, vec![start], "the unreadable ones are gone");
+}

@@ -56,9 +56,8 @@ impl Editor {
             )?;
         let t = probe.scene.time.rate.tick_of(frame);
         probe.set_current_time(t, false)?;
-        let then = probe
-            .evaluated(crate::evaluate::Purpose::Final)
-            .world_matrix(item)?;
+        // The body's simulated pose (scene.physics_poses) at that frame.
+        let then = probe.scene.world_matrix(item)?;
         let now = self.scene.world_matrix(item)?;
         Ok(now.transform_point3(then.inverse().transform_point3(at)))
     }

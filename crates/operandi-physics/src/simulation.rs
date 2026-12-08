@@ -265,7 +265,7 @@ impl Simulation {
     /// that frame. Frames between it and `frame` are valid and get stepped
     /// again (to the same result) without being rewritten.
     fn resume_solver_at(&mut self, frame: i32) -> Result<i32> {
-        let (checkpoint, snapshot) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
+        let (checkpoint, _) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
             PhysicsError::Solver(format!("no checkpoint at or before frame {frame}"))
         })?;
         if let Some(at) = self.solver_at
@@ -274,23 +274,32 @@ impl Simulation {
         {
             return Ok(at);
         }
-        let at = checkpoint;
-        let (snapshot, smoke) = match &self.smokes {
-            Some(_) => crate::smoke_world::split_state(snapshot)?,
-            None => (snapshot, Vec::new()),
-        };
-        self.solver.restore(snapshot)?;
-        self.smoke_state = smoke;
+        let at = self.restore_nearest(frame)?;
         self.solver_at = Some(at);
         // A cached frame holds the particles' whole state.
         self.particle_state = match self.cache.frames.get(&at) {
             Some(c) if !c.solved.state.particles.is_empty() => c.solved.state.particles.clone(),
             _ => self.particles.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
+        let fresh_cloth = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
         self.cloth_state = match self.cache.frames.get(&at) {
             Some(c) if !c.solved.state.cloths.is_empty() => c.solved.state.cloths.clone(),
-            _ => self.cloths.as_ref().map_or_else(Vec::new, |w| w.start()),
+            _ => fresh_cloth.clone(),
         };
+        // A damaged cache can hold cloth whose points don't match the
+        // setup's (its pins index them): refuse it rather than panic
+        // (review of #862).
+        let fits = self.cloth_state.len() == fresh_cloth.len()
+            && (self.cloth_state.iter().zip(&fresh_cloth)).all(|(c, f)| {
+                c.cloth == f.cloth
+                    && c.positions.len() == f.positions.len()
+                    && c.velocities.len() == f.velocities.len()
+            });
+        if !fits {
+            return Err(PhysicsError::Solver(format!(
+                "the cloth of frame {at} doesn't match its setup; simulate from the start"
+            )));
+        }
         self.mpm_state = match self.cache.frames.get(&at) {
             Some(c) if !c.solved.state.mpms.is_empty() => c.solved.state.mpms.clone(),
             _ => self.mpms.as_ref().map_or_else(Vec::new, |w| w.start()),
@@ -404,6 +413,39 @@ impl Simulation {
             .map_or(&solved.state, |c| &c.solved.state);
         world.step(&mut self.flip_state, before, &solved.state, frame);
         solved.state.flips = self.flip_state.clone();
+    }
+
+    /// Restores the solver from the latest checkpoint at or before `frame`
+    /// that it can read, and returns that checkpoint's frame. A checkpoint
+    /// it can't read (one a file written by an older build kept, whose
+    /// snapshot holds less) is dropped and the one before it tried; the
+    /// start frame's checkpoint is always fresh from the setup, so stepping
+    /// can always go on from there. The cached frames stay: stepping again
+    /// gives the same result.
+    fn restore_nearest(&mut self, frame: i32) -> Result<i32> {
+        loop {
+            let (at, snapshot) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
+                PhysicsError::Solver(format!("no checkpoint at or before frame {frame}"))
+            })?;
+            let read = match &self.smokes {
+                Some(_) => crate::smoke_world::split_state(snapshot),
+                None => Ok((snapshot, Vec::new())),
+            }
+            .and_then(|(snapshot, smoke)| {
+                self.solver.restore(snapshot)?;
+                Ok(smoke)
+            });
+            match read {
+                Ok(smoke) => {
+                    self.smoke_state = smoke;
+                    return Ok(at);
+                }
+                Err(e) if at == self.start() => return Err(e),
+                Err(_) => {
+                    self.cache.checkpoints.remove(&at);
+                }
+            }
+        }
     }
 
     /// The solver's snapshot, with the smoke's whole state after it.

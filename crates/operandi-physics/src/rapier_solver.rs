@@ -15,7 +15,9 @@ use rapier3d::prelude::{
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::rapier_bonds::{BondSlot, BondState, break_bonds, compounds, is_compound_bond};
-use crate::rapier_joints::{JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints};
+use crate::rapier_joints::{
+    JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
+};
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
@@ -313,6 +315,9 @@ impl RapierSolver {
                 .map(|s| (s.handle, s.local, s.colliders.clone()))
                 .collect(),
             alive: self.alive.clone(),
+            joints: (self.joints.iter())
+                .map(|j| (j.handle, j.body, j.anchor))
+                .collect(),
         }
     }
 }
@@ -328,12 +333,19 @@ impl Solver for RapierSolver {
             self.apply_forces(frame, substep);
             self.world.step();
             break_overloaded(&mut self.world, &self.joints);
-            break_bonds(
+            let split = break_bonds(
                 &mut self.world,
                 &mut self.bodies,
                 &self.bonds,
                 &mut self.alive,
             );
+            if split {
+                let bodies = &self.bodies;
+                rehang_joints(&mut self.world, &mut self.joints, |id| {
+                    let i = bodies.binary_search_by_key(&id, |s| s.id).ok()?;
+                    Some(bodies[i].handle)
+                });
+            }
         }
         Ok(self.current(frame))
     }
@@ -362,7 +374,10 @@ impl Solver for RapierSolver {
                 "restore: the snapshot is of other bodies".into(),
             ))
         };
-        if bonds.pieces.len() != self.bodies.len() || bonds.alive.len() != self.bonds.len() {
+        if bonds.pieces.len() != self.bodies.len()
+            || bonds.alive.len() != self.bonds.len()
+            || bonds.joints.len() != self.joints.len()
+        {
             return other();
         }
         // Every piece's colliders carry its id; every body is there.
@@ -394,6 +409,13 @@ impl Solver for RapierSolver {
             slot.colliders = colliders;
         }
         self.alive = bonds.alive;
+        // A joint may hang on another body than at the start (it followed
+        // its piece off a compound).
+        for (slot, (handle, body, anchor)) in self.joints.iter_mut().zip(bonds.joints) {
+            slot.handle = handle;
+            slot.body = body;
+            slot.anchor = anchor;
+        }
         self.world = world;
         Ok(())
     }

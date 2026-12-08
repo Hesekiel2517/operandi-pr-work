@@ -19,7 +19,9 @@
 //! joint (`rapier_joints.rs`), and breaks by its joint force.
 
 use rapier3d::math::{Pose as RPose, Vector};
-use rapier3d::prelude::{ColliderHandle, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle};
+use rapier3d::prelude::{
+    ColliderHandle, ImpulseJointHandle, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::constraint::{ConstraintDesc, ConstraintId, ConstraintKind};
@@ -49,6 +51,9 @@ pub(crate) struct BondState {
     pub pieces: Vec<(RigidBodyHandle, Pose, Vec<ColliderHandle>)>,
     /// Per bond slot: still holding.
     pub alive: Vec<bool>,
+    /// Per joint slot: its joint, body A and anchor on it (a joint follows
+    /// a piece that breaks off; rapier_joints.rs `rehang_joints`).
+    pub joints: Vec<(ImpulseJointHandle, RigidBodyHandle, Vector)>,
 }
 
 /// Whether the constraint becomes part of a compound rather than a joint.

@@ -85,6 +85,14 @@ fn has_v102_bonds(scene: &Scene) -> bool {
         )
     })
 }
+/// A solver computing on the graphics card (`DynamicsSolver::compute`,
+/// physics stage 7) came between cloth (101) and bonds (102): a v101
+/// build would drop the setting, so it needs 102 (review of #862).
+fn has_v102_gpu_compute(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.dynamics_solver())
+        .any(|s| s.compute != crate::physics_items::SolverCompute::Cpu)
+}
 /// Version 101: cloth (physics_cloth.rs), one more kind of physics block.
 /// A v100 build would refuse the unknown variant; a scene without cloth
 /// keeps its number.
@@ -140,6 +148,14 @@ fn has_v97_constraints(scene: &Scene) -> bool {
                 Some(crate::physics_items::PhysicsData::Constraint(_))
             )
     })
+}
+/// The AVBD solver (`DynamicsSolver::method`) came after version 96 and
+/// before constraints: a v96 build would drop the setting, so it needs
+/// 97 (review of #862).
+fn has_v97_avbd(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.dynamics_solver())
+        .any(|s| s.method != crate::physics_items::SolverMethod::Rapier)
 }
 /// Version 96: rigid-body physics (physics_items.rs): Dynamics Solver
 /// items and the body block on mesh and locator items. A v95 build would
@@ -1212,16 +1228,18 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The version the newest physics data in `scene` needs (96 and later),
 /// or `None` without physics.
 fn physics_native_version(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 10] = [
+    let checks: [(VersionCheck, u32); 12] = [
         (has_v106_activation, ACTIVATION_VERSION),
         (has_v105_breaks, BREAKS_VERSION),
         (has_v104_smoke, SMOKE_VERSION),
         (has_v103_continua, CONTINUUM_VERSION),
         (has_v102_bonds, BOND_VERSION),
+        (has_v102_gpu_compute, BOND_VERSION),
         (has_v101_cloth, CLOTH_VERSION),
         (has_v100_particles, PARTICLE_VERSION),
         (has_v98_forces, FORCE_VERSION),
         (has_v97_constraints, CONSTRAINT_VERSION),
+        (has_v97_avbd, CONSTRAINT_VERSION),
         (has_v96_physics, PHYSICS_VERSION),
     ];
     checks

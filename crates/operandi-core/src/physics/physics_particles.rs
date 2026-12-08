@@ -15,8 +15,8 @@
 //! whether or not the build links the solver. Every name, default and
 //! range here is Operandi's own and *provisional* until the Dynamics
 //! behaviour spec lands (PHYS-Q13 in docs/SPECIFICATION_QUESTIONS.md).
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -614,13 +614,28 @@ impl PointData {
     }
 }
 
-/// One Particles item's shown points: the data, and its mesh built in the
-/// item's space for the world matrix it had then.
+/// One Particles item's shown points: the data, and its mesh in the
+/// item's space for the world matrix it had then. The mesh is built only
+/// when something reads it, and its Replicator maps only when a
+/// Replicator reads them: a frame that only draws dots builds no
+/// per-point maps (review of #862).
 #[derive(Clone, Debug)]
 pub struct ShownPoints {
     pub data: Arc<PointData>,
     pub world: DMat4,
-    pub mesh: MeshSlot,
+    bare: OnceLock<MeshSlot>,
+    mapped: OnceLock<MeshSlot>,
+}
+
+impl ShownPoints {
+    /// The points as a mesh, with the Replicator's maps when `maps`.
+    pub fn mesh(&self, maps: bool) -> &MeshSlot {
+        if maps {
+            (self.mapped).get_or_init(|| points_mesh(&self.data, self.world).into())
+        } else {
+            (self.bare).get_or_init(|| bare_points(&self.data, self.world).into())
+        }
+    }
 }
 
 /// The simulated particles at the current time, by Particles item
@@ -636,8 +651,13 @@ impl ParticlePoints {
             points
                 .into_iter()
                 .map(|(id, (data, world))| {
-                    let mesh = points_mesh(&data, world).into();
-                    (id, ShownPoints { data, world, mesh })
+                    let shown = ShownPoints {
+                        data,
+                        world,
+                        bare: OnceLock::new(),
+                        mapped: OnceLock::new(),
+                    };
+                    (id, shown)
                 })
                 .collect(),
         ))
@@ -692,7 +712,7 @@ fn weight_map(values: impl Iterator<Item = (u32, Vec<f64>)>) -> TypedMap {
 /// the Replicator's maps: rotation (XYZ angles), scale (when a size isn't
 /// 1), id, and member (with more than one prototype).
 pub fn points_mesh(data: &PointData, world: DMat4) -> Mesh {
-    let inverse = world.inverse();
+    let mut mesh = bare_points(data, world);
     let (_, item_turn, _) = world.to_scale_rotation_translation();
     let unturn = if item_turn.is_finite() && item_turn.length() > 0.5 {
         item_turn.normalize().inverse()
@@ -700,14 +720,6 @@ pub fn points_mesh(data: &PointData, world: DMat4) -> Mesh {
         DQuat::IDENTITY
     };
     let order = Transform::default();
-    let mut mesh = Mesh {
-        vertices: data
-            .positions
-            .iter()
-            .map(|p| inverse.transform_point3(*p))
-            .collect(),
-        ..Default::default()
-    };
     let n = data.len() as u32;
     let maps = &mut mesh.attributes.typed_maps;
     maps.insert(
@@ -755,6 +767,17 @@ pub fn points_mesh(data: &PointData, world: DMat4) -> Mesh {
     mesh
 }
 
+/// `data`'s points alone, in the space of an item at `world`.
+fn bare_points(data: &PointData, world: DMat4) -> Mesh {
+    let inverse = world.inverse();
+    Mesh {
+        vertices: (data.positions.iter())
+            .map(|p| inverse.transform_point3(*p))
+            .collect(),
+        ..Default::default()
+    }
+}
+
 /// The scene with every Particles item showing its simulated points;
 /// `None` when nothing is simulated (`meshops/evaluate.rs`).
 pub fn with_particles(scene: &Scene) -> Option<Scene> {
@@ -763,6 +786,10 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
     }
     let mut out = scene.clone();
     let mut changed = false;
+    // Only a Replicator reads the per-point maps.
+    let replicated: BTreeSet<u64> = (scene.items.iter())
+        .filter_map(|i| Some(i.replicator.as_deref()?.point_source))
+        .collect();
     for (id, shown) in scene.particle_points.iter() {
         let Some(n) = out.items.iter().position(|i| i.id == id) else {
             continue;
@@ -774,10 +801,11 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
             continue;
         };
         // Moved since the points were shown (a drag): built again here.
-        out.items[n].mesh = if world == shown.world {
-            shown.mesh.clone()
-        } else {
-            points_mesh(&shown.data, world).into()
+        let maps = replicated.contains(&id);
+        out.items[n].mesh = match (world == shown.world, maps) {
+            (true, _) => shown.mesh(maps).clone(),
+            (false, true) => points_mesh(&shown.data, world).into(),
+            (false, false) => bare_points(&shown.data, world).into(),
         };
         changed = true;
     }

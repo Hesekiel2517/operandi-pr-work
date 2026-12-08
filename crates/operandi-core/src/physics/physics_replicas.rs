@@ -107,10 +107,26 @@ impl Editor {
         if items.is_empty() {
             return Err("Select an Instancer that is a physics body".into());
         }
+        // Two Instancers on one Point Source would each write all of its
+        // points, and the last would win: freeze them one at a time.
+        let mut clouds = std::collections::HashSet::new();
+        for &id in &items {
+            let cloud = self.scene.item(id).and_then(|i| i.replicator.as_deref());
+            if let Some(r) = cloud
+                && !clouds.insert(r.point_source)
+            {
+                return Err(
+                    "Two of the selected Instancers share a Point Source: freeze one at a time"
+                        .into(),
+                );
+            }
+        }
+        let simulated = self.physics_simulated_now(|s| !s.physics_poses.is_empty())?;
         let mut frozen = Vec::new();
         for &id in &items {
-            frozen.push((id, frozen_cloud(&self.scene, id)?));
+            frozen.push((id, frozen_cloud(&simulated, id)?));
         }
+        drop(simulated);
         let before = self.scene.clone();
         for (rep, (cloud, mesh, _)) in frozen {
             if let Some(c) = self.scene.item_mut(cloud) {

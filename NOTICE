@@ -53,10 +53,14 @@ Copyright (c) 2026 Leonard Billeke. MIT licence
 (LICENSES/MIT-aisPhysics.txt). The physics stepper with checkpoints and the
 result cache, the box / sphere detection and the key thinning
 (crates/operandi-physics/src/simulation.rs, cache.rs, fit.rs, bake.rs) are
-ported from its live.py, cache.py, solver_bullet.py and keythin.py.
+ported from its live.py, cache.py, solver_bullet.py and keythin.py; the
+cloth model (cloth.rs, cloth_world.rs) from its cloth.py, the touching
+pairs Glue joins (constraint.rs, touching_pairs) from its constraints.py,
+and the per-substep hook (hooks.rs) follows its hooks.py.
 
 avbd-demo3d (commit 7701bd427d55ca5d03ea1fdf331912ded9169f4b)
 Copyright (c) 2025-2026 Chris Giles. MIT licence, source files under a
 permissive notice (both in LICENSES/MIT-avbd-demo3d.txt). The AVBD solver
 (crates/operandi-physics/src/avbd_solver.rs, avbd_contacts.rs, avbd_math.rs)
-is ported from its solver.cpp, manifold.cpp and maths.h.
+is ported from its solver.cpp, manifold.cpp and maths.h, and the AVBD
+joints (avbd_joints.rs) from its joint.cpp and spring.cpp.

@@ -204,6 +204,33 @@ fn the_limit_hits_deaths_and_their_emitters_match() {
     assert!(full, "the limit was reached");
 }
 
+/// A huge burst under a tiny limit: the card is handed at most the limit
+/// per substep (not the whole burst) and keeps the same particles the CPU
+/// does (review of #862).
+#[test]
+fn a_huge_burst_under_a_small_limit_matches() {
+    if !have_gpu() {
+        return;
+    }
+    let setup = || {
+        let mut s = fountain(8);
+        s.particles[0].max_particles = 1;
+        s.particles[0].emitters[0].burst = 2_000_000;
+        s
+    };
+    let cpu = run(setup(), 8);
+    let gpu = run(on(setup(), Compute::Gpu), 8);
+    for frame in 2..=8 {
+        let (c, g) = (
+            particles(&cpu, frame, SYSTEM),
+            particles(&gpu, frame, SYSTEM),
+        );
+        assert_eq!(c.ids, g.ids, "frame {frame}");
+        assert_eq!(c.next_id, g.next_id, "frame {frame}");
+        assert!(g.len() <= 1);
+    }
+}
+
 #[test]
 fn the_card_gives_the_same_result_twice_and_the_cache_says_so() {
     if !have_gpu() {

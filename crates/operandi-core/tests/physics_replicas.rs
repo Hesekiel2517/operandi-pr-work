@@ -5,6 +5,7 @@
 //! copies alone. Names and rules are provisional (PHYS-Q14).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
+use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::replicator::{self, ROTATION_MAP, SCALE_MAP};
 use operandi_core::scene::Transform;
 use operandi_core::*;
@@ -297,4 +298,51 @@ fn replica_speed_probe() {
         "2000 copies: setup {setup:?}, 48 frames {run:?} ({:?}/frame), show a frame {show:?} ({shown} copies)",
         run / 48
     );
+}
+
+/// Two selected Instancers on one Point Source are refused (each would
+/// write every point, the last one winning), and one reopened without its
+/// cache freezes to where the copies settle (review of #862).
+#[test]
+fn freeze_refuses_a_shared_cloud_and_needs_no_cache() {
+    let (mut e, _, rep, cloud, _) = pile(&[at(dvec3(0., 2., 0.)), at(dvec3(2., 3., 0.))]);
+    ok(&mut e, &format!("operandi.physics.makeDynamic item:{rep}"));
+    ok(&mut e, "operandi.physics.simulate frame:30");
+    go_to(&mut e, 30);
+    let settled = copies(&e, rep);
+
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut fresh = Editor {
+        scene: persistence::decode(&bytes).unwrap(),
+        ..Editor::default()
+    };
+    go_to(&mut fresh, 30);
+    ok(
+        &mut fresh,
+        &format!("operandi.physics.replicas.freeze item:{rep}"),
+    );
+    for (a, b) in settled.iter().zip(&copies(&fresh, rep)) {
+        assert!(a.world.abs_diff_eq(b.world, 1e-6), "copy {} moved", a.id);
+    }
+
+    let proto = e
+        .scene
+        .item(rep)
+        .unwrap()
+        .replicator
+        .as_ref()
+        .unwrap()
+        .prototype;
+    let twin = e.scene.add_replicator().unwrap();
+    {
+        let r = (e.scene.item_mut(twin).unwrap().replicator.as_deref_mut()).unwrap();
+        r.point_source = cloud;
+        r.prototype = proto;
+    }
+    ok(&mut e, &format!("operandi.physics.makeDynamic item:{twin}"));
+    let freeze = PhysicsCommand::FreezeReplicas {
+        items: vec![rep, twin],
+    };
+    let refused = e.dispatch(Command::Physics(freeze)).unwrap_err();
+    assert!(refused.contains("share a Point Source"), "{refused}");
 }

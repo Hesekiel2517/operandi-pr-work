@@ -340,7 +340,18 @@ impl ClothWorld {
         let d = &run.desc;
         let r = d.thickness;
         let w = &run.inv_mass;
+        // The whole cloth's box: a collider it doesn't reach needs no look
+        // at any triangle (most of a big scene's colliders; review of #862).
+        let Some(first) = x.first() else {
+            return;
+        };
+        let (lo, hi) = (x.iter()).fold((*first, *first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let cloth = rapier3d::parry::bounding_volume::Aabb::new(lo, hi);
         for (ci, pose, lin, ang, aabb) in colliders {
+            let near = aabb.loosened(r);
+            if !near.intersects(&cloth) {
+                continue;
+            }
             let contact = Contact {
                 pose,
                 lin: *lin,
@@ -348,7 +359,6 @@ impl ClothWorld {
                 friction: d.friction,
                 h,
             };
-            let near = aabb.loosened(r);
             let shape = &*self.colliders[*ci].shape;
             for tri in &d.triangles {
                 let [a, b, c] = tri.map(|i| i as usize);

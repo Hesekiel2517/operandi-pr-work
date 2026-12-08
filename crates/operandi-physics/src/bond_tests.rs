@@ -236,3 +236,50 @@ fn a_broken_bar_resumes_exactly() {
         );
     }
 }
+
+/// A joint on a piece that breaks off its compound goes with it (review
+/// of #862): the far end of the hit bar is pinned to the world by a ball
+/// joint; the hit knocks the near end off, and the pinned rest of the bar
+/// (now a body of its own) stays where the joint holds it.
+#[test]
+fn a_joint_follows_its_piece_off_the_compound() {
+    let mut setup = hit_bar();
+    let last = FIRST + 7;
+    let at = setup
+        .bodies
+        .iter()
+        .find(|b| b.id == BodyId(last))
+        .unwrap()
+        .start_pose
+        .position;
+    setup.constraints.push(ConstraintDesc {
+        id: ConstraintId(20),
+        body_a: BodyId(last),
+        body_b: None,
+        frame: Pose::at(at),
+        kind: ConstraintKind::Ball,
+        break_force: None,
+        break_torque: None,
+        collide_connected: false,
+    });
+    let sim = run(setup.clone(), 24);
+    assert!(broken(&sim, 24).contains(&ConstraintId(1)));
+    assert!(position(&sim, 24, FIRST)[0] > 0.0, "the hit end flies on");
+    let held = distance(position(&sim, 24, last), at);
+    assert!(held < 0.05, "the pinned piece drifted {held} m");
+
+    // A resumed run carries the moved joint on exactly.
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    half.advance_to(12, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    let path = scratch("bond-joint-resume").join("b.opsim");
+    half.save(&path, 1).unwrap();
+    let mut resumed = Simulation::load(&path, 1, setup).unwrap();
+    resumed
+        .advance_to(24, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert_eq!(
+        sim.frame(24).unwrap().state,
+        resumed.frame(24).unwrap().state
+    );
+}

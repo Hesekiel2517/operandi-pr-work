@@ -247,7 +247,12 @@ fn the_avbd_method_drops_the_box_too() {
     );
     let method = |e: &Editor| e.scene.item(s).unwrap().dynamics_solver().unwrap().method;
     assert_eq!(method(&e), SolverMethod::Avbd);
-    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let version =
+        |b: &[u8]| serde_json::from_slice::<serde_json::Value>(b).unwrap()["version"].clone();
+    // A v96 build would drop the method: it needs 97 (review of #862).
+    assert_eq!((version(&plain), version(&bytes)), (96.into(), 97.into()));
+    let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(s).unwrap().dynamics_solver().unwrap().method,
         SolverMethod::Avbd
